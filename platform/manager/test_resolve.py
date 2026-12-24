@@ -1539,6 +1539,103 @@ def test_an_off_parts_name_is_answered_by_the_provider_of_the_capability_it_leav
     assert "this office runs 0 (none)" in rc.parts_overlay(cat, ["engine"], ["engine-worker-2"])[1][0]
 
 
+ANSWERS = {"answers": {"service": "main", "for": "hooks", "env": {"MODE": "regular", "LIMIT": "${N:-8}"}}}
+ANSWERS_COMPOSE = PARTS_COMPOSE.replace("  db:   # its own database\n", """  hooks:
+    image: engine:1
+    labels:
+    - traefik.enable=true
+    - traefik.http.services.hooks.loadbalancer.server.port=5678
+    - traefik.http.routers.hooks.rule=Host(`${H}`) && (PathPrefix(`/webhook/`) || PathPrefix(`/webhook-waiting/`) || PathPrefix(`/form/`))
+    - traefik.http.routers.hooks.tls=true
+  db:   # its own database
+""")
+
+
+def test_a_kept_service_answers_for_the_part_it_does_the_work_of(tmp_path):
+    """DGO-4038: n8n's queue off, n8n runs the executions itself — with the env that says so, under the receiver's name
+    and with the receiver's own routes, so INDOX, Meet and a webhook from outside keep the address they call."""
+    import yaml
+    a = parts_app(tmp_path, compose=ANSWERS_COMPOSE)
+    a["parts"].append({"id": "engine-queue", "services": ["hooks"], "title": {"he": "x", "en": "x"}, "when_off": ANSWERS})
+    text, errs = rc.parts_overlay(catalog(a), ["engine"], ["engine-queue"])
+    assert errs == []
+    main = yaml.safe_load(text)["services"]["main"]
+    assert main["environment"] == {"MODE": "regular", "LIMIT": "${N:-8}"}
+    assert main["networks"] == {"traefik-network": {"aliases": ["hooks"]}}
+    # its routes, whole and as text; never the label that says whether the container is served at all
+    assert main["labels"] == {
+        "traefik.http.services.hooks.loadbalancer.server.port": "5678", "traefik.http.routers.hooks.tls": "true",
+        "traefik.http.routers.hooks.rule":
+            "Host(`${H}`) && (PathPrefix(`/webhook/`) || PathPrefix(`/webhook-waiting/`) || PathPrefix(`/form/`))"}
+    # the part on: nothing is written, the kept service is as its own file has it
+    assert rc.parts_overlay(catalog(a), ["engine"], []) == ("", [])
+
+
+def test_validate_says_what_answers_gets_wrong(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "SCHEMA", HERE.parent / "schema" / "app.schema.json")
+
+    def said(when):
+        a = parts_app(tmp_path, compose=ANSWERS_COMPOSE, title={"he": "x", "en": "x"}, kind="service")
+        a["parts"].append({"id": "engine-queue", "services": ["hooks"], "title": {"he": "x", "en": "x"},
+                           "when_off": {"answers": when}})
+        return [e for e in rc.validate(catalog(a))[0] if "answers" in e]
+
+    assert said(ANSWERS["answers"]) == []
+    assert "engine: parts[%d] when_off.answers names 'worker-2' — not a service engine runs whatever its parts are" \
+        % (len(parts_app(tmp_path)["parts"])) in said({"service": "worker-2", "for": "hooks"})
+    assert any("is for 'main', which is not a service of the part" in e for e in said({"service": "main", "for": "main"}))
+    assert any("when_off.answers env MODE is not text" in e
+               for e in said({"service": "main", "for": "hooks", "env": {"MODE": 1}}))
+
+
+def test_an_app_added_later_starts_at_its_smallest(tmp_path, gen, monkeypatch):
+    """DGO-4038: an office whose state has no line for n8n's parts, adding n8n today, starts it as a new office does;
+    one whose previous compile ran them keeps them, and so does one with no previous compile to ask."""
+    cat = catalog(parts_app(tmp_path))
+    ids = ["engine-worker-2", "engine-speech"]
+    default = tmp_path / "default.yaml"
+    default.write_text("apps:\n" + "".join(f"  {i}: {{ enabled: false }}\n" for i in ids), encoding="utf-8")
+    monkeypatch.setattr(rc, "DEFAULT_STATE", default)
+    st = {"apps": {"engine": {"state": "enabled", "by": "user"}}}
+
+    def off(ran):
+        gen.mkdir(exist_ok=True)
+        (gen / "resolved.json").write_text(json.dumps({"order": ran, "migrated": ran}), encoding="utf-8")
+        return rc.running_parts(cat, st, ["engine"])[1]
+
+    assert rc.running_parts(cat, st, ["engine"])[1] == []     # nothing was compiled here before
+    assert off(["other"]) == ids                              # the engine is new here
+    assert off(["engine"]) == []                              # it ran them: kept
+    (gen / "parts.off").write_text("\n".join(ids) + "\n", encoding="utf-8")
+    assert off(["engine"]) == ids                             # new here one compile ago: the next one agrees
+    st["apps"]["engine-worker-2"] = {"state": "enabled", "by": "cli"}
+    assert off(["engine"]) == ["engine-speech"]               # the office's own word wins
+    default.unlink()
+    assert off(["engine"]) == []                              # no product default to read: as before
+
+
+def test_n8n_starts_as_one_process_and_the_queue_is_a_setting(monkeypatch):
+    """The product's own declaration (DGO-4038): a new office runs neither the queue nor a second worker, n8n runs in
+    regular mode there under the receiver's name — and a second worker without the queue is refused, not idle."""
+    import yaml
+    monkeypatch.setattr(rc, "REPO", HERE.parents[1])          # the product's files, not the case's empty folder
+    for f in ("platform.state.default.yaml", "platform.state.core.yaml"):
+        apps = yaml.safe_load((rc.REPO / f).read_text(encoding="utf-8"))["apps"]
+        assert [apps[k]["enabled"] for k in ("n8n-queue", "n8n-worker-2")] == [False, False], f
+    cat = rc.load_catalog()
+    kept = "n8n n8n-task-runners".split()
+    off = rc.parts_off_services(cat, ["n8n"], ["n8n-queue", "n8n-worker-2", "n8n-postgres"])["n8n"]
+    assert [s for s in rc.compose_services(cat["n8n"]) if s not in off] == kept
+    assert rc.parts_compose(cat["n8n"], off)[1] == []
+    main = yaml.safe_load(rc.parts_overlay(cat, ["n8n"], ["n8n-queue"])[0])["services"]["n8n"]
+    assert main["environment"]["EXECUTIONS_MODE"] == "regular"
+    assert main["networks"]["traefik-network"]["aliases"] == ["n8n-webhook"]
+    assert {k for k in main["labels"] if k.endswith(".rule")} == {
+        f"traefik.http.routers.n8n-hooks-{k}.rule" for k in ("local", "http", "https")}
+    alone = rc.parts_off_services(cat, ["n8n"], ["n8n-queue"])["n8n"]
+    assert any("n8n-worker-2 needs n8n-worker-1" in e for e in rc.parts_compose(cat["n8n"], alone)[1])
+
+
 def test_validate_says_what_a_part_gets_wrong(tmp_path, monkeypatch):
     monkeypatch.setattr(rc, "SCHEMA", HERE.parent / "schema" / "app.schema.json")
     good = parts_app(tmp_path, title={"he": "x", "en": "x"}, kind="service")
@@ -1582,10 +1679,75 @@ def test_a_retired_app_id_reads_as_the_app_it_folded_into(tmp_path, monkeypatch,
     assert (apps["kolnoa"]["state"], apps["openmontage"]["state"]) == ("enabled", "archived")
 
 
+def test_an_office_whose_agent_was_bina_ds_runs_azaria(tmp_path, monkeypatch, capsys):
+    """DGO-4070: the agent's names moved to azaria (611b4e50b) and v0.4.5 took that to offices whose state says bina-ds
+    alone: both ran, on one host port. Such a state is read as azaria, on or off as it was; one that names both is read
+    as written; and the product's own default names azaria."""
+    path = tmp_path / "platform.state.yaml"
+    monkeypatch.setattr(rc, "STATE", path)
+
+    def on(body):
+        path.write_text("schema_version: 1\napps:\n" + body, encoding="utf-8")
+        apps = rc.load_state()["apps"]
+        return sorted(a for a, e in apps.items() if rc.disposition(e) == "enabled"), capsys.readouterr().err
+
+    apps, said = on("  bina-ds: { state: enabled, by: cli }\n")
+    assert apps == ["azaria"] and "run apps/azaria/hooks/migrate" in said
+    assert on("  bina-ds: { enabled: true }\n")[0] == ["azaria"]
+    assert on("  bina-ds: { enabled: false }\n")[0] == []
+    assert on("  bina-ds: { state: disabled, by: cli }\n  azaria: { state: enabled, by: user }\n") == (["azaria"], "")
+    assert on("  bina-ds: { state: enabled }\n  azaria: { state: enabled }\n") == (["azaria", "bina-ds"], "")
+    default = rc.yaml.safe_load((HERE.parents[1] / "platform.state.default.yaml").read_text(encoding="utf-8"))["apps"]
+    assert rc.disposition(default["azaria"]) == "enabled" and "bina-ds" not in default
+
+
+def test_a_rename_waits_for_the_new_app(tmp_path, monkeypatch):
+    """DGO-4070: a take of chosen apps lands the core first and each app after it. In between, the checkout has bina-ds
+    and no azaria: the office runs the one it has."""
+    state = tmp_path / "platform.state.yaml"
+    state.write_text("schema_version: 1\napps:\n  bina-ds: { state: enabled }\n", encoding="utf-8")
+    monkeypatch.setattr(rc, "STATE", state)
+    monkeypatch.setattr(rc, "CATALOG_ROOTS", {tmp_path / "apps": (3,)})
+    for aid, want in (("bina-ds", ["bina-ds"]), ("azaria", ["azaria"])):
+        (tmp_path / "apps" / aid).mkdir(parents=True)
+        (tmp_path / "apps" / aid / "app.json").write_text("{}", encoding="utf-8")
+        assert list(rc.load_state()["apps"]) == want
+
+
+def test_a_switch_of_a_renamed_app_moves_its_line(tmp_path, monkeypatch):
+    """DGO-4070: the state names the app by the id it had. A switch — the console's, or the migration's — is ONE write:
+    the app under its own id, with the entry's other keys, and the old id off. A second line beside the first left both
+    named, and both on."""
+    path = tmp_path / "platform.state.yaml"
+    monkeypatch.setattr(rc, "STATE", path)
+    monkeypatch.setattr(rc, "missing_host_devices", lambda aid: [])
+    path.write_text("schema_version: 1\napps:\n  drive: { state: enabled, by: user }\n"
+                    "  bina-ds:          { state: enabled, by: cli, workflows: here }   # added by cli\n"
+                    "  mail: { enabled: true }\n", encoding="utf-8")
+    assert rc.set_disposition("azaria", "enabled", by="migration") is True
+    assert path.read_text(encoding="utf-8") == (
+        "schema_version: 1\napps:\n  drive: { state: enabled, by: user }\n"
+        "  azaria:           { state: enabled, by: migration, workflows: here }   # added by cli\n"
+        "  bina-ds:          { state: disabled, by: migration }   # azaria now\n"
+        "  mail: { enabled: true }\n")
+    assert rc.set_disposition("azaria", "disabled", by="user") is True
+    apps = rc.load_state()["apps"]
+    assert (apps["azaria"]["state"], apps["bina-ds"]["state"], apps["drive"]["state"]) == ("disabled", "disabled", "enabled")
+    path.write_text("schema_version: 1\napps:\n\n    bina-ds: { enabled: true }\n    mail: { enabled: true }\n", encoding="utf-8")
+    rc.set_disposition("azaria", "enabled", by="user")                       # the file's own indent
+    assert sorted(a for a, e in rc.load_state()["apps"].items() if rc.disposition(e) == "enabled") == ["azaria", "mail"]
+    path.write_text("schema_version: 1\napps:\n  bina-ds:\n    state: enabled\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="by its old id bina-ds"):
+        rc.set_disposition("azaria", "enabled", by="user", create=True)      # a form this writer does not edit: refused, never both on
+    path.write_text("schema_version: 1\napps:\n  bina-ds: { enabled: true }", encoding="utf-8")          # the file's last line, with no end
+    rc.set_disposition("azaria", "disabled", by="user")
+    assert {a: rc.disposition(e) for a, e in rc.load_state()["apps"].items()} == {"azaria": "disabled", "bina-ds": "disabled"}
+
+
 def test_the_go_twin_renames_the_same_app_ids():
     """packaging/dgo's compiler reads a state file as reconcile.py does: its table of renamed ids is the same one, in
     the same order (the order of the notes, and of the renamed apps in the state it hands on)."""
-    src = (HERE.parents[1] / "packaging/dgo/internal/compiler/state.go").read_text(encoding="utf-8")
+    src = (HERE.parents[1] / "platform/golib/compiler/state.go").read_text(encoding="utf-8")
     table = re.search(r"var legacyAppIDs = \[\]struct\{ old, now string \}\{(.*)\}\n", src)
     assert table and re.findall(r'\{"([^"]+)", "([^"]+)"\}', table.group(1)) == list(rc.LEGACY_APP_IDS.items())
     parts = re.search(r"var partsBecameApps = \[\]struct\{ part, parent, now string \}\{(.*)\}\n", src)

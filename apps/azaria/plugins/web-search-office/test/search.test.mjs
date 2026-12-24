@@ -1,10 +1,10 @@
 // web-search-office (DGO-3640): the results page → the seam's sources; a page that is not one is said as a failure.
-//   node --test apps/bina-ds/plugins/web-search-office/test/
+//   node --test apps/azaria/plugins/web-search-office/test/
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { OfficeSearchProvider, PROVIDER_ID, apply, citeUrl, googleSources, googleUrl, ownContainer, parse, target, text } from '../lib/index.js'
 
-// the shape DuckDuckGo's HTML endpoint served on 2026-12-18 (bina-ds-hp, «Z.ai GLM models API»: 200, 10 results)
+// the shape DuckDuckGo's HTML endpoint served on 2026-12-18 (azaria-hp, «Z.ai GLM models API»: 200, 10 results)
 const PAGE = `<div id="links" class="results">
 <div class="result results_links results_links_deep web-result">
  <h2 class="result__title"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fz.ai%2Fmodel%2Dapi&amp;rut=1abb">Z.ai API Platform &mdash; Start building with <b>GLM</b>-5.3</a></h2>
@@ -59,7 +59,7 @@ test('an empty results page is no results; a block is a failure that says what c
   await assert.rejects(blocked.search({ query: 'x' }), /answered 202 without a results page \(Unfortunately, bots/)
 })
 
-// Google's rows as the office browser read them from inside bina-ds, 12-18 04:4xZ («ענן הכנסת»: 8 results)
+// Google's rows as the office browser read them from inside azaria, 12-18 04:4xZ («ענן הכנסת»: 8 results)
 const ROWS = [
   { t: 'ענן הכנסת', c: 'https://knesset.cloud', s: 'כל הקולות של ישראל במקום אחד', h: 'https://www.google.com/goto?url=AAA' },
   { t: 'מיחשוב ענן בממשלה', c: 'https://main.knesset.gov.il › research › pages › incident', s: '', h: 'https://www.google.com/goto?url=BBB' },

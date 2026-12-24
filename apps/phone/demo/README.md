@@ -1,15 +1,15 @@
 # The phone's film — shot by a script
 
-A side-by-side film of the Android app as a DGO of the herd (DGO-3686): on the left the phone's own screen,
-recorded on the device; on the right this DGO's panel — every command that was run here and what it really
-answered, each at the second it happened, under the film's clock. Nothing in it is typed by hand or drawn:
+A film of the Android app as a DGO of the herd (DGO-3686), upright, in the shape of the phone it is watched on: the
+phone's own screen, recorded on the device, and above it this DGO's panel — every command that was run here and what it
+really answered, each at the second it happened, with the film's clock. Nothing in it is typed by hand or drawn:
 `film.py` does the taps and runs the commands, writes down what happened (`film.json`), and `cut.py` lays the
-two halves side by side.
+phone under the words.
 
 | File | Runs on | What it is |
 |---|---|---|
 | `film.py` | a DGO of the herd (the one the business is run from) | the director: the device's finger and eyes, the commands, the event log |
-| `cut.py` | the film studio (kolnoa's container: ffmpeg, a headless Chrome) | the cutter: a picture of the panel per moment, beside the phone's clip |
+| `cut.py` | the film studio (kolnoa's container: ffmpeg, a headless Chrome) | the cutter: a picture of the panel per moment, over the phone's clip |
 | `panel.html` | the studio's headless Chrome | the DGO's half of the frame, drawn from `film.json` with the platform's palette |
 
 ## What it needs
@@ -32,7 +32,9 @@ python3 apps/phone/demo/film.py shoot --host <computer id> --apk <path on that m
 python3 apps/phone/demo/film.py cut --host <computer id> --font <a Hebrew .ttf, optional>
 ```
 
-The film is `ci-artifacts/phone-film/film.mp4` (1920×1080, 30 fps, H.264). `film.py look --host …` prints
+The film is `ci-artifacts/phone-film/film.mp4` (1080×2280, 30 fps, H.264). A shot in `film.json`
+may carry `speed` (how much faster it plays) and `skip` (seconds left out of its beginning): change them there and cut
+again, nothing is filmed twice. `film.py look --host …` prints
 what is written on the phone's screen with its tap points, and `film.py tap --host … "<words>"` taps them — a
 dry run's eyes and finger, and how a new shot is written.
 
@@ -72,8 +74,8 @@ film waits for the machine — a phone that stalls because its host swaps is not
 - **No invite.** The panel says that one was made and nothing more. From the moment it is typed, the cut
   covers the phone's whole screen to the end of that shot: the page moves under the keyboard, under the thumb
   and when the join lays it out again, it prints what the invite holds under the field, and it never empties
-  the field — a box measured at one moment is not where the invite is at the next, and no run on a device
-  has yet shown where it travels. A cover is never taken off inside a shot, and the shot ends only once a
+  the field — a box measured at one moment is not where the invite is at the next, and where it
+  travels is not measured. A cover is never taken off inside a shot, and the shot ends only once a
   reading of the screen shows no field on it, so the next shot's first frame cannot show it either. What was
   typed into a field is never among the words the script reads off the screen, so it cannot reach a log or
   an error. The invite is for that phone alone, once: by the end of its shot it is spent. When the shot
@@ -119,11 +121,13 @@ the twenty after an uninstall.
 
 ## What has run, and what has only been read
 
-Run on a device: the `install` shot alone (2026-12-19, 165.6 s with Android's compile). Every shot after it is
-written from the screens' own source and has not met a device; the machine that runs the DGO's test device
-had no room to hold it (see above).
+Run on a device: all twelve shots, on the Dell's test device, 2026-12-22 and 23, with a debug build of the app. What the
+run taught is in the script: words are typed in counted pieces and the field's length is read after each (the device's
+keyboard drops letters when its machine is busy), a field low on the screen is lifted over the keyboard before it is
+tapped, and Azaria's own words are read from her session's log. The last shot was taken on a phone that had just
+booted, and `skip` leaves out Android's «System UI isn't responding» before it: a shot is taken once the device rests.
 
-Read by a second reader, with no device: two defects that could have put an invite or a password on film (a
+Before that, read by a second reader with no device: two defects that could have put an invite or a password on film (a
 failed second take cut under the first take's covers; a secret typed into a field that never took the
 cursor) and fourteen smaller ones. Each is fixed, or designed around (the recorder's start is still not
 measured: covers start early and hold to the shot's end), or said above as a limit (the typed text on the
@@ -134,13 +138,14 @@ them, without a device:
 python3 -m unittest apps/phone/demo/test_film.py
 ```
 
-Run in the studio, with no device (2026-12-19): the covers. `cut_check.py` makes two takes that are no phone —
+Run in the studio, with no device: the covers. `cut_check.py` makes three takes that are no phone —
 one flat colour, a red box where a field would be — cuts them with the real `cut.py`, panel and palette, and
-reads the film's own pixels back. For a screen as tall as the phone's band (720×1600) and for a wider one
-(1080×1920, laid in by its width with room above and below), seventeen readings each: the box is red before
+reads the film's own pixels back. For a tall screen (720×1600) and for one on its side (1600×1080, laid in by its
+width with room above and below), twenty readings each: the box is red before
 its cover; a cover of the whole screen is black across the whole band from before its own time to the shot's
-end, in a shot played at double speed, and the panel beside it keeps its colour; a field's cover is black to
-the field's four corners, and the rows just above and below it keep the screen's colour. A film.json whose
+end, in a shot played at double speed, and the words over it keep their colour; a field's cover is black to
+the field's four corners, and the rows just above and below it keep the screen's colour; a shot that skips its
+beginning starts after it, and its cover moves with it. A film.json whose
 clip is not the length it says is refused («shot-02.mp4 is not the take film.json describes for shot 2»).
 
 ```bash
@@ -149,7 +154,7 @@ python3 apps/phone/demo/cut_check.py --host <the studio's machine>
 
 It works in a folder of its own in the studio and removes it; four minutes on a quiet machine, ten on a busy one.
 
-The first run on a device is therefore still a proving run, shot by shot: `--only <shot>` with `film.py look`
-beside it, the words fixed as the screens show them. The typing check fails closed — if this device's
+On another device the first run is a proving run, shot by shot: `--only <shot>` with `film.py look`
+beside it, the words fixed as the screens show them. The typing check fails closed — if that device's
 `uiautomator` does not say which field holds the cursor, the `owner` and `join` shots stop before typing,
 and that is the first thing to look at.

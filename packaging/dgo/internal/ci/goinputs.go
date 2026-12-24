@@ -39,7 +39,7 @@ type GoInputs struct {
 	Module   string                `json:"module"`   // the module's folder, relative to the checkout
 	Head     string                `json:"head"`     // the commit of the run that wrote the record last
 	Env      string                `json:"env"`      // the Go and Python the verdicts were had with (go version; python3 -VV)
-	Packages map[string]*PkgInputs `json:"packages"` // package folder ("." or "internal/compiler") → inputs
+	Packages map[string]*PkgInputs `json:"packages"` // package folder ("." or "internal/engine") → inputs
 }
 
 // PkgInputs is what one package's tests read of the checkout on the commit they passed on, repository-relative and
@@ -66,11 +66,13 @@ var Extra = map[string]map[string][]string{
 	"packaging/dgo": {
 		"internal/engine": {"scripts/lib.sh", "scripts/ci-env.sh", "bbox", "dgo", "bbox.cmd", "dgo.cmd", "debian-install.sh",
 			".env.ex", "packaging/macos/", "context/dgo/healthy-baseline.md", "context/dgo/running-on-wsl.md"},
-		"internal/store":    {"apps/", "platform-base/", "platform/", "scripts/", "packaging/relsign/", "packaging/trust/"},
-		"internal/compiler": {"apps/", "platform-base/", "platform/", "scripts/", "compose.yml", "platform.state.yaml", "platform.state.default.yaml", "platform.state.core.yaml", ".env.ex"},
-		"internal/console":  {"platform-base/", "platform/", "apps/"},
-		"internal/serve":    {"platform-base/", "platform/", "apps/"},
+		"internal/store": {"apps/", "platform-base/", "platform/", "scripts/", "packaging/relsign/", "packaging/trust/"},
 	},
+	"platform/golib": {
+		"compiler": {"apps/", "platform-base/", "platform/", "scripts/", "compose.yml", "platform.state.yaml", "platform.state.default.yaml", "platform.state.core.yaml", ".env.ex"},
+	},
+	"platform-base/console/core":        {".": {"platform-base/", "platform/", "apps/"}},
+	"platform-base/app-management/core": {".": {"platform-base/", "platform/", "apps/"}},
 	"packaging/installer": {
 		".": {"packaging/relsign/", "packaging/trust/"},
 	},

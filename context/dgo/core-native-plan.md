@@ -36,7 +36,7 @@ compiler's 17 verbs natively (`nativeVerbs` in packaging/dgo/main.go: `validate`
 runs five of the office's own processes as children (`children`, `dgo be-child <name>`): `adb`, `console`,
 `control` (app-management's routes), `edge` (where there is no traefik) and `native` — «the phone's core in one
 process: edge, console, control, on its own sockets» (DGO-1090). Its packages (packaging/dgo/internal/: compiler,
-console, edge, engine, extend, serve, store, vault, versions …) are the four things of §2 being absorbed. The table
+console, edge, engine, serve, store, versions …) are the four things of §2 being absorbed. The table
 above is the history; the binary is further along than it says.
 
 ## 2. What the core IS, by layer, after the move of n8n (core-001)
@@ -74,6 +74,13 @@ that exist. The console's static files ride inside it (`embed`).
 | 6 | **forward-auth cutover** (core-006's window, after F1–F3) and authentik retired. | the window's own sweep (design note §6.6) | one file |
 | 7 | **The installer points at `dgo`** (core-007): the signed manifest names the `dgo` binary per OS; "download → hello → terms → the core downloads → the wizard" is the whole first run, with no git clone. | a fresh machine on each OS reaches the wizard from the download alone | the manifest's previous release |
 
+**Where the Go lives, since 2026-12-23 (the owner, DGO-4043): in the app's own folder, one copy, for the web and for a
+phone alike; `packaging/` only compiles it.** Written beside the Python and under `packaging/dgo/internal`, two servers
+of one app drifted apart (DGO-4042). Step 1 of the move: «הרחבת לשכה» is `apps/dgo-extend/core`, «הטלפון» is
+`apps/phone/core`, what they share is `platform/golib`; the Go copies of the alerts and of the vault, which no program
+imported, are gone (step 5 below starts from git's history of them). Next the compiler and its YAML reader, then the
+console, whose `app.py` leaves once its Go server answers every route. Gate G145 holds the list of what is still to move.
+
 Steps 1–5 are additive: the Python services keep running until the Go one is proven against them,
 and every step is a flag away from the old path. Nothing is removed before its replacement has run
 the office for a day.
@@ -89,7 +96,7 @@ secret the manifests are unsigned drafts the stub refuses. Measured on the HP: 1
 reproducible, 4½ minutes cold. What stays the owner's: the key, and serving `dl/` from the site (web).
 Each later step (2–5) ships through this same lane — a step is "released" when its binary is in the tag.
 
-**Step 2, first slice (2026-10-10): the YAML reader — `packaging/dgo/internal/yamlish`.** Every compiler
+**Step 2, first slice (2026-10-10): the YAML reader — `platform/golib/yamlish`.** Every compiler
 verb reads `platform.state.yaml` or a compose file before it can answer, and stdlib Go has no YAML; a
 library would answer YAML 1.2 where the compiler lives on PyYAML's 1.1 (`on` is true, `0755` is 493,
 `1e5` is a string). So the reader is the measured subset the office's 63 files use — block and flow
@@ -99,7 +106,7 @@ tags, multi-documents, complex keys and unquoted timestamps. The proof is `TestC
 PyYAML runs beside it on every file the compiler reads and the two canonical-JSON renderings must be
 byte-identical (56/56 on the HP; the test skips where no Python with PyYAML is on PATH).
 
-**Step 2, second slice (2026-10-10): `enabled-apps` is native — `packaging/dgo/internal/compiler`.**
+**Step 2, second slice (2026-10-10): `enabled-apps` is native — `platform/golib/compiler`.**
 The catalog (`load_catalog`: both roots, sorted, the FATAL refusals verbatim), the state file
 (`load_state` with `ensure_state`'s three answers, `disposition`'s two shapes and Python truth, the
 legacy id rename) and the resolver (`resolve`: hard strengths, provider pull-in, ops negotiation, the

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The owner's commands in the group (commands.py, DGO-1329), without redis, Plane or Telegram:
     python3 apps/azaria-group/relay/test_commands.py
-What is asked: only his own account's messages are commands, «מצב»/«קדימה» only when they are not a reply; «משימה»
+What is asked: only his own account's messages are commands, «מצב» only when it is not a reply; «משימה»
 opens ONE item even when its POST timed out after Plane stored it, answers once even when the stream replays it, and
 moves the desk to 👨‍💻; «מצב» answers with the table and leaves the desk (💯) — and goes to the answerer when the table
-could not be sent; «קדימה» posts the table and hands the message over with it, tried again when the door is busy;
+could not be sent, tried again when the door is busy; «קדימה» is his message with the operative it stands for;
 «חסום» says the measured truth from its thread; an internal address is masked, never the reason a reply is lost; a
 lost redis connection is raised, never taken as «run it anyway»."""
 import os
@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
 import commands      # noqa: E402
 import desk          # noqa: E402
+import route         # noqa: E402
 from test_desk import FakeRedis, GROUP   # noqa: E402
 
 
@@ -143,9 +144,6 @@ class Parse(unittest.TestCase):
         self.assertEqual(self.p("משימה חדשה - סרטון במצב דסקטופ"), ("task", "סרטון במצב דסקטופ"))
         self.assertEqual(self.p("מצב"), ("status", ""))
         self.assertEqual(self.p("מה המצב?"), ("status", ""))
-        self.assertEqual(self.p("קדימה"), ("forward", ""))
-        self.assertEqual(self.p("ויאללה קדימה"), ("forward", ""))
-        self.assertEqual(self.p("קדימה אחרי הפגישה האחרונה bs101"), ("forward", "אחרי הפגישה האחרונה bs101"))
         self.assertEqual(self.p("חסום 203.0.113.9"), ("ban", "203.0.113.9"))
         self.assertEqual(self.p("חסום 2001:db8::7"), ("ban", "2001:db8::7"))
         self.assertEqual(self.p("חסום", reply_to=55), ("ban", ""))
@@ -154,8 +152,7 @@ class Parse(unittest.TestCase):
     def test_what_is_not_a_command(self):
         self.assertIsNone(self.p("מצב", out=False))                  # not his account: the bot, or anyone else
         self.assertIsNone(self.p("מה המצב?", reply_to=55))           # about THAT message: the answerer's
-        self.assertIsNone(self.p("קדימה", reply_to=55))              # «go ahead» to a proposal: the answerer's
-        self.assertIsNone(self.p("קדימהה"))
+        self.assertIsNone(self.p("קדימה"))                           # his message, with its operative (take)
         self.assertIsNone(self.p("תפתח משימה: משהו"))
         self.assertIsNone(self.p("מצב המערכת גרוע"))
         self.assertIsNone(self.p("חסום"))                             # no address and no notice it answers
@@ -204,6 +201,31 @@ class Parse(unittest.TestCase):
         self.assertEqual(self.p("מודלים"), ("model", ""))
         self.assertIsNone(self.p("הגדר ספק פז לחשבוניות"))                      # a supplier, not a model
 
+    def test_his_short_forms(self):                                      # msg 6690 (DGO-3916)
+        doc = {"models": [{"id": "claude-opus-5-5"}], "groups": [
+            {"id": "anthropic", "name": "Anthropic · Claude", "models": [{"id": "claude-opus-5-5"}]},
+            {"id": "glm", "name": "GLM · Z.ai", "models": [{"id": "glm-5.4"}]},
+            {"id": "openrouter", "name": "OpenRouter", "he": "אופן ראוטר", "models": [
+                {"id": "anthropic/claude-opus-5.5"}, {"id": "z-ai/glm-5.4"}]}]}
+        with unittest.mock.patch.dict(commands.route._CACHE, doc=doc):
+            for t in ("הגדר אופוס אנטרופיק", "הגדר אופוס דסקטופ", "הגדר אופוס אופן ראוטר", "set opus anthropic", "הגדר גלם openrouter"):
+                self.assertEqual(self.p(t), ("model", t.split(None, 1)[1]), t)
+            self.assertEqual(self.p("הגדר מודל אופוס אופן ראוטר"), ("model", "אופוס אופן ראוטר"))
+            self.assertEqual(self.p("הגדר אופוס אנטרופיק לכל השיחות"), ("model_all", "אופוס אנטרופיק"))
+            for t in ("הגדר תזכורת למחר", "הגדר אופוס כמנהל", "set opus aside", "הגדר עזריה", "הגדר אופוס אנטרופיק ותבדוק",
+                      # the second reader: talk that set the whole group's model
+                      "תגדיר את קלוד לכולם", "set claude for all", "set claude desktop for all", "Set Claude Desktop",
+                      "תגדיר את ג'מיני", "set openrouter auto", "הגדר ספק קלוד אופן תשלום"):
+                self.assertIsNone(self.p(t), t)
+            self.assertIsNone(self.p("הגדר אופוס אנטרופיק", reply_to=55), "a reply to a session is its next words")
+            self.assertEqual(self.p("\u2066set opus anthropic\u2069"), ("model", "opus anthropic"), "copied from the list")
+            for t, name in (("ספקים אופוס", "אופוס"), ("ספקים של אופוס?", "אופוס"), ("הספקים לאופוס", "אופוס"),
+                            ("providers opus", "opus"), ("ספקים glm", "glm"), ("ספקים דיפ סיק", "דיפ סיק")):
+                self.assertEqual(self.p(t), ("providers", name), t)
+            for t in ("ספקים", "ספקים פז", "ספקים גוגל", "ספקים של גלם", "ספקים אופוס יקרים", "ספקים של החודש"):       # suppliers: his message
+                self.assertIsNone(self.p(t), t)
+            self.assertIsNone(self.p("הגדר אופוס אנטרופיק", out=False))     # nobody the office named
+
     def test_set_model_in_his_words_is_the_same_command(self):          # DGO-3338, msg 4718: «הגדר מודל אופוס»
         self.assertEqual(self.p("הגדר מודל אופוס"), ("model", "אופוס"))
         self.assertEqual(self.p("הגדר מודל deepseek"), ("model", "deepseek"))
@@ -221,7 +243,7 @@ class Parse(unittest.TestCase):
         try:
             self.assertEqual(commands.parse(dict(named, text="מצב")), ("status", ""))   # a named person: the words
             self.assertIsNone(commands.parse(named))                                    # … never the command line
-            os.environ["GROUP_OWNER_IDS"] = "249080408, 555"
+            os.environ["GROUP_OWNER_IDS"] = "240000008, 555"
             self.assertEqual(commands.parse(named), ("dgo", "status"))                  # the owner, as declared
         finally:
             commands.commanders = saved
@@ -229,9 +251,9 @@ class Parse(unittest.TestCase):
 
     def test_the_declared_owner_commands_where_nothing_is_his_accounts(self):
         """A group heard through the bot: no message is `out`, and nobody may be named — his id is enough."""
-        his = dict(ev(1, "מצב", out=False)["data"], sender_id=249080408)
+        his = dict(ev(1, "מצב", out=False)["data"], sender_id=240000008)
         self.assertIsNone(commands.parse(his))
-        os.environ["GROUP_OWNER_IDS"] = "249080408"
+        os.environ["GROUP_OWNER_IDS"] = "240000008"
         try:
             self.assertEqual(commands.parse(his), ("status", ""))
             self.assertEqual(commands.parse(dict(his, text="משימה: לבדוק")), ("task", "לבדוק"))
@@ -411,18 +433,47 @@ class Tables(unittest.TestCase):
         self.assertIn("did NOT go out", ctx.delivered[0])
         self.assertEqual(desk.load(self.r, GROUP, 306)["state"], "received")
 
-    def test_forward_posts_the_table_then_hands_it_over_even_when_the_door_is_busy(self):
-        ctx = Ctx(self.r, door_fails=2)
-        e = ev(307, "קדימה אחרי הפגישה האחרונה bs101")
+    def test_a_table_that_did_not_go_out_is_handed_over_even_when_the_door_is_busy(self):
+        ctx = Ctx(self.r, bot=Bot(down=True), door_fails=2)
+        e = ev(307, "מצב")
         with_record(self.r, e)
         got = in_thread(lambda: commands.take(self.r, e, "TG: ED 12:00 UTC msg 307", ctx))
         self.assertFalse(got["deliver"])
         self.assertEqual(len(ctx.delivered), 1)
         self.assertEqual(ctx.paused, [10, 20])                       # tried again, not dropped
-        handed = ctx.delivered[0]
-        self.assertTrue(handed.startswith("TG: ED 12:00 UTC msg 307"))
-        self.assertIn("«אחרי הפגישה האחרונה bs101»", handed)
-        self.assertIn("ALREADY posted", handed)
+        self.assertTrue(ctx.delivered[0].startswith("TG: ED 12:00 UTC msg 307"))
+
+    def test_forward_is_his_message_with_the_operative_it_stands_for(self):
+        """Msg 7401 (DGO-4004): no table and no words of the relay's — whoever answers reads the operative and does it."""
+        ran, keep = [], (route.usable, route.run, route.kept_model)
+        route.usable = lambda name, door: name == "opus"
+        route.run = lambda ev, name, words, line, ctx: ran.append((name, words, line))
+        try:
+            for i, text in enumerate(("קדימה", "יאללה קדימה!", " קדימה. ")):
+                route.kept_model = lambda: "opus"                                   # the group's model: a session of its own
+                ctx, e = Ctx(self.r), ev(330 + i, text)
+                ctx.door = lambda *a: {}
+                with_record(self.r, e)
+                got = commands.take(self.r, e, "TG: ED msg 330", ctx)
+                [t.join(5) for t in threading.enumerate() if t.name.startswith("route-")]
+                self.assertFalse(got["deliver"])
+                name, words, line = ran.pop()
+                self.assertEqual((name, words.strip()), ("opus", text.strip()))
+                self.assertTrue(line.startswith("TG: ED msg 330") and line.endswith(commands.FORWARD_SAYS), line)
+                self.assertEqual((ctx.bot.said, ctx.delivered), ([], []))
+                route.kept_model = lambda: route.OFF_KEPT                           # Azaria herself: the same line
+                got = commands.take(self.r, ev(340 + i, text), "TG: ED msg 340", ctx)
+                self.assertEqual(got, {"mark": "", "note": commands.FORWARD_SAYS})
+            for i, (text, more) in enumerate((("קדימה תתקן את זה", {}), ("קדימה", {"reply_to": 55}), ("קדימה?", {}))):
+                self.assertIsNone(commands.take(self.r, ev(350 + i, text, **more), "TG: ED", Ctx(self.r)), text)   # a word
+        finally:
+            route.usable, route.run, route.kept_model = keep
+
+    def test_the_operative_of_forward_is_his_words(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "..", "..", "operatives", "operatives", "office.forward.md"), encoding="utf-8") as fh:
+            body = fh.read().split("---\n", 2)[2]
+        self.assertEqual(body.strip(), "מה עם כל העבודה וכל שאר הדברים תסרוק את כל המשימות ותארגן הכל לכל הנושאים שנשאר להשלים")
 
     def test_a_replayed_table_command_is_not_run_twice(self):
         ctx = Ctx(self.r)
@@ -750,18 +801,18 @@ class PeopleWhoMayCommand(unittest.TestCase):
 
 class HerdOwnerAndRefusal(unittest.TestCase):
     """DGO-3869: Examplex's group, heard through its bot (GROUP_OWNER_IDS empty, access.people []), heard no one's command:
-    the herd owner's «הגדר מודל גמיני» (sender_id 249080408) parsed None and went on as plain words to a Claude door. The
+    the herd owner's «הגדר מודל גמיני» (sender_id 240000008) parsed None and went on as plain words to a Claude door. The
     office that set it up writes its owner into its .env (GROUP_HERD_OWNER_IDS) and its group hears him; anyone else's
     command words get one line — who gives commands here, and where a person is added — never plain words to a model."""
 
-    HIM, MEMBER = 249080408, 5001
+    HIM, MEMBER = 240000008, 5001
 
     def setUp(self):
         import tempfile
         self.dir = tempfile.mkdtemp()
         self.saved = {k: os.environ.get(k) for k in ("GROUP_HERD_OWNER_IDS", "AZARIA_GROUP_DATA", "GROUP_OWNER_IDS",
                                                      "RELAY_SOURCE", "DGO_OFFICE_ID")}
-        os.environ.update(GROUP_HERD_OWNER_IDS="249080408", AZARIA_GROUP_DATA=self.dir, RELAY_SOURCE="bot",
+        os.environ.update(GROUP_HERD_OWNER_IDS="240000008", AZARIA_GROUP_DATA=self.dir, RELAY_SOURCE="bot",
                           DGO_OFFICE_ID="examplex")
         os.environ.pop("GROUP_OWNER_IDS", None)
         self.write({"people": [], "only_approved": False})
@@ -815,7 +866,7 @@ class HerdOwnerAndRefusal(unittest.TestCase):
         self.assertEqual(commands.parse(dict(his, text="מצב")), ("status", ""))
         self.assertIsNone(commands.parse(dict(his, text="dgo status")), "the dgo line stays the office owner's")
         self.assertIsNone(commands.parse(dict(his, sender_id=self.MEMBER)), "anyone else: no command")
-        os.environ["GROUP_HERD_OWNER_IDS"] = "77700011, 249080408"     # several, as the converging office names them
+        os.environ["GROUP_HERD_OWNER_IDS"] = "77700011, 240000008"     # several, as the converging office names them
         self.assertEqual(commands.parse(dict(his, sender_id=77700011)), ("model", "גמיני"))
         os.environ.pop("GROUP_HERD_OWNER_IDS")
         self.assertIsNone(commands.parse(his), "an office nobody set up: no herd owner")
@@ -910,7 +961,7 @@ class HerdOwnerAndRefusal(unittest.TestCase):
         for who in ("בעל הלשכה", "מנהל העדר", "משה", "אדם נוסף אחד"):
             self.assertIn(who, line)
         os.environ.pop("GROUP_OWNER_IDS")
-        self.write({"people": ["249080408 דנה (לדוגמה)"]})
+        self.write({"people": ["240000008 דנה (לדוגמה)"]})
         line = commands.refusal_line()
         self.assertIn("דנה (לדוגמה)", line)
         self.assertNotIn("מנהל העדר", line, "named already: once")

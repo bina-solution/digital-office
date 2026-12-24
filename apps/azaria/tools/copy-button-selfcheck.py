@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """copy-button-selfcheck — does a message's copy button still copy inside a CROSS-ORIGIN frame?
 
-    python3 apps/bina-ds/tools/copy-button-selfcheck.py [--app http://bina.localhost:3080] [--ip 93.184.216.4]
-                                                        [--container bina-ds-<office>]
+    python3 apps/azaria/tools/copy-button-selfcheck.py [--app http://bina.localhost:3080] [--ip 93.184.216.4]
+                                                        [--container azaria-<office>]
 
 The owner, 2026-10-09 14:50, with the toolbar's own tooltip „העתקה" showing under a message:
 «העתקה לא עובד». His window was this office's בינה framed by ANOTHER office's console. A remote tile
@@ -28,9 +28,9 @@ A sentinel is put in the clipboard first, so "nothing happened" is visible rathe
 Guarded for a machine that cannot run it (no playwright, no browser, no app answering): it says
 "not run" and exits 0, so a gate suite may call it anywhere. Exit 1 only when the copy did not land.
 
-Measured 2026-10-09, this office, Chrome/154, against the running bina-ds:
+Measured 2026-10-09, this office, Chrome/154, against the running azaria:
   · stock bundle  — writeText: NotAllowedError; clipboard after the click: the sentinel (nothing).
-  · with the fallback (apps/bina-ds/harness/customize.sh) — same refusal; clipboard: the message.
+  · with the fallback (apps/azaria/harness/customize.sh) — same refusal; clipboard: the message.
 """
 import argparse
 import http.server
@@ -87,7 +87,7 @@ def main():
     ip = args.ip
     if not ip:
         for candidate in (os.environ.get("COPY_SELFCHECK_CONTAINER"),
-                          f"bina-ds-{os.environ.get('DEPLOYMENT_NAME', '')}".strip("-")):
+                          f"azaria-{os.environ.get('DEPLOYMENT_NAME', '')}".strip("-")):
             try:
                 ip = socket.gethostbyname(candidate)
                 break

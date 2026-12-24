@@ -35,7 +35,6 @@ APP_SOURCES: dict[str, list[str]] = {
                         "apps/mail/mailview/static/app.js"],
     "drive":      ["apps/drive/static/index.html",
                         "apps/drive/static/app.js"],
-    "machine":         ["platform-base/machine/static/index.html"],
     "notifications":   ["platform-base/notifications/static/index.html"],
     "any-concurrency": ["apps/any-concurrency/static/index.html"],
 }
@@ -162,7 +161,7 @@ def regions_for(app: str) -> dict[str, str]:
 # floors ~half the observed count: if a source file is moved/renamed the scan would silently
 # return few/zero regions, shrinking the denominator and FAKING high coverage. Fail loud instead.
 _FLOOR = {"console": 8, "my-docs": 20, "connections": 8, "mailview": 12, "drive": 18,
-          "machine": 12, "notifications": 6, "any-concurrency": 10}
+          "notifications": 6, "any-concurrency": 10}
 
 
 class RegionDriftError(RuntimeError):

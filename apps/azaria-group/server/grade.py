@@ -305,6 +305,12 @@ def grade(relay, account, now: float, account_known: bool = True, bot=None, bot_
             else:
                 lines.append("refusing (short so far): " + text)
                 he.append("מסרבת לרגע: " + text_he)
+        one = relay.get("apart")                 # the others go in, and the session is well: this one alone waits (DGO-4003)
+        if one and now - parse(one.get("since")) >= REFUSING_S:
+            problem(1, "msg %s stands apart: the answering session refuses it for %s while it takes the others: %s"
+                       % (one.get("msg"), ago(now - parse(one.get("since"))), (one.get("why") or "")[:160]),
+                    "הודעה %s עומדת בצד: השיחה שעונה לא לוקחת אותה כבר %s, ואת האחרות כן: %s"
+                    % (one.get("msg"), ago_he(now - parse(one.get("since"))), why_he(one.get("why"))))
         # the relay's own rule (silent_now): a REQUEST it handed on that is still open and unanswered — a «תודה» or
         # members talking leave nothing awaiting (the second reader: graded on any message, this said ⚠️ for nothing)
         aw = relay.get("awaiting") or {}

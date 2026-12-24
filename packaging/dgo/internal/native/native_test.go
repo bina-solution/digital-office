@@ -19,7 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/edge"
+	"github.com/bina-solution/digital-office/apps/dgo-extend/core/extend"
+	edge "github.com/bina-solution/digital-office/platform-base/traefik/core"
 )
 
 // files writes each path under dir.
@@ -63,6 +64,8 @@ func TestTheFirstScreenOverTheCoresSockets(t *testing.T) {
 		"platform.state.yaml":                      "schema_version: 1\napps:\n  console: { enabled: true }\n  dgo-extend: { enabled: true }\n",
 		"platform-base/console/app.json":           `{"id": "console", "layer": 2}`,
 		"apps/dgo-extend/app.json":                 `{"id": "dgo-extend", "layer": 3, "core": true}`,
+		"apps/dgo-extend/static/index.html":        "<!doctype html><html><head><title>הרחבת הלשכה</title></head></html>",
+		"apps/dgo-extend/static/connect.html":      "<!doctype html><title>צימוד לשכה</title>",
 		".generated/registry/console.modules.yaml": "[]\n",
 	})
 	static := filepath.Join(t.TempDir(), "static")
@@ -161,6 +164,26 @@ func TestTheFirstScreenOverTheCoresSockets(t *testing.T) {
 	}
 	if code, body := send("GET", "/api/office", ""); code != http.StatusOK || !strings.Contains(body, `"name":"the phone"`) || !strings.Contains(body, `"installed":true`) {
 		t.Fatalf("the brand line's record = %d %s", code, body)
+	}
+
+	// «הרחבת הלשכה» as the Android app opens it (AppsActivity: the console's address and the tile's /a/dgo-extend/):
+	// a phone that waits for an invite lands on the pairing screen INSIDE the app — never on the console's own
+	// /connect, the shell that says «אין מסכים זמינים» (msg 7409, DGO-4042)
+	req, err := http.NewRequest("GET", "http://console.localhost:8080/a/dgo-extend/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(&http.Cookie{Name: "dgo_session", Value: "ok"})
+	res, err := over(filepath.Join(dir, EdgeSocket)).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if loc := res.Header.Get("Location"); res.StatusCode != http.StatusFound || loc != "/a/dgo-extend/connect" {
+		t.Fatalf("«הרחבת הלשכה» = %d → %q, want the pairing screen /a/dgo-extend/connect", res.StatusCode, loc)
+	}
+	if code, body := ask("/a/dgo-extend/connect", "ok"); code != http.StatusOK || !strings.Contains(body, "צימוד לשכה") {
+		t.Fatalf("the pairing screen = %d %q", code, body)
 	}
 }
 
@@ -283,10 +306,10 @@ func TestOnlyTheOwnersAppsBringTheMachineAtStart(t *testing.T) {
 	core := "  connections: { state: enabled, by: core }\n  computers: { state: enabled, by: core }\n" +
 		"  notifications: { state: enabled, by: core }\n  dgo-extend: { state: enabled, by: core }\n"
 	state(core)
-	if on := machineApps(root); len(on) != 4 {
+	if on := machineApps(root, nil); len(on) != 4 {
 		t.Fatalf("the plumbing is the machine's: %v", on)
 	}
-	if on := startApps(root); len(on) != 0 {
+	if on := startApps(root, nil); len(on) != 0 {
 		t.Fatalf("the plumbing alone brought the machine at start: %v", on)
 	}
 	m := coreMachine{wanted: filepath.Join(dir, MachineWanted), refused: filepath.Join(dir, MachineRefused)}
@@ -295,16 +318,16 @@ func TestOnlyTheOwnersAppsBringTheMachineAtStart(t *testing.T) {
 	}
 	// a fresh phone's state says no `by` at all: the same
 	state("  connections: { enabled: true }\n  dgo-extend: { enabled: true }\n")
-	if on := startApps(root); len(on) != 0 {
+	if on := startApps(root, nil); len(on) != 0 {
 		t.Fatalf("the plumbing (no by) brought the machine at start: %v", on)
 	}
 	// an app the owner runs there brings it back; so does plumbing the owner or the machine enabled
 	state(core + "  notes: { state: enabled, by: owner }\n")
-	if on := startApps(root); strings.Join(on, ",") != "notes" {
+	if on := startApps(root, nil); strings.Join(on, ",") != "notes" {
 		t.Fatalf("at start = %v, want notes", on)
 	}
 	state("  dgo-extend: { state: enabled, by: machine }\n  computers: { state: enabled, by: owner }\n")
-	if on := startApps(root); strings.Join(on, ",") != "dgo-extend,computers" {
+	if on := startApps(root, nil); strings.Join(on, ",") != "dgo-extend,computers" {
 		t.Fatalf("at start = %v, want dgo-extend (by: machine) and computers (by: owner)", on)
 	}
 }
@@ -388,7 +411,7 @@ func TestThePlumbingIsWhatTheCoreStateRunsInContainers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	on := machineApps(root)
+	on := machineApps(root, nil)
 	sort.Strings(on)
 	var want []string
 	for id := range machinePlumbing {
@@ -398,7 +421,7 @@ func TestThePlumbingIsWhatTheCoreStateRunsInContainers(t *testing.T) {
 	if strings.Join(on, ",") != strings.Join(want, ",") {
 		t.Fatalf("the core state's container apps = %v, machinePlumbing = %v: name the new one, or say why it is not plumbing", on, want)
 	}
-	if got := startApps(root); len(got) != 0 {
+	if got := startApps(root, nil); len(got) != 0 {
 		t.Fatalf("the core state alone asks for the machine at start: %v", got)
 	}
 }
@@ -424,7 +447,7 @@ func TestTheMachinesAppsWakeIt(t *testing.T) {
 		}
 	}
 	state("  console: { enabled: true }\n  notes: { state: enabled, by: wizard }\n")
-	if on := machineApps(root); len(on) != 0 {
+	if on := machineApps(root, nil); len(on) != 0 {
 		t.Fatalf("no app of the machine's: %v", on)
 	}
 	if _, has := wake("notes.localhost", false); has {
@@ -433,14 +456,14 @@ func TestTheMachinesAppsWakeIt(t *testing.T) {
 	// the core office's own dgo-extend runs in containers, which only the machine has: the machine's, and its
 	// host wakes it; the console, which the core answers itself, is not, compose or not
 	state("  console: { enabled: true }\n  dgo-extend: { enabled: true }\n  notes: { state: enabled, by: wizard }\n")
-	if on := machineApps(root); strings.Join(on, ",") != "dgo-extend" {
+	if on := machineApps(root, nil); strings.Join(on, ",") != "dgo-extend" {
 		t.Fatalf("the machine's apps = %v, want dgo-extend", on)
 	}
 	if _, has := wake("dgo-extend.localhost", false); !has {
 		t.Fatal("the core office's dgo-extend does not wake the machine")
 	}
 	state("  console: { enabled: true }\n  n8n: { state: enabled, by: machine }\n  indox: { state: disabled, by: machine }\n")
-	if on := machineApps(root); strings.Join(on, ",") != "n8n" {
+	if on := machineApps(root, nil); strings.Join(on, ",") != "n8n" {
 		t.Fatalf("the machine's apps = %v, want n8n", on)
 	}
 	for _, c := range []struct {
@@ -751,7 +774,7 @@ func TestThePhonesJoinIsTheCoresOwn(t *testing.T) {
 	for _, k := range []string{"DGO_JOIN", "DGO_JOIN_PIN", "DGO_JOIN_DIRECTION", "DGO_OFFICE_ID", "DGO_OFFICE_LABEL"} {
 		t.Setenv(k, "")
 	}
-	j, doors := joinOf(t.TempDir(), t.TempDir(), t.Logf)
+	j, doors := joinOf(t.TempDir(), t.TempDir(), extend.Config{}, nil, t.Logf)
 	if j == nil || doors["dgo-extend"] == nil {
 		t.Fatalf("no DGO_JOIN: the screen is still the core's: %v %v", j, doors)
 	}
@@ -762,7 +785,7 @@ func TestThePhonesJoinIsTheCoresOwn(t *testing.T) {
 	t.Setenv("DGO_JOIN", "https://link.staging.digital-office.co.il")
 	t.Setenv("DGO_JOIN_DIRECTION", "use")
 	dir := t.TempDir()
-	j, doors = joinOf(t.TempDir(), dir, t.Logf)
+	j, doors = joinOf(t.TempDir(), dir, extend.Config{}, nil, t.Logf)
 	if j == nil || doors["dgo-extend"] == nil || len(doors) != 1 {
 		t.Fatalf("declared: %v %v", j, doors)
 	}
@@ -780,7 +803,7 @@ func TestThePhonesJoinIsTheCoresOwn(t *testing.T) {
 	}
 
 	t.Setenv("DGO_JOIN", "http://link.staging.digital-office.co.il") // not https: said, never asked
-	j, _ = joinOf(t.TempDir(), t.TempDir(), t.Logf)
+	j, _ = joinOf(t.TempDir(), t.TempDir(), extend.Config{}, nil, t.Logf)
 	if st := j.Step(context.Background()); st["state"] != "invalid" || st["error"] == "" {
 		t.Fatalf("a declaration the core cannot read: %v", st)
 	}

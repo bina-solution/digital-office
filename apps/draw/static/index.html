@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ציור</title>
+<link rel="stylesheet" href="static/app.css">
+</head>
+<body>
+<div class="wrap">
+  <h1>ציור</h1>
+  <p class="sub">תמונה מהטקסט, על המחשב של הלשכה — בלי API חיצוני. ציור לוקח כמה דקות.</p>
+
+  <form class="card" id="ask">
+    <label for="prompt">מה לצייר</label>
+    <textarea id="prompt" placeholder="בית אבן קטן על גבעה בגליל בשעת בין הערביים, אור זהוב, צילום ריאלי"></textarea>
+    <div class="row">
+      <div class="field">
+        <label for="size">גודל</label>
+        <select id="size">
+          <option value="512">512×512</option>
+          <option value="768">768×768</option>
+          <option value="1024">1024×1024</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="steps">שלבי דגימה</label>
+        <select id="steps">
+          <option value="4" selected>4 — מומלץ</option>
+          <option value="6">6 — איטי יותר, קצת אחר</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="seed">זרע (ריק = אקראי)</label>
+        <input id="seed" type="number" min="0" placeholder="42">
+      </div>
+      <button id="go" type="submit">צייר</button>
+    </div>
+    <div class="status" id="status"></div>
+    <div class="hint">המודל: FLUX.3 Image Klein (4 שלבים)<span id="device"></span>.</div>
+  </form>
+
+  <div class="stage">
+    <div class="frame" id="frame"><div class="empty">התמונה שתיווצר תופיע כאן</div></div>
+    <div class="card" style="margin:0">
+      <label>התמונות האחרונות</label>
+      <div class="gallery" id="gallery"></div>
+      <div class="meta" id="meta"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let busy = false;
+let pollSaid = "";   // the last line loadStatus() wrote into #status: the only one it may clear
+
+async function loadStatus() {
+  try {
+    const r = await fetch("api/status", { cache: "no-store" });
+    const s = await r.json();
+    if (!s.ready) {
+      const missing = (s.weights || []).filter(w => !w.present).map(w => w.file).join(", ");
+      $("status").innerHTML = "המשקולות עדיין יורדות: <b>" + (missing || "—") + "</b> — הציור ייפתח כשהן כאן.";
+      $("go").disabled = true;
+      return;
+    }
+    // where it draws, as the engine found it: the GPU's own name, or the processor (never a sentence written ahead)
+    $("device").textContent = s.gpu ? " על הכרטיס הגרפי, " + String(s.gpu.description || "").replace(/\s*\([^()]*\)$/, "")
+                                    : " על המעבד";
+    // a drawing ordered elsewhere (Azaria, the CLI) or another app holding the card: said, and the button waits. The
+    // poll clears only a line it wrote itself, never «מוכן…» or «לא הצליח…» of the page's own drawing. A hold of
+    // 0.0 GiB is a hold too: the server refuses on «not None», and so does this.
+    const held = s.card ? s.card.held_by_another : null;
+    const blocked = !!s.busy || held != null;
+    if (!busy) {
+      const say = s.busy ? "מצייר עכשיו ציור אחר — אפשר לבקש כשהוא נגמר."
+        : held != null ? "הכרטיס הגרפי תפוס כרגע ביישום אחר (" + held + " GiB) — נסו שוב בעוד כמה דקות." : "";
+      if (say) { $("status").textContent = say; pollSaid = say; }
+      else if (pollSaid && $("status").textContent === pollSaid) { $("status").textContent = ""; pollSaid = ""; }
+    }
+    $("go").disabled = busy || blocked;
+    if (s.last && s.last.ok) {
+      const t = Math.round(s.last.seconds);
+      $("meta").textContent = "התמונה האחרונה: " + Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0") + " דקות · " +
+        (s.count === 1 ? "תמונה אחת" : s.count + " תמונות") + " בלשכה";
+    }
+  } catch (e) { /* the screen says nothing when the app is unreachable */ }
+}
+
+async function loadGallery() {
+  try {
+    const r = await fetch("api/images", { cache: "no-store" });
+    const d = await r.json();
+    $("gallery").innerHTML = (d.images || []).map(i =>
+      '<a href="' + i.url + '" target="_blank" title="' + (i.prompt || "").replace(/"/g, "&quot;") + '">' +
+      '<img src="' + i.url + '" alt="" loading="lazy"></a>').join("");
+  } catch (e) {}
+}
+
+$("ask").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const prompt = $("prompt").value.trim();
+  if (prompt.length < 2) { $("status").textContent = "כתוב מה לצייר."; return; }
+  const size = Number($("size").value);
+  const seedRaw = $("seed").value.trim();
+  busy = true; $("go").disabled = true;
+  const started = Date.now();
+  $("status").innerHTML = "מצייר… (זה לוקח דקות) · <b>0:00</b>";
+  const tick = setInterval(() => {
+    const s = Math.floor((Date.now() - started) / 1000);
+    $("status").innerHTML = "מצייר… (זה לוקח דקות) · <b>" + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + "</b>";
+  }, 1000);
+  try {
+    const r = await fetch("api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: prompt,
+        width: size, height: size,
+        steps: Number($("steps").value),
+        seed: seedRaw === "" ? -1 : Number(seedRaw)
+      })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail || d));
+    $("frame").innerHTML = '<img src="' + d.url + '?t=' + Date.now() + '" alt="">';
+    $("status").innerHTML = "מוכן · <b>" + d.seconds + "</b> שניות · " + d.width + "×" + d.height + " · " + d.steps + " שלבים";
+    loadGallery(); loadStatus();
+  } catch (e) {
+    $("status").textContent = "לא הצליח: " + e.message;
+  } finally {
+    clearInterval(tick); busy = false; $("go").disabled = false;
+  }
+});
+
+loadStatus(); loadGallery();
+// the status again every 20 s: a drawing Azaria ordered, or the card taken by another app, shows here as it happens
+setInterval(() => { if (!document.hidden) loadStatus(); }, 20000);
+</script>
+</body>
+</html>

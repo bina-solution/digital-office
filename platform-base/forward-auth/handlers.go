@@ -24,9 +24,13 @@ type server struct {
 	// configured, never derived from the request: a redirect target built from a request header is
 	// the classic way a login page becomes a phishing hop, and this is the one hop in the flow that
 	// every anonymous caller can ask for.
-	external     string
+	external string
+	// consoleHost is the office's console as the edge serves it (CONSOLE_BASE_URL, FORWARD_AUTH_CONSOLE_HOST); empty,
+	// it is this host's name with `console` in front (consoleURL).
+	consoleHost  string
 	secureCookie bool
 	cookieDomain string
+	underDomain  string // FORWARD_AUTH_SESSION_UNDER (sessionUnder)
 	// suffixes is the office's own host allowlist (`-localhost`, `.example.bina-solutions.co.il`).
 	// It is what bounds a return-to URL to hosts this office actually serves.
 	suffixes []string
@@ -393,8 +397,14 @@ func (s *server) redeemCode(w http.ResponseWriter, r *http.Request) bool {
 	if _, ok := s.store().byName[name]; !ok {
 		return false // removed from the users file since the code was minted
 	}
-	// host-only (no Domain): it is THIS host's cookie, which is the whole point on `.localhost`
-	s.sign.set(w, name, s.secureCookie, "")
+	// host-only (no Domain): it is THIS host's cookie, which is the whole point on `.localhost` — but for the host
+	// named FORWARD_AUTH_SESSION_UNDER and the hosts nested in it, which hold one session together (sessionUnder)
+	under := s.sessionUnder(u.Hostname())
+	if under != "" {
+		// the host's own cookie from before would be sent first and be believed first, revoked or not
+		s.sign.clear(w, s.secureCookie, "")
+	}
+	s.sign.set(w, name, s.secureCookie, under)
 	// the round trip is over: its state goes with it
 	http.SetCookie(w, &http.Cookie{Name: s.stateCookie(), Value: "", Path: "/", MaxAge: -1,
 		HttpOnly: true, Secure: s.secureCookie, SameSite: http.SameSiteLaxMode})
@@ -402,6 +412,20 @@ func (s *server) redeemCode(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, clean, http.StatusFound)
 	return true
+}
+
+// sessionUnder is the domain a hand-off's session cookie is set for at host: FORWARD_AUTH_SESSION_UNDER where host is
+// it or is nested in it, "" (host-only) anywhere else. A phone's console frames each app of a linked office on a host
+// of its own under console.localhost (DGO-4040): one site, whose nested hosts a browser does take a Domain cookie for —
+// `console.localhost` is two labels, not the one it refuses. Without it every app was a trip of the whole page through
+// the sign-in, once each. The edge in front never passes this cookie on to an app.
+func (s *server) sessionUnder(host string) string {
+	d := strings.ToLower(s.underDomain)
+	host = strings.ToLower(host)
+	if d == "" || !strings.Contains(d, ".") || host != d && !strings.HasSuffix(host, "."+d) {
+		return ""
+	}
+	return d
 }
 
 // returnTo is the ONLY place a return-to URL is produced from a request, and it refuses two things
@@ -574,17 +598,9 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		if !okState(st) {
 			st = ""
 		}
-		// Already signed in on this (the auth) host, and sent here by another app host: nothing to
-		// ask — back to it at once, with a code for it (F1). Without a return-to there is nowhere to
-		// send a code, and the form is shown as before. Before the address gate: the session is the proof.
-		if rd != "" {
-			if sess, err := s.session(r); err == nil {
-				if _, ok := s.deviceAt(r, time.Now()); !ok {
-					s.setDevice(w, time.Now()) // signed in before devices existed: marked now (the third reader)
-				}
-				s.sendBack(w, r, sess.User.Name, rd, st)
-				return
-			}
+		// Before the address gate: the session is the proof.
+		if s.onward(w, r, rd, st) {
+			return
 		}
 		// the address gate (access.go, v040-106): the one page a stranger must not see
 		if !s.accessOK(w, r) {
@@ -608,6 +624,29 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, HEAD, POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// onward sends a person who is already signed in on this (the auth) host on their way, and says whether it did: back to
+// the app host that sent them, with a code for it (F1), or — with no return-to — to the office's home. The form used to
+// ask them again there, and a sign-in from the bare page (whose way on is this host's root, which leads to /login)
+// ended on the form it had just passed (the owner's msg 7120, DGO-3978). `as=other` asks for the form itself: to sign in
+// as someone else in this browser (the account page's link), kept by the links between the two forms.
+func (s *server) onward(w http.ResponseWriter, r *http.Request, rd, st string) bool {
+	if r.URL.Query().Get("as") == "other" {
+		return false
+	}
+	sess, err := s.session(r)
+	if err != nil {
+		return false
+	}
+	if _, ok := s.deviceAt(r, time.Now()); !ok {
+		s.setDevice(w, time.Now()) // signed in before devices existed: marked now (the third reader)
+	}
+	if rd == "" {
+		rd, st = s.homeURL(), ""
+	}
+	s.sendBack(w, r, sess.User.Name, rd, st)
+	return true
 }
 
 func (s *server) doLogin(w http.ResponseWriter, r *http.Request) {

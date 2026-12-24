@@ -103,6 +103,232 @@ def connect():
     return True
 
 
+# libatspi gives each call to an app 0.8 s once it has known the app for 15 s, and a call that is not answered in it
+# is not an error everywhere: a name comes back EMPTY, a count 0 (atspi-misc.c: method_call_timeout 800). A reader
+# that stays up then reads «no app», «no composer», «not focused» off an app that is merely slow. Measured on the HP
+# side by side — the same seconds, the same app, a read every 2 s: 2026-12-23 10:05–10:09Z at load 36–44, with 0.8 s
+# 54 reads of which 3 said «app» and 1 a composer with no name; with 4 s 52 reads, every one right (the slowest whole
+# read 10.0 s). And 06:09Z at load 31: 8 of 104 names empty against 0 of 102, the slowest call 3.7 s. So a call may
+# be given up to CALL_MS — by whoever asks for it (call_time): loading libatspi changes nothing. The tree's server names
+# its least for every question for now (tree.answer, and its note: 4 s named once a question held the server 30–58 s
+# under a stalled app — a call's time is to be fitted at each call first). The app's first STARTUP_MS stay libatspi's.
+CALL_MS, STARTUP_MS, CALL_MIN_MS = 4000, 15000, 800
+_call_s = CALL_MIN_MS / 1000.0   # what libatspi was last told ONE call may take (call_time), in seconds
+
+
+def call_time(ms, most=CALL_MS):
+    """libatspi's time for each call from here on, `most` at most (CALL_MS; the tree's one patient call names its own,
+    Tree._pulse) and never under its own 0.8 s; what was set, or None where this libatspi cannot be told (its 0.8 s
+    then, as it was). What was set is kept (unanswered_s): a call that ran out is told by the time it was GIVEN."""
+    global _call_s
+    try:
+        ms = int(max(CALL_MIN_MS, min(most, ms)))
+        Atspi.set_timeout(ms, STARTUP_MS)
+    except Exception:                             # noqa: BLE001 — no libatspi yet, or one without the call
+        return None
+    _call_s = ms / 1000.0
+    return ms
+
+
+# A READ THE APP DID NOT ANSWER IS NOT THE PAGE'S WORD (DGO-3982). libatspi says nothing when a property's read runs
+# out of its 0.8 s: a name comes back «», a count 0 or -1 — the very values of a button with no name and a box with no
+# text. Read as the page's word, one such call made a composer «not there» (its name did not match), a «Send» «not in
+# the row», an empty box, and a text of 6,262 characters «another text» (the HP, 2026-12-23 16:26Z: the box read 1,469,
+# then 6,011, then 5,417 of them in three looks, «Send» shown — and the start was refused and undone; a long text is
+# some hundreds of such reads, so one of them fails nearly every time). What tells the two apart is the time: an
+# answer that says «nothing» comes when the app runs, a read that ran out comes after the whole of libatspi's wait.
+# So a read that came back as nothing only after UNANSWERED_S is asked again, ASKS times at most — and still nothing,
+# it is Unanswered: its reader says «read failed twice …», the words every caller already takes for «not known, ask
+# again», never «not there». A read answered «nothing» in less is the page's word, as it always was.
+# WHICH reads say nothing (libatspi's own source, and what the tree's log shows): a property (a name «», a count 0 or
+# -1), a child (None), a search (no match), a node's states (a set that names none of them). A role, a document's
+# attribute, an action and a focus RAISE «timeout from dbind» — those were never the page's word.
+# A call libatspi gave up on comes back after its WHOLE wait (0.8 s, CALL_MIN_MS), never sooner; UNANSWERED_S stands a
+# little under it for the clock's own grain, so an answer of «nothing» is taken for unanswered only in that last 0.05 s.
+ASKS, UNANSWERED_S = 3, 0.75
+NONE_FOUND = ([], None)   # a search's «nothing»
+DRAWN = 3                 # showing buttons a window with a drawn page has at the least (Reader._drawn)
+
+
+class Unanswered(Exception):
+    """A read the app did not answer: nothing is known of what it would have said."""
+
+
+_until = None             # when the question being answered ends (ask_until): nothing is asked AGAIN after it
+
+
+def ask_until(t):
+    """The clock's time after which `asked` asks nothing a second time — the tree's server names its question's end at
+    every question (None: it has none). The reader's own reads (the row's names, the page's) have no other way to it."""
+    global _until
+    _until = t if isinstance(t, (int, float)) else None
+
+
+# A CALL IS GIVEN THE TIME THE APP IS MEASURED TO NEED (DGO-3982). 0.8 s is right for an app that answers in 20 ms. On
+# the HP 2026-12-23 20:40–20:56Z the app answered ONE cheap call after 0.7–11.3 s, 3.6 s in the middle (70 of 89 asks;
+# the tree's own server had a processor 1 s in 37): alive, and at 0.8 s a call EVERY call ran out — for two hours no
+# question was answered, whatever was asked. So the tree names, per question, how long one call may take (patience:
+# from what its one cheap call just took, Tree._pulse), and each guarded read names libatspi's time AGAIN before it
+# asks (fit): that patience, cut to what the question's asker still has (FIT_KEEPS for the way back) — a question's
+# reads never add up past its own end (none is begun once it is over: over), which 4 s for every call did. Named
+# before the call and never while it runs: a read that came back «nothing» is told «not answered» by the wait it was
+# GIVEN (unanswered_s), so that wait must be known exactly.
+FIT_KEEPS = 1.0
+_patience = 0.0           # how long ONE call may take in the question being answered (patience); 0: libatspi's 0.8 s
+
+
+def unanswered_s():
+    """How long a call lasted that libatspi gave up on: the whole wait it was given (call_time), a little under it for
+    the clock's own grain — UNANSWERED_S for libatspi's own 0.8 s."""
+    return max(UNANSWERED_S, _call_s - 0.05)
+
+
+def patience(s):
+    """How long ONE call may take from here on (seconds; the tree names it at every question, 0: libatspi's 0.8 s)."""
+    global _patience
+    global _pressed
+    _pressed = False                              # (a question's own: named at its start — nothing pressed yet)
+    try:
+        _patience = max(0.0, float(s or 0.0))
+    except (TypeError, ValueError):
+        _patience = 0.0
+
+
+def fit():
+    """Name libatspi's time for the NEXT call: the patience named, cut to what the question's asker has left, never
+    under libatspi's 0.8 s. No patience named (an app that answers at once), or a question with no end: nothing is
+    named, the 0.8 s its question began with stand."""
+    if _patience * 1000.0 <= CALL_MIN_MS or _until is None:
+        return None
+    return call_time(int(max(0.0, min(_patience, _until - time.time() - FIT_KEEPS)) * 1000), most=int(_patience * 1000))
+
+
+_pressed = False          # the question being answered has PRESSED something (fit_calls): its reads are never cut
+
+
+def over():
+    """A patience is named and less than FIT_KEEPS of the question's asker's listening is left: no read is BEGUN any
+    more (asked, fit_calls). With no patience named nothing is ever over: every call is libatspi's own, as it was.
+    NOR ONCE THE QUESTION HAS PRESSED: a press may have opened a menu, and what closes it reads first — its button's
+    actions, whether it is still up. Cut, the menu stayed up over the next conversation, where the same reads at
+    0.8 s each used to close it, late (the reader: open_window, set_folder, the model's _after_error)."""
+    return (_patience * 1000.0 > CALL_MIN_MS and not _pressed and _until is not None
+            and time.time() > _until - FIT_KEEPS)
+
+
+class Error(Unanswered):
+    """A read NOT MADE: its question's time was over (fit_calls). Named and worded as libatspi's own timeout is —
+    «Error: atspi_error: timeout from dbind …» is what every reader of a failed call already takes for «not answered:
+    no verdict, ask again» (the tree's answers, the drive's TREE_LATE) — and an Unanswered: whoever keeps a node keeps
+    it, for nothing was even asked of it."""
+
+
+OVER = "atspi_error: timeout from dbind (not asked: its question's time is over)"
+
+# EVERY call to the app names its own time first — not only the guarded reads. The tree walks menus, rows and title
+# bars with plain calls, one after another; given a patient time once, a chain of them under an app that stopped
+# answering adds up to (how many) × (that time), long past its question's end — what 4 s for every call did on
+# 2026-12-23 11:38–11:42Z (five reads held the server 30–58 s, the questions behind them «late»). So the methods
+# through which the tree and this reader reach the app are wrapped once, on libatspi's own classes: fit(), then the
+# call. And a READ is not begun at all once the question's time is over (over; Error) — the patient calls before it
+# used what there was, and the rest of a chain at 0.8 s each would run past its asker's end AND leave an app that is
+# merely slow that many calls to work off, nobody listening (the reader: 12 names with 6 s left ended 7.8 s past the
+# end). What ACTS is never cut (ACTS): a press not made must never read as one that may have landed — its own flow
+# decides whether there is time for it (the tree's PRESS_KEEPS). With no patience named — every question of an app
+# that answers at once, and every call outside a question — fit() names nothing, nothing is over, and the call is
+# libatspi's own, as it was. Each call that went is counted (calls): what a question costs the app is its roundtrips.
+FITTED = {"Accessible": ("get_name", "get_description", "get_state_set", "get_parent", "get_child_count",
+                         "get_child_at_index", "get_role", "get_role_name", "get_attributes", "get_action_iface"),
+          "Collection": ("get_matches", "get_matches_to", "get_matches_from"),
+          "Action": ("do_action", "get_n_actions", "get_action_name"),
+          "Component": ("grab_focus",), "Document": ("get_document_attribute_value",)}
+ACTS = ("do_action", "grab_focus")
+_calls = 0                # how many wrapped calls went to the app since this module was loaded (calls)
+
+
+def calls():
+    """How many calls went to the app through the wrapped methods so far (fit_calls) — a question's roundtrips are the
+    difference between two reads of this."""
+    return _calls
+
+
+def _went(press):
+    """A wrapped call is going to the app (fit_calls): its time named, counted — and a press remembered (over)."""
+    global _calls, _pressed
+    fit()
+    _calls += 1
+    if press:
+        _pressed = True
+
+
+def fit_calls():
+    """Wrap them (the note above); how many are wrapped now. Once per method — asked again, nothing is wrapped twice;
+    a libatspi not loaded yet, or a class without the method: left as it is. The classes are libatspi's, one set a
+    process: wrapped already by an earlier copy of THIS module (a second tree in one process loads its own), they
+    follow the copy that asked last — its patience, its question's end, its count (the reader: else every read of
+    the second was judged by the first one's, long over)."""
+    done, mine = 0, {"over": over, "went": _went, "error": Error}
+    for cls_name, names in FITTED.items():
+        cls = getattr(Atspi, cls_name, None)
+        for name in names:
+            real = getattr(cls, "__dict__", {}).get(name) if cls is not None else None
+            if real is None:
+                continue
+            use = getattr(real, "fitted", None)
+            if isinstance(use, dict):
+                use.update(mine)
+            else:
+                use = dict(mine)
+
+                def fitted(*a, _real=real, _acts=name in ACTS, _press=name == "do_action", _use=use, **kw):
+                    if not _acts and _use["over"]():
+                        raise _use["error"](OVER)
+                    _use["went"](_press)
+                    return _real(*a, **kw)
+                fitted.fitted = use
+                try:
+                    setattr(cls, name, fitted)
+                except Exception:                 # noqa: BLE001 — a class that takes no attribute: its call stays its own
+                    continue
+            done += 1
+    return done
+
+
+def asked(read, nothing=("", None), until=None):
+    """`read()` — asked again while it comes back as «nothing» only after UNANSWERED_S, never past `until` (the clock's
+    time at which whoever asked stops listening; ask_until's where none is given); raises Unanswered when it was never
+    answered. `nothing`: the values that say nothing, or a test of what came back (a set of states: `shown`)."""
+    none = nothing if callable(nothing) else (lambda got: got in nothing)
+    until = _until if until is None else until
+    for _ in range(ASKS):
+        fit()                                     # this call's time: what the app needs, inside what its asker has left
+        t = time.monotonic()
+        got = read()
+        # «it ran out» is read off the time that was in force WHEN THE CALL WENT — asked for after the read, because
+        # the call names its time again on its way out (fit_calls) and this server can lose seconds between two lines
+        # (a processor 1 s in 37): a call cut to 2 s that ran out, judged by the 4 s named a moment earlier, was «the
+        # page's word»
+        if not none(got) or time.monotonic() - t < unanswered_s():
+            return got
+        # asked again only while its asker still listens — and, with a patience named, only while another call can end
+        # inside that: the first ask was cut to FIT_KEEPS before the end, and two more at libatspi's least ended 0.6 s
+        # PAST it — a press then read «unknown» for a stall that used to say «not pressed» with seconds to spare (the
+        # reader, measured)
+        patient = _patience * 1000.0 > CALL_MIN_MS
+        if until is not None and (time.time() >= until - FIT_KEEPS if patient else time.time() > until):
+            break
+    raise Unanswered("a read of the app was not answered")
+
+
+def shown(node):
+    """The states of a node that was taken while it SHOWED (the composer, kept or just found). libatspi raises nothing
+    for states the app did not answer: a set comes back that names none of the node's — «not showing, not focused»,
+    read off an app that was merely late, and the kept composer was dropped for it and searched for again in the whole
+    window (the search then found «no composer»: 12 of 332 questions on the HP 2026-12-23). A set without SHOWING that
+    came only after a call's whole wait is asked again (asked); one that says so at once is the node's own word."""
+    return asked(node.get_state_set, lambda st: not st.contains(Atspi.StateType.SHOWING))
+
+
 def _ms(t):
     return round((time.perf_counter() - t) * 1000, 1)
 
@@ -114,13 +340,47 @@ def rule(roles, states=()):
                                Atspi.CollectionMatchType.ALL, False)
 
 
+_app_seen = {}   # name → (the app's root, the process the BUS named for it), kept each time its name read right
+
+
+def bus_pid(a):
+    """The process that owns the app's connection, as the BUS says it — libatspi asks the bus's own daemon for it,
+    never the app: on the HP 2026-12-23 10:04Z at load 42, eight asks answered in 0–5 ms each, beside the app's own
+    name read of 8–349 ms. 0 where the bus did not say (the connection is gone: an unanswered ask reads (guint) -1)."""
+    try:
+        pid = a.get_process_id()
+    except Exception:                             # noqa: BLE001 — no such call, or the bus did not answer
+        return 0
+    return pid if type(pid) is int and 0 < pid < 2 ** 31 else 0
+
+
 def find_app(name=APP_NAME):
-    """The app's root on the AT-SPI bus, or None (its tree was not opened at its start, or it is not running)."""
-    desktop = Atspi.get_desktop(0)
-    for i in range(desktop.get_child_count()):
-        a = desktop.get_child_at_index(i)
-        if a is not None and a.get_name() == name:
-            return a
+    """The app's root on the AT-SPI bus, or None (its tree was not opened at its start, or it is not running).
+    An app that IS there and did not answer its name in libatspi's time reads as an app with NO name, without an error
+    (a resident reader has 0.8 s a call): on the HP 2026-12-23, 09:32–09:58Z, four questions were answered «app» while
+    the app's process stood as it had since the day before — each ended the tree's server (tree.serve), the next
+    server took 6–38 s to come up, and four real messages were refused «the tree was not here to read the box». So
+    the app last found BY ITS NAME is kept with the process the bus named for it (bus_pid), and where no app answers
+    to the name it is still the app while the bus names that same process for its connection. A connection's name on
+    the bus is never given twice: an app that restarted is another connection, and is found by its name or not at all.
+    The desktop's own list is read first, always: an app that answers to the name is the app, whatever is kept. A list
+    that could not be read (its read raised) is the same case — the kept app while the bus vouches for it, else the
+    failure as it was raised."""
+    failed = None
+    try:
+        desktop = Atspi.get_desktop(0)
+        for i in range(desktop.get_child_count()):
+            a = desktop.get_child_at_index(i)
+            if a is not None and a.get_name() == name:
+                _app_seen[name] = (a, bus_pid(a))
+                return a
+    except Exception as e:                        # noqa: BLE001 — the registry did not answer: the kept app, or this
+        failed = e
+    a, pid = _app_seen.get(name, (None, 0))
+    if pid and bus_pid(a) == pid:
+        return a
+    if failed is not None:
+        raise failed
     return None
 
 
@@ -128,23 +388,28 @@ def find_composer(app, name=COMPOSER):
     """(page, composer, how many): the showing, editable entry named `name`, searched in each showing page (one
     Collection query each, inside the app); the focused one first when there are several."""
     found = []
-    for page in app.get_matches(rule([Atspi.Role.DOCUMENT_WEB], [Atspi.StateType.SHOWING]),
-                                Atspi.CollectionSortOrder.CANONICAL, 0, True):
-        for e in page.get_matches(rule([Atspi.Role.ENTRY], [Atspi.StateType.EDITABLE, Atspi.StateType.SHOWING]),
-                                  Atspi.CollectionSortOrder.CANONICAL, 0, True):
-            if e.get_name() == name:
+    # a search the app did not answer finds nothing, without an error — «no page», «no entry», read as «no composer»:
+    # asked, as a name is (a page that HAS no entry says so at once)
+    for page in asked(lambda: app.get_matches(rule([Atspi.Role.DOCUMENT_WEB], [Atspi.StateType.SHOWING]),
+                                              Atspi.CollectionSortOrder.CANONICAL, 0, True), NONE_FOUND):
+        for e in asked(lambda: page.get_matches(rule([Atspi.Role.ENTRY], [Atspi.StateType.EDITABLE, Atspi.StateType.SHOWING]),
+                                                Atspi.CollectionSortOrder.CANONICAL, 0, True), NONE_FOUND):
+            if asked(e.get_name) == name:         # a name not answered is not «another entry» (asked)
                 found.append((page, e))
     if not found:
         return None, None, 0
-    focused = [f for f in found if f[1].get_state_set().contains(Atspi.StateType.FOCUSED)]
+    focused = [f for f in found if shown(f[1]).contains(Atspi.StateType.FOCUSED)]
     page, box = (focused or found)[0]
     return page, box, len(found)
 
 
 def buttons_after(page, node, count=ROW):
-    """The first `count` (≥ 1) showing buttons after `node` in `page`, in page order — one Collection query."""
-    return page.get_matches_from(node, rule(BUTTONS, [Atspi.StateType.SHOWING]), Atspi.CollectionSortOrder.CANONICAL,
-                                 Atspi.CollectionTreeTraversalType.INORDER, max(1, count), True)
+    """The first `count` (≥ 1) showing buttons after `node` in `page`, in page order — one Collection query. Asked
+    (a11y.asked): a query the app did not answer is a row with NO button, «Send» not shown — the HP, 2026-12-23
+    16:29:51Z: the box held its 6,644 characters and the row read without its «Send»."""
+    return asked(lambda: page.get_matches_from(node, rule(BUTTONS, [Atspi.StateType.SHOWING]),
+                                               Atspi.CollectionSortOrder.CANONICAL,
+                                               Atspi.CollectionTreeTraversalType.INORDER, max(1, count), True), NONE_FOUND)
 
 
 class Reader:
@@ -179,14 +444,18 @@ class Reader:
 
     def _kept(self):
         c = self.box
+        self._st = None                     # the kept composer's states, as read here: _read asks them once, not twice
         if c is None:
             return None
         try:
-            st = c.get_state_set()
+            st = shown(c)
             if st.contains(Atspi.StateType.SHOWING) and st.contains(Atspi.StateType.EDITABLE) \
-                    and c.get_name() == self.name \
+                    and asked(c.get_name) == self.name \
                     and (self.candidates < 2 or st.contains(Atspi.StateType.FOCUSED)):
+                self._st = st
                 return c
+        except Unanswered:  # not answered is not «went away»: nothing kept is dropped for it, no search begins (read)
+            raise
         except Exception:   # the node went away
             pass
         return None
@@ -206,6 +475,24 @@ class Reader:
                 self.page, self.box, self.candidates = find_composer(self.app, self.name)
         return self.box
 
+    def _drawn(self):
+        """«NO COMPOSER» IS A VERDICT — AND A PAGE THAT IS NOT DRAWN HAS NONE EITHER (DGO-3982). The app kills its own
+        page when the page does not answer it and loads it again (its main.log: «Main webview is unresponsive, will
+        kill it» … «recovery from the hang kill ended: loaded | error_card»), 24–103 s each time; meanwhile its tree
+        holds the window and its web pages with nothing in them — measured on the HP 2026-12-23 23:35Z, between two
+        such kills: two showing pages, no entry of any state, no editable node, 0 and 1 showing buttons, each search
+        answered in under a second. «composer» was said of that 76 times in 80 minutes, and every caller took it as
+        the page's own word: a start went on by the clipboard's way and its keys, a folder was left as the app's own.
+        So when no composer is found the window is asked for its first DRAWN showing buttons — one query — and one
+        with fewer is a page not drawn yet: NOT KNOWN (Unanswered, said «read failed twice: …», which every caller
+        already takes as no verdict). The New page shows dozens of buttons; a page under a dialog keeps its own."""
+        n = len(asked(lambda: (self.scope or self.app).get_matches(rule(BUTTONS, [Atspi.StateType.SHOWING]),
+                                                                  Atspi.CollectionSortOrder.CANONICAL, DRAWN, True),
+                      NONE_FOUND) or [])
+        if n < DRAWN:
+            raise Unanswered("the app's tree holds no page yet (%d of %d button(s) showing) — whether its composer is "
+                             "there is not known" % (n, DRAWN))
+
     def _read(self, count):
         t = time.perf_counter()
         c = self._kept()
@@ -217,16 +504,23 @@ class Reader:
         t_find = _ms(t)
         if c is None:
             if self.app is not None:
+                self._drawn()                     # (a page that is not drawn: Unanswered — no verdict, read() says so)
                 self.error = "composer"
             return None
         t = time.perf_counter()
-        st = c.get_state_set()
-        box = {"name": c.get_name(), "focused": st.contains(Atspi.StateType.FOCUSED),
+        # EVERY CALL HERE IS A ROUNDTRIP TO THE APP, AND A ROUNDTRIP IS SECONDS WHEN THE MACHINE IS LOADED (the note at
+        # fit). So nothing is asked twice: the kept composer's states were read a moment ago (_kept), and its name IS
+        # this reader's — _kept and find_composer both took it by that name; a button's role was read for every button
+        # of the row and used by nobody (the row is searched by role: BUTTONS)
+        kept_st = None if searched else getattr(self, "_st", None)
+        st = kept_st if kept_st is not None else shown(c)   # states not answered are not «not focused»
+        box = {"name": self.name, "focused": st.contains(Atspi.StateType.FOCUSED),
                "placeholder": (c.get_attributes() or {}).get("placeholder", ""), "candidates": self.candidates}
         t_state = _ms(t)
         t = time.perf_counter()
-        bs = [{"role": b.get_role_name(), "name": b.get_name()} for b in buttons_after(self.page, c, count)]
-        page = self.page.get_name()
+        # a button's name not answered is not a row without that button («Send», the model's): asked
+        bs = [{"name": asked(b.get_name)} for b in buttons_after(self.page, c, count)]
+        page = asked(self.page.get_name)
         t_b = _ms(t)
         self.error = ""
         return {"page": page, "composer": box, "buttons": bs,
@@ -236,6 +530,9 @@ class Reader:
     def read(self, count=ROW):
         try:
             return self._read(count)
+        except Unanswered as exc:           # asked ASKS times already: not known — and nothing kept is dropped for it
+            self.error = f"read failed twice: {exc}"[:200]
+            return None
         except Exception:                   # a node gone mid-read, or the app restarted: find it all again, once
             scoped = self.scope is not None
             self.app = self.page = self.box = None

@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+#: migrate — an office whose agent ran as bina-ds runs it as azaria: its conversations, its port, the old container (DGO-3933); idempotent
+# DGO-4070 · bina-ds → azaria on an office that takes the version — idempotent, safe on every bring-up (hooks/prepare
+# runs it, before the services start).
+#
+# apps/azaria took over the agent's names from apps/bina-ds (611b4e50b): the capability `office-agent`, the hosts, the
+# tile. On the HP a script of its own made the change; nothing carried it to the offices that took v0.4.5, and there the
+# new container was made and never started — the old one held 127.0.0.1:3081 — while every address already led to it
+# (exampleu, examplef and exampler, 2026-12-23). reconcile READS a state that names bina-ds as azaria (LEGACY_APP_IDS),
+# so the old app is in no compose file and `up` leaves its container running. What is left is done here:
+#   1. the port: an office that moved the agent's host port (BINA_DS_AGENT_PORT / _BIND) keeps it under azaria's keys.
+#   2. the conversations: bina-ds' home into azaria's (carry-home.sh). A marker says it was done; after an update that
+#      was rolled back, what the old agent wrote meanwhile comes too. The old volume is only read, and stays.
+#   3. the old containers: stopped, azaria started in their place, and only then removed. Not left to the run's own `up`:
+#      that comes after every image of the version is built — an hour on a small server that builds one at a time
+#      (DGO-4086), and never, when the disk has no room for them. Nothing is stopped before azaria's image is this
+#      version's, so a build that fails leaves the office the agent it had; and one that does not start gives it back.
+#   4. the state, written LAST and only where azaria is up: a take that fails goes back to a version that knows bina-ds
+#      alone, and it must still find the office's own line saying so. Until then the line is read as azaria's everywhere.
+# The way back is adapter/released.mjs: a checkout without apps/azaria stops azaria, and its port is the old agent's.
+# An office whose state names BOTH on ran the two side by side; bina-ds has left the tree (DGO-4081), so there the old
+# one ends the same way, and its line is switched off.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # DN, npath, read_env_value, env_set, office_project, dgo_self_service
+cd "${REPO_ROOT}" || exit 1
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+note() { printf '[azaria migrate] %s\n' "$*"; }
+
+# ── who runs here, by the state as it is WRITTEN (load_state would already answer with the new id) ────────
+# → <switch|both|written|other> <bina-ds' own disposition>: `switch` = the state still names bina-ds alone, and on
+read -r verdict was <<<"$(python3 - <<'PY' 2>/dev/null
+import sys
+import yaml
+sys.path.insert(0, "platform/manager")
+from reconcile import disposition, linked_from
+with open("platform.state.yaml", encoding="utf-8") as f:   # read only: its one writer is reconcile.py set-state
+    apps = (yaml.safe_load(f) or {}).get("apps") or {}
+old, new = apps.get("bina-ds"), apps.get("azaria")
+if linked_from(old) or linked_from(new):
+    print("other linked")                 # the agent is another office's: nothing of it is here
+elif new is None:
+    print("switch" if disposition(old) == "enabled" else "other", disposition(old))
+elif disposition(new) == "enabled":
+    print("both" if disposition(old) == "enabled" else "written", disposition(old))
+else:
+    print("other", disposition(old))
+PY
+)"
+case "${verdict:-}" in
+  switch|both|written) ;;
+  other) exit 0 ;;
+  *) note "platform.state.yaml could not be read; nothing done"; exit 1 ;;
+esac
+
+# ── 1. the port, and the agent's own limits ───────────────────────────────────────────────────────────────
+while read -r old_key new_key same; do
+  old="$(read_env_value "${old_key}")"
+  # what azaria's compose says by itself needs no line; a line the office already has is its own
+  [ -n "${old}" ] && [ "${old}" != "${same}" ] && [ -z "$(read_env_value "${new_key}")" ] || continue
+  env_set "${new_key}" "${old}" && note "${new_key} in .env: ${old}, as the agent had it" || exit 1
+done <<'KEYS'
+BINA_DS_AGENT_PORT AZARIA_AGENT_PORT 3081
+BINA_DS_AGENT_BIND AZARIA_AGENT_BIND 127.0.0.1
+BINA_DS_CPUS AZARIA_CPUS 2
+BINA_DS_CPU_FLOOR AZARIA_CPU_FLOOR 0
+KEYS
+# the lists that name the agent's CONTAINER («קדימה» may cap it, the machine app allows exactly those): the new one's name
+for key in KADIMA_LIMIT_CONTAINERS MACHINE_LIMIT_CONTAINERS; do
+  old="$(read_env_value "${key}")"
+  now="$(sed -E "s/(^|,)([[:space:]]*)bina-ds-${DN}([[:space:]]*)(,|\$)/\1\2azaria-${DN}\3\4/" <<<"${old}")"
+  [ "${old}" = "${now}" ] || { env_set "${key}" "${now}" && note "${key} in .env: azaria-${DN}, for bina-ds-${DN}"; } || exit 1
+done
+
+command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || { note "no engine answers here; the rest waits for the next run"; exit 1; }
+project="$(office_project)"
+src="${project}_bina_ds_home" dst="${project}_azaria_home" new="azaria-${DN}"
+# the old app's containers of THIS office's project, by their compose labels: a second office on the same engine has its own
+olds="$(for s in bina-ds bina-ds-llm-routes; do
+  docker ps -aq --filter "label=com.docker.compose.project=${project}" --filter "label=com.docker.compose.service=${s}"
+done)"
+# written, and nothing of the old one is left: done before, and every later bring-up ends here
+[ "${verdict}" != written ] || [ -n "${olds}" ] || exit 0
+# never from inside the container a step stops: the old agent's here, azaria's own where its home is written (below)
+inside="$(dgo_self_service 2>/dev/null)"
+case "${inside}" in bina-ds*) note "this runs inside the old agent's own container, which the switch removes: run it from the host"; exit 1 ;; esac
+running() { [ -n "$(docker inspect -f '{{if .State.Running}}{{.Name}}{{end}}' "$1" 2>/dev/null)" ]; }
+ran=""; for c in ${olds}; do ! running "${c}" || ran="${ran} ${c}"; done
+# azaria's image first, with the old agent at work (a take builds it here, minutes). THIS version's, and not any that is
+# here: a take that was rolled back leaves its own, and an azaria from before the way back (v0.4.5's) would hold the port
+# after the next one goes back (EXW, 2026-12-23). An image that is this version's already costs a build from the cache.
+starts=""
+if [ -n "${olds}" ] && ! running "${new}"; then
+  services="$("${REPO_ROOT}/scripts/dc" config --services 2>/dev/null)"      # whole, then read: `| grep -q` ends compose early
+  grep -qx azaria <<<"${services}" \
+    || { note "azaria is not among the compiled services; the old agent stays as it is"; exit 1; }
+  note "azaria's image is made before the old agent is stopped"
+  "${REPO_ROOT}/scripts/dc" pull --quiet azaria >/dev/null 2>&1 || "${REPO_ROOT}/scripts/dc" build azaria \
+    || { note "azaria's image could not be made; the old agent stays as it is"; exit 1; }
+  starts=1
+fi
+
+# ── 2. the conversations ──────────────────────────────────────────────────────────────────────────────────
+if docker volume inspect "${src}" >/dev/null 2>&1; then
+  # an image that is here already: the old app's own, else azaria's — nothing is pulled for this
+  img="$(for c in ${olds}; do docker inspect -f '{{.Image}}' "${c}"; done 2>/dev/null | head -1)"
+  [ -n "${img}" ] || img="$(docker inspect -f '{{.Image}}' "${new}" 2>/dev/null)"
+  if [ -z "${img}" ]; then
+    note "the old home (${src}) is here and no image of the agent is: the conversations wait for the next run"
+  else
+    docker volume inspect "${dst}" >/dev/null 2>&1 \
+      || docker volume create --label "com.docker.compose.project=${project}" --label com.docker.compose.volume=azaria_home "${dst}" >/dev/null || exit 1
+    # asked first, so nothing is stopped for a home that needs no copy
+    home() { docker run --rm --network none --user 0 --entrypoint sh -v "$(npath "${src}"):/src:ro" -v "$(npath "${dst}"):/dst" -v "$(npath "${REPO_ROOT}/apps/azaria/carry-home.sh"):/carry-home.sh:ro" "${img}" /carry-home.sh "$1"; }
+    ask="$(home ask)"
+    case "${ask}" in
+      needed*)
+        case "${inside}" in azaria|azaria-llm-routes) note "the old agent's conversations wait: this runs inside azaria's own container, which must stop while they are copied — run it from the host"; exit 1 ;; esac
+        # every writer of either home is still while it is copied: a conversation is a file that is written as it goes
+        still="$(for c in ${olds} "${new}" "azaria-llm-routes-${DN}"; do docker inspect -f '{{if .State.Running}}{{.Name}}{{end}}' "${c}" 2>/dev/null; done | sed 's|^/||' | grep .)"
+        # shellcheck disable=SC2086  # names, split on purpose
+        [ -z "${still}" ] || docker stop ${still} >/dev/null \
+          || { docker start ${still} >/dev/null; note "what writes the homes could not be stopped; it is started again as it was"; exit 1; }
+        if said="$(home carry)"; then note "conversations: ${said}"; else
+          note "the conversations were NOT carried (${said:-no answer}); what ran is started again as it was"
+          # shellcheck disable=SC2086
+          [ -z "${still}" ] || docker start ${still} >/dev/null
+          exit 1
+        fi
+        # a run by hand has no `up` after it: azaria goes on as it was (in a bring-up, `up` starts it)
+        for c in "${new}" "azaria-llm-routes-${DN}"; do ! grep -qxF -- "${c}" <<<"${still}" || docker start "${c}" >/dev/null; done ;;
+      kept*|none*) ;;
+      short*) note "no room to carry the conversations (${ask#short }): the old agent stays, and holds the port"; exit 1 ;;
+      *) note "the old home could not be read (${ask:-no answer}); nothing done"; exit 1 ;;
+    esac
+  fi
+fi
+
+# ── 3. the old containers ─────────────────────────────────────────────────────────────────────────────────
+if [ -n "${olds}" ]; then
+  if [ -n "${starts}" ]; then
+    # shellcheck disable=SC2086  # ids, split on purpose
+    docker stop ${olds} >/dev/null \
+      || { [ -z "${ran}" ] || docker start ${ran} >/dev/null; note "the old agent could not be stopped; it works on"; exit 1; }
+    # --no-deps: it is one app's change of name, and what azaria stands on runs already; `up` of the run follows for all.
+    # --wait: one that starts and dies is no agent. DGO_HEAVY=off: nobody answers now, so this waits behind no other job
+    if ! DGO_HEAVY=off "${REPO_ROOT}/scripts/dc" up -d --no-deps --no-build --wait --wait-timeout 300 azaria azaria-llm-routes; then
+      docker stop "${new}" "azaria-llm-routes-${DN}" >/dev/null 2>&1 || true      # the port, back to the old one
+      # shellcheck disable=SC2086
+      [ -z "${ran}" ] || docker start ${ran} >/dev/null
+      note "azaria did not start; the old agent works on, and the next run tries again"; exit 1
+    fi
+  fi
+  # shellcheck disable=SC2086
+  docker rm -f ${olds} >/dev/null || exit 1
+  note "the old agent's containers removed (its volume ${src} is kept)"
+fi
+
+# ── 4. the state, once azaria is up — and never in the run that started it: that run may still fail and go back, and the
+# version it goes back to reads this same file (git does not carry it) and must find its own agent on  ───────────────────────────────────────────────────────────────────────
+if [ "${verdict}" != written ] && [ -z "${starts}" ] && [ "$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "${new}" 2>/dev/null)" = healthy ]; then
+  case "${verdict}" in
+    switch) python3 platform/manager/reconcile.py set-state --app azaria --state "${was}" --by migration >/dev/null || exit 1   # both lines, in one write
+            note "platform.state.yaml: bina-ds → azaria (${was})" ;;
+    both)   python3 platform/manager/reconcile.py set-state --app bina-ds --state disabled --by migration >/dev/null || exit 1
+            note "platform.state.yaml: bina-ds is off; azaria runs alone" ;;
+  esac
+fi
+exit 0

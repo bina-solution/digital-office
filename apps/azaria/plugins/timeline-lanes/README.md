@@ -1,9 +1,9 @@
 # timeline-lanes — the office agent on כל מקביל
 
-The producer half of the lane `apps/bina-ds/app.json` declares:
+The producer half of the lane `apps/azaria/app.json` declares:
 
 ```
-SPAN_SOURCE_BINA = http://bina-ds:3081/timeline/spans   →  lane `bina` on the office timeline
+SPAN_SOURCE_BINA = http://azaria:3081/timeline/spans   →  lane `bina` on the office timeline
 ```
 
 | File | What it owns |

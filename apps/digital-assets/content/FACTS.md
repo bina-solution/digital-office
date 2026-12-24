@@ -1,6 +1,8 @@
 # DGO facts — the only things an article may say about DGO (as of 2026-11-28)
 
-Updated 2026-11-28 (C15, v040-1015); the release lines on 2026-12-19 (DGO-2330).
+Updated 2026-11-28 (C15, v040-1015); the release lines on 2026-12-19 and 2026-12-22 (DGO-2330).
+- Measured 2026-12-22 (DGO-2330), from the public releases' own assets: the releases 0.4.3 and 0.4.4 (five files
+  each, no Windows file), the commit 0.4.4's `release.json` names, and which release the download page offers.
 - Measured 2026-12-19 (DGO-2330), from the public releases' own assets: the releases 0.4.0, 0.4.1 and 0.4.2,
   Android 0.2.406, and the commit 0.4.2 was built from; the system minimums from the download page.
 - Measured 2026-11-28: the public releases (0.3.7 and Android 0.2.164) and the download page,
@@ -42,21 +44,24 @@ Say «מופע» for an instance, never "tenancy".
   core and make it an optional add-on.
 - The DGO console does **not yet** show users a link to the running version's source (work item
   DGO-657 is open). Do not claim it does.
-- **The latest public release is 0.4.2, 2026-12-18** (tag `v0.4.2` of the public repository; 0.4.0 came out on
-  2026-12-17 and 0.4.1 on 2026-12-18 before it, and the one before them was 0.3.12, 2026-12-04; measured
-  2026-12-19 from the release's own assets). It is the desktop app, in six files (`dgo-desktop-…`), each with
-  its `.sha256` beside it:
-  - Windows 10/11, 64-bit: `.exe`, 108 MB;
-  - macOS 13 and later, one file per processor: Apple silicon `.dmg` (104 MB) or Intel `.dmg` (108 MB);
-  - Linux x86_64: `.deb` (94 MB), `.rpm` (85 MB) and an AppImage (118 MB).
+- **The latest public release is 0.4.4, 2026-12-21** (tag `v0.4.4` of the public repository, published 10:20
+  UTC; 0.4.3 came out the same day at 04:27 UTC, 0.4.2 and 0.4.1 on 2026-12-18, 0.4.0 on 2026-12-17, and the one
+  before them was 0.3.12, 2026-12-04; measured 2026-12-22 from the releases' own assets). 0.4.3 and 0.4.4 are the
+  desktop app in **five** files (`dgo-desktop-…`), each with its `.sha256` beside it, and **no Windows file**
+  (work item DGO-3896; its fix is in 0.4.5's candidate):
+  - macOS 13 and later, one file per processor: Apple silicon `.dmg` (109 MB) or Intel `.dmg` (114 MB);
+  - Linux x86_64: `.deb` (99 MB), `.rpm` (89 MB) and an AppImage (124 MB).
+  **The newest release with a Windows file is 0.4.2**: Windows 10/11, 64-bit, `.exe`, 113 MB. Never write that 0.4.3
+  or 0.4.4 has a Windows installer.
   The minimums are those the download page states on 2026-12-19; no release file states them. The installers
   are **not commercially signed**: Windows and macOS warn once, on the first open. The site's download page
-  (https://digital-office.co.il/download.html) offers them, each with its SHA-256.
+  (https://digital-office.co.il/download.html) offers **0.4.2's** six files, each with its SHA-256 (measured
+  2026-12-22), not 0.4.4's.
 - **Android 0.2.406, 2026-12-18, is a trial build** (a pre-release on the same releases page, the APK of
   0.4.2): one APK of 18.4 MB, installed by hand. It is in no store.
-- **0.4.3 is not released**, so never write it as out. The latest release is 0.4.2.
-- The release line: 0.4.2 was built from the commit `f6db0136370c` of `dgo-stable` (the release's own title,
-  measured 2026-12-19).
+- **0.4.5 is not released**, so never write it as out. The latest release is 0.4.4.
+- The release line: 0.4.4's `release.json` names the commit `7660a116c2e7` (measured 2026-12-22); 0.4.2 was built
+  from the commit `f6db0136370c` of `dgo-stable` (the release's own title, measured 2026-12-19).
 - The goal the founder set on 2026-11-03: within three months, a stable version for iPhone, Android, Mac,
   Windows and Linux, as a download from the site and in the app stores. That is a goal, not a fact, so never
   write it as done. The measured state is on the roadmap.

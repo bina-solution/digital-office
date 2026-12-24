@@ -37,7 +37,7 @@ done
 [ -L "${PROFILE_DIR}/cordis.patch.yml" ] && rm -f "${PROFILE_DIR}/cordis.patch.yml"
 if [ ! -e "${PROFILE_DIR}/cordis.patch.yml" ]; then
   printf '%s\n' "# The user's settings layer of this office's agent harness (written by the harness and by" \
-    "# bina-ds-llm-routes). The office's own composition is apps/bina-ds/harness/profile/cordis.patch.yml," \
+    "# azaria-llm-routes). The office's own composition is apps/azaria/harness/profile/cordis.patch.yml," \
     "# applied as an overlay after this file. EXU-64." "[]" > "${PROFILE_DIR}/cordis.patch.yml"
 fi
 # The settings an earlier 0.2.x start imported into a profile directory that was not on the volume: the
@@ -71,7 +71,7 @@ say() { if [ "${OFFICE_LANG}" = en ]; then printf '%s' "$2"; else printf '%s' "$
 # wrote a "temporary" plugin insert there to try a plugin without a rebuild; the old image then named
 # a package it does not ship and never bound its port, the new image hit "duplicate loader entry" and
 # exited, the health gate rolled back into the same state, and every conversation was down for 41
-# minutes. The profile in the image (apps/bina-ds/harness/profile/cordis.patch.yml, in git) is the
+# minutes. The profile in the image (apps/azaria/harness/profile/cordis.patch.yml, in git) is the
 # one layer this deployment boots from: a stray file is moved aside — kept, never deleted — said out
 # loud here, and reported to the owner once the network is up. Boot goes on: recover, do not block.
 for stray in "${DSH_HOME}/cordis.patch.yml" "${DSH_HOME}/cordis.patch.yaml"; do
@@ -79,9 +79,9 @@ for stray in "${DSH_HOME}/cordis.patch.yml" "${DSH_HOME}/cordis.patch.yaml"; do
   aside="${stray}.disabled-$(date +%Y%m%d-%H%M%S)"
   mv "${stray}" "${aside}"
   echo "entrypoint: ${stray} is not a layer this deployment boots from — moved to ${aside}." >&2
-  echo "entrypoint: plugins are declared in the image's profile (apps/bina-ds/harness/profile/cordis.patch.yml): change it there and rebuild (./scripts/dc up -d --build bina-ds)." >&2
-  BINA_DS_BOOT_NOTICE="$(say "הקובץ ${stray} הוזז ל-${aside}. תוספים מוגדרים רק בפרופיל שבתמונה (apps/bina-ds/harness/profile/cordis.patch.yml): שנה שם ובנה מחדש — לעולם לא בנפח הנתונים." \
-    "The file ${stray} was moved to ${aside}. Plugins are declared only in the image's profile (apps/bina-ds/harness/profile/cordis.patch.yml): change them there and rebuild — never in the data volume.")"
+  echo "entrypoint: plugins are declared in the image's profile (apps/azaria/harness/profile/cordis.patch.yml): change it there and rebuild (./scripts/dc up -d --build azaria)." >&2
+  BINA_DS_BOOT_NOTICE="$(say "הקובץ ${stray} הוזז ל-${aside}. תוספים מוגדרים רק בפרופיל שבתמונה (apps/azaria/harness/profile/cordis.patch.yml): שנה שם ובנה מחדש — לעולם לא בנפח הנתונים." \
+    "The file ${stray} was moved to ${aside}. Plugins are declared only in the image's profile (apps/azaria/harness/profile/cordis.patch.yml): change them there and rebuild — never in the data volume.")"
 done
 unset stray aside
 
@@ -118,7 +118,7 @@ git config --global user.email "${GIT_AUTHOR_EMAIL:-azaria@bina.local}" 2>/dev/n
 # …and the same identity in the environment, which outranks a command's own `-c user.name=…`: while
 # this file set one, the commits made on hp-dgo's own line (not from the shared one) carry Azaria under
 # seven more — «Bina Azaria (hp-laptop)» 11, azaria <azaria@solutions> 10, Azaria
-# <person17@example.com> 8, Azaria <person18@example.com> 4, azaria <azaria@office> 3, … — most
+# <person14@example.com> 8, Azaria <person15@example.com> 4, azaria <azaria@office> 3, … — most
 # first seen 2026-12-06/07 (DGO-3095, the analysis §6.5). dsh hands these to every tool process: its
 # scrub drops only /KEY|PASSWORD|SECRET|TOKEN/ and DSH_* names (dsh-subprocess). `--author` still wins,
 # and an office that names its committer apart keeps it.
@@ -199,19 +199,22 @@ printf '%s' "${DSH_BIND_HOST}" > /tmp/dsh-bind-host
 rm -f "${PROFILE_DIR}/package.json.lock" "${PROFILE_DIR}"/package.json.lock.takeover-*
 # The adapter is a sibling process; if it dies the harness keeps serving the UI, and /v1/health
 # going dark is what reports it. It is restarted with the container, like the harness.
-node /opt/bina/adapter/server.mjs &
+# If it dies, what it also watched for goes on by itself (adapter/released.mjs: the port goes back to bina-ds when an
+# update is rolled back to a version without this app — which is when an adapter that cannot start is likeliest).
+node /opt/bina/adapter/released.mjs --once || true
+( node /opt/bina/adapter/server.mjs || true; exec node /opt/bina/adapter/released.mjs ) &
 
 # The stray-patch notice (above), delivered once the harness is coming up; same upsert row every
 # time (source_id), so repeated boots do not pile up notifications.
 if [ -n "${BINA_DS_BOOT_NOTICE:-}" ]; then
-  ( sleep 5; python3 -c 'import json, sys; print(json.dumps({"source": "'"${DGO_APP_ID:-bina-ds}"'", "source_id": "boot-stray-patch", "level": "warning", "title": sys.argv[2], "body": sys.argv[1], "link": "/#/m/bina"}, ensure_ascii=False))' "${BINA_DS_BOOT_NOTICE}" \
+  ( sleep 5; python3 -c 'import json, sys; print(json.dumps({"source": "'"${DGO_APP_ID:-azaria}"'", "source_id": "boot-stray-patch", "level": "warning", "title": sys.argv[2], "body": sys.argv[1], "link": "/#/m/bina"}, ensure_ascii=False))' "${BINA_DS_BOOT_NOTICE}" \
       "$(say "בינה: קובץ תוספים בנפח הנתונים הוזז הצידה" "Bina: a plugins file in the data volume was moved aside")" \
       | curl -fsS -m 10 -H 'Content-Type: application/json' --data-binary @- http://notifications:8977/api/notifications >/dev/null 2>&1 || true ) &
 fi
 
 # NO CONTAINER-SIDE TIMER LIVES HERE. The office's 5-minute pulse was a shell loop in this container
-# (apps/bina-ds/pulse.sh — deleted 2026-10-14, DGO-562). The owner's ruling that day: «use n8n
-# automation blueprinted inside bina-ds app. And remove pulse and all of this mod bullshit, keep clean
+# (apps/azaria/pulse.sh — deleted 2026-10-14, DGO-562). The owner's ruling that day: «use n8n
+# automation blueprinted inside azaria app. And remove pulse and all of this mod bullshit, keep clean
 # and official». The n8n clock that replaced it (the סדרים and their door, `POST /v1/seder/<cycle>`) was removed
 # too, with its workflows (the owner, 2026-11-26). Nothing in this container polls, sleeps or wakes on a timer.
 
@@ -240,7 +243,7 @@ if [ -s "${EXIT_LOG}" ]; then
   case "${last}" in
     *"exit=0"*) : ;;   # a clean exit is still worth the line above, and is not worth a notification
     *)
-      ( sleep 8; python3 -c 'import json, sys; print(json.dumps({"source": "'"${DGO_APP_ID:-bina-ds}"'", "source_id": "harness-exit", "level": "warning", "title": sys.argv[2], "body": sys.argv[1], "link": "/#/m/bina"}, ensure_ascii=False))' \
+      ( sleep 8; python3 -c 'import json, sys; print(json.dumps({"source": "'"${DGO_APP_ID:-azaria}"'", "source_id": "harness-exit", "level": "warning", "title": sys.argv[2], "body": sys.argv[1], "link": "/#/m/bina"}, ensure_ascii=False))' \
           "$(say "התהליך של בינה הסתיים מעצמו והמכולה הופעלה מחדש. הרשומה: ${last}" "Bina's process ended by itself and its container was restarted. The record: ${last}")" \
           "$(say "בינה יצאה מעצמה והלשכה הופעלה מחדש" "Bina exited by itself and was restarted")" \
           | curl -fsS -m 10 -H 'Content-Type: application/json' --data-binary @- http://notifications:8977/api/notifications >/dev/null 2>&1 || true ) &

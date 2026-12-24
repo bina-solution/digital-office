@@ -12,9 +12,12 @@ const src = readFileSync(path.join(here, "server.mjs"), "utf8");
 const cls = /class Live \{[\s\S]*?\n}\n/.exec(src)?.[0];
 if (!cls) { console.error("FAIL could not find class Live in server.mjs"); process.exit(1); }
 if (!/\n  noteSelection\(id, m\) \{/.test(cls)) { console.error("FAIL class Live has no noteSelection(id, m)"); process.exit(1); }
+const changesOf = /const changesOf = [^\n]*\n/.exec(src)?.[0];
+if (!changesOf) { console.error("FAIL could not find changesOf in server.mjs"); process.exit(1); }
+const wentOn = [];
 // eslint-disable-next-line no-new-func
-const Live = new Function("rpc", "mux", "goOnAfterFailure", "LIST_REFRESH_MS", "LIST_SOON_MS", `${cls}return Live;`)(
-  () => Promise.resolve({ items: [] }), {}, () => {}, 20000, 8000);
+const Live = new Function("rpc", "mux", "goOnAfterFailure", "LIST_REFRESH_MS", "LIST_SOON_MS", `${changesOf}${cls}return Live;`)(
+  () => Promise.resolve({ items: [] }), {}, (id) => wentOn.push(id), 20000, 8000);
 
 let failed = 0;
 const check = (got, want, what) => {
@@ -83,6 +86,33 @@ check(/selectModel: \(id, m\) => selectSessionModelSoon\(rpc, id, m\)\.then\(\(r
   "Azaria's screen (a new conversation on a model, a switch) notes it once the harness took it");
 check(/const since = Date\.now\(\);\n\s*this\.listPending = rpc\("session\/list"[\s\S]{0,400}this\.mergeProjections\(cur, s\.projections, since\);/.test(src), true,
   "a list says when it was asked for");
+
+// ── harness 0.2.x: one frame, every projection the event moved (DGO-3673) ──
+{
+  const l = new Live(), v = (id) => l.items.get(id).projections.values, msg = (id, t) => ({ id, source: { kind: "user", rpcId: "r" }, content: [{ type: "text", text: t }] });
+  // recorded from the throwaway harness (issues/bina-ds-adapter-drops-every-projection-delta…): the shape, cut
+  l.apply({ type: "baseline", value: { projections: { q1: { asOfSeq: 57, values: { title: "t", sessionStats: { turns: 2 }, inbox: { "next-turn": [], "next-step": [] } } } } } });
+  l.apply({ type: "projection", sessionId: "q1", seq: 59, changes: [{ key: "turnOutline", val: [{ turn: 3, seq: 59 }] }, { key: "subagentTiming", val: { settledMs: 0 } }, { key: "conversationContinuation", val: null }] });
+  check([v("q1").turnOutline, v("q1").title, v("q1").conversationContinuation, wentOn], [[{ turn: 3, seq: 59 }], "t", null, []], "a 0.2.x frame moves every key it names, and only those");
+  l.apply({ type: "projection", sessionId: "q1", seq: 61, changes: [{ key: "sessionStats", val: { turns: 3 } }] });
+  check([v("q1").sessionStats.turns, l.items.get("q1").projections.asOfSeq], [3, 61], "…the next one too");
+  l.apply({ type: "projection", sessionId: "q1", seq: 62, changes: [{ key: "inbox", val: { "next-turn": [msg("m1", "one")], "next-step": [] } }] });
+  l.apply({ type: "projection", sessionId: "q1", seq: 63, changes: [{ key: "inbox", val: { "next-turn": [], "next-step": [] } }] });
+  l.mergeProjections(l.entry("q1"), { asOfSeq: 62, values: { inbox: { "next-turn": [msg("m1", "one")], "next-step": [] }, cost: 1 } });
+  check([v("q1").inbox["next-turn"].length, v("q1").cost], [0, 1], "a message taken back stays out though a list from before still has it; what only the list knows is taken from it");
+  l.mergeProjections(l.entry("q1"), { asOfSeq: 70, values: { sessionStats: { turns: 4 } } });
+  l.apply({ type: "projection", sessionId: "q1", seq: 66, changes: [{ key: "sessionStats", val: { turns: 3 } }] });
+  check(v("q1").sessionStats.turns, 4, "a frame that comes after a later list does not turn it back");
+  l.apply({ type: "projection", sessionId: "new", seq: 3, changes: [{ key: "title", val: "n" }] });
+  check(v("new").title, "n", "a conversation the stream names first");
+  l.apply({ type: "projection", sessionId: "q1", seq: 80, changes: [{ key: "conversationContinuation", val: { turn: 3 } }] });
+  check(wentOn, ["q1"], "a turn that can be continued is told, once");
+  l.apply({ type: "projection", sessionId: "q1", seq: 81 }); l.apply({ type: "projection", sessionId: "q1", seq: 82, changes: [] });
+  check([wentOn.length, "undefined" in v("q1")], [1, false], "a frame that names nothing changes nothing");
+  l.apply({ type: "baseline", value: { projections: { q1: { asOfSeq: 40, values: { title: "back", inbox: { "next-turn": [msg("m9", "nine")], "next-step": [] } } } } } });
+  l.apply({ type: "projection", sessionId: "q1", seq: 41, changes: [{ key: "inbox", val: { "next-turn": [], "next-step": [] } }] });
+  check([v("q1").title, v("q1").inbox["next-turn"].length], ["back", 0], "a harness that started again with lower numbers is believed");
+}
 
 if (failed) { console.error(`${failed} check(s) failed`); process.exit(1); }
 console.log("all checks passed");

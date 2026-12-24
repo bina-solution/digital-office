@@ -155,7 +155,7 @@ writeFileSync(path.join(office, "instances", "notes-2", "app.json"), JSON.string
 mkdirSync(path.join(office, "instances", "bina-claude-4"), { recursive: true });
 writeFileSync(path.join(office, "instances", "bina-claude-4", "app.json"), JSON.stringify({ id: "bina-claude-4", instance_of: "bina-claude", instance_key: "4" }));
 mkdirSync(path.join(office, ".generated"), { recursive: true });
-writeFileSync(path.join(office, ".generated", "resolved.json"), JSON.stringify({ order: ["console", "bina-claude", "bina-claude-2", "bina-ds"] }));
+writeFileSync(path.join(office, ".generated", "resolved.json"), JSON.stringify({ order: ["console", "bina-claude", "bina-claude-2", "azaria"] }));
 const found = createUi({ listSessions: async () => [], snapshotEvents: async () => [], prompt: async () => {}, rpc: async () => ({ groups: [] }),
                          refreshList: () => {}, office, claudeToken: async (app) => `tok-${app.id}` });
 const r = { status: 0, text: "", writeHead(s) { this.status = s; }, end(t) { this.text = String(t || ""); }, write() {} };
@@ -170,7 +170,7 @@ check(JSON.parse(r.text).claudes.map((c) => [c.id, c.declared]), [["bina-claude"
 check(JSON.parse(r.text).claudes[1].installed, false, "…and bina-claude-2, declared, answers nothing: installed false, declared true");
 const bare = mkdtempSync(path.join(tmpdir(), "office-"));             // an office that never installed Claude Desktop
 mkdirSync(path.join(bare, ".generated"), { recursive: true });
-writeFileSync(path.join(bare, ".generated", "resolved.json"), JSON.stringify({ order: ["console", "bina-ds"] }));
+writeFileSync(path.join(bare, ".generated", "resolved.json"), JSON.stringify({ order: ["console", "azaria"] }));
 const bareUi = createUi({ listSessions: async () => [], snapshotEvents: async () => [], prompt: async () => {}, rpc: async () => ({ groups: [] }),
                           refreshList: () => {}, office: bare, claudeToken: async (app) => `tok-${app.id}` });
 const rb = { status: 0, text: "", writeHead(s) { this.status = s; }, end(t) { this.text = String(t || ""); }, write() {} };

@@ -3,7 +3,7 @@
 DGO-3119), without the vault, the model, the doors, Telegram or redis:
     python3 apps/azaria-group/relay/test_dropped.py
 The case: on 2026-12-09 at 14:42:50Z DeepSeek's balance ran out, and the owner's group heard nothing for over an hour.
-The answerer's door (bina-ds) answers on DeepSeek, and «/model ds» sent every plain message to it as well. The run's
+The answerer's door (azaria) answers on DeepSeek, and «/model ds» sent every plain message to it as well. The run's
 manager, for the owner: «a provider that answers 402 or 401 is dropped from the route by itself, with one line in the
 status saying so, and comes back once it answers 200».
 What is asked:
@@ -167,7 +167,7 @@ class Record(Fresh):
         self.assertTrue(dropped.drop(DS, 402))
 
 
-#: the group's session as bina-ds logged it at 15:50:17Z: a desk sweep's turn, refused «Insufficient Balance»
+#: the group's session as azaria logged it at 15:50:17Z: a desk sweep's turn, refused «Insufficient Balance»
 SPENT_TURN = [{"seq": 57, "at": "2026-12-09T15:50:16.079Z", "turn": 5, "type": "turn.start"},
               {"seq": 60, "at": "2026-12-09T15:50:16.477Z", "type": "user", "text": "DESK SWEEP", "source": "user"},
               {"seq": 65, "at": "2026-12-09T15:50:17.980Z", "turn": 5, "type": "turn.end", "reason": {
@@ -202,7 +202,7 @@ class Check(Fresh):
         self.assertEqual(dropped.from_turn(ROW, SPENT_TURN), DS)
 
     def test_the_same_refused_turn_read_again_never_holds_the_probe_off(self):
-        # the relay stays on bina-ds when the Claude door does not resolve, and reads the same turn every 30 s: its
+        # the relay stays on azaria when the Claude door does not resolve, and reads the same turn every 30 s: its
         # record must keep the time of the last real refusal and ask, or the probe would never be due (second reader)
         dropped.from_turn(ROW, SPENT_TURN, clock=lambda: 1000.0)
         for t in (1030.0, 1060.0, 1000.0 + dropped.PROBE_S):
@@ -243,6 +243,24 @@ class Check(Fresh):
         q = Asker((429, "Rate limit reached for requests"), can=("glm",))
         dropped.tick(q, clock=lambda: t + dropped.PROBE_S)
         self.assertEqual((len(q.asked), dropped.down()["glm"]["refused"]), (1, t), "asked; a rate limit is no refusal")
+
+    def test_a_400_that_says_the_balance_is_spent_drops_its_provider(self):
+        # Anthropic, 2026-12-23 06:19Z, a new conversation on the DGO's default: read as an error of the request, so the
+        # provider stayed on the route and the group would have read its words (msg 4714: never there)
+        words = ('400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to '
+                 'access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}')
+        turn = SPENT_TURN[:2] + [dict(SPENT_TURN[2], reason={"kind": "error", "error": {"message": words, "code": "INVALID_REQUEST"}})]
+        row = {"id": "session-1143a5dc", "model": {"provider": "anthropic", "model": "claude-opus-5-5"}}
+        self.assertEqual(dropped.from_turn(row, turn, clock=lambda: 1000.0), "anthropic")
+        self.assertEqual(dropped.down()["anthropic"]["status"], 402)
+        said = route.error_line({"provider": "anthropic", "model": "claude-opus-5-5"}, route.inner({"message": words, "code": "INVALID_REQUEST"}))
+        self.assertFalse([w for w in ("credit", "balance", "Billing", "400") if w in said], said)
+        for shape in ("API Error: " + words, words[4:], "Your credit balance is too low to access the Anthropic API."):
+            self.assertEqual(dropped.turn_status({"message": shape, "code": "INVALID_REQUEST"}), 402, shape)
+            said = route.error_line({"provider": "anthropic", "model": "claude-opus-5-5"}, route.inner({"message": shape, "code": "INVALID_REQUEST"}))
+            self.assertNotIn("credit", said, shape)
+        other = '400 {"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: too large"}}'
+        self.assertFalse(dropped.refusal(dropped.turn_status({"message": other})), "a request it cannot read is no refusal")
 
     def test_a_dropped_provider_is_asked_every_few_minutes_and_comes_back_on_a_200(self):
         t = Clock(0.0)
@@ -320,7 +338,7 @@ class Check(Fresh):
 
 
 def refused(status: int, words: str) -> bytes:
-    """The agent door's answer when the provider refused (bina-ds adapter opening.mjs): 502, its own status inside."""
+    """The agent door's answer when the provider refused (azaria adapter opening.mjs): 502, its own status inside."""
     return json.dumps({"error": "deepseek-official: HTTP %d %s" % (status, words), "code": "provider",
                        "status": status}).encode()
 
@@ -334,7 +352,7 @@ class Line(Fresh):
 
     def quick(self, *conns):
         made, self.forgot = iter(conns), []
-        q = quick.Quick(door=("http://bina-ds:3081", lambda: "t", lambda: self.forgot.append(1)),
+        q = quick.Quick(door=("http://azaria:3081", lambda: "t", lambda: self.forgot.append(1)),
                         pool=lambda h: quick.Pool(h, connect=lambda: next(made), clock=lambda: 0.0), clock=lambda: 0.0)
         q.opens = {DS}
         return q
@@ -419,7 +437,7 @@ class GroupRoute(Fresh):
         self.assertEqual(commands.routed(plain, self.ctx), ("ds", "תסכם את השבוע"), "still the group's model")
         self.assertTrue(route.usable("ds", self.door))
         line = route.model_line("ds", route.catalog(self.door))
-        self.assertIn("/ds", line)
+        self.assertIn("דיפסיק · ", line)                               # the group's model by its Hebrew name (DGO-3916)
         self.assertNotIn("נגמרה", line, "«/model» names the choice, never a provider's balance (msg 4714)")
         self.assertNotIn("לא עונה", line)
         self.assertNotIn("לעזריה", line)
@@ -514,14 +532,14 @@ class Door_(Fresh):
             return {"default": {"provider": DS, "model": "deepseek-flash"}}
 
         def unreached(*a, **kw):
-            raise ConnectionError("the agent door: HTTP 502 bina-ds is not up")
+            raise ConnectionError("the agent door: HTTP 502 azaria is not up")
 
         with mock.patch.object(self.service, "log", said.append):
             with mock.patch.object(self.service.relay_group, "door_json", door_json):
                 self.assertEqual(self.service.door_provider("ds", clock=lambda: 0.0), (DS, "deepseek-flash"))
                 self.service.door_provider("ds", clock=lambda: route.CATALOG_S - 1)
                 self.assertEqual(self.service.door_provider("claude"), ("", ""), "a door with no fallback")
-            self.assertEqual(asked, [("GET", "/v1/models", ("http://bina-ds:3081", "bina-ds"))], "read once a while")
+            self.assertEqual(asked, [("GET", "/v1/models", ("http://azaria:3081", "azaria"))], "read once a while")
             self.assertEqual(route._CACHE["doc"], claude_doc, "the routes' catalog untouched")
             with mock.patch.object(self.service.relay_group, "door_json", unreached):
                 for t in (route.CATALOG_S + 1, route.CATALOG_S + 31, route.CATALOG_S + 61):
@@ -585,6 +603,7 @@ class Door_(Fresh):
                 mock.patch.object(self.service, "start_reports", lambda: None), \
                 mock.patch.object(self.service, "start_updates", lambda: None), \
                 mock.patch.object(self.service, "start_menu", lambda: None), \
+                mock.patch.object(self.service, "start_apply", lambda: None), \
                 mock.patch.object(self.service, "tell_idle", lambda *a: None), \
                 mock.patch.object(self.service, "say_idle", lambda *a: None), \
                 mock.patch.object(self.service, "look_at_bot", lambda *a: None), \
@@ -688,6 +707,7 @@ class Door_(Fresh):
                 mock.patch.object(self.service, "start_reports", lambda: None), \
                 mock.patch.object(self.service, "start_updates", lambda: None), \
                 mock.patch.object(self.service, "start_menu", lambda: None), \
+                mock.patch.object(self.service, "start_apply", lambda: None), \
                 mock.patch.object(self.service, "tell_idle", lambda *a: None), \
                 mock.patch.object(self.service.relay_group, "beat", lambda *a: None), \
                 mock.patch.dict(os.environ, {}):
@@ -700,12 +720,12 @@ class Door_(Fresh):
         # the fallback is the Claude app as an ENGINE at the one door, never its own door (DGO-3143, msg 3844)
         env = self.service.env_for(self.C, "claude")
         self.assertEqual((env["AGENT_URL"], env["RELAY_AGENT_SERVICE"], env["RELAY_ENGINE"]),
-                         ("http://bina-ds:3081", "bina-ds", "claude"))
+                         ("http://azaria:3081", "azaria", "claude"))
         self.assertTrue(env["SESSION_FILE"].endswith(os.path.join("relay", "session.claude")))
         self.assertEqual(env["DESK_LANES"], "")
         env = self.service.env_for(self.C)
         self.assertTrue(env["SESSION_FILE"].endswith(os.path.join("relay", "session.ds")), "the door's own (DGO-3159)")
-        self.assertEqual((env["AGENT_URL"], env["RELAY_ENGINE"], env["DESK_LANES"]), ("http://bina-ds:3081", "azaria", "6"))
+        self.assertEqual((env["AGENT_URL"], env["RELAY_ENGINE"], env["DESK_LANES"]), ("http://azaria:3081", "azaria", "6"))
 
     def test_the_door_in_force_is_said_for_the_status_and_forgotten_on_the_chosen_one(self):
         dropped.say_door("claude", "ds", "deepseek-official refused the office (HTTP 402)", "bina-claude")

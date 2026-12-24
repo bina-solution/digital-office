@@ -131,7 +131,7 @@ def refuse_409(sid):
     """The office's Claude on a cancel of a session at a prompt: its drive presses nothing (relay_group.agent_cancel)."""
     import io
     import urllib.error
-    raise urllib.error.HTTPError("http://bina-ds:3081/v1/sessions/%s/cancel" % sid, 409, "Conflict", {},
+    raise urllib.error.HTTPError("http://azaria:3081/v1/sessions/%s/cancel" % sid, 409, "Conflict", {},
                                  io.BytesIO(b'{"code":"waiting","error":"the session waits on the owner"}'))
 
 
@@ -768,9 +768,9 @@ class LanesTest(unittest.TestCase):
                 with open(os.path.join(d, name), "w") as f:
                     f.write(text)
                 return os.path.join(d, name)
-            plain = put("plain", "Linux version 6.12.121+deb13-amd64 (person15-x@example.com)\n")
+            plain = put("plain", "Linux version 6.12.121+deb13-amd64 (person12-x@example.com)\n")
             wsl = put("wsl", "Linux version 5.15.146.1-microsoft-standard-WSL2 (root@65c757a075e2)\n")
-            without = put("without.json", json.dumps({"apps": [{"app": "azaria-group"}, {"app": "bina-ds"}]}))
+            without = put("without.json", json.dumps({"apps": [{"app": "azaria-group"}, {"app": "azaria"}]}))
             with_m = put("with.json", json.dumps({"apps": [{"app": "azaria-group"}, {"app": "machine"}]}))
             self.assertEqual(lanes.host_free_mb(urlopen=machine(gone), apps_file=without, proc_version=plain), (-1, ""),
                              "a server with no machine app (Examplex): the machine itself, its lanes start")

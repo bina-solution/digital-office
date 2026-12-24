@@ -2,7 +2,7 @@
 """DGO-5 · `dgo link test <n>` — the acceptance tests of one build phase, run against the declared
 offices, printing PASS/FAIL with the measurement that decided it.
 
-A gate is code, not a list. Each phase of context/private/docs/dgo-extend-plan.md ends in one, and this is the
+A gate is code, not a list. Each phase of context/dgo/dgo-extend-plan.md ends in one, and this is the
 frame they all use: a check is a function returning (ok, measured-text), every check runs (a failing
 one never hides the next), and the exit code is the gate's answer — so a caller can depend on it.
 

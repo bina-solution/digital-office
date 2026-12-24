@@ -421,6 +421,8 @@ excluded:
     why: "a refactor's plan"
   - path: context/private/docs/platform-service-connection-architecture.md
     why: "the older connection design; platform-service-contract.md is published instead"
+  - path: context/dgo/app-folder-standard.md
+    why: "a build plan for the code's own folders and engines (DGO-4049); the compiled inventory note is what a newcomer needs"
   - path: context/dgo/platform-apps.md
     why: "per-app detail; the compiled inventory note is what a newcomer needs"
   - path: context/private/docs/platform-navigation-design.md

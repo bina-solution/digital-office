@@ -9,7 +9,7 @@ line (`tg-group-relay-hp`, DGO-1339). Here it is started from the settings the s
 - `azaria.on` false, or no group chosen → the relay does not run; this says why once, and looks again every minute.
 - `azaria.model` → WHO ANSWERS, the one setting (DGO-3338, context/dgo/azaria.md §4.4): «הגדר מודל <שם>», «/model»,
   the screen and the CLI write it. The ENGINE the group's own session runs on is DERIVED from it (route.door_of), always
-  through Azaria's app (bina-ds), the one door (DGO-3143, msg 3844: «שעזריה בקבוצה מדבר רק עם עזריה ולא עם הספק»): a
+  through Azaria's app (azaria), the one door (DGO-3143, msg 3844: «שעזריה בקבוצה מדבר רק עם עזריה ולא עם הספק»): a
   Claude model → «claude», the office's Claude Desktop (bina-claude) opened through the app (`engine: "claude"`); any
   other, and «off» (Azaria herself) → «ds», the app's own harness (`engine: "azaria"`, never its default-engine.json).
   `azaria.door`, which chose the engine beside the model and erased it when changed (msg 4718), is gone. The door's
@@ -39,10 +39,10 @@ DATA = os.getenv("AZARIA_GROUP_DATA") or "/data"
 AGENT_CONTEXT_FILE = os.getenv("AZARIA_GROUP_AGENT_CONTEXT") or "/registry/agent-context.json"
 
 
-def office_door(path=AGENT_CONTEXT_FILE, fallback=("http://bina-ds:3081", "bina-ds")):
+def office_door(path=AGENT_CONTEXT_FILE, fallback=("http://azaria:3081", "azaria")):
     """(url, app id) of the enabled app providing `office-agent`/agent.v1, as the compiler lists it — so the app that
-    answers the group is the one the office declares (DGO-3933: azaria replaces bina-ds by taking the capability), never
-    a name written here. No index, or no provider in it: bina-ds, the door it always was."""
+    answers the group is the one the office declares (DGO-3933: azaria replaced bina-ds by taking the capability), never
+    a name written here. No index, or no provider in it: azaria, the door it always was."""
     try:
         with open(path, encoding="utf-8") as f:
             apps = (json.load(f) or {}).get("apps") or []
@@ -85,9 +85,11 @@ def door_for(c) -> str:
 
 def run_view(c) -> dict:
     """The choices a run is made of: the model only as the door it derives — a new model on the same door is read at
-    each message and needs no restart; one on another door does (its engine is the run's)."""
+    each message and needs no restart; one on another door does (its engine is the run's). The effort is read at each
+    start and never the run's (DGO-3976)."""
     view = json.loads(json.dumps(c))
     view["azaria"].pop("model", None)
+    view["azaria"].pop("effort", None)
     view["azaria"]["door"] = door_for(c)
     return view
 
@@ -297,7 +299,7 @@ _DOOR_SAID = set()      # the doors whose catalog read failed, said once an outa
 
 def door_provider(door: str, model: str = "", clock=time.time) -> tuple:
     """(provider, model) the group's session answers on: the group's `model` where the door's catalog has it (the
-    session is opened on it, relay_group.start_session), else the catalog's default (bina-ds:
+    session is opened on it, relay_group.start_session), else the catalog's default (azaria:
     deepseek-official/deepseek-flash), read every route.CATALOG_S — the provider whose refusal of the group's session
     is recorded (answerer_refused);
     ("", "") on the Claude app's door (its own provider names none), or when its catalog was never read. Read here,
@@ -608,7 +610,7 @@ def session_gone(sid: str) -> str:
     «no-session» for ten minutes, until the relay's own renewal (Answerer.rotate_after) opened a new one."""
     if not sid or sid.startswith("pending-") or relay_group.engine() != "claude":
         # the Claude app's sessions only — the case that broke. The harness answers a session's row from its live
-        # list, partial for minutes after bina-ds starts: a 404 there would set a live session aside (the reader)
+        # list, partial for minutes after azaria starts: a 404 there would set a live session aside (the reader)
         return ""
     try:
         relay_group.door_json("GET", "/v1/sessions/%s%s" % (urllib.parse.quote(sid), relay_group.engine_query()), None,
@@ -937,6 +939,71 @@ def start_menu():
     return t
 
 
+APPLIED_TTL_S = 86400
+
+
+def apply_once(r, door, bot=None, clock=time.time) -> bool:
+    """The first ask in line (efforts.APPLY_KEY, DGO-3976) — the group's «… לכל השיחות», the screen's «החל על כולן», `dgo
+    azaria-group apply`: every running session of the Claude app takes what it names, else the effort set here and the
+    model when it is that app's (route.apply_running). What became of it is written for the screen, and said below his
+    message when it came from the group. The ask is taken away only after it was done, so one a restart cut is done
+    again: it changes nothing twice. → was there one."""
+    key, applied = route.efforts.APPLY_KEY, route.efforts.APPLIED_KEY
+    raw = r.cmd("LINDEX", key, "0")
+    if not raw:
+        return False
+    r.cmd("EXPIRE", key, str(route.efforts.APPLY_TTL_S))      # the ones behind it outlive minutes of work on this one
+    try:
+        ask = json.loads(raw)
+    except ValueError:
+        ask = {}
+    out = {}
+    try:
+        want = ask.get("want")
+        if not want:
+            az = server.load_settings()["azaria"]
+            want = {"effort": az.get("effort") or route.efforts.DEFAULT}
+            pick = route.resolve(route.word(az.get("model") or route.DEFAULT_MODEL), route.catalog(door)) or {}
+            if pick.get("provider") == route.CLAUDE:
+                want["model"] = pick["model"]
+        out = dict(route.apply_running(door, want), want=want)
+        log("apply: %s — %d changed, %d were on it, %d not changed" % (want, len(out["changed"]), out["same"], len(out["failed"])))
+    except Exception as e:  # noqa: BLE001 — said on the screen; the ask is not kept for a door that is down
+        out = {"error": " ".join(str(e).split())[:200]}
+        log("apply: not done (%s)" % out["error"])
+    out["at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(clock()))
+    r.cmd("SET", applied, json.dumps(out, ensure_ascii=False), "EX", str(APPLIED_TTL_S))
+    r.cmd("LREM", key, "1", raw)
+    if bot is not None and ask.get("chat") and ask.get("msg"):
+        relay_group.commands.tell_running(bot, ask["chat"], ask["msg"], out)
+    return True
+
+
+def start_apply():
+    """apply_once every few seconds, on a thread and a connection of its own."""
+    tp = os.environ.get("AGENT_TOKEN_FILE", "/run/agent-token")
+    label = os.environ.get("TELEGRAM_BOT_LABEL") or "בוט טלגרם ראשי"  # @i18n-ok: the vault row's name, looked up, never said
+    bot = relay_group.commands.Bot(lambda: relay_group.bot_token(label))
+
+    def door(method, path, body=None):
+        return relay_group.door_json(method, path, body, tp, timeout=240, door=relay_group.route_door())
+
+    def loop():
+        r = None
+        while True:
+            try:
+                r = r or redis()
+                apply_once(r, door, bot)
+            except Exception as e:  # noqa: BLE001 — redis went: a new connection at the next look
+                r = None
+                log("apply: the ask was not read (%s)" % str(e)[:160])
+                time.sleep(55)
+            time.sleep(5)
+    t = threading.Thread(target=loop, daemon=True, name="apply")
+    t.start()
+    return t
+
+
 def start_reports():
     """The office's scheduled reports (reports.py), on their own thread from the service's start: they need the group
     and the bot, never Azaria's answering — an office with Azaria off still gets the reports it switched on. Each tick
@@ -1165,6 +1232,7 @@ def main():
     start_reports()
     start_updates()
     start_menu()
+    start_apply()
     said, looker = "", None
     while True:
         # idle with its reason is healthy: the service does what the office chose (off, no group yet)

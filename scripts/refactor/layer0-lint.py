@@ -105,7 +105,10 @@ LAYER0 = ["dgo", "scripts/lib.sh", "scripts/dc", "scripts/onboarding", "scripts/
 # them (a name, or a rule that tells a word from an app) and deletes these lines.
 # 2026-11-10, batch 34: a fourth — `signal` is apps/signal (Signal Desktop, DGO-1264), and `dgo apparmor`'s help says
 # what a stacked profile stops (processes that cannot signal each other). The same word, the same item.
+# 2026-12-24: a fifth — `computers` is apps/computers, and `dgo help` opens with the product's one sentence as
+# context/dgo/the-idea.md gives it («on the computers you own or rent»): the word, quoted on purpose. The same item.
 DEBT = [
+    ("dgo", "alone and securely, on the computers you own or rent", "DGO-1754"),
     ("dgo", "so a container's processes cannot signal each", "DGO-1754"),
     # …and hp-dgo's AppArmor probe (DGO-1604) keeps the signal it measured in a variable named `signal`
     ("scripts/apparmor-host.sh", "local out label label_ signal verdict", "DGO-1754"),

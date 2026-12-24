@@ -3,7 +3,7 @@
 
 Today's «i0» → the new office logo in every file that draws it, and with --azaria Azaria's mark where Azaria is:
 the bot's Telegram picture (apps/azaria-group/server/dgo-mark.jpg, which look.py uploads when it changes) and the
-«ע» in the Azaria app's header (apps/bina-ds/web/app.js). Nothing goes live before the owner picks (msgs 2850, 3606).
+«ע» in the Azaria app's header (apps/azaria/web/app.js). Nothing goes live before the owner picks (msgs 2850, 3606).
 
 How it finds every copy, mechanically (AGENTS.md non-negotiable 8):
   * vector copies: `git grep -l -F` on today's «0» path; each file must hold the four parts (dot, body, 0, apps) the
@@ -42,7 +42,7 @@ import logo  # noqa: E402
 # never rewritten: the study's record, this folder, the retired tree, artifacts, and context/ (notes and records —
 # the run's own copies of the patches and the page live there and must stay as they were made)
 SKIP = ("digital-office/brand/io/", "digital-office/brand/logo-2026-12/", "legacy/", "ci-artifacts/", "context/")
-AZARIA_PATHS = {"apps/bina-ds/web/app.js", "apps/bina-ds/web/app.css", "apps/azaria-group/server/dgo-mark.jpg"}
+AZARIA_PATHS = {"apps/azaria/web/app.js", "apps/azaria/web/app.css", "apps/azaria-group/server/dgo-mark.jpg"}
 RASTER_NAME = re.compile(r"(icon|logo|favicon|mark|apple-touch)[^/]*\.(png|jpe?g|ico)$", re.I)
 
 
@@ -335,19 +335,19 @@ AZ_SPAN = '<span class="mark" aria-hidden="true">ע</span>'
 
 def azaria_plan(root, M):
     plan = []
-    js = root / "apps/bina-ds/web/app.js"
+    js = root / "apps/azaria/web/app.js"
     txt = read(js)
     n = txt.count(AZ_SPAN)
     svg = logo.azaria_svg(M, inline=True, ratio=logo.OFFICIAL)
     new_span = f'<span class="mark mk-az" aria-hidden="true">{svg}</span>'
-    plan.append({"path": "apps/bina-ds/web/app.js", "copies": n, "new": txt.replace(AZ_SPAN, new_span), "ok": n == 2})
-    css = root / "apps/bina-ds/web/app.css"
+    plan.append({"path": "apps/azaria/web/app.js", "copies": n, "new": txt.replace(AZ_SPAN, new_span), "ok": n == 2})
+    css = root / "apps/azaria/web/app.css"
     ctext = read(css)
     anchor = re.search(r"^\.mark\{[^\n]*\}\r?\n", ctext, re.M)
     rule = (".mark.mk-az{background:none;border-radius:0;padding:0}.mark.mk-az svg{width:100%;height:100%;display:block}"
             ".mark.mk-az .t{fill:var(--mark-tile)}.mark.mk-az .m{fill:var(--mark-glyph)}"
             + ("\r\n" if "\r\n" in ctext else "\n"))
-    plan.append({"path": "apps/bina-ds/web/app.css", "copies": 1 if anchor else 0,
+    plan.append({"path": "apps/azaria/web/app.css", "copies": 1 if anchor else 0,
                  "new": (ctext[:anchor.end()] + rule + ctext[anchor.end():]) if anchor else ctext, "ok": bool(anchor)})
     # the bot's picture (apps/azaria-group/server/dgo-mark.jpg) is not rewritten here any more: it is a round frame,
     # so it is logo.py's png/azaria-round-640.jpg (50%), landed by itself on the owner's pick (c574fb150, msg 3818)

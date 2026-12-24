@@ -895,8 +895,9 @@ class GoneOrCarriedByALane(unittest.TestCase):
                          "a lane on another item carries nothing of DGO-3313")
         desk.block(rec, "his approval on the release page", "https://console.example/release",
                    at="2026-12-16T17:00:00Z")
-        self.assertEqual(desk.by_lanes([lane, rec, other], held), {"%s:4658" % GROUP},
-                         "his step is no lane's sibling (lanes.siblings), as in the lane's brief")
+        with mock.patch.object(desk.time, "time", return_value=self.T):   # a block holds for a week (BLOCK_S): of this day's
+            self.assertEqual(desk.by_lanes([lane, rec, other], held), {"%s:4658" % GROUP},
+                             "his step is no lane's sibling (lanes.siblings), as in the lane's brief")
 
     def test_a_promise_whose_maker_session_is_gone_ends_with_its_reason_and_comes_back_once(self):
         _, rec = self.item()
@@ -1136,7 +1137,7 @@ class WorkNobodyCarries(unittest.TestCase):
     def test_the_line_counts_files_and_sessions_and_names_the_items(self):
         line = desk.orphans_line(self.ORPHANS)
         self.assertIn("4 files changed by 3 sessions that left every door", line)
-        self.assertIn("`./dgo agent orphans`", line)
+        self.assertIn("`./dgo azaria orphans`", line)
         self.assertIn("By item: DGO-3565 (2), DGO-3313 (1), no item (1)", line)
         one = desk.orphans_line({"orphans": self.ORPHANS["orphans"][:1]})
         self.assertIn("1 file changed by 1 session that", one, "counted, never «file(s)»")

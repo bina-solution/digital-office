@@ -190,6 +190,36 @@ class Book:
             self._save()
             return {"posted": True, "entry": rec}
 
+    def entry_of(self, source, ref):
+        """The entry the books hold for this source document, or None."""
+        with self.lock:
+            eid = self.state["sources"].get("%s|%s" % (source, ref))
+            return next((e for e in self.state["entries"] if e["id"] == eid), None) if eid else None
+
+    def flag(self, entry_id, on):
+        """Mark an entry as shown to a person for reversal, or clear the mark. Only a flagged entry is ever replaced: one
+        a person reversed unasked was their own decision (and they may have posted the right one by hand)."""
+        with self.lock:
+            e = next((e for e in self.state["entries"] if e["id"] == entry_id), None)
+            if e is not None and bool(e.get("flagged")) != bool(on):
+                e["flagged"] = bool(on)
+                self._save()
+
+    def replace(self, entry, actor="api"):
+        """Post a source again in the place of its entry, which was flagged and then reversed. A refusal leaves the source
+        with the old entry, so the next pass tries again and nothing is lost on the way."""
+        key = "%s|%s" % (entry["source"], entry["source_ref"])
+        with self.lock:
+            old = self.entry_of(entry["source"], entry["source_ref"])
+            if not old or not (old.get("reversed_by") and old.get("flagged")):
+                raise Refused("הפקודה הקיימת לא סומנה ובוטלה — לא נרשמת במקומה אחרת", 409)
+            del self.state["sources"][key]
+            try:
+                return self.post(entry, actor=actor)
+            except Refused:
+                self.state["sources"][key] = old["id"]
+                raise
+
     def reverse(self, entry_id, memo="", actor="api"):
         """A correction. The reversal is its own entry with the sides swapped; the original stays."""
         with self.lock:
@@ -263,8 +293,18 @@ class Book:
                 "credit_total_he": shekels(sum(r["credit"] for r in rows)),
                 "balanced": sum(r["debit"] for r in rows) == sum(r["credit"] for r in rows)}
 
+    @staticmethod
+    def _in_class(rows):
+        """The balances as a statement adds them: on the side of the account's CLASS. An account that stands against its
+        class (4090 «זיכויים» among the income, accumulated depreciation among the assets) is taken off, not added."""
+        out = []
+        for r in rows:
+            side = "debit" if r["class"] in ("asset", "expense") else "credit"
+            out.append(r if r["nature"] == side else {**r, "balance": -r["balance"], "balance_he": shekels(-r["balance"])})
+        return out
+
     def pnl(self, date_from=None, date_to=None):
-        rows = self.balances(date_from, date_to)
+        rows = self._in_class(self.balances(date_from, date_to))
         income = [r for r in rows if r["class"] == "income"]
         expense = [r for r in rows if r["class"] == "expense"]
         inc = sum(r["balance"] for r in income)
@@ -280,7 +320,7 @@ class Book:
         }
 
     def balance_sheet(self, as_of=None):
-        rows = self.balances(date_to=as_of)
+        rows = self._in_class(self.balances(date_to=as_of))
         groups = {}
         for r in rows:
             if r["class"] not in ("asset", "liability", "equity"):
@@ -325,10 +365,8 @@ class Book:
                 a = self.account(l["account"]) or {}
                 if a.get("tag") != "sales":
                     continue
-                amt = l["amount"] if l["side"] == "credit" else -l["amount"]
-                if l["account"].startswith("409"):
-                    amt = -amt
-                taxable += amt
+                # a credit note debits 4090 «הנחות מכר / זיכויים»: its side alone takes it off the turnover
+                taxable += l["amount"] if l["side"] == "credit" else -l["amount"]
         due = out_vat - in_vat
         return {
             "period": period,
@@ -356,9 +394,13 @@ class Book:
         def sh(v):
             return int(v // 100) if v >= 0 else -int((-v) // 100)
 
+        def output_vat(e):                                 # a credit note's VAT is on the other side: it comes off
+            return sum(l["amount"] if l["side"] == "credit" else -l["amount"]
+                       for l in e["lines"] if l["account"] == "2100")
+
         recs = []
         for e in self.entries(date_from=period + "-01", date_to=period + "-31", limit=10 ** 9):
-            vat = sum(l["amount"] for l in e["lines"] if l["account"] == "2100")
+            vat = output_vat(e)
             if not vat:
                 continue
             net = sum(l["amount"] for l in e["lines"]
@@ -368,12 +410,12 @@ class Book:
             ref = (e.get("document") or e.get("source_ref") or e["id"])[-9:].rjust(9, "0")
             cid = "000000000"
             recs.append("S1" + cid + ref.rjust(9, "0") + e["date"].replace("-", "")[:8]
-                        + str(sh(net)).rjust(11, "0") + str(sh(vat)).rjust(11, "0"))
+                        + str(sh(net)).zfill(11) + str(sh(vat)).zfill(11))     # zfill keeps a minus in front
         head = "O" + str(business_id or "").rjust(9, "0") + yyyymm + time.strftime("%Y%m%d")
         total_vat = 0
         for e in self.entries(date_from=period + "-01", date_to=period + "-31", limit=10 ** 9):
-            total_vat += sum(l["amount"] for l in e["lines"] if l["account"] == "2100")
-        foot = "X" + str(len(recs)).rjust(9, "0") + str(sh(total_vat)).rjust(11, "0")
+            total_vat += output_vat(e)
+        foot = "X" + str(len(recs)).rjust(9, "0") + str(sh(total_vat)).zfill(11)
         text = "\n".join([head] + recs + [foot])
         return {"period": period, "records": len(recs), "text": text,
                 "vat_he": shekels(total_vat)}

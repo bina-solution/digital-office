@@ -1,7 +1,7 @@
 /**
  * The projection's own test: a session read as spans.
  *
- * It runs with `node --test apps/bina-ds/plugins/timeline-lanes/test/` and needs nothing but node —
+ * It runs with `node --test apps/azaria/plugins/timeline-lanes/test/` and needs nothing but node —
  * no harness, no container, no network. The interesting cases are the ugly ones: an event type this
  * build has never heard of, a close whose open was never seen (the plugin mounted mid-session), and
  * a turn whose prompt arrives after the turn started.

@@ -60,15 +60,11 @@ ALLOWED = {
                                                   "real-shaped xoxb-/sk_test_ ones a placeholder rule must NOT "
                                                   "mistake for placeholders (97684911) — sequential digit runs "
                                                   "and an alternating-case alphabet run, a test-mode shape"),
-    "apps/bina-ds/plugins/vault-key/test/vault.test.mjs": ({"openai-key": 1},
+    "apps/azaria/plugins/vault-key/test/vault.test.mjs": ({"openai-key": 1},
                                                            "the vault plugin's own test: a made-up counter-example, "
                                                            "its 32 characters a sequential 0123456789abcdef run, "
                                                            "asserted to be NOT a placeholder — one count, so a real "
                                                            "token beside it still fails"),
-    # [2026-12-22] DGO-3520: apps/azaria is bina-ds's clone (DGO-3933); its copy of the same test, byte for byte
-    "apps/azaria/plugins/vault-key/test/vault.test.mjs": ({"openai-key": 1},
-                                                          "azaria's copy of bina-ds's vault test (DGO-3933): the same "
-                                                          "made-up sequential counter-example, one count"),
     "digital-office/sim/mocks/connections.js": ({"google-oauth-token": 1, "google-refresh-token": 1,
                                                  "private-key": 1, "openai-key": 1},
                                                 "the simulator's made-up connection values — shorter than real ones "

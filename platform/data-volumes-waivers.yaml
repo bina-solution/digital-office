@@ -49,7 +49,7 @@ data-management:
   # so the reading is recorded instead of silent.
   - "/var/backups/bbox"
 
-bina-ds:
+azaria:
   # The office agent's workspace: the repository, bind-mounted at its HOST path (BBOX_REPO_HOST, the
   # same absolute path the engine sees, so `./dgo` and compose bind mounts resolve from inside the
   # container). Tracked source, same reason as app-management above; the gate cannot clear it
@@ -58,12 +58,6 @@ bina-ds:
   # The office's vault (DGO-1642), mounted so a session reads it first. obsidian declares obsidian_vault in its
   # own data.volumes and the backup carries it from there, once; the agents only read it and append Operatives/
   # run logs to it.
-  - "obsidian_vault"
-
-azaria:
-  # The successor of bina-ds (DGO-3933): the same two mounts, for the same reasons as bina-ds above —
-  # the office checkout at its host path, and the office's vault it reads and appends Operatives/ to.
-  - "${BBOX_REPO_HOST:-../../}"
   - "obsidian_vault"
 
 openhands:

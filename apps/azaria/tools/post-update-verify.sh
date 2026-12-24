@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# post-update-verify — prove from OUTSIDE that a bina-ds self-update actually landed.
+# post-update-verify — prove from OUTSIDE that a azaria self-update actually landed.
 #
 # WHY THIS EXISTS. On 2026-10-07 two self-updates reported success while the office kept running the
 # previous image: the helper's own recreate was handed back to itself by the compose guard ("an update
@@ -17,15 +17,15 @@
 #   3. is the service healthy, and what does the self-update log say?
 #
 # Usage: post-update-verify.sh [expected-image-id-prefix] [marker]
-#   defaults: expected = the image behind ghcr.io/bina-solution/digital-office/bina-ds:latest
+#   defaults: expected = the image behind ghcr.io/bina-solution/digital-office/azaria:latest
 #             marker   = bina-voice-strip (the composer-draft UI, not the rejected overlay panel)
 set -uo pipefail
 
 REPO="${BBOX_REPO_HOST:-/root/digital-office}"
-CONTAINER="bina-ds-${DEPLOYMENT_NAME:-staging}"
-WANT="${1:-$(docker inspect -f '{{.Id}}' ghcr.io/bina-solution/digital-office/bina-ds:latest 2>/dev/null)}"
+CONTAINER="azaria-${DEPLOYMENT_NAME:-staging}"
+WANT="${1:-$(docker inspect -f '{{.Id}}' ghcr.io/bina-solution/digital-office/azaria:latest 2>/dev/null)}"
 MARKER="${2:-bina-voice-strip}"
-OUT="${REPO}/data/bina-ds/post-update-verify.log"
+OUT="${REPO}/data/azaria/post-update-verify.log"
 # the office's shared network by its docker name — its own where it names one (DGO-2368)
 OFFICE_NET="$(bash "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/scripts/shared-network")" || exit 2
 mkdir -p "$(dirname "${OUT}")"
@@ -40,7 +40,7 @@ notify() {
   local en=""
   [ -n "${4:-}" ] && en="${en}$(printf ',"title_en":"%s"' "$4")"
   [ -n "${5:-}" ] && en="${en}$(printf ',"body_en":"%s"' "$5")"
-  printf '{"source":"bina-ds","source_id":"post-update-verify","level":"%s","title":"%s","body":"%s","link":"/#/m/bina"%s}\n' \
+  printf '{"source":"azaria","source_id":"post-update-verify","level":"%s","title":"%s","body":"%s","link":"/#/m/bina"%s}\n' \
     "$1" "$2" "$3" "${en}" \
     | curl -fsS -m 10 -H 'Content-Type: application/json' --data-binary @- \
         http://notifications:8977/api/notifications >/dev/null 2>&1 || true
@@ -65,7 +65,7 @@ say "running image ${running:7:12} · health ${health} · started ${started}"
 
 if [ -n "${WANT}" ] && [ "${running}" != "${WANT}" ]; then
   say "VERDICT: NOT UPDATED — the container runs ${running:7:12}, the built image is ${WANT:0:12}"
-  say "tail: $(tail -n 3 "${REPO}/data/bina-ds/self-update.log" | tr '\n' ' | ')"
+  say "tail: $(tail -n 3 "${REPO}/data/azaria/self-update.log" | tr '\n' ' | ')"
   notify error "העדכון של בינה לא הוחל" "בינה חזרה אבל רצה על אימג' אחר מהנדרש (${running:7:12} במקום ${WANT:0:12})." \
     "Bina's update was not applied" "Bina is back but runs a different image than required (${running:7:12} instead of ${WANT:0:12})."
   exit 1
@@ -78,8 +78,8 @@ say "client half served to the browser contains '${MARKER}': ${served} occurrenc
 
 if [ "${served:-0}" -le 0 ] || [ "${health}" != "healthy" ]; then
   say "VERDICT: SUSPECT — health ${health}, marker occurrences ${served:-0}"
-  notify warning "בינה עלתה אבל משהו לא תואם" "בריאות: ${health}; סימן הממשק: ${served:-0}. פרטים: data/bina-ds/post-update-verify.log" \
-    "Bina is up but something does not match" "Health: ${health}; interface marker: ${served:-0}. Details: data/bina-ds/post-update-verify.log"
+  notify warning "בינה עלתה אבל משהו לא תואם" "בריאות: ${health}; סימן הממשק: ${served:-0}. פרטים: data/azaria/post-update-verify.log" \
+    "Bina is up but something does not match" "Health: ${health}; interface marker: ${served:-0}. Details: data/azaria/post-update-verify.log"
   exit 1
 fi
 
@@ -96,8 +96,8 @@ ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end
 # this browser part has not run anywhere (issues/post-update-verify-always-calls-a-bina-ds-update-…).
 if ! docker image inspect "${playwright_image}" >/dev/null 2>&1; then
   say "SKIPPED: ${playwright_image} is not on this engine — the acceptance test did not run"
-  notify warning "העדכון הוחל אבל לא נבדק בדפדפן" "התמונה ${playwright_image} אינה במנוע. הרץ ידנית: apps/bina-ds/plugins/voice/tools/verify-voice.cjs" \
-    "The update was applied but not checked in a browser" "The image ${playwright_image} is not on the engine. Run it by hand: apps/bina-ds/plugins/voice/tools/verify-voice.cjs"
+  notify warning "העדכון הוחל אבל לא נבדק בדפדפן" "התמונה ${playwright_image} אינה במנוע. הרץ ידנית: apps/azaria/plugins/voice/tools/verify-voice.cjs" \
+    "The update was applied but not checked in a browser" "The image ${playwright_image} is not on the engine. Run it by hand: apps/azaria/plugins/voice/tools/verify-voice.cjs"
   exit 0
 fi
 if [ -z "${ip}" ]; then
@@ -112,10 +112,10 @@ docker run -d --name bina-voice-verify --network "${OFFICE_NET}" \
   -e HOST_MAP="bina.localhost ${ip}" -e MOBILE=1 -e MODE=short -e SHORT_MS=8000 \
   -e WAIT_AFTER_STOP_MS=120000 -e NODE_PATH=/tmp/node_modules \
   --entrypoint bash "${playwright_image}" -lc \
-    "cd /tmp && npm i --silent playwright-core@1.49.1 >/dev/null 2>&1; cd ${REPO} && cp /tmp/note16k.wav /tmp/note16k.wav 2>/dev/null; node apps/bina-ds/plugins/voice/tools/verify-voice.cjs" \
+    "cd /tmp && npm i --silent playwright-core@1.49.1 >/dev/null 2>&1; cd ${REPO} && cp /tmp/note16k.wav /tmp/note16k.wav 2>/dev/null; node apps/azaria/plugins/voice/tools/verify-voice.cjs" \
   >/dev/null 2>&1
 # the "microphone" file the acceptance records from
-docker cp "${REPO}/data/bina-ds/note16k.wav" bina-voice-verify:/tmp/note16k.wav >/dev/null 2>&1 || true
+docker cp "${REPO}/data/azaria/note16k.wav" bina-voice-verify:/tmp/note16k.wav >/dev/null 2>&1 || true
 sleep 200
 verdict="$(docker logs bina-voice-verify 2>&1 | tail -80 || true)"
 docker rm -f bina-voice-verify >/dev/null 2>&1 || true
@@ -128,10 +128,10 @@ if printf '%s' "${verdict}" | grep -q '"step": "short-recording"' && \
   exit 0
 fi
 say "VERDICT: the browser acceptance did not pass — see the log"
-notify error "בינה עודכנה אבל בדיקת הדפדפן נכשלה" "הקונטיינר החדש רץ, אבל סימולציית ההקלטה לא החזירה טקסט. פרטים: data/bina-ds/post-update-verify.log" \
-  "Bina was updated but the browser check failed" "The new container runs, but the recording simulation returned no text. Details: data/bina-ds/post-update-verify.log"
+notify error "בינה עודכנה אבל בדיקת הדפדפן נכשלה" "הקונטיינר החדש רץ, אבל סימולציית ההקלטה לא החזירה טקסט. פרטים: data/azaria/post-update-verify.log" \
+  "Bina was updated but the browser check failed" "The new container runs, but the recording simulation returned no text. Details: data/azaria/post-update-verify.log"
 exit 1
 say "VERDICT: SUSPECT — health ${health}, marker occurrences ${served:-0}"
-notify warning "בינה עלתה אבל משהו לא תואם" "בריאות: ${health}; סימן הממשק החדש: ${served:-0}. פרטים: data/bina-ds/post-update-verify.log" \
-  "Bina is up but something does not match" "Health: ${health}; new interface marker: ${served:-0}. Details: data/bina-ds/post-update-verify.log"
+notify warning "בינה עלתה אבל משהו לא תואם" "בריאות: ${health}; סימן הממשק החדש: ${served:-0}. פרטים: data/azaria/post-update-verify.log" \
+  "Bina is up but something does not match" "Health: ${health}; new interface marker: ${served:-0}. Details: data/azaria/post-update-verify.log"
 exit 1

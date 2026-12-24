@@ -2,7 +2,7 @@
 
     python3 -m pytest platform/manager/test_people.py -q
 
-The Go twin (packaging/dgo/internal/compiler) is held to the same output by its render parity tests over the real
+The Go twin (platform/golib/compiler) is held to the same output by its render parity tests over the real
 tree; this holds the Python side directly, on made-up apps, and the real manifests' admins.
 """
 import importlib.util
@@ -71,7 +71,7 @@ def test_the_offices_root_apps_say_admins_and_its_work_apps_do_not():
             if p.exists():
                 return json.loads(p.read_text(encoding="utf-8")).get("people", "everyone")
         raise AssertionError(f"no app {aid}")
-    for aid in ("computers", "app-management", "connections", "n8n", "security", "dgo-extend", "bina-ds",
+    for aid in ("computers", "app-management", "connections", "n8n", "security", "dgo-extend", "azaria",
                 "bina-claude", "data-management", "browser42", "openhands", "machine", "containers", "portainer",
                 "git", "telegram", "domains", "traefik"):
         assert people(aid) == "admins", aid

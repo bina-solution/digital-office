@@ -28,6 +28,9 @@ services:
     # the name this office has on its links: a backup to a herd store on another office proves itself
     # under it (backup_run.LINK_OFFICE, link_proof.py); DEPLOYMENT_NAME is compose's name, not the link's
     - DGO_OFFICE_ID=${DGO_OFFICE_ID:-}
+    # the office's switch for the backups it starts by itself (backup_run.backups_on, DGO-4083): only «on» starts the
+    # nightly; empty, as a fresh office has it, is off
+    - DGO_BACKUPS=${DGO_BACKUPS:-}
     - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-digital-office}
     # The repo at the SAME path inside as outside. BBOX_REPO_HOST is exported by scripts/lib.sh, so
     # every entry point supplies it — the same contract app-management uses. Identical paths matter

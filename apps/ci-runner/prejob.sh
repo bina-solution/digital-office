@@ -15,6 +15,10 @@
 # A PAUSE is not a condition here: the agent stops the listener between jobs (agent.sh), so a paused runner takes no
 # job at all and the jobs stay queued for another; a job that reached this hook was assigned before the pause and
 # runs. Both waits share one bound, CI_WAITFREE_TIMEOUT (45 min); a job refused at the door gives the slot back.
+# A RUN CANCELLED WHILE IT WAITS HERE gives up its place (DGO-3778). GitHub's cancel reaches the job's worker at once, but
+# the worker lets a hook it started end, so a cancelled job stood in line up to 45 minutes and then took the slot (three
+# times on 2026-12-19). The worker writes that the cancel came in its own log, which it holds open: that line is read.
+# A VERSION'S PROOF (gates-hosted on dgo-stable) stands first in the line for the slot (heavy-queue.sh, DGO-4016).
 # The runner runs this hook as `bash -e {0}` (actions/runner's ScriptHandler): every exit status is caught here.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -92,6 +96,27 @@ worker_pid() {
 is_hook() { [ "${CI_RUNNER_SLOT:-}" = on ] || [ "$(cat "/proc/${PPID}/comm" 2>/dev/null)" = "${WORKER_COMM}" ]; }
 slot() { bash "${HOLD}" status 2>/dev/null || echo "?"; }
 
+# the log the job's worker holds open (…/_diag/Worker_<utc>.log); nothing when it cannot be found: the wait is then as
+# it was, to its end
+worker_log() {
+  local f l
+  for f in "/proc/${1:-none}/fd/"*; do
+    l="$(readlink "${f}" 2>/dev/null)" || continue
+    case "${l}" in */_diag/Worker_*.log) printf '%s\n' "${l}"; return 0 ;; esac
+  done
+}
+wlog=""
+# the worker's OWN line, by its header («[<utc> INFO Worker] …»): the same log holds the whole job message, so a commit
+# that only quotes the words is in it too, and must refuse no job
+cancelled() { [ -n "${wlog}" ] && grep -qE '^\[[^]]* Worker\] Cancellation/Shutdown message received' "${wlog}" 2>/dev/null; }
+give_up() {
+  waited=$(( SECONDS - t0 ))
+  bash "${HOLD}" stop >/dev/null 2>&1 || true
+  echo "prejob: this run was cancelled while it waited (${waited}s) — its place in line is given up" >&2
+  record refused "${waited}" "the run was cancelled while it waited at the door"
+  exit 1
+}
+
 t0=${SECONDS}
 waited=0
 held=""
@@ -106,9 +131,19 @@ elif [ -r "${HOLD}" ]; then
   fi
   sha="${GITHUB_SHA:-}"
   wpid="$(worker_pid)" || wpid=""
+  [ -z "${wpid}" ] || wlog="$(worker_log "${wpid}")" || wlog=""
+  first=""
+  case "${GITHUB_WORKFLOW_REF:-}" in */gates-hosted.yml@refs/heads/dgo-stable) first=1 ;; esac
   rc=0
-  HEAVY_HOLD_WHILE="${wpid}" bash "${HOLD}" start "ci ${WF:-job} · ${sha:0:9} · run ${GITHUB_RUN_ID:-?}" "${TIMEOUT_S}" \
-    || rc=$?
+  # beside this hook, not under it: a start that is killed while it waits leaves nothing (heavy-hold.sh's own rule)
+  HEAVY_QUEUE_FIRST="${first}" HEAVY_HOLD_WHILE="${wpid}" \
+    bash "${HOLD}" start "ci ${WF:-job} · ${sha:0:9} · run ${GITHUB_RUN_ID:-?}" "${TIMEOUT_S}" &
+  asked=$!
+  while kill -0 "${asked}" 2>/dev/null; do
+    if cancelled; then kill "${asked}" 2>/dev/null || true; wait "${asked}" 2>/dev/null || true; give_up; fi
+    sleep 1
+  done
+  wait "${asked}" || rc=$?
   case ${rc} in
     0) held=" · holding the heavy-job slot"
        [ -n "${wpid}" ] || held="${held} (the job's worker was not found: held at most ${HEAVY_HOLD_MAX_S} s)" ;;
@@ -130,6 +165,7 @@ if ! ready; then
   said=$(( waited / 300 ))
   while [ "${waited}" -lt "${TIMEOUT_S}" ]; do
     sleep "${POLL_S}"; waited=$(( SECONDS - t0 ))
+    if cancelled; then give_up; fi
     ready && break
     if [ $(( waited / 300 )) -gt "${said}" ]; then                 # every 5 minutes, whatever a poll took
       said=$(( waited / 300 ))

@@ -1,0 +1,68 @@
+{
+  "id": "calendar",
+  "title": { "he": "יומן", "en": "Calendar" },
+  "summary": {
+    "he": "היומן של הלשכה: מה קורה ומתי, עם התאריך העברי, השבת והחגים. אירוע יכול להעיר את עזריה בזמן שלו, והתשובה שלה נשמרת עליו",
+    "en": "The DGO's calendar: what happens and when, with the Hebrew date, Shabbat and the holidays. An entry can wake Azaria at its time, and her answer is kept on it"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "services",
+  "version": "0.1.0",
+  "compose": "docker-compose.yml",
+  "capabilities": [
+    {
+      "name": "calendar",
+      "type": "protocol",
+      "interface": "calendar.v1",
+      "endpoint": "http://calendar:8968",
+      "required_ops": ["events", "event", "calendars", "feed"],
+      "optional_ops": ["state", "wakes"]
+    }
+  ],
+  "use": [
+    { "capability": "identity", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "office-agent", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "claude-agent", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "notify", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "kv", "strength": "wants", "after": false, "dependency": "weak" }
+  ],
+  "routing": [
+    {
+      "host": "calendar",
+      "port": 8968,
+      "auth": "sso",
+      "module": {
+        "group": "עבודה וקבצים",
+        "icon": "calendar",
+        "embed": true,
+        "alias": "calendar",
+        "id": "calendar",
+        "name": "יומן",
+        "desc": "מה קורה ומתי, ומה עזריה עושה לבד בזמן שלו",
+        "order": 2,
+        "service": "calendar",
+        "url_env": "CALENDAR_URL",
+        "url": "http://calendar:8968"
+      },
+      "sso": {
+        "slug": "calendar",
+        "display_name": "Calendar",
+        "default_host": "calendar.localhost",
+        "base_url_env": "CALENDAR_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": { "structural": "auto", "probe": { "http": "http://calendar:8968/healthz", "interval": "30s" } },
+  "resources": { "cpus": "0.3", "memory": "160M" },
+  "data": {
+    "volumes": [],
+    "paths": ["data/calendar/state"],
+    "on_uninstall": "keep",
+    "note": "The DGO's calendars and entries, and what each wake came to: one SQLite file, calendar.db. `shabbat-start` beside it is the request of an entry that starts the DGO's own run."
+  },
+  "cli": { "alias": "calendar", "fallback": "cli" },
+  "agent": { "context": "AGENT.md", "order": 40 }
+}

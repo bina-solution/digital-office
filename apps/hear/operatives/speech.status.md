@@ -13,7 +13,7 @@ when:
 inputs: {}
 reaches_people: false
 link: false
-check: 'one line per model (ivrit, whisper) with its state, then the jobs waiting and running — or that the transcriber, or the check itself, did not answer'
+check: 'one line per model (ivrit, parakeet, whisper) with its state, then the jobs waiting and running — or that the transcriber, or the check itself, did not answer'
 ---
 1. `./dgo hear health --json` — «שמע»'s own health (asr/app.py `/speechHealth`), read only.
 2. A line starting `hear:` or a non-zero exit: say the check could not run (hear did not answer), never "idle". `status: ok` only means the process answers, not that a model works.

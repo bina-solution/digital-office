@@ -89,9 +89,10 @@ INDOX_DOCS = [
 ]
 
 
-def pyrun(container: str, code: str, timeout: int = 60) -> str:
+def pyrun(container: str, code: str, timeout: int = 60, run: tuple = ("python3", "-c")) -> str:
+    """`run` is the interpreter the app's image has: a Node app has no python3 (siach-demo)."""
     try:
-        r = subprocess.run(["docker", "exec", _container(container), "python3", "-c", code],
+        r = subprocess.run(["docker", "exec", _container(container), *run, code],
                            capture_output=True, timeout=timeout)
         return r.stdout.decode("utf-8", "replace").strip()
     except Exception:
@@ -250,12 +251,14 @@ print(json.dumps(out, ensure_ascii=False))
 
 
 def simple(subs: dict, app: str, container: str, port: int,
-           path: str, key: str, placeholder: str, id_keys: tuple) -> None:
-    code = (f'import urllib.request,json;'
+           path: str, key: str, placeholder: str, id_keys: tuple, node: bool = False) -> None:
+    code = (f'fetch("http://127.0.0.1:{port}{path}",{{signal:AbortSignal.timeout(12000)}}).then(r=>r.json()).then(d=>'
+            f'console.log(JSON.stringify((Array.isArray(d)?d:d["{key}"]||[])[0]??null)))') if node else (
+            f'import urllib.request,json;'
             f'd=json.loads(urllib.request.urlopen("http://127.0.0.1:{port}{path}",timeout=12).read());'
             f'rows=d.get("{key}") if isinstance(d,dict) else d;'
             f'print(json.dumps(rows[0] if rows else None,ensure_ascii=False))')
-    out = pyrun(container, code)
+    out = pyrun(container, code, run=("node", "-e")) if node else pyrun(container, code)
     try:
         row = json.loads(out.splitlines()[-1]) if out else None
     except Exception:
@@ -357,9 +360,10 @@ def main() -> int:
     # [2026-12-14] accounts' one account is its own address (`/u/<name>`, inventory x_accounts): the first account of
     # its roster (`/api/accounts` → {"accounts": [{"name": …}]}, read live) fills it
     simple(subs, "accounts", "accounts", 8974, "/api/accounts", "accounts", "{name}", ("name",))
-    # [2026-12-22] «שיח»'s one conversation is its own address (`/?s=<file>`, inventory x_siach_demo): the first
-    # conversation of its own list (`/sessions/index.json` → [{"file": …}], read live) fills it (DGO-3520)
-    simple(subs, "siach-demo", "siach-demo", 8993, "/sessions/index.json", "sessions", "{file}", ("file",))
+    # [2026-12-22] «שיח»'s one conversation is its own address (`/?s=<key>`, inventory x_siach_demo): the first
+    # conversation of its own list (`/api/list` → {"sessions": [{"key": …}]}, read live, by node: its image has no
+    # python3) fills it (DGO-3520)
+    simple(subs, "siach-demo", "siach-demo", 8993, "/api/list", "sessions", "{key}", ("key",), node=True)
     # [2026-10-13] notifications grew an address per alert (`#/m/alerts/<id>` — the row expands), so
     # its alert view is declared with `{id}` in the map and this row is what fills it. Without it the
     # capture falls back to the view's own step (the app's row click) — a real alert on any office,

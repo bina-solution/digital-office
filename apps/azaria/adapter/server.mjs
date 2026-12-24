@@ -1,4 +1,4 @@
-// bina-ds adapter — the `agent.v1` contract (context/dgo/agent-contract.md) served over the DeepSeek
+// azaria adapter — the `agent.v1` contract (context/dgo/agent-contract.md) served over the DeepSeek
 // Harness running in this same container, plus the office timeline's lane.
 //
 // The harness speaks its own RPC: POST /api/<namespace>/<method> with
@@ -25,9 +25,11 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createUi } from "./ui.mjs";
 import { flagship, isOpen, perMinuteCap } from "./model-pick.mjs";
+import { startLevel, withFacts } from "./model-facts.mjs";
 import { createEngines } from "./engine.mjs";
 import { createOpening } from "./opening.mjs";
 import { VaultSource } from "../plugins/vault-key/lib/vault.mjs";
+import { watchRelease } from "./released.mjs";
 
 const PORT = Number(process.env.BINA_DS_ADAPTER_PORT || 3081);
 // The harness listens on ONE address since 0.2.x — the container's own (entrypoint.sh, DSH_BIND_HOST).
@@ -36,7 +38,7 @@ const HARNESS_WS = HARNESS.replace(/^http/, "ws") + "/api/remote.mux";
 const OFFICE = process.env.DSH_OFFICE_ROOT || "/workspace/office";
 const PROFILE_DIR = process.env.DSH_PROFILE_DIR || "/opt/bina/harness/profile";
 const TOKEN = (process.env.BINA_DS_API_TOKEN || readFileSync(`${process.env.DSH_HOME || "/data/dsh"}/api-token`, "utf8")).trim();
-const VERSION = "agent.v1 / bina-ds 2";
+const VERSION = "agent.v1 / azaria 2";
 const TZ = process.env.TZ || "Asia/Jerusalem";
 const STARTED = Date.now();
 
@@ -144,10 +146,15 @@ const mux = new Mux();
 // The text of a queued message (DGO-3502): a prompt's content is parts — text, and files/images by receipt.
 const queueText = (parts) => (parts || []).map((p) => (typeof p === "string" ? p : p?.type === "text" ? String(p.text || "") : "")).join("").trim();
 // What waits for the session (DGO-3920): the harness's queue, then its inbox (next-turn, next-step) — the person's
-// messages only, each once. An inbox entry is read in whichever shape it comes (content / message.content / text), and
+// messages only, each once. The inbox's «next-turn» IS the queue, and its «next-step» holds what goes into the running
+// turn: `queueItems` in the harness names them «queued» and «steering», and `session/updateQueue` finds a message in
+// either by the same id (read in 0.2.2-rc.3 and tried live, DGO-3521). Both get those names here: the screen took
+// «next-turn» for a place its buttons do not reach, and a waiting message had none. An inbox entry is read in whichever shape it comes (content / message.content / text), and
 // one the queue already lists (same id) is not listed twice.
 const waiting = (s, v) => {
-  const out = (Array.isArray(s.queueItems) ? s.queueItems : []).filter((q) => q && q.placement !== "context");
+  // (0.2.x tells of what waits by the inbox alone; a queue told once, by an older harness, would be listed for ever)
+  const inbox = ["next-turn", "next-step"].some((place) => Array.isArray(v?.inbox?.[place]));
+  const out = (!inbox && Array.isArray(s.queueItems) ? s.queueItems : []).filter((q) => q && q.placement !== "context");
   const seen = new Set(out.map((q) => q.id).filter(Boolean));
   for (const place of ["next-turn", "next-step"]) {
     const box = v?.inbox?.[place];
@@ -156,7 +163,8 @@ const waiting = (s, v) => {
       if (!e || e.placement === "context" || (e.id && seen.has(e.id)) || (e.source?.kind && e.source.kind !== "user")) continue;
       const content = Array.isArray(e.content) ? e.content : Array.isArray(e.message?.content) ? e.message.content
         : typeof e.text === "string" ? [e.text] : typeof e === "string" ? [e] : [];
-      out.push({ id: e.id || `${place}-${out.length}`, placement: place, content });
+      // (an entry without an id is shown, and nothing can be done with it: its made-up id says so to the screen)
+      out.push({ id: e.id || `local-${place}-${out.length}`, placement: place === "next-step" ? "steering" : "queued", rpcId: e.source?.rpcId, content });
       if (e.id) seen.add(e.id);
     }
   }
@@ -165,9 +173,9 @@ const waiting = (s, v) => {
 // How many turns a conversation has had (DGO-3645, msg 5763): the harness's own count (`sessionStats`), else its outline.
 // A list row has no true count, so it gives none — null, never a made-up 0: «0 turns» on all 943 rows, the glm session's
 // own 8 answers included, was read as «a balance that ran out» (msg 5736). Harness 0.2.x leaves both out of the summary
-// `session/list` carries (`summary: false`), and the copy the control stream's baseline brings is never brought up to
-// date here (its deltas come as `changes`, which Live.apply does not read — measured 2026-12-18 on a throwaway harness:
-// 1 turn in the harness, 0 in the model). One session's read asks the harness for its count (the route below).
+// `session/list` carries (`summary: false`): the control stream brings them, but only for a conversation it has named since
+// this door started, so a list would count some of its rows and not others. One session's read asks the harness for its
+// count (the route below).
 const turnsOf = (v) => (Number.isInteger(v?.sessionStats?.turns) ? v.sessionStats.turns : Array.isArray(v?.turnOutline) ? v.turnOutline.length : null);
 const summary = (s) => {
   const v = s.projections?.values || {};
@@ -204,7 +212,8 @@ const summary = (s) => {
     // the messages waiting, for the screen's queue dock (DGO-3502): id, where it waits, its words — the queue's and the
     // inbox's. `context` items are notices of the harness itself, not the person's — never shown as a queued message.
     queue_items: waiting(s, v).map((q) => ({
-      id: q.id, placement: q.placement || "queued", text: queueText(q.content).slice(0, 2000),
+      id: q.id, placement: q.placement || "queued", text: queueText(q.content),        // whole: taken back, it is what returns to his box
+      ...(q.rpcId ? { rid: q.rpcId } : {}),                                            // the name the screen gave it as it was sent
       files: (q.content || []).filter((p) => p && typeof p === "object" && p.type !== "text").length,
     })),
     stale: !!s.stale,
@@ -225,6 +234,11 @@ const LIST_REFRESH_MS = 20000;
 // of them, measured by a CPU profile on 2026-11-30 — and run at once it landed in the same second as the turn the
 // message had just started, before its model call (DGO-2758). The new conversation reaches the screen by the stream.
 const LIST_SOON_MS = 8000;
+// What one frame of the control stream changed. Harness 0.2.x sends a frame per event with every projection it moved,
+// `changes: [{key, val}, …]`; the harness before it sent one `key` and `value`. Read as the old shape only, every frame
+// of 0.2.x was dropped and the live model stood still at the stream's first words (DGO-3673): a message taken back from
+// the queue was still listed as waiting 27 s later, until the next `session/list` (measured live 2026-12-22, DGO-3521).
+const changesOf = (item) => (Array.isArray(item.changes) ? item.changes.filter((c) => c && c.key) : item.key ? [{ key: item.key, val: item.value }] : []);
 class Live {
   constructor() { this.items = new Map(); this.ready = false; this.stream = null; this.opening = null; this.listAt = 0; this.listPending = null; this.soon = null; }
   refreshSoon() {
@@ -246,38 +260,46 @@ class Live {
   reset() { this.stream = null; this.ready = false; }
   entry(id) {
     let cur = this.items.get(id);
-    if (!cur) { cur = { sessionId: id, projections: { asOfSeq: -1, values: {} }, stale: true }; this.items.set(id, cur); }
+    if (!cur) { cur = { sessionId: id, projections: { asOfSeq: -1, values: {} }, seqs: {}, stale: true }; this.items.set(id, cur); }
     return cur;
   }
   apply(item) {
     if (item.type === "baseline") {
       const v = item.value || {};
+      for (const cur of this.items.values()) cur.seqs = {};                  // the harness as it is now: what was told before it does not outrank it
       for (const [id, proj] of Object.entries(v.projections || {})) this.mergeProjections(this.entry(id), proj);
       for (const [id, items] of Object.entries(v.queues || {})) this.entry(id).queueItems = items;
       for (const [id, jobs] of Object.entries(v.jobs || {})) this.entry(id).jobs = jobs;
       this.ready = true;
       this.refreshList();
     } else if (item.type === "projection") {
-      const cur = this.entry(item.sessionId);
-      cur.projections = { asOfSeq: item.seq, values: { ...cur.projections.values, [item.key]: item.value } };
+      const changes = changesOf(item);
+      if (!changes.length) return;
+      const cur = this.entry(item.sessionId), at = Number(item.seq) || 0, values = { ...cur.projections.values };
+      for (const { key, val } of changes) {
+        if (at < (cur.seqs[key] ?? -1)) continue;                            // a list asked later already said more
+        values[key] = val; cur.seqs[key] = at;
+        if (key === "modelSelection") cur.selected = null;                   // the harness's own word on it: noted no more
+      }
+      cur.projections = { asOfSeq: Math.max(at, cur.projections.asOfSeq ?? -1), values };
       cur.updatedAt = Date.now();
-      if (item.key === "modelSelection") cur.selected = null;               // the harness's own word on it: noted no more
-      if (item.key === "conversationContinuation" && item.value) goOnAfterFailure(item.sessionId);
+      if (changes.some((c) => c.key === "conversationContinuation" && c.val)) goOnAfterFailure(item.sessionId);
     } else if (item.type === "queue") { this.entry(item.sessionId).queueItems = item.items; }
     else if (item.type === "jobs") { this.entry(item.sessionId).jobs = item.jobs; }
   }
   // `since`: when the list these projections come from was asked for (none: the stream's baseline, the truth now)
   mergeProjections(cur, proj, since = Infinity) {
     if (!proj) return;
-    if ((proj.asOfSeq ?? 0) >= (cur.projections.asOfSeq ?? -1)) {
-      const values = { ...cur.projections.values, ...(proj.values || {}) };
+    // key by key: the stream moves each one at its own event, and a list is as old as the moment it was asked for — it
+    // tells what the stream never did, and takes nothing back
+    const at = proj.asOfSeq ?? 0, values = { ...cur.projections.values };
+    for (const [key, val] of Object.entries(proj.values || {})) {
+      if (at < (cur.seqs[key] ?? -1)) continue;
       // a list asked for before the door's selection cannot know it: the selection stays; one asked after it is the truth
-      if (cur.selected && proj.values && "modelSelection" in proj.values) {
-        if (since <= cur.selected.at) values.modelSelection = cur.projections.values.modelSelection;
-        else cur.selected = null;
-      }
-      cur.projections = { asOfSeq: proj.asOfSeq ?? 0, values };
+      if (key === "modelSelection" && cur.selected) { if (since <= cur.selected.at) continue; cur.selected = null; }
+      values[key] = val; cur.seqs[key] = at;
     }
+    cur.projections = { asOfSeq: Math.max(at, cur.projections.asOfSeq ?? -1), values };
   }
   // A model selected through the door, once the harness took it: on the row at once. The stream did not carry it, and
   // the list that did came 10 s later (measured 2026-12-20 on a blank session) — the relay's first message goes in
@@ -329,6 +351,7 @@ const rawSessions = (fresh = false) => live.sessions(fresh);
 // so two open screens never continue it twice.
 const PASSING = new Set(["TRANSPORT", "SERVER", "TIMEOUT", "RATE_LIMIT", "EMPTY_RESPONSE"]);
 const wentOn = new Set();
+const contd = new Map();                                             // session → the failed end this door went on from
 // ONE MODEL'S OWN CEILING IS NOT A SPENT QUOTA (DGO-3870, msg 6460). A 429 that names one model's input tokens per
 // minute (model-pick.mjs perMinuteCap) — Gemma 4 31B IT's 16,000 on Examplex, under one Azaria turn — ends the turn as
 // QUOTA, a refusal, and waiting does not help: the next turn is as large. So such a turn goes on too, once, on the same
@@ -370,7 +393,14 @@ function goOnAfterFailure(id) {
       if (!cap && !PASSING.has(err.code)) return;
       if (events.slice(at + 1).some((e) => e.type === "turn.start" || e.type === "user")) return;
       if (!live.items.get(id)?.projections?.values?.conversationContinuation) return;
+      // ONCE: the turn it went on with failed too — a provider that is down would be asked again every half minute, all
+      // night. Only a message of the person's, or a turn that ended well, opens a new «once» (DGO-3673)
+      const from = contd.get(id);
+      // (events that begin after that failure do not show what came between: a long turn of his, then)
+      if (from !== undefined && Number(events[0]?.seq) <= from && !events.some((e) => Number(e.seq) > from && Number(e.seq) < Number(end.seq)
+        && ((e.type === "user" && (!e.source || e.source === "user")) || (e.type === "turn.end" && e.reason?.kind !== "error")))) return;
       wentOn.add(key);                     // before anything is awaited: a second item for this turn finds it taken
+      contd.set(id, Number(end.seq));
       let on = null;
       if (cap) {
         // the next model, selected for this conversation; whatever fails here, a RATE_LIMIT still passes as before
@@ -382,15 +412,15 @@ function goOnAfterFailure(id) {
             live.noteSelection(id, on.to);
             wentOnModel.set(id, { seq: end.seq, at: Date.now(), ...on });
           }
-        } catch (e) { on = null; console.error(`bina-ds: ${id} — the next model after ${cap.model || "its model"}'s cap was not selected (${e.message})`); }
+        } catch (e) { on = null; console.error(`azaria: ${id} — the next model after ${cap.model || "its model"}'s cap was not selected (${e.message})`); }
         if (!on && err.code !== "RATE_LIMIT") {
-          console.error(`bina-ds: ${id} — the turn hit ${cap.model || "its model"}'s ${cap.cap ?? "?"} input tokens a minute, and it does not go on on another model (none, the person chose one, or it moved once already)`);
+          console.error(`azaria: ${id} — the turn hit ${cap.model || "its model"}'s ${cap.cap ?? "?"} input tokens a minute, and it does not go on on another model (none, the person chose one, or it moved once already)`);
           return;
         }
       }
       await rpc("session/prompt", { request: { requestId: randomUUID(), sessionId: id, mode: "queue", content: [] } });
-      console.error(`bina-ds: ${id} — the turn that failed (${err.code}: ${String(err.message || "").slice(0, 200)}) goes on by itself${on ? ` on ${on.to.provider}/${on.to.model} (${on.from.model}: ${on.cap ?? "?"} input tokens a minute, the turn ${on.size ?? "?"})` : ""}`);
-    } catch (e) { console.error(`bina-ds: ${id} — could not continue the failed turn: ${e.message}`); }
+      console.error(`azaria: ${id} — the turn that failed (${err.code}: ${String(err.message || "").slice(0, 200)}) goes on by itself${on ? ` on ${on.to.provider}/${on.to.model} (${on.from.model}: ${on.cap ?? "?"} input tokens a minute, the turn ${on.size ?? "?"})` : ""}`);
+    } catch (e) { console.error(`azaria: ${id} — could not continue the failed turn: ${e.message}`); }
   }, 4000).unref?.();
 }
 async function listSessions(fresh) { return (await live.sessions(fresh)).map(summary); }
@@ -422,7 +452,7 @@ const engines = createEngines();
 
 // a model's first words for any provider the office has (opening.mjs, DGO-3143): the group's relay asks here, never the
 // provider. Its keys are leased in this container's own name, as the harness's are (plugins/vault-key), and kept 10 min.
-const vault = new VaultSource({ url: process.env.CONNECTIONS_URL || "http://connections:8990", service: process.env.DGO_APP_ID || "bina-ds",
+const vault = new VaultSource({ url: process.env.CONNECTIONS_URL || "http://connections:8990", service: process.env.DGO_APP_ID || "azaria",
                                 cacheSeconds: 600, log: (m) => console.error(`opening: ${m}`) });
 const opening = createOpening({ secret: (spec) => vault.secret(spec.ref, spec.connection), forget: (spec) => vault.forget(spec.connection) });
 
@@ -432,6 +462,7 @@ const ui = createUi({ listSessions, snapshotEvents: (id, limit) => snapshotEvent
                       archived: () => { shelf.ensure(); return shelf.archived; },
                       setArchived: (ids) => { shelf.archived = new Set(ids || []); },
                       follow: (res, id, q) => follow(res, id, q), upload: uploadTo,
+                      waitingIn: (id) => { const s = live.items.get(id); return s ? waiting(s, s.projections?.values || {}) : []; },
                       officeEngine: () => engines.current(),
                       selectModel: (id, m) => selectSessionModelSoon(rpc, id, m).then((r) => { live.noteSelection(id, m); return r; }) });
 
@@ -515,7 +546,9 @@ function normalize(ev) {
       // the text sits at data.content; data.source.kind says who wrote it — "user" (a person),
       // "plugin" (a background-job notice, a steer's carrier), "agent" (a subagent's hand-back)
       const c = d.content || d.message?.content || [];
-      out.push({ ...base, type: "user", text: blocksText(c), source: d.source?.kind || null });
+      // …and under the id it waited by (the harness keeps it), with the name its sender gave it: the screen knows a
+      // waiting message that was read by these, never by its words (two «כן» are two messages) — DGO-3521
+      out.push({ ...base, type: "user", text: blocksText(c), source: d.source?.kind || null, ...(d.id ? { id: d.id } : {}), ...(d.source?.rpcId ? { rid: d.source.rpcId } : {}) });
       break;
     }
     case "assistant/message": {
@@ -707,14 +740,16 @@ async function harnessDefault(call) {
  *  names it, the session archived. For a save that came after the hold (its harness busy): without it, a selection
  *  from Azaria's screen, answered before, would leave the whole office on one conversation's model, said only in a
  *  log. → the put-back session's id once the harness took its selection (its save is then on its way), or "" when
- *  none was made (no session opened, the selection refused — the door's log says which). */
-async function putDefaultBack(call, before) {
+ *  none was made (no session opened, the selection refused — the door's log says which). `still`, asked once the session
+ *  is open (up to half a minute, on a loaded machine): false when somebody chose meanwhile, and then nothing is selected. */
+async function putDefaultBack(call, before, title = "DGO-3645: the office's default model, put back after a late save", still = null) {
   const back = (e) => e && e.provider === before.provider && e.model === before.model && (e.effort || null) === (before.effort || null);
   let k = "", made = false;
   try {
     k = String((await call("session/create", { request: { cwd: OFFICE } }, 20000))?.sessionId || "");
     if (!k) throw new Error("the harness opened no session");
-    await call("session/rename", { request: { sessionId: k, title: "DGO-3645: the office's default model, put back after a late save" } }, 10000).catch(() => {});
+    await call("session/rename", { request: { sessionId: k, title } }, 10000).catch(() => {});
+    if (still && !(await still())) throw new Error("the default was chosen anew meanwhile, or could not be read");
     await call("session/selectModel", { request: { sessionId: k, provider: before.provider, model: before.model, ...(before.effort ? { reasoningEffort: before.effort } : {}) } }, 20000);
     made = true;
     for (const until = Date.now() + ASKED_SAVE_MS; !back(await harnessDefault(call)) && Date.now() < until;) await sleep(250);
@@ -724,6 +759,47 @@ async function putDefaultBack(call, before) {
     if (k) await call("workspace/archiveSession", { request: { sessionId: k } }, 10000).catch(() => {});
   }
   return made ? k : "";
+}
+
+/** THE DEFAULT HAS A LEVEL OF ITS OWN (DGO-3921, msg 6712 and 7139: «ברמת המוצר ברירת מחדל מתחיל אקסטרה»). The harness
+ *  keeps a default with no level as the provider's own, and every conversation of Azaria's started on that. Once, after
+ *  this door starts: a default that names no level gets the DGO's (model-facts.mjs startLevel). One that names a level —
+ *  a person chose it — stays. It is the default that carries it, so a new conversation asks for no selection of its own
+ *  (each holds the harness's settings 3.5 s, and the next one waits for its watch). → the level it set, "" when there is
+ *  nothing to set; it throws when it could not find out or could not set it, so levelAtStart asks again (`put`: it tried). */
+async function levelOfDefault(call) {
+  const cat = await call("session/modelCatalog", {}, 20000), d = cat?.default;
+  if (!d || !d.provider || !d.model) throw new Error("the catalog names no default yet");
+  if (d.reasoningEffort) return "";
+  const group = (cat.groups || []).find((g) => g.id === d.provider);
+  if (!group) throw new Error(`the catalog holds no models of ${d.provider} yet`);
+  const effort = startLevel(d.provider, group.models?.find((m) => m.id === d.model));
+  if (!effort) return "";
+  const run = modelTurn.then(async () => {
+    const now = await harnessDefault(call);                                 // its turn came: somebody may have chosen meanwhile
+    if (!now) throw new Error("the default could not be read again");
+    const same = (x) => !!x && !x.effort && x.provider === d.provider && x.model === d.model;
+    if (!same(now)) return "";
+    const k = await putDefaultBack(call, { ...now, effort }, "DGO-3921: the office's default model, on its thinking level", async () => same(await harnessDefault(call)));
+    if (!k) throw Object.assign(new Error("its level could not be set (the line above says why)"), { put: true });
+    console.log(`[model] the office's default ${d.provider}/${d.model} named no thinking level: it is «${effort}» now (on ${k}, archived)`);
+    return effort;
+  });
+  modelTurn = run.catch(() => {});
+  return run;
+}
+
+/** …asked until the harness answers: on a loaded machine its catalog came up minutes after this door (the HP, 2026-12-23:
+ *  «sessionController is unavailable» at 60 s), and one look alone left the default as it was. A setting that fails is
+ *  tried three times, not twenty: each opens a session. */
+async function levelAtStart(call, tries = 20, pause = 60000) {
+  for (let n = 1, puts = 0; ; n += 1) {
+    try { return await levelOfDefault(call); } catch (e) {
+      if (e.put) puts += 1;
+      if (n >= tries || puts >= 3) { console.error(`[model] the default's level was not set, asked ${n} times: ${e.message}`); return ""; }
+    }
+    await sleep(pause);
+  }
 }
 
 /** Behind a selection's answer, inside its turn: the catalog read every 500 ms for GUARD_MS, and the default put back
@@ -834,7 +910,7 @@ async function health(deep, engine = "") {
   // cannot see the agent on כל מקביל should be able to ask this container why, in one GET.
   const timeline = await ledger().then((m) => m.ledgerStatus())
     .catch((e) => ({ available: false, reason: String(e?.code ?? e?.message ?? e) }));
-  const out = { ok: harness === "up", provider: process.env.DGO_APP_ID || "bina-ds", version: VERSION, harness, harness_ms: ms, uptime_s: Math.round((Date.now() - STARTED) / 1000), stream: !!WS, timeline, ...((await turns) || {}) };
+  const out = { ok: harness === "up", provider: process.env.DGO_APP_ID || "azaria", version: VERSION, harness, harness_ms: ms, uptime_s: Math.round((Date.now() - STARTED) / 1000), stream: !!WS, timeline, ...((await turns) || {}) };
   if (deep && harness === "up") {
     const t1 = Date.now();
     try { const items = await live.sessions(true); out.sessions = items.filter((x) => !x.stale).length; out.list_ms = Date.now() - t1; out.live_model = live.ready; } catch (e) { out.ok = false; out.list_error = e.message; }
@@ -849,7 +925,7 @@ async function route(req, res) {
   if (req.method === "GET" && p === "/v1/health") { const h = await health(q.get("deep") === "1", q.get("engine") || ""); return [h.ok ? 200 : 502, h]; }
   // the screen of עזריה and its door (ui.mjs): behind the office's sign-in, not this token
   if (await ui(req, res, p, q)) return null;
-  // ── the office timeline's lane (SPAN_SOURCE_BINA, apps/bina-ds/app.json) ─────────────────────
+  // ── the office timeline's lane (SPAN_SOURCE_BINA, apps/azaria/app.json) ─────────────────────
   // Deliberately outside the token gate, and read-only on purpose: an any-concurrency span source
   // is a bare GET — it holds no credential for any app, which is exactly how INDOX's lane is
   // served too (`apps/any-concurrency/docs/custom-sources.md`). The rows are the agent's
@@ -889,7 +965,7 @@ async function route(req, res) {
     // on «claude» the default engine's own catalog rides beside the harness's groups as `models` (engine.mjs);
     // `?engine=claude` asks for the Claude app's on any default (the group's «/sonnet», DGO-3134)
     const [catalog, models] = await Promise.all([rpc("session/modelCatalog", {}), engines.models(q.get("engine") || "")]);
-    return [200, models ? { ...catalog, models } : catalog];
+    return [200, withFacts(models ? { ...catalog, models } : catalog)];      // each provider's Hebrew name, each model's score
   }
   if (req.method === "GET" && p === "/v1/presets") return [200, await rpc("agentPresets/list", {})];
   if (req.method === "GET" && p === "/v1/permissions") return [200, await rpc("permissionPresets/catalog", {})];
@@ -1084,7 +1160,7 @@ async function watch(res, q) {
           try { sessions = await listSessions(false); } catch {}
           out.send("baseline", { sessions, queues: item.value?.queues || {}, jobs: item.value?.jobs || {} });
         } else if (item.type === "projection") {
-          out.send("update", { id: item.sessionId, key: item.key, value: item.value, seq: item.seq });
+          for (const c of changesOf(item)) out.send("update", { id: item.sessionId, key: c.key, value: c.val, seq: item.seq });
         } else if (item.type === "queue") {
           out.send("queue", { id: item.sessionId, items: item.items });
         } else if (item.type === "jobs") {
@@ -1111,7 +1187,11 @@ createServer(async (req, res) => {
   if (res.headersSent) return;
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(payload));
-}).listen(PORT, "0.0.0.0", () => { console.log(`bina-ds adapter: ${VERSION} + the timeline lane on :${PORT} (stream: ${WS ? "ws" : "unavailable"})`); setTimeout(rearmGoals, 45000); });
+}).listen(PORT, "0.0.0.0", () => {
+  // an update rolled back to a version without this app: the port and the hosts go back to the agent it has (DGO-4070)
+  const dn = process.env.DEPLOYMENT_NAME;
+  if (dn) watchRelease({ office: OFFICE, names: [`azaria-${dn}`, `azaria-llm-routes-${dn}`] });
+  console.log(`azaria adapter: ${VERSION} + the timeline lane on :${PORT} (stream: ${WS ? "ws" : "unavailable"})`); setTimeout(rearmGoals, 45000); setTimeout(() => levelAtStart(rpc), 60000); });
 
 // A RESTART NEVER ENDS THE WORK (DGO-3927, the owner msg 6807 «למה זה עצר ?», 2026-12-21): the harness comes
 // back with every goal disarmed, so a deploy of this app silently stopped every running objective. Once, after
@@ -1128,13 +1208,13 @@ async function rearmGoals(attempt = 1) {
         const g = await rpc("goals/get", { agentId: s.sessionId });
         if (!g || g.phase !== "active") continue;
         await rpc("goals/resume", { agentId: s.sessionId, ref: { id: g.id, revision: g.revision } });
-        console.log(`bina-ds adapter: goal of ${s.sessionId} re-armed after boot`);
+        console.log(`azaria adapter: goal of ${s.sessionId} re-armed after boot`);
       } catch (error) {
-        console.log(`bina-ds adapter: goal of ${s.sessionId} not re-armed (${String(error?.message ?? error)})`);
+        console.log(`azaria adapter: goal of ${s.sessionId} not re-armed (${String(error?.message ?? error)})`);
       }
     }
   } catch (error) {
-    console.log(`bina-ds adapter: goals not re-armed after boot, attempt ${attempt} (${String(error?.message ?? error)})`);
+    console.log(`azaria adapter: goals not re-armed after boot, attempt ${attempt} (${String(error?.message ?? error)})`);
     if (attempt < 6) setTimeout(() => rearmGoals(attempt + 1), 30000);
   }
 }

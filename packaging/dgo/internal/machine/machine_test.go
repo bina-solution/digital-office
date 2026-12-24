@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/serve"
+	serve "github.com/bina-solution/digital-office/platform-base/app-management/core"
 )
 
 // ── a machine to fetch, and the place it is published ──────────────────────────────────────────────

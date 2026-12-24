@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/pyoracle"
 	"github.com/bina-solution/digital-office/packaging/trust"
+	"github.com/bina-solution/digital-office/platform/golib/pyoracle"
 )
 
 // TestMain keeps the trust memory of a test run in a fresh directory, never the user's ~/.dgo.

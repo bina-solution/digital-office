@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: choose <he|en|live_he|live_en> <id|default> [--json] — the model a role is heard by: a language's (a job that names
+#: no model), or its live draft's (a streaming model). Not on disk yet: it is downloaded first, and the language keeps
+#: its model until it is there (DGO-4034):  ./dgo hear choose live_he ivrit-zipformer
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh"
+hear_cli choose "$@"

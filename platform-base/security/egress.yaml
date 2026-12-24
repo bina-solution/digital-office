@@ -100,7 +100,7 @@ apps:
   incoming-documents:
     - oauth2.googleapis.com
     - www.googleapis.com
-  bina-ds:
+  azaria:
     - api.deepseek.com                        # the office agent's model
   # ── measured on the HP's outbound map, 2026-12-09 (DGO-3014), each confirmed in the app's own code ──
   azaria-group:                               # the group's agent: Telegram's bot API and its model (server/server.py)

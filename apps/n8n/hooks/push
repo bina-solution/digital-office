@@ -1003,15 +1003,19 @@ dcx restart n8n >/dev/null 2>&1 || true
 # Workers too: CLI import + bulk SQL bypass the Redis pubsub reload events, so long-running
 # workers keep serving a stale in-memory copy (workflow settings like saveDataSuccessExecution
 # silently ignored until worker restart).
-# Only the ones this office compiles: compose restarts none of the names if one is not in the project, and the
-# second worker is a part a new office does not run (DGO-2542) — and none named is no restart at all (a compose
+# Only the ones this office compiles: compose restarts none of the names if one is not in the project, and both
+# workers are parts a new office does not run (DGO-2542, DGO-4038) — and none named is no restart at all (a compose
 # verb given no service acts on every service of the office).
 _workers="$(compiled_services n8n-worker-1 n8n-worker-2)"
 # shellcheck disable=SC2086
 [ -z "${_workers}" ] || dcx restart ${_workers} >/dev/null 2>&1 || true
-dcx restart n8n-task-runners n8n-worker-1-runners >/dev/null 2>&1 || true
-# shellcheck disable=SC2046
-[ -z "$(compiled_services n8n-worker-2-runners)" ] || dcx restart n8n-worker-2-runners >/dev/null 2>&1 || true
+# the runners the same way: a new office compiles n8n's own alone (the queue is a part, DGO-4038)
+_runners="$(compiled_services n8n-task-runners n8n-worker-1-runners n8n-worker-2-runners)"
+# shellcheck disable=SC2086
+[ -z "${_runners}" ] || dcx restart ${_runners} >/dev/null 2>&1 || true
+# What the queue left where it went off without its own verb — n8n switched off and on again, or the apps screen: the
+# hook `dgo apps disable n8n-queue` ends with. It says why when it cannot, and never fails a push.
+[ -n "$(compiled_services n8n-worker-1)" ] || "$(dirname "${BASH_SOURCE[0]}")/part-off" n8n-queue || true
 # The restart kills in-flight action chains, whose doc_step locks would otherwise freeze
 # their docs for the full TTL (kills never fire the error workflow) — sweep them now.
 RP="$(grep -E '^REDIS_PASSWORD=' "${REPO_ROOT}/.env" | cut -d= -f2- || true)"

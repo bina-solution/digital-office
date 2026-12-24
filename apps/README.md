@@ -31,7 +31,6 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 |---|---|---|
 | [`accounting`](accounting/) | Accounting · הנהלת חשבונות | The business's books in one place: journal, ledger, VAT, allocation numbers and the Israeli uniform structure — beside the full Israeli accounting course |
 | [`accounts`](accounts/) | Accounts · חשבונות | The office's accounts: each one's user name, the entity it is — where everything about the person is kept — its permissions, and its ways in |
-| [`ai-openwebui`](ai-openwebui/) | Open WebUI · צ׳אט עם מודלים | Open WebUI — a full chat screen over the office's own models (Ollama): conversations, history and a model picker, on your machine and with no subscription. Every office account opens it with no password |
 | [`android-emulator`](android-emulator/) | Android emulator · אמולטור אנדרואיד | An Android phone emulated in the office: seen and used from its screen, APKs installed on it, kept cool by the machine's heat |
 | [`any-concurrency`](any-concurrency/) | Any Concurrency · כל מקביל | Deployment-wide concurrency observability |
 | [`apitools`](apitools/) | API Tools · כלי מסמכים | OCR, value extraction and the document ledger |
@@ -40,13 +39,14 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`azaria`](azaria/) | Azaria · עזריה | The office agent — a Hebrew-native DeepSeek Harness that follows and acts across every app |
 | [`azaria-group`](azaria-group/) | Azaria chat · עזריה בקבוצה | The office's group on Telegram (WhatsApp next): see it, keep Azaria in it answering, manage who may speak and the door's requests, and scheduled reports — the same app in every office |
 | [`bina-claude`](bina-claude/) | Claude Desktop · קלוד דסקטופ | The official Claude Desktop app inside the office, with ONE sign-in per instance — its screen in the console, and the CLI, the API and the flow on that same sign-in. Another instance is another Claude account |
-| [`bina-ds`](bina-ds/) | Azaria (old) · עזריה (ישן) | The office agent — a Hebrew-native DeepSeek Harness that follows and acts across every app |
 | [`browser42`](browser42/) | Browser42 · דפדפן | Shared stealth browser for automation and QA, with a shared clipboard and a live view |
 | [`calculator`](calculator/) | Calculator · מחשבון | The office's small calculator — born from a request, not from an installation |
+| [`calendar`](calendar/) | Calendar · יומן | The DGO's calendar: what happens and when, with the Hebrew date, Shabbat and the holidays. An entry can wake Azaria at its time, and her answer is kept on it |
 | [`cameras`](cameras/) | Cameras · מצלמות | The office's camera — a Canon EOS 77D over CCAPI: live view, shutter, exposure, every picture filed in «קבצים» |
 | [`chat`](chat/) | Chat · צ׳אט | The chat service — local chat plus WhatsApp and Telegram via connections, with bots attachable per connection |
 | [`ci`](ci/) | CI/CD · CI/CD | Everything that checks and ships the DGO's code, in one place: every gate, lint, test and workflow — where it runs, when it ran, how long it took, and how much time was spent on nothing |
 | [`ci-runner`](ci-runner/) | CI runner · מריץ CI | The office's GitHub Actions runner: what runs now and who asked, what waits at the door and why, the last jobs, pause and resume |
+| [`claude-connect`](claude-connect/) | Claude Connect · דלת לקלוד | The official connection between Claude and the DGO: install it here, install the plugin in Claude, and in two minutes Claude runs the DGO's commands — every command recorded under a person's name. |
 | [`community`](community/) | Community · קהילה | The digital office's community: a public Discord-like chat in Hebrew — anyone signs up with a name and a password and talks with us in rooms (Matrix: Tuwunel and Element) |
 | [`computers`](computers/) | Computers · מחשבים | Every office's computer — live resources and network for this machine and every linked office's, plus servers attached over SSH |
 | [`dashboard`](dashboard/) | Control centre · מרכז הבקרה | Every computer of every office with its dot, and the work under way |
@@ -56,6 +56,7 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`documents`](documents/) | Documents · מסמכים | Every document of the business in one list — what it issued and what came in by mail and Drive — one search, no data moved |
 | [`domain-internic`](domain-internic/) | InterNIC · אינטרניק | The InterNIC domain provider — the portal sign-in, mail verification, reading domains and DNS zones and writing records, through the office browser |
 | [`domains`](domains/) | Domains · דומיינים | The business's domains — registry expiry, DNS hosts and registrars behind one interface, and the records the world actually resolves |
+| [`draw`](draw/) | Draw · ציור | Images drawn and edited on the DGO's own machine, on its GPU when it has one: an image from words, and an edit by an instruction from up to ten reference images — with no external API |
 | [`drive`](drive/) | Files · קבצים | Every file of the business in one place — documents, photos, recordings, meetings and videos; every app and agent reads and writes here |
 | [`drive-google`](drive-google/) | Google Drive · דרייב גוגל | The engine of «Files» that connects Google Drive accounts — signed in with Google, or a service account folders are shared with; shown inside «Files» |
 | [`drive-host`](drive-host/) | This computer's files · קבצי המחשב | The engine of «Files» that shows the computer's real folders — the DGO folder and the main directory that holds it; admin only, shown inside «Files» |
@@ -69,7 +70,7 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`google-workspace-agent`](google-workspace-agent/) | Google Workspace Agent · סוכן Google Workspace | MCP servers exposing Google Drive, Sheets and Gmail to n8n AI agents, plus an integration health probe. Automation only — this app owns no container. |
 | [`hear`](hear/) | Hear · שמע | The office's ears: Hebrew and English transcription on the best local models, live dictation and who spoke — every other app of the office hears through it |
 | [`hello-bina`](hello-bina/) | Hello Bina · שלום לשכה | A third-party sample app — one tiny static page |
-| [`image-store`](image-store/) | Image registry · מאגר התמונות | The images the line's proof built, by digest, so that every office pulls them instead of building: the origin on the machine that builds, and on every other office a mirror that pulls from it over the link |
+| [`image-store`](image-store/) | Image registry · מאגר התמונות | The images the line's proof built, by digest, so that every DGO pulls them instead of building: the origin on the machine that builds, and on every other DGO a mirror that pulls from it over the link |
 | [`indox`](indox/) | INDOX · מסמכים נכנסים | End-to-end incoming-document processing — sync, extract, file and browse |
 | [`kadima`](kadima/) | Progress · קדימה | How fast the office moves, what the machine gives, and where the ceiling is — a verdict and a planning sheet |
 | [`knesset-cloud`](knesset-cloud/) | Knesset Cloud network · רשת ענן הכנסת | Knesset Cloud — the network where Israelis gather: every voice, every post from its source, per account. Closed to invitees until the legal review |
@@ -77,7 +78,7 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`lan-console`](lan-console/) | Console on the LAN · הקונסול ברשת המקומית | This office's console at its LAN address, for a phone on the same Wi-Fi, with the same sign-in |
 | [`mail`](mail/) | Mail · מייל | The whole mail capability — local mailbox, external-provider adapters, one abstraction API, and a UI |
 | [`mcp`](mcp/) | MCP connector · MCP | One door for AI apps: Claude (or any agent) connects to the office, reads its apps and work items, and acts — every call recorded under a person's name. |
-| [`meet`](meet/) | Video meetings · פגישות לשכה | The office's video meetings — Jitsi Meet in Hebrew, from a browser or a phone; hosts sign in with the office account, guests join by link |
+| [`meet`](meet/) | Video meetings · פגישות לשכה | The DGO's video meetings — Jitsi Meet in Hebrew, from a browser or a phone; hosts sign in with the DGO's account, guests join by link |
 | [`meet-telegram`](meet-telegram/) | Meetings from the group · פגישות מהקבוצה | The Telegram meeting provider — a recording sent to the office's group and said to be a meeting enters the office's meetings: the transcript, the timeline and the work item, and the bot answers in the group with the link |
 | [`meet-zoom`](meet-zoom/) | Zoom · זום | The Zoom meeting provider — every recorded Zoom meeting of the account enters the office's own meetings: the recording, the transcript and the work item, as any other meeting |
 | [`my-docs`](my-docs/) | Documents · מסמכים | Business document ledger — invoices and documents |

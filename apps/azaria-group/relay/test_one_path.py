@@ -5,7 +5,7 @@ The owner, msg 3844 (2026-12-09): «ובכללי שלא משנה איזה ספק
 אתה מארגן את זה נכון שעזריה בקבוצה מדבר רק עם עזריה ולא עם הספק אז זה מאוד פשוט כיישום עזריה כבר נותן (או צריך לתת)
 שכבה אחידה לכל הספקים שלו ושזה לא ישנה באיזה ספק ישתמשו».
 
-A local server plays Azaria's app (bina-ds adapter: its catalog, its opening, its sessions and their live events), and
+A local server plays Azaria's app (azaria adapter: its catalog, its opening, its sessions and their live events), and
 the relay's own code runs against it as it runs in the office — its door client (relay_group.door_json/door_events),
 its line (quick.Quick), the route (route.run: ask, Words, conclude, say). The same message goes once to DeepSeek
 («@ds», the harness: its events as the harness gives them) and once to Claude («@sonnet», the Claude app: its events
@@ -70,7 +70,7 @@ def claude_turn(seq):
 
 
 class AzariaApp(http.server.ThreadingHTTPServer):
-    """Azaria's app as the relay sees it (bina-ds adapter server.mjs, engine.mjs, opening.mjs) — every call kept."""
+    """Azaria's app as the relay sees it (azaria adapter server.mjs, engine.mjs, opening.mjs) — every call kept."""
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Handler)
@@ -195,7 +195,8 @@ class OnePath(unittest.TestCase):
         self.addCleanup(setattr, quick, "shared", was)
         self.sent = []
         post = route.post
-        route.post = lambda ctx, data, text, send=None: self.sent.append(text) or post(ctx, data, text, send)
+        route.post = lambda ctx, data, text, send=None, **kw: self.sent.append(text) or post(
+            ctx, data, text, send, **kw)
         self.addCleanup(setattr, route, "post", post)
 
     def ask(self, mid, words):

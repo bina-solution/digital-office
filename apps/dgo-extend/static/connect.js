@@ -1,6 +1,6 @@
 // connect.js — the pairing screens of dgo-extend: show a code, scan a code, paste a code.
 //
-// The three doors in context/private/docs/dgo-extend-plan.md §8 all produce the SAME object — a pairing offer
+// The three doors in context/dgo/dgo-extend-plan.md §8 all produce the SAME object — a pairing offer
 // — and this file is built around that: one encoder, one parser, one summary, three ways to get the
 // text in. What the screen must never do is invent a secret: the offer carries public material only
 // (office id, identity public key, ephemeral public key, endpoints, a rendezvous id, an expiry), it
@@ -1110,6 +1110,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     try {
       var p = await api("api/pair"), h = p.home || {};
       DIAL_ONLY = p.dial_only || null;
+      // a phone that joined connects one more office the way it connected the first: the code, not the pairing's screen
+      if (!HUB && p.phone) { enterPhone(); $("btnBack").classList.remove("hidden"); return; }
       renderReach();
       if (!h.id) return;
       $("selfLine").innerHTML = (h.named
@@ -1255,14 +1257,22 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     // sees my apps», what «חיבור טלפון» mints. Any other invite would have the phone serve the inviter, so it is shown
     // first — who, and what it would see — and joins on a press (the second reader, DGO-3799).
     if (inv.direction !== "serve" && !agreed) {
+      // what the phone itself has to give, by name and with nothing ticked: it is given only by its owner, here
+      // (DGO-4050). A core that gives nothing answers 404, and the question is then the connection alone.
+      var own = [];
+      try { own = (await api("api/pair/giving")).apps || []; } catch (e) { own = []; }
       phoneShow("<h2>" + esc(L("להתחבר אל ", "Connect to ") + inv.label + "?") + "</h2>" +
-                '<div class="pg-note">' + esc(inv.direction === "use"
-                  ? L("הלשכה הזאת תראה את היישומים של הטלפון.", "That DGO would see the phone's apps.")
-                  : L("הטלפון והלשכה הזאת יראו זה את זה.", "The phone and that DGO would see each other.")) +
-                ' <span class="tok">' + esc(inv.host) + "</span></div>" +
+                '<div class="pg-note">' + (inv.direction === "both" ? esc(L("הטלפון יקבל את היישומים שהלשכה הזאת נותנת לו.", "The phone gets the apps that DGO gives it.")) + "<br>" : "") +
+                (own.length ? esc(L("מה הטלפון ייתן לה? אפשר גם כלום, ואפשר לשנות בכל רגע.", "What does the phone give it? Nothing is fine too, and it can be changed at any time."))
+                  : esc(L("הטלפון לא נותן לה דבר עד שתאשרו.", "The phone gives it nothing until you allow it."))) + "</div>" +
+                (own.length ? '<div class="jn-apps" id="phoneGives">' + own.map(function (a) {
+                  return '<label><input type="checkbox" value="' + esc(a.alias) + '"> ' + esc(L(a.name, a.name_en || a.name)) + "</label>"; }).join("") + "</div>" : "") +
+                '<div class="pg-note"><span class="tok">' + esc(inv.host) + "</span></div>" +
                 '<div class="cx-actions"><button class="btn jn-go" id="btnPhoneYes" type="button">' + esc(L("חיבור", "Connect")) + "</button>" +
                 '<button class="btn ghost" id="btnPhoneNo" type="button">' + esc(L("ביטול", "Cancel")) + "</button></div>");
-      $("btnPhoneYes").addEventListener("click", function () { phoneJoin(text, how, true); });
+      $("btnPhoneYes").addEventListener("click", function () {
+        phoneJoin(text, how, { give: [].slice.call(document.querySelectorAll("#phoneGives input:checked")).map(function (c) { return c.value; }) });
+      });
       $("btnPhoneNo").addEventListener("click", phoneBack);
       return;
     }
@@ -1270,7 +1280,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
               '<div class="pg-note">' + esc(L("הזהות של הטלפון והקישור נכתבים", "The phone's identity and the link are being written")) + "</div>");
     var st;
     try {
-      // the phone's own side of the link: it uses the herd's apps (the hub's invite says the same from its side)
+      // the phone's own side of the link: it uses that DGO's apps, and gives what was ticked — which is written after
+      // the join, and until then is nothing
       st = await post("api/join/accept", { text: stripSpace(text), direction: "use" });
     } catch (e) {
       return phoneFailed(e.message);
@@ -1283,13 +1294,24 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       await sleep(2000);
       try { st = (await api("api/join")).joiner || st; } catch (e) { /* the next read answers */ }
     }
-    if (st.state === "joined") return phoneJoined(inv);
+    if (st.state === "joined") return phoneJoined(inv, await phoneGive(st, agreed));
     phoneFailed((JOIN_SAID[st.state] || st.state) + (st.error ? " — " + st.error : "") + (st.note ? " " + st.note : ""));
   }
-  function phoneJoined(inv) {
+  // what the phone's owner ticked, written once the office is known by its id. "" when it was done, or the sentence.
+  async function phoneGive(st, agreed) {
+    var give = (agreed && agreed.give) || [];
+    if (!give.length) return "";
+    try {
+      var to = (st.link && st.link.office) || st.peer || (((await api("api/pair")).items || [])[0] || {}).office;
+      await post("api/pair/terms", { office: to, give: "some", apps: give });
+      return "";
+    } catch (e) { return L("החיבור נוצר, אבל מה שסומן לא ניתן: ", "The connection was made, but what was ticked was not given: ") + e.message; }
+  }
+  function phoneJoined(inv, unsaid) {
     phoneShow('<div class="jn-big" aria-hidden="true">' + check() + "</div><h2>" + esc(L("הטלפון מחובר לעדר", "The phone is connected to the herd")) + "</h2>" +
               '<div class="pg-note">' + esc(L("של ", "of ") + inv.label) +
               (inv.office ? " · " + esc(L("בשם ", "named ")) + '<span class="tok">' + esc(inv.office) + "</span>" : "") + "</div>" +
+              (unsaid ? '<div class="callout warn">' + sentence(unsaid) + "</div>" : "") +
               '<div class="cx-actions"><button class="btn jn-go" id="btnPhoneApps" type="button">' + esc(L("ליישומים", "To the apps")) + "</button></div>");
     $("btnPhoneApps").addEventListener("click", function () {
       try { window.top.location.href = "/"; } catch (e) { location.href = "./"; }
@@ -1346,11 +1368,64 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   //    made and when the page closes — a code photographed off a screen is then good for nothing (the second reader).
   // until: the code's end by this page's own clock — a sign-in that ran out answers every read with a page, not a
   // list, and the screen must still end the wait; misses: reads in a row that found no answer (the second reader)
-  var HQ = { id: null, poll: null, busy: false, live: false, until: 0, misses: 0, kept: false };
+  // turn: which making of a code is the newest — an answer to an older one is revoked, never drawn (a slow first code
+  // that gave everything was drawn under «3 apps», DGO-4050's second reader); minting: one is on its way
+  var HQ = { id: null, poll: null, busy: false, live: false, until: 0, misses: 0, kept: false, turn: 0, minting: false };
   var HUB_TTL_S = 600;
   function phoneName() { return "phone-" + nonce().slice(0, 6); }
+  // what the phone gets, chosen on this page (DGO-4050): `rows` — what this DGO gives, one box for one app (its tiles
+  // go together), `picked` — null for what every linked office gets, else the ticked ones. An administration app
+  // (`held`) reaches a phone only when it is ticked, so it never starts ticked. The choice is in the invite, so a
+  // changed choice is a new code.
+  var HG = { rows: null, picked: null, timer: null };
+  function hubFree() { return (HG.rows || []).filter(function (b) { return !b.held; }); }
+  function hubGetsLine() {
+    var n = (HG.picked || hubFree()).length;
+    $("hubGets").textContent = !HG.rows ? L("את היישומים שהלשכה הזאת נותנת", "The apps this DGO gives")
+      : !n ? L("שום יישום", "No app") : n === 1 ? L("יישום אחד", "One app") : L(n + " יישומים", n + " apps");
+    $("btnHubChoose").classList.toggle("hidden", !(HG.rows || []).length);
+  }
+  async function hubGiving() {
+    try {
+      // asked for a phone's name: which apps reach it only by name is that office's own answer
+      var g = await api("api/pair/giving?office=" + phoneName()), by = {};
+      HG.rows = [];
+      // never asked yet: the first pairing gives everything, and that is what is on offer
+      (g.apps || []).filter(function (a) { return a.given || !g.chosen; }).forEach(function (a) {
+        var k = a.app || a.alias, name = L(a.name, a.name_en || a.name), b = by[k];
+        if (b) { b.name += " · " + name; b.held = b.held || !!a.by_name; return; }
+        HG.rows.push(by[k] = { alias: a.alias, name: name, held: !!a.by_name });
+      });
+    } catch (e) { HG.rows = null; }
+    hubGetsLine();
+  }
+  function hubChoose() {
+    if (!HG.rows) return;
+    var box = $("hubApps"), open = box.classList.toggle("hidden");
+    if (open) return;
+    var one = function (b) {
+      return '<label><input type="checkbox" value="' + esc(b.alias) + '"' + ((HG.picked ? HG.picked.indexOf(b.alias) >= 0 : !b.held) ? " checked" : "") + "> " +
+        esc(b.name) + "</label>";
+    }, held = HG.rows.filter(function (b) { return b.held; });
+    box.innerHTML = hubFree().map(one).join("") + (held.length ? '<span class="jn-held">' +
+      esc(L("יישומי ניהול — עוברים רק אם מסמנים אותם", "Administration apps — given only when ticked")) + "</span>" + held.map(one).join("") : "");
+  }
+  function hubPicked() {
+    var ticked = [].slice.call(document.querySelectorAll("#hubApps input:checked")).map(function (c) { return c.value; });
+    var free = hubFree().map(function (b) { return b.alias; });
+    HG.picked = ticked.length === free.length && ticked.every(function (a) { return free.indexOf(a) >= 0; }) ? null : ticked;
+    hubGetsLine();
+    // one new code a moment after the last tick, not one a tick
+    clearTimeout(HG.timer);
+    $("hubQr").style.opacity = ".12";
+    HG.timer = setTimeout(hubMint, 700);
+  }
   async function mintPhone() {
-    var res = await post("api/invite", { office: phoneName(), direction: "serve", ttl_seconds: HUB_TTL_S, reusable: false, label: L("טלפון", "Phone") });
+    // both ways: the phone gets this DGO's apps, and this DGO asks the phone for what its owner gives it there — with
+    // `serve` it never asked, and a phone that was given stayed invisible here (DGO-4050)
+    var ask = { office: phoneName(), direction: "both", ttl_seconds: HUB_TTL_S, reusable: false, label: L("טלפון", "Phone") };
+    if (HG.picked) ask.apps = HG.picked;
+    var res = await post("api/invite", ask);
     if (!res || !res.text || !res.invite) {
       // a DGO that answers without an invite (a phone's core) mints none: said as the refusal it is
       var e = new Error(L("הלשכה הזאת לא יוצרת הזמנות", "This DGO does not make invites")); e.status = 409; throw e;
@@ -1382,20 +1457,37 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       '</b> — <span class="tok">' + esc(base) + "</span> — " + esc(L("ושם המשתמש והסיסמה שלכם.", "and your user name and password."));
     // leaving revokes the code on the screen; a page the browser kept and shows again (back) makes a new one, or it
     // would show a revoked code under «waiting» with nothing reading it (the second reader)
-    window.addEventListener("pagehide", function () { HQ.kept = HQ.live; hubStop(); hubRevoke(true); });
+    window.addEventListener("pagehide", function () { HQ.kept = HQ.live || HQ.minting; HQ.turn++; hubStop(); hubRevoke(true); });
     window.addEventListener("pageshow", function (e) { if (e.persisted && HQ.kept) { HQ.kept = false; hubMint(); } });
+    $("btnHubChoose").addEventListener("click", hubChoose);
+    $("hubApps").addEventListener("change", hubPicked);
+    hubGiving();
     hubMint();
   }
   function hubStop() { if (HQ.poll) clearInterval(HQ.poll); HQ.poll = null; }
   function hubState(html, ok) { var el = $("hubState"); el.innerHTML = html; el.dataset.ok = ok ? "1" : "0"; }
+  function hubDrop(id) { fetch("api/invite/" + encodeURIComponent(id), { method: "DELETE" }).catch(function () { /* it expires in ten minutes anyway */ }); }
   async function hubMint() {
+    var turn = ++HQ.turn;
+    clearTimeout(HG.timer);
     hubStop();
+    if (HQ.live) {
+      // the code on the screen may have been taken in the two seconds since the last read: that phone is told so
+      var old = null, id = HQ.id;
+      try { old = ((await api("api/invite")).invites || []).filter(function (r) { return r.id === id; })[0]; } catch (e) { old = null; }
+      if (turn !== HQ.turn) return;
+      if (old && old.state === "used") { HQ.live = false; hubJoined(old); return; }
+    }
     hubRevoke(false);
+    hubGetsLine();
     $("hubOk").classList.add("hidden");
     $("hubQr").style.opacity = "";
     hubState('<span class="jn-dot"></span>' + esc(L("יוצר קוד…", "Making a code…")));
     var res;
-    try { res = await mintPhone(); } catch (e) { return hubNoDoor(e); }
+    HQ.minting = true;
+    try { res = await mintPhone(); } catch (e) { if (turn === HQ.turn) { HQ.minting = false; hubNoDoor(e); } return; }
+    if (turn !== HQ.turn) { hubDrop(res.invite.id); return; }
+    HQ.minting = false;
     HQ.id = res.invite.id;
     HQ.live = true;
     HQ.until = Date.now() + HUB_TTL_S * 1000;
@@ -1437,11 +1529,18 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     $("btnHubNew").addEventListener("click", hubMint);
   }
   function hubJoined(row) {
+    clearTimeout(HG.timer);
+    // what the code it took gives, not what was ticked a moment too late
+    HG.picked = !row.apps ? null : (HG.rows || []).filter(function (b) { return row.apps.indexOf(b.alias) >= 0; }).map(function (b) { return b.alias; });
+    hubGetsLine();
     $("hubQr").style.opacity = ".12";
     $("hubOk").innerHTML = check();
     $("hubOk").classList.remove("hidden");
+    $("hubApps").classList.add("hidden");
+    $("btnHubChoose").classList.add("hidden");
     hubState('<span class="jn-dot" data-ok="1"></span><b>' + esc(L("הטלפון ", "The phone ")) + '<span class="tok">' + esc(row.last_office || row.office || "") + "</span> " +
-             esc(L("מחובר", "is connected")) + "</b> · " + esc(L("משתמש ביישומים של העדר", "uses the herd's apps")) +
+             esc(L("מחובר", "is connected")) + "</b>" +
+             ' <a class="btn sm" href="./">' + esc(L("מה עובר בינינו", "What passes between us")) + "</a>" +
              ' <button class="btn ghost sm" id="btnHubAgain" type="button">' + esc(L("חיבור טלפון נוסף", "Connect another phone")) + "</button>", true);
     $("btnHubAgain").addEventListener("click", hubMint);
   }

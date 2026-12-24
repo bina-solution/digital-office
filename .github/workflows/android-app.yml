@@ -107,7 +107,7 @@ jobs:
           fi
           if [ "${build}" = no ] && git rev-parse -q --verify "${from}^{commit}" >/dev/null 2>&1; then
             if git diff --name-only "${from}" HEAD -- \
-                 packaging/android packaging/dgo platform-base/console platform-base/forward-auth \
+                 packaging/android packaging/dgo apps/dgo-extend/core apps/dgo-extend/carrier apps/phone/core platform/golib platform-base/console platform-base/app-management/core platform-base/traefik/core platform-base/forward-auth \
                  platform.state.core.yaml | grep . >/dev/null; then
               build=yes
             fi
@@ -248,7 +248,7 @@ jobs:
           set -euo pipefail
           lib="${GITHUB_WORKSPACE}/packaging/android/app/src/main/jniLibs/arm64-v8a"
           mkdir -p "${lib}"
-          snapshot=packaging/dgo/internal/console/snapshot
+          snapshot=platform-base/console/core/snapshot
           rm -rf "${snapshot}" && mkdir -p "${snapshot}"
           cp -R platform-base/console/static platform-base/console/modules.yaml "${snapshot}/"
           git show -s --format=%ct HEAD > "${snapshot}/commit-time"
@@ -509,6 +509,16 @@ jobs:
           javac -encoding UTF-8 -d "${o}" "${a}/main/java/il/co/digitaloffice/app/CameraOrigins.java" \
             "${a}/test/java/il/co/digitaloffice/app/CameraOriginsTest.java"
           java -Dfile.encoding=UTF-8 -cp "${o}" il.co.digitaloffice.app.CameraOriginsTest
+
+      # when a page's office ended with the app's process (DGO-4023): the screen gives way to the one that starts it
+      - name: Returned, a page whose office is gone, tested
+        run: |
+          set -euo pipefail
+          a=packaging/android/app/src; o="${RUNNER_TEMP}/returned"; rm -rf "${o}"
+          javac -encoding UTF-8 -d "${o}" "${a}/main/java/il/co/digitaloffice/app/CameraOrigins.java" \
+            "${a}/main/java/il/co/digitaloffice/app/Returned.java" \
+            "${a}/test/java/il/co/digitaloffice/app/ReturnedTest.java"
+          java -Dfile.encoding=UTF-8 -cp "${o}" il.co.digitaloffice.app.ReturnedTest
 
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:

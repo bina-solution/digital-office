@@ -7,7 +7,7 @@ computers keeps the whole view for a door read from a herd office and narrows ev
 it was given. An office is the herd's by its WireGuard KEY, never by its name (herd.yaml: «a client's machine may
 be called `portable`») — so the registry carries each office's key and the set of keys; ids and aliases are only
 said. Read as YAML, failing closed. The Go twin writes the same file, held by the render oracle
-(packaging/dgo/internal/compiler/render_test.go) and herdoffices_test.go — the same cases, the same JSON.
+(platform/golib/compiler/render_test.go) and herdoffices_test.go — the same cases, the same JSON.
 """
 import importlib.util
 import json

@@ -2,7 +2,7 @@
 /**
  * locale-default.test.mjs — the interface opens in the office's language, whatever the browser asks for.
  *
- *     node apps/bina-ds/plugins/locale-he/test/locale-default.test.mjs
+ *     node apps/azaria/plugins/locale-he/test/locale-default.test.mjs
  *
  * The defect this pins (DGO-550, measured 2026-10-13): the pack ships every Hebrew dictionary and the
  * interface still opened in English, because nothing ever selected a language — the active one was

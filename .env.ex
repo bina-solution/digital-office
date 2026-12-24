@@ -215,8 +215,8 @@ PERFORMANCE_PROFILE=
 # Said per office, only where one needs it (unset = the defaults; gate G65, DGO-1730):
 #   PERF_HOST_CPUS=6        the cores this office's CPU budget is for, when its profile was chosen for its
 #                           memory and claims fewer cores than the machine has. Never more than it has.
-#   BINA_DS_CPUS=2          the agents' container's cap. Changing it re-creates bina-ds at the next converge.
-#   BINA_DS_CPU_FLOOR=2     what the budget may not take below for the agents' container. Re-creates nothing:
+#   AZARIA_CPUS=2           the agents' container's cap. Changing it re-creates azaria at the next converge.
+#   AZARIA_CPU_FLOOR=2      what the budget may not take below for the agents' container. Re-creates nothing:
 #                           `docker update` gives it.
 #   BROWSER42_CPU_FLOOR=2   the same for the office browser (default 2, never above BROWSER42_CPUS; DGO-2028).
 #   BROWSER42_MEMORY=3g     the office browser's memory ceiling (default 3g). Changing it re-creates the browser.
@@ -261,7 +261,7 @@ CHAT_AUTH_PASS=
 # minted per office by scripts/env-secrets.py: 64 random hex characters
 CHAT_API_TOKEN=
 # The same header, READ only: GET /api/accounts and GET /api/readyz, nothing else (edge_caller.js READ_ROUTES) — what the
-# office agent's reads carry, so its routine reads hold no credential that sends. Scope, not containment: bina-ds also
+# office agent's reads carry, so its routine reads hold no credential that sends. Scope, not containment: azaria also
 # holds the checkout (this file) and the engine's socket, by the owner's decision (2026-09-17)
 # minted per office by scripts/env-secrets.py: 64 random hex characters
 CHAT_READ_TOKEN=
@@ -348,6 +348,12 @@ DGO_FOLLOW_GATES=gates-hosted.yml
 # without one it lasts until it is released. Written by `dgo follow hold "<reason>" [--until 2026-11-29T18:00Z]`,
 # removed by `dgo follow release`. Empty: no hold.
 DGO_FOLLOW_HOLD=
+# BACKUPS THE OFFICE TAKES BY ITSELF (DGO-4083): the copy follow takes before each update
+# (scripts/pre-update-backup.py, data/backups/pre-update/) and data-management's nightly backup to its targets.
+# OFF unless this says `on` — the owner, msg 7485: a new office makes no backup nobody asked for. A copy on the
+# machine it copies fills its disk and survives nothing the machine's loss takes (Exampleu, Examplen, vps1, the HP).
+# A backup a person starts from data-management's screen runs either way. Empty: off.
+DGO_BACKUPS=
 # A client office's OWN apps (scripts/client-apps.sh, `dgo client-apps pull`): the public release holds a client's
 # apps back, so they come from the client's private repository — its apps/<id>/ trees, placed at apps/<id>/ and
 # named in this checkout's own .git/info/exclude. Empty: this office has no apps of its own. REF: its branch or tag;
@@ -397,10 +403,10 @@ DGO_FOLLOW_LINE_WAIT_MIN=
 DGO_RELAY=
 DGO_RELAY_FOR=
 # ── The agents this office lets a linked office drive (DGO-1127) ───────────────────────────────────
-# A linked office that is given an agent app (`bina-ds`, …) takes that agent's action token over the
+# A linked office that is given an agent app (`azaria`, …) takes that agent's action token over the
 # link, so `dgo agent --office <this office>` works from there. It is handed over only for an agent
 # this office NAMES: in its `serve:` map by hand, or here — app ids or aliases, comma-separated, e.g.
-# `bina-ds`. Sharing everything (`*`) shares the agent's screen, never its token. Set it on the office
+# `azaria`. Sharing everything (`*`) shares the agent's screen, never its token. Set it on the office
 # that SERVES the agent (the HP, for the MacBook to reach Azaria); empty = no agent token goes anywhere.
 DGO_SERVE_AGENTS=
 # A named SECRET over the link (DGO-1330, «סודות תמיד במק»): `<office>=<vault instance id>`, comma-separated, one
@@ -920,10 +926,10 @@ BROWSER42_SCREEN_HEIGHT=800
 # `dgo b42 sleep after <seconds>` (data/browser42/settings.json). 0 = never sleep.
 BROWSER42_IDLE_SLEEP_S=120
 
-# bina-ds agent.v1 adapter (context/dgo/agent-contract.md): where the docker host publishes it. Loopback
+# azaria's agent.v1 adapter (context/dgo/agent-contract.md): where the docker host publishes it. Loopback
 # only by default — `dgo agent` reaches it on 127.0.0.1 from Linux, WSL and the macOS engine alike.
-BINA_DS_AGENT_BIND=127.0.0.1
-BINA_DS_AGENT_PORT=3081
+AZARIA_AGENT_BIND=127.0.0.1
+AZARIA_AGENT_PORT=3081
 # noVNC password — OPTIONAL extra factor. Leave EMPTY (default) to disable VNC auth:
 # access is already gated by Authentik at the edge. Set a strong value to require it.
 BROWSER42_VNC_PASSWORD=
@@ -942,6 +948,10 @@ ASSETS_API_TOKEN=
 # needs none (loopback inside its container). Empty = only the CLI answers.
 # minted per office by scripts/env-secrets.py: 64 random hex characters
 LOANS_API_TOKEN=
+# calendar («יומן»): the bearer token an app that feeds a calendar of its own (PUT /api/feed/<calendar>) writes with;
+# its own CLI needs none (loopback inside its container). Empty = only the CLI and an admin's screen write.
+# minted per office by scripts/env-secrets.py: 64 random hex characters
+CALENDAR_API_TOKEN=
 # entities («ישויות», everyone the business works with): the bearer token a service — the documents' ledger, a flow —
 # calls its API with; its own CLI needs none (loopback inside its container). Empty = only the CLI and an admin's
 # screen answer.
@@ -1298,7 +1308,7 @@ IMAGE_TAG=latest
 
 # ── which REMOTE console may frame this office's agent (DGO-30/32) ─────────────────────────────
 # A served tile lives on the SERVING office's console as a NESTED host —
-# `<alias>.console.<that office's domain>` — and the harness (apps/bina-ds) refuses every authority
+# `<alias>.console.<that office's domain>` — and the harness (apps/azaria) refuses every authority
 # it was not told about. Name here each office that may show this agent, space-separated and
 # port-less; empty means only this office frames it. The compose turns this into DSH_TRUSTED_HOSTS.
 # On a `.localhost` edge add the nested host in BOTH spellings — the console frames it with its own
@@ -1338,6 +1348,6 @@ DGO_WG_AUTO=
 DGO_WG_DIAL_ONLY=
 # «קדימה» may cap these containers when the office's intensity changes (DGO-3024, msg 3498). Empty =
 # it plans and does not cap. The machine app refuses any name of its own list (MACHINE_LIMIT_CONTAINERS).
-KADIMA_LIMIT_CONTAINERS=bina-ds-hp,azaria-group-relay-hp
+KADIMA_LIMIT_CONTAINERS=azaria-hp,azaria-group-relay-hp
 # …and the same list, so the machine app allows exactly what «קדימה» may touch.
-MACHINE_LIMIT_CONTAINERS=bina-ds-hp,azaria-group-relay-hp
+MACHINE_LIMIT_CONTAINERS=azaria-hp,azaria-group-relay-hp

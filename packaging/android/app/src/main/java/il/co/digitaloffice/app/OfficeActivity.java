@@ -35,7 +35,6 @@ import android.widget.Toast;
 public class OfficeActivity extends Activity {
 
     static final String URL = "url";
-    static final String NAME = "name";
     private static final int PICK = 1;
     private static final int CAMERA = 2;
 
@@ -43,6 +42,30 @@ public class OfficeActivity extends Activity {
     private ValueCallback<Uri[]> picked;
     private PermissionRequest asking;   // a page's camera request, held while Android's own dialog is up
     private boolean dialog;             // Android's camera dialog is up (one requestPermissions at a time)
+
+    /**
+     * The one way to an office's page, and one window for all of them (DGO-4040). Every open used to put another
+     * OfficeActivity, with a WebView of its own, on top of the last: the console opened first stayed alive underneath,
+     * and came back into view, old, on the way between apps. The window already there takes the address instead
+     * ({@link #onNewIntent}), and the screens above it end.
+     */
+    static void show(android.content.Context c, String url) {
+        c.startActivity(new Intent(c, OfficeActivity.class).putExtra(URL, url)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+
+    /** Another page of an office asked for: this window goes there. The bare console, while it is shown, stays as it is. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String url = intent.getStringExtra(URL);
+        if (url == null) return;
+        setIntent(intent);   // the camera, the sign-in and «is this phone's office running» read the address opened
+        if (web == null) return;
+        String now = web.getUrl();
+        if (url.equals(MainActivity.CONSOLE) && now != null && now.startsWith(MainActivity.CONSOLE + "/")) return;
+        web.loadUrl(url);
+    }
 
     private static final java.util.concurrent.atomic.AtomicBoolean WARM =
             new java.util.concurrent.atomic.AtomicBoolean();
@@ -73,6 +96,7 @@ public class OfficeActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (startOffice()) return;
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -366,10 +390,26 @@ public class OfficeActivity extends Activity {
         super.onActivityResult(request, result, data);
     }
 
+    /**
+     * This phone's own office, and nothing runs it: Android ended the app's process and came back to this screen, or
+     * the office stopped while it was away ({@link Returned}). The first screen starts the office and opens it here
+     * again; a page drawn with nothing behind it never recovers (DGO-4023). True when this screen gave way.
+     */
+    private boolean startOffice() {
+        String opened = getIntent().getStringExtra(URL);
+        Uri u = opened == null ? null : Uri.parse(opened);
+        if (u == null || !Returned.toNoOffice(u.getScheme(), u.getHost(), u.getPort(), NativeService.running(), EngineService.running())) {
+            return false;
+        }
+        startActivity(new Intent(this, MainActivity.class));
+        finish();
+        return true;
+    }
+
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        web.saveState(out);
+        if (web != null) web.saveState(out);   // none was made when the screen gave way to the first one
     }
 
     @Override
@@ -382,6 +422,7 @@ public class OfficeActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (startOffice()) return;
         NativeService.inFront(this);   // what kept the machine from starting, asked again once
     }
 

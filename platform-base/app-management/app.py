@@ -294,6 +294,26 @@ def _off_part_services(manifest) -> set:
             for s in (p.get("services") or []) if isinstance(s, str)}
 
 
+def _not_taken_over(part) -> str:
+    """Why an off part's containers must not stop yet, or "". A part may say which service of its app does its work
+    where it is off, and the env that tells it to (`when_off.answers`, DGO-4038: n8n, with its queue off). While that
+    service still runs without the env — the choice compiled, not yet applied — it hands its work to the very
+    containers this would stop, and n8n would take every automation and run none."""
+    when = part.get("when_off")
+    ans = when.get("answers") if isinstance(when, dict) else None
+    if not isinstance(ans, dict) or docker_sdk is None:
+        return ""
+    want = {f"{k}={v}" for k, v in (ans.get("env") or {}).items() if isinstance(v, str) and "${" not in v}
+    try:
+        for c in _app_containers([ans.get("service")]):
+            if c.status in ("running", "restarting") and not want <= set(c.attrs["Config"]["Env"] or []):
+                return (f"{part.get('id')} is off and still runs: {c.name} has not taken its work over yet — "
+                        f"`dgo apps disable {part.get('id')}` does it in order")
+    except Exception as e:
+        return f"{part.get('id')} keeps running: whether {ans.get('service')} took its work over could not be read: {e}"
+    return ""
+
+
 def _stop_off_parts(acted):
     """Stop the running containers of every PART this office does not run now (.generated/parts.off, DGO-2542). A part
     goes off with another app too — Meet switched off takes apitools' speech engine with it — and its services are in
@@ -307,9 +327,16 @@ def _stop_off_parts(acted):
         return []
     if not off:
         return []
-    svcs = [s for m in _load_manifests() for p in (m.get("parts") or [])
-            if isinstance(p, dict) and p.get("id") in off for s in (p.get("services") or []) if isinstance(s, str)]
-    errs = []
+    svcs, errs = [], []
+    for m in _load_manifests():
+        for p in (m.get("parts") or []):
+            if not isinstance(p, dict) or p.get("id") not in off:
+                continue
+            late = _not_taken_over(p)
+            if late:
+                errs.append(late)
+            else:
+                svcs += [s for s in (p.get("services") or []) if isinstance(s, str)]
     try:
         found = _app_containers(svcs) if svcs and docker_sdk is not None else []
     except Exception as e:                     # the engine not answering is no reason to fail the change itself
@@ -702,7 +729,7 @@ def _herd_away():
     mounts. {} when this office is not one of the herd's, when it says another herd (DGO_HERD), or when the checkout
     has no guard: nothing is then refused, and the catalog says nothing.
 
-    An office with no container engine (the phone's core, packaging/dgo/internal/serve) is never one of the herd's
+    An office with no container engine (the phone's core, platform-base/app-management/core) is never one of the herd's
     offices, so the native twin carries none of this; an office of the herd that ran without an engine would need it."""
     path = os.path.join(REPO, "scripts", "herd_enable_guard.py")
     try:
@@ -2665,7 +2692,7 @@ def _json_object():
     """(the request's JSON body, None) — or ({}, a refusal) when it is not an object.
 
     No body, or a falsy one (`[]`, `0`, `""`, `false`), is `{}`, as `get_json(silent=True) or {}` always made it —
-    and as the native twin reads a plain switch-on (packaging/dgo internal/serve `plainSwitchOn`). Any OTHER value
+    and as the native twin reads a plain switch-on (platform-base/app-management/core `plainSwitchOn`). Any OTHER value
     that is not an object is refused BY NAME, 400: a list, a number or a string reached `.get` and the route
     answered 500 with a traceback in the log (DGO-607 — enable, move, uninstall, catalog preview and install)."""
     body = request.get_json(silent=True) or {}

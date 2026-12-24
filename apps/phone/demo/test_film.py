@@ -143,6 +143,32 @@ class Typing(Timed):
             dev.fill("סיסמה", "Dg0123456789ab9")
         self.assertEqual([], dev.typed())
 
+    def test_a_long_text_goes_in_pieces_and_each_is_counted_in_its_field(self):
+        # an invite is 475 letters and the device's door ends a command after 60 s: 109 arrived, and the page called
+        # them «not a code» (2026-12-23)
+        text, held = "DGOJOIN1:" + "x" * 466, []
+
+        class Slow(Phone):
+            lose = 0
+
+            def sh(self, line, timeout=60):
+                if line.startswith("input text "):
+                    held.append(line[len("input text "):])
+                if "uiautomator dump" in line:
+                    got = "".join(held)
+                    return page(node(got[:len(got) - self.lose], (40, 450, 680, 600), "android.widget.EditText", focused="true"))
+                return super().sh(line, timeout)
+        dev = Slow([page()])
+        dev.type(text)
+        self.assertEqual(text, "".join(held))
+        self.assertTrue(all(len(p) <= film.PIECE for p in held))
+        held.clear()
+        dev.lose = 3
+        with self.assertRaises(film.Stop) as stop:
+            dev.type(text)
+        self.assertEqual("37 letters stand in the field where 40 were typed, of 475", str(stop.exception))
+        self.assertEqual(1, len(held), "nothing more is typed after a piece that did not arrive")
+
     def test_a_keyboard_that_never_came_types_nothing(self):
         dev = Phone([login("name"), login("pass")], keyboard=False)
         with self.assertRaises(film.Stop) as stop:
@@ -243,15 +269,16 @@ INVITE = "DGOJOIN1:abcDEF123+/=_.-xyz"
 
 
 def pairing(done=True):
-    """The pairing page with everything the join shot looks for on it — and the invite's field, which the page
-    never empties."""
+    """The phone's own screen of the join (dgo-extend's connect page, phoneMode, DGO-3799) with everything the shot
+    looks for on it — and the invite's field, which the page never empties."""
     rows = [node("הרחבת הלשכה", (40, 240, 680, 280)), node("פתח", (500, 290, 680, 330), clickable="true"),
-            node("צימוד לשכה", (40, 340, 680, 380), clickable="true"),
-            node("הקוד מהלשכה השנייה", (40, 400, 680, 440)),
+            node("חיבור הטלפון לעדר", (40, 340, 680, 380)),
+            node("יש לי קוד להדבקה", (40, 390, 680, 430), clickable="true"),
             node(INVITE, (40, 450, 680, 600), "android.widget.EditText", focused="true"),
-            node("פענוח הקוד", (40, 620, 680, 680), clickable="true"), node("נקראה הזמנה", (40, 700, 680, 740)),
-            node("הצטרפות", (40, 760, 680, 820), clickable="true")]
-    return page(*rows, *([node("הצימוד הושלם", (40, 840, 680, 880))] if done else []))
+            node("חיבור", (40, 620, 680, 680), clickable="true"), node("להתחבר אל vps1?", (40, 700, 680, 740))]
+    return page(*rows, *([node("הטלפון מחובר לעדר", (40, 840, 680, 880)),
+                          node("ליישומים", (40, 900, 680, 940), clickable="true"),
+                          node("ניהול הלשכה", (40, 960, 680, 1000), clickable="true")] if done else []))
 
 
 class Stage(Phone):
@@ -273,8 +300,11 @@ class Stage(Phone):
             return "rolling"
         if line.startswith("input text"):
             self.covered_when_typed = [m["box"] for m in self.film.cur.get("masks", [])]
-        if "KEYCODE_BACK" in line:
-            self.screens = [page(node("ניהול יישומים", (40, 300, 680, 340)))]
+        if "KEYCODE_BACK" in line:                 # it closes the keyboard first, and leaves the page only after
+            if self.keyboard:
+                self.keyboard = False
+            else:
+                self.screens = [page(node("ניהול יישומים", (40, 300, 680, 340)))]
         return super().sh(line, timeout)
 
 
@@ -301,7 +331,7 @@ class Join(Timed):
     def test_the_shot_ends_only_once_no_field_is_left_on_the_screen(self):
         f, dev = self.stage(pairing())
         film.join(f, self.Args)
-        self.assertEqual(1, len([line for line in dev.sent if "KEYCODE_BACK" in line]))
+        self.assertEqual(2, len([line for line in dev.sent if "KEYCODE_BACK" in line]), "the keyboard, then the page")
         self.assertEqual([], dev.fields)
         self.assertNotIn("to", written(f.work)["shots"][0]["masks"][0])
 
@@ -324,6 +354,16 @@ class Questions(Timed):
         self.assertEqual(2, film.allowed(dev))
         self.assertEqual(2, len([line for line in dev.sent if line.startswith("input tap")]))
 
+    def test_a_button_that_begins_above_its_rows_title_is_that_rows(self):
+        # the boxes the device gave (2026-12-23): the button of «שיחות» begins 5 points above its title
+        dev = Phone([page(node("הודעות SMS", (226, 516, 660, 552)), node("מאושר", (60, 529, 202, 609), clickable="true"),
+                          node("שיחות", (214, 680, 660, 712)), node("לאשר", (60, 675, 190, 755), clickable="true"),
+                          node("שליטה בטלפון", (214, 808, 660, 842)), node("לאשר", (60, 820, 190, 900), clickable="true"))])
+        self.assertEqual((60, 675, 190, 755), dev.under("שיחות", "לאשר", 4, before=("שליטה בטלפון",))[2])
+        self.assertEqual((60, 820, 190, 900), dev.under("שליטה בטלפון", "לאשר", 4)[2])
+        with self.assertRaises(film.Stop):              # the first row's is given already: not the second row's
+            dev.under("הודעות SMS", "לאשר", 4, before=("שיחות", "שליטה בטלפון"))
+
     def test_a_row_without_the_words_is_not_answered_with_the_next_rows(self):
         rows = page(node("הודעות SMS", (40, 300, 680, 340)), node("מאושר", (500, 300, 680, 340)),
                     node("שיחות", (40, 400, 680, 440)), node("לאשר", (500, 400, 680, 440), clickable="true"))
@@ -331,6 +371,15 @@ class Questions(Timed):
         with self.assertRaises(film.Stop):
             dev.under("הודעות SMS", "לאשר", 4, before=("שיחות", "שליטה בטלפון"))
         self.assertEqual((500, 400, 680, 440), dev.under("שיחות", "לאשר", 4, before=("שליטה בטלפון",))[2])
+
+
+class Words(unittest.TestCase):
+    def test_the_sessions_last_words_are_its_newest_answer_not_a_tools(self):
+        events = [{"type": "assistant", "text": "אשלח את ההודעה."}, {"type": "tool.result", "text": "נשלח אל 5554"},
+                  {"type": "assistant", "text": "נשלח, והצילום כאן."}, {"type": "turn.end"}]
+        self.assertEqual("נשלח, והצילום כאן.", film.last_words(json.dumps({"id": "s", "events": events})))
+        self.assertEqual("כן", film.last_words(json.dumps({"turns": [{"role": "assistant", "text": "כן"}]})))
+        self.assertEqual("", film.last_words(json.dumps({"id": "s", "events": events[1:2]})))
 
 
 class Shoot(Timed):
@@ -377,13 +426,28 @@ class Shoot(Timed):
 class Covers(unittest.TestCase):
     def test_a_cover_of_the_whole_screen_is_the_whole_band_and_holds_to_the_end(self):
         drawn = cut.covers({"masks": [{"from": 10.0, "box": [0, 0, 720, 1600]}]}, [720, 1600], 4)
-        self.assertEqual(f"drawbox=x=0:y=0:w={cut.PHONE_W}:h={cut.H}:color=black:t=fill:enable='gte(t,1.75)',", drawn)
+        self.assertEqual("drawbox=x=0:y=500:w=1080:h=1780:color=black:t=fill:enable='gte(t,1.75)',", drawn)
 
     def test_a_box_is_scaled_and_moved_as_the_clip_is(self):
-        # 1080×1920 in a 486×1080 band is scaled by its width (0.45) and stands 108 px down: a box placed by
-        # height alone (0.5625, no offset) landed beside its field
-        drawn = cut.covers({"masks": [{"from": 10.0, "box": [100, 200, 500, 400]}]}, [1080, 1920], 1)
-        self.assertEqual("drawbox=x=43:y=196:w=184:h=94:color=black:t=fill:enable='gte(t,7.00)',", drawn)
+        # 1080×1920 in the 1080×1756 band is scaled by its height (0.915) and stands 46 px in: a box placed by its
+        # width alone landed beside its field; a wide screen is scaled by its width, and stands down in the band
+        shot = {"masks": [{"from": 10.0, "box": [100, 200, 500, 400]}]}
+        self.assertEqual("drawbox=x=136:y=681:w=370:h=187:color=black:t=fill:enable='gte(t,7.00)',",
+                         cut.covers(shot, [1080, 1920], 1))
+        self.assertEqual("drawbox=x=66:y=1106:w=274:h=139:color=black:t=fill:enable='gte(t,7.00)',",
+                         cut.covers(shot, [1600, 1200], 1))
+
+    def test_a_shot_that_skips_its_beginning_moves_its_moments_and_its_covers_with_it(self):
+        shot = {"id": "s", "dur": 30.0, "skip": 12.0, "speed": 2, "events": [{"t": 1.0}, {"t": 20.0}],
+                "masks": [{"from": 25.0, "box": [0, 0, 10, 10]}, {"from": 5.0, "box": [0, 0, 10, 10]}]}
+        got = cut.led(shot)
+        self.assertEqual((18.0, [0.0, 8.0], [13.0, 0.0]),
+                         (got["dur"], [e["t"] for e in got["events"]], [m["from"] for m in got["masks"]]))
+        self.assertEqual([(0, 4.0), (1, 5.0)], cut.moments(got))
+        plain = dict(shot, skip=0)
+        self.assertIs(plain, cut.led(plain))
+        with self.assertRaises(SystemExit):
+            cut.led(dict(shot, skip=30.0))
 
     def test_no_cover_ends_inside_a_shot(self):
         drawn = cut.covers({"masks": [{"from": 2.0, "to": 5.0, "box": [0, 0, 10, 10]}]}, [720, 1600], 1)

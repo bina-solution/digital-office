@@ -79,6 +79,8 @@ function fakeApp() {
       if (promise) state.starting.add(given);
       try {
         if (state.slow) await sleep(state.slow);
+        // a start held until the test lets go of it — or 10 s, so a reply that waits for the app is a red, never a hang
+        if (state.held) await Promise.race([state.held, sleep(10000)]);
         if (state.refuse) {
           if (promise && !APP_UNSENT.has(state.refuse)) state.failedStart.set(given, state.refuse);   // as bina-claude keeps it
           return send(409, { error: "nothing was sent: the text is not in the composer", code: state.refuse,
@@ -143,17 +145,20 @@ async function call(method, p, body) {
 const read = (id) => call("GET", `/ui/sessions/${encodeURIComponent(id)}/messages?limit=50`);
 const posts = (u) => app.state.calls.filter(([m, x]) => m === "POST" && x === u).length;
 
-// 1. a new conversation opens at once while the app takes its time to start it
-app.state.slow = 1500;
-let t = Date.now();
+// 1. a new conversation opens at once while the app takes its time to start it. «At once» is asked of the app, not of a
+// clock: the answer is here while the app holds the promise and has not started it. Under 500 ms was asked before, and
+// a loaded Dell took 889 of them with nothing waiting for the app (v0.4.5's seventh candidate, 2026-12-22).
+const notStarted = (id) => app.state.promises.has(id) && !app.state.promises.get(id);
+let letGo;
+app.state.held = new Promise((r) => { letGo = r; });
+const t = Date.now();
 const made = await call("POST", "/ui/sessions", { engine: "claude", text: "שלום" });
 const took = Date.now() - t;
 const pid = made.data && made.data.id;
-check([made.status, made.data.pending, /^pending-/.test(pid), took < 500], [201, true, true, true],
-  `a new Claude conversation opens at once (${took} ms) while the app takes 1.5 s to start it`);
-t = Date.now();
+check([made.status, made.data.pending, /^pending-/.test(pid), notStarted(pid)], [201, true, true, true],
+  `a new Claude conversation opens at once (${took} ms), before the app has started it`);
 let r = await read(pid);
-check([r.status, r.data.sending, r.data.events, Date.now() - t < 200], [200, true, [], true], "its read says its message is on its way, at once");
+check([r.status, r.data.sending, r.data.events, notStarted(pid)], [200, true, [], true], "its read says its message is on its way, at once");
 check(app.state.calls.some(([m, u]) => m === "GET" && u.startsWith(`/v1/sessions/${pid}`)), false, "…and the app is not asked to read what it has not started");
 const listed = await call("GET", "/ui/sessions");
 const row = listed.data.sessions.find((s) => s.id === pid);
@@ -161,6 +166,7 @@ check([row && row.sending, row && row.running, row && row.title, row && row.app]
   "the list has it at once: working, titled by its message, in its app");
 const again = await call("POST", `/ui/sessions/${pid}/messages`, { text: "ועוד" });
 check([again.status, posts(`/v1/sessions/${pid}/messages`)], [409, 1], "a second message while the first is handed over waits (409): nothing more is sent");
+app.state.held = null; letGo();
 await until(async () => !(await read(pid)).data.sending);
 r = await read(pid);
 const real = r.data.resolved;
@@ -210,10 +216,9 @@ check([/^local_started-/.test(String(r.data.resolved)), r.data.failed], [true, u
 
 // 3. the app is handed one message at a time: two conversations opened together go one after the other
 app.state.slow = 300; app.state.most = 0;
-t = Date.now();
-const a1 = await call("POST", "/ui/sessions", { engine: "claude", text: "ראשונה" });
-const a2 = await call("POST", "/ui/sessions", { engine: "claude", text: "שנייה" });
-check([a1.status, a2.status, Date.now() - t < 500], [201, 201, true], "two conversations open at once");
+const a1 = await call("POST", "/ui/sessions", { engine: "claude", text: "ראשונה" }), a1Waits = notStarted(a1.data.id);
+const a2 = await call("POST", "/ui/sessions", { engine: "claude", text: "שנייה" }), a2Waits = notStarted(a2.data.id);
+check([a1.status, a2.status, a1Waits, a2Waits], [201, 201, true, true], "two conversations open at once, each before the app has started it");
 await until(async () => !(await read(a1.data.id)).data.sending && !(await read(a2.data.id)).data.sending);
 const r1 = await read(a1.data.id), r2 = await read(a2.data.id);
 check([app.state.most, typeof r1.data.resolved, typeof r2.data.resolved], [1, "string", "string"], "the app got them one at a time, and started both");

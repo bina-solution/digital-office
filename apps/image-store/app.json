@@ -9,8 +9,8 @@
   "page": "base",
   "version": "0.1.0",
   "summary": {
-    "he": "התמונות שהבדיקה של הקו בנתה, לפי חותמת, כדי שכל משרד ימשוך אותן במקום לבנות: במחשב שבונה הוא המקור, ובכל משרד אחר הוא עותק שמושך מהמקור דרך הקישור",
-    "en": "The images the line's proof built, by digest, so that every office pulls them instead of building: the origin on the machine that builds, and on every other office a mirror that pulls from it over the link"
+    "he": "התמונות שהבדיקה של הקו בנתה, לפי חותמת, כדי שכל לשכה תמשוך אותן במקום לבנות: במחשב שבונה הוא המקור, ובכל לשכה אחרת הוא עותק שמושך מהמקור דרך הקישור",
+    "en": "The images the line's proof built, by digest, so that every DGO pulls them instead of building: the origin on the machine that builds, and on every other DGO a mirror that pulls from it over the link"
   },
   "capabilities": [
     {

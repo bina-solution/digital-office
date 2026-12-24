@@ -20,7 +20,7 @@ is not code: that is the defect — a heredoc makes it code while looking exactl
 WHAT IT LOOKS FOR. In the body of every UNQUOTED here-document: an unescaped backtick, or an
 unescaped `$(`. `<<'EOF'`, `<<"EOF"` and `<<\\EOF` are quoted and their bodies are not read at all —
 quoting is the fix when a body is literal text. `$(( … ))` is arithmetic expansion and is NOT a
-finding: it runs no command (measured in `apps/bina-ds/self-update.sh:536`, an unquoted heredoc that
+finding: it runs no command (measured in `apps/azaria/self-update.sh:536`, an unquoted heredoc that
 prints `$(( MAX_WAIT / 60 )) min` on purpose). A `\\`` and a `\\$(` are escapes and are not findings —
 that is what a body WITH a real substitution does to print the character. A here-document that is
 never terminated is a finding too: bash then reads the REST OF THE FILE as its body (measured — bash

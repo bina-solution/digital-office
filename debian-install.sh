@@ -258,8 +258,9 @@ install_docker() {
 # fired, and the first run said the engine was not reachable — fresh-install red on every 0.4 tag (DGO-3764).
 add_user_to_docker_group() {
   [ -n "$SUDO" ] || return 0
-  # Get the original user who invoked sudo
-  ORIGINAL_USER=${SUDO_USER:-${USER:-$(id -un)}}
+  # Whoever runs this, by id and not by a variable. Only a run without root comes here, so SUDO_USER is never its own: in
+  # a shell opened by `sudo -iu office` it names who opened it (root, the CI's runner), and that one was added (v0.4.5).
+  ORIGINAL_USER="$(id -un)"
   # The group named exactly docker: `grep -w` takes «docker-users» for it.
   if id -nG "$ORIGINAL_USER" 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
     log "User $ORIGINAL_USER is already in the docker group."

@@ -65,7 +65,7 @@ profile row's `{maxGoalRounds, noProgress}`.
 ## Tests
 
 ```bash
-node --test apps/bina-ds/plugins/goal-guard/test/*.test.mjs
+node --test apps/azaria/plugins/goal-guard/test/*.test.mjs
 ```
 
 Eleven cases over a hand-wired context (no harness needed): the empty round is blocked, the working

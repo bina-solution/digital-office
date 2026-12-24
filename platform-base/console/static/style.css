@@ -659,7 +659,9 @@ html.at-home #focusBtn{display:none}
   font-size:13px;font-weight:600;color:var(--ink);text-decoration:none}
 .me-out:hover,.me-out:focus-visible{background:var(--surface-2)}
 .me-out .ic-svg{width:18px;height:18px;flex:none}
-.me-none{padding:10px;font-size:12.5px;color:var(--muted)}
+/* an office with no sign-out of its own (a phone's): the row's icon is the row's size, as the sign-out's is (msg 7649) */
+.me-none{display:flex;align-items:center;gap:8px;padding:10px;font-size:12.5px;color:var(--muted)}
+.me-none .ic-svg{width:18px;height:18px;flex:none}
 /* C1 — the build, visible: the account menu's last line (it stood at the foot of the side rail until the rail went,
    DGO-2132). Quiet: readable when you go looking for it, invisible when you are not. */
 .me-ver{padding:6px 10px 2px;font-size:11px;letter-spacing:.02em;color:var(--muted);text-align:start}

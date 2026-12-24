@@ -102,6 +102,19 @@ with tempfile.TemporaryDirectory() as tmp:
     git(repo, "add", "-A")
     git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "elsewhere")
     check("a later commit that leaves its context alone: still current", rows(built_from) == "", rows(built_from))
+    # the app's Go, a module of its own in core/ (DGO-4043): compiled into dgo, copied by no image
+    for f in (repo / "apps" / "x").iterdir():
+        os.utime(f, (1_500_000_000, 1_500_000_000))   # 2017: older than the image
+    check("nothing here is newer than the image", rows("") == "", rows(""))
+    (repo / "apps" / "x" / "core" / "deep").mkdir(parents=True)
+    for f in ("core/x.go", "core/deep/y.go"):
+        (repo / "apps" / "x" / f).write_text("package x\n")
+    check("a folder of the app newer than the image: stale", rows("").startswith("xs ("), rows(""))
+    (repo / "apps" / "x" / "core" / "go.mod").write_text("module x\n")
+    check("the same folder as a Go module of its own: current", rows("") == "", rows(""))
+    (repo / "apps" / "x" / "go.mod").write_text("module app\n")
+    (repo / "apps" / "x" / "main.go").write_text("package main\n")
+    check("an app that is itself a Go module is measured as before", rows("").startswith("xs ("), rows(""))
 
 print(f"\n{'FAIL' if fails else 'PASS'} — {fails} failure(s)")
 sys.exit(1 if fails else 0)

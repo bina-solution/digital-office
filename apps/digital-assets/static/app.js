@@ -568,7 +568,7 @@ function brandCard(ov) {
   const la = logo && logo.active;
   const mark = la && la.file ? `<img src="${esc(la.thumb)}" alt="${esc(lbl(logo.label))}">` : `<div class="empty-mark">${L('אין עדיין לוגו', 'No logo yet')}</div>`;
   return `<div class="brandline">
-      <button class="mark" title="${esc(lbl(logo && logo.label) || L('לוגו', 'Logo'))}" onclick="openSlot('${esc(logo ? logo.key : 'identity.logo.square')}')">${mark}</button>
+      <button class="mark${la && la.ground ? ` on-${esc(la.ground)}` : ''}" title="${esc(lbl(logo && logo.label) || L('לוגו', 'Logo'))}" onclick="openSlot('${esc(logo ? logo.key : 'identity.logo.square')}')">${mark}</button>
       <div class="who">
         <div class="nm">${name && name.active ? esc(name.active.text) : `<span class="note">${L('שם המותג טרם נקבע', 'The brand name is not set yet')}</span>`}</div>
         <div class="ds">${desc && desc.active ? esc(desc.active.text) : L('תיאור קצר טרם נקבע', 'A short description is not set yet')}</div>

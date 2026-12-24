@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_prepare — which memory folder Azaria reads at start (DGO-3117), by running hooks/prepare on throwaway trees.
 
-    python3 apps/bina-ds/test_prepare.py      (G72 runs it; standard library only, needs bash and python3)
+    python3 apps/azaria/test_prepare.py      (G72 runs it; standard library only, needs bash and python3)
 
 The hook writes BINA_DS_AGENT_MEMORY into the tree's .env: on a Windows office the Claude app's memory folder of the
 user whose .dgo/office.json names this checkout (the folder's key, or after a move its old key's), on a Linux office
@@ -31,11 +31,11 @@ def key(path):
 
 class Prepare(unittest.TestCase):
     def setUp(self):
-        self.root = tempfile.mkdtemp(prefix="bina-ds-prepare-")
+        self.root = tempfile.mkdtemp(prefix="azaria-prepare-")
         self.addCleanup(shutil.rmtree, self.root, True)
         self.repo = os.path.join(self.root, "office")
-        os.makedirs(os.path.join(self.repo, "apps/bina-ds/hooks"))
-        shutil.copy(os.path.join(HERE, "hooks", "prepare"), os.path.join(self.repo, "apps/bina-ds/hooks"))
+        os.makedirs(os.path.join(self.repo, "apps/azaria/hooks"))
+        shutil.copy(os.path.join(HERE, "hooks", "prepare"), os.path.join(self.repo, "apps/azaria/hooks"))
         os.makedirs(os.path.join(self.repo, "scripts"))
         shutil.copy(os.path.join(REPO, "scripts", "lib.sh"), os.path.join(self.repo, "scripts"))
         self.win, self.home = os.path.join(self.root, "mnt"), os.path.join(self.root, "home")
@@ -61,7 +61,7 @@ class Prepare(unittest.TestCase):
             f.write("DEPLOYMENT_NAME=test\n" + env_text)
         env = dict(os.environ, BINA_DS_WINDOWS_ROOT=self.win, BINA_DS_OFFICE_WINDOWS_DIR=office,
                    BINA_DS_CLAUDE_HOME=self.home if home is None else home)
-        r = subprocess.run(["bash", os.path.join(self.repo, "apps/bina-ds/hooks/prepare")], env=env,
+        r = subprocess.run(["bash", os.path.join(self.repo, "apps/azaria/hooks/prepare")], env=env,
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         with open(os.path.join(self.repo, ".env")) as f:

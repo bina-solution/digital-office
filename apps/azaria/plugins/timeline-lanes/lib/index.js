@@ -4,7 +4,7 @@
  * The gap this closes: every other app in the office is visible on the concurrency timeline — n8n's
  * executions, drive's and mail's requests, the browser's tasks, INDOX's documents — and the agent,
  * which is the thing doing most of the work, was a blank row. This plugin is the producer side of
- * the lane `apps/bina-ds/app.json` declares (`SPAN_SOURCE_BINA` → `http://bina-ds:3081/timeline/
+ * the lane `apps/azaria/app.json` declares (`SPAN_SOURCE_BINA` → `http://azaria:3081/timeline/
  * spans`): it listens to the harness's own session-event firehose, projects each event into a span
  * (mapping.js) and appends it to the lane's store (ledger.js), which the adapter serves.
  *

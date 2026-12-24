@@ -100,13 +100,13 @@ CONTAINER_ONLY = {
 #: (path, a piece of the line, why) — each one a place the default is SUPPOSED to be written.
 ALLOWED = [
     ("platform/manager/reconcile.py", 'SHARED_NETWORK = "traefik-network"', "the key, and the compiler's default name"),
-    ("packaging/dgo/internal/compiler/composefiles.go", '"traefik-network", "shared-network.override.yml"', "its Go twin"),
+    ("platform/golib/compiler/composefiles.go", '"traefik-network", "shared-network.override.yml"', "its Go twin"),
     ("platform-base/traefik/socket-proxy/proxy.py", '"traefik-network": {"IPAddress"', "the door's self-test fixture"),
     ("platform-base/traefik/socket-proxy/proxy.py", '["Networks"]["traefik-network"]', "the door's self-test fixture"),
     ("platform-base/traefik/socket-proxy/proxy.py", '"NetworkMode": "traefik-network"', "the door's self-test fixture"),
     ("scripts/shared-network", "printf 'traefik-network'", "the one shell reader's default, when no overlay names another"),
     ("scripts/shared_network.py", 'DEFAULT = "traefik-network"', "the one Python reader's default, when no overlay names another"),
-    ("apps/bina-ds/self-update.sh", 'printf \'%s\' "${n:-traefik-network}"',
+    ("apps/azaria/self-update.sh", 'printf \'%s\' "${n:-traefik-network}"',
      "`office_network`'s default, when the container being replaced was handed no name"),
     ("apps/computers/docker-compose.yml", "COMPUTERS_NETWORK=${COMPUTERS_NETWORK:-traefik-network}",
      "the app reads this default as «not set» and takes the office's name (app.py NETWORK)"),
@@ -115,7 +115,7 @@ ALLOWED = [
      "another office's machine: its default network, after this office's own"),
     # the KEY, in compose the compiler generates (remote.override.yml's aliases): compose maps it to the name
     ("platform/manager/serve.py", '("traefik-network", dict([("aliases"', "a compose key the compiler writes"),
-    ("packaging/dgo/internal/compiler/serve.go", 'ordered("traefik-network", ordered("aliases"', "its Go twin"),
+    ("platform/golib/compiler/serve.go", 'ordered("traefik-network", ordered("aliases"', "its Go twin"),
     ("scripts/refactor/external-resource-lint.py", '"traefik-network": "created out-of-band', "a gate's table, by key"),
 ]
 #: This gate's own file: its documentation and its self-test ARE the patterns.

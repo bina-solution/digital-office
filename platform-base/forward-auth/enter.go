@@ -32,7 +32,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -41,7 +40,7 @@ const (
 	enterLive        = 5
 	defaultEnterFile = "/etc/forward-auth/enter"
 	// The office's agent is Azaria, by name, address and display (DGO-3813, msg 6190: «במקום "סוכן הלשכה" agent ו
-	// agent@office.local זה צריך להיות עזריה, azaria ו person77@example.com»). Its line was
+	// agent@office.local זה צריך להיות עזריה, azaria ו person73@example.com»). Its line was
 	// «agent agent@office.local סוכן-הלשכה» until then; ensureAgent rewrites such a line in place.
 	agentName       = "azaria"
 	agentLegacyName = "agent"
@@ -77,10 +76,10 @@ func flocked(lockPath string, fn func() error) error {
 		return err
 	}
 	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := lockFile(f); err != nil {
 		return err
 	}
-	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN) //nolint:errcheck
+	defer unlockFile(f)
 	return fn()
 }
 

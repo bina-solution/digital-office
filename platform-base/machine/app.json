@@ -34,7 +34,7 @@
       "auth": "sso",
       "module": {
         "group": "ניהול הלשכה",
-        "icon": "server",
+        "icon": "monitor",
         "embed": true,
         "tile": false,
         "alias": "machine",

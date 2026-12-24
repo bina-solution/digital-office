@@ -20,7 +20,7 @@ ONLY THROUGH AZARIA'S APP (DGO-3143 — the owner, msg 3844: «שעזריה בק
 כבר נותן (או צריך לתת) שכבה אחידה לכל הספקים שלו ושזה לא ישנה באיזה ספק ישתמשו»). Until then the relay asked DeepSeek
 ITSELF here — a key it leased from the vault in its own name, its own line to api.deepseek.com — for the opening, for the
 probe of a provider that refused (dropped.py) and for the balance (balance.py): a second way to one provider, beside the
-app. All three are the agent door's now (bina-ds adapter opening.mjs: GET/POST /v1/opening, GET /v1/opening/balance),
+app. All three are the agent door's now (azaria adapter opening.mjs: GET/POST /v1/opening, GET /v1/opening/balance),
 on the routes' own door and token (relay_group.route_door): which providers open there, their keys, the lines to them
 and their warmth are the app's. The relay holds no key and names no provider's host. A provider the door opens nothing
 for (the Claude app, whose session's own words are its first) is asked nothing here: its route waits for its session's
@@ -60,7 +60,7 @@ def _num(name: str, default: float) -> float:
 
 
 TELEGRAM = "api.telegram.org"
-OPENING = "/v1/opening"          # the agent door's (bina-ds adapter opening.mjs, DGO-3143)
+OPENING = "/v1/opening"          # the agent door's (azaria adapter opening.mjs, DGO-3143)
 FIRST_S = _num("QUICK_FIRST_SECONDS", 6)
 READ_S = 30                      # once it writes, a pause this long ends the stream
 MAX_TOKENS = int(_num("QUICK_MAX_TOKENS", 160))

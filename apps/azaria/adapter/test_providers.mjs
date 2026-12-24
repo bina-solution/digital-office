@@ -90,7 +90,7 @@ check(got.data.cloud.map((c) => [c.id, c.configured, c.vault, c.routable, c.mode
 check(got.data.cloud.map((c) => c.connection), ["deepseek-key", "openai-key", "anthropic-key", "zai-key", "gemini-key", "openrouter-key"],
   "each provider's connection");
 check(got.data.cloud.find((c) => c.id === "glm").name, "GLM (Z.ai)", "GLM has its row (msg 2597), by the route id the catalog uses");
-// the harness's own ids, as read on bina-ds-hp 2026-12-20 (msg 6209, DGO-3827): DeepSeek is `deepseek-official` and
+// the harness's own ids, as read on azaria-hp 2026-12-20 (msg 6209, DGO-3827): DeepSeek is `deepseek-official` and
 // Gemini `google-gemini` there, and both rows said «connected» with no models — each row finds its group by either name
 {
   const kept = { groups: catalog.groups, routableProviders: catalog.routableProviders };

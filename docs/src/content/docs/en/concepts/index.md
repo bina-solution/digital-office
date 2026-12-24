@@ -45,9 +45,9 @@ Example: `./dgo remote` shows the apps of a linked office.
 
 ### Agent
 
-The office's agent, «Bina» (`bina-ds`). It learns every app that is on from its brief, `AGENT.md`, and acts in it.
+The office's agent, «Azaria» (`azaria`). It learns every app that is on from its brief, `AGENT.md`, and acts in it.
 When an app is turned off, its brief leaves the agent.
-Example: `./dgo agent --help` shows how to talk to the agent from the terminal.
+Example: `./dgo azaria --help` shows how to talk to the agent from the terminal.
 
 ### Instance
 

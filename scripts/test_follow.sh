@@ -103,6 +103,7 @@ cat > "${T}/bin/backup" <<'EOF'
 # and a failure while backup.fail exists (exit 3, as the program refuses a copy it could not complete)
 printf '%s %s\n' "$1" "$2" >> "${STUB}/backups"
 [ -e "${STUB}/backup.fail" ] && exit 3
+[ -e "${STUB}/backup.fills" ] && { touch "${STUB}/disk.low"; echo 2 > "${STUB}/disk.free"; }   # the copy took the room the floor had read
 exit 0
 EOF
 cat > "${T}/bin/busy" <<'EOF'
@@ -596,6 +597,18 @@ follow
 ok "disk under the floor: told once" '[ "$(notices)" = 1 ] && [ "$(runs)" = "" ]'
 rm -f "${STUB}/disk.low"; follow
 ok "room again: taken, and its builds given back" 'has "${g}" && [ "$(runs)" = "take " ] && [ "$(cat "${STUB}/reclaims" 2>/dev/null)" = reclaim ]'
+# 4b2. …and the copy a take makes is the biggest thing it writes (DGO-4061: Exampleu, 13 GiB free, a copy of 10.9): the floor
+# is asked again after it — nothing is built or recreated, the merge is undone, the owner told once — and once there is
+# room the same commit is taken
+fresh; h="$(head_of)"; g="$(stable code.txt two green)"; touch "${STUB}/backup.fills"; follow
+ok "the backup filled the disk: no run, the merge undone, nothing left mid-take" \
+   '[ "$(head_of)" = "${h}" ] && [ -z "$(runs)" ] && [ -z "$(st TAKING)" ] && [ -s "${STUB}/backups" ] && [ "$(st LAST_RESULT)" = skipped ]'
+ok "the backup filled the disk: told, with what is free" \
+   'grep -q "הדיסק כמעט מלא" "${STUB}/notices" && grep -q "2 GiB free" <<<"$(st LAST_DETAIL)"'
+follow
+ok "the backup filled the disk: told once" '[ "$(notices)" = 1 ] && [ -z "$(runs)" ]'
+rm -f "${STUB}/disk.low" "${STUB}/backup.fills"; follow
+ok "…and with room: taken" 'has "${g}" && [ "$(runs)" = "take " ]'
 # 4c. …and the disk is never told over a notice already open about something else: the conflict keeps its row
 fresh; ( cd "${O}" && printf 'office\n' > code.txt && git commit -qam "office: code" && git push -q origin o-dgo ); h="$(head_of)"
 stable code.txt stable green >/dev/null; follow; touch "${STUB}/disk.low"; stable other.txt y green >/dev/null; follow

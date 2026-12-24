@@ -660,6 +660,93 @@ class StepAside(unittest.TestCase):
         self.assertFalse(any("gates-hosted.yml/runs?branch=dgo-stable" in c["url"] for c in calls), "no proof asked")
         self.assertFalse(any("/actions/runs?status=" in c["url"] for c in calls), "an expiry clears no way")
 
+    # ── a newer proof of the line (--newer-proof, DGO-4016) ─────────
+    PROOF_ENV = {"GITHUB_WORKFLOW_REF": "o/r/.github/workflows/gates-hosted.yml@refs/heads/dgo-stable"}
+
+    def proofs(self, message="batch 8\n\nGates: run\n\nCo-Authored-By: A <a@b.invalid>\n", status="queued",
+               conclusion=None, compare="ahead", job_rows=()):
+        """A newer push of dgo-stable (5000, head c…): its decide waits for this same runner, so no job has answered."""
+        return [{"match": "workflows/gates-hosted.yml/runs?branch=dgo-stable&event=push&per_page=20", "status": 200,
+                 "body": {"workflow_runs": [
+                     {"id": 5000, "head_sha": "c" * 40, "status": status, "conclusion": conclusion,
+                      "head_commit": {"message": message}},
+                     {"id": int(RUN), "head_sha": "a" * 40, "status": "in_progress", "conclusion": None},
+                     {"id": 4000, "head_sha": "9" * 40, "status": "queued", "conclusion": None,
+                      "head_commit": {"message": message}}]}},
+                {"match": "/actions/runs/5000/jobs?", "status": 200,
+                 "body": {"jobs": list(job_rows) or [{"name": "decide", "status": "queued", "conclusion": None}]}},
+                {"match": "/compare/%s...%s" % ("a" * 40, "c" * 40), "status": 200, "body": {"status": compare}},
+                # an OLDER push whose every other answer would do: its age alone is what keeps this run from yielding to it
+                {"match": "/actions/runs/4000/jobs?", "status": 200,
+                 "body": {"jobs": [{"name": "decide", "status": "queued", "conclusion": None}]}},
+                {"match": "/compare/%s...%s" % ("a" * 40, "9" * 40), "status": 200, "body": {"status": "ahead"}}]
+
+    def newer_proof(self, routes, ref="refs/heads/dgo-stable", event="push", extra=None):
+        return self.guard(routes + [ALONE, CANCEL], ref=ref, event=event, args=["--newer-proof"],
+                          extra=dict(self.PROOF_ENV, **(extra or {})))
+
+    def test_a_proof_that_has_not_begun_yields_to_a_newer_one_that_holds_it(self):
+        # 2026-12-22: candidate 7's gates began at 19:44:33Z, 8 was pushed at 19:41:37Z and got the runner at 22:07Z
+        p, said, calls, output = self.newer_proof(self.proofs())
+        self.assert_aside(p, said, calls, output, "proves this run's head")
+        self.assertIn("::notice title=superseded::run 5000 ", p.stdout)
+        self.assertIn("this version's proof expires; it owes nothing", p.stdout)
+        self.assertFalse(any("/actions/runs?status=" in c["url"] for c in calls), "an expiry clears no way")
+
+    def test_a_proof_yields_only_to_a_newer_proof_that_holds_it(self):
+        failed = [{"name": "gates", "status": "completed", "conclusion": "failure"},
+                  {"name": "carrier", "status": "queued", "conclusion": None}]
+        unasked = [{"name": n, "status": "completed", "conclusion": "skipped"} for n in ("decide", "gates")]
+        alone = [{"match": "workflows/gates-hosted.yml/runs?branch=dgo-stable&event=push&per_page=20", "status": 200,
+                  "body": {"workflow_runs": [{"id": int(RUN), "head_sha": "a" * 40, "status": "in_progress",
+                                              "conclusion": None}]}}]
+        for why, world in {"GitHub does not answer": [], "no newer push": alone,
+                           "its own `if:` skipped the gates": self.proofs(status="completed", conclusion="success",
+                                                                          job_rows=unasked),
+                           "it asks for no gates": self.proofs(message="docs: `Gates: run` is said"),
+                           "it is on another line of commits": self.proofs(compare="diverged"),
+                           "it failed": self.proofs(status="completed", conclusion="failure"),
+                           "it was cancelled": self.proofs(status="completed", conclusion="cancelled"),
+                           "a job of it failed": self.proofs(status="in_progress", job_rows=failed)}.items():
+            with self.subTest(why):
+                p, said, calls, _ = self.newer_proof(world)
+                self.assert_runs(p, said, calls)
+                self.assertIn("no newer proof holds this one", said)
+        p, said, calls, output = self.newer_proof(self.proofs(status="completed", conclusion="success"))
+        self.assert_aside(p, said, calls, output, "proves this run's head")
+
+    def test_a_proof_beside_its_own_running_job_is_not_cancelled(self):
+        busy = jobs(("gates", "in_progress", RUNNER), ("carrier", "in_progress", "another"))
+        p, said, calls, _ = self.guard(self.proofs() + [busy, CANCEL], ref="refs/heads/dgo-stable",
+                                       args=["--newer-proof"], extra=self.PROOF_ENV)
+        self.assert_runs(p, said, calls)
+
+    def test_newer_proof_is_a_proofs_own_question(self):
+        for ref, event, extra in (("refs/heads/mac-dgo", "push", {}), ("refs/heads/dgo-stable", "workflow_dispatch", {}),
+                                  ("refs/heads/dgo-stable", "push", self.expiry_env(branch="dgo-stable"))):
+            with self.subTest(ref=ref, event=event):
+                p, said, calls, _ = self.newer_proof(self.proofs(), ref=ref, event=event, extra=extra)
+                self.assert_runs(p, said, calls)
+                self.assertEqual(calls, [], "nothing is asked")
+
+    def test_a_newer_proof_step_out_of_shape_is_refused(self):
+        import copy
+        whole = self.workflows()["gates-hosted.yml"]
+        self.assertEqual(findings("gates-hosted.yml", whole), [])
+
+        def broken(change, job="gates"):
+            doc = copy.deepcopy(whole)
+            steps = doc["jobs"][job]["steps"]
+            change(steps, next((i for i, s in enumerate(steps) if "--newer-proof" in str(s.get("run"))), None))
+            return "\n".join(findings("gates-hosted.yml", doc))
+        self.assertIn("0 of its steps say --newer-proof", broken(lambda s, i: s.pop(i)))
+        self.assertIn("not kept to a push", broken(lambda s, i: s[i].update({"if": "always()"})))
+        self.assertIn("does not bring", broken(lambda s, i: s[i - 1]["with"].update({"sparse-checkout": "scripts/ci"})))
+        self.assertIn("no GH_TOKEN", broken(lambda s, i: s[i].pop("env")))
+        self.assertIn("work runs before", broken(lambda s, i: s.insert(0, {"run": "bash scripts/ci/gates.sh"})))
+        step = next(s for s in whole["jobs"]["gates"]["steps"] if "--newer-proof" in str(s.get("run")))
+        self.assertIn("outside NEWER", broken(lambda s, i: s.append(step), job="carrier"))
+
     def test_a_newer_run_still_waiting_for_its_group_supersedes(self):
         # the main case: the old run holds go-test's group and the newer one waits in it — «pending», and GitHub lists
         # no job of it until it starts (measured: mac-dgo's go-test of 59774eeb7, 2026-11-20)
@@ -1002,11 +1089,41 @@ class StepAside(unittest.TestCase):
 
 
 def guard_index(job):
-    """The job's guard: the one step that calls step-aside — its watchers (--watch, beside a step's work) and a proof's
-    clearing of the way (--clear, its last step) aside."""
+    """The job's guard: the one step that calls step-aside — its watchers (--watch, beside a step's work), a proof's
+    clearing of the way (--clear, its last step) and its question about a newer proof (--newer-proof) aside."""
     hits = [i for i, s in enumerate(job.get("steps") or []) if "scripts/ci/step-aside" in str(s.get("run") or "")
-            and not {"--watch", "--clear"} & guard_flags(s.get("run"))]
+            and not {"--watch", "--clear", "--newer-proof"} & guard_flags(s.get("run"))]
     return hits[0] if len(hits) == 1 else (None if not hits else -1)
+
+
+#: the jobs of a version's proof that ask, before any work, whether a newer proof holds it (step-aside --newer-proof,
+#: DGO-4016): the first that tests, alone — a later one would throw away gates that passed
+NEWER = {("gates-hosted.yml", "gates")}
+NEWER_IF = "github.event_name == 'push' && github.ref == 'refs/heads/dgo-stable'"
+
+
+def newer_findings(where, name, job_name, job):
+    """What is wrong with a job's `--newer-proof` step: [] when nothing is."""
+    out = []
+    steps = job.get("steps") or []
+    at = [i for i, s in enumerate(steps) if "--newer-proof" in guard_flags(s.get("run"))]
+    if (name, job_name) not in NEWER:
+        return [where + ": a --newer-proof step outside NEWER — only a proof's first testing job asks it"] if at else []
+    if len(at) != 1:
+        return ["%s: NEWER names it, and %d of its steps say --newer-proof" % (where, len(at))]
+    step, checkout = steps[at[0]], steps[at[0] - 1] if at[0] else {}
+    if step.get("if") != NEWER_IF or checkout.get("if") != NEWER_IF:
+        out.append(where + ": the --newer-proof step or its checkout is not kept to a push of dgo-stable")
+    if str((checkout.get("with") or {}).get("sparse-checkout")).split() != ["scripts/ci/step-aside", "scripts/ci/gates-asked"]:
+        out.append(where + ": the --newer-proof step's checkout does not bring step-aside and gates-asked, and them alone")
+    if (step.get("env") or {}).get("GH_TOKEN") != "${{ github.token }}":
+        out.append(where + ": the --newer-proof step has no GH_TOKEN of its own")
+    if guard_flags(step.get("run")) != {"--newer-proof"}:
+        out.append(where + ": the --newer-proof step says more than --newer-proof")
+    if any(not str(s.get("uses", "")).startswith("actions/checkout@") and "scripts/ci/step-aside" not in str(s.get("run"))
+           for s in steps[:at[0]]):
+        out.append(where + ": work runs before the --newer-proof step — a proof at work is never stopped")
+    return out
 
 
 def clear_findings(where, name, job_name, job):
@@ -1144,6 +1261,7 @@ def findings(name, doc):
         where = "%s: job %s" % (name, job_name)
         out.extend(watch_findings(where, name, job_name, job, doc.get("env")))
         out.extend(clear_findings(where, name, job_name, job))
+        out.extend(newer_findings(where, name, job_name, job))
         runs_on = job.get("runs-on")
         on_runner = isinstance(runs_on, list) and "self-hosted" in runs_on
         # the proof's own dgo-stable-only jobs (green, re-ask) are not office-branch jobs: they need no guard. In the

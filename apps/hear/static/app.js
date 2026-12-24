@@ -34,15 +34,20 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     queue_full: 'התור היה מלא',
   };
   // a model is its language for a person; its engine's name is a token beside it, its repository one hover away
-  const MODEL_HE = { ivrit: ['עברית', 'ivrit-ai turbo'], whisper: ['רב־לשוני', 'Whisper turbo'] };
+  const MODEL_HE = {
+    ivrit: ['עברית', 'ivrit-ai turbo'], parakeet: ['אנגלית', 'Parakeet v2'], whisper: ['רב־לשוני', 'Whisper turbo'],
+  };
   const MSTATE_HE = {
     absent: ['לא הורד עדיין', 'cancelled'], downloading: ['בהורדה', 'processing'], cached: ['מוכן, לא בזיכרון', 'cancelled'],
     loading: ['נטען לזיכרון', 'processing'], ready: ['טעון ועובד', 'completed'], error: ['תקלה', 'error'],
   };
   const LANG_HE = { he: 'עברית', en: 'אנגלית', auto: 'זיהוי אוטומטי' };
-  // which model hears which language, when the service has it (it decides when a request names none)
-  const LANG_MODEL = { he: 'ivrit', en: 'whisper', auto: 'whisper' };
-  const modelName = (k) => (MODEL_HE[k] || [k])[0];
+  // which model hears which language, when the service has it (it decides when a request names none: English
+  // goes to Whisper where an office has no Parakeet)
+  const LANG_MODEL = { he: 'ivrit', en: 'parakeet', auto: 'whisper' };
+  // a model the catalogue brought (DGO-4034) is called by its catalogue name
+  const modelName = (k) => (MODEL_HE[k] || [catName(k) || k])[0];
+  const catName = (k) => { const e = C && (C.models || []).find((m) => m.id === k); return e ? e.name : ''; };
 
   // ── numbers and times ─────────────────────────────────────────────────────────────────────────
   const TZ = 'Asia/Jerusalem';
@@ -83,7 +88,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   function hearing(o, res) {
     const code = (res && res.language) || o.language || 'auto';
     const out = [LANG_HE[code] || code];
-    if (o.model && LANG_MODEL[o.language || 'auto'] !== o.model) out.push(modelName(o.model));
+    const def = (C && C.chosen && C.chosen[o.language]) || LANG_MODEL[o.language || 'auto'];
+    if (o.model && def !== o.model) out.push(modelName(o.model));
     return out;
   }
 
@@ -113,16 +119,18 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   }
 
   // ── the page: five states, the models, the list ──────────────────────────────────────────────
-  let H = null, J = [], failedAt = 0, lastOk = 0, timer = 0;
+  let H = null, J = [], C = null, failedAt = 0, lastOk = 0, timer = 0;
   function active() {
     const q = (H && H.jobs) || {};
-    return (q.queue_depth || 0) > 0 || !!q.current || J.some((j) => j.status === 'queued' || j.status === 'processing');
+    return (q.queue_depth || 0) > 0 || !!q.current || J.some((j) => j.status === 'queued' || j.status === 'processing')
+      || !!(C && (C.models || []).some((m) => m.state === 'downloading'));
   }
   async function load() {
     clearTimeout(timer);
     try {
-      const [h, j] = await Promise.all([api('GET', 'speechHealth'), api('GET', 'speechJobs?limit=30')]);
-      H = h; J = j.jobs || []; lastOk = Date.now(); failedAt = 0;
+      const [h, j, c] = await Promise.all([api('GET', 'speechHealth'), api('GET', 'speechJobs?limit=30'),
+        api('GET', 'speechCatalog').catch(() => null)]);
+      H = h; J = j.jobs || []; C = c || C; lastOk = Date.now(); failedAt = 0;
       draw();
     } catch (e) {
       failedAt = Date.now();
@@ -151,12 +159,16 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     drawModels();
     drawLimits();
     drawJobs();
+    drawCatalog();
   }
   function drawModels() {
-    const ms = Object.entries(H.models || {});
+    // the models this office holds: the three built in, and a catalogue one once it is on the disk or chosen
+    const kept = new Set(['ivrit', 'whisper', 'parakeet']);
+    ((C && C.models) || []).forEach((m) => { if (m.runnable && (m.on_disk || (m.roles || []).length || m.state === 'downloading')) kept.add(m.id); });
+    const ms = Object.entries(H.models || {}).filter(([k]) => kept.has(k));
     if (!ms.length) { $('models').innerHTML = '<div class="pg-empty">אין מודל מוגדר בשירות</div>'; return; }
     $('models').innerHTML = ms.map(([key, m]) => {
-      const [name, engine] = MODEL_HE[key] || [key, ''];
+      const [name, engine] = MODEL_HE[key] || [catName(key) || key, ''];
       const [stHe, stCls] = MSTATE_HE[m.state] || [m.state, 'cancelled'];
       const used = m.busy || (m.idle_seconds != null && m.idle_seconds < 60) ? 'עכשיו'
         : m.idle_seconds == null ? 'לא מאז שהופעל' : 'לפני ' + clock(m.idle_seconds);
@@ -209,6 +221,104 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     const b = ev.target.closest('.job[data-id]');
     if (b) go('j/' + encodeURIComponent(b.dataset.id));
   });
+
+  // ── the catalogue (DGO-4034): every model, its numbers, and the choice of each language's ─────────
+  const ROLE_HE = { he: 'עברית', en: 'אנגלית', live_he: 'זמן אמת בעברית', live_en: 'זמן אמת באנגלית' };
+  const SET_HE = { d1: 'פודקאסט', wa: 'הודעות קוליות', fleurs: 'FLEURS', lb: 'אנגלית', dell16: 'נמדד אצלנו', card: 'לפי המפתח' };
+  let catFilter = 'he';
+  function mb(n) { return n == null ? '' : n >= 1000 ? (n / 1000).toFixed(1) + ' GB' : Math.round(n) + ' MB'; }
+  function werLine(m) {
+    // the ivrit.ai leaderboard's sets first (the one fair comparison), then the rest; a model's own claim says so
+    const ws = (m.wer || []).filter((w) => (catFilter === 'he' || catFilter === 'en') ? w.lang === catFilter : true);
+    return ws.map((w) => {
+      const label = w.set === 'lb' ? 'אנגלית' : (SET_HE[w.set] || w.set) + (w.lang === 'en' && w.set !== 'lb' ? ' (אנגלית)' : '');
+      const own = w.src === 'card' ? ' title="מדד שפרסם מי שאימן את המודל, על מערך משלו"' : '';
+      return `<span class="wer"${own}><span class="wer-k">${esc(label)}${w.src === 'card' ? '*' : ''}</span><span class="wer-v num">${w.value}%</span></span>`;
+    }).join('');
+  }
+  function catState(m) {
+    if (!m.runnable) return '<span class="pill cancelled">לא רץ אצלנו</span>';
+    if (m.state === 'downloading') {
+      const p = m.progress && m.progress.percent;
+      return `<span class="pill processing">בהורדה${p != null ? ' <span class="num">' + Math.round(p) + '%</span>' : ''}</span>`
+        + (p != null ? `<span class="bar" style="--p:${Math.max(2, p)}%"><i></i></span>` : '');
+    }
+    if (m.state === 'error') return `<span class="pill error" title="${esc(m.error || '')}">ההורדה נכשלה</span>`;
+    if (m.loaded) return '<span class="pill processing">בזיכרון</span>';
+    if (m.on_disk) return '<span class="pill completed">על הדיסק</span>';
+    return '<span class="pill idle">לא הורד</span>';
+  }
+  function catActions(m) {
+    if (!m.runnable) return '';
+    const roles = (m.roles || []).slice(), langs = m.languages || [], out = [], ch = (C && C.chosen) || {};
+    // nobody chose: the service's own rule hears the language (Hebrew ivrit, English parakeet) — that one is chosen
+    if (!ch.he && m.id === 'ivrit') roles.push('he');
+    if (!ch.en && m.id === 'parakeet') roles.push('en');
+    for (const lang of ['he', 'en']) {
+      if (!langs.includes(lang) || (catFilter === 'he' && lang === 'en') || (catFilter === 'en' && lang === 'he')) continue;
+      out.push(roles.includes(lang)
+        ? `<span class="chip on">✓ ${(m.roles || []).includes(lang) ? 'נבחר' : 'ברירת המחדל'} ל${ROLE_HE[lang]}</span>`
+        : `<button class="btn xs primary" type="button" data-act="choose" data-role="${lang}" data-id="${esc(m.id)}">בחר ל${ROLE_HE[lang]}</button>`);
+      if (m.streaming) {
+        const r = 'live_' + lang;
+        out.push(roles.includes(r)
+          ? `<span class="chip on">✓ ל${ROLE_HE[r]}</span>`
+          : `<button class="btn xs" type="button" data-act="choose" data-role="${r}" data-id="${esc(m.id)}">ל${ROLE_HE[r]}</button>`);
+      }
+    }
+    if (!m.on_disk && m.state !== 'downloading') out.push(`<button class="btn xs" type="button" data-act="download" data-id="${esc(m.id)}">הורד</button>`);
+    if (m.on_disk && !m.builtin && !roles.length && !m.loaded) out.push(`<button class="btn xs ghost" type="button" data-act="remove" data-id="${esc(m.id)}">הסר מהדיסק</button>`);
+    return out.join('');
+  }
+  function catRow(m) {
+    const langs = (m.languages || []).map((l) => `<span class="chip">${esc(LANG_HE[l] || l)}</span>`).join('');
+    const sp = m.speed && m.speed.x_realtime ? `<span class="fact-v">${esc(speed(m.speed.x_realtime))}${m.speed.where === 'dell16' ? ' · נמדד אצלנו' : ''}</span>` : '';
+    return `<div class="cm${m.runnable ? '' : ' off'}${(m.roles || []).length ? ' picked' : ''}" role="listitem" title="${esc(m.repo || '')}">
+      <div class="cm-h"><span class="cm-n">${esc(m.name)}</span>${m.streaming ? '<span class="chip live">זורם</span>' : ''}${langs}
+        <span class="cm-st">${catState(m)}</span></div>
+      <div class="cm-m"><span>${esc(m.by || '')}</span>${m.size_mb ? `<span class="num">${mb(m.size_mb)}</span>` : ''}${m.params_m ? `<span><span class="num">${m.params_m}</span>M פרמטרים</span>` : ''}${m.licence ? `<span>${esc(m.licence)}</span>` : ''}</div>
+      ${(m.wer || []).length ? `<div class="cm-w">${werLine(m)}</div>` : ''}
+      ${sp ? `<div class="cm-s">${sp}</div>` : ''}
+      <p class="cm-v">${esc(m.verdict || '')}</p>
+      ${m.not_here ? `<p class="cm-why">${esc(m.not_here)}</p>` : ''}
+      ${m.runnable ? `<div class="cm-a">${catActions(m)}</div>` : ''}
+    </div>`;
+  }
+  function drawCatalog() {
+    if (!C) { $('cat').innerHTML = '<div class="pg-empty">המאגר לא נטען</div>'; return; }
+    const ch = C.chosen || {};
+    // what hears each role now: the model chosen, else the service's own rule (Hebrew ivrit, English parakeet) — by
+    // the model's own name, never the language's (MODEL_HE says «עברית» for ivrit: right in a job row, not here)
+    const eff = (r) => ch[r] || ({ he: 'ivrit', en: 'parakeet' })[r] || '';
+    $('chosen').innerHTML = (C.roles || []).map((r) => `<span class="ch"><span class="ch-k">${esc(ROLE_HE[r] || r)}</span>`
+      + `<span class="ch-v">${esc(eff(r) ? (catName(eff(r)) || modelName(eff(r))) : 'לא נבחר')}</span></span>`).join('');
+    $('cat-upd').textContent = C.disk_free_mb != null ? 'פנוי בדיסק ' + mb(C.disk_free_mb) : '';
+    const ms = (C.models || []).filter((m) => catFilter === 'all' || (catFilter === 'live' ? m.streaming : (m.languages || []).includes(catFilter)));
+    $('cat').innerHTML = ms.length ? ms.map(catRow).join('') : '<div class="pg-empty">אין מודלים בסינון הזה</div>';
+  }
+  $('cat-filter').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-f]');
+    if (!b) return;
+    catFilter = b.dataset.f;
+    $('cat-filter').querySelectorAll('button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    drawCatalog();
+  });
+  $('cat').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button[data-act]');
+    if (!b) return;
+    const id = b.dataset.id, act = b.dataset.act;
+    const path = act === 'choose' ? 'speechModelChoose?role=' + encodeURIComponent(b.dataset.role) + '&id=' + encodeURIComponent(id)
+      : act === 'download' ? 'speechModelDownload?id=' + encodeURIComponent(id) : 'speechModelRemove?id=' + encodeURIComponent(id);
+    busy(b, act === 'remove' ? 'מסיר…' : act === 'download' ? 'מתחיל…' : 'בוחר…');
+    try {
+      await api('POST', path);
+      const m = (C.models || []).find((x) => x.id === id) || {};
+      toast(act === 'choose' ? (m.on_disk ? 'מעכשיו ' + ROLE_HE[b.dataset.role] + ' ב־' + m.name : 'מוריד את ' + m.name + ' — כשיסיים, ' + ROLE_HE[b.dataset.role] + ' תעבור אליו')
+        : act === 'download' ? 'ההורדה התחילה' : 'הוסר מהדיסק');
+    } catch (e) { toast(e.message); }
+    busy(b, null);
+    load();
+  });
   $('live').addEventListener('click', load);
 
   // ── a new transcription: a file dropped or chosen, or the microphone ──────────────────────────
@@ -238,8 +348,12 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     const lang = $('lang').value, models = (H && H.models) || {};
     const fd = new FormData();
     fd.append('file', file, file.name);
-    if (lang !== 'auto') fd.append('language', lang);
-    if (models[LANG_MODEL[lang]]) fd.append('model', LANG_MODEL[lang]);
+    // «זיהוי אוטומטי» is sent as `auto`: sent as nothing, the service took its default (he) and Whisper heard
+    // every language as Hebrew (the second reader of DGO-3808)
+    fd.append('language', lang);
+    // Hebrew and English go to the model chosen for them in the catalogue (the service decides, DGO-4034); «זיהוי
+    // אוטומטי» is Whisper's, which hears each stretch in its own language
+    if (lang === 'auto' && models.whisper) fd.append('model', 'whisper');
     const prompt = $('prompt').value.trim();
     if (prompt) fd.append('prompt', prompt);
     let q = 'transcribe?async=1';
@@ -274,30 +388,144 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   $('form').addEventListener('submit', (e) => { e.preventDefault(); if (chosen) upload(chosen); });
 
   // the microphone: a second press stops and sends; the browser asks the person first, and only on https
-  let rec = null, recChunks = [], recStart = 0, recTick = 0;
+  let rec = null, recStart = 0, recTick = 0;
+
+  // THE LIVE DRAFT (DGO-4034, «זמן אמת»): while the microphone records, the language's streaming model (chosen in the
+  // catalogue, e.g. ivrit.ai's zipformer) writes the words as they are said. The sound goes to it as 16 kHz mono
+  // PCM every ~0.4 s, one request at a time so the pieces keep their order; each answer is the lines so far and the
+  // one still being heard. When the recording stops, the whole of it goes to the big model as before — the draft is
+  // the fast first pass, the job the accurate one.
+  let liveSid = '', liveCtx = null, liveNode = null, liveSrc = null, liveRate = 16000, liveBuf = [], liveBusy = false;
+  let liveLines = [], livePartial = '';
+  function liveModel(lang) {
+    const id = C && C.chosen && C.chosen['live_' + lang];
+    return id && (C.models || []).find((m) => m.id === id && m.on_disk);
+  }
+  function drawDraft() {
+    $('draft-x').innerHTML = liveLines.map((l) => `<p>${esc(l)}</p>`).join('')
+      + (livePartial ? `<p class="part">${esc(livePartial)}</p>` : '')
+      + (!liveLines.length && !livePartial ? `<p class="part">${liveSid ? 'מקשיב…' : 'לא נשמעו מילים'}</p>` : '');
+    $('draft-x').scrollTop = $('draft-x').scrollHeight;
+  }
+  // the microphone's rate (often 48 kHz) to the model's 16 kHz: each output sample is the mean of the input samples
+  // it covers — a box filter, enough to keep a draft clean of aliasing
+  function to16k(f32, rate) {
+    if (rate === 16000) return f32;
+    const r = rate / 16000, n = Math.floor(f32.length / r), out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * r), b = Math.max(a + 1, Math.floor((i + 1) * r));
+      let s = 0;
+      for (let j = a; j < b; j++) s += f32[j];
+      out[i] = s / (b - a);
+    }
+    return out;
+  }
+  async function pump(flush) {
+    if (liveBusy || !liveSid) return;
+    const total = liveBuf.reduce((n, b) => n + b.length, 0);
+    if (!total || (!flush && total < liveRate * 0.4)) return;
+    const all = new Float32Array(total);
+    let o = 0;
+    liveBuf.forEach((b) => { all.set(b, o); o += b.length; });
+    liveBuf = [];
+    const s = to16k(all, liveRate);
+    liveBusy = true;
+    for (let at = 0; at < s.length && liveSid; at += 16000 * 8) {        // at most 8 s a request (the service takes 10)
+      const part = s.subarray(at, at + 16000 * 8), pcm = new Int16Array(part.length);
+      for (let i = 0; i < part.length; i++) pcm[i] = Math.max(-1, Math.min(1, part[i])) * 32767;
+      try {
+        const r = await fetch(ROOT + 'v1/live/' + encodeURIComponent(liveSid) + '/audio', {
+          method: 'POST', credentials: 'same-origin', body: pcm.buffer,
+          headers: { 'content-type': 'application/octet-stream', accept: 'application/json' } });
+        if (r.ok) { const d = await r.json(); liveLines = d.lines || []; livePartial = d.partial || ''; drawDraft(); }
+        else if (r.status === 404) liveSid = '';
+      } catch (e) { /* a lost piece costs the draft a few words; the accurate pass hears all of it */ }
+    }
+    liveBusy = false;
+    if (liveBuf.length && !flush) pump();
+  }
+  // each open has its number: an open that answers after its recording ended (or after the next began) closes itself
+  let liveGen = 0;
+  async function liveOpen(stream, lang) {
+    if (!liveModel(lang)) return false;
+    const gen = ++liveGen;
+    let r;
+    try { r = await api('POST', 'v1/live?language=' + encodeURIComponent(lang)); } catch (e) { toast(e.message); return false; }
+    const endIt = () => api('POST', 'v1/live/' + encodeURIComponent(r.id) + '/end').catch(() => {});
+    if (gen !== liveGen || !rec) { endIt(); return false; }
+    let ctx, src, node;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+      src = ctx.createMediaStreamSource(stream);
+      node = ctx.createScriptProcessor(4096, 1, 1);
+    } catch (e) {                       // no draft on this browser; the recording goes on, and is sent whole
+      try { if (ctx) ctx.close(); } catch (e2) { /* closed */ }
+      endIt(); return false;
+    }
+    liveSid = r.id; liveLines = []; livePartial = ''; liveBuf = [];
+    liveCtx = ctx; liveSrc = src; liveNode = node; liveRate = ctx.sampleRate;
+    $('draft').hidden = false; $('draft').classList.add('on');
+    $('draft-t').textContent = 'טיוטה חיה'; $('draft-m').textContent = modelName(r.model);
+    drawDraft();
+    // no stream (the service closed it): the sound is not kept
+    node.onaudioprocess = (e) => { if (!liveSid) return; liveBuf.push(new Float32Array(e.inputBuffer.getChannelData(0))); pump(); };
+    src.connect(node); node.connect(ctx.destination);
+    return true;
+  }
+  // the draft's end: the audio graph is always taken apart and its context closed, even when the service has
+  // already closed the stream; the last piece and /end only when there is still a stream
+  async function liveClose() {
+    const gen = ++liveGen, sid = liveSid;
+    const ctx = liveCtx, src = liveSrc, node = liveNode;
+    liveCtx = liveSrc = liveNode = null;
+    if (!ctx) return;
+    node.onaudioprocess = null;
+    try { src.disconnect(); node.disconnect(); } catch (e) { /* already apart */ }
+    let d = null;
+    if (sid) {
+      while (liveBusy) await new Promise((res) => setTimeout(res, 50));
+      if (liveSid === sid) { await pump(true); liveSid = ''; }
+      try { d = await api('POST', 'v1/live/' + encodeURIComponent(sid) + '/end'); } catch (e) { /* closed already */ }
+    }
+    try { ctx.close(); } catch (e) { /* closed */ }
+    if (gen !== liveGen) return;        // the next recording's draft is on the screen now: this one draws nothing
+    if (d) { liveLines = d.lines || liveLines; livePartial = ''; }
+    liveBuf = [];
+    $('draft').classList.remove('on');
+    $('draft-t').textContent = 'טיוטה — הנוסח המדויק בדרך';
+    drawDraft();
+  }
   const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
   if (!canRecord) { $('rec').disabled = true; $('rec').title = 'הדפדפן הזה לא מאפשר הקלטה כאן (צריך חיבור מאובטח)'; }
   $('rec').addEventListener('click', async () => {
-    if (rec) { rec.stop(); return; }
+    if (rec) { if (rec.state === 'recording') rec.stop(); return; }
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) {
       toast('אין גישה למיקרופון — אשרו אותה בדפדפן ונסו שוב'); return;
     }
-    recChunks = [];
+    if (rec) { stream.getTracks().forEach((t) => t.stop()); return; }   // a second press while the browser asked
+    const chunks = [];
     rec = new MediaRecorder(stream);
-    rec.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
-    rec.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = async () => {
       clearInterval(recTick);
       $('rec').classList.remove('rec-on'); $('rec-t').textContent = 'הקלטה';
+      // this recording's own sound and type, before anything waits: a new recording may begin meanwhile
       const type = rec.mimeType || 'audio/webm';
       rec = null;
+      stream.getTracks().forEach((t) => t.stop());
       const ext = /ogg/.test(type) ? 'ogg' : /mp4/.test(type) ? 'm4a' : 'webm';
       const stamp = new Date().toLocaleString('he-IL', { timeZone: TZ, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/[^\d]+/g, '-');
-      const f = new File(recChunks, 'הקלטה-' + stamp + '.' + ext, { type });
+      const f = new File(chunks, 'הקלטה-' + stamp + '.' + ext, { type });
+      // the accurate text first — the whole recording, to the language's big model, as an ordinary job — so the
+      // draft's last piece never holds it back; then the draft's end
       if (f.size) { choose(f); upload(f); }
+      await liveClose();
     };
+    // the recording starts at once; the draft joins it when its stream is open (a model's first load takes seconds)
     rec.start(1000);
+    liveOpen(stream, $('lang').value);
     recStart = Date.now();
     $('rec').classList.add('rec-on');
     $('rec-t').textContent = 'עצור ושלח · 0:00';

@@ -78,6 +78,29 @@ calls.length = 0;
 const bad = await call("POST", `/ui/sessions/${SID}/queue`, { item_id: "item-1", action: "explode" });
 check([bad.status, calls.length], [400, 0], "an unknown queue action is refused, nothing sent");
 
+// the name the screen gives a message goes to the harness, and only a name
+calls.length = 0;
+await call("POST", `/ui/sessions/${SID}/messages`, { text: "שם", rid: "0123456789abcdef-01" });
+check(lastPrompt()[1].request.requestId, "0123456789abcdef-01", "a message goes under the name its screen gave it");
+await call("POST", `/ui/sessions/${SID}/messages`, { text: "שם", rid: "no spaces, please" });
+check(/^[0-9a-f-]{36}$/.test(lastPrompt()[1].request.requestId), true, "…and under one of the door's own when that is no name");
+
+// the queue sent on when nothing runs (a stop, a failed run): one message wakes the harness, and is taken back out
+{
+  let inbox = [{ id: "item-1", rpcId: "r1", placement: "queued" }]; const did = [];
+  const wake = createUi({ listSessions: async () => rows, snapshotEvents: async () => [], prompt: async () => {}, refreshList: () => {}, office: "/tmp", waitingIn: () => inbox,
+    rpc: async (method, a) => {
+      did.push([method, a.request.mode || a.request.action.kind, a.request.itemId || null]);
+      if (method === "session/prompt") setTimeout(() => { inbox = [{ id: "wake", rpcId: a.request.requestId, placement: "queued" }]; }, 80);     // the run it starts took item-1
+      else inbox = inbox.filter((x) => x.id !== a.request.itemId);
+      return { accepted: true };
+    } });
+  const r = await callOn(wake, "POST", `/ui/sessions/${SID}/queue`, { item_id: "item-1", action: "go" });
+  check([r.status, did, inbox], [202, [["session/prompt", "queue", null], ["session/updateQueue", "remove", "wake"]], []], "«שליחה»: the harness is woken, and what woke it is out of the queue again");
+  did.length = 0; const no = await callOn(wake, "POST", `/ui/sessions/${SID}/queue`, { item_id: "item-1", action: "go" });
+  check([no.status, did], [409, []], "nothing waits any more: nothing is sent");
+}
+
 // a queued message that is already gone: the door's own Hebrew words
 const goneUi = createUi({ listSessions: async () => rows, snapshotEvents: async () => [], prompt: async () => {},
   rpc: async (method) => { if (method === "session/updateQueue") throw Object.assign(new Error("x"), { code: "session/queue-item-not-found" }); return {}; },

@@ -8,7 +8,7 @@
 // Measured 2026-12-16: the load of 12-15 (13:08–18:09Z by the provider's own balance) — $4.94 here; the load of 12-16
 // (12:13–17:14Z) — $4.87: each one $5 less what the hour of the top-up had already spent.
 //
-// Run inside the agent's container, where the plugin and the conversations are (apps/bina-ds/hooks/costs):
+// Run inside the agent's container, where the plugin and the conversations are (apps/azaria/hooks/costs):
 //   node --input-type=module - --since 2026-12-15T13:47Z [--until …] [--top 12] [--json] < window.mjs
 import fs from 'node:fs'
 import path from 'node:path'

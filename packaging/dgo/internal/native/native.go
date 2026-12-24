@@ -39,15 +39,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/compiler"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/console"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/edge"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/extend"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/join"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/link"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/phone"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/serve"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/yamlish"
+	"github.com/bina-solution/digital-office/apps/dgo-extend/core/extend"
+	"github.com/bina-solution/digital-office/apps/dgo-extend/core/join"
+	"github.com/bina-solution/digital-office/apps/dgo-extend/core/link"
+	phone "github.com/bina-solution/digital-office/apps/phone/core"
+	serve "github.com/bina-solution/digital-office/platform-base/app-management/core"
+	console "github.com/bina-solution/digital-office/platform-base/console/core"
+	edge "github.com/bina-solution/digital-office/platform-base/traefik/core"
+	"github.com/bina-solution/digital-office/platform/golib/compiler"
+	"github.com/bina-solution/digital-office/platform/golib/yamlish"
 )
 
 // The sockets, in the directory --dir names.
@@ -67,6 +67,7 @@ const (
 type coreMachine struct {
 	gate            *machineGate
 	wanted, refused string
+	has             func(engine string) bool // whether this core runs an app of that engine itself (platform/golib/run)
 }
 
 func (m coreMachine) Up() (int, string) { return m.gate.get() }
@@ -92,7 +93,7 @@ func (m coreMachine) wake(root, domain string) func(string, bool) (string, bool)
 		label, ok := strings.CutSuffix(host, "."+domain)
 		// the console opens an external app on a host under its own (app.js externalUrl: plane.console.<domain>)
 		label = strings.TrimSuffix(label, ".console")
-		if !ok || !machineHosts(root)[label] {
+		if !ok || !machineHosts(root, m.has)[label] {
 			return "", false
 		}
 		if !ask {
@@ -169,8 +170,8 @@ func mergeShipped(root string, logf func(string, ...any)) {
 }
 
 // machineHosts are the routing hosts (app.json `routing[].host`) of the apps the machine runs.
-func machineHosts(root string) map[string]bool {
-	on := machineApps(root)
+func machineHosts(root string, has func(string) bool) map[string]bool {
+	on := machineApps(root, has)
 	if len(on) == 0 {
 		return nil
 	}
@@ -212,7 +213,9 @@ var coreServed = map[string]bool{"console": true, "app-management": true, "forwa
 // joinOf — so the machine's dgo-extend is not what the phone opens). The office's
 // half that runs in the machine; a state the core cannot read holds none — the control plane says why,
 // where it reads it.
-func machineApps(root string) []string { return machineAppsFor(root, false) }
+func machineApps(root string, has func(string) bool) []string {
+	return machineAppsFor(root, has, false)
+}
 
 // machinePlumbing are the core office's own container apps, the ones platform.state.core.yaml enables (DGO-1328):
 // the vault the machine's apps read, their notices, the commands the link runs, and the link. They run in the
@@ -241,9 +244,9 @@ func nothingAnswers() bool { return noMachine() && serve.PhoneDoor() == "" }
 // startApps are the machine's apps that bring it back when the core starts: those it enabled (`by: machine`),
 // every other container app the office runs there, and its plumbing only when something but the core enabled it
 // (not the core's own state: `by: core`, or no `by`).
-func startApps(root string) []string { return machineAppsFor(root, true) }
+func startApps(root string, has func(string) bool) []string { return machineAppsFor(root, has, true) }
 
-func machineAppsFor(root string, start bool) []string {
+func machineAppsFor(root string, has func(string) bool, start bool) []string {
 	doc, err := compiler.ReadState(root)
 	top, isMap := doc.(*yamlish.Map)
 	if err != nil || !isMap {
@@ -267,6 +270,16 @@ func machineAppsFor(root string, start bool) []string {
 			continue
 		}
 		by, _ := e.Get("by")
+		if has != nil && !coreServed[aid] { // an app this core runs itself is not the machine's, whoever enabled it
+			if cat == nil && !noCatalog {
+				if cat, err = compiler.LoadCatalog(root); err != nil {
+					noCatalog = true
+				}
+			}
+			if !noCatalog && runsHere(cat.Apps[aid], has) != nil {
+				continue
+			}
+		}
 		if by == "machine" {
 			on = append(on, aid)
 			continue
@@ -610,6 +623,8 @@ type Options struct {
 	Static  string // the console's static/ directory, where this dgo was built without it
 	Console string // the console container's URL, for the routes not answered here
 	Apps    string // app-management's container URL, likewise
+	Python  string // the Python this core runs apps with (app.json `runtime`), or "": none
+	JS      string // the Node this core runs apps with, likewise
 }
 
 // Core is the three servers, listening, and the status the app's screen reads (status.go).
@@ -620,7 +635,8 @@ type Core struct {
 	done    chan struct{} // …which closes this as it returns
 	status  string        // the file it writes, removed when the core stops
 	unjoin  func()        // stops the phone's join loop (joinOf), or nil
-	unlink  func()        // takes the phone's tunnels down (internal/link), or nil
+	unlink  func()        // takes the phone's tunnels down (apps/dgo-extend/core/link), or nil
+	unrun   func()        // stops the apps that run here (platform/golib/run), or nil
 }
 
 // joinOf is the phone's join of the herd (DGO-2687): the joiner, and dgo-extend's screen answered in this process
@@ -628,10 +644,10 @@ type Core struct {
 // invite a person gives on its «צימוד לשכה» (join.Joiner.Take), or by what its app declares (DGO_JOIN, +
 // DGO_JOIN_PIN and DGO_JOIN_DIRECTION, as dgo-extend reads them). An identity the core cannot read is said in the
 // log and the phone starts without its join, «הרחבת הלשכה» the machine's as before (DGO-1328): the office first.
-func joinOf(root, dir string, logf func(string, ...any)) (*join.Joiner, map[string]http.Handler) {
+func joinOf(root, dir string, screen extend.Config, alive func(string) bool, logf func(string, ...any)) (*join.Joiner, map[string]http.Handler) {
 	decl, derr := join.ParseDeclaration(os.Getenv)
 	c := join.Config{Office: os.Getenv("DGO_OFFICE_ID"), Label: os.Getenv("DGO_OFFICE_LABEL"), Dir: filepath.Join(dir, "join"),
-		Decl: decl, DeclaredBy: "app", Logf: logf}
+		Decl: decl, DeclaredBy: "app", Alive: alive, Logf: logf}
 	if c.Office == "" {
 		// the herd declares it so (apps/computers/herd.yaml `phone`) — and a herd with a second phone names it
 		// in the invite it mints for it: the phone that takes it is that office from then on (join.Config.Adopt)
@@ -648,8 +664,45 @@ func joinOf(root, dir string, logf func(string, ...any)) (*join.Joiner, map[stri
 		logf("the phone's join of the herd is off: %v", err)
 		return nil, nil
 	}
-	return j, map[string]http.Handler{"dgo-extend": extend.New(extend.Config{Root: root, Label: c.Label,
-		Door: os.Getenv("DGO_PHONE_DOOR"), Joiner: j})}
+	screen.Root, screen.Label, screen.Door, screen.Joiner = root, c.Label, os.Getenv("DGO_PHONE_DOOR"), j
+	return j, map[string]http.Handler{"dgo-extend": extend.New(screen)}
+}
+
+// used tells the links that somebody is using the office, on every request its edge gets: what the linked offices
+// give is asked for each minute while they do, and rarely while nobody does (link.Seen).
+func used(edge http.Handler, links *atomic.Pointer[link.Links]) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if l := links.Load(); l != nil {
+			l.Seen()
+		}
+		edge.ServeHTTP(w, r)
+	})
+}
+
+// ownApps are the tiles of this office's own apps that this process answers, as the map of the offices names them.
+func ownApps(root string, here func(app string) bool) []map[string]any {
+	out := []map[string]any{}
+	raw, err := os.ReadFile(filepath.Join(root, ".generated", "registry", "console.modules.yaml"))
+	if err != nil {
+		return out
+	}
+	doc, err := yamlish.Unmarshal(raw)
+	tiles, _ := doc.([]any)
+	if err != nil {
+		return out
+	}
+	for _, t := range tiles {
+		m, isMap := t.(*yamlish.Map)
+		if !isMap {
+			continue
+		}
+		text := func(k string) string { v, _ := m.Get(k); s, _ := v.(string); return s }
+		app, embedded := strings.CutPrefix(text("embed"), "/a/")
+		if app = strings.TrimSuffix(app, "/"); embedded && here(app) {
+			out = append(out, map[string]any{"alias": text("id"), "app": app, "title": text("name"), "desc": text("desc"), "icon": text("icon"), "api": false, "hidden": false})
+		}
+	}
+	return out
 }
 
 // local marks a request that came over one of the core's sockets as the local hop it is (above).
@@ -726,9 +779,15 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 		net.DefaultResolver = phone.Resolver(sock(phone.Socket))
 	}
 	gate := newMachineGate(sock(MachineFile), "signin."+o.Domain, logger.Printf)
-	m := coreMachine{gate: gate, wanted: sock(MachineWanted), refused: sock(MachineRefused)}
+	// what runs the apps that need no container (app.json `runtime`)
+	runner, err := newRunner(o, logger.Printf)
+	if err != nil {
+		return nil, err
+	}
+	m := coreMachine{gate: gate, wanted: sock(MachineWanted), refused: sock(MachineRefused), has: runner.Has}
 	mergeShipped(root, logger.Printf) // after an update: the core apps the new APK brings
-	control, err := serve.NewNative(root, o.Apps, log.New(logger.Writer(), "dgo control: ", log.LstdFlags), m, o.Domain)
+	control, err := serve.NewNative(root, o.Apps, log.New(logger.Writer(), "dgo control: ", log.LstdFlags), m, o.Domain,
+		func(a *compiler.App) bool { return runsHere(a, runner.Has) != nil })
 	if err != nil {
 		return nil, err
 	}
@@ -757,11 +816,47 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 	// before then a clear page, not the proxy's error; its rail shows the machine's tiles too (DGO-1328)
 	tiles := newMachineTiles(gate.get, sock(MachineTiles), "console."+o.Domain, logger.Printf)
 	// One in-process door: dgo-extend's (joinOf, DGO-2687) — the phone's link is the core's, and its screen is
-	// answered here, the machine up or not. No other: hp-dgo's alerts (internal/notices,
+	// answered here, the machine up or not. No other: the alerts, answered here (as they once were,
 	// DGO-1328) would answer before the machine's console, and the machine runs notifications itself — its notices
 	// would never reach the phone, and a page before the machine is up would be a stub instead of the machine's own
 	// «not installed» answer (DGO-1723). The release that took both lines kept this one (DGO-969).
-	joiner, doors := joinOf(root, o.Dir, logger.Printf)
+	// The links are up only once every listener is bound (below); until then the screen shows the pairs with
+	// nothing measured of them.
+	var links atomic.Pointer[link.Links]
+	var phoneDoor *phone.Door
+	own := map[string]bool{} // the apps this process answers, by id: set below, before anything is served
+	tile, terr := phone.TileOf(root)
+	if terr != nil {
+		logger.Printf("the phone's tile was not read, so it is given to no office: %v", terr)
+	}
+	screen := extend.Config{
+		Linked: func() []link.Office {
+			if l := links.Load(); l != nil {
+				return l.Offices()
+			}
+			return nil
+		},
+		Own: func() []map[string]any {
+			return ownApps(root, func(app string) bool { return app == "app-management" || own[app] })
+		},
+	}
+	if terr == nil {
+		screen.Gives = []extend.Given{{Alias: "phone", Name: tile.Title["he"], NameEn: tile.Title["en"],
+			To: func(office string) bool { return phoneDoor.Given(office) }}}
+		screen.Give = func(office, _ string, on bool) error { return phoneDoor.Give(office, on) }
+	}
+	joiner, doors := joinOf(root, o.Dir, screen, func(office string) bool {
+		l := links.Load()
+		if l == nil {
+			return true // not measured yet is not dead
+		}
+		for _, p := range l.Offices() {
+			if p.ID == office {
+				return p.Tunnel.Up
+			}
+		}
+		return true
+	}, logger.Printf)
 	// …and «הטלפון» (DGO-3686): the device itself, which no machine could ever answer for — the Android app holds
 	// the permissions and listens on a socket here, in the core's own directory; the door checks, counts and logs.
 	if doors == nil {
@@ -772,8 +867,7 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 		return nil, err
 	}
 	// …given to an office of the herd only by its owner, on the phone (phone/give.go): the offices are the ones
-	// the phone joined, and each one's line says how its tunnel stands (internal/link, started below).
-	var links atomic.Pointer[link.Links]
+	// the phone joined, and each one's line says how its tunnel stands (apps/dgo-extend/core/link, started below).
 	paired := func() []phone.Peer {
 		if joiner == nil {
 			return nil
@@ -789,7 +883,7 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 		}
 		return out
 	}
-	phoneDoor := phone.New(phone.Config{Root: root, Socket: sock(phone.Socket),
+	phoneDoor = phone.New(phone.Config{Root: root, Socket: sock(phone.Socket),
 		Log: filepath.Join(phoneDir, "log.jsonl"), Logf: logger.Printf,
 		Grants: filepath.Join(phoneDir, "given.json"), Paired: paired,
 		Links: func() map[string]any {
@@ -799,10 +893,15 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 			return nil
 		}})
 	doors["phone"] = phoneDoor
+	// …and every app whose manifest says how it runs without a container
+	appDoors(root, runner, doors, logger.Printf)
+	for app := range doors {
+		own[app] = true
+	}
 	con, err := console.New(console.Config{Static: o.Static, Shell: shell, Upstream: o.Console,
 		Trusted: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, Lookup: lookup, Logf: logger.Printf,
 		Fallback: machineConsole(gate.get, serve.Absent(m), logger.Printf), More: tiles.get, Doors: doors,
-		Gone: nothingAnswers})
+		Gone: nothingAnswers, InUse: func() bool { return len(paired()) > 0 }})
 	if err != nil {
 		return nil, err
 	}
@@ -817,6 +916,15 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 	front.Machine = gate.get
 	front.Wake = m.wake(root, o.Domain)
 	front.Waiting = serve.Absent(m) // a container app's host waits on the same Hebrew page as the console's (DGO-1723)
+	// an app of a linked office opens on its own host under the console's, as it does on a computer (DGO-4040)
+	front.Console = "console." + o.Domain
+	front.Linked = func(host string) http.Handler {
+		id, under := strings.CutSuffix(host, "."+front.Console)
+		if l := links.Load(); l != nil && under {
+			return l.App(id)
+		}
+		return nil
+	}
 	at, err := edgeListener(o.Listen, sock(EdgeSocket))
 	if err != nil {
 		return nil, err
@@ -828,7 +936,7 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 		h    http.Handler
 		ln   net.Listener
 	}
-	all := []server{{name: ControlSocket, h: local(control)}, {name: ConsoleSocket, h: local(con)}, {name: at.name, h: front}}
+	all := []server{{name: ControlSocket, h: local(control)}, {name: ConsoleSocket, h: local(con)}, {name: at.name, h: used(front, &links)}}
 	for i := range all {
 		var err error
 		if all[i].name == at.name {
@@ -840,10 +948,11 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 			for _, s := range all[:i] {
 				s.ln.Close()
 			}
+			runner.Close()
 			return nil, err
 		}
 	}
-	c := &Core{errc: make(chan error, len(all))}
+	c := &Core{errc: make(chan error, len(all)), unrun: runner.Close}
 	// the edge last: nothing reaches it before what stands behind it serves
 	for _, s := range all {
 		srv := &http.Server{Handler: s.h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, ErrorLog: logger}
@@ -864,13 +973,13 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 		c.unjoin = stop
 		go joiner.Run(ctx)
 		// …and its pairs stand: a tunnel for every office the phone joined, and on each the phone's catalog and
-		// door — «הטלפון» for an office its owner gave it to, nothing for any other (internal/link, DGO-3686)
-		tile, terr := phone.TileOf(root)
-		if terr != nil {
-			logger.Printf("the phone's tile was not read, so it is given to no office: %v", terr)
-		}
-		l := link.Start(link.Config{Office: joiner.Office, Label: map[string]string{"he": joiner.Label()},
+		// door — «הטלפון» for an office its owner gave it to, nothing for any other (apps/dgo-extend/core/link, DGO-3686)
+		// …and what those offices give this one is in its console: their tiles, drawn by the compiler as a computer's
+		// are, and their apps through the tunnel (use.go, DGO-4040)
+		l := link.Start(link.Config{Office: joiner.NameTo, Label: map[string]string{"he": joiner.Label()},
 			Version: os.Getenv("DGO_APP_VERSION"), Key: joiner.TunnelKey(), Records: joiner.Records, Logf: logger.Printf,
+			Tiles: func(block []byte) ([]byte, []string, error) { return compiler.RemoteTiles(root, block) },
+			Dir:   filepath.Join(o.Dir, "join", "linked"), Show: peers,
 			Gives: func(office string) []link.App {
 				if terr != nil || !phoneDoor.Given(office) {
 					return nil
@@ -884,7 +993,7 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 	// the office as it was: apps the machine runs for the owner bring the machine back with the core (a phone
 	// restarted, the app opened again) — asked for once here, every listener bound, and again by any of their
 	// hosts opened before it is up. Its plumbing alone does not (startApps, DGO-1818).
-	if on := startApps(root); len(on) > 0 {
+	if on := startApps(root, m.has); len(on) > 0 {
 		logger.Printf("the office has apps in its machine (%s): asking the app for it", strings.Join(on, ", "))
 		if err := m.Want(); err != nil {
 			logger.Printf("could not ask for the machine: %v", err)
@@ -948,6 +1057,10 @@ func (c *Core) Close(ctx context.Context) error {
 			first = err
 		}
 	}
+	if c.unrun != nil { // last: the requests in flight are theirs
+		c.unrun()
+		c.unrun = nil
+	}
 	return first
 }
 
@@ -964,6 +1077,8 @@ func Main(root string, args []string, stderr io.Writer) int {
 	fl.StringVar(&o.Static, "static", "", "the console's static/ directory, where this dgo was built without it")
 	fl.StringVar(&o.Console, "console-container", "http://127.0.0.1:9", "the console container's URL, for the routes not answered here (the office's machine, once it runs)")
 	fl.StringVar(&o.Apps, "apps-container", "http://127.0.0.1:9", "app-management's container URL, likewise")
+	fl.StringVar(&o.Python, "python", "", "the Python that runs the apps whose app.json says runtime.engine python (default: none here)")
+	fl.StringVar(&o.JS, "js", "", "the Node that runs the apps whose app.json says runtime.engine js (default: none here)")
 	if err := fl.Parse(args); err != nil {
 		return 2
 	}

@@ -176,6 +176,22 @@ class HeavyQueue(unittest.TestCase):
         self.assertLess(got["G"], got["B"], "the build went before the gate run that came first")
 
     # ── a line that holds nobody it should not ──────────────────────────────────────────────────────────────────────
+    def test_a_job_the_line_puts_first_goes_before_one_that_came_earlier(self):
+        """DGO-4016: a version's proof lost the slot to a cleanup that had come first. HEAVY_QUEUE_FIRST stands it ahead
+        of every ordinary waiter — never ahead of the job that holds the slot."""
+        a = self.admit("a", 120)
+        self.wait_for(["a"], 30)
+        self.admit("early", 1)
+        self.in_line(1, 30)
+        self.run_bg("proof", f'HEAVY_QUEUE_FIRST=1 HEAVY_HOLD_WHILE=$$ bash "{HH}" start "ci gates-hosted" 60 || exit 9; '
+                             f'echo "proof $(date +%s.%N)" >> "{self.events}"; sleep 1')
+        self.in_line(2, 30)
+        self.assertEqual(set(self.admitted()), {"a"}, "the job that holds the slot keeps it")
+        self.end(a)
+        got = self.wait_for(["early", "proof"], 40)
+        self.assertEqual(set(got), {"a", "early", "proof"}, self.err("proof") + self.err("early"))
+        self.assertLess(got["proof"], got["early"])
+
     def test_a_waiter_killed_while_it_waits_holds_nobody(self):
         a = self.admit("A", 3)
         self.assertIn("A", self.wait_for(["A"], 15))

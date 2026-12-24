@@ -93,7 +93,7 @@ func TestAPersonNamedAzariaKeepsTheName(t *testing.T) {
 	withOfficeDomain(t, "x.digital-office.co.il")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "users")
-	person := "azaria person79@example.com עזריה 5 people PW"
+	person := "azaria person75@example.com עזריה 5 people PW"
 	if err := os.WriteFile(path, []byte(person+"\nagent agent@office.local סוכן-הלשכה agent-1 admins !xx\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestNoNameLeftForTheAgentAddsNoLine(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "users")
 	pw, _ := hashPassword(testPassword)
-	text := "azaria person79@example.com a 5 people " + pw + "\nagent person80@example.com b 6 people " + pw + "\n"
+	text := "azaria person75@example.com a 5 people " + pw + "\nagent person76@example.com b 6 people " + pw + "\n"
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func codeMail(code string) mailMsg {
 }
 
 func TestTheMailIsTheCardWithAzaria(t *testing.T) {
-	raw := codeMail("482913").bytes(at("no-reply", "exampler.digital-office.co.il"), "person81@example.com", time.Now())
+	raw := codeMail("482913").bytes(at("no-reply", "exampler.digital-office.co.il"), "person77@example.com", time.Now())
 	hdr, text, card, imgs, types := parts(t, raw)
 	if from, err := (&mime.WordDecoder{}).DecodeHeader(hdr.Get("From")); err != nil || !strings.HasPrefix(from, "עזריה · הלשכה הדיגיטלית <no-reply@") {
 		t.Fatalf("From: %q %v", from, err)

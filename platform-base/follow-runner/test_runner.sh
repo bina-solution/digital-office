@@ -48,7 +48,7 @@ fresh dgo-stable; runner; line="$(run_line)"
 ok "declared: one cycle started" '[ "$(ran)" = 1 ] && grep -q "cycle started" "${T}/out"'
 ok "a container of its own, by name, kept after it ends (no --rm)" 'grep -q -- "--name follow-cycle-t " <<<"${line}" && ! grep -q -- "--rm" <<<"${line}"'
 ok "not taken for the follow service (its compose service label cleared)" 'grep -q -- "--label com.docker.compose.service= " <<<"${line}"'
-ok "root by default, as bina-ds writes the checkout; git trusts it" '! grep -q -- "--user" <<<"${line}" && grep -q "GIT_CONFIG_KEY_0=safe.directory" <<<"${line}"'
+ok "root by default, as azaria writes the checkout; git trusts it" '! grep -q -- "--user" <<<"${line}" && grep -q "GIT_CONFIG_KEY_0=safe.directory" <<<"${line}"'
 ok "the checkout at its host path, the HOST socket path" 'grep -q -- "-v ${T}/office:${T}/office -v /run/bbox-docker.sock:/var/run/docker.sock" <<<"${line}"'
 ok "the host zone handed on (what its dgo run compiles)" 'grep -q -- "-e BBOX_HOST_TZ=Asia/Jerusalem" <<<"${line}"'
 ok "bounded: timeout 6h around follow.sh, from its own image" 'grep -q "sha256:image timeout -k 60 6h bash ${T}/office/scripts/follow.sh" <<<"${line}" && grep -q "binaos.max-age=21600" <<<"${line}"'

@@ -405,6 +405,14 @@ class Pictures(unittest.TestCase):
         for x, y in ((x0, y0), (x0 + 12, y0), (x0, y0 + 5), (x0 + 12, y0 + 5)):
             self.assertLessEqual(math.hypot(x - r, y - r), r)
 
+    def test_a_white_logo_is_laid_on_the_dark_ground(self):
+        # msg 7122 (DGO-3977): a white logo on white was one red corner
+        w, h, out = look.png_rgba(look.frame(LOGO, look.GROUNDS["dark"]))
+        self.assertEqual(out[:4], bytes(look.GROUNDS["dark"]) + b"\xff")
+        x0, y0 = (w - 12) // 2, (h - 5) // 2
+        self.assertEqual(out[4 * (y0 * w + x0):4 * (y0 * w + x0) + 3], bytes(look.GROUNDS["dark"]))   # transparent → it
+        self.assertEqual(out[4 * (y0 * w + x0 + 1):4 * (y0 * w + x0 + 1) + 3], bytes((200, 30, 10)))  # its colour kept
+
     def test_a_real_render_reads(self):
         with open(FIXTURE, "rb") as fh:
             w, h, px = look.png_rgba(fh.read())
@@ -453,6 +461,11 @@ class Zehut(unittest.TestCase):
 
     def test_the_primary_logo_when_there_is_no_square_one(self):
         png = self.BASE + "/files/%s.png?px=512" % ("a" * 64)
+        # the ground «זהות» measured comes along when it is not white; one unknown here is as if unsaid (DGO-3977)
+        for said, want in (("dark", {"ground": "dark"}), ("light", {}), ("", {}), ("plaid", {})):
+            got = look.office_logo(self.BASE, self.reader({"/api/brand": {"brand": {"name": "x", "logo": {
+                "png": png, "ground": said}}}}))
+            self.assertEqual(got, {"png": png, "sha": "a" * 64, "name": "x", **want})
         got = look.office_logo(self.BASE, self.reader({"/api/brand": {"brand": {"name": "בינה", "logo": {"png": png}}}}))
         self.assertEqual((got["png"], got["sha"], got["name"]), (png, "a" * 64, "בינה"))
 

@@ -8,7 +8,7 @@
 WHY THIS EXISTS (DGO-1016). On 2026-10-16 14:14 UTC a converge from the MacBook checked vps1 out at
 d24547e2, the commit its declaration had been saved with eight days earlier, and every service was
 rebuilt from it. 418 commits that vps1 was running went without a word, among them the price of a
-conversation in Azaria's sessions (apps/bina-ds/plugins/cost-meter). The owner had asked for that
+conversation in Azaria's sessions (apps/azaria/plugins/cost-meter). The owner had asked for that
 feature and then found it gone. Every later session that touched vps1 checked out another commit
 without it, so it stayed gone for six days.
 

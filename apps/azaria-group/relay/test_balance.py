@@ -238,12 +238,12 @@ class Conn:
 
 
 class QuickBalance(unittest.TestCase):
-    """quick.Quick.balance asks the agent door (bina-ds GET /v1/opening/balance), which holds the key: the relay asks no
+    """quick.Quick.balance asks the agent door (azaria GET /v1/opening/balance), which holds the key: the relay asks no
     provider itself (DGO-3143, msg 3844)."""
 
     def make(self, *conns):
         conns, forgot = list(conns), []
-        q = quick.Quick(door=("http://bina-ds:3081", lambda: "t", lambda: forgot.append(1)),
+        q = quick.Quick(door=("http://azaria:3081", lambda: "t", lambda: forgot.append(1)),
                         pool=lambda host: quick.Pool(host, connect=lambda: conns.pop(0)))
         q.balances = {"deepseek-official"}             # as the door's list said (warm)
         return q, forgot
@@ -271,7 +271,7 @@ class QuickBalance(unittest.TestCase):
         q, _ = self.make(c)
         q.balance("deepseek-official")
         self.assertFalse(c.closed)
-        self.assertIs(q.pools["bina-ds:3081"].free[0][0], c)
+        self.assertIs(q.pools["azaria:3081"].free[0][0], c)
 
     def test_a_401_is_asked_once_more_the_door_leasing_afresh(self):
         q, forgot = self.make(self.said(401, {"error": "bad key"}), self.said(200, answer(3.0)))

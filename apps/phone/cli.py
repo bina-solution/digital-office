@@ -28,7 +28,7 @@ office directly is always asked directly.
 Exit: 0 done · 1 the phone refused, failed or does not know yet (its sentence is printed) · 2 usage · 3 no phone
 answered. After a 1 on a message, read `sms list 3 sent` before sending again: «pending» means the phone holds it.
 Nothing is decided here: the number, the text, the per-minute brake and the log are the door's
-(packaging/dgo/internal/phone). The text of a message never appears in a log, here or there.
+(apps/phone/core). The text of a message never appears in a log, here or there.
 """
 from __future__ import annotations
 

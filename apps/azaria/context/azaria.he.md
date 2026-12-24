@@ -42,7 +42,7 @@
 - השעה: `date`. המכונה והלשכה שאתה רץ בהן: `./dgo computers herd`.
 - תמונה, כשהמודל שלך לא רואה תמונות: עוברים למודל **של אותו ספק** שרואה, ולעולם לא לספק אחר אלא אם ביקשו (‏`glm` ו-`glm-coding` הם ספק אחד). מודל רואה כשהוא מוצהר `input: [ text, image ]` ב-`/data/dsh/profiles/bina/cordis.patch.yml` (רשימת המודלים לא אומרת זאת). אין לספק מודל שרואה: אמור זאת בשורה, ואיזה ספק כן רואה, ואל תעבור אליו מעצמך. סוכן־משנה על מודל אחר נחסם כאן. אמור באיזה מודל קראת אותה. הדרך, בשרשרת אחת שמחזירה בסוף את ברירת המחדל:
   ```
-  W=$(dgo agent models | sed -n '1s/^default: //p') && [ -n "$W" ] && ID=$(dgo agent new -t "קריאת תמונה" "כתוב: מוכן" | grep -oE 'session-[0-9a-f-]+' | head -1) && [ -n "$ID" ] && dgo agent wait $ID && dgo agent model $ID --set <ספק>/<מודל> && dgo agent send -f <הקובץ> $ID "<השאלה>" && dgo agent wait $ID --for 300; [ -n "$ID" ] && [ -n "$W" ] && dgo agent model "$ID" --set "$W" --default
+  W=$(dgo azaria models | sed -n '1s/^default: //p') && [ -n "$W" ] && ID=$(dgo azaria new -t "קריאת תמונה" "כתוב: מוכן" | grep -oE 'session-[0-9a-f-]+' | head -1) && [ -n "$ID" ] && dgo azaria wait $ID && dgo azaria model $ID --set <ספק>/<מודל> && dgo azaria send -f <הקובץ> $ID "<השאלה>" && dgo azaria wait $ID --for 300; [ -n "$ID" ] && [ -n "$W" ] && dgo azaria model "$ID" --set "$W" --default
   ```
 
 ## אינדקס: מה קוראים לפי צורך

@@ -441,3 +441,77 @@ func TestUsersFileIsReReadWhenItChanges(t *testing.T) {
 		t.Fatalf("a malformed write left %d user(s), want the last good 2", len(st.byName))
 	}
 }
+
+// A host named FORWARD_AUTH_SESSION_UNDER and the hosts nested in it hold one session (DGO-4040): a phone's console
+// signs in once, and every linked app it frames is signed in with it. Any other host still holds its own, and a
+// host-only cookie from before does not stand in the way of the shared one.
+func TestTheConsolesNestedHostsShareItsSession(t *testing.T) {
+	s := testServer(t)
+	s.external = "http://auth.localhost"
+	s.underDomain = "console.localhost"
+	forms := 0
+	c := browser(t, edge(s, &forms))
+	res, err := c.Get("http://console.localhost/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := stateRE.FindStringSubmatch(bodyOf(t, res))
+	if st == nil {
+		t.Fatal("the sign-in form carries no state")
+	}
+	res, err = c.PostForm(s.external+"/login", url.Values{
+		"user": {"owner"}, "password": {testPassword}, "rd": {"http://console.localhost/"}, "st": {st[1]}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := bodyOf(t, res); body != "app for owner" {
+		t.Fatalf("after signing in: %q", body)
+	}
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	for host, code := range map[string]int{"console.localhost": 200, "drive.vps1.console.localhost": 200,
+		"n8n.localhost": http.StatusFound, "xconsole.localhost": http.StatusFound} {
+		res, err := c.Get("http://" + host + "/x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body := bodyOf(t, res); res.StatusCode != code {
+			t.Errorf("%s: %d %s, want %d with no sign-in in between", host, res.StatusCode, body, code)
+		}
+	}
+	for host, want := range map[string]string{"console.localhost": "console.localhost", "a.b.CONSOLE.localhost": "console.localhost",
+		"notconsole.localhost": "", "localhost": "", "signin.localhost": ""} {
+		if got := s.sessionUnder(host); got != want {
+			t.Errorf("%s: the cookie's domain is %q, want %q", host, got, want)
+		}
+	}
+	s.underDomain = "localhost"
+	if got := s.sessionUnder("console.localhost"); got != "" {
+		t.Errorf("a single label is no domain a browser takes a cookie for: %q", got)
+	}
+	s.underDomain = ""
+	if got := s.sessionUnder("console.localhost"); got != "" {
+		t.Errorf("unset, every host holds its own: %q", got)
+	}
+}
+
+// A page on a host under the console's can write a cookie of the session's name with a longer path, which a browser
+// sends first (DGO-4040): the owner's own, sent after it, is still the session — and what this office did not sign is none.
+func TestACookieAnotherPageWroteDoesNotLockTheOwnerOut(t *testing.T) {
+	s := testServer(t)
+	now := time.Now()
+	tok, _ := s.sign.issue("owner", now)
+	ask := func(cookies ...string) (*session, string) {
+		r := httptest.NewRequest(http.MethodGet, "http://console.localhost/a/dgo-extend/", nil)
+		r.Header.Set("Cookie", strings.Join(cookies, "; "))
+		return s.sign.readWhy(r, now, s.store())
+	}
+	if sess, why := ask(cookieName+"=x", cookieName+"=a.b", cookieName+"="+tok); why != "" || sess == nil || sess.User.Name != "owner" {
+		t.Fatalf("the owner's session behind another page's cookie: %v %q", sess, why)
+	}
+	if sess, why := ask(cookieName+"=x", cookieName+"=a.b"); sess != nil || why != refusedMalformed {
+		t.Fatalf("two that are no session: %v %q", sess, why)
+	}
+	if sess, why := ask("other=1"); sess != nil || why != refusedNoCookie {
+		t.Fatalf("no session cookie: %v %q", sess, why)
+	}
+}

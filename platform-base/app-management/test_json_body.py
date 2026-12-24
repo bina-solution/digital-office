@@ -3,7 +3,7 @@
 enable, move, uninstall, catalog preview and catalog install read their body with `get_json(silent=True) or {}`
 and then `.get(...)` — so a truthy body that is not an object (a list, a number, a string) raised AttributeError
 and the route answered 500 with a traceback. A falsy one (`[]`, `0`, `""`, no body) still means `{}`, as before
-and as the native twin's guard reads a plain switch-on (packaging/dgo internal/serve `plainSwitchOn`).
+and as the native twin's guard reads a plain switch-on (platform-base/app-management/core `plainSwitchOn`).
 
 Run: python -m pytest platform-base/app-management/test_json_body.py -q      (in the app's image: it needs Flask)
 On the code before DGO-607 the refused cases fail: four routes answer 500, and the preview's catch-all answers 400

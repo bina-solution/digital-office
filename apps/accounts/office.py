@@ -26,7 +26,7 @@ ENTITIES_TOKEN = os.environ.get("ENTITIES_API_TOKEN", "")
 ROLE_HE = {"admin": "הרשאות מלאות", "member": "חבר/ה", "agent": "הסוכן של הלשכה"}
 STATE_HE = {"active": "פעיל", "invited": "הוזמן", "planned": "עוד לא בלשכה"}
 # a Telegram user id in the entity's «טלגרם» field: a part of its own (between commas or semicolons) that is only a
-# number — never a phone (+ or 0 first) and never the digits of one: «(058) 3100333» holds no id (the second reader)
+# number — never a phone (+ or 0 first) and never the digits of one: «(058) 0000001» holds no id (the second reader)
 TG_ID = re.compile(r"^[1-9]\d{4,15}$")
 
 

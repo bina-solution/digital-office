@@ -2,7 +2,7 @@
  * office-shell-env's own rules, tested with a stand-in registry: what it declares, what an agent's shell call
  * receives, and that nothing else crosses the harness's scrub.
  *
- *   node --test apps/bina-ds/plugins/office-shell-env/test/
+ *   node --test apps/azaria/plugins/office-shell-env/test/
  */
 
 import test from 'node:test'

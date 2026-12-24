@@ -19,11 +19,11 @@ import docker
 import desk
 import history
 import prune
+import windows_disk
 import requests  # the docker SDK's own transport (its dependency): a cleanup's read timeout is its exception
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import HTMLResponse, Response
 
 # ── Sentry/GlitchTip error reporting (platform standard) ──────────────────────────
 # Wired declaratively: glitchtip-push mints this service's project + deterministic DSN into
@@ -45,7 +45,6 @@ if _SENTRY_DSN:
         pass
 
 APP_ROOT = Path(__file__).parent
-STATIC_DIR = APP_ROOT / "static"
 HOST_ROOT = Path(os.getenv("HOST_ROOT", "/host/root"))
 DEPLOYMENT_PATH = Path(os.getenv("DEPLOYMENT_PATH", "/host/root/root/digital-office"))
 POLL_TIMEOUT_S = float(os.getenv("MACHINE_DU_TIMEOUT_S", "20"))
@@ -77,7 +76,6 @@ HISTORY_POINTS = int(os.getenv("MACHINE_HISTORY_POINTS", "180"))
 
 app = FastAPI(title="Automation Machine", version="0.1.0")
 app.add_middleware(GZipMiddleware, minimum_size=1024)
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 _docker_client: docker.DockerClient | None = None
 _executor = ThreadPoolExecutor(max_workers=MAX_STAT_WORKERS)
@@ -101,8 +99,11 @@ def docker_client() -> docker.DockerClient:
 
 
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+def index() -> HTMLResponse:
+    """This service has no screen: «מחשבים» draws its readings (DGO-890, DGO-4097). An old bookmark is walked there."""
+    return HTMLResponse('<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><title>מחשבים</title>'
+                        '<script>if (location.pathname.startsWith("/a/")) location.replace("/a/computers/")</script>'
+                        '<p>המסך הזה נמצא ביישום «מחשבים».</p></html>')
 
 
 @app.get("/healthz")
@@ -662,7 +663,18 @@ def _du_bytes(path: Path) -> int | None:
 _storage_measuring = False
 
 
-def _storage_overview(measure: bool = True) -> dict[str, Any]:
+def _c_drive(detail: bool = False) -> dict[str, Any] | None:
+    """C: accounted for, as Windows measured it (windows_disk.py, DGO-4072) — None where the office's disk is no file
+    on a Windows C: (no fresh host fact with C:'s figures). The facts whole: the paths stay inside `c_drive`, which
+    gives them at the storage door only."""
+    facts = windows_disk.facts_of(_power_read("host.json"), time.time())
+    if not facts or "c_total" not in facts:
+        return None
+    return windows_disk.c_drive(facts, windows_disk.read_survey_cached(POWER_DIR), windows_disk.guest_disk(HOST_ROOT),
+                                time.time(), detail)
+
+
+def _storage_overview(measure: bool = True, detail: bool = False) -> dict[str, Any]:
     """Disk use as it is now, with the last heavy measurement beside it.
 
     The heavy half — seven `du` walks and `docker system df` — takes tens of seconds on a busy
@@ -683,7 +695,9 @@ def _storage_overview(measure: bool = True) -> dict[str, Any]:
     # the last reading of it rather than touching it every 20 s all night (the second reader, DGO-2886)
     if measure or "windows" not in _windows_last:
         _windows_last["windows"] = _windows_drive()
-    return {"root": _disk_usage(HOST_ROOT), "windows": _windows_last["windows"], **heavy}
+    # C: accounted for, from what Windows measured of itself (DGO-4072): files in data/power and /sys, never the 9p
+    # mount — its totals in the overview, its largest rows on the storage door (`detail`)
+    return {"root": _disk_usage(HOST_ROOT), "windows": _windows_last["windows"], "c_drive": _c_drive(detail), **heavy}
 
 
 _windows_last: dict[str, Any] = {}
@@ -1000,27 +1014,13 @@ def _host_facts() -> dict[str, Any] | None:
     measurement any more, and nothing is shown rather than an old number.
 
     `short` is the state: less than 1 GiB free, or less than 8% — the margin under which the VM
-    starts to be starved (the two minutes of silence came at 1.7%)."""
-    doc = _power_read("host.json") or {}
-    try:
-        age = int(time.time() - float(doc["updated_at"]))
-        total, free = int(doc["mem_total"]), int(doc["mem_free"])
-    except (KeyError, TypeError, ValueError):
-        return None
-    if age > 900 or total <= 0:
-        return None
-    out = {"os": str(doc.get("os") or ""), "mem_total": total, "mem_free": free, "age_s": max(0, age),
-           "short": free < max(1 << 30, total * 0.08)}
-    # C:'s free and total bytes (platform-disk-facts.ps1), when the VM's disk is a file there: host.json measures C:
-    # only, so a .vhdx on another drive leaves them out — its letter read as lib.sh's wsl_volume reads it (C: when none)
-    m = re.match(r"(?:\\\\\?\\)?([A-Za-z]):", str(doc.get("vhdx_path") or ""))
-    try:
-        c_free, c_total = int(doc["c_free"]), int(doc["c_total"])
-        if c_total > 0 and 0 <= c_free <= c_total and (m.group(1).upper() if m else "C") == "C":
-            out.update(c_free=c_free, c_total=c_total)
-    except (KeyError, TypeError, ValueError, OverflowError):
-        pass
-    return out
+    starts to be starved (the two minutes of silence came at 1.7%).
+
+    The file's ONE reader is windows_disk.facts_of (DGO-4072): the storage scanner, its own process, reads it there
+    too. With C:'s figures it passes on what else C: holds (the vhdx, WSL's swap, the Recycle Bin, the survey) — its
+    figures, never the paths that name the person's Windows profile: this goes into every overview's `vm_host` and
+    /api/power, which other DGOs read (windows_disk.PRIVATE_HOST_KEYS)."""
+    return windows_disk.without_private(windows_disk.facts_of(_power_read("host.json"), time.time()))
 
 
 #: the office's self-update state (scripts/follow.sh writes data/follow/state), read through the host root this app
@@ -1303,7 +1303,7 @@ async def disk_probe(payload: dict | None = None) -> dict[str, Any]:
 
 @app.get("/api/storage")
 def storage() -> dict[str, Any]:
-    return _storage_overview()
+    return _storage_overview(detail=True)
 
 
 @app.get("/api/cleanup/options")

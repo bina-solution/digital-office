@@ -27,7 +27,7 @@ import owner_link  # noqa: E402
 CODE = "c0de" * 12
 LINK = "https://signin.examplen.example.co.il/setup?code=%s&rd=https://console.examplen.example.co.il/" % CODE
 TOKEN = "123456789:" + "A" * 35
-EXAMPLEN, OWNER, FROM = "examplen.client@example.com", "pm@example.com", "person82@example.com"
+EXAMPLEN, OWNER, FROM = "examplen.client@example.com", "pm@example.com", "person78@example.com"
 TIMED_OUT = "connect to gmail-smtp-in.l.google.com[93.184.216.4]:25: Connection timed out"
 
 
@@ -78,7 +78,7 @@ def body(raw) -> str:
 
 
 def test_the_invitation_is_the_card_with_azaria():
-    raw = owner_link.compose(EXAMPLEN, "person83@example.com", "לקוח לדוגמה", "הזמנה ללשכה לקוח לדוגמה",
+    raw = owner_link.compose(EXAMPLEN, "person79@example.com", "לקוח לדוגמה", "הזמנה ללשכה לקוח לדוגמה",
                              "text " + LINK, "<id@x>", owner_link.card_fields("invite", LINK, "לקוח לדוגמה", "דוגמה"))
     m = email.message_from_bytes(raw, policy=email.policy.default)
     assert m.get_content_type() == "multipart/alternative"
@@ -104,16 +104,16 @@ def no_code_in(dc):
 
 def test_mask_and_env_value():
     assert owner_link.mask(EXAMPLEN) == "n...@example.com"
-    assert owner_link.mask("8686762691") == "Telegram 86...91"
-    assert owner_link.mask("@natifr") == "Telegram @n..."
+    assert owner_link.mask("8600000091") == "Telegram 86...91"
+    assert owner_link.mask("@noname1") == "Telegram @n..."
     out = io.StringIO()
     assert owner_link.main(["--mask=-1001234567890", "--mask=" + EXAMPLEN], out=out) == 0   # a leading «-» is a value
     assert out.getvalue().strip() == "Telegram -1...95, n...@example.com"
     with tempfile.TemporaryDirectory() as d:
         env = os.path.join(d, ".env")
         with open(env, "w") as f:
-            f.write("A=person84@example.com  # the owner\nB='person85@example.com'\n")
-        assert owner_link.env_value(env, "A") == "person84@example.com" and owner_link.env_value(env, "B") == "person85@example.com"
+            f.write("A=person80@example.com  # the owner\nB='person81@example.com'\n")
+        assert owner_link.env_value(env, "A") == "person80@example.com" and owner_link.env_value(env, "B") == "person81@example.com"
 
 
 def test_mail_sent_says_where_and_never_the_code():
@@ -168,7 +168,7 @@ def test_mail_through_a_content_filter_is_followed_to_its_real_delivery():
 def test_mail_to_an_alias_is_read_by_orig_to():
     def aliased(qid, msgid, to, verdict):
         return ["x postfix/cleanup[7]: %s: message-id=%s" % (qid, msgid),
-                "x postfix/lmtp[9]: %s: to=<person86@example.com>, orig_to=<%s>, relay=dovecot, status=sent "
+                "x postfix/lmtp[9]: %s: to=<person82@example.com>, orig_to=<%s>, relay=dovecot, status=sent "
                 "(250 2.0.0 Saved)" % (qid, to)]
     rc, out = send(["--email=" + EXAMPLEN, "--from=" + FROM], FakeDC(lines=aliased))
     assert rc == 0 and out.strip() == "sent to n...@example.com", out
@@ -201,7 +201,7 @@ def test_telegram_sent_with_the_link_in_the_body_only():
         env = os.path.join(d, ".env")
         with open(env, "w") as f:
             f.write("TELEGRAM_BOT_TOKEN=your-telegram-bot-token-here\nDGO_OWNER_TELEGRAM_BOT_TOKEN=%s\n" % TOKEN)
-        rc, out = send(["--telegram=8686762691", "--env-file=" + env], urlopen=urlopen)
+        rc, out = send(["--telegram=8600000091", "--env-file=" + env], urlopen=urlopen)
     assert rc == 0 and out.strip() == "sent to Telegram 86...91", out
     assert CODE not in seen[0].full_url and TOKEN not in out
     assert json.loads(seen[0].data)["text"].count(LINK) == 1
@@ -217,9 +217,9 @@ def test_telegram_refused_and_no_bot_are_said_and_mail_is_still_tried():
         with open(env, "w") as f:
             f.write("DGO_OWNER_TELEGRAM_BOT_TOKEN=%s\n" % TOKEN)
         dc = FakeDC("sent")
-        rc, out = send(["--telegram=8686762691", "--env-file=" + env, "--email=" + EXAMPLEN, "--from=" + FROM], dc, urlopen)
+        rc, out = send(["--telegram=8600000091", "--env-file=" + env, "--email=" + EXAMPLEN, "--from=" + FROM], dc, urlopen)
         assert rc == 0 and "presses Start with the bot first" in out and "sent to n...@example.com" in out, out
-        rc, out = send(["--telegram=8686762691", "--env-file=" + os.path.join(d, "none")])
+        rc, out = send(["--telegram=8600000091", "--env-file=" + os.path.join(d, "none")])
         assert rc == 1 and "the office has no Telegram bot" in out and CODE not in out, out
 
 
@@ -311,7 +311,7 @@ def test_hook_sends_to_client_and_manager_and_no_line_or_argument_holds_the_code
     assert CODE not in printed and CODE not in argv, (printed, argv)
     assert [email.message_from_string(m)["To"] for m in messages] == [EXAMPLEN, OWNER]
     assert all("/setup?code=%s&rd=https://console.examplen.example.co.il/" % CODE in body(m) for m in messages)
-    assert all("From: examplen <person82@example.com>" in m for m in messages)
+    assert all("From: examplen <person78@example.com>" in m for m in messages)
     assert marked and not postsuper
     # sent once: the next bring-up says so and sends nothing (the marker is per code and people)
     p, argv, messages, postsuper, code, marked = run_hook("sent", "--once", runs=2)

@@ -63,6 +63,8 @@ DROP_WINDOW = 12  # the app waits ≤10 s for its view before it drops a link; a
 DEADLINE = 150    # the whole call, lock included; the adapter gives it 200 s
 LANDED = 60       # how long an idle session with a transcript nobody wrote in shows that Return sent nothing (not_landed)
 COPY_PATIENCE = 4 # how long a composer that should hold the text is asked for it again (a stalled app, DGO-2037)
+MENU_CLOSE_S = 26.0      # the longest a menu's close is waited for (covered_by): the tree answers within 30 s
+MENU_CLOSE_KEEPS = 40.0  # …and what that wait leaves of the call for the click, the paste and the send after it
 SENTINEL = "⁣drive-nothing-selected⁣"
 started = time.monotonic()
 pressed = False   # Return went into the app: from here on, an end that is not a confirmation is unknown
@@ -338,7 +340,7 @@ _tree = False   # desktop/tree, the app's accessibility tree read and pressed by
 def tree(op, **kw):
     """desktop/tree's answer, or None when the tree is not here (an office whose app has none open, a checkout the app's
     user cannot read): then every caller goes the pixel and clipboard way, as before. Asked once more per call at most."""
-    global _tree
+    global _tree, _tree_answered, _tree_silent, _tree_late, _out_of_time
     if _tree is None:
         try:
             import importlib.machinery, importlib.util   # noqa: E401
@@ -350,18 +352,160 @@ def tree(op, **kw):
     if _frame and op != "ping":                   # a pop-out's call: every question in ITS window (DGO-3303)
         kw.setdefault("frame", _frame)
         kw.setdefault("title", _title)
+    if _tree and _tree_silent and left() <= keeps(TREE_BACK_S):
+        _tree = False                             # silent at its last question, and the call is late: off, unasked — the
+                                                  # clock is read BEFORE an ask that may cost a server's start (the reader)
+    if _tree and _resumes and left() < ASK_UNTIL:
+        # a start that leaves what it reached puts NO question this late (the reader, DGO-3982): answered here as the
+        # server answers one that came to it too late — nothing asked, nothing pressed — and the call ends on its clock
+        _tree_late = _out_of_time = True
+        return {"ok": False, "why": "late", **({"pressed": False} if op == "press" else {})}
     a = _tree.ask(op, **kw) if _tree else None
+    if _tree:                                     # a question was put: did it end with a word about the page?
+        _tree_late = no_verdict(a)
     if a is None or a.get("why") in ("bus", "app"):
-        _tree = False
+        # A tree that never answered in this call is not here: off, and every caller goes the old way. One that DID
+        # answer and is silent now is asked again at the next question — its server ends on «bus»/«app» so that the next
+        # question starts one that finds them afresh (tree.serve) — while the call keeps TREE_BACK_S (read above, before
+        # that question). Turned off for the rest of the call at its first silence, every click after it was refused
+        # «the tree stopped answering» with 100 s of the call unused (2026-12-22 20:07:03Z, msg 7276; DGO-3982)
+        if not (_tree and _tree_answered):
+            _tree = False
+            _tree_late = False                    # no tree here at all: what the old way then says IS its verdict (the
+                                                  # reader: latched, a DGO with no tree left every refusal's text in the box)
+        _tree_silent = True
         return None
-    global _tree_answered
-    _tree_answered = True                         # this call's tree is here: its silence later is never «no tree»
+    _tree_answered, _tree_silent = True, False    # this call's tree is here: its silence later is never «no tree»
     if op in ("state", "focus") and a.get("buttons"):   # a composer read: what it shows of the plan (DGO-3091)
         note_usage(a)
     return a
 
 
 _tree_answered = False   # the tree answered in this call (DGO-3491): covered_by then fails CLOSED when it goes silent
+_tree_silent = False     # …and it gave no answer to this call's LAST question (None, «bus», «app»)
+TREE_BACK_S = 60.0       # with this much of the call left or less, a tree gone silent is off for the rest of it, as
+                         # before: a refusal's own steps, which read no clock, then cost nothing at it
+
+# A START THAT ENDS LATE LEAVES WHAT IT REACHED (DGO-3982). The owner, 2026-12-23: «זה בעייה בנתב — לא משנה כמה משאבים
+# יש זה אמור לעבוד 100%». Measured that day on the HP, 11:00–14:10Z: 2 starts made and 22 refused; of 35 refusals 23
+# were ONE read the app did not answer in time (12 «the screen could not be read», 11 the text not read back from the
+# box) — and each refusal then UNDID the start (the model put back, the text taken out: up to 110 s of screen acts that
+# read no clock), so the try after it began at the link again, the app mounted the New page afresh and cleared its
+# folder. More than half of every call was kept for that undo (COVER_KEEPS, FILL_KEEPS, CLICK_KEEPS, TAKE_BACK_S), so a
+# screen not read 57 s into a 150 s call was no longer asked. A slow app made every start fail, where it should only
+# have made it slow. So, for a start (`_resumes`, set by new):
+#  · no step keeps time for those after it, nor for an undo: `keeps(s)` is LATE_KEEPS — the answer's own time;
+#  · a refusal that is no verdict about the page (ends_late) undoes NOTHING: the text stays in the box, the folder and
+#    the model as chosen, the answer says `left` and `resumes` — and the model the page had is kept in the driver's own
+#    record (keep_was), not said in the answer (the adapter puts a model back the moment an answer names one);
+#  · the next call with the same text opens no link when that text still rests on the New page the app shows
+#    (resting_here): no mount, so the folder stays; every step after reads first and presses only what is missing.
+# The relay already sends such a start once more («left-in-composer», once_more), with the very same text.
+# A refusal that IS a verdict (a dialog up, a draft of the owner's, another page, a mode to confirm, a model the app
+# does not offer) is undone as it always was. Every other verb is as it was; so is the warm pool's priming and a start
+# with files, each refused and undone as ever (new).
+_resumes = False         # this call is such a start
+_tree_late = False       # this call's LAST question to the tree ended with nothing said about the page (no_verdict)
+_copy_silent = False     # the clipboard's read of the box was not answered at all (fill)
+_out_of_time = False     # a step of this call gave up on the call's clock, not on an answer
+LATE_KEEPS = 30.0        # no step waits again with less of the call left: the longest ask (COVER_ASK_S, 48 s: a server
+                         # started afresh) then ends 168 s into the call, inside the 200 s the adapter gives it. Send
+                         # itself is pressed whenever the page is ready: a start the call could not see recorded is
+                         # followed by its caller («not-confirmed»), a text left ready is nobody's
+# THE CALL'S CLOCK in such a start. A step is a row of questions (the model: the page read, set_model up to MODEL_TRIES
+# times, the focus), so the clock is read where each question is PUT, not only where a step begins (the reader: gated
+# by its step alone, a model begun 140 s into the call ended at 213–237 s):
+#  · no question is put to the tree later than ASK_UNTIL — 165 s into the call (tree). In its last LATE_KEEPS no server
+#    is started for one (TREE_BACK_S), so the longest is the tree's own bound, 30 s, and ends by 195 s;
+#  · «Send» is pressed down to that same moment, whenever the page is ready, and not after it (out_of_time);
+#  · a verdict read with less than UNDO_KEEPS left is left as reached too (ends_late): its undo — the model put back,
+#    the screen read, the text taken out, 107 s when each waits its whole wait — reads no clock. The next call reads
+#    the same verdict with the time to undo it.
+# Never into the adapter's 200 s, where a call is killed and read as «may or may not have been delivered» — which
+# nobody sends again.
+ASK_UNTIL = -15.0
+UNDO_KEEPS = 60.0
+FOLDER_TRIES = 3         # how often a start asks for its folder when the answer was late (start_folder)
+MODEL_TRIES = 4          # …for its model (choose_model), the first two as ever
+SEND_ASKS = 6            # …and for «Send», a press its server says it did not make (enter), PRESS_ASKS elsewhere
+RESUME_ASK_S = 30.0      # how long the page of a start that goes on is asked for, when the tree is late (resting_here)
+RESUME_KEEPS = 70.0      # …and what its last ask must leave: itself (≤ 24 s), then the link's way if it says no, which
+                         # hands a link only with DROP_WINDOW + 30 s left (delivered_link) — else «the app kept dropping
+                         # the link» was said of a link never handed (the reader)
+_went_on = False         # this call opened no link: it goes on from the page an earlier call left (resting_here)
+
+
+def keeps(s):
+    """What a step leaves of the call behind it: `s` — or, in a start that leaves what it reached, the answer's own."""
+    return LATE_KEEPS if _resumes else s
+
+
+def no_verdict(a):
+    """Did a question to the tree end with nothing said about the page: no answer at all, a server gone or still on an
+    earlier question («bus», «app», «busy»), an act sent and not heard («unknown»), a question its server refused as
+    late, the app not answering inside the server (TREE_LATE), or an act that ran out of its own time."""
+    if a is None:
+        return True
+    if a.get("ok"):
+        return False
+    why = str(a.get("why") or "")
+    return (why in ("bus", "app", "busy", "unknown", "late") or why.startswith(TREE_LATE)
+            or why.startswith("TimeoutError") or why.startswith("out of its time"))
+
+
+def app_unheard():
+    """Is the tree here, and did the app NOT answer its last question in this call: no verdict (no_verdict) — or a
+    tree that answered earlier in this call, went silent, and was turned off for what is left of a late call (tree)?
+    Then no key and no click goes into the app (fill, take_back): an app that is not answering the tree does not
+    answer those either, and the app kills a page that does not answer it. Never true on a DGO whose app has no
+    tree (one that never answered in this call): the clipboard's way is that DGO's own."""
+    return bool((_tree and _tree_late) or (_tree_answered and _tree_silent))
+
+
+def ends_late():
+    """Is a start's refusal no verdict about the page — the tree's last word, the clipboard's, or the clock's (a
+    verdict with too little of the call left for its undo is the clock's: UNDO_KEEPS)?"""
+    return _resumes and (_tree_late or _copy_silent or _out_of_time or left() < UNDO_KEEPS)
+
+
+def out_of_time(step, keep):
+    """In a start that leaves what it reached: why `step` is not begun — less than `keep` of the call is left — or None."""
+    global _out_of_time
+    if _resumes and left() < keep:
+        _out_of_time = True
+        return f"this call's time ran out before {step}"
+    return None
+
+
+def left_as_reached(why):
+    """A start's late end (ends_late): nothing is undone. The text stays in the New page's box (`left`, as any text
+    typed and not sent), its folder and its model as chosen; the model and the effort the page had before are kept in
+    the driver's own record for the call that ends this start (keep_was) and NOT said here — the adapter puts a model
+    back the moment an answer names one, which is the undo this leaves out. `resumes`: the same text asked again goes
+    on from this page (resting_here)."""
+    keep_was(_was, _was_effort)
+    return out(False, code="not-sent", resumes=True,
+               error=f"nothing was sent: {why}; the New page is left as it was reached, and the next call goes on from there")
+
+
+def resting_here(text):
+    """Does this start's own text rest on the New page the app still shows — left by an earlier call of this driver
+    that ended late: the driver's record names this very text for the New page, the app's log shows the New page, and
+    the tree reads that page with this text in its box? Then no link is opened: a link mounts the page afresh, and the
+    app clears its folder at every mount. A tree that is late is asked again for RESUME_ASK_S; no tree, another page
+    or another text: the link's way, as ever."""
+    kept = left_text(None)
+    if not (_resumes and kept and words(kept) == words(text) and shown_session() == "null"):
+        return False
+    end = time.monotonic() + RESUME_ASK_S
+    while left() >= RESUME_KEEPS:                 # never an ask that would leave the link's way no time (the reader)
+        st = tree("state", page="new")
+        if st and st.get("ok"):
+            return bool(st.get("page_ok")) and words(st.get("text") or "") == words(text)
+        if not (_tree and _tree_late) or time.monotonic() >= end:
+            return False
+        time.sleep(1.0)
+    return False
 
 
 def pid_of(sid):
@@ -381,9 +525,47 @@ def tree_ready(page, pos, until, want=None):
     return False
 
 
+LINK_KEEPS = 80.0   # what the wait for a page shown late leaves of the call: the folder, the fill, the model, the focus,
+                    # Send, and the app's record after it
+
+
+def late_page(page, pos):
+    """A link's window passed quietly — nothing dropped — and the tree still shows ANOTHER page: the app has not got to
+    the link yet. → True: go on; False: the app dropped it meanwhile, and it is handed again.
+
+    DROP_WINDOW is how long the app waits before it DROPS a link, not how long it takes to get to one. Measured on the
+    HP 2026-12-22, in the app's own log: a link taken at 21:54:40 and the New page shown at 21:55:08, 28 s later;
+    22:05:51 → 22:06:28, 37 s — its main process stalled for seconds at a time between («event-loop-stall», 3,400 of
+    them that day). Read as delivered after the window, both starts went on to a page that was not theirs and were
+    refused «the app shows another page» (msg 7269, msg 7276), and each one's second start failed too (DGO-3982).
+    So the page is waited for — the link is never handed twice while the first may still be taken — for as long as the
+    tree says another page is up, the app's log says no drop, and the call keeps LINK_KEEPS for the rest of it (one
+    read of a slow tree may take FOCUS_ASK_S of that). A tree that is not here, or says anything else (no composer, a
+    window, busy), is not waited on: the fill decides, as before. The drop is read last, at every way out: a stalled
+    app logs it late (the reader).
+    Only for a call that FILLS a composer after its link (`filling`: new, send). The others — cancel, settings, a card,
+    the home page — never asked the tree for their page and go on after the window as they did (the reader)."""
+    pid = "new" if page == "null" else page
+    # a link that names no page (page_of: None) has none to wait for
+    while _filling and pid and left() > LINK_KEEPS and not dropped_since(pos):
+        t = tree("state", page=pid)
+        if not (t and t.get("ok") and not t.get("page_ok")):
+            break
+        time.sleep(0.5)
+    return not dropped_since(pos)
+
+
+_filling = False   # this call puts a text in a composer after its link (new, send): only such a call waits in late_page
+
+
+def filling():
+    global _filling
+    _filling = True
+
+
 def delivered_link(url, want=None):
     """Send the link; True once the app shows its page drawn, or once the window in which it could still drop it has
-    passed quietly.
+    passed quietly — and the tree does not show another page still up (late_page).
 
     Two ways faster than the whole window, both on the app's own word (DGO-3302): a session the app's log ALREADY
     shows gets no link at all (it would change nothing, and the app logs nothing for it: measured on the Dell
@@ -402,7 +584,7 @@ def delivered_link(url, want=None):
         if r or (r is None and page_ready(pos, page, until)):
             return True
         time.sleep(max(0.0, until - time.monotonic()))
-        if not dropped_since(pos):
+        if not dropped_since(pos) and late_page(page, pos):
             return True
     return False
 
@@ -542,15 +724,52 @@ def press(*keys, settle=0.3):
 _sending = None   # the message this call is about to send (new, send, send_popout): enter's press checks the box holds it
 
 
+PRESS_ASK_S = 12.0   # «Send»'s press is waited for this long and the tree's own 4 s more (tree.ask): 16 s — and, its
+                     # server started first (once after its file changed), tree.START_WAIT more
+PRESS_ASKS = 3       # how often a press its server says it did NOT make is asked, the first one counted
+ENTER_KEEPS = 70.0   # what such an ask leaves of the call: the app's record of the message is waited for LANDED seconds
+# A press whose answer was not heard in its wait is asked what became of it (tree's `outcome`): OUTCOME_S and the
+# client's own 4 s, while the call keeps OUTCOME_KEEPS — a message to a session, whose refusal here is said at once
+# (send, send_popout): the ask ends with 15 s of the call left. A START keeps OUTCOME_KEEPS_NEW: its refusal puts the
+# model back and takes the text back (TAKE_BACK_S at its longest, every question waiting its whole wait), which then
+# ends 15 s before the 200 s the adapter gives the call (the model's step is not kept for: the reader). Later than
+# that an unheard press stays «unknown», as it was.
+OUTCOME_S, OUTCOME_KEEPS, OUTCOME_KEEPS_NEW = 8.0, 27.0, 42.0
+
+
 def enter(sid=None):
     """Send: the composer's own «Send» pressed by name on this very page (DGO-3301), else Return. Nothing is pressed
-    again after it — nor after a press whose answer was lost («unknown»: said() decides). A string: the tree saw
+    again after it — nor after a press whose answer was lost («unknown»: said() decides). A press the server says it
+    did NOT make, the app late under its reads, is asked again (PRESS_ASKS), and one not heard in its wait is asked
+    about (`outcome`). A string: the tree saw
     ANOTHER page, or a composer that does not hold exactly the message being sent (`_sending`) — nothing was pressed
     (DGO-3303: two windows titled alike, or one read while the tree still lagged the window manager, never get another
     session's box sent)."""
     global pressed
     text = _sending
-    t = tree("press", name="Send", page=pid_of(sid), **({"text": text} if text is not None else {})) if _tree else None
+    # (a start that leaves what it reached asks more often, and down to what the press itself needs: keeps, DGO-3982)
+    asks = SEND_ASKS if _resumes else PRESS_ASKS
+    for n in range(asks):
+        # asked with PRESS_ASK_S of wait, not the tree's bare 4 s: the server reads the page, the box and its row before
+        # it presses — 8.7 s on the HP 2026-12-23 07:55:17Z, when its answer («timeout from dbind», nothing pressed)
+        # left after the 4 s and was read here as «unknown»: the message rested in the box, never to be sent again
+        ask_id = os.urandom(16).hex()             # this question's own name: what became of it can be asked (below)
+        t = tree("press", name="Send", page=pid_of(sid), timeout=PRESS_ASK_S, id=ask_id,
+                 **({"text": text} if text is not None else {})) if _tree else None
+        if t and not t.get("ok") and t.get("why") == "unknown" and left() >= (OUTCOME_KEEPS if sid else OUTCOME_KEEPS_NEW):
+            # not heard in its wait: the server is asked what became of THAT question, and says it the moment it has
+            # answered it — 08:19:39Z the same day, 16.7 s of reads and nothing pressed, read here as «may have been
+            # pressed». Whatever is not its own answer to that very question leaves «unknown» as it is
+            was = tree("outcome", of=ask_id, timeout=OUTCOME_S)
+            if was and was.get("ok") and isinstance(was.get("was"), dict):
+                t = was["was"]
+        # …and asked AGAIN only where the server itself says it pressed nothing (`pressed` False: tree.press) because
+        # the app did not answer its reads in time — never after «unknown», never for another page or another text
+        again = (bool(t) and not t.get("ok") and t.get("pressed") is False
+                 and (tree_late(t) or t.get("why") == "late"))
+        if not again or n == asks - 1 or left() < keeps(ENTER_KEEPS + PRESS_ASK_S + 4):
+            break
+        time.sleep(0.4)
     if t and t.get("why") in ("page", "window"):  # another page — or, for a pop-out, not its window (DGO-3303)
         return "the app shows another page than this session; nothing was sent — try again"
     if t and t.get("why") == "text":
@@ -562,7 +781,9 @@ def enter(sid=None):
         why = None if t is None and not _tree_answered else str((t or {}).get("why") or "the tree stopped answering")
         if why is not None:
             ok_return = why.startswith("no button") and covered_by() is None
-            if ok_return and _closed_menu:        # a menu closed by its button holds the focus: Return would reopen it —
+            # (…and a start that goes on from the page an earlier call left opened no link: the focus is where that call
+            # left it — a menu's button, the model's: `_went_on`, the reader of DGO-3982)
+            if ok_return and (_closed_menu or _went_on):   # a menu closed by its button holds the focus: Return would reopen it —
                 f = tree("focus", page=pid_of(sid))   # the box focused by name and read first (the fourth reader)
                 ok_return = bool(f and f.get("ok") and f.get("focused"))
             if not ok_return:
@@ -622,6 +843,18 @@ def covered_by():
     global _closed_menu
     # a whole-app read takes its time under load: its socket waits 6 s + tree.READ_GRACE (the reader; DGO-3960)
     o = tree("overlay", timeout=6)
+    # A screen that could not be READ — a server busy or silent, the bus timing out under a stalled app — is read again,
+    # in a call that fills a composer (new, send), COVER_ASKS times at most and only while the ask itself (COVER_ASK_S:
+    # a server started afresh, then its read) would leave COVER_KEEPS behind it. One unread screen ended the owner's
+    # message at once, 49 s into its call (2026-12-22 20:07:03Z, msg 7276; DGO-3982). A menu or a dialog READ up is an
+    # answer, not this.
+    # (a start that leaves what it reached keeps no time for what follows, and counts no asks: keeps, DGO-3982)
+    for _ in range(10 ** 6 if _resumes else COVER_ASKS):
+        unread = (o is None and _tree_answered and bool(_tree)) or (o is not None and not o.get("ok"))
+        if not (_filling and unread and left() > keeps(COVER_KEEPS + COVER_ASK_S)):
+            break
+        time.sleep(1.0)
+        o = tree("overlay", timeout=6)
     if o is None:
         return "the screen could not be read: the tree stopped answering — nothing clicked" if _tree_answered else None
     if not o.get("ok"):
@@ -629,14 +862,23 @@ def covered_by():
     if o.get("dialog"):
         return "a dialog is up over the app («" + "», «".join(o["dialog"]) + "») — nothing clicked"
     if o.get("menu"):
-        c = tree("close_menu", timeout=4)
+        # its close is waited for as long as this call can give it (DGO-3979, the reader of 05958dcfe): asked with 4 s
+        # the tree had 7 s less its two reads before the press, so reads of 2.4 s left no look, and a menu that had
+        # closed was still a refusal. At most 26 s (the tree's own bound is 30), and never the time the rest of the
+        # call needs. Asked ONCE: a second press on a menu that closes late would open it again
+        c = tree("close_menu", timeout=min(MENU_CLOSE_S, max(4.0, left() - MENU_CLOSE_KEEPS)))
         if not (c and c.get("ok")):
             return f"a menu is up over the app and did not close ({(c or {}).get('why') or 'no tree'}) — nothing clicked"
         _closed_menu = True                       # its button now holds the focus: a Send that follows focuses the box
     return None
 
 
+COVER_ASKS = 8           # how often a screen that could not be read is read again (covered_by), a second apart
+COVER_KEEPS = 45.0       # …what the last of those asks leaves of the call: the click, the paste, the model, Send
+COVER_ASK_S = 48.0       # …and what ONE of them may cost: a server that ended is started afresh (tree.START_WAIT),
+                         # then the read's own 6 s and a read's grace (the reader)
 _closed_menu = False     # covered_by closed a menu in this call (DGO-3491): the focus is on that menu's button
+_was_effort = None       # …and the effort it showed, when this call changed it (DGO-3976): on every answer too
 _was = None              # the model the New page showed before this call changed it (DGO-3491): on every answer
 _set_unknown = False     # a set_model of this call was sent and not answered: no inline restore after it
 
@@ -773,7 +1015,7 @@ def clipboard_again():
 
 _hand = None      # the driver's lock while this call holds the hand (main, new and send); let go by hand_free
 NEW_LEAVE_S = 3.0  # a start keeps the hand until the app leaves the New page for its session, at most this long
-OPEN_WINDOW_S = 20  # the tree's open_window: its socket waits this and 4 s more, past its own ~17 s (DGO-3303)
+OPEN_WINDOW_S = 20  # the tree's open_window: its socket waits this and 4 s more, past its own ~17 s — 22 at most (DGO-3303)
 
 
 def hand_free():
@@ -830,20 +1072,59 @@ def _left_places():
     return {str(j.get("id") or NEW_PAGE): str(j.get("text") or "")} if "text" in j else {}
 
 
-def _left_keep(places, noted=None, at=None):
+def _left_keep(places, noted=None, at=None, was=None):
     # written aside and renamed: a call killed mid-write never leaves a file that loses every place at once (the reader)
     # `noted`: the place written now — noted by this call, at this time, or at `at` (an earlier note's, kept: keep_left)
+    # `was`: the New page's own model and effort (keep_was) — carried as the file has them unless given here ({}: none)
     kept = dict(list(places.items())[-LEFT_KEEP:])
     since = {k: v for k, v in _left_since().items() if k in kept}
     if noted:
         since[noted] = at if at is not None else {"at": round(time.time(), 1), "by": _call}
+    was = left_was() if was is None else was
     tmp = "%s.%d" % (LEFT, os.getpid())
     try:
         with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-            json.dump({"places": kept, "since": since}, f, ensure_ascii=False)
+            json.dump({"places": kept, "since": since, **({"was": was} if was else {})}, f, ensure_ascii=False)
         os.replace(tmp, LEFT)
     except OSError:
         pass                                      # only the recovery is lost: the next call refuses, as before
+
+
+def left_was():
+    """{model, effort}: what the New page showed before a start of this driver that ended late changed it (keep_was) —
+    the page's OWN, which the call that ends that start says or puts back. {} when none is kept."""
+    try:
+        with open(LEFT, encoding="utf-8") as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    w = j.get("was") if isinstance(j, dict) else None
+    return {k: v for k, v in w.items() if k in ("model", "effort") and isinstance(v, str) and v} if isinstance(w, dict) else {}
+
+
+def keep_was(model, effort):
+    """Keep what the New page showed before this start changed it — a start that ended late and put nothing back
+    (left_as_reached). None of both: nothing is kept."""
+    was = {**({"model": model} if model else {}), **({"effort": effort} if effort else {})}
+    with _left_locked():
+        if was != left_was():
+            _left_keep(_left_places(), was=was)
+
+
+def drop_was():
+    """What was kept of the New page's own model and effort is this call's answer's now (said in it, or put back):
+    forgotten here, so no later start says it again."""
+    with _left_locked():
+        if not left_was():
+            return
+        places = _left_places()
+        if places:
+            _left_keep(places, was={})
+        else:
+            try:
+                os.unlink(LEFT)
+            except OSError:
+                pass
 
 
 @contextlib.contextmanager
@@ -985,13 +1266,26 @@ def read_back(want=None, patience=None):
 
 def fill(text, prefilled, sid=None):
     """Leave the composer holding exactly `text`, focused; or say why not. The clipboard is put back."""
-    global _restore, typed
+    global _restore, typed, _copy_silent
     old = clip_get()
     _restore = old
     try:
         got = tree_fill(text, prefilled, sid)
         if got is not False:
             return got
+        if app_unheard():
+            # THE TREE IS HERE AND THE APP DID NOT ANSWER IT: NO KEY AND NO CLICK GOES INTO SUCH AN APP (DGO-3982).
+            # What follows is the clipboard's way — a click by measure, select-all and a copy, twice, a paste — and
+            # each of them is an input the app's page must answer. An app that is not answering the tree does not
+            # answer those either, and the app KILLS a page that does not answer it («Main webview is unresponsive,
+            # will kill it», its main.log), then loads it again: 24–103 s each time, its tree empty meanwhile. The
+            # HP, 2026-12-23 22:39–23:53Z: 12 such kills in 80 minutes, 11 of them within 50 s of a question the
+            # tree was not answered; in the 110 minutes before, with a slow app asked nothing, one. So the
+            # clipboard's way is for a DGO whose app has no tree (one that never answered in this call) and for
+            # a box the tree READ and this call cannot use — never for an app that is not answering. Nothing is
+            # pressed here; `typed` stays what it was (a link's text, or a paste tree_fill made, may be in the box).
+            return ("the composer%s was not read — the app did not answer the tree%s, and nothing is pressed in an "
+                    "app that is not answering" % (" the link filled" if prefilled else "", tree_said()))
         if not prefilled:
             click_composer()
             left_here = resting_text(sid)
@@ -1063,8 +1357,9 @@ def fill(text, prefilled, sid=None):
                 return ("the text is not in the composer: the box holds only the driver's own read-back marker (read by "
                         "the tree), which the next call replaces — nothing of the text rests there")
             typed = (not answered) or bool(words(got))
-            return (f"the composer the link filled did not give the text back — {gave(got, answered, text)}" if prefilled
-                    else "the text is not in the composer (the click did not land in it)")
+            _copy_silent = not answered           # a read nobody answered says nothing of the box (ends_late, DGO-3982)
+            return (f"the composer the link filled did not give the text back — {gave(got, answered, text)}{tree_said()}"
+                    if prefilled else "the text is not in the composer (the click did not land in it)")
         typed = True                              # the text IS there: from here a refusal may leave it, unsent
         press("End", settle=0.1)                  # collapse the selection: Return then sends (after it, in key order)
         return None
@@ -1077,13 +1372,27 @@ def tree_fill(text, prefilled, sid):
     from the box itself (its words, and Send shown) — no click by measure, no clipboard read-back, no marker, no
     paste margin. None or a refusal, as fill answers; False: the tree is not here or did not see the text arrive
     within the patience — fill's own way then decides (it finds a text it pasted as its own, never a second copy).
-    ANOTHER page shown is a refusal, never the pixel way onto it (second reader)."""
+    ANOTHER page shown is a refusal, never the pixel way onto it (second reader).
+    The focus is asked as a start's is (focus_named), and the text THIS call pasted is waited for as a link's is
+    (link_text, `was`) — each was asked once, and the one answer sent the message the click's way: on the HP
+    2026-12-23 a focus read «not focused» in 0.3 s (07:11:49Z) and in 0.9 s (04:28:44Z) with 11 s of its question
+    unused, and a pasted text had not arrived after 4 s (04:08:45Z; 07:18:14Z, when the click's way then took the text
+    back out of the box it HAD arrived in) — three of the four were refused «the text is not in the composer»."""
     global typed
     page, gone = pid_of(sid), "the app shows another page than this session; nothing was sent — try again"
     if not prefilled:
-        t = tree("focus", page=page)
+        t = focus_named(page, keeps=PASTE_UNTIL)
+        if t and t.get("ok") and t.get("page_ok") is False:   # a focus answered on ANOTHER page: never pasted into
+            return gone
         if not (t and t.get("ok") and t.get("focused")):
-            return gone if t and t.get("why") == "page" else False
+            if t and t.get("why") == "page":
+                return gone
+            if _focus_asks > 1 and left() < CLICK_KEEPS:
+                # asked AGAIN, and now too late in the call for fill's own way (CLICK_KEEPS): said as it is — nothing was
+                # pasted (the reader: five asks of a slow app, then the click's way and its refusal, ended 226 s into a
+                # call given 200). Asked once, fill's own way decides whenever that is, as it always did
+                return f"the composer did not take the focus by name ({(t or {}).get('why') or 'not focused'}); nothing was pasted"
+            return False
         here, left_here = t["text"], resting_text(sid)
         if words(here) and not ours_here(here, text, left_here):
             return "the composer is not empty (a draft of the owner's, or the click did not land in it)" + others(sid, text)
@@ -1091,11 +1400,99 @@ def tree_fill(text, prefilled, sid):
         note_left(sid, text)
         press("ctrl+a" if words(here) else "End", "ctrl+v", settle=0)
         typed = True                              # pasted: from here it may rest in that box, never pasted blind again
-    t = tree("wait", text=text, page=page, timeout=COPY_PATIENCE)
+    t = link_text(text, page) if prefilled else link_text(text, page, was=here)
     if not (t and t.get("ok")):
-        return gone if t and t.get("why") == "page" else False
+        if t and t.get("why") == "page":
+            return gone
+        if not prefilled and left() < CLICK_KEEPS:
+            # too late in the call for fill's own way — its reads and its refusal need CLICK_KEEPS — and its paste beside
+            # one still on its way is the message twice: said as it is, and the text is taken back by the caller
+            return f"the text was pasted and the composer does not show it yet{tree_said()}"
+        return False
     typed = True
     return None
+
+
+FILL_KEEPS = 80.0   # what the wait for a link's text leaves of the call: fill's own way where the tree gave up, the
+                    # model, the focus, Send and the app's record — or a refusal's own steps, which read no clock
+# A text THIS call pasted (tree_fill) is waited for longer than a link's: nothing comes after its wait but Send — or, the
+# text never shown, the refusal alone. Each number is the call's time LEFT, with every question waiting its whole wait:
+#  · PASTE_UNTIL: a wait is asked AGAIN only with this much left — the ask (FILL_ASK_S and its pause), then the
+#    refusal's take_back (TAKE_BACK_S), ended 15 s before the 200 s the adapter gives the call. No more is kept: the
+#    HP, 2026-12-23 08:51–08:53Z, a text of 6,107 characters pasted 48 s into its call was whole in the box 22–39 s
+#    later, each read of the box 4–17 s — a wait that stopped sooner refused a message that was arriving. (A server
+#    that must be STARTED inside that last ask, once after its file changed, is tree.START_WAIT more: not kept for.)
+#    The first wait is asked whenever the paste was made, as it always was;
+#  · CLICK_KEEPS: fill's own way is gone only with this much left — the click's read (18), the box read back (4), the
+#    paste's margin (0.6), the text read back (4), toasts closed and the click again (22), the marker's read (24), then
+#    take_back: 137.1 s, ended the same. Later than that the refusal is said at once;
+#  · TAKE_BACK_S: take_back at its longest, the clipboard's way to its end — its focus (24), the click's read (18), a
+#    copy (2), the keys and their pauses (1.8), the click's read again (18), the box read back and End (0.7).
+PASTE_UNTIL, CLICK_KEEPS, TAKE_BACK_S = 46.0, 103.0, 64.5
+FILL_ASK_S = 16.0   # what ONE such wait costs when its server is busy: its own patience and a read's grace (tree.ask);
+                    # a server that ended meanwhile is started first, tree.START_WAIT more, out of FILL_KEEPS
+SEND_LOOKS = 3      # how often a box that HOLDS the text and shows no «Send» is looked at again (link_text)
+_link_read = False  # the tree's last answer about a link's text in this call (None: no tree) — said in the refusal
+
+
+def link_text(text, page, was=None):
+    """The tree's `wait` for the text a link put in the box: its last answer, or None when the tree is not here. With
+    `was` (what the box held before, «» for nothing) it is the wait for a text THIS call pasted there (tree_fill): the
+    keys are pressed, so the text is on its way, and a box that still holds what it held is the app not there YET —
+    asked again as an empty one is, and so is a wait the app did not answer in time (tree_late: not «busy» alone) —
+    while the ask leaves PASTE_UNTIL of the call. So is a box that holds a PART of this very text: 2026-12-23
+    08:36:08Z and 08:36:19Z, a pasted 6,140 characters read as 136 and then 363 of them, «Send» shown. Any other text
+    in it ends the wait. A link's wait is as it was.
+
+    Asked once, for COPY_PATIENCE, it gave up on an app that had not got to the text yet: 2026-12-22 19:55:45Z, msg
+    7269, «the composer the link filled did not give the text back — the copy gave nothing back», 7 s after the page
+    stood and with 115 s of the call unused, while the app's main process stalled about a second in every second (its
+    own log, «event-loop-stall»). So it is asked again for as long as the tree says the app is not there YET — the
+    right page and a box still empty; or a server too busy to answer (tree.ask) — and the ask itself would leave
+    FILL_KEEPS behind it. Nothing is pressed for it.
+    A box that HOLDS the text and shows no «Send» yet is looked at SEND_LOOKS more times and no longer: on a screen
+    whose button the tree does not know by that name the state would never end, and every start would wait out its
+    call for it (the reader) — fill's own way reads the text back then, and that it ended so is said on stderr.
+    Not waited on, as before: a box that holds OTHER text (a link fills only an empty box — fill's own way takes the
+    driver's own resting text back, DGO-3711), another page, no composer, a tree that is not here."""
+    global _link_read, _out_of_time
+    no_send = 0
+    while True:
+        t = _link_read = tree("wait", text=text, page=page, timeout=COPY_PATIENCE)
+        if not t or t.get("ok"):
+            return t
+        # read BEFORE an ask that costs FILL_ASK_S (a start that leaves what it reached keeps only the answer's own time,
+        # and says that its wait ended on the clock: keeps, ends_late — DGO-3982)
+        if left() < keeps(FILL_KEEPS + FILL_ASK_S if was is None else PASTE_UNTIL):
+            _out_of_time = _resumes
+            return t
+        here = words(t.get("text") or "")
+        if t.get("why") == "not yet" and here and here == words(text):
+            no_send += 1
+            if no_send > SEND_LOOKS:
+                print(f"drive: the {'link' if was is None else 'paste'}'s text is in the box and the tree shows no «Send» "
+                      f"after {no_send} looks — read back by the clipboard instead", file=sys.stderr)
+                return t
+        elif not ((t.get("why") == "busy" if was is None and not _resumes else tree_late(t))
+                  or (t.get("why") == "not yet"
+                      and (not here or (was is not None and (here == words(was) or here in words(text)))))):
+            return t
+        time.sleep(0.4)
+
+
+def tree_said():
+    """What the tree read when it gave up on a link's text, for the refusal — so that the refusal names its cause (a
+    box still empty, other text, no Send, a server that did not answer). Lengths only, never the words: they may be a
+    draft of the owner's, and this answer goes to logs."""
+    t = _link_read
+    if t is False:
+        return ""
+    if t is None:
+        return "; the tree was not here to read the box"
+    if t.get("why") == "not yet":
+        return (f"; the tree read the box on its page: {len(t.get('text') or '')} characters, "
+                f"«Send» {'shown' if t.get('send') else 'not shown'}")
+    return f"; the tree could not read the box ({t.get('why')})"
 
 
 def ours_here(here, text, left_here):
@@ -1140,6 +1537,10 @@ def take_back(text, sid=None):
             press("BackSpace")
             t = tree("wait", text="", page=page, timeout=2)
             return bool(t and t.get("ok"))
+        if app_unheard():
+            # the app did not answer the tree: no click by measure and no copy goes into it (fill, DGO-3982) — the
+            # text stays where it is, and the refusal says that it may rest there
+            return False
         click_composer()
         got, answered = read_back(want=text, patience=2)
         if not answered or words(got) != words(text):
@@ -1244,7 +1645,7 @@ def not_idle(sid, left_behind="", steer=False):
     if st == "waiting":
         return out(False, code="waiting", id=sid, error="the session waits on the owner"
                    + (f" ({why})" if why else "") + f"; nothing was sent{left_behind} — it is answered on its screen")
-    return out(False, code="busy", id=sid, error=f"the session is mid-turn ({st}); nothing was sent{left_behind} — send when it is idle (dgo agent wait)")
+    return out(False, code="busy", id=sid, error=f"the session is mid-turn ({st}); nothing was sent{left_behind} — send when it is idle (dgo azaria wait)")
 
 
 def transcript(rec):
@@ -1626,9 +2027,8 @@ def ready_to_send(text, meta, mode_set=False):
     """Between a composer that holds the text and Return: the settings a new session asked for, then its files; the
     text read back again after them. None, or why nothing may be sent.
 
-    On the New page only the MODE is set (its own key, Ctrl+Shift+M, whatever the page): that page's Tab order is not
-    measured yet — it may hold the folder and environment chips — so its model and effort stay the app's, and the
-    answer says what the session started with (as_set). `mode_set`: mode_first already set it, before the text."""
+    Only the MODE is set here (its own key, Ctrl+Shift+M): the model and the effort are chosen by name after it
+    (choose_model, choose_effort). `mode_set`: mode_first already set it, before the text."""
     if not meta or not any(meta.values()):        # a plain message: nothing read, nothing pressed beyond the text's own
         return None
     want = {} if mode_set else {k: v for k, v in want_of(meta).items() if k == "mode"}
@@ -1659,21 +2059,105 @@ def start_folder(meta):
     s = meta.get("set") if isinstance(meta.get("set"), dict) else meta   # where a start's settings are (choose_model's)
     own = s.get("folder") if isinstance(s.get("folder"), str) and s["folder"].startswith("/") else None
     want = own or OFFICE
-    if left() < SET_FOLDER_S + 30:                # the rest of the start needs its time (the reader): not asked
-        t = {"ok": False, "why": "too little time left in this call to set it"}
-    else:
+    global _out_of_time
+    t, sticky = {}, {}
+    for n in range(FOLDER_TRIES if _resumes else 1):
+        if left() < SET_FOLDER_S + keeps(30):     # the rest of the start needs its time (the reader): not asked
+            t = {"ok": False, "why": "too little time left in this call to set it"}
+            _out_of_time = _resumes               # the clock's word, not the page's: a folder the start NAMED and could
+            break                                 # not have for that leaves what was reached (ends_late; the reader)
         t = tree("set_folder", path=os.path.realpath(want), page="new", timeout=SET_FOLDER_S)
         t = t if t is not None else {"ok": False, "why": "no tree"}
         if t.get("why") == "unknown":             # asked, its answer lost: it may have opened its menu and pressed the
             t = {**t, "pressed": want, "opened": True}   # item — read as both (the reader, round 2)
+        sticky.update({k: t[k] for k in ("pressed", "opened") if t.get(k)})
+        # Asked AGAIN (DGO-3982: 8 of 33 answered on the HP 2026-12-23, and a start went on in a scratch folder) only in
+        # a start that leaves what it reached, only after an answer that said nothing of the page (no_verdict), and only
+        # once the screen was read with nothing up over it — covered_by closes a menu the last ask left up, by its own
+        # button. set_folder reads its button first: a folder the lost ask did choose presses nothing the second time
+        # (a menu up — one an earlier call's lost ask left — is asked again the same way, once covered_by closed it)
+        again = _tree_late or str(t.get("why") or "").startswith("a menu is up")
+        if t.get("ok") or not (_resumes and _tree and again and n + 1 < FOLDER_TRIES) or covered_by():
+            break
+    t = {**sticky, **t}                           # what an earlier ask of this call pressed or opened stays said
     if not t.get("ok"):
         print(f"[drive] the New page's folder was not set to {want}: {t.get('why')}", file=sys.stderr)
     return {**t, "asked": own}
 
 
+# What a focus asked again of a busy server leaves of the call, AFTER that ask: on to Send and the app's record — or,
+# refused, the refusal's own steps, which read no clock (the model put back, the text taken out: 84 s when each
+# question waits its whole wait) and must end inside the 200 s the adapter gives the call (the reader, DGO-3982).
+FOCUS_KEEPS = 50.0
+FOCUS_ASK_S = 24.0   # what ONE focus costs when its server is busy: the tree client's wait for a read, twice (tree.ask)
+FOCUS_HELD_S = 5.0   # a server that itself looked at the focus again for this long is not asked a second round
+_focus_asks = 0      # how often focus_named's last round asked: what its caller may do next depends on the time it took
+# The tree's words for a READ that the app, or its server, did not answer in time — nothing about the page: «busy» (the
+# server still on an earlier question), a call to the app that timed out inside the server, a read that failed twice
+# (the app's tree changed, or answered late, under both tries: a11y.Reader). Such a read is asked again while the call
+# has time (focus_named; link_text for a text this call pasted; enter, for a press its server says it did not make).
+# Measured on the HP 2026-12-23 07:41–07:43Z at load 30–49, six focus questions each
+# right after a page change: one answered «read failed twice» after 6.4 s and one «timeout from dbind» after 5.5 s.
+TREE_LATE = ("Error: atspi_error: timeout from dbind", "read failed twice")
+
+
+def tree_late(t):
+    why = str((t or {}).get("why") or "")
+    return bool(t) and not t.get("ok") and (why == "busy" or why.startswith(TREE_LATE))
+
+
+def focus_named(page, keeps=None):
+    """The box's focus BY NAME (never a click), asked until it reads focused — the tree's last answer, or None.
+    `keeps`: what an ask must leave of the call behind it — a message to a session names PASTE_UNTIL: its paste
+    and the wait for it come after, and every ask of its focus, a late server's or not, is begun only with that and
+    the ask's own FOCUS_ASK_S left. A start names none: FOCUS_KEEPS behind a late server's ask, and a focus merely
+    not held is asked down to 30 s of the call, as it was.
+
+    Asked again in these cases, each measured, and in no other:
+    · «not focused» right after a menu closed: its close settles late, and the same read a moment later says focused
+      (2026-12-15; every start at Examplef 2026-12-22, DGO-3971) — five reads, 0.4 s apart;
+    · «busy»: the server took the question and was still on an earlier one when the client's wait ended (tree.ask —
+      FOCUS_ASK_S for a read). It ended the whole start at once: 2026-12-22 16:47Z, msg 7223, «the model Opus 5.5 was
+      set, but the box could not be focused by name (busy)», the owner's message refused, and the start after it
+      failed too (DGO-3982). Taking the focus by name presses nothing and may be given twice (tree: READS), so it is
+      asked again — five asks at most, and only while the ask itself would still leave FOCUS_KEEPS behind it;
+    · any other read the app did not answer in time (tree_late): a call that timed out inside the server, a read
+      that failed twice — on the HP 2026-12-23 07:15:17Z a send's one focus was refused «timeout from dbind» with 5 s
+      of its question unused, and the message went the click's way and was refused. Asked again as «busy» is, by the
+      same gate.
+    A server that looked again ITSELF for FOCUS_HELD_S or more (its answer says `hold`: tree.focus takes and reads
+    the focus for as long as its question has time) is not asked a second round for «not focused»: its one answer
+    already was that wait. One whose hold was cut short — its question came to it late — is asked again, as before.
+    Every other answer that is not ok is said at once, as before."""
+    global _focus_asks
+    f, quiet, keeps = None, 30 if keeps is None else keeps + FOCUS_ASK_S, FOCUS_KEEPS if keeps is None else keeps
+    for n in range(5):
+        _focus_asks = n + 1
+        f = tree("focus", page=page)
+        busy = tree_late(f)
+        # never past the call's time — and the gate is read BEFORE an ask that costs FOCUS_ASK_S (the reader)
+        if n == 4 or left() < (keeps + FOCUS_ASK_S if busy else quiet):
+            break
+        held = isinstance(f.get("hold") if f else None, (int, float)) and f["hold"] >= FOCUS_HELD_S
+        if not busy and (not (f and f.get("ok")) or f.get("focused") or held):
+            break
+        time.sleep(0.4)
+    return f
+
+
 def new(text, meta=None):
-    global typed, _sending
+    global typed, _sending, _resumes, _went_on, _was, _was_effort, _tree_late, _copy_silent, _out_of_time
     meta = meta or {}
+    # a start that ends late leaves what it reached, and the same text asked again goes on from there (DGO-3982, the
+    # note above keeps()). Never the warm pool's priming (`nowait`): nobody asks its text again, so it is undone as ever.
+    # Nor a start with files: whether the files an earlier call attached still hang on the box is not read anywhere, and
+    # the call that goes on would attach them a second time (the reader) — it is refused and undone as it always was
+    _resumes = not meta.get("nowait") and not meta.get("files")
+    _tree_late = _copy_silent = _out_of_time = False   # what its refusal is read by (ends_late) is this start's own
+    # what the New page showed before an earlier start, ended late, changed it: the page's OWN model and effort, which
+    # THIS call says or puts back — on every answer from here, the failed ones too, as its own `was` is
+    kept = left_was()
+    _was, _was_effort = kept.get("model"), kept.get("effort")
     before = set(records())
     t0 = int(time.time() * 1000)
     q = urllib.parse.quote(text)
@@ -1693,14 +2177,25 @@ def new(text, meta=None):
     # (measured on Exampleu 2026-11-09, DGO-1684). Nor does the New page keep a folder: the app clears it at every
     # mount and shows «Start from scratch» (read in its code, 2026-12-15) — 120 of the app's 125 sessions here had
     # started in a scratch folder. So the folder is chosen on the page itself, by its path (start_folder), below.
-    if prefilled:                                 # the link writes it there: ours if it stays unsent (DGO-3214)
+    # this very text, noted for the New page by an earlier call that left it there: its record is that call's, and a
+    # link this call could not deliver never drops it (dropped, the text rested on as «a draft of the owner's»: DGO-3711)
+    had = bool(words(left_text(None))) and words(left_text(None)) == words(text)
+    filling()                                     # a page the app shows late is waited for (late_page)
+    goes_on = _went_on = resting_here(text)       # …and it rests on the New page the app shows: no link, no mount
+    if goes_on:
+        note_left(None, text)                     # this call's place, as a link's text is: Return forgets it
+        print("[drive] this start's own text rests on the New page the app shows: no link — it goes on from there",
+              file=sys.stderr)
+    elif prefilled:                               # the link writes it there: ours if it stays unsent (DGO-3214)
         note_left(None, text)
-    if not delivered_link("claude://code/new" + (f"?q={q}" if prefilled else ""), want=text if prefilled else None):
+    if not goes_on and not delivered_link("claude://code/new" + (f"?q={q}" if prefilled else ""),
+                                          want=text if prefilled else None):
         if prefilled and _before.get(NEW_PAGE):   # noted, never pasted: the earlier start's text it replaced rests
             keep_left(None, _before[NEW_PAGE])    # there still, the driver's own — its record kept (the reader, DGO-3711)
-        elif prefilled:                           # noted, never pasted: nothing of this call rests there (the reader)
+        elif prefilled and not had:               # noted, never pasted: nothing of this call rests there (the reader)
             drop_left(None)
         return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
+    prefilled = prefilled or goes_on              # the box holds it already, as after a link: read, never pasted again
     typed = typed or prefilled                   # the link it followed put the text in the New page's composer
     folder = start_folder(meta)                   # the office's folder (or the start's own), before the text is read
     global _closed_menu
@@ -1744,29 +2239,51 @@ def new(text, meta=None):
     # would start the session on the app's default, the very switch DGO-3491 ends (the reader)
     s = meta.get("set") if isinstance(meta.get("set"), dict) else meta
     asked = s.get("model") if isinstance(s.get("model"), str) and s.get("model") else None
-    global _was
-    was = None
+    was = kept.get("model")                       # the page's own, from a start that ended late (left_was) — else None
+    if not why and was and not asked:
+        # a start that names NO model, on a page an earlier start left on ITS model: it would begin on that one — the
+        # switch DGO-3491 ended (the reader; a DGO with no model of its own, and its pool's priming). The page's own is
+        # put back first, by name, and nothing is sent on another. Its picker leaves the focus on its button
+        r = restore_model(was, here=True)
+        _closed_menu = True
+        if r.get("ok"):
+            was = None
+        else:
+            why = (f"the model {was}, which this page had before an earlier start changed it, could not be put back "
+                   f"({r.get('why')}) — nothing was sent on another")
     if not why and asked:                         # its model, chosen by name and read back BEFORE Send (DGO-3491)
-        why, was = choose_model(asked)
+        why, changed = choose_model(asked)
+        # with one kept, the page's own model is THAT one, whatever this call read on the button — and none at all once
+        # this call has set the page to it again
+        was = (None if not why and was == model_name(asked) else was) if was else changed
     _was = was                                    # on every answer of this call from here, the failed ones too
+    # its effort, after the model (each model shows its own) and never a reason to lose the message: one that could not
+    # be set is said in the answer, with what the session was recorded on (DGO-3976)
+    asked_effort = s.get("effort") if s.get("effort") in EFFORTS else None
+    effort_why = None
+    if not why and asked_effort:
+        effort_why, changed = choose_effort(asked_effort)
+        _was_effort = ((None if not effort_why and _was_effort == asked_effort else _was_effort) if _was_effort
+                       else changed)              # a kept one, as the model's
     if not why:                                   # right before Send: nothing up over the app (the reader, DGO-3491)
         why = covered_by()
     if not why and _closed_menu:                  # it closed a menu: the focus back in the box by name, and read
         # asked again for a while: on the app's screen of 2026-12-15 a menu's close settles ~1 s late, and the focus read
         # in that time said «not focused» — 1 s later, focused (measured; the 03:07:46Z priming refused on it). Taking
-        # the focus by name presses nothing
-        f = None
-        for n in range(5):
-            f = tree("focus", page="new")
-            if not (f and f.get("ok")) or f.get("focused") or n == 4 or left() < 30:   # never past the call's time
-                break
-            time.sleep(0.4)
+        # the focus by name presses nothing (focus_named: a server too busy to answer is asked again as well)
+        f = focus_named("new")
         if not (f and f.get("ok") and f.get("focused")):
             why = f"a menu was closed and the box could not be focused again by name ({(f or {}).get('why') or 'not focused'})"
+    if why and not unconfirmed and ends_late():   # no verdict about the page: left as it was reached (DGO-3982)
+        return left_as_reached(why)
     if why:
         # a refused start leaves the New page as found — here, unless set_model answered «unknown»: then its server may
         # still be at it, and the door puts it back later by a call of its own (the fifth reader)
         restored = restore_model(was, here=True) if was and not _set_unknown else None
+        # put back here, or said in this answer: no later start says it again — but a priming's answer is read by nobody
+        # for it (the adapter's pool), so one it could not put back stays in the record for the next start (the reader)
+        if not (meta.get("nowait") and was and not (restored or {}).get("ok")):
+            drop_was()
         try:
             back = typed and take_back(text)
         except Covered:                           # its click refused: the first reason stands, the text said «left»
@@ -1776,10 +2293,17 @@ def new(text, meta=None):
             drop_left(None)                       # …so its record goes too: no later call waits on it (the reader)
         return out(False, code="mode-unconfirmed" if unconfirmed else "not-sent", error=f"nothing was sent: {why}"
                    + ("; the text was taken back out of the New page's composer" if back else ""), **put_back(restored, was))
+    why = out_of_time("Send", ASK_UNTIL)          # ready, and too late for the press itself: the next call's first act
+    if why:
+        return left_as_reached(why)
     _sending = text
     why = enter()
+    if why and ends_late():                       # «Send» not pressed for an answer that never came: left as reached
+        return left_as_reached(why.replace("this session", "the New page").replace("; nothing was sent — try again", ""))
     if why:                                       # another page shown, or a box that is not the text: nothing pressed
         restored = restore_model(was, here=True) if was and not _set_unknown else None
+        if not (meta.get("nowait") and was and not (restored or {}).get("ok")):   # (as above: a priming's is kept)
+            drop_was()
         # …and its text taken back, as every refusal above: it rested on the New page, unsent, and the door could only
         # say «may wait in the app's composer» (msg 5235, DGO-3538). take_back never touches another page's box
         try:
@@ -1798,10 +2322,12 @@ def new(text, meta=None):
             break
         time.sleep(0.2)
     hand_free()                                   # the app starts the session; waiting for it is a reading (DGO-3303)
+    drop_was()                                    # a model kept from a start that ended late is this answer's `was` now
     # what the New page showed before this changed it: the door puts it back by `drive restore` once this answers —
     # never here, after Return (the third reader: its link's own exits would read a sent start as «not sent», and the
     # door would start a second; and the hand would be held 20–45 s more)
-    extra = {"was": was} if was else {}
+    extra = {**({"was": was} if was else {}), **({"was_effort": _was_effort} if _was_effort else {}),
+             **({"effort_not_set": effort_why} if effort_why else {})}
     # which folder it started in, as the page's button read it — or why it was not set (the start went on there)
     extra.update({"folder": folder.get("folder")} if folder.get("ok") else {"folder_not_set": folder.get("why") or "?"})
     if fd:                                        # it came with the folder, and was left by its own Cancel (the reader)
@@ -1816,6 +2342,10 @@ def new(text, meta=None):
                 if refused is not None:
                     return refused
                 got = as_set(rec)
+                # the effort the session really started on, read back as its mode is: one asked and not got is said
+                if asked_effort and got.get("effort") != asked_effort:
+                    extra["effort_mismatch"] = {"asked": asked_effort, "got": got.get("effort"),
+                                                **({"why": effort_why} if effort_why else {})}
                 if asked and got.get("model") and bare(got["model"]) != asked:   # the app recorded another (DGO-3491)
                     return out(True, id=sid, **got, mismatch={"asked": asked, "got": got["model"]}, **extra)
                 # the mode the session really started in, read back as its model is (the conductor, 2026-12-15): a mode
@@ -1828,7 +2358,8 @@ def new(text, meta=None):
 
 
 def send(sid, text, meta=None):
-    global typed, _sending
+    global typed, _sending, _resumes
+    _resumes = False                              # a message to a session is never left as reached: its box is its person's
     # a going session's settings are `drive model|mode`, never a message's; `steer` (DGO-3301): a busy session takes it
     # into its running turn — typed and sent as the owner does mid-turn (measured: Return steers; Ctrl+Return queues)
     steer = (meta or {}).get("steer") is True
@@ -1849,6 +2380,7 @@ def send(sid, text, meta=None):
         sent = send_popout(sid, rec, text, steer, pop, t0)
         if sent is not None:                      # None: its own window could not be used — on the main window's way
             return sent
+    filling()                                     # its page shown late is waited for (late_page)
     if not delivered_link("claude://code/continue?" + urllib.parse.urlencode({"session": sid})):
         return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
     refused = not_idle(sid, steer=steer) or not_shown(sid, "sent")   # a turn begun meanwhile, or another page up
@@ -2227,7 +2759,8 @@ def popout(sid):
         if t and t.get("ok") and t.get("page_ok"):
             break
         time.sleep(0.2)
-    # its own waits reach ~17 s (the title bar ≤ 5, «Open in» ≤ 6, «New window» ≤ 6): the socket waits past them. An answer
+    # its own waits reach ~17 s (the title bar ≤ 5, «Open in» ≤ 6, «New window» ≤ 6) — and ≤ 3 s more for an item seen
+    # without its action, never into the last 2 s of the socket's wait (tree._item, DGO-4027): the socket waits past them. An answer
     # lost on the way («unknown»: sent, not answered) may still open the window — looked for, never left unrecorded:
     # measured 17:4xZ, a «busy» here left a window open that no record knew, and every later «New window» for that
     # session only focused it («no window appeared» ×4; DGO-3303)
@@ -2343,15 +2876,14 @@ def confirm(sid, rec, text, t0, was):
 
 
 # ── the composer's own menus and «add files» (DGO-2575; measured on the HP's app 2026-11-25, COMPOSER-MAP.md) ──
-# From the text box, Tab goes to «+», the mic, the MODEL button, the mode button; the mode menu has its own key,
-# Ctrl+Shift+M. In an open menu a number picks (the main models 1–4, the modes 1–5); «Effort ›» and «More models ›»
-# open with → and are walked with ↓ from Home. A menu here is opened and chosen in with SPACE, never Return: a focus
-# that missed lands in the text box, where Space is only a letter (the read-back then refuses to send), and Return
-# would send. Nothing here presses Esc (it would stop a running turn). Every setting is confirmed in the app's own
-# record of the session, never assumed.
+# The model and the effort are chosen BY NAME through the app's accessibility tree (desktop/tree set_model, DGO-3491;
+# set_effort, DGO-3976) and read back from their button — never by counted keys. The mode menu has its own key,
+# Ctrl+Shift+M, and in it a number picks (1–5). Nothing here presses Esc (it would stop a running turn). Every setting
+# is confirmed in the app's own record of the session, never assumed.
 ENVELOPE = "⁣bina-envelope⁣"
 MODE_KEYS = {"auto": "1", "default": "2", "acceptEdits": "3", "plan": "4", "bypassPermissions": "5"}
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+EFFORT_NAMES = {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra", "max": "Max"}   # measured 2026-12-22
 CATALOGS = os.path.join(HOME, ".claude", "cache", "model-catalog", "*-ccd.json")
 
 
@@ -2421,7 +2953,11 @@ def choose_model(mid):
     before = model_on(next((b for b in st.get("buttons") or [] if str(b).startswith("Model:")), None))
     before = before if before and before != name else None
     was = None
-    for attempt in (0, 1):
+    # asked once more after an error on the way — and, in a start that leaves what it reached, for as long as the answer
+    # says nothing of the page and the call has the time of one more ask (MODEL_TRIES at most; DGO-3982: 2 of 6 answered
+    # on the HP 2026-12-23). A model already set presses nothing; never after «unknown», as below
+    tries = MODEL_TRIES if _resumes else 2
+    for attempt in range(tries):
         t = tree("set_model", name=name, more=mid not in main, page="new", timeout=SET_MODEL_S)
         if t is None:
             return f"the model {name} could not be set: the app's tree is not here — nothing was sent on another", before
@@ -2432,13 +2968,8 @@ def choose_model(mid):
             # the focus back in the box BY NAME (never a click), and read: never on the model button at Send (the reader).
             # Asked again for a while, as after a closed menu below: the picker's close settles late, and one read right
             # after it said «not focused» on every start at Examplef 2026-12-22 while the same read by hand a moment
-            # later said focused (DGO-3971)
-            f = None
-            for n in range(5):
-                f = tree("focus", page="new")
-                if not (f and f.get("ok")) or f.get("focused") or n == 4 or left() < 30:
-                    break
-                time.sleep(0.4)
+            # later said focused (DGO-3971) — and a server too busy to answer is asked again (focus_named)
+            f = focus_named("new")
             if not (f and f.get("ok") and f.get("focused")):
                 return (f"the model {name} was set, but the box could not be focused by name "
                         f"({(f or {}).get('why') or 'not focused'}) — nothing was sent"), was
@@ -2449,10 +2980,65 @@ def choose_model(mid):
         if why == "unknown":
             global _set_unknown
             _set_unknown = True                   # its server may still be at it: nothing more asked of it in this call
-        if attempt or why == "unknown" or why.startswith("no ") or why.startswith("a dialog") or why in ("page", "composer"):
+        if (attempt == tries - 1 or why == "unknown" or why.startswith("no ") or why.startswith("a dialog")
+                or why in ("page", "composer") or _out_of_time
+                or (attempt and not (_tree_late and left() > SET_MODEL_S))):
             break
         time.sleep(1.0)
     return f"the model {name} could not be set ({why}) — nothing was sent on another", was
+
+
+def effort_name(eid):
+    """The name the app's effort menu shows for a level («xhigh» → «Extra»): its catalog's, else the one measured."""
+    for m in catalog_models():
+        for o in (m.get("thinking") or {}).get("effort_options") or []:
+            if isinstance(o, dict) and o.get("id") == eid and o.get("name"):
+                return o["name"]
+    return EFFORT_NAMES.get(eid)
+
+
+def effort_on(button):
+    """The level a «Model: …» button ends in: «Model: Opus 5.5 Extra» → «xhigh». None when it ends in none."""
+    text = str(button or "").strip()
+    return next((e for e in EFFORTS if text.endswith(" " + str(effort_name(e)))), None)
+
+
+def choose_effort(eid, page="new"):
+    """The composer's effort set to `eid` BY NAME through the tree and read back from its button (DGO-3976) — a new
+    session's before Send, a going one's at any time (nothing is typed or clicked). The app keeps its level per account
+    and a new account's is Medium, so every session of 2026-12-22 opened on it, unsaid. → (None or why it is not set,
+    the level the button showed BEFORE, when this changed it — the door puts the New page back on the office's)."""
+    global _closed_menu, _set_unknown
+    name, was, why = effort_name(eid), None, None
+    # what the rest of the call needs after a try (≤ 24 s): the look right before Send, Send, and the app's record of the
+    # session read (a start answered with no id was started all the same) — said instead, never a late Send
+    need = 75 if page == "new" else 45
+    # what the button shows before anything is pressed, as choose_model reads it: an answer lost on the way says no `was`,
+    # and the level it may still have set would stay on the New page, unsaid (the second reader). A short look, and the
+    # time counted after it (the third)
+    st = (tree("state", page=page, timeout=4) if left() >= need else None) or {}
+    if left() < need:
+        return "too little time left in this call to set it", None
+    before = effort_on(next((b for b in st.get("buttons") or [] if str(b).startswith("Model:")), None))
+    before = before if before != eid else None
+    for attempt in (0, 1):
+        t = tree("set_effort", name=name, page=page, timeout=SET_MODEL_S)
+        if t is None:
+            return "the app's tree is not here", was or before
+        if t.get("pressed") or not t.get("ok"):   # its menu was up: the box is focused again by name before Send
+            _closed_menu = True
+        was = was or effort_on(t.get("was"))
+        if t.get("ok"):
+            return None, was
+        was = was or before                       # not set, but perhaps pressed
+        why = str(t.get("why") or "not read back")
+        if why == "unknown":
+            _set_unknown = True                   # its server may still be at it: nothing more asked of it in this call
+        # as choose_model: an error on the way is asked once more, never an «unknown» nor a definite absence
+        if attempt or why == "unknown" or why.startswith(("no ", "a dialog")) or why in ("page", "composer") or left() < need:
+            break
+        time.sleep(1.0)
+    return why, was
 
 
 def model_on(button):
@@ -2473,12 +3059,13 @@ SET_MODEL_S = 20
 def put_back(restored, was):
     """What a refused start says of the New page it changed: the inline restore's outcome, and `was` again when that did
     not put it back — so the door asks it once more (the fourth reader)."""
+    effort = {"was_effort": _was_effort} if _was_effort else {}   # its effort: the door's put-back, always (DGO-3976)
     if not restored:                              # none tried here (after an «unknown»): the door puts it back
-        return {"was": was} if was else {}
-    return {"restored": restored, **({} if restored.get("ok") else {"was": was})}
+        return {"was": was, **effort} if was else effort
+    return {"restored": restored, **({} if restored.get("ok") else {"was": was}), **effort}
 
 
-def restore_model(name, here=False):
+def restore_model(name, here=False, effort=None):
     """The New page put back as the drive found it (DGO-3491, the conductor 15:57Z: «the drive leaves the app as it found
     it»): the app carries the model chosen for a new session to its NEXT new session, so after a haiku ask the owner's
     own new sessions and the warm pool's priming would start on Haiku. `here`: a refused start, still on the New page,
@@ -2486,7 +3073,8 @@ def restore_model(name, here=False):
     (never inside the start after Return — the third reader): on a session's page the New page by its bare link, its own
     exits and lines kept inside this restore; on the New page already, only once it is STILL the New page with an empty
     box RESTORE_STILL_S later (a start sent there leaves it within NEW_LEAVE_S). Then set_model(name) by name, read
-    back — same rules, no click. → {model, ok, why?}"""
+    back — same rules, no click; then `effort`, the level the page is put back on (DGO-3976). `name` "": the model stays
+    as it is. → {model, ok, why?}"""
     if not here:
         # a call of its own, perhaps a minute later, when the owner may be at the app: a menu or a dialog up is HIS —
         # never closed, never pressed through; the put-back waits for another try (the sixth reader)
@@ -2513,38 +3101,27 @@ def restore_model(name, here=False):
             if not shown:
                 return {"model": name, "ok": False, "why": "the New page did not show"}
     main = [m["name"] for m in catalog_models() if m.get("section") == "main"]
-    t = tree("set_model", name=name, more=name not in main, page="new", timeout=SET_MODEL_S)
+    t = tree("set_model", name=name, more=name not in main, page="new", timeout=SET_MODEL_S) if name else {"ok": True}
     if not (t and t.get("ok")):
+        covered_by()                              # a menu this left up on the way is closed here, never the next call's
         return {"model": name, "ok": False, "why": (t or {}).get("why") or "the tree is not here"}
+    if effort in EFFORTS:
+        why, _ = choose_effort(effort)
+        if why:
+            covered_by()
+            return {"model": name, "effort": effort, "ok": False, "why": f"its effort: {why}"}
+        t = tree("state", page="new") or {}
+        t = {"model": next((b for b in t.get("buttons") or [] if str(b).startswith("Model:")), None)}
     return {"model": name, "ok": True, "reads": t.get("model")}
 
 
 def menu_keys(want):
-    """The keys that make the composer's menus say `want` ({model, effort, mode}); the text box has the focus."""
-    if (want.get("mode") or want.get("model") or want.get("effort")) and not MODE_SETTABLE:
+    """The key that makes the composer's mode menu say `want` ({mode}); the text box has the focus. The model and the
+    effort are never set by keys: chosen by name, through the tree (choose_model, choose_effort)."""
+    if want.get("mode") and not MODE_SETTABLE:
         # the last guard, BEFORE any key: none counted on the earlier screen (Tab ×3 may reach the mode control on this
         # one), and the mode's key never, while they are not known (the readers)
         raise Covered(MODE_OFF)
-    main, more = catalog()
-    # the model menu first, the mode last: Tab ×3 is a measured count, not a check — had it landed on the mode button,
-    # the mode's own key (Ctrl+Shift+M, a sure path) sets the mode asked for over it (second reader, DGO-2575)
-    for k in ("model", "effort"):
-        if not want.get(k):
-            continue
-        press("Tab", "Tab", "Tab"); time.sleep(0.2)
-        press("space"); time.sleep(0.7)
-        press("Home"); time.sleep(0.2)
-        if k == "model" and want["model"] in main:
-            press(str(main.index(want["model"]) + 1))
-        elif k == "model":
-            press(*(["Down"] * (len(main) + 1)), "Right"); time.sleep(0.6)
-            press("Home", *(["Down"] * more.index(want["model"])), "space")
-        else:
-            press(*(["Down"] * len(main)), "Right"); time.sleep(0.6)
-            press("Home", *(["Down"] * EFFORTS.index(want["effort"])), "space")
-        time.sleep(0.7)
-        raised_by_keys()
-        click_composer()                          # a menu still open closes on a click outside it; the box has the focus
     if want.get("mode"):
         press("ctrl+shift+m"); time.sleep(0.7)
         press(MODE_KEYS[want["mode"]]); time.sleep(0.7)
@@ -2658,14 +3235,16 @@ def attach(paths):
 
 
 def settings(sid, want):
-    """`drive model|mode local_<id>`: that session's composer menus set to `want`, while it is idle and its box empty;
-    the answer is what the app's record then says."""
+    """`drive model|mode local_<id>`: that session's composer set to `want`; the answer is what the app's record then
+    says. Its model and effort by name (by_name), its mode by the mode menu's key — only while it is idle, its box empty."""
     rec = records().get(sid)
     if not rec:
         return out(False, code="no-session", error=f"the app has no session {sid}")
     if not want:
         return out(False, code="bad-setting", error="nothing the app's menus offer was asked for")
-    if "mode" in want and not MODE_SETTABLE:      # never an unknown mode: refused at once, nothing pressed
+    if "mode" not in want:
+        return by_name(sid, want)
+    if not MODE_SETTABLE:                         # never an unknown mode: refused at once, nothing pressed
         return out(False, code="mode-unconfirmed", id=sid, error=MODE_OFF)
     refused = not_idle(sid)
     if refused is not None:
@@ -2675,61 +3254,62 @@ def settings(sid, want):
     refused = not_idle(sid) or not_shown(sid, "changed")
     if refused is not None:
         return refused
-    # a model or an effort only through the app's tree: never a blind walk of the model menu, whose last item buys
-    # usage credits (DGO-3491, issues/…-opened-a-purchase-dialog.yaml; the fourth reader)
-    if ("model" in want or "effort" in want) and tree("ping") is None:
-        return out(False, code="no-tree", id=sid, error="nothing was changed: a model or an effort is chosen only through "
-                                                        "the app's accessibility tree, and it is not here")
     global _restore
     _restore = clip_get()
-    was = as_set(rec)
     click_composer()
     if selection():
         press("End")
         return out(False, code="not-sent", id=sid, error="nothing was changed: the composer is not empty (a draft of the owner's)")
-    keys = dict(want)
-    if "model" in want:                           # by name, read back — no Tab, no Down count (DGO-3491)
-        name, (main, _more) = model_name(want["model"]), catalog()
-        t = tree("set_model", name=name, more=want["model"] not in main, page=sid, timeout=SET_MODEL_S) if name else None
-        if not (t and t.get("ok")):               # no End: in a menu still up it would light its last item, the one
-            # that buys credits (the fifth reader) — the box was read empty, nothing waits to be put at its end
-            return out(False, code="not-sent", id=sid, error=f"nothing was changed: the model {name or want['model']} "
-                                                             f"could not be set ({(t or {}).get('why') or 'not in the catalog'})")
-        keys.pop("model")
-    if "effort" in keys and not MODE_SETTABLE:
-        # the effort is set by Tab ×3 and Space, counted on the app's earlier screen; on this one they may reach its mode
-        # control («Switch to Auto») — never an unknown mode (the second reader): nothing more pressed
-        return out(False, code="not-confirmed" if "model" in want else "not-sent", id=sid,
-                   error="nothing more was changed: the effort is set by keys counted on the app's earlier screen, and on "
-                         "this version they may reach its permission-mode control")
-    if "effort" in keys:
-        if not catalog()[0]:                      # its Down count is the catalog's: none read, no walk (the fifth reader)
-            return out(False, code="not-sent", id=sid, error="nothing more was changed: the app's catalog could not be read for the effort's menu")
-        f = tree("focus", page=sid)               # the effort's keys count their Tabs from the box: focused BY NAME
-        if not (f and f.get("ok") and f.get("focused")):
-            return out(False, code="not-sent" if "model" not in want else "not-confirmed", id=sid,
-                       error="the box could not be focused by name for the effort — nothing more pressed")
-    if keys:
-        try:
-            menu_keys(keys)
-        except Covered as e:                      # a dialog its keys raised, cancelled by its own «Cancel»; or a menu up
-            # the model may be set already by name: not-confirmed then, as the effort's own refusal (the seventh reader)
-            return out(False, code="not-confirmed" if "model" in want else "not-sent", id=sid, error=f"nothing more was changed: {e}")
-    # a mode nobody asked for is put back with the mode's own key (Tab ×3 that missed the model button lands on it)
-    now = as_set(records().get(sid) or {})
-    if "mode" not in want and was.get("mode") in MODE_KEYS and now.get("mode") != was["mode"] and not MODE_SETTABLE:
-        # no mode key on this screen (MODE_SETTABLE): never pressed to put one back — said instead (the reader)
-        return out(False, code="not-confirmed", id=sid, error=f"its mode moved from {was['mode']} to {now.get('mode')} "
-                   f"and cannot be put back on this version of the app's screen — look at the app")
-    if "mode" not in want and was.get("mode") in MODE_KEYS and now.get("mode") != was["mode"]:
-        try:
-            menu_keys({"mode": was["mode"]})
-        except Covered as e:                      # said as what it is, after what did change (the sixth reader)
-            return out(False, code="not-confirmed", id=sid, error=f"its mode could not be put back: {e}")
+    try:
+        menu_keys({"mode": want["mode"]})
+    except Covered as e:                          # a dialog its keys raised, cancelled by its own «Cancel»; or a menu up
+        return out(False, code="not-sent", id=sid, error=f"nothing more was changed: {e}")
     # a key that missed its menu may be a letter in the box: NEVER erased here (a stalled copy can read a draft as
     # empty, second reader) — said, and left for the owner to see
     stray = selection(want="", patience=2)
     press("End")
+    return recorded(sid, {"mode": want["mode"]}, stray)
+
+
+def by_name(sid, want):
+    """A going session's model and effort, chosen by name on its own page and confirmed in the app's record (DGO-3491,
+    DGO-3976). No key, no click, nothing typed: a draft in its box stays as it is, and a session in a turn is changed
+    too — measured on the HP 2026-12-22 on a session mid-turn: its button read «High» after 3.1 s and its record a
+    moment later, its turn going on (the app answers on it from its next turn). Never one that waits on its person."""
+    refused = not_idle(sid, steer=True)
+    if refused is not None:
+        return refused
+    if not delivered_link("claude://code/continue?" + urllib.parse.urlencode({"session": sid})):
+        return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
+    refused = not_shown(sid, "changed")
+    if refused is not None:
+        return refused
+    # only through the app's tree: never a blind walk of the model menu, whose last item buys usage credits (DGO-3491,
+    # issues/…-opened-a-purchase-dialog.yaml; the fourth reader)
+    if tree("ping") is None:
+        return out(False, code="no-tree", id=sid, error="nothing was changed: a model or an effort is chosen only through "
+                                                        "the app's accessibility tree, and it is not here")
+    if "model" in want:
+        name, (main, _more) = model_name(want["model"]), catalog()
+        t = tree("set_model", name=name, more=want["model"] not in main, page=sid, timeout=SET_MODEL_S) if name else None
+        if not (t and t.get("ok")):
+            covered_by()                          # a menu this left up on the way is closed here, never the next call's
+            return out(False, code="not-sent", id=sid, error=f"nothing was changed: the model {name or want['model']} "
+                                                             f"could not be set ({(t or {}).get('why') or ('its button was not read in time' if name else 'not in the catalog')})")
+    if "effort" in want:
+        why, _ = choose_effort(want["effort"], page=sid)
+        if why:                                   # the model may be set already: not-confirmed then (the seventh reader)
+            covered_by()
+            if why == "unknown":                  # asked and not answered in time: the app's record says whether it took
+                return recorded(sid, want)        # (local_fa707bf0, 2026-12-22 17:41Z: on Max, and answered «not changed»)
+            return out(False, code="not-confirmed" if "model" in want else "not-sent", id=sid,
+                       error=f"{'nothing more' if 'model' in want else 'nothing'} was changed: the effort "
+                             f"{effort_name(want['effort'])} could not be set ({why})")
+    return recorded(sid, want)
+
+
+def recorded(sid, want, stray=""):
+    """The app's record of the session read until it says `want` (≤ 10 s) — the answer is what it says."""
     end = time.monotonic() + 10
     while left() > 0 and time.monotonic() < end:
         now = as_set(records().get(sid) or {})
@@ -4065,7 +4645,7 @@ def main(argv):
     if not argv or argv[0] not in ("new", "send", "cancel", "model", "mode", "popout", "unpop", "restore", "question", "answer") \
             or (argv[0] != "new" and len(argv) < 2):
         print("usage: drive new | drive send local_<id>   (the text on stdin) | drive cancel local_<id> | drive home [<folder>]"
-              " | drive model|mode local_<id>   ({model, effort} | {mode} as JSON on stdin) | drive restore <model name>"
+              " | drive model|mode local_<id>   ({model, effort} | {mode} as JSON on stdin) | drive restore <model name> [<effort>]"
               " | drive question local_<id> | drive answer local_<id>   ({option} as JSON on stdin)"
               " | drive cancel local_<id> question   (only while it waits on a question) | drive live", file=sys.stderr)
         return 2
@@ -4111,7 +4691,7 @@ def main(argv):
             if argv[0] in ("model", "mode"):
                 return settings(argv[1], want)
             if argv[0] == "restore":              # the New page put back as found, asked by the door (DGO-3491)
-                r = restore_model(argv[1])
+                r = restore_model(argv[1], effort=argv[2] if len(argv) > 2 else None)
                 return out(r["ok"], restored=r, **({} if r["ok"] else {"code": "not-restored", "error": r.get("why")}))
             if argv[0] in ("popout", "unpop"):    # a session's own window opened or closed (DGO-3303)
                 return popout(argv[1]) if argv[0] == "popout" else unpop(argv[1])
@@ -4119,7 +4699,11 @@ def main(argv):
             _call = "drive " + " ".join(argv[:2])   # what the record names as the call that left a text (DGO-3711)
             return new(text, meta) if argv[0] == "new" else send(argv[1], text, meta)
         except Exception as e:                    # an answer, never a bare traceback: was it sent or not?
-            extra = {"was": _was} if _was else {}   # a New page it changed is put back all the same (DGO-3491)
+            if argv[0] == "new" and not pressed and ends_late():   # a start's late end, as its own refusals (DGO-3982):
+                return left_as_reached(f"the driver failed ({e!r})")   # a click refused over a screen nobody read
+            if argv[0] == "new":
+                drop_was()                        # said in this answer (`was`): no later start says it again
+            extra = {**({"was": _was} if _was else {}), **({"was_effort": _was_effort} if _was_effort else {})}   # a New page it changed is put back all the same (DGO-3491)
             if pressed:
                 return out(False, code="not-confirmed", error=f"a key was pressed, then the driver failed ({e!r}) — look at the app's screen", **extra)
             return out(False, code="not-sent", error=f"nothing was sent: the driver failed ({e!r})", **extra)

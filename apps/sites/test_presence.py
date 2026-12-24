@@ -19,7 +19,10 @@ stand-in internet for the live read. It checks:
   7. a site built from a repository refuses a field with no slot — nothing written anywhere — and saves a mapped
      field's words to «זהות» alone;
   8. the site's names: a mapped name is a new active version of its slot; a language with none gets a slot of its
-     own, mapped on that language's home;
+     own, mapped on that language's home; a name is one per language (DGO-3973): the language's other pages are
+     made to say it, a WebSite node that reads no slot says the domain's name, the other languages' names join the
+     other names, a page that says another name (or a WebSite node another site name) is warned of, a name saved in
+     one language never touches another's, and a built site's pages are never written;
   9. the live read stays on the site's own hosts: a page that is not the site's is refused, a redirect to another
      host is not followed, a share picture on another host is not fetched;
  10. IndexNow sends exactly the addresses it is given, even when no cached file changed.
@@ -374,9 +377,58 @@ def main() -> int:
             f'data-da-content="{en_key}"' not in en_meta or 'content="New Name"' not in en_meta:
         bad.append(f"8: a language with no name slot gets one, mapped on its home — {SLOTS.get(en_key)}")
     alt_key = "content.website.t.alternate-names"
-    if SLOTS.get(alt_key, {}).get("text") != "A\nC" or \
+    if SLOTS.get(alt_key, {}).get("text") != "A\nC\nNew Name" or \
             f"WebSite.alternateName={alt_key}" not in MACHINE[remote(SITE, "index.html")]:
-        bad.append(f"8: other names go to a list slot mapped in WebSite.alternateName — {SLOTS.get(alt_key)}")
+        bad.append(f"8: other names go to a list slot mapped in WebSite.alternateName, the other language's name "
+                   f"among them — {SLOTS.get(alt_key)}")
+
+    # 8b — a name is one per language (DGO-3973, msg 7206): every page of the language says it, the WebSite node says
+    # the domain's, a page that says another is warned of, and a name saved in one language never touches another
+    he_pages = ("vision.html", "about.html", "wide.html", "s1.html", "s2.html", "twin.html")
+    heads = {p: presence.head_of(MACHINE[remote(SITE, p)]) for p in he_pages}
+    if any(h["og_site"] != "שם חדש" or h["slots"].get("og_site") != "identity.product.name" for h in heads.values()):
+        bad.append(f"8b: every Hebrew page says the Hebrew name, from its slot — "
+                   f"{ {p: (h['og_site'], h['slots'].get('og_site')) for p, h in heads.items()} }")
+    job = presence._jobs.get("t") or {}
+    if job.get("what") != "connect" or job.get("count") != 6 or job.get("total") != 6 or job.get("failed") \
+            or not any(f"https://{HOST}/vision.html" in s for s in SENT):
+        bad.append(f"8b: the language's other pages are written in the background, then sent to IndexNow — {job}")
+    en_about = remote(SITE, "en/about.html")
+    MACHINE[en_about] = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>About | New Name</title>'
+                         '<meta property="og:site_name" content="Old Name"><script type="application/ld+json">'
+                         '{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Other Site",'
+                         '"alternateName":["X"]}]}</script></head><body><h1>x</h1></body></html>')
+    fake_sync(SITE)
+    st, d = ask("GET", "/api/sites/t/presence")
+    pages = {p["path"]: p for p in d.get("pages") or []}
+    names = {n["lang"]: n for n in (d.get("identity") or {}).get("names") or []}
+    if {"other_site_name", "other_website_name"} - set(codes("en/about.html")) or \
+            (names.get("en") or {}).get("other") != 1 or (names.get("en") or {}).get("other_name") != "Old Name" or \
+            (names.get("he") or {}).get("website", {}).get("other") != 1 or (names.get("he") or {}).get("other"):
+        bad.append(f"8b: a page that says another name, and a WebSite node that names the site otherwise, are warned of "
+                   f"— {codes('en/about.html')} {names}")
+    if {"other_site_name", "other_website_name"} & set(codes("vision.html")):
+        bad.append(f"8b: a page that says its language's name is not warned of — {codes('vision.html')}")
+    he_before = {p: MACHINE[remote(SITE, p)] for p in he_pages}
+    he_slot = SLOTS["identity.product.name"]["text"]
+    st, r = ask("POST", "/api/sites/t/presence", {"identity": {"names": {"en": "Newer Name"}}})
+    wait_after("t")
+    h = presence.head_of(MACHINE[en_about])
+    if st != 200 or r.get("pages") != 1 or h["og_site"] != "Newer Name" or h["slots"].get("og_site") != en_key \
+            or h["site_name"] != "שם חדש" or h["alternate"] != ["A", "C", "New Name", "Newer Name"]:
+        bad.append(f"8b: an English save writes its pages' name, and their WebSite node says the domain's name and the "
+                   f"other names — {st} {r} {h['og_site']} {h['slots']} {h['site_name']} {h['alternate']}")
+    if SLOTS["identity.product.name"]["text"] != he_slot or any(MACHINE[remote(SITE, p)] != t for p, t in he_before.items()):
+        bad.append("8b: a name saved in one language never changes another's — no Hebrew slot or page touched")
+    st, d = ask("GET", "/api/sites/t/presence")
+    pages = {p["path"]: p for p in d.get("pages") or []}
+    if {"other_site_name", "other_website_name"} & set(codes("en/about.html")):
+        bad.append(f"8b: after the save the page is not warned of — {codes('en/about.html')}")
+    tb_before = {k: v for k, v in MACHINE.items() if "/tb/" in k}
+    st, r = ask("POST", "/api/sites/tb/presence", {"identity": {"names": {"he": he_slot}}})
+    wait_after("tb")
+    if st != 200 or r.get("pages") != 0 or {k: v for k, v in MACHINE.items() if "/tb/" in k} != tb_before:
+        bad.append(f"8b: a built site's names go to «זהות» alone, no page written — {st} {r}")
 
     # 9 — the live read stays on the site's own hosts
     gets: list = []

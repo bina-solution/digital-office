@@ -32,7 +32,7 @@ bearer token. That is the whole connector flow, and nothing here has a password 
 - **Another office's door gives no app changes.** The bridge hides `app_enable`, `app_disable` and `app_install`,
   and refuses a call to one; the token scope `no-app-changes` does the same here.
 - **The token** sits in a 600 file, written by `take-token` from the row the office took, and is never printed.
-- **Another Claude account** uses the plugin, `plugin/`.
+- **Another Claude account** uses the plugin `dgo`, which lives with claude-connect (`apps/claude-connect/plugin/`).
 
 ## Tools (the registry is `mcp.py`; the live list is `GET /manifest`)
 

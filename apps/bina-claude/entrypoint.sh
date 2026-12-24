@@ -15,7 +15,7 @@ mkdir -p "${HOME}" "${STATE}"
 DUID="${BINA_CLAUDE_DESKTOP_PUID:-1000}"; DGID="${BINA_CLAUDE_DESKTOP_PGID:-1000}"
 mkdir -p /data/desktop && chown "${DUID}:${DGID}" /data/desktop
 
-# The action token of the agent.v1 door: minted once, root-only, read by `dgo agent` through the engine
+# The action token of the agent.v1 door: minted once, root-only, read by `dgo azaria` through the engine
 # (AGENT_TOKEN_FILE), never an .env value — the contract's rule (context/dgo/agent-contract.md).
 TOKEN_FILE="${AGENT_TOKEN_FILE:-${STATE}/api-token}"
 if [ ! -s "${TOKEN_FILE}" ]; then
@@ -50,8 +50,8 @@ The words (DGO-3947): in Hebrew an office is «לשכה» («הלשכה של ד�
 «משרד» in that sense; in English it is "DGO", never "office" alone.
 
 The other agents of the office are a CLI away:
-- Azaria (azaria): \`./dgo agent list\`, \`./dgo agent new -F "<text>"\`, \`./dgo agent send <id> "<text>"\`
-- yourself, as other callers see you: \`./dgo agent --app ${APP} list\`
+- Azaria (azaria): \`./dgo azaria list\`, \`./dgo azaria new -F "<text>"\`, \`./dgo azaria send <id> "<text>"\`
+- yourself, as other callers see you: \`./dgo azaria --app ${APP} list\`
 - work items: \`./dgo project-pln tasks show <REF>\`
 - every copy of Claude Desktop on this office, each its own account: \`./dgo apps instance list\`
 EOF

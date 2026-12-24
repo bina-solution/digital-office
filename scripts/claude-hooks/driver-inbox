@@ -1,0 +1,38 @@
+#!/bin/bash
+# driver-inbox — the front of the driver's inside route (DGO-3982). The work is in driver-inbox-core, beside this file.
+#
+#   driver-inbox rewake [session]   the background hook of every session's stop (registered `asyncRewake`)
+#   driver-inbox <verb> <session> … the driver's own calls: open, put, withdraw, state, waiting, status (see the core)
+#
+# WHY A FRONT. The background hook's exit 2 WAKES a session with whatever stands on stderr, and 2 is also the shell's
+# own code for a file it cannot parse. A conflict marker or a half-written line in the working file would then wake
+# every session of the office at every stop, each wake a turn, each turn a stop. So this file stays a few lines that
+# do not change: for a session with no inbox it ends 0 at once, and it runs the core only after the core parses.
+#
+# HOW IT IS REGISTERED (not registered anywhere yet). The command line parses THIS file first, and ends in `exec`:
+#     f="$CLAUDE_PROJECT_DIR/scripts/claude-hooks/driver-inbox"; bash -n "$f" 2>/dev/null || exit 0; exec bash "$f" rewake
+# `exec` is not a nicety: the waiter is alive only while the process that STARTED it lives (the core records it), and
+# that must be Claude Code itself. Under a wrapper shell that stays (`sh -c 'bash …'` does not exec in dash) the
+# wrapper lives exactly as long as the waiter, and a waiter whose session is gone would wait on (the second reader).
+#
+# The session id is read from the head of the hook's payload only (2048 bytes, once): see driver-inbox-hook.
+case "${BASH_SOURCE[0]}" in */*) core="${BASH_SOURCE[0]%/*}/driver-inbox-core" ;; *) core="./driver-inbox-core" ;; esac
+if [ "${1:-}" = "rewake" ]; then
+  box="${DRIVER_INBOX:-${HOME:-}/.local/state/dgo-driver/inbox}"
+  sid="${2:-}"
+  if [ -z "$sid" ]; then
+    head=""
+    LC_ALL=C IFS= read -r -N 2048 -t 5 head 2>/dev/null || true
+    case "$head" in
+      *'"session_id":"'*)  rest=${head#*\"session_id\":\"};  sid=${rest%%\"*} ;;
+      *'"session_id": "'*) rest=${head#*\"session_id\": \"}; sid=${rest%%\"*} ;;
+    esac
+  fi
+  case "$sid" in ''|*[!A-Za-z0-9_-]*) exit 0 ;; esac
+  [ "${#sid}" -le 80 ] || exit 0
+  [ -d "$box/$sid" ] || exit 0                # no inbox: this hook is not here
+  bash -n "$core" 2>/dev/null || exit 0       # a core that does not parse wakes nobody
+  exec bash "$core" rewake "$sid"
+  exit 0
+fi
+exec bash "$core" "$@"

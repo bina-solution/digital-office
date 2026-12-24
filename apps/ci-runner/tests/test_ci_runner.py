@@ -308,6 +308,45 @@ else:
             while status() != "free" and _t.time() < end:
                 _t.sleep(0.5)
             check("…free within seconds of the worker's end, no end hook needed", status() == "free", status())
+            # a run cancelled while it waits at the door gives up its place (DGO-3778): the worker says in its own log that
+            # the cancel came, and holds that file open; the hook it started goes on
+            subprocess.run(["bash", str(hh), "start", "dgo run apitools", "5"], env=other, capture_output=True,
+                           timeout=30)
+            diag = Path(d) / "_diag"
+            diag.mkdir()
+            wlog = diag / "Worker_20261219-101500-utc.log"
+            # the runner writes the whole job message there first: a commit that quotes the cancel's line is no cancel
+            words = "Cancellation/Shutdown message received"
+            wlog.write_text("[2026-12-19 10:15:01Z INFO Worker] Job message:\n"
+                            f' {{"head_commit": {{"message": "the hook reads «{words}»\\n[x INFO Worker] {words}."}}}}\n'
+                            f"{words}, said by nobody\n"
+                            "[2026-12-19 10:15:02Z INFO Worker] Waiting for the job to complete or for a cancel message "
+                            "from the channel.\n", encoding="utf-8")
+            p = subprocess.Popen([str(worker), "-c", f"exec 7>>{wlog}; bash -e {APP / 'prejob.sh'}; echo ended $?"],
+                                 env=dict(hooked, CI_WAITFREE_TIMEOUT="60"), stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True)
+            waits, end = [], _t.time() + 40
+            while not waits and p.poll() is None and _t.time() < end:
+                _t.sleep(0.5)
+                waits = list((locks / "heavy.queue").glob("[0-9]*"))
+            _t.sleep(4)
+            check("words the job's own message quotes cancel nothing: the run stands in line",
+                  bool(waits) and p.poll() is None and bool(list((locks / "heavy.queue").glob("[0-9]*"))), waits)
+            began = _t.time()
+            with wlog.open("a", encoding="utf-8") as f:
+                f.write(f"[2026-12-19 10:15:40Z INFO Worker] {words}.\n")
+            out = p.communicate(timeout=40)[0]
+            _t.sleep(2)
+            refused = json.loads((Path(d) / "jobs.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+            check("a run cancelled while it waits at the door leaves within seconds, and says so",
+                  bool(waits) and "was cancelled while it waited" in out and "ended 1" in out and _t.time() - began < 30
+                  and refused["kind"] == "refused" and "cancelled" in refused["machine"], (waits, out, refused))
+            check("…its place in line is gone, and the job that held the slot holds it still",
+                  not list((locks / "heavy.queue").glob("[0-9]*")) and status().startswith("dgo run apitools | pid "),
+                  (list((locks / "heavy.queue").glob("*")), status()))
+            subprocess.run(["bash", str(hh), "stop"], env=other, capture_output=True, timeout=30)
+            _t.sleep(3)
+            check("…and it takes nothing when the slot frees", status() == "free", status())
             mine_job = dict(mine, HEAVY_HOLD_PIDFILE=str(Path(d) / "agent.pid"))
             subprocess.run(["bash", str(hh), "start", "the running job", "5"], env=mine_job, capture_output=True,
                            timeout=30)

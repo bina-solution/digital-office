@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# self-update.sh — apply a change to bina-ds from OUTSIDE bina-ds, health-gated, with rollback.
+# self-update.sh — apply a change to azaria from OUTSIDE azaria, health-gated, with rollback.
 #
-# WHY. bina-ds runs the office agent AND the agent's shell. A compose command issued in that shell
-# that recreates bina-ds stops the very container the command runs in: compose stops the old
+# WHY. azaria runs the office agent AND the agent's shell. A compose command issued in that shell
+# that recreates azaria stops the very container the command runs in: compose stops the old
 # container first, the compose client dies with it, and the replacement is left in `Created`, never
 # started. Measured 2026-09-29 05:03: an agent applied its own sidebar change with
-# `./scripts/dc up -d --build bina-ds`; the harness then stayed down for 8 hours and every other
+# `./scripts/dc up -d --build azaria`; the harness then stayed down for 8 hours and every other
 # agent's turn died with it. Developing the office from inside the office is a feature, so the
 # restart has to be done by something that survives it.
 #
 # HOW. scripts/lib.sh (compose_self_guard) notices, inside the harness container, a compose command that would
-# recreate or restart bina-ds. It builds as usual (so a build error still reaches the caller), then
-# calls `launch` here instead of recreating bina-ds itself:
+# recreate or restart azaria. It builds as usual (so a build error still reaches the caller), then
+# calls `launch` here instead of recreating azaria itself:
 #
-#   launch <up|create|restart> [flags…]   inside bina-ds: start a one-shot helper and return at once
+#   launch <up|create|restart> [flags…]   inside azaria: start a one-shot helper and return at once
 #   apply  <prev-image> <verb> [flags…]   inside the helper: wait, recreate, health gate, roll back
 #
 # The helper is a separate container on the same engine, so it outlives the container it replaces.
-# It runs the image bina-ds is running NOW — the one known to work — never the new build, so a
+# It runs the image azaria is running NOW — the one known to work — never the new build, so a
 # broken build cannot break its own rollback.
 #
 # CONVERSATIONS AN UPDATE CUTS. After 2026-10-09, when an update applied on the MAX_WAIT deadline cut
@@ -33,7 +33,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "${HERE}/../.." && pwd)"
 # The app is the directory this file sits in (apps/<id>/self-update.sh): its compose service, its helper, its
-# log and its notices carry that id — the azaria app is bina-ds' clone and updates ITSELF, not bina-ds (DGO-3933).
+# log and its notices carry that id (DGO-3933).
 APP="$(basename "${HERE}")"
 SERVICE="${APP}"
 HELPER="${APP}-self-update"
@@ -57,7 +57,7 @@ MAX_WAIT="${BINA_DS_SELF_UPDATE_MAX_WAIT:-3600}"
 # notice — none is continued by itself. Between rounds nothing is cut; at the bound the clock
 # decides, loudly, and the log says so. 0 = never (a deployment that wants to wait).
 FORCE_AFTER="${BINA_DS_SELF_UPDATE_FORCE_AFTER:-10800}"
-# DGO_UPDATE_NOW=1 — this is an EXPLICIT update (`dgo update bina-ds`, from the host or from inside),
+# DGO_UPDATE_NOW=1 — this is an EXPLICIT update (`dgo update azaria`, from the host or from inside),
 # so it does not hold for the deployment's own bound. It is PATIENT, not instant: the bound drops to
 # EXPLICIT_PATIENCE (5 min), which is long enough for a running turn to reach its end (measured across
 # the office's own turns: one round is tens of seconds, and the gap between rounds is under a second)
@@ -92,7 +92,7 @@ log() { mkdir -p "${LOG_DIR}" 2>/dev/null || true; printf '%s %s\n' "$(TZ="${LOG
 die() { log "error: $*"; exit 1; }
 # `env -u TZ`: compose interpolates `${TZ:-…}` from the CALLER's environment before .env, and both
 # callers here run inside a container whose TZ is whatever the PREVIOUS generation was started with.
-# Measured 2026-09-30: bina-ds had been recreated from inside itself once with TZ=UTC in the shell,
+# Measured 2026-09-30: azaria had been recreated from inside itself once with TZ=UTC in the shell,
 # and every recreate since inherited it — the agent's clock, its commits and this log sat three
 # hours off the office although the compose default is Asia/Jerusalem. Only .env may set it.
 dc()  { env -u TZ "${REPO}/scripts/dc" "$@"; }
@@ -110,11 +110,11 @@ dc_logged() {
   return "${rc}"
 }
 
-# The live bina-ds container (compose knows the project; the name carries DEPLOYMENT_NAME).
+# The live azaria container (compose knows the project; the name carries DEPLOYMENT_NAME).
 # The RUNNING container of the service, and only failing that any container of it: a `-a` list can
 # hold a `Created` leftover with EMPTY port bindings, and the port check then reads that container as
 # publishing nothing — which is how a port the replaced container itself holds came to be reported as
-# foreign (2026-10-13 12:04, the refusal that named `bina-ds-staging`, the very container being
+# foreign (2026-10-13 12:04, the refusal that named `azaria-staging`, the very container being
 # replaced, and that this line exists to make impossible).
 current_container() {
   local c
@@ -170,9 +170,9 @@ selfcheck() {
   fi
   log "refused: the self-update path failed its own self-check — not applying"
   notify error "העדכון של בינה לא הוחל — הבדיקה העצמית של מסלול ההחלפה נכשלה" \
-    "הבדיקה שרצה לפני כל החלפה (apps/bina-ds/tools/update-path-selfcheck.py) נכשלה, ולכן ההחלפה לא בוצעה ובינה ממשיכה לרוץ כמו שהיא. פרטים: ${LOG#"${REPO}/"}" \
+    "הבדיקה שרצה לפני כל החלפה (apps/azaria/tools/update-path-selfcheck.py) נכשלה, ולכן ההחלפה לא בוצעה ובינה ממשיכה לרוץ כמו שהיא. פרטים: ${LOG#"${REPO}/"}" \
     "" "" "Bina's update was not applied — the self-check of the replacement path failed" \
-    "The check that runs before every replacement (apps/bina-ds/tools/update-path-selfcheck.py) failed, so the replacement was not made and Bina keeps running as it was. Details: ${LOG#"${REPO}/"}"
+    "The check that runs before every replacement (apps/azaria/tools/update-path-selfcheck.py) failed, so the replacement was not made and Bina keeps running as it was. Details: ${LOG#"${REPO}/"}"
   return 1
 }
 
@@ -192,7 +192,7 @@ wait_healthy() {   # → 0 healthy, 1 not healthy within HEALTH_TIMEOUT
     # A silent five minutes reads as a hang; say what Docker sees once a minute.
     if [ $(( waited % 60 )) -eq 0 ]; then log "still waiting for ${SERVICE}: ${st:-no container yet} (${waited}s)"; fi
   done
-  log "bina-ds not healthy after ${HEALTH_TIMEOUT}s (last: ${st:-no container})"
+  log "azaria not healthy after ${HEALTH_TIMEOUT}s (last: ${st:-no container})"
   return 1
 }
 
@@ -201,21 +201,21 @@ wait_healthy() {   # → 0 healthy, 1 not healthy within HEALTH_TIMEOUT
 # minutes this log said only "not healthy"; the reason was in `docker logs` the whole time.
 harness_tail() {
   local cid; cid="$(current_container)"
-  [ -n "${cid}" ] || { echo "(no bina-ds container)"; return 0; }
+  [ -n "${cid}" ] || { echo "(no azaria container)"; return 0; }
   docker logs --tail 20 "${cid}" 2>&1 | cut -c1-240
 }
 log_harness_tail() { log "last lines from the harness:"; harness_tail | sed 's/^/    /' | tee -a "${LOG}" >&2 2>/dev/null || true; }
 tail_for_notice() { harness_tail | tail -n 8 | cut -c1-140; }
 
-# Host ports the new definition publishes that the running bina-ds does not already hold — each with
+# Host ports the new definition publishes that the running azaria does not already hold — each with
 # what holds it now — or nothing when they are all free. Compose stops the old container BEFORE it
 # starts the new one: a port that is taken then fails the start, fails the rollback the same way
 # (same definition), and leaves the office down until a person frees it. Measured 2026-09-30 13:43:
-# 127.0.0.1:3081 was held by a host-side forwarder (`python3 /tmp/fwd3081.py`); bina-ds was down 41
+# 127.0.0.1:3081 was held by a host-side forwarder (`python3 /tmp/fwd3081.py`); azaria was down 41
 # minutes. So the check runs while the old container is still up. The probe binds the port in the
 # ENGINE's network namespace (`--network host`) and names the holder from the engine's /proc
 # (`--pid host`): a holder that is a container shows up in `docker ps` and is named as such.
-#   $1 engine socket path (see nothing_to_apply)   $2 the running bina-ds   $3 the image to probe with
+#   $1 engine socket path (see nothing_to_apply)   $2 the running azaria   $3 the image to probe with
 busy_ports() {
   local sock="$1" cid="$2" image="$3" want have p holder owner found=""
   want="$(BBOX_DOCKER_SOCK="${sock}" COMPOSE_GUARD_OFF=1 dc config --format json "${SERVICE}" 2>/dev/null \
@@ -265,7 +265,7 @@ PY
     owner="$(docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | grep -F ":${p##*:}->" | cut -d' ' -f1 | head -n1 || true)"
     # A port held by the container we are about to REPLACE is not a reason to refuse: the replace frees
     # it before the new container starts. This is not theoretical — 2026-10-13 12:04 the pre-flight
-    # refused a real swap naming the holder as `bina-ds-staging`, the very container being replaced, and
+    # refused a real swap naming the holder as `azaria-staging`, the very container being replaced, and
     # the update then waited for a hand on the host. Compare the NAME, not the port string: a definition
     # that only changed the bind address (0.0.0.0:3081 -> 127.0.0.1:3081) misses the `have` test above
     # while the holder is still ourselves.
@@ -280,7 +280,7 @@ PY
 
 # IS AN AGENT COMMAND RUNNING? A process running UNDER THE HARNESS — the harness's own subtree — and
 # not "any process in the container". The container also runs daemons, and they are not work: the
-# office pulse (`bash apps/bina-ds/pulse.sh`, `setsid`-detached from the entrypoint so it belongs to
+# office pulse (`bash apps/azaria/pulse.sh`, `setsid`-detached from the entrypoint so it belongs to
 # the init, plus the `sleep 300` it sits in) is there every second of the day. Measured 2026-10-09:
 # those two loops alone are a permanent floor of FOUR processes, so the older "every process that is
 # not node" count could never reach zero, `wait_quiet` could never return early, and every
@@ -318,7 +318,7 @@ agent_api_url() {   # $1 container id
 
 # office_network <cid> — the office's shared network, as the container being replaced was told it (the compiler hands
 # every service BBOX_SHARED_NETWORK on an office beside another stack, DGO-2368). Read from that container, not from
-# this shell: `launch` also runs on the host (`dgo bina-ds self-update`), where nothing exports the variable — and
+# this shell: `launch` also runs on the host (`dgo azaria self-update`), where nothing exports the variable — and
 # beside another stack the default is THAT stack's network. None given: the default.
 office_network() {   # $1 container id
   local n
@@ -329,7 +329,7 @@ office_network() {   # $1 container id
 
 # IS A TURN RUNNING RIGHT NOW? That, and not "did anything write lately", is the question: a recreate
 # between two turns interrupts nothing in flight, a recreate inside a turn throws the turn away. The
-# answer is `running` on the container's own `/v1/sessions` — the field apps/bina-ds/pulse.sh already
+# answer is `running` on the container's own `/v1/sessions` — the field apps/azaria/pulse.sh already
 # reads — and this helper asks it from outside the container it is about to replace: the same token
 # the container mints into its own volume (mounted read-only here), over the network they share.
 # Deliberately NOT the harness's own `session/list` (`?fresh=1`, its most expensive call): the adapter
@@ -348,7 +348,7 @@ turns_running() {   # $1 container id → the number of conversations running a 
   json="$(curl -fsS -m 15 -H "Authorization: Bearer ${t}" "${url}/v1/sessions" 2>/dev/null)" || return 1
   [ -n "${json}" ] || return 1
   # A conversation the Claude app holds is listed here too while the office's default engine is «claude»
-  # (adapter/engine.mjs, `engine: "claude"`); it runs in that app, so a restart of bina-ds never cuts it —
+  # (adapter/engine.mjs, `engine: "claude"`); it runs in that app, so a restart of azaria never cuts it —
   # counted, it held every update of the HP to its bound (2026-11-27: «7 conversation(s) running», all Claude's).
   printf '%s' "${json}" | python3 -c '
 import json, sys
@@ -385,7 +385,7 @@ busy_reason() {
 #
 # A RESTART ALSO DISARMS EVERY GOAL: the goal service keeps the continuation authority ("activation")
 # in the PROCESS — `agent/created` sets it to `disarmed` and only an explicit `resume` arms it again
-# (apps/bina-ds/harness's own goal service, read 2026-10-09). That is now the intended end state: a
+# (apps/azaria/harness's own goal service, read 2026-10-09). That is now the intended end state: a
 # goal comes back only when a person resumes it.
 #
 # THE SEND (BINA_DS_SELF_UPDATE_RESUME=send only) GOES OVER THE NETWORK, not over loopback: `dgo agent` in here addresses the container's API
@@ -405,7 +405,7 @@ live_sessions() {
   # Stripping the prefix — which this did — produced ids the adapter answers `session "…" not found`
   # for: measured 2026-10-09 18:48, after the address was fixed, three sends that REACHED the API and
   # named nobody. A resume that fails on the id is the same silent loss as one that fails on the
-  # address, and the full id works for `dgo agent send` and `dgo agent goal … resume` alike.
+  # address, and the full id works for `dgo azaria send` and `dgo agent goal … resume` alike.
   find /data/dsh/sessions -name 'session.v3.jsonl.zstd' -newermt "${LIVE_WINDOW} seconds ago" -print 2>/dev/null \
     | awk -F/ '{print $(NF-1)}' | sort -u
 }
@@ -446,11 +446,11 @@ resume_sessions() {
     sleep 5; waited=$(( waited + 5 ))
   done
   for id in ${ids}; do
-    if ( cd "${REPO}" && ./dgo agent send "${id}" \
+    if ( cd "${REPO}" && ./dgo azaria send "${id}" \
          "העדכון של בינה הוחל והקונטיינר הוחלף בזמן שעבדת, והסבב שלך אולי נחתך באמצע. יומן השיחה שלך, עם הצעד האחרון שנעשה, נמצא ב-\"/data/dsh/sessions/*/${id}/session.v3.jsonl.zstd\" (בפנים: zstd -dc <file> | tail -40) — קרא אותו לפני שאתה מניח מה כבר נעשה. אל תמשיך בעבודה ואל תחמש מטרה (goal) מחדש בעצמך: חכה להוראה מאדם." ) >>"${LOG}" 2>&1; then
       sent=$(( sent + 1 )); log "told conversation ${id} that the update cut it (it waits for a person)"
     else
-      log "could not tell conversation ${id} (dgo agent send failed)"
+      log "could not tell conversation ${id} (dgo azaria send failed)"
     fi
   done
   # THE NOTICE SAYS WHAT ACTUALLY HAPPENED. It used to fire on `sent > 0` alone: one resumed
@@ -459,16 +459,16 @@ resume_sessions() {
   # work came back (measured 2026-10-09, four sends refused and the owner told otherwise).
   if [ "${sent}" -eq 0 ]; then
     notify error "בינה חזרה, אבל השיחות לא קיבלו הודעה על העדכון" \
-      "${total} שיחות היו בעבודה כשהקונטיינר הוחלף ואף אחת מהן לא קיבלה הודעה (dgo agent send נכשל): ${links}— הן ימשיכו רק כשמישהו יכתוב להן. פרטים: ${LOG#"${REPO}/"}" \
+      "${total} שיחות היו בעבודה כשהקונטיינר הוחלף ואף אחת מהן לא קיבלה הודעה (dgo azaria send נכשל): ${links}— הן ימשיכו רק כשמישהו יכתוב להן. פרטים: ${LOG#"${REPO}/"}" \
       "${key}" "${link}" \
       "Bina is back, but the conversations were not told about the update" \
-      "${total} conversations were working when the container was replaced and none of them was told (dgo agent send failed): ${links}— they will continue only when someone writes to them. Details: ${LOG#"${REPO}/"}"
+      "${total} conversations were working when the container was replaced and none of them was told (dgo azaria send failed): ${links}— they will continue only when someone writes to them. Details: ${LOG#"${REPO}/"}"
   elif [ "${sent}" -lt "${total}" ]; then
     notify warn "בינה חזרה — ${sent} מתוך ${total} שיחות קיבלו הודעה על העדכון" \
-      "השיחות שנחתכו: ${links}— השאר לא קיבלו הודעה (dgo agent send נכשל). פרטים: ${LOG#"${REPO}/"}" \
+      "השיחות שנחתכו: ${links}— השאר לא קיבלו הודעה (dgo azaria send נכשל). פרטים: ${LOG#"${REPO}/"}" \
       "${key}" "${link}" \
       "Bina is back — ${sent} of ${total} conversations were told about the update" \
-      "The conversations that were cut: ${links}— the rest were not told (dgo agent send failed). Details: ${LOG#"${REPO}/"}"
+      "The conversations that were cut: ${links}— the rest were not told (dgo azaria send failed). Details: ${LOG#"${REPO}/"}"
   else
     notify info "בינה חזרה — ${sent} שיחות קיבלו הודעה על העדכון" \
       "השיחות שנחתכו: ${links}— כל אחת קיבלה הודעה שהעדכון הוחל, והיא מחכה להוראה (BINA_DS_SELF_UPDATE_RESUME=send)." \
@@ -527,7 +527,7 @@ wait_quiet() {
       long_said="${waited}"
     fi
     if [ $(( waited - said )) -ge 600 ] && [ "${waited}" -lt "${MAX_WAIT}" ]; then
-      log "waiting for a quiet moment before restarting bina-ds: ${reason}"
+      log "waiting for a quiet moment before restarting azaria: ${reason}"
       notify info "עדכון של בינה ממתין" "העדכון נבנה ויוחל כשאף סוכן לא עובד (כדי לא לקטוע אף שיחה). כרגע: ${reason}." \
         "" "" "A Bina update is waiting" \
         "The update is built and will be applied when no agent is working (so as not to cut any conversation). Right now: ${reason}."
@@ -537,8 +537,8 @@ wait_quiet() {
   done
 }
 
-# True when compose would leave the running bina-ds exactly as it is (dry run says only "Running").
-#   $1  the ENGINE-side docker socket path bina-ds was started with. Inside bina-ds the socket is
+# True when compose would leave the running azaria exactly as it is (dry run says only "Running").
+#   $1  the ENGINE-side docker socket path azaria was started with. Inside azaria the socket is
 #       mounted at /var/run/docker.sock and BBOX_DOCKER_SOCK says so, but compose interpolates it
 #       into the socket mount's SOURCE — an engine path. Where the engine serves more than one path
 #       (the macOS engine: /run/bbox-docker.sock and /var/run/docker.sock), the wrong one reads as a
@@ -571,30 +571,30 @@ cmd_launch() {
   [ -n "${sock}" ] || sock=/var/run/docker.sock
   # A rebuild that produced the same image, with the same compose config, changes nothing — and a
   # restart for nothing still ends every working conversation. Measured 2026-09-29 15:24: an agent
-  # rebuilt bina-ds, got a byte-identical image, and the restart would have cut off three agents.
+  # rebuilt azaria, got a byte-identical image, and the restart would have cut off three agents.
   if [ "${verb}" != restart ] && nothing_to_apply "${sock}" "$@"; then
-    log "nothing to apply: bina-ds already runs this build and configuration"
-    echo "bina-ds: already runs this exact build and configuration — nothing to restart."
+    log "nothing to apply: azaria already runs this build and configuration"
+    echo "azaria: already runs this exact build and configuration — nothing to restart."
     return 0
   fi
   # Refuse NOW, with the holder's name, rather than after the old container is gone.
   if [ "${verb}" != restart ] && busy="$(busy_ports "${sock}" "${cid}" "${prev}")" && [ -n "${busy}" ]; then
     log "refused: the new definition publishes a host port that is taken — ${busy}"
     cat <<EOF
-bina-ds: NOT restarting — the new definition publishes a host port that something else holds:
+azaria: NOT restarting — the new definition publishes a host port that something else holds:
   ${busy}
-  Compose would stop bina-ds first and then fail to start it, and the rollback would fail the same
+  Compose would stop azaria first and then fail to start it, and the rollback would fail the same
   way (measured 2026-09-30 13:43: 41 minutes down). Free the port on the engine, or change
-  BINA_DS_AGENT_PORT / BINA_DS_AGENT_BIND in .env, and run the command again. bina-ds keeps running.
+  AZARIA_AGENT_PORT / AZARIA_AGENT_BIND in .env, and run the command again. azaria keeps running.
 EOF
     return 1
   fi
   if [ -n "$(docker ps -q --filter "name=^${HELPER}$")" ]; then
-    echo "bina-ds: an update of bina-ds is already in progress (container ${HELPER}); see ${LOG}"
+    echo "azaria: an update of azaria is already in progress (container ${HELPER}); see ${LOG}"
     return 0
   fi
   docker rm -f "${HELPER}" >/dev/null 2>&1 || true
-  # the helper runs `./dgo agent send` from the mounted checkout after its wait — by then it may be a release from
+  # the helper runs `./dgo azaria send` from the mounted checkout after its wait — by then it may be a release from
   # before cli-105e, whose client reads only the former name: both go
   local agent_url; agent_url="$(agent_api_url "${cid}")" || true
   local -a agent_env=(-e "DGO_AGENT_URL=${agent_url}" -e "BBOX_AGENT_URL=${agent_url}")   # until cli-108
@@ -611,11 +611,11 @@ EOF
     -e BINA_DS_SELF_UPDATE_FORCE_AFTER="${FORCE_AFTER}" -e BINA_DS_SELF_UPDATE_RESUME="${RESUME_MODE}" \
     --entrypoint bash "${prev}" "${REPO}/apps/${APP}/self-update.sh" apply "${prev}" "${verb}" "$@" \
     >/dev/null
-  log "handed off: '${verb} ${*}' of bina-ds to ${HELPER} (previous image ${prev:7:12})"
+  log "handed off: '${verb} ${*}' of azaria to ${HELPER} (previous image ${prev:7:12})"
   cat <<EOF
-bina-ds: the restart of bina-ds itself is handed to a helper outside this container (${HELPER}).
+azaria: the restart of azaria itself is handed to a helper outside this container (${HELPER}).
   It waits until no conversation is working (so no agent is cut off mid-task; at most
-  $(( MAX_WAIT / 60 )) min), then recreates bina-ds, waits for the health check, and puts the previous
+  $(( MAX_WAIT / 60 )) min), then recreates azaria, waits for the health check, and puts the previous
   image back if the new one is not healthy. Progress: ${LOG#"${REPO}/"}
   Finish this turn now with a short summary — the restart waits for it. After the restart the
   owner gets a notification and continues the conversation.
@@ -629,7 +629,7 @@ cmd_apply() {
   # The log (its first line just written) belongs to the checkout's owner, as its folder does, so the office's
   # user appends to it too.
   chown --reference="${LOG_DIR}" "${LOG}" 2>/dev/null || true
-  # `create` from inside meant "apply the new container"; bina-ds was running, so it runs again.
+  # `create` from inside meant "apply the new container"; azaria was running, so it runs again.
   [ "${verb}" = create ] && verb=up
   sleep "${DELAY}"
   cid="$(current_container)"
@@ -637,7 +637,7 @@ cmd_apply() {
   live="$(live_sessions)"
   # The wait can be long; whatever was pending may have been applied (or undone) meanwhile.
   if [ "${verb}" != restart ] && nothing_to_apply "${BBOX_DOCKER_SOCK}" "$@"; then
-    log "nothing to apply any more: bina-ds already runs this build and configuration"
+    log "nothing to apply any more: azaria already runs this build and configuration"
     # SAID, like every other ending: wait_quiet posted «עדכון של בינה ממתין» (same source_id), and
     # without this line that row stayed «pending» for ever — measured on hp-laptop 2026-10-21, last
     # touched 10-13 18:17 and still the office's open self-update notice eight days later.
@@ -649,25 +649,25 @@ cmd_apply() {
   # Checked again here, after the wait: a port free at launch may be taken an hour later. The old
   # container is still up at this point, and stays up.
   if [ "${verb}" != restart ] && busy="$(busy_ports "${BBOX_DOCKER_SOCK}" "${cid}" "${prev}")" && [ -n "${busy}" ]; then
-    log "refused: the new definition publishes a host port that is taken — ${busy}; bina-ds keeps running as it was"
-    notify error "העדכון של בינה לא הוחל — פורט תפוס" "ההגדרה החדשה מפרסמת פורט במארח שמשהו אחר מחזיק: ${busy}. בינה ממשיכה לרוץ כמו שהיא. שחרר את הפורט (או שנה BINA_DS_AGENT_PORT ב-.env) והרץ שוב: ./scripts/dc up -d bina-ds" \
+    log "refused: the new definition publishes a host port that is taken — ${busy}; azaria keeps running as it was"
+    notify error "העדכון של בינה לא הוחל — פורט תפוס" "ההגדרה החדשה מפרסמת פורט במארח שמשהו אחר מחזיק: ${busy}. בינה ממשיכה לרוץ כמו שהיא. שחרר את הפורט (או שנה BINA_DS_AGENT_PORT ב-.env) והרץ שוב: ./scripts/dc up -d azaria" \
       "" "" "Bina's update was not applied — a port is taken" \
-      "The new definition publishes a host port that something else holds: ${busy}. Bina keeps running as it was. Free the port (or change BINA_DS_AGENT_PORT in .env) and run again: ./scripts/dc up -d bina-ds"
+      "The new definition publishes a host port that something else holds: ${busy}. Bina keeps running as it was. Free the port (or change AZARIA_AGENT_PORT in .env) and run again: ./scripts/dc up -d azaria"
     return 1
   fi
   ref="$(docker inspect -f '{{.Config.Image}}' "${cid}" 2>/dev/null || true)"
-  ref="${ref%%:*}"; [ -n "${ref}" ] || ref="digital-office-bina-ds"
+  ref="${ref%%:*}"; [ -n "${ref}" ] || ref="digital-office-azaria"
   # Keep a name on the known-good image: once the old container is removed it would otherwise be
   # a dangling image, one `docker image prune` away from gone.
   docker tag "${prev}" "${ref}:previous" 2>/dev/null || true
   log "applying: ${verb} ${*} ${SERVICE} (previous image ${prev:7:12})"
   # COMPOSE_GUARD_OFF: THIS helper IS the outside process the self-guard hands a self-recreate to, so
   # its own compose calls must not be handed back to `launch` a second time. They were, silently:
-  # compose bakes `com.docker.compose.service=bina-ds` into the IMAGE, `dgo_self_service` matches on
-  # that label, so inside this helper (started from that very image) the guard answered "bina-ds" and
-  # sent `dc up -d bina-ds` back to `launch` — which then found THIS helper running and refused with
-  # "an update of bina-ds is already in progress". Measured 2026-10-05 twice (this morning and
-  # 18:31): the log reads `applying: up bina-ds` → `already in progress` → `ok: bina-ds healthy on
+  # compose bakes `com.docker.compose.service=azaria` into the IMAGE, `dgo_self_service` matches on
+  # that label, so inside this helper (started from that very image) the guard answered "azaria" and
+  # sent `dc up -d azaria` back to `launch` — which then found THIS helper running and refused with
+  # "an update of azaria is already in progress". Measured 2026-10-05 twice (this morning and
+  # 18:31): the log reads `applying: up azaria` → `already in progress` → `ok: azaria healthy on
   # image 05fcfd222ecc` — healthy on the OLD container, never recreated, so a `.env` change that the
   # owner was waiting for never landed while every log line said success. The guard's own dry run
   # already uses this switch for the same reason (scripts/lib.sh: "must not be handed off again");
@@ -679,17 +679,17 @@ cmd_apply() {
     # Healthy is not applied. When the dry run said Recreate (`nothing_to_apply` sets PLAN_RECREATE),
     # the container answering now must be a NEW one; the old id still answering is the replacement
     # that did not happen (exw-vps, 2026-10-07: two updates said «ok» while the office kept the old
-    # one). The container, not the image: a `.env` change recreates bina-ds on the same image. A plan
+    # one). The container, not the image: a `.env` change recreates azaria on the same image. A plan
     # of Start or Restart keeps the id, and a dry run that failed promised nothing — neither is asked.
     if [ "${verb}" != restart ] && [ "${PLAN_RECREATE:-0}" = 1 ] && [ -n "${cid}" ] \
        && [ "$(current_container)" = "${cid}" ]; then
-      log "FAILED: bina-ds is healthy, but it is still the container this update was to replace (${cid:0:12})"
+      log "FAILED: azaria is healthy, but it is still the container this update was to replace (${cid:0:12})"
       notify error "העדכון של בינה לא הוחל" "בינה תקינה, אבל היא עדיין רצה בקונטיינר הקודם — ההחלפה לא בוצעה. פרטים: ${LOG#"${REPO}/"}" \
         "" "" "Bina's update was not applied" \
         "Bina is healthy, but it still runs in the previous container — the replacement did not happen. Details: ${LOG#"${REPO}/"}"
       return 1
     fi
-    log "ok: bina-ds healthy on image $(docker inspect -f '{{.Image}}' "$(current_container)" | cut -c8-19)"
+    log "ok: azaria healthy on image $(docker inspect -f '{{.Image}}' "$(current_container)" | cut -c8-19)"
     wait_api_ready "$(current_container)" || true    # the agent API is a sibling that can be seconds
     resume_sessions "${live}"                        # behind the harness the health check probes
     notify info "בינה עודכנה והופעלה מחדש" "העדכון הוחל ובינה תקינה." \
@@ -707,7 +707,7 @@ Details: ${LOG#"${REPO}/"}"; return 1; }
   docker tag "${prev}" "${ref}:latest"
   COMPOSE_GUARD_OFF=1 dc_logged up -d "${SERVICE}" || log "compose exited $? during rollback"
   if wait_healthy; then
-    log "rolled back: bina-ds healthy on the previous image"
+    log "rolled back: azaria healthy on the previous image"
     notify warning "העדכון של בינה נכשל — הוחזרה הגרסה הקודמת" "הגרסה החדשה לא עברה את בדיקת התקינות, ובינה רצה שוב על הגרסה הקודמת. פרטים: ${LOG#"${REPO}/"}" \
       "" "" "Bina's update failed — the previous version was restored" \
       "The new version did not pass the health check, and Bina runs again on the previous version. Details: ${LOG#"${REPO}/"}"
@@ -715,10 +715,10 @@ Details: ${LOG#"${REPO}/"}"; return 1; }
   fi
   # The rollback failing too means the fault is not in the image: a port, the volume, the engine.
   log_harness_tail
-  notify error "בינה לא עולה — גם לא בגרסה הקודמת" "גם הגרסה הקודמת לא עברה את בדיקת התקינות, כלומר הבעיה אינה בתמונה אלא בסביבה (פורט תפוס, קובץ בנפח הנתונים, המנוע). נדרשת בדיקה ידנית: ./scripts/dc up -d bina-ds. השורות האחרונות מיומן בינה:
+  notify error "בינה לא עולה — גם לא בגרסה הקודמת" "גם הגרסה הקודמת לא עברה את בדיקת התקינות, כלומר הבעיה אינה בתמונה אלא בסביבה (פורט תפוס, קובץ בנפח הנתונים, המנוע). נדרשת בדיקה ידנית: ./scripts/dc up -d azaria. השורות האחרונות מיומן בינה:
 $(tail_for_notice)
 פרטים: ${LOG#"${REPO}/"}" \
-    "" "" "Bina does not come up — not even on the previous version" "The previous version did not pass the health check either, so the problem is not in the image but in the environment (a taken port, a file in the data volume, the engine). A manual check is needed: ./scripts/dc up -d bina-ds. The last lines of Bina's log:
+    "" "" "Bina does not come up — not even on the previous version" "The previous version did not pass the health check either, so the problem is not in the image but in the environment (a taken port, a file in the data volume, the engine). A manual check is needed: ./scripts/dc up -d azaria. The last lines of Bina's log:
 $(tail_for_notice)
 Details: ${LOG#"${REPO}/"}"
   return 1

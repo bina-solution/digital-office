@@ -195,6 +195,38 @@ class SetFolder(unittest.TestCase):
         self.assertEqual([a["ok"], a.get("already")], [True, True])
         self.assertEqual(self.world.pressed, [])
 
+    # Each press of the folder's way is a step in the server's log (Tree._mark, DGO-3982): its line of msg 7307 —
+    # 17.9 s, «chosen, and its menu did not close» — had none, and when its menu was opened, its item pressed and its
+    # close asked could not be read
+    def marked(self):
+        """The marks' words of one set_folder asked as the server asks it (answer starts the question's own steps)."""
+        a = self.t.answer({"op": "set_folder", "path": self.office, "page": "new"})
+        return a, [m[1] for m in self.t._marks]
+
+    def test_a_folder_chosen_marks_the_buttons_press_and_the_choice(self):
+        a, marks = self.marked()
+        self.assertEqual([a["ok"], marks], [True, ["press", "choice"]])
+
+    def test_a_folder_inside_the_submenu_marks_that_press_too(self):
+        self._in_the_submenu()
+        a, marks = self.marked()
+        self.assertEqual([a["ok"], marks], [True, ["press", "submenu", "choice"]])
+
+    def test_a_folder_not_in_the_menu_marks_the_press_and_its_own_close(self):
+        self.office = tempfile.mkdtemp()           # a folder the menu does not have
+        a, marks = self.marked()
+        self.assertEqual([a["ok"], marks], [False, ["press", "close"]])
+
+    def test_a_dialog_after_the_choice_marks_its_cancel(self):
+        self.world.dialog_after = "Bypass all permissions?"
+        a, marks = self.marked()
+        self.assertEqual([a["ok"], marks], [True, ["press", "choice", "cancel"]])
+
+    def test_already_so_marks_nothing(self):
+        self.world.choose(self.office)
+        a, marks = self.marked()
+        self.assertEqual([a.get("already"), marks], [True, []])
+
     def test_a_dialog_up_presses_nothing(self):
         self.t.overlay = lambda: {"ok": True, "menu": 0, "dialog": ["Need more usage?"]}
         a = self.t.set_folder(self.office, page="new")
@@ -293,7 +325,7 @@ class Press(unittest.TestCase):
 class AskedOnce(unittest.TestCase):
     def test_set_folder_presses_so_a_lost_answer_is_never_asked_again(self):
         src = Path(__file__).with_name("tree").read_text(encoding="utf-8")
-        self.assertIn('("press", "set_model", "set_folder", "open_window", "close_window")', src)
+        self.assertIn('("press", "set_model", "set_effort", "set_folder", "open_window", "close_window")', src)
 
 
 if __name__ == "__main__":

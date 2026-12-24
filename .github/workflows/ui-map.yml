@@ -10,10 +10,15 @@ name: ui-map
 # on ci-verify.yml). Report-only for now: UI_MAP_GATE stays 0 until the metric settles,
 # so a flaky browser can't block a deploy while we drive coverage up.
 
+# ON A DISPATCH ONLY (DGO-3389). Its push named main, release-v2-lockin and platform-os-refactor. Here main stands at
+# 2026-06-15 and the others are gone: its last push run was 2026-08-04 (red in 2.9 min). In the release stage and the
+# public copy main IS the release branch, and no runner there has this job's labels: every release queued one run that
+# never started and was cancelled (the release stage: 6 of 6 since 2026-12-17). It is the UI map's suite and
+# the one home of G4 (ui-pixel-diff.py), and it is a whole stack + browser42 on the Dell's one runner: by the decision
+# of 2026-11-25 (DGO-2511) it is not run there until a second runner exists (DGO-1896); then nightly, on a dgo-stable
+# commit (ci-wheel.yaml wci-403). Until then: `gh workflow run ui-map.yml --ref dgo-stable`. The release page's own map
+# is another one, made daily by bs-group's camera (DGO-3577).
 on:
-  push:
-    branches: [main, release-v2-lockin, platform-os-refactor]
-    paths-ignore: ['apps/ci/ui-map/**']
   workflow_dispatch:
     inputs:
       gate:

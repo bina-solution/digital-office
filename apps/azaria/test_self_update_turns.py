@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""An update of bina-ds waits only for bina-ds's own turns, not for the Claude app's (msg 1915, DGO-2565).
+"""An update of azaria waits only for azaria's own turns, not for the Claude app's (msg 1915, DGO-2565).
 
-While the office's default engine is «claude», bina-ds's /v1/sessions lists the Claude app's conversations beside the
-harness's (adapter/engine.mjs, `engine: "claude"`). They run in that app, so restarting bina-ds never cuts them —
+While the office's default engine is «claude», azaria's /v1/sessions lists the Claude app's conversations beside the
+harness's (adapter/engine.mjs, `engine: "claude"`). They run in that app, so restarting azaria never cuts them —
 counted as running, they held every update of the HP to its bound. Runs the REAL `turns_running` of
-apps/bina-ds/self-update.sh in bash, with `curl` stubbed to answer a list.
+apps/azaria/self-update.sh in bash, with `curl` stubbed to answer a list.
 
-    python3 apps/bina-ds/test_self_update_turns.py
+    python3 apps/azaria/test_self_update_turns.py
 """
 import json
 import os

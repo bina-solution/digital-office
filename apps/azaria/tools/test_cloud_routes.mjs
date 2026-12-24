@@ -1,7 +1,7 @@
 // DGO-3827: every cloud provider of the office is a route of the agent, and a route offers every model its
 // catalog ships (tools/cloud-routes.mjs, filled by tools/llm-routes.mjs on every pass). Checked here on a
 // catalog written to a scratch folder in pi-ai's own shape (`providers/data/<provider>.json`: per api, a
-// `chat:<id>` map), and on the live settings layer's shape as read on bina-ds-hp 2026-12-20 — no `anthropic`
+// `chat:<id>` map), and on the live settings layer's shape as read on azaria-hp 2026-12-20 — no `anthropic`
 // route, google-gemini with two hand models, glm with its curated list:
 //   1. catalogModels reads every chat model once, in order, with the fields a hand entry carries;
 //   2. the plan creates `anthropic` with its key reference and no `models` (the adapter serves the whole
@@ -11,7 +11,7 @@
 //   4. applied once, the plan has nothing left to do (a pass a minute writes nothing more);
 //   5. a route in somebody's own shape or set to null (the owner's «no»), and a row whose catalog is empty,
 //      are not touched or created; a model listed as a bare string counts as listed;
-//   6. where the harness is installed (the bina-ds image): its adapter's catalog ships models for every row,
+//   6. where the harness is installed (the azaria image): its adapter's catalog ships models for every row,
 //      and the plan applied with the harness's own YAML library creates and appends while comments, anchors
 //      and other routes stay, applies nothing the second time, and skips — never throws on — a route reached
 //      through an alias or a `models` list another route shares (the second reader);
@@ -58,7 +58,7 @@ check("catalogModels: chat models only, once each, in order, a hand entry's fiel
   && same(models("google")[2], { id: "gemini-4-argon", name: "Gemini 4 Argon", contextWindow: 1048576, input: ["text", "image"] })
   && same(models("nobody"), []), models("google"));
 
-// the live layer's shape (bina-ds-hp, 2026-12-20)
+// the live layer's shape (azaria-hp, 2026-12-20)
 const gem = [
   { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", contextWindow: 1048576, maxTokens: 65536, input: ["text", "image"] },
   { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash", contextWindow: 1048576, maxTokens: 65536, input: ["text", "image"] },
@@ -106,7 +106,7 @@ check("a model listed as a bare string counts as listed", same((strings.models["
 check("every row names a key reference and a display name",
   Object.values(CLOUD).every((r) => /^[A-Z][A-Z0-9_]*_API_KEY$/.test(r.apiKeyEnv) && r.displayName));
 
-// 6 — the installed catalog, and the YAML edit with the harness's own library (both only in the bina-ds image)
+// 6 — the installed catalog, and the YAML edit with the harness's own library (both only in the azaria image)
 const PNPM = "/opt/bina/harness/profile/node_modules/.pnpm";
 const real = catalogDir(PNPM);
 if (real) {
@@ -114,7 +114,7 @@ if (real) {
     const got = catalogModels(real, row.catalog);
     check(`the installed adapter's catalog ships models for ${id} (${row.catalog})`, got.length > 0, got.length);
   }
-} else console.log("-    the installed catalog: the harness is not installed here (the bina-ds image checks it)");
+} else console.log("-    the installed catalog: the harness is not installed here (the azaria image checks it)");
 let YAML = null;
 try {
   const d = fs.readdirSync(PNPM).find((x) => /^yaml@\d/.test(x));
@@ -163,7 +163,7 @@ if (YAML) {
   check("YAML: an aliased route and a shared list are skipped and named, nothing else changes, no throw",
     thrown === null && odd2.skipped.length >= 2 && same(back.base.models.map((m) => m.id), ["gemini-3.8-flash"])
     && same(back.openai.models.map((m) => m.id), ["gemini-3.8-flash"]), { thrown, odd2, back });
-} else console.log("-    the YAML edit: the harness's YAML library is not installed here (the bina-ds image checks it)");
+} else console.log("-    the YAML edit: the harness's YAML library is not installed here (the azaria image checks it)");
 
 // 7 — a row with a live catalog (OpenRouter, DGO-3871): pi-ai's openrouter.json in its own mixed shape (an
 // anthropic-messages model beside openai-completions ones, a router, a model OpenRouter no longer serves), and

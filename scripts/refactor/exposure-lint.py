@@ -265,18 +265,19 @@ JUSTIFIED: dict[str, str] = {
         "(DGO-1323, the owner: «אתה רץ בתוך הhp ואמור להיות לך גישה מלאה להריץ כל פקודה … עזריה היה רק כרשת "
         "ביטחון»): compose up/build and `docker exec` are writes, so `:ro` breaks the reason it exists. Root on "
         "the host, accepted in his words as S28 (context/private/docs/dgo-security.md).",
-    "apps/bina-ds/docker-compose.yml|bina-ds|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "apps/claude-connect/docker-compose.yml|claude-connect|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+        "«דלת לקלוד» (DGO-4062, the owner: «נותן לקלוד גישה לטרמינל של הלשכה, כי כל הלשכה מבוססת פקודות»): mcp's "
+        "`dgo` tool runs `./dgo <argv>` here, and `./dgo apps up`, `./scripts/dc` and `docker exec` are engine "
+        "writes, so `:ro` breaks the reason it exists. Only an admin's token reaches it (mcp.lent_refusal), the "
+        "screen is admins-only, and every run is logged with the person (data/claude-connect/state/runs.jsonl).",
+    "apps/azaria/docker-compose.yml|azaria|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
         "the agent's shell runs `./dgo run` — compose, i.e. the engine — from inside the container. "
         "It is the deliberate door described in the office's own operating model: `exec` on a "
         "machine is `POST /api/computers/<id>/exec`, and this container is that door's own tool.",
-    "apps/azaria/docker-compose.yml|azaria|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
-        "azaria is bina-ds's clone that replaces it as the office's agent (DGO-3933): the same shell running "
-        "`./dgo run` — compose, i.e. the engine — from inside the container, the same deliberate door as bina-ds's "
-        "line above. `:ro` breaks the reason it exists.",
     "platform-base/follow-runner/docker-compose.yml|follow-runner|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
         "the follow cycle's schedule on an office whose dgo runs only in containers (r030-205): its one "
         "job is `docker run` of the cycle container (`POST /containers/create`, a write), which then runs "
-        "`./dgo run` — bina-ds's own door, for the same named call. The cycle runs in a container of its "
+        "`./dgo run` — azaria's own door, for the same named call. The cycle runs in a container of its "
         "own so the `dgo run` it causes cannot kill it (runner.sh). Off by default (platform.state.default.yaml).",
     "apps/bs-group/docker-compose.yml|bs-group-camera|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
         "the central UI map's camera (DGO-3577): once a day, and when the release line is newer than the map, it "

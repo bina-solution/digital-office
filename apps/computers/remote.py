@@ -134,10 +134,15 @@ def as_rows(app: dict, payload: dict, shell: bool | None = None) -> list[dict]:
         remote = m.get("remote")
         if isinstance(remote, dict) and remote.get("office"):
             continue          # a peer's own shared machines are not re-shared through us
+        label = m.get("label") or m.get("host")
+        if m.get("builtin") or m["id"] == "computer_local-local":
+            # every office calls its own host «המחשב הזה»; carried here, each linked office added one more
+            # row of that one name (nine on 2026-12-23), so a peer's host is named by its office (DGO-3476)
+            label = f"המחשב של {app.get('label') or app['office']}"
         rows.append({
             **m,
             "id": f"{m['id']}.{app['office']}",
-            "label": m.get("label") or m.get("host"),
+            "label": label,
             "builtin": False,
             "removable": False,
             "remote": {"office": app["office"], "label": app.get("label") or app["office"],

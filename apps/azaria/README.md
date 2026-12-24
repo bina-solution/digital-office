@@ -1,9 +1,9 @@
-# bina-ds — עזריה
+# azaria — עזריה
 
 The office agent: a customized [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 (MIT, pinned to `0.2.2-rc.3`, the newest release on 2026-11-13) that speaks Hebrew natively and runs
 inside the console, and on its own address, `azaria.<domain>` (EXU-64; `bina.<domain>` still answers).
-The app's id stays `bina-ds`: the CLI, the n8n clock, the linked offices' catalogs and the volume name it.
+The app's id is `azaria` (until 2026-12-21: `bina-ds`, DGO-3933): the CLI, the n8n clock, the linked offices' catalogs and the volume name it.
 
 **Claude, inside עזריה.** A «Claude» row in the sidebar opens the office's OFFICIAL Claude app
 (`apps/bina-claude`, signed in once): its sign-in state and its sessions, read and written over its agent.v1
@@ -41,7 +41,7 @@ What is ours, and where:
 | Hebrew language pack | `plugins/locale-he/` | Adds the `he` language to the harness web client — one Hebrew dictionary per UI namespace (`dicts/he/*.json`, checked against the pinned English source in `dicts/en/`) and right-to-left document direction while Hebrew is active. `build-client.mjs` generates the browser bundle. The office's language is DECLARED in the profile (the `locale` row's config, `preference: he`) — adding a language is not selecting one, and until DGO-550 nothing selected one, so the interface opened in whatever the browser asked for with stock `en` as the fallback. `node test/locale-default.test.mjs` pins that declaration. |
 | Random Hebrew wording | `plugins/locale-he/phrases.json` | The keys whose Hebrew value is drawn at random instead of being one fixed sentence: the blank-session hero title (`conversation/hero.headline`) and the turn-status verb shown while the agent works (`chat/chat.deepDiving`). One pick per page load, validated against both dictionaries at build time. Owner decision 2026-09-25. |
 | Brand | `plugins/brand-bina/` | The sidebar name «עזריה» and mark «ע», the blank-session hero mark and the tab title, in place of the harness vendor's wordmark, whale and "DeepSeek Harness" — and hides the harness's own "preview" pill beside the hero title (matched by the CSS-module suffix `_previewBadge`). |
-| Claude | `plugins/claude-sessions/` | The «Claude» panel: the official Claude app's sign-in state and sessions (list, conversation, composer) through a narrow door on the harness's web server, `/office-claude/…`, behind the office's sign-in. The door takes bina-claude's action token the way `dgo agent --app bina-claude` does (from its container, through the engine) and never hands it to the browser. EXU-64. |
+| Claude | `plugins/claude-sessions/` | The «Claude» panel: the official Claude app's sign-in state and sessions (list, conversation, composer) through a narrow door on the harness's web server, `/office-claude/…`, behind the office's sign-in. The door takes bina-claude's action token the way `dgo azaria --app bina-claude` does (from its container, through the engine) and never hands it to the browser. EXU-64. |
 | The conversation in the address bar | `plugins/session-link/` | The harness was the one embedded app that took no part in the shell's route contract: its URL was `#/m/bina` whatever conversation was open. This plugin opens `?s=<sessionId>` off its own URL when the shell hands one over (the console's `#/m/bina?s=<id>`, or `azaria.<domain>/?s=<id>` standalone) and writes every change of the open conversation into its own URL, which the shell mirrors. On 0.2.x the open conversation is `uiWorkspace.selection`. Owner request 2026-10-12. |
 | Profile | `harness/profile/` | Which plugins run and how the web surface is composed (`cordis.patch.yml`); installs stock dsh + the office plugins with pnpm at image build. The plugin manager and the harness's own scheduler are OFF: plugins are declared here only, and the office's clock is n8n. |
 | Agent presets | `harness/profile/agent-presets/<id>/preset.patch.yml` | עזריה (the default), רפאל and עזריה · מקומי — since 0.2.x each is a row of the preset registry, composed in by `entrypoint.sh` with `--patch`, beside its `skills/`. (`presets/azaria-local/` is the 0.1.6 copy, superseded.) |
@@ -69,7 +69,7 @@ Updating the harness version (what EXU-64 did for 0.2.2-rc.3):
 
 The harness migrates a session written by an older harness when someone next writes to it (a message,
 a rename, an edit). Reading one decodes it in memory and keeps nothing loaded. Until someone writes to
-it, the list, the screen's model label and `dgo agent show` know only its title. The adapter no longer
+it, the list, the screen's model label and `dgo azaria show` know only its title. The adapter no longer
 resumes them all at start (DGO-2126): the harness keeps a resumed session until its process ends, and the
 HP's harness died at its 1120 MB heap limit inside that loop (DGO-2111 root 20).
 
@@ -96,27 +96,27 @@ design — an any-concurrency span source is a bare GET with no credential to pr
 INDOX's lane, and it is reachable only from the office network. `GET /v1/health` reports the store,
 so "the lane is empty" and "the store is gone" are different answers.
 
-## From the terminal: `dgo agent`
+## From the terminal: `dgo azaria`
 
-Everything the Bina screen does with a session has a verb — `dgo agent list | new | send | follow |
+Everything the Bina screen does with a session has a verb — `dgo azaria list | new | send | follow |
 watch | show | log | wait | cancel | rename | fork | cmd | goal | model | presets | upload | login |
-doctor` (`dgo agent --help`). It speaks the platform's `agent.v1` contract
+doctor` (`dgo azaria --help`). It speaks the platform's `agent.v1` contract
 ([context/dgo/agent-contract.md](../../context/dgo/agent-contract.md)) to the adapter in this
 container (`adapter/server.mjs`), which this compose publishes on the docker host's loopback
 (`127.0.0.1:3081`). On the macOS engine Lima forwards that port to the Mac, so the CLI runs natively
 on the host: no hand-off into the guest, no docker round trips — one socket. The action token comes
-out of this container once (`dgo agent login`, via the engine) and is cached at
-`~/.config/dgo/agent.json`. `dgo agent doctor` prints every hop with a timing when something is slow.
+out of this container once (`dgo azaria login`, via the engine) and is cached at
+`~/.config/dgo/agent.json`. `dgo azaria doctor` prints every hop with a timing when something is slow.
 
-`dgo agent follow <id>` is the live view — tool calls, their results and the answer as they
-happen; `dgo agent new -F - < brief.md` hands a brief to עזריה and stays attached until the turn
+`dgo azaria follow <id>` is the live view — tool calls, their results and the answer as they
+happen; `dgo azaria new -F - < brief.md` hands a brief to עזריה and stays attached until the turn
 ends. Ctrl-C detaches; the session keeps running.
 
 ## Local models — every Ollama in reach is in the model picker (`tools/llm-routes.mjs`)
 
 The harness mounts its pi-ai adapter dormant. It has no routes until a `llm-pi-ai:` section in
 `settings.yaml` declares them, and it re-reads that section on every request. The
-`bina-ds-llm-routes` container (same image, same volume, the checkout read-only) writes that
+`azaria-llm-routes` container (same image, same volume, the checkout read-only) writes that
 section once a minute.
 - **Sources:** this office's `ollama` app (route `dgo-ollama-local`), and every paired office's
   (`.generated/registry/remote.<office>.ollama.json`), route `dgo-ollama-<office>`. A paired
@@ -133,7 +133,7 @@ section once a minute.
   owner's first local session, on the full preset, ended on six 300-s timeouts in a row
   (2026-10-21).
 - **The relay:** every route's `baseURL` is the writer itself
-  (`http://bina-ds-llm-routes-<office>:11435/<route>/v1`). Ollama sends its headers with the first
+  (`http://azaria-llm-routes-<office>:11435/<route>/v1`). Ollama sends its headers with the first
   token, and Node's fetch drops a response whose headers have not come in 300 s ("Request timed
   out.", the HP asking the Dell over the link). The relay answers a streamed request at once and
   sends an SSE comment every 15 s until the model's stream starts. An Ollama error comes back as an
@@ -159,7 +159,7 @@ the web model picker sends, rewrites `agent-default-model` in `settings.yaml` to
 session then starts on the chosen route, and the default preset follows it (`tools/llm-routes.mjs`).
 
 **Through agent.v1, the model is that session's own** (DGO-1731):
-- `POST /v1/sessions/{id}/model` (and `dgo agent model <id> --set`) puts the office's default
+- `POST /v1/sessions/{id}/model` (and `dgo azaria model <id> --set`) puts the office's default
   back after it selects. It answers `default`: `kept`, `restored`, `changed` with `why`, or
   `unknown` with `why`.
 - `default: true` (`--default`) makes the selection the office's default too.

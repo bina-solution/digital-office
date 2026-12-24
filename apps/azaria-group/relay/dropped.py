@@ -5,7 +5,7 @@ answers again (DGO-3119).
 WHY. On 2026-12-09 at 14:42:50Z DeepSeek's balance ran out. Every Azaria turn then ended «QUOTA 402: Insufficient
 Balance», and the owner's group heard nothing for more than an hour
 (issues/azaria-goes-silent-when-deepseeks-balance-runs-out-and-nothing-says-so.yaml):
-- the answerer's door (bina-ds) runs on DeepSeek;
+- the answerer's door (azaria) runs on DeepSeek;
 - the group's «/model ds» sent every plain message to DeepSeek as well;
 - nothing in the relay read the 402 as «this provider cannot answer now».
 The Claude door (bina-claude) answered all along: measured at 15:5xZ, a session's first words came 33 s after its start,
@@ -124,7 +124,7 @@ def _since(d, default: float) -> float:
 
 
 def _epoch(at) -> float:
-    """An event's ISO time («2026-12-09T15:50:17.980Z», bina-ds's log) as epoch seconds; None when it has none."""
+    """An event's ISO time («2026-12-09T15:50:17.980Z», azaria's log) as epoch seconds; None when it has none."""
     try:
         return float(calendar.timegm(time.strptime(str(at)[:19], "%Y-%m-%dT%H:%M:%S")))
     except (TypeError, ValueError):
@@ -139,17 +139,22 @@ def refusal(status) -> int:
 
 
 #: a provider's words that its balance is spent, whatever status it puts them under: Z.ai answers an empty account
-#: 429 {"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}
-SPENT = re.compile(r"insufficient[ _]balance|no resource package|please recharge|\"1113\"", re.I)
+#: 429 {"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}; Anthropic answers one
+#: 400 {"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. …"} (2026-12-23)
+SPENT = re.compile(r"insufficient[ _]balance|no resource package|please recharge|\"1113\"|credit balance is too low", re.I)
+
+
+#: the status an error's words open with: «429: {…», «400 {…», «API Error: 400 {…» (the Claude app's), «status: 400»
+STATUS = re.compile(r"\s*(?:API Error:\s*|(?:HTTP |status:?)\s*)?(\d{3})\b", re.I)
 
 
 def spent(status, words="") -> object:
-    """The status a refusal amounts to: 402 for a 429 whose words say the balance is spent (a rate limit is a 429 too,
-    and passes — only the provider's own «recharge» drops it), else `status` as it came. On 2026-12-15 from 17:30Z
+    """The status a refusal amounts to: 402 for a 429 or a 400, or an error that names no status, whose words say the balance is spent (a rate limit is a 429
+    too, a malformed request a 400, and both pass — only the provider's own «recharge» drops it), else `status` as it came. On 2026-12-15 from 17:30Z
     every GLM lane turn ended «429: … 1113 … Please recharge», read as a try: twelve of the owner's requests rested
     six hours each while no model could answer them, instead of «not tried, it does not rest»."""
-    m = re.match(r"\s*(\d{3})\b", str(status if status is not None else ""))
-    return 402 if m and int(m.group(1)) == 429 and SPENT.search(str(words or "")) else status
+    m = STATUS.match(str(status if status is not None else ""))
+    return 402 if (not m or int(m.group(1)) in (400, 429)) and SPENT.search(str(words or "")) else status
 
 
 def turn_status(err) -> object:

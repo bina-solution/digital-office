@@ -1045,7 +1045,7 @@ def main() -> int:
             #
             # The identity is carried BY HAND, and that is the edge's own identity: the office's
             # traefik writes X-authentik-* through its forwardAuth middleware, an app behind it may
-            # take that as its authentication — the agent does exactly that (`apps/bina-ds`: "accept
+            # take that as its authentication — the agent does exactly that (`apps/azaria`: "accept
             # the identity Traefik already established, like every other embedded app") — and this
             # capture reaches the console on its container address, skipping the edge, so those
             # headers never exist and such an app answers the visitor with a 401 nobody else sees.

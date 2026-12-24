@@ -116,7 +116,7 @@ before a container can is native; the containers are apps, started on demand.** 
 - **Native, from `nativeLibraryDir`, two processes** (the phantom-process killer counts children; QEMU is a third
   only when a container app runs): `libdgo.so` running the edge, the console's server and the control plane in
   ONE process, and `libforward-auth.so` (identity; first-run setup makes the owner — setup.go). The edge
-  (`dgo be-child edge`, packaging/dgo/internal/edge) routes by host and gates through forward-auth exactly as
+  (`dgo be-child edge`, platform-base/traefik/core) routes by host and gates through forward-auth exactly as
   traefik does, so forward-auth, the console and every app see what they see behind traefik.
 - **No port that believes its caller.** Loopback is shared by every app on a phone, so what trusts the hop
   in front of it — the console believes identity headers from the edge, the control plane answers loopback —

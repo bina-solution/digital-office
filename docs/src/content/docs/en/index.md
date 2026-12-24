@@ -9,7 +9,7 @@ description: DGO, the digital office — one operating system for people and age
 
 DGO, «the digital office», is one operating system for people and agents, built so an agent can do a business's work
 alone and securely, on the computers you own or rent.
-It runs the office's apps as containers, on a computer of yours.
+It runs the office's apps on a computer of yours, each as a container or as a native binary, as the app declares.
 Every app is declared in one file, and the system builds what runs from it.
 
 ![A demo office's centre: the home screen with a tile for each app](TODO-shot: the centre (console), the home screen with the tiles; desktop 1440x900, light theme)

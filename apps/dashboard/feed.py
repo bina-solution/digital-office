@@ -792,6 +792,8 @@ def collect(far=True, fleet=True):
 
     for it in m.get("items") or []:
         oid = it.get("office") or ""
+        if it.get("device") == "phone":              # a phone is no computer to run a command on, and one that sleeps
+            continue                                 # is not one that fell (DGO-4050): «הרחבת הלשכה» shows it
         key = alias.get(oid, oid)
         h = herd.get(key, {})
         ours = key in herd

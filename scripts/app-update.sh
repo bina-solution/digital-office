@@ -25,7 +25,7 @@
 # leave it without that provider until a whole `dgo run`.
 #
 # bina-ds IS LEFT TO ITS OWN DOOR and this verb says so: recreating it kills the agent that is
-# running the command, so the recreate is handed to apps/bina-ds/self-update.sh through the guard in
+# running the command, so the recreate is handed to apps/azaria/self-update.sh through the guard in
 # scripts/lib.sh (which waits for the asking conversation's turn to end and then continues it). This
 # verb detects the hand-off and does not wait for a container it just asked to die.
 set -uo pipefail
@@ -405,9 +405,9 @@ print(s.get("image") or ("%s-%s" % (d.get("name"), svc) if s.get("build") and d.
     bad=1; continue
   fi
   if printf '%s\n' "${out}" | grep -q "handed off\|handed to a helper"; then
-    say "  handed to bina-ds's own self-update helper (its recreate is done from outside this"
+    say "  handed to azaria's own self-update helper (its recreate is done from outside this"
     say "  container, and the conversation that asked is continued when it is back) — see"
-    say "  data/bina-ds/self-update.log"
+    say "  data/azaria/self-update.log"
     continue
   fi
   if wait_healthy "${svc}"; then

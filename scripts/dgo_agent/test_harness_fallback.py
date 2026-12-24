@@ -142,6 +142,10 @@ class Suite(unittest.TestCase):
                 body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
                 if self.headers.get("Host") != HOST or self.headers.get("Origin") != f"http://{HOST}":
                     self.send_response(403); self.end_headers(); return          # the app's trusted-host fence
+                if suite.refuse_after is not None:                  # the app door asks for a sign-in this caller has not
+                    suite.refuse_after -= 1
+                    if suite.refuse_after < 0:
+                        self.send_response(401); self.send_header("content-length", "0"); self.end_headers(); return
                 method = self.path[len("/api/"):]
                 try:
                     value = h.answer(method, body["payload"]["args"])
@@ -154,6 +158,7 @@ class Suite(unittest.TestCase):
                 self.wfile.write(out)
 
         self.door_mode = "app-down"
+        self.refuse_after: "int | None" = None      # after this many answers the app's own door says 401
         suite = self
 
         class AgentDoor(BaseHTTPRequestHandler):
@@ -165,16 +170,24 @@ class Suite(unittest.TestCase):
                 n = int(self.headers.get("content-length") or 0)
                 if n:
                     self.rfile.read(n)
-                if suite.door_mode == "app-down":                   # the LINK answers: the office is there, the door is not
-                    self.send_response(502); self.send_header("X-Dgo-Door", "app-down")
+                mode = suite.door_mode
+                if mode.startswith("take-one-then-"):               # it takes the first call, and is gone for the next
+                    mode = mode[len("take-one-then-"):]
+                    if suite.door_hits == 1:
+                        out = b'{"ok":true,"queued":true}'
+                        self.send_response(200); self.send_header("content-length", str(len(out))); self.end_headers()
+                        self.wfile.write(out)
+                        return
+                if mode in ("app-down", "unreachable"):             # the LINK answers: the office is there, the door is not
+                    self.send_response(502); self.send_header("X-Dgo-Door", mode)
                     self.send_header("content-length", "0"); self.end_headers()
-                elif suite.door_mode == "agent-error":              # the AGENT answers, with an error of its own
+                elif mode == "agent-error":             # the AGENT answers, with an error of its own
                     out = b'{"error":"the harness is not answering","code":"harness/unreachable"}'
                     self.send_response(502); self.send_header("content-length", str(len(out))); self.end_headers()
                     self.wfile.write(out)
-                elif suite.door_mode == "drop":                     # took the request, then the connection died
+                elif mode == "drop":                    # took the request, then the connection died
                     self.connection.shutdown(socket.SHUT_RDWR)
-                elif suite.door_mode == "unauthorized":             # the agent refuses this office's (stale) token
+                elif mode == "unauthorized":            # the agent refuses this office's (stale) token
                     out = b'{"error":"missing or wrong Bearer token","code":"auth"}'
                     self.send_response(401); self.send_header("content-length", str(len(out))); self.end_headers()
                     self.wfile.write(out)
@@ -394,6 +407,96 @@ class Suite(unittest.TestCase):
         finally:
             client.remote_provider, client._remote_blocks = saved
         self.assertEqual((p["app"], p["rpc"]["host"], p["rpc"]["port"]), ("bina-ds", "bina.localhost", 9005))
+
+    def test_the_office_agent_is_found_when_its_row_names_no_port(self):
+        # the rows of Examplef, Examplen, Exampleu, EXW and Examplex on 2026-12-22: bina-ds with no agent_api_port beside a
+        # bina-claude that has one — the port is the manifest's, whichever of its two names the capability goes by
+        saved = (client.remote_provider, client._remote_blocks)
+        client.remote_provider = self.saved[0]
+        client._remote_blocks = lambda: [{"office": "exampleu", "address": "10.79.5.1", "apps": [
+            {"app": "bina-claude", "alias": "bina-claude", "agent_api_port": 10032, "link_port": 9005},
+            {"app": "bina-ds", "alias": "bina", "link_port": 9005, "host": "bina.localhost"}]}]
+        try:
+            p = client.remote_provider("exampleu")
+        finally:
+            client.remote_provider, client._remote_blocks = saved
+        self.assertEqual((p["app"], p["rpc"]["host"], p["rpc"]["port"]), ("bina-ds", "bina.localhost", 9005))
+        # …and it is never dialled at that port: on this side of the link another office's agent holds it
+        self.assertTrue(p["doorless"])
+
+    def test_with_no_office_named_an_agent_with_no_port_is_passed_over(self):
+        # an office with no agent of its own shows another's (_served_provider): the caller dials a port, so the agent
+        # that has one answers, and a row without one is no answer at all
+        saved = (client.remote_provider, client._remote_blocks, client._vault_provider)
+        rows = [{"app": "bina-ds", "alias": "bina", "link_port": 9005},
+                {"app": "bina-claude", "alias": "bina-claude", "agent_api_port": 10032, "link_port": 9005}]
+        client.remote_provider, client._vault_provider = self.saved[0], lambda office="": None
+        try:
+            client._remote_blocks = lambda: [{"office": "exampleu", "address": "10.79.5.1", "apps": rows}]
+            p = client._served_provider()
+            client._remote_blocks = lambda: [{"office": "exampleu", "address": "10.79.5.1", "apps": rows[:1]}]
+            none = client._served_provider()
+        finally:
+            client.remote_provider, client._remote_blocks, client._vault_provider = saved
+        self.assertEqual((p["app"], p["port"], none), ("bina-claude", 10032, None))
+
+    def test_an_agent_with_no_port_on_the_link_is_never_dialled_by_port(self):
+        self.prov["doorless"] = True
+        rc, out, err = self.run_cli("list")
+        self.assertEqual((rc, self.door_hits), (0, 0), err)
+        self.assertIn("Update brief", out)
+        rc, out, err = self.run_cli("send", SID, "take", "dgo-stable", "now")
+        self.assertEqual((rc, self.door_hits, self.methods().count("session/prompt")), (0, 0, 1), err)
+        rc, out, err = self.run_cli("health")
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(self.door_hits, 0)
+        self.assertIn("names no agent port", err)
+
+    def test_the_links_unreachable_goes_to_the_harness_once(self):
+        # the link's connection never opened (link-proxy.py), so nothing was sent and a write may go the other way
+        self.door_mode = "unreachable"
+        rc, out, err = self.run_cli("send", SID, "take", "dgo-stable", "now")
+        self.assertEqual((rc, self.methods().count("session/prompt")), (0, 1), err)
+        self.assertIn("502 unreachable", err)
+
+    # ── the app door refuses this caller too: the office's own machine
+    def refused(self, *args, stdin="", answers=0, doorless=True):
+        there, saved = [], (cli.run_there, sys.stdin, cli.piped_text_read)
+        cli.run_there = lambda office, typed, why="": there.append((office, typed, why)) or 0
+        cli.piped_text_read, sys.stdin = False, io.StringIO(stdin)
+        self.prov["doorless"], self.refuse_after = doorless, answers
+        try:
+            rc, _out, err = self.run_cli(*args)
+        finally:
+            cli.run_there, sys.stdin, cli.piped_text_read = saved
+        return rc, there, err
+
+    def test_refused_at_every_door_runs_on_the_offices_own_machine(self):
+        rc, there, err = self.refused("send", SID, "now")
+        self.assertEqual((rc, len(there)), (0, 1), err)
+        self.assertEqual((there[0][0], there[0][1][-3:]), ("hp-laptop", ["send", SID, "now"]))
+        self.assertIn("401", there[0][2])
+        self.assertEqual(self.methods(), [])
+
+    def test_a_piped_text_already_read_is_never_run_again_without_it(self):
+        rc, there, err = self.refused("send", SID, "-", stdin="the brief")
+        self.assertEqual((rc, there), (5, []), err)
+        rc, there, err = self.refused("send", SID, stdin="the brief")
+        self.assertEqual((rc, there), (5, []), err)
+
+    def test_a_message_the_agents_own_door_took_is_never_sent_again(self):
+        # the door takes the POST, the follow after it loses the door, and the app door refuses: run again on the
+        # office's machine, the message would arrive twice (the second reader, 2026-12-22)
+        for lost in ("drop", "app-down", "unreachable", "unauthorized"):
+            self.door_mode, self.door_hits = f"take-one-then-{lost}", 0
+            rc, there, err = self.refused("send", "-F", SID, "now", doorless=False)
+            self.assertNotEqual(rc, 0, err)
+            self.assertGreaterEqual(self.door_hits, 2, f"{lost}: the follow never asked the door")
+            self.assertEqual(there, [], f"{lost}: {err}")
+
+    def test_a_refusal_after_an_answer_is_not_run_again(self):
+        rc, there, err = self.refused("send", SID, "now", answers=1)
+        self.assertEqual((rc, there), (5, []), err)
 
     def test_an_office_that_serves_no_agent_is_never_given_another_apps_door(self):
         # vps1 of 2026-12-13 serves the HP drive, security and mail: `--office vps1` took mail's API port for an agent

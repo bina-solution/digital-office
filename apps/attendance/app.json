@@ -9,6 +9,7 @@
   "kind": "service",
   "page": "services",
   "version": "0.1.0",
+  "runtime": { "engine": "python", "entry": "core/server.py", "port": 9020, "env": { "ATTENDANCE_DATA": "{data}" } },
   "compose": "docker-compose.yml",
   "use": [
     { "capability": "identity", "strength": "wants", "after": false, "dependency": "weak" },

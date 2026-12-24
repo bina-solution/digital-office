@@ -144,8 +144,8 @@ file (`./dgo telegram media <chat> <msg>` — a screenshot is part of the reques
 
 ## Delegating
 
-A worker session is fine (`./dgo agent new …`), but the request stays yours: `desk promise N "worker <sid>:
-<what>" --by "worker <sid>"`, read its result (`./dgo agent log <sid>`), and bring the result to him. `--by` names
+A worker session is fine (`./dgo azaria new …`), but the request stays yours: `desk promise N "worker <sid>:
+<what>" --by "worker <sid>"`, read its result (`./dgo azaria log <sid>`), and bring the result to him. `--by` names
 its maker: a promise whose session no longer exists ends by itself, with the reason (DGO-3534). A session of another
 office is `--by <office>`, never its id — this office's doors never held it. In the thread, hello@ on the
 staging mail (DGO-1337) was finished and measured by a worker on 2026-11-04 — and he was never told.
@@ -153,11 +153,11 @@ staging mail (DGO-1337) was finished and measured by a worker on 2026-11-04 — 
 A worker opens in the office's folder, never a scratch one (msg 2369, 2026-11-29). A session whose folder is a scratch
 workspace asks a person before every edit of the office's code — even in Auto, since that edit is outside its folder.
 Measured 13:5xZ: all twelve newest sessions ran Auto; the two in scratch folders stood hours on «Allow once», the four
-in the office's folder never did. `./dgo agent new` opens wherever the app's new-session folder points, which flips
+in the office's folder never did. `./dgo azaria new` opens wherever the app's new-session folder points, which flips
 to a scratch one (measured 22:5xZ: a worker it started at 19:4xZ runs in scratch-2026-11-29-c5bb68). So check a new
-worker's folder (`./dgo agent --app bina-claude list --json`, its `cwd`), and if it is scratch, tell it first to move
+worker's folder (`./dgo azaria --app bina-claude list --json`, its `cwd`), and if it is scratch, tell it first to move
 itself into the office with its change_directory tool. A session this desk starts shares the desk's folder. Nobody answers a Claude permission prompt for him — not Azaria, not a worker: a session
-that waits (`./dgo agent --app bina-claude list`, its `waiting_for`) is named in the pinned message.
+that waits (`./dgo azaria --app bina-claude list`, its `waiting_for`) is named in the pinned message.
 
 ## Between his messages
 

@@ -106,6 +106,19 @@ def person(request: Request) -> str:
     return (request.headers.get("x-authentik-username") or "").strip()
 
 
+# The DGO's admins, as forward-auth names them in X-authentik-groups (`|`-joined) — the console's own set
+# (platform-base/console/app.py ADMIN_GROUPS, DGO-1755): forward-auth's two names and authentik's own.
+ADMIN_GROUPS = {"admins", "authentik-admins", "authentik Admins"}
+
+
+def is_admin(request: Request) -> bool:
+    """Whether the signed-in person is one of the DGO's admins — from the edge only, like person()."""
+    if not from_edge(request):
+        return False
+    groups = {g.strip() for g in (request.headers.get("x-authentik-groups") or "").split("|")}
+    return bool(groups & ADMIN_GROUPS)
+
+
 def base_of(request: Request) -> str:
     """This app's own origin, from the edge's forwarded facts (it rebuilds them, a client cannot
     set them) — and only from the edge."""
@@ -200,7 +213,8 @@ def _handle(rpc: dict, request: Request, token_rec: dict) -> dict | None:
     if method == "ping":
         return _rpc_result(mid, {})
     if method == "tools/list":
-        return _rpc_result(mid, {"tools": mcp.wire_tools(token_rec.get("scope") or "")})
+        return _rpc_result(mid, {"tools": mcp.wire_tools(token_rec.get("scope") or "",
+                                                         admin=bool(token_rec.get("admin")))})
     if method == "resources/list":
         return _rpc_result(mid, {"resources": []})
     if method == "prompts/list":
@@ -212,7 +226,8 @@ def _handle(rpc: dict, request: Request, token_rec: dict) -> dict | None:
         result, log = mcp.call(name, args, {
             "person": token_rec.get("person") or "", "label": token_rec.get("label") or "",
             "client_id": token_rec.get("client_id") or "", "token_id": token_rec.get("id") or "",
-            "scope": token_rec.get("scope") or "", "office": OFFICE_NAME})
+            "scope": token_rec.get("scope") or "", "admin": bool(token_rec.get("admin")),
+            "office": OFFICE_NAME})
         log["at"] = started
         log["base"] = base_of(request)
         store.add_call(log)
@@ -394,7 +409,7 @@ async def authorize_post(request: Request):
                                                   "state": p["state"]})
     code = secrets.token_urlsafe(32)
     store.put_code(code, {"client_id": p["client_id"], "redirect_uri": p["redirect_uri"],
-                          "challenge": p["code_challenge"], "person": who,
+                          "challenge": p["code_challenge"], "person": who, "admin": is_admin(request),
                           "scope": p["scope"], "resource": p["resource"],
                           "created_at": time.time()})
     return _redirect_with(p["redirect_uri"], {"code": code, "state": p["state"]})
@@ -439,7 +454,7 @@ async def token(request: Request):
             return JSONResponse({"error": "invalid_grant", "error_description": problem},
                                 status_code=400)
         minted = store.mint(rec.get("person") or "", label=_label_for(rec), client_id=client_id,
-                            with_refresh=True)
+                            with_refresh=True, admin=bool(rec.get("admin")))
         return {"access_token": minted["token"], "token_type": "Bearer",
                 "expires_in": store.ACCESS_TTL, "refresh_token": minted["refresh_token"],
                 "scope": rec.get("scope") or oauth.SCOPE}
@@ -453,7 +468,8 @@ async def token(request: Request):
                                 status_code=400)
         store.revoke(rec["id"])
         minted = store.mint(rec.get("person") or "", rec.get("label") or "",
-                            client_id=rec.get("client_id") or "", with_refresh=True)
+                            client_id=rec.get("client_id") or "", with_refresh=True,
+                            scope=rec.get("scope") or "", admin=bool(rec.get("admin")))
         return {"access_token": minted["token"], "token_type": "Bearer",
                 "expires_in": store.ACCESS_TTL, "refresh_token": minted["refresh_token"],
                 "scope": oauth.SCOPE}
@@ -527,7 +543,7 @@ async def api_mint(request: Request):
     except ValueError:
         body = {}
     label = (body.get("label") or "").strip()[:80] or "manual"
-    minted = store.mint(who, label)
+    minted = store.mint(who, label, admin=is_admin(request))
     return {"token": minted["token"], "id": minted["record"]["id"], "label": label, "person": who,
             "expires_in": store.ACCESS_TTL}
 
@@ -549,9 +565,10 @@ def api_drop(client_id: str, request: Request):
 
 
 @app.get("/api/tools")
-def api_tools():
-    """The tool list, for a person reading rather than a client asking (the same registry)."""
-    return {"tools": mcp.wire_tools()}
+def api_tools(request: Request):
+    """The tool list, for a person reading rather than a client asking (the same registry) — what THIS person's
+    connector would be offered."""
+    return {"tools": mcp.wire_tools(admin=is_admin(request))}
 
 
 # ── the container's own door (hooks/, and only from inside this container) ───────────────────────
@@ -607,7 +624,8 @@ async def local_token(request: Request):
     if scope not in mcp.SCOPES:
         return JSONResponse({"error": f"no scope «{scope}» — known: {', '.join(s for s in mcp.SCOPES if s)}"},
                             status_code=400)
-    minted = store.mint(who, label, ttl=ttl, scope=scope)
+    # the operator's own door is the machine itself (loopback inside this container): an admin's act by definition
+    minted = store.mint(who, label, ttl=ttl, scope=scope, admin=True)
     return {"token": minted["token"], "id": minted["record"]["id"], "person": who, "label": label,
             "scope": scope, "expires_at": minted["record"]["expires_at"]}
 

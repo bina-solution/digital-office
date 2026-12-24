@@ -35,7 +35,7 @@ import projection  # noqa: E402
 SECRET = "s" * 64
 AGENT = "a" * 64
 CATALOG = {"office": "hp-laptop", "apps": [
-    {"app": "bina-ds", "alias": "bina", "port": 3080, "api": {"port": 3081, "auth": "bearer:vault:bina-ds"}},
+    {"app": "azaria", "alias": "bina", "port": 3080, "api": {"port": 3081, "auth": "bearer:vault:azaria"}},
     {"app": "plane", "alias": "plane", "port": 80}]}
 
 
@@ -69,12 +69,12 @@ def _serving(monkey: dict):
              "env": os.environ.get("DGO_SERVE_AGENTS")}
     app._link_proxy_addresses = monkey.get("proxy") or (lambda: {PROXY})
     # the HP as it is declared: everything given (`*`), the agent named in its .env (DGO_SERVE_AGENTS)
-    os.environ["DGO_SERVE_AGENTS"] = monkey.get("agents", "bina-ds")
+    os.environ["DGO_SERVE_AGENTS"] = monkey.get("agents", "azaria")
     home = {"id": "hp-laptop", "label": {"he": "HP", "en": "HP"}, "serve": monkey.get("serve", {"*": {}})}
     app.cv.home_office = lambda: home
     app.build_catalog = lambda now=None, office="": CATALOG if office == "macbook" else {"apps": []}
     links.pair_tokens = lambda home, peer, fresh=False: [("dgo_link-macbook", SECRET)] if (home, peer) == ("hp-laptop", "macbook") else []
-    app.cv.vault_agent_token = monkey.get("agent_token") or (lambda service: AGENT if service == "bina-ds" else "")
+    app.cv.vault_agent_token = monkey.get("agent_token") or (lambda service: AGENT if service == "azaria" else "")
     return app, saved
 
 
@@ -94,10 +94,10 @@ def test_an_agent_given_only_under_the_wildcard_hands_no_token():
     # office NAMED the agent — by hand in `serve:`, in `serve.only` for that office, or DGO_SERVE_AGENTS.
     asked = _Req({"x-dgo-office": "macbook", "authorization": f"Bearer {SECRET}"})
     for named, ok in (({"agents": ""}, False),
-                      ({"agents": "", "serve": {"*": {}, "bina-ds": {}}}, True),
+                      ({"agents": "", "serve": {"*": {}, "azaria": {}}}, True),
                       ({"agents": "", "serve": {"*": {}, "only": {"macbook": ["bina"]}}}, True),
                       ({"agents": "bina"}, True),
-                      ({"agents": " drive , bina-ds "}, True),
+                      ({"agents": " drive , azaria "}, True),
                       ({"agents": "drive"}, False)):
         app, saved = _serving(named)
         try:
@@ -113,7 +113,7 @@ def test_the_listener_hands_the_agent_token_only_to_the_paired_office_with_its_s
     app, saved = _serving({})
     try:
         ok = app.api_link_agent("bina", _Req({"x-dgo-office": "macbook", "authorization": f"Bearer {SECRET}"}))
-        assert _status(ok) == 200 and ok["token"] == AGENT and ok["port"] == 3081 and ok["app"] == "bina-ds", ok
+        assert _status(ok) == 200 and ok["token"] == AGENT and ok["port"] == 3081 and ok["app"] == "azaria", ok
         assert ok["office"] == "hp-laptop" and ok["label"] == "HP", ok        # the label is a name, not a dict
         # no office named by the door: a caller inside the office
         assert _status(app.api_link_agent("bina", _Req({"authorization": f"Bearer {SECRET}"}))) == 403
@@ -205,12 +205,12 @@ def _consuming(have=None):
 def test_the_peer_keeps_it_under_the_name_dgo_agent_looks_for_and_asks_again_an_hour_later():
     stored, saved = _consuming()
     try:
-        cv = _Cv([{"office": "hp-laptop", "label": "HP", "app": "bina-ds", "alias": "bina",
+        cv = _Cv([{"office": "hp-laptop", "label": "HP", "app": "azaria", "alias": "bina",
                    "port": 3081, "token": AGENT}] * 2)
         url = "http://dgo-net:9405/api/link/catalog"
         got = projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG, url, address="10.79.5.1", now=1000)
-        iid = "dgo_link-serve-hp-laptop-bina-ds-agent"
-        assert got == {"bina-ds": {"instance": iid, "ok": True, "changed": True}}, got
+        iid = "dgo_link-serve-hp-laptop-azaria-agent"
+        assert got == {"azaria": {"instance": iid, "ok": True, "changed": True}}, got
         assert stored == {iid: AGENT} and cv.asked == [("GET", "http://dgo-net:9405/api/link/agent/bina", SECRET)]
         sec = links.put.last["secret"]
         assert (sec["office"], sec["peer"], sec["address"], sec["port"]) == ("hp-laptop", "macbook", "10.79.5.1", 3081)
@@ -221,7 +221,7 @@ def test_the_peer_keeps_it_under_the_name_dgo_agent_looks_for_and_asks_again_an_
         # after it: asked, and an unchanged token is not rewritten
         again = projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG, url,
                                        now=1000 + projection.AGENT_PULL_SECONDS)
-        assert again["bina-ds"]["ok"] and len(cv.asked) == 2
+        assert again["azaria"]["ok"] and len(cv.asked) == 2
     finally:
         links.pair_tokens, links.put = saved
 
@@ -232,11 +232,11 @@ def test_a_peer_that_does_not_give_it_is_asked_again_in_ten_minutes_and_says_why
         cv = _Cv([{"error": "not found", "_status": 404}, {"_status": 0, "error": "URLError: timed out"}])
         url = "http://dgo-net:9405/api/link/catalog"
         got = projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG, url, now=1000)
-        assert not got["bina-ds"]["ok"] and "HTTP 404" in got["bina-ds"]["reason"] and stored == {}, got
+        assert not got["azaria"]["ok"] and "HTTP 404" in got["azaria"]["reason"] and stored == {}, got
         assert projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG, url, now=1000 + 60) == {}
         late = projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG, url,
                                       now=1000 + projection.AGENT_RETRY_SECONDS)
-        assert not late["bina-ds"]["ok"] and "HTTP 0" in late["bina-ds"]["reason"] and stored == {}, late
+        assert not late["azaria"]["ok"] and "HTTP 0" in late["azaria"]["reason"] and stored == {}, late
     finally:
         links.pair_tokens, links.put = saved
 
@@ -275,7 +275,7 @@ def test_a_stale_secret_is_followed_by_the_next_one_the_vault_holds():
                   {"office": "hp-laptop", "label": "HP", "port": 3081, "token": AGENT}])
         got = projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG,
                                      "http://dgo-net:9405/api/link/catalog", now=1000)
-        assert got["bina-ds"]["ok"] and [t for _m, _u, t in cv.asked] == ["o" * 64, SECRET], (got, cv.asked)
+        assert got["azaria"]["ok"] and [t for _m, _u, t in cv.asked] == ["o" * 64, SECRET], (got, cv.asked)
     finally:
         links.pair_tokens, links.put = saved
 
@@ -286,11 +286,11 @@ def test_an_answer_of_the_wrong_shape_fails_that_app_and_never_the_pass():
         cv = _Cv([["not", "an", "object"]])
         got = projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG,
                                      "http://dgo-net:9405/api/link/catalog", now=1000)
-        assert got["bina-ds"]["ok"] is False and stored == {}, got
+        assert got["azaria"]["ok"] is False and stored == {}, got
         cv = _Cv([{"token": AGENT, "port": "not a port"}])
         got = projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG,
                                      "http://dgo-net:9405/api/link/catalog", now=1000 + projection.AGENT_RETRY_SECONDS)
-        assert got["bina-ds"]["ok"] is False and "ValueError" in got["bina-ds"]["reason"], got
+        assert got["azaria"]["ok"] is False and "ValueError" in got["azaria"]["reason"], got
     finally:
         links.pair_tokens, links.put = saved
 
@@ -298,7 +298,7 @@ def test_an_answer_of_the_wrong_shape_fails_that_app_and_never_the_pass():
 def test_an_agent_the_serving_office_stopped_naming_is_dropped_here_too():
     # A copy taken before the rule (or under `*`) must not stay usable here once the serving office
     # answers "not named" — and that answer is not a stale secret, so no other secret is tried.
-    stored, saved = _consuming({"dgo_link-serve-hp-laptop-bina-ds-agent": AGENT})
+    stored, saved = _consuming({"dgo_link-serve-hp-laptop-azaria-agent": AGENT})
     real_forget = links.forget
     gone = []
     links.forget = lambda iid, office: gone.append((iid, office)) or True
@@ -307,8 +307,8 @@ def test_an_agent_the_serving_office_stopped_naming_is_dropped_here_too():
         cv = _Cv([{"error": "only under *", "code": "not_named", "_status": 403}])
         got = projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG,
                                      "http://dgo-net:9405/api/link/catalog", now=1000)
-        assert got["bina-ds"]["dropped"] is True and len(cv.asked) == 1, (got, cv.asked)
-        assert gone == [("dgo_link-serve-hp-laptop-bina-ds-agent", "hp-laptop")], gone
+        assert got["azaria"]["dropped"] is True and len(cv.asked) == 1, (got, cv.asked)
+        assert gone == [("dgo_link-serve-hp-laptop-azaria-agent", "hp-laptop")], gone
     finally:
         links.forget = real_forget
         links.pair_tokens, links.put = saved
@@ -316,7 +316,7 @@ def test_an_agent_the_serving_office_stopped_naming_is_dropped_here_too():
 
 def test_forget_removes_only_a_row_of_the_office_it_names():
     real = links._call
-    rows = {"dgo_link-serve-hp-laptop-bina-ds-agent": {"token": "h" * 64, "office": "hp"}}
+    rows = {"dgo_link-serve-hp-laptop-azaria-agent": {"token": "h" * 64, "office": "hp"}}
     deleted = []
 
     def call(method, path, body=None, timeout=20):
@@ -329,10 +329,10 @@ def test_forget_removes_only_a_row_of_the_office_it_names():
         raise links.LinkError("כספת האישורים השיבה 404: unknown instance", 404)
     links._call = call
     try:
-        assert links.forget("dgo_link-serve-hp-laptop-bina-ds-agent", "hp-laptop") is False and deleted == []
-        assert links.forget("dgo_link-serve-hp-laptop-bina-ds-agent", "hp") is True and deleted == [
-            "dgo_link-serve-hp-laptop-bina-ds-agent"]
-        assert links.forget("dgo_link-serve-vps1-bina-ds-agent", "vps1") is False
+        assert links.forget("dgo_link-serve-hp-laptop-azaria-agent", "hp-laptop") is False and deleted == []
+        assert links.forget("dgo_link-serve-hp-laptop-azaria-agent", "hp") is True and deleted == [
+            "dgo_link-serve-hp-laptop-azaria-agent"]
+        assert links.forget("dgo_link-serve-vps1-azaria-agent", "vps1") is False
     finally:
         links._call = real
 
@@ -349,17 +349,17 @@ def test_a_pair_unpaired_while_it_was_asked_is_not_written_and_its_pulls_are_for
         cv = _Cv([{"office": "hp-laptop", "port": 3081, "token": AGENT}])
         got = projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG,
                                      "http://dgo-net:9405/api/link/catalog", now=1000)
-        assert not got["bina-ds"]["ok"] and "gone" in got["bina-ds"]["reason"] and stored == {}, got
-        assert ("hp-laptop", "bina-ds") in projection._agent_pulls
+        assert not got["azaria"]["ok"] and "gone" in got["azaria"]["reason"] and stored == {}, got
+        assert ("hp-laptop", "azaria") in projection._agent_pulls
         projection.forget_agents("hp-laptop")
-        assert ("hp-laptop", "bina-ds") not in projection._agent_pulls
+        assert ("hp-laptop", "azaria") not in projection._agent_pulls
     finally:
         links.pair_tokens, links.put = saved
 
 
 def test_the_vault_writer_never_replaces_another_offices_credential_and_a_failing_vault_raises():
     real = links._call
-    rows = {"dgo_link-serve-hp-laptop-bina-ds-agent": {"token": "h" * 64, "office": "hp-laptop"}}
+    rows = {"dgo_link-serve-hp-laptop-azaria-agent": {"token": "h" * 64, "office": "hp-laptop"}}
 
     def call(method, path, body=None, timeout=20):
         iid = path.split("/")[3] if path.startswith("/api/instances/") else ""
@@ -370,9 +370,9 @@ def test_the_vault_writer_never_replaces_another_offices_credential_and_a_failin
         return {"ok": True}
     links._call = call
     try:
-        # `hp` + `laptop-bina-ds` names hp-laptop's row (the second reader, #2)
+        # `hp` + `laptop-azaria` names hp-laptop's row (the second reader, #2)
         try:
-            links.put({"id": "dgo_link-serve-hp-laptop-bina-ds-agent",
+            links.put({"id": "dgo_link-serve-hp-laptop-azaria-agent",
                        "secret": {"token": "x" * 64, "office": "hp"}})
             raise AssertionError("another office's row was replaced")
         except links.LinkError as e:
@@ -389,13 +389,13 @@ def test_the_vault_writer_never_replaces_another_offices_credential_and_a_failin
 
 
 def test_the_readers_take_an_agent_credential_only_for_the_office_its_secret_names():
-    # `hp` + `laptop-bina-ds` writes `dgo_link-serve-hp-laptop-bina-ds-agent` first: `dgo agent` and
+    # `hp` + `laptop-azaria` writes `dgo_link-serve-hp-laptop-azaria-agent` first: `dgo agent` and
     # `dgo remote` asked for hp-laptop must not take hp's token, or its address (the second reader).
     sys.path.insert(0, str(ROOT / "scripts"))
     from dgo_agent import client
     import remote
-    claimed = {"id": "dgo_link-serve-hp-laptop-bina-ds-agent",
-               "secret": {"token": "h" * 64, "office": "hp", "label": "HP small", "app": "laptop-bina-ds",
+    claimed = {"id": "dgo_link-serve-hp-laptop-azaria-agent",
+               "secret": {"token": "h" * 64, "office": "hp", "label": "HP small", "app": "laptop-azaria",
                           "address": "10.79.9.1", "port": 3081}}
     real_rows = client._vault_instances
     client._vault_instances = lambda: [claimed]

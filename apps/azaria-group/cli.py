@@ -12,6 +12,10 @@ asks the service on its loopback: no address, no key, no rebuild (DGO-2504).
                                   · look.name=Azaria · look.on=off · look.group_photo=off
                                   · updates.on=off · updates.window=5 (minutes) · updates.photos=off
                                   · updates.kinds.comment=false (created, status, comment, files, edits)
+                                  · azaria.model=opus · azaria.effort=xhigh (low, medium, high, xhigh, max: what every
+                                  new session of the DGO starts on when none is named; empty is xhigh, «Extra»)
+  apply [--json]                  the running sessions of the Claude app take the model and the effort set here, one after
+                                  another — exit 0 all of them · 1 some did not
   look [--json]                   the group's look checked and set now: the bot's name and picture (the DGO mark), the
                                   group's picture (the office's logo in «זהות») — exit 0 right · 1 waits · 2 can't
   feed [N]                      the group's last N messages (40), with ✓ where the bot answered
@@ -128,9 +132,11 @@ def main(argv):
             az = st["settings"]["azaria"]
             now = st.get("door_now") or {}     # the chosen door's provider refused the office (DGO-3119)
             # who answers is ONE setting, the model (DGO-3338): «הגדר מודל <שם>» in the group, or set azaria.model=…
-            print("  azaria: %s · answers %s · model %s%s" % ("on" if az["on"] else "OFF",
+            # …and the effort every new session of the DGO starts on (DGO-3976): azaria.effort
+            print("  azaria: %s · answers %s · model %s%s · new sessions start at effort %s" % ("on" if az["on"] else "OFF",
                   "every message" if az["mode"] == "all" else "only when addressed", az.get("model") or "opus (default)",
-                  " (answering through %s meanwhile)" % (now.get("service") or now.get("door")) if now else ""))
+                  " (answering through %s meanwhile)" % (now.get("service") or now.get("door")) if now else "",
+                  az.get("effort") or "xhigh (Extra, the default)"))
             look_lines(st.get("look"))
         return st["code"]
     if verb == "look":
@@ -154,6 +160,30 @@ def main(argv):
         doc = call("POST", "/api/settings", change_of(args))
         print(json.dumps(doc, ensure_ascii=False, indent=1) if as_json else "saved")
         return 0
+    if verb == "apply":
+        # the relay does it, one session after another (seconds each): the ask, then its result as it is written
+        ask = (call("POST", "/api/apply", {}) or {}).get("ask") or {}
+        end, last = time.time() + 600, None
+        while time.time() < end:
+            time.sleep(3)
+            st = call("GET", "/api/status").get("apply") or {}
+            last = st.get("last") or {}
+            if not st.get("asked") and str(last.get("at") or "") >= str(ask.get("at") or ""):
+                break
+        else:
+            fail("asked; the relay has not answered within 10 minutes — `dgo azaria-group status --json` says it later", 1)
+        if as_json:
+            print(json.dumps(last, ensure_ascii=False, indent=1))
+        elif last.get("error"):
+            fail("not done: %s" % last["error"], 1)
+        else:
+            want = last.get("want") or {}
+            print("%s: %d running session(s) changed, %d were on it already" % (
+                " · ".join(str(v) for v in (want.get("model"), want.get("effort")) if v),
+                len(last.get("changed") or []), last.get("same") or 0))
+            for t in last.get("failed") or []:
+                print("  not changed: %s" % t)
+        return 1 if last.get("failed") or last.get("error") else 0
     if verb == "feed":
         n = int(args[0]) if args and args[0].isdigit() and int(args[0]) > 0 else 40
         for m in call("GET", "/api/feed?n=%d" % n).get("messages") or []:

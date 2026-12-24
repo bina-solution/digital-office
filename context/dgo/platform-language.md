@@ -13,7 +13,7 @@ writes it, how a UI reads it, and the four traps that make a half-translated scr
 >   - the fact (slice 2): `language:` in platform.state.yaml, `reconcile.LANGUAGES`, `state_language()`,
 >     `language_errors()` (a code no dictionary has is refused by name, first among validate's lines),
 >     and the compiled `.generated/registry/locale.json`, by reconcile.py and its Go twin alike
->     (packaging/dgo/internal/compiler/language.go, held byte for byte by the parity tests);
+>     (platform/golib/compiler/language.go, held byte for byte by the parity tests);
 >   - its first reader (slice 3): the console's `_locale()` (re-read when the file changes),
 >     `GET /api/language`, and `<meta name="bina-lang">` at the start of every page it frames
 >     (`_inject_lang`: never before a doctype). Nothing in this tree sets a per-browser language, so the

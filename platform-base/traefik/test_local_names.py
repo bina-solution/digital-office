@@ -37,7 +37,7 @@ PUBLIC_NAMES = ["meet.exampleu.digital-office.co.il", "console.staging.digital-o
                 "notlocalhost", "supabase.localhost.evil.com"]
 # the compiler's twin router, in both its forms (reconcile.py and its Go successor write the same text)
 COMPILER = (("platform/manager/reconcile.py", r'router\("local", f"Host\(`\{host\}\.localhost`\)", "web"'),
-            ("packaging/dgo/internal/compiler/routing.go", r'router\("local", "Host\(`"\+host\+"\.localhost`\)", "web"'))
+            ("platform/golib/compiler/routing.go", r'router\("local", "Host\(`"\+host\+"\.localhost`\)", "web"'))
 
 
 def routers(text):

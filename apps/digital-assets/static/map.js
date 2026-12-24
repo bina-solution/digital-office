@@ -40,7 +40,7 @@
     };
     const colors = ['identity.color.primary', 'identity.color.secondary', 'identity.color.neutral'].map((k) => act(k) && act(k).text).filter(Boolean);
     let html = `<section class="gx-sec" aria-labelledby="gx-h1"><h2 id="gx-h1">${ic('id')}${L('הבסיס — זהות העסק', "The basics — the business's identity")}</h2>
-      <div class="gx-id"><button class="gx-logo" onclick="${lg ? `openSlot('${esc(logoKey)}')` : by[logoKey] ? `gxPickFor('${esc(logoKey)}','logos')` : `go('/blueprints')`}" aria-label="${L('לוגו', 'Logo')}">
+      <div class="gx-id"><button class="gx-logo${lg && lg.ground ? ` on-${esc(lg.ground)}` : ''}" onclick="${lg ? `openSlot('${esc(logoKey)}')` : by[logoKey] ? `gxPickFor('${esc(logoKey)}','logos')` : `go('/blueprints')`}" aria-label="${L('לוגו', 'Logo')}">
         ${lg ? `<img alt="${L('הלוגו הפעיל', 'The active logo')}" src="${esc(lg.thumb)}">` : `<span class="gx-ph">${gxIcon('award')}<b>${L('אין עדיין לוגו', 'No logo yet')}</b><span>${by[logoKey] ? L('בחירה מהגלריה', 'Choose from the gallery') : L('קודם בוחרים תבנית', 'First choose a blueprint')}</span></span>`}</button>
         <div class="gx-facts">${FACTS.map(fact).join('')}
           <button class="gx-fact" onclick="openSlot('identity.color.primary')"><span class="k">${L('צבעים', 'Colors')}</span>

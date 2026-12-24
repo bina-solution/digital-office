@@ -32,7 +32,9 @@ from typing import Any
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
-from .engine import ENGINE, ENGINES
+from . import catalog as CATALOG
+from .engine import ENGINE, ENGINES, LIVE_NAMES, engine_for
+from .live import LIVE, MAX_PIECE_BYTES as LIVE_MAX_PIECE_BYTES, LiveRefused
 from .formats import to_docx_bytes, to_srt, to_txt, to_vtt
 from .jobs import JOBS, QueueFull, TooLong
 from .sessions import SESSIONS
@@ -127,17 +129,19 @@ def _enqueue(source: dict[str, Any], options: dict[str, Any]) -> Any:
         raise HTTPException(429, str(exc), headers={"retry-after": "30"}) from None
 
 
-def _model(name: str | None, *, strict: bool) -> str:
-    """The engine a request names (`ivrit`, `whisper`, or either's repo id); none = the default. The
-    office's own op refuses a name it does not serve; the OpenAI surface takes its clients' names
-    ("whisper-1") as the default, as it always did."""
+def _model(name: str | None, *, strict: bool) -> str | None:
+    """The engine a request names (`ivrit`, `whisper`, `parakeet`, or one's repo id); none = None, and _options
+    gives the language's own (engine_for). The office's own op refuses a name it does not serve; the OpenAI surface
+    takes its clients' names ("whisper-1") as naming none, as it always did."""
     name = (name or "").strip()
     for key, engine in ENGINES.items():
         if name in (key, engine.repo):
             return key
+    if name in LIVE_NAMES:      # the language's fast (live) model, the one chosen on the screen (DGO-4034)
+        return name
     if name and strict:
         raise HTTPException(400, f"unknown model '{name}' (use one of {', '.join(ENGINES)})")
-    return ENGINE.name
+    return None
 
 
 # The words the audio is likely to hold, given to the model as the text before the first words (faster-whisper's
@@ -156,14 +160,22 @@ def _prompt(text: str | None) -> str | None:
 def _options(language: str | None, beam_size: int | None, vad: bool | None, words: bool | None,
              model: str | None = None, prompt: str | None = None,
              num_speakers: int | None = None) -> dict[str, Any]:
+    # the model: the one named, else the language's own (English: parakeet, DGO-3808); a model that hears one
+    # language only (parakeet) is that language's, and a request for another is refused rather than answered in it
+    asked = (language or "").strip().lower()    # «EN» is English too (the second reader's finding)
+    engine = engine_for(model, asked or DEFAULT_LANGUAGE)
+    if engine.only_language:
+        if asked and asked not in (engine.only_language, "auto"):
+            raise HTTPException(400, f"model '{engine.name}' hears {engine.only_language} only, not '{asked}'")
+        asked = engine.only_language
     return {
         # who spoke (DGO-1627): the caller may know how many people were in the room (a meeting's
         # roster); when it does, the clustering is told instead of guessing
         "num_speakers": int(num_speakers) if num_speakers else None,
         "prompt": _prompt(prompt),
-        "model": model or ENGINE.name,
+        "model": engine.name,
         # `auto`: each stretch in the language it is spoken (meant for `whisper`; DGO-955)
-        "language": (language or DEFAULT_LANGUAGE).strip() or DEFAULT_LANGUAGE,
+        "language": asked or DEFAULT_LANGUAGE,
         "beam_size": beam_size or JOBS.beam_size,
         # DEFAULT OFF, and this is a measured decision, not a preference: on the office's own
         # voice note (WhatsApp, 31.8 s) vad=true removed 7.2 s of audio and with it the trailing
@@ -269,7 +281,7 @@ def models() -> dict[str, Any]:
                 "owned_by": engine.repo.split("/")[0],
                 "revision": engine.revision,
                 "compute_type": engine.compute_type,
-                "language": DEFAULT_LANGUAGE if engine is ENGINE else "auto",
+                "language": engine.language,
                 "default": engine is ENGINE,
             }
             for key, engine in ENGINES.items()
@@ -285,6 +297,95 @@ def speech_models() -> dict[str, Any]:
 @app.get("/speechJobs")
 def speech_jobs(limit: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
     return {"jobs": JOBS.recent(limit), "queue": JOBS.stats()}
+
+
+# ── the catalogue: every model, downloaded and chosen from the screen (DGO-4034) ──────────────────
+
+
+def _catalog_call(fn: Any, *args: Any, **kwargs: Any) -> Any:
+    try:
+        return fn(*args, **kwargs)
+    except CATALOG.Refused as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+
+
+@app.get("/speechCatalog")
+def speech_catalog() -> dict[str, Any]:
+    """Every model researched for Hebrew and English: its size, WER, speed and licence; for one this office can
+    run, its state on the disk and in memory; and the model chosen for each role (he, en, live_he, live_en)."""
+    view = CATALOG.view()
+    view["live_streams"] = LIVE.count()
+    return view
+
+
+@app.post("/speechModelDownload")
+def speech_model_download(id: str = Query(...)) -> dict[str, Any]:
+    """Fetch a catalogue model in the background (its pinned revision); /speechCatalog shows how far it got."""
+    return _catalog_call(CATALOG.download, id)
+
+
+@app.post("/speechModelChoose")
+def speech_model_choose(role: str = Query(...), id: str | None = Query(None)) -> dict[str, Any]:
+    """The model a role is heard by: `he`/`en` (a job in that language that names no model), `live_he`/`live_en`
+    (the draft written while the person talks). A model not yet on disk is fetched first; no id = the default."""
+    return _catalog_call(CATALOG.choose, role, id or None, by="screen")
+
+
+@app.post("/speechModelRemove")
+def speech_model_remove(id: str = Query(...)) -> dict[str, Any]:
+    """Delete a downloaded catalogue model from the disk (never a built-in one, nor one chosen for a role)."""
+    return _catalog_call(CATALOG.remove, id)
+
+
+# ── live: the words while the person talks (DGO-4034) ──────────────────────────────────────────────
+
+
+async def _live(fn: Any, *args: Any) -> dict[str, Any]:
+    from starlette.concurrency import run_in_threadpool
+
+    try:
+        return await run_in_threadpool(fn, *args)
+    except LiveRefused as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+
+
+@app.post("/v1/live")
+async def live_start(language: str | None = Query(None), model: str | None = Query(None)) -> dict[str, Any]:
+    """Open a live stream in the language's live model (the streaming one chosen, e.g. ivrit.ai's zipformer). Then
+    POST its sound to /v1/live/<id>/audio as raw 16 kHz mono int16 PCM, piece after piece; each answer is the lines
+    heard so far and the partial one. /v1/live/<id>/end closes it with the whole draft."""
+    return await _live(LIVE.start, language or DEFAULT_LANGUAGE, model)
+
+
+@app.post("/v1/live/{sid}/audio")
+async def live_audio(sid: str, request: Request) -> dict[str, Any]:
+    # read up to the piece's cap and no further: a body too big is refused before it is held whole
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > LIVE_MAX_PIECE_BYTES:
+            raise HTTPException(413, "חתיכה ארוכה מדי — עד 10 שניות בכל שליחה")
+    return await _live(LIVE.feed, sid, bytes(body))
+
+
+@app.post("/v1/live/{sid}/end")
+async def live_end(sid: str) -> dict[str, Any]:
+    return await _live(LIVE.end, sid)
+
+
+@app.post("/liveStart")
+async def op_live_start(language: str | None = Query(None), model: str | None = Query(None)) -> dict[str, Any]:
+    return await live_start(language, model)
+
+
+@app.post("/liveAudio")
+async def op_live_audio(request: Request, id: str = Query(...)) -> dict[str, Any]:
+    return await live_audio(id, request)
+
+
+@app.post("/liveEnd")
+async def op_live_end(id: str = Query(...)) -> dict[str, Any]:
+    return await live_end(id)
 
 
 # ── the transcription surface ───────────────────────────────────────────────────────────
@@ -599,7 +700,8 @@ def main() -> None:
         # each model in turn, on one thread (two downloads at once only race for the same disk); one
         # that fails does not keep the next from being fetched
         def _prefetch() -> None:
-            for engine in ENGINES.values():
+            # the office's own models; a catalogue one is fetched only when someone asks (catalog.download)
+            for engine in [e for e in ENGINES.values() if e.entry is None]:
                 try:
                     engine.ensure_model()
                 except Exception:  # noqa: BLE001 - ensure_model logged it; the first job tries again

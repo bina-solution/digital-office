@@ -1,4 +1,4 @@
-"""dgo agent --office <office> … where this office has no link to <office>: the same command, run on that
+"""dgo azaria --office <office> … where this office has no link to <office>: the same command, run on that
 office's own machine through this office's Computers app (DGO-1684).
 
 `--office` speaks agent.v1 over the link (client.remote_provider). An office that is not linked — a client's
@@ -7,7 +7,8 @@ still reach its machine over ssh, with the office's own key and pinned host key 
 the verb runs THERE, in the checkout that office's containers were started from, exactly as typed here minus
 `--office`: that office's own token and adapter. Nothing of theirs is copied here and nothing of ours goes
 there — `--url` and `--token` are dropped, never forwarded. Output streams (follow works), and the exit
-status is the remote command's. Once the office is linked, `remote_provider` finds it and this is not used.
+status is the remote command's. Once the office is linked, `remote_provider` finds it and this is used only where
+the link's own doors refused the command before anything ran (client.Client.refused_unheard).
 
 Which computer is <office>: one whose id, label or host is the name, else the one whose office calls itself
 that — the DEPLOYMENT_NAME its console's container carries (`console-exampleu` → exampleu; every office runs a
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -53,7 +55,8 @@ def strip_local_flags(argv: list) -> list:
         if name.startswith("--") and len(name) > 2 and any(d.startswith(name) for d in DROP):
             raise AgentError(f"{name}: spell the flag out in full with --office over a computer "
                              f"({', '.join(DROP)} are never sent to the other office)", 2)
-        if name in ("-f", "--file") or (name.startswith("--fi") and "--file".startswith(name)):
+        # …glued to its value (`-f/path`) or behind a switch (`-Ff`) too, as argparse reads them
+        if re.match(r"-[Fvq]*f", a) or name == "--file" or (name.startswith("--fi") and "--file".startswith(name)):
             raise AgentError("a local file is not carried to another office's machine: put it there first", 2)
         out.append(a)
     return out
@@ -68,17 +71,21 @@ def wrapped(script: str) -> str:
     return f'sh -c "$(echo {b64} | base64 -d)"'
 
 
-def agent_script(args: list, office: str) -> str:
-    """The far side: the checkout of the office's console named `console-<office>`; on a computer that runs
-    ONE office, that one (it was found by its id, label or host). Two offices and neither by that name: none.
+def agent_script(args: list, office: str, names: set = frozenset(), alone: bool = True) -> str:
+    """The far side: the checkout of the office's console named `console-<office>`, or by another of its `names`; on a
+    computer that runs ONE office, that one (it was found by its id, label or host) — unless the herd says the server
+    is shared (`alone` false): the one that runs there may be the neighbour. Two offices and neither by that name: none.
     That office runs its own release: `dgo` from 0.4, and before it only the alias (until cli-108) — so the far side
-    runs whichever its checkout has."""
+    runs whichever its checkout has, by the verb's former name, which every release knows; a newer one would say so on
+    this terminal, and is told not to (DGO-3965)."""
     words = shlex.join(args)
+    called = " ".join(shlex.quote("console-" + n) for n in (office.lower(), *sorted(names - {office.lower()})))
+    one = "[ \"$(printf '%s\\n' \"$L\" | grep -c .)\" != 1 ] || W=$(printf '%s\\n' \"$L\" | cut -f2); " if alone else "true; "
     return (f"L=$({PROBE}); "
-            f"W=$(printf '%s\\n' \"$L\" | awk -F'\\t' -v n={shlex.quote('console-' + office.lower())} '$1==n {{print $2}}'); "
-            f"[ -n \"$W\" ] || [ \"$(printf '%s\\n' \"$L\" | grep -c .)\" != 1 ] || W=$(printf '%s\\n' \"$L\" | cut -f2); "
+            f"for N in {called}; do W=$(printf '%s\\n' \"$L\" | awk -F'\\t' -v n=\"$N\" '$1==n {{print $2}}'); [ -z \"$W\" ] || break; done; "
+            f"[ -n \"$W\" ] || {one}"
             f"[ -n \"$W\" ] && {{ [ -x \"$W/dgo\" ] || [ -x \"$W/bbox\" ]; }} || {{ echo 'agent: no office checkout of that name runs on this computer' >&2; exit {NO_CHECKOUT}; }}; "  # until cli-108
-            f"cd \"$W\" && if [ -x ./dgo ]; then exec ./dgo agent {words}; fi; exec ./bbox agent {words}")  # until cli-108
+            f"cd \"$W\" && export DGO_AGENT_NOTICE=off && if [ -x ./dgo ]; then exec ./dgo agent {words}; fi; exec ./bbox agent {words}")  # until cli-108
 
 
 def parse_list(text: str) -> list:
@@ -109,11 +116,40 @@ def _dgo(args: list, timeout: Optional[float] = None, capture: bool = True) -> s
                           stdin=subprocess.DEVNULL if capture else None, env=env)
 
 
-class Finder:
-    """Which computer is <office>. `run(args, timeout)` is `dgo <args>` (a parameter, for the tests)."""
+def herd_names(office: str) -> set:
+    """Every name <office> goes by, its server's address among them, as the herd declares it (apps/computers/herd.yaml):
+    a link's id is not always what the office calls itself — `portable-ubuntu` runs `console-portable`
+    (2026-12-22: 277 s of asking every computer, then «none of its computers runs it»)."""
+    want = office.strip().lower()
+    return {want}.union(*(called | ({host} if host else set()) for called, host in _herd() if want in called))
 
-    def __init__(self, run: Callable = None):
+
+def shares_its_server(office: str) -> bool:
+    """The herd declares another office at this one's address (Exampler beside Examplen): the server alone does not say
+    which office a command is for."""
+    want, herd = office.strip().lower(), _herd()
+    mine = {host for called, host in herd if want in called and host}
+    return any(host in mine and want not in called for called, host in herd)
+
+
+def _herd() -> list:
+    """[(the names an office goes by, its server's address or "")], from the herd's declaration."""
+    try:
+        import yaml  # noqa: PLC0415 — the Mac's system python has none: the names are then learnt by asking, as before
+        doc = yaml.safe_load((REPO / "apps/computers/herd.yaml").read_text(encoding="utf-8")) or {}
+        rows = [(oid, e if isinstance(e, dict) else {}) for block in ("offices", "clients") for oid, e in (doc.get(block) or {}).items()]
+        return [({str(n).lower() for n in (oid, *(e.get("aliases") or []))}, str(e.get("host") or "").lower()) for oid, e in rows]
+    except Exception:  # noqa: BLE001 — a herd that cannot be read names nobody; it never stops the command
+        return []
+
+
+class Finder:
+    """Which computer is <office>. `run(args, timeout)` is `dgo <args>` and `names(office)` every name it goes by
+    (parameters, for the tests)."""
+
+    def __init__(self, run: Callable = None, names: Callable = None):
         self.run = run or (lambda args, timeout: _dgo(args, timeout))
+        self.names = names or herd_names
         self.key = f"{repo_key()}::computers"
 
     def _remembered(self) -> dict:
@@ -126,21 +162,24 @@ class Finder:
 
     def forget(self, office: str) -> None:
         offices = self._remembered()
-        if offices.pop(office.lower(), None) is not None:
+        gone = [n for n in self.names(office) if offices.pop(n, None) is not None]
+        if gone:
             self._remember(offices)
 
     def find(self, office: str) -> Optional[str]:
         want = office.strip().lower()
         known = self._remembered()
-        if want in known:
-            return known[want]
+        names = self.names(office)
+        for name in (want, *sorted(names)):
+            if name in known:
+                return known[name]
         try:
             p = self.run(["computers", "ssh", "list"], 60)
         except subprocess.TimeoutExpired:
             raise AgentError("this office's Computers app did not list its computers in 60 s", 3)
         computers = [c for c in parse_list(p.stdout or "") if c["id"] != "computer_local-local"]
         for c in computers:
-            if want in {c["id"].lower(), c["label"].lower(), c["host"].lower()}:
+            if names & {c["id"].lower(), c["label"].lower(), c["host"].lower()}:
                 return c["id"]
         # Ask each computer which offices it runs, until one answers with the name: a computer that is off or
         # refuses costs its timeout and nothing else. Every office learnt on the way is remembered.
@@ -156,24 +195,25 @@ class Finder:
                 name = line.split("\t")[0].strip()
                 if name.startswith("console-"):
                     known[name[len("console-"):].lower()] = c["id"]
-            if want in known:
-                found = known[want]
+            found = next((known[n] for n in (want, *sorted(names)) if n in known), None)
+            if found:
                 break
         self._remember(known)
         return found
 
 
-def run_there(office: str, argv: list, finder: Optional[Finder] = None) -> int:
-    """Run `dgo agent <argv minus local flags>` on <office>'s own machine; its exit status."""
+def run_there(office: str, argv: list, finder: Optional[Finder] = None, why: str = "is not linked here") -> int:
+    """Run `dgo agent <argv minus local flags>` on <office>'s own machine; its exit status. `why`: what brought it here."""
     finder = finder or Finder()
     args = strip_local_flags(argv)                  # refused before any computer is asked
     cid = finder.find(office)
     if not cid:
-        raise AgentError(f"the office {office!r} is not linked to this office, and none of its computers runs it "
+        raise AgentError(f"the office {office!r} {why}, and none of this office's computers runs it "
                          f"(`./dgo computers ssh list`; an office is found by its id, label, host or DEPLOYMENT_NAME)", 3)
-    sys.stderr.write(f"agent: {office} is not linked here — running on its computer {cid} over ssh\n")
+    sys.stderr.write(f"agent: {office} {why} — running on its computer {cid} over ssh\n")
     sys.stderr.flush()
-    code = _dgo(["computers", "ssh", cid, wrapped(agent_script(args, office))], capture=False).returncode
+    script = agent_script(args, office, finder.names(office), alone=not shares_its_server(office))
+    code = _dgo(["computers", "ssh", cid, wrapped(script)], capture=False).returncode
     if code == NO_CHECKOUT:
         finder.forget(office)          # that computer no longer runs the office: ask again next time
     return code

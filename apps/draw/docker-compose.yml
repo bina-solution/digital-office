@@ -1,0 +1,60 @@
+# draw — «ציור»: images drawn and edited on the DGO's own machine (FLUX.3 Image Klein, 4 steps), on its GPU
+# where it has one (the Dell's AMD Radeon, through Vulkan), else on its CPU.
+#
+# One service. It holds the weights (5.8GB, fetched once by fetch_models.py from models.yaml) and the
+# images it drew, both under the DGO folder's data/draw (app.json data.paths; a weight file is fetched
+# again, an image is the office's and is kept).
+#
+# THE GPU. DRAW_DRI is the host's render-node directory, written into .env by the app's `prepare` step when the
+# machine has one (/dev/dri); with none it is /dev/null, the container opens no GPU and the engine draws on the
+# CPU (engine.py). The container runs as root, so it opens the render nodes the host's own user could not
+# (on the Dell they are root:render 660, measured 2026-12-23).
+services:
+  draw:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: draw-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: draw
+    restart: unless-stopped
+    environment:
+      # threads are the machine's to name: the app is given 3 of the office's 8 vCPUs, so it computes
+      # with 3 and never takes the office down with it
+      - DRAW_THREADS=${DRAW_THREADS:-3}
+      # one drawing is minutes; a run that passes an hour is a bug, not a slow image
+      - DRAW_TIMEOUT=${DRAW_TIMEOUT:-3600}
+      - TZ=${DRAW_TZ:-Asia/Jerusalem}
+      # the drive each drawing is filed in: this office's own, else the herd's through the link (written by `prepare`)
+      - DRAW_DRIVE=${DRAW_DRIVE:-http://drive:8975}
+      # the engine's --backend, when an operator names it; empty = engine.py picks (a discrete GPU, else CPU)
+      - DRAW_BACKEND=${DRAW_BACKEND:-}
+      # GiB of the GPU the engine may fill, written by `prepare` from the card's own size (Dell: 3.6 of 4.0)
+      - DRAW_MAX_VRAM=${DRAW_MAX_VRAM:-}
+    devices:
+      - ${DRAW_DRI:-/dev/null}:/dev/dri
+    volumes:
+      - ../../data/draw:/data
+    networks:
+      - traefik-network
+    healthcheck:
+      # the app answers, in python (the skill's rule: a probe in the app's own language, not curl)
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8080/healthz',timeout=8).status==200 else 1)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      # a first start downloads 6GB before the screen answers, so the grace is long on purpose
+      start_period: 1800s
+    deploy:
+      resources:
+        limits:
+          # the same two numbers app.json declares (G30 reads both)
+          cpus: "3.0"
+          memory: 6g
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 10m
+        max-file: '3'
+networks:
+  traefik-network:
+    external: true

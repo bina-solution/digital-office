@@ -11,7 +11,7 @@ Whoever wires them together by hand has to remember how they did it.
 
 ## The idea
 
-DGO is the business's digital office: an operating system that runs the office's apps as containers.
+DGO is the business's digital office: an operating system that runs the office's apps, each as a container or as a native binary, as the app declares.
 Every app is declared in an `app.json` file of its own.
 The file `platform.state.yaml` says which apps are on.
 The office's compiler reads both and builds what runs from them, in the `.generated/` folder.

@@ -27,6 +27,21 @@ Turn it on from the apps screen, which goes all the way, or from the command lin
 - **In whose name.** A request that passes through the link reaches the app in the name of this office's user.
 - **What it sees of others.** Every 60 seconds it reads from every linked office its list of apps. Each of them opens in the centre as a tile named `<alias>.<office>`. An office that did not answer keeps its last list, marked as not answering.
 
+### Choose what passes
+
+The «Who is connected» screen has a card for every office and every phone, with the apps named in each direction:
+
+- **Gets from here.** «Choose» sets what this office gives it: the same as everyone, the ticked apps, or nothing. The choice is for that one alone, and nothing is linked again.
+- **Gives to here.** Its apps that show in the centre. They can be hidden and shown again, and the link stays.
+
+Each side decides only what it gives.
+
+### Connect a phone
+
+«Connect a phone» shows a code to scan in the DGO app on the phone. Next to the code it says what the phone will get, and it can be chosen before the scan. After the scan the phone asks what it gives itself, with nothing ticked.
+
+A phone is not always connected. When it does not answer the card says «Not connected now», and that is not a fault.
+
 ## Is the link alive
 
 Every linked office has one answer: alive, or where it stopped.

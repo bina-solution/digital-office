@@ -2789,7 +2789,10 @@ def home_office() -> dict:
     withdraws its app again, and no writer of the volume can withdraw it before that.
     """
     with _HOME_LOCK:
-        return with_give(_home_office())
+        doc = _home_office()
+        import give
+        serve = give.renamed(doc.get("serve"))              # an app this office gives by the id it had (give.FORMER)
+        return with_give(doc if serve is doc.get("serve") else dict(doc, serve=serve))
 
 
 def with_give(doc: dict) -> dict:

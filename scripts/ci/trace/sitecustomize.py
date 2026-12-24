@@ -218,3 +218,92 @@ if _OUT:
         os.lstat = _same(os.lstat, _asked(os.lstat))
         os.access = _same(os.access, _access(os.access))
     atexit.register(_dump)
+
+
+# THE EXIT GUARD (DGO-3654), a duty of its own: silent unless DGO_TEST_GUARD names a file prefix, and independent of the
+# trace above. Three of v0.4.3's seven reds were a test's process dying AFTER «OK» (2026-12-19/20): a daemon thread
+# printing a traceback at exit (apps/sites, e24963ac7) and a daemon thread inside a real TLS line to api.telegram.org at
+# teardown (the relay, ad139733e, 15 of 48 runs crashed). The crash is chance; its cause is certain on every run, so
+# this writes, at exit, what each Python process of a test left: a line it opened to a public name or address (looked
+# up or connected; the attempt is recorded, online or not), a thread that died on an exception nobody caught, and a
+# daemon thread still alive with where it stood. scripts/ci/test_guard.py reads it for G72 (plane-tests-lint.py).
+_GUARD = os.environ.get("DGO_TEST_GUARD")
+if _GUARD:
+    import ipaddress as _ipaddress
+    import threading as _threading
+
+    _found = {"net": [], "died": []}
+    _NEAR = (".localhost", ".invalid", ".test", ".example", ".local", ".internal", ".lan", ".home.arpa")
+
+    def _public(h):
+        """The name or address when it is on the internet; None for the loopback, a private net, a bare service name."""
+        if isinstance(h, bytes):
+            h = h.decode("ascii", "replace")
+        if not isinstance(h, str) or not h:
+            return None
+        h = h.strip("[]").rstrip(".").lower()
+        try:
+            return h if _ipaddress.ip_address(h.split("%")[0]).is_global else None
+        except ValueError:
+            pass
+        return None if ("." not in h or h.endswith(_NEAR)) else h
+
+    def _net(event, args):
+        if not event.startswith("socket."):
+            return
+        try:
+            if event == "socket.getaddrinfo":
+                h = _public(args[0])
+                if h:
+                    _found["net"].append(f"looked up {h}" + (f":{args[1]}" if args[1] else ""))
+            elif event == "socket.connect" and isinstance(args[1], tuple) and args[1]:
+                h = _public(args[1][0])
+                if h:
+                    _found["net"].append(f"connected to {h}:{args[1][1]}")
+        except Exception:
+            pass
+
+    _hook0 = _threading.excepthook
+
+    def _died(a):
+        try:
+            _found["died"].append(f"thread {getattr(a.thread, 'name', '?')} died on {a.exc_type.__name__}")
+        except Exception:
+            pass
+        _hook0(a)
+
+    def _guard_exit():
+        try:
+            frames, alive = sys._current_frames(), []
+            for t in _threading.enumerate():
+                if t is _threading.main_thread() or not t.daemon or not t.is_alive():
+                    continue
+                f = frames.get(t.ident)
+                alive.append(t.name + (f" at {os.path.basename(f.f_code.co_filename)}:{f.f_code.co_name}" if f else ""))
+            doc = {"argv": [str(a) for a in sys.argv[:2]], "net": sorted(set(_found["net"]))[:20],
+                   "died": _found["died"][:20], "daemon": alive[:20]}
+            if doc["net"] or doc["died"] or doc["daemon"]:
+                with open(f"{_GUARD}.{os.getpid()}.json", "w", encoding="utf-8") as fh:
+                    json.dump(doc, fh)
+        except Exception:
+            pass
+
+    sys.addaudithook(_net)
+    _threading.excepthook = _died
+    atexit.register(_guard_exit)   # the first exit handler registered runs LAST: after every one the test registers
+
+    # Only the guard put this folder on the path (G72 guards every Python test, and traces only in the proof): the
+    # Python's own sitecustomize, which this one shadows, still runs — Homebrew's adds its site-packages, and without
+    # it a test that needs them would read NOT RUN on the Mac. A traced run keeps the trace's word above: no other.
+    if not _OUT:
+        try:
+            import importlib.util as _ilu
+            _here = os.path.dirname(os.path.abspath(__file__))
+            for _p in sys.path:
+                _f = os.path.join(_p or ".", "sitecustomize.py")
+                if _p and os.path.abspath(_p) != _here and os.path.isfile(_f):
+                    _spec = _ilu.spec_from_file_location("_dgo_system_sitecustomize", _f)
+                    _spec.loader.exec_module(_ilu.module_from_spec(_spec))
+                    break
+        except Exception:
+            pass

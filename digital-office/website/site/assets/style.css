@@ -147,7 +147,7 @@ tr:last-child td{border-bottom:0}
 
 /* footer */
 footer{background:var(--sidebar);color:#c9dcd4;padding:56px 0 30px;margin-top:40px}
-footer .cols{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:30px}
+footer .cols{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr max-content;gap:30px}footer a[href^=mailto]{white-space:nowrap}footer .fine a{display:inline}
 footer h3.fh{color:#fff;margin-bottom:12px;font-size:1rem}
 footer a{color:#b9cec5;display:block;padding:3px 0}
 footer a:hover{color:#fff}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DGO-5/DGO-23 · phase 1 — tunnel and link: the gate of context/private/docs/dgo-extend-plan.md §12.
+"""DGO-5/DGO-23 · phase 1 — tunnel and link: the gate of context/dgo/dgo-extend-plan.md §12.
 
 Run with `dgo link test 1`. What it checks, and why each one is the gate rather than a symptom:
 

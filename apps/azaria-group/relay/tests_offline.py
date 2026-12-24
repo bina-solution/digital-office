@@ -2,7 +2,7 @@
 it): no test ever reaches a real door, a real vault, a real bot or the office's real settings (DGO-3338).
 
 Measured 2026-12-14 02:31–02:53Z on the Dell: the relay's tests, run inside the relay's own container — where the vault
-gives a real token and `bina-ds` resolves — opened eight REAL Claude Desktop sessions on production, in bypass mode,
+gives a real token and `azaria` resolves — opened eight REAL Claude Desktop sessions on production, in bypass mode,
 with fixture words («TG: ED 12:20 UTC msg 2960 לא ברור למה מחכה …», «צריך להזמין תז חדש»). A plain message in a test
 was routed to «opus», the one setting's default, through relay_group's real door; they passed while it happened. So
 here the vault and every door are a closed local port (a call fails at once, before anything is sent), and the group's

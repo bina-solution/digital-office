@@ -20,7 +20,7 @@ Two containers on one volume (`bina_claude_home`), four channels on ONE sign-in:
 | Channel | What | Where |
 |---|---|---|
 | UI | **the official Claude Desktop app for Linux** (apt `claude-desktop`), streamed by Selkies | the console tile «קלוד דסקטופ», `/a/bina-claude/` (service `bina-claude-desktop`) |
-| CLI | `./dgo agent --app bina-claude list\|new\|send\|follow\|log\|cancel …`, `./dgo bina-claude status\|signed-in\|ask\|sessions\|show`; the window itself: `./dgo bina-claude screen look\|click\|hover\|key\|write\|wait …` ([DISPLAY-MAP.md](DISPLAY-MAP.md); the app's insides, door by door: [REVERSE-MAP.md](REVERSE-MAP.md)) | any shell of the office, any agent; another office's with `--office` |
+| CLI | `./dgo azaria --app bina-claude list\|new\|send\|follow\|log\|cancel …`, `./dgo bina-claude status\|signed-in\|ask\|sessions\|show`; the window itself: `./dgo bina-claude screen look\|click\|hover\|key\|write\|wait …` ([DISPLAY-MAP.md](DISPLAY-MAP.md); the app's insides, door by door: [REVERSE-MAP.md](REVERSE-MAP.md)) | any shell of the office, any agent; another office's with `--office` |
 | API | agent.v1 ([agent-contract.md](../../context/dgo/agent-contract.md)) over **the desktop app's own sessions** (DGO-1298) | `http://bina-claude:3091` in the office network; `127.0.0.1:3091` on the docker host (service `bina-claude`, the adapter alone) |
 | Flow | the office timeline's lane `bina_claude` (`adapter/spans.mjs`, `SPAN_SOURCE_BINA_CLAUDE`) | «כל מקביל» (any-concurrency) |
 
@@ -155,7 +155,7 @@ that user's, at the next `up` (`bina-claude-desktop-home`) — back the home up 
 asks «Trust this workspace?» the first time a folder is chosen — and for every folder a `claude://` link hands
 it, trusted or not, so the driver never sends one. Once `/workspace/office` was chosen and trusted on the New
 page (Exampleu, 2026-11-09, «Saved workspace trust for /workspace/office»), every new session — from the screen
-or from `dgo agent … new` — opens in the office, and the picker shows it as «office». A session elsewhere
+or from `dgo azaria … new` — opens in the office, and the picker shows it as «office». A session elsewhere
 still sees the office through the brief and the additional directory.
 
 ## Opened from another office (the HP's Claude on vps1)
@@ -354,7 +354,7 @@ turns run in the app, on the owner's account. The adapter runs no Claude of its 
 
 - **Read** — the app's files on the shared volume (`/data/desktop` is the app's HOME): its record of each
   session (`.config/Claude/claude-code-sessions/*/*/local_*.json`), the Claude Code transcript
-  (`.claude/projects/*/<cliSessionId>.jsonl`, translated into the contract's events, so `dgo agent
+  (`.claude/projects/*/<cliSessionId>.jsonl`, translated into the contract's events, so `dgo azaria
   follow|log` renders Claude's tool calls and text exactly as it renders Azaria's), and live
   busy/waiting/idle (`.claude/sessions/<pid>.json`; a file older than the running app's `SingletonLock`
   was left by a process that died with an earlier run of the app, and is not live).
@@ -375,7 +375,7 @@ What that means for a caller:
   brief and the additional directory). A `folder=` from outside makes the app ask "Trust this workspace?",
   and that click is the owner's, so the CLI never asks for one.
 - While a call runs the app's screen switches to that session: that IS the proof it is the app's.
-- `dgo agent new` first creates a session and then sends its text; the app has no blank session, so the
+- `dgo azaria new` first creates a session and then sends its text; the app has no blank session, so the
   first answer is a `pending-…` id and the first message answers with the app's id.
 - A text typed into the app — a new conversation's, a message's, a steer's — is at most `BINA_CLAUDE_TEXT_MOST`
   (8,000 characters) and `BINA_CLAUDE_TEXT_LINES_MOST` (100 lines). Over either: 413 `too-large` «too long to type into
@@ -389,22 +389,30 @@ What that means for a caller:
   refused with 409 `busy`. One whose live status is `waiting` is refused with 409 `waiting`: a question or
   an approval is open on the owner's screen, where the composer's click and Return would land on its
   buttons. A waiting session lists as running, with `waiting_for`, and its turn is not closed while he
-  answers. `dgo agent wait`, then send. Likewise when the composer holds a draft of the owner's
+  answers. `dgo azaria wait`, then send. Likewise when the composer holds a draft of the owner's
   (`not-sent`): nothing of his is sent or erased.
 - `cancel` presses Esc only into a running turn: never into a session waiting on the owner (Esc would
   answer him), never while another session runs (Esc goes to the page on screen). It waits for the hand at most
   `BINA_CLAUDE_CANCEL_WAIT_MS` (10 s), ahead of every other waiter except a message to its own session that waited
   before it (that one goes first, so the session ends stopped); past that, 409 `locked` «nothing was stopped». A
   second stop to a session whose stop is under way is that one: one Esc.
-- A retry of `dgo agent new`'s first message on the same `pending-…` id starts a session again only
+- A retry of `dgo azaria new`'s first message on the same `pending-…` id starts a session again only
   when the first try pressed nothing. After `not-confirmed` or `unknown`, it gets the same answer.
 - The composer's menus and «add files» (DGO-2575, [COMPOSER-MAP.md](COMPOSER-MAP.md)): `GET /v1/models` is the
   app's live model catalog, its five run modes and what a new session starts with; `POST …/model {model?, effort?}`
-  and `POST …/mode {mode}` set a going, idle session's menus (`drive model|mode`: the composer's own keys) and answer
-  with what the app's record then says; `POST …/upload?name=` keeps a file beside the app (`.claude/uploads/bina-door/`)
-  and a message's `files` (those receipts) are attached with the app's Ctrl+U before Return. A new session's `mode`
-  goes with its promise and is set on the New page before its first Return (Ctrl+Shift+M); its model and effort stay
-  the app's until that page's Tab order is measured — switched from the first message on.
+  and `POST …/mode {mode}` set a going session's menus (`drive model|mode`: the model and the effort by name, the mode by
+  the composer's own keys) and answer with what the app's record then says. The model and the effort may change while a
+  turn runs, and hold from the next one; the mode only between turns. `POST …/upload?name=` keeps a file beside the app
+  (`.claude/uploads/bina-door/`) and a message's `files` (those receipts) are attached with the app's Ctrl+U before
+  Return. A new session's `mode` goes with its promise and is set on the New page before its first Return (Ctrl+Shift+M).
+- **A new session's model and effort** (DGO-3976, msg 7139): `POST /v1/sessions {model?, effort?}`. The one its caller
+  names; else the office's choice, `azaria.model` and `azaria.effort` in «עזריה בקבוצה» (screen, CLI, the group's words),
+  read within the last 5 s; else Opus and **Extra** (`xhigh`), the product's default. A level the model has not is the
+  nearest below it that it has. This holds on every way in: the group's route, `dgo azaria new`, a lane, a start that
+  waited in the line, the warm pool (a warm session on another model or effort is spent, never handed over). The level is
+  chosen by its name on the New page before Return and read back from the button, then from the app's record. One that
+  could not be set never loses the message: the session starts, the door tries once more on its own page, and says it —
+  `effort_mismatch {asked, got, tried?}` in the answer and in the session's summary, and a line in the group.
 - **Steer** is served (DGO-3301): `POST …/messages {text, steer: true}` types the message into the RUNNING turn's
   composer now, as the owner does — never held in the line, and the cap does not count it (a turn it joins is no new
   turn). It waits for the hand at most `BINA_CLAUDE_STEER_WAIT_MS` (30 s) while another drive holds it, then the hand's
@@ -417,12 +425,12 @@ What that means for a caller:
 
 The capability is named `claude-agent`, not `azaria`: the office agent is whichever app declares
 `azaria`, picked first by path — and `apps/bina-claude` sorts before `apps/azaria`, so the same
-name would have moved every plain `dgo agent` call from Azaria to Claude. It is reached by id instead:
+name would have moved every plain `dgo azaria` call from Azaria to Claude. It is reached by id instead:
 `--app bina-claude`.
 
 ## Both ways
 
-- Azaria → Claude: `./dgo agent --app bina-claude new -F "…"` from azaria's shell (inside a container
+- Azaria → Claude: `./dgo azaria --app bina-claude new -F "…"` from azaria's shell (inside a container
   the door is the service, `http://bina-claude:3091`).
-- Claude → Azaria: `./dgo agent list|new|send …` from a desktop session — it has the checkout and the
+- Claude → Azaria: `./dgo azaria list|new|send …` from a desktop session — it has the checkout and the
   engine's socket, like azaria.

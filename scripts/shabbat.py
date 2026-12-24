@@ -139,8 +139,12 @@ def declared(now: dt.datetime | None = None) -> list[tuple[dt.datetime, dt.datet
             if daily:
                 s_start, s_end = window(span[0])
                 # …and a day that starts on Shabbat's date: notes() would give both one folder (DGO-3118's reader)
-                if (span[0] < s_end and s_start < span[1]) or s_start.date() == span[0].date():
+                if s_start.date() == span[0].date() or (span[0] < s_end and s_start <= span[0]):
                     continue
+                # a day that runs INTO Shabbat ends where Shabbat begins: dropping it left the day before Shabbat
+                # with no run at all — Thursday 18:00 to Friday's candles, 22 hours a week (DGO-4099's reader)
+                if span[0] < s_start < span[1]:
+                    span = (span[0], s_start.replace(second=0, microsecond=0), weights)
             out.append(span)
     return out
 
@@ -277,7 +281,10 @@ TRIES = 3
 FRESH_MIN = 30                         # a request first seen older than this is remembered, never run
 HOOK_S = int(os.environ.get("DGO_SHABBAT_HOOK_S") or 120)
 SILENT_MIN = 60                        # a started run whose manager wrote nothing this long is revived (DGO-3244)
-OFFICE_WRITES = ("log.md", "queue.md")  # what the office's hourly progress writes into a run (scripts/progress.py)
+OFFICE_WRITES = ("log.md", "queue.md", "live.md")  # what the office writes into a run by itself — its hourly progress
+                                       # (scripts/progress.py) and Azaria Live's guard (scripts/azaria-live.py): no manager
+LIVE = "scripts/azaria-live.py"        # Azaria Live (DGO-4099): its guard runs on this clock's tick, and while it is on it
+                                       # is the one judge of a silent manager — it watches every slot, not every hour
 VIA = ("bina-claude", "office")        # who the revives open the manager in, in turn: the Claude app, then the office's
                                        # own agent — whichever app declares office-agent (azaria on the HP since DGO-3933;
                                        # a name here broke the revive the day bina-ds was switched off)
@@ -511,7 +518,7 @@ def _kick(now: dt.datetime) -> dict:
     mark = d / f".started-{run}"
     if mark.exists():
         marked = {**said, "kicked": False, "duty": job, "marked": mark.read_text(encoding="utf-8").strip()}
-        return _revive(d, run, now, s, e) or marked
+        return (None if _live_on() else _revive(d, run, now, s, e)) or marked
     failed = sorted(d.glob(f".start-failed-{run}-*")) if d.is_dir() else []
     if len(failed) >= TRIES:
         return {**said, "kicked": False, "duty": job, "gave_up": f"{HOOK} failed {len(failed)} times"}
@@ -613,6 +620,29 @@ def _revive(d: Path, run: str, now: dt.datetime, s: dt.datetime, e: dt.datetime)
     return {"kicked": "revived", "via": via, "silent_since": f"{last:%Y-%m-%dT%H:%M}", "hook": hook_said}
 
 
+def _live_on() -> bool:
+    """Azaria Live is on: its state file says so (scripts/azaria-live.py, DGO_LIVE_FILE)."""
+    path = os.environ.get("DGO_LIVE_FILE") or ROOT / NOTES_ROOT / "azaria-live.json"
+    try:
+        return bool(json.loads(Path(path).read_text(encoding="utf-8")).get("on"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def live_watch() -> dict | None:
+    """Azaria Live's guard, on this tick (DGO-4099): off, or not here → nothing. It is handed off, never waited for —
+    its doors may take minutes under load and the timer's oneshot has three — and it says what it did in the run's
+    live.md and in its state; one guard at a time is its own lock's to hold."""
+    if not (_live_on() and (ROOT / LIVE).is_file()):
+        return None
+    try:
+        p = subprocess.Popen([sys.executable, str(ROOT / LIVE), "watch"], cwd=str(ROOT), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as ex:
+        return {"live": "on", "error": f"could not run the guard: {ex}"}
+    return {"live": "on", "guard": p.pid}
+
+
 def units(root: Path, owner: str) -> tuple[str, str]:
     """The service and the timer, as text; the path quoted and its % and $ doubled (systemd expands both).
     KillMode=process: what the start hook hands off outlives the oneshot (the hook should still hand off to a
@@ -675,6 +705,10 @@ def main(argv: list[str]) -> int:
                     now = at.astimezone(TZ) if at.tzinfo else at.replace(tzinfo=TZ)
             got = (start_run(now, *rest[1:3]) if verb == "start" else set_daily(rest[1:4]) if verb == "daily"
                    else kick(now))
+            if verb == "kick" and when is None:  # the guard reads the real clock only: never a test's date
+                live = live_watch()
+                if live is not None:
+                    got["live"] = live
         except ValueError as ex:
             print(f"shabbat {verb}: {ex}", file=sys.stderr)
             return 2

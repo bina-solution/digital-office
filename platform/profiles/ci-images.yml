@@ -8,6 +8,8 @@ x-dgo-only-compiled: true
 services:
   apitools:
     image: ghcr.io/bina-solution/digital-office/apitools:${APITOOLS_IMAGE_TAG:-ci}
+  azaria:
+    image: ghcr.io/bina-solution/digital-office/azaria:${IMAGE_TAG:-latest}
   n8n:
     image: ghcr.io/bina-solution/digital-office/n8n:${N8N_IMAGE_TAG:-ci}
   n8n-worker-1:
@@ -30,8 +32,6 @@ services:
     image: ghcr.io/bina-solution/digital-office/app-management:${IMAGE_TAG:-latest}
   archify:
     image: ghcr.io/bina-solution/digital-office/archify:${IMAGE_TAG:-latest}
-  bina-ds:
-    image: ghcr.io/bina-solution/digital-office/bina-ds:${IMAGE_TAG:-latest}
   computers:
     image: ghcr.io/bina-solution/digital-office/computers:${IMAGE_TAG:-latest}
   connections:
@@ -100,14 +100,20 @@ services:
     image: ghcr.io/bina-solution/digital-office/bina-claude:${IMAGE_TAG:-latest}
   calculator:
     image: ghcr.io/bina-solution/digital-office/calculator:${IMAGE_TAG:-latest}
+  calendar:
+    image: ghcr.io/bina-solution/digital-office/calendar:${IMAGE_TAG:-latest}
   cameras:
     image: ghcr.io/bina-solution/digital-office/cameras:${IMAGE_TAG:-latest}
   ci-runner:
     image: ghcr.io/bina-solution/digital-office/ci-runner:${IMAGE_TAG:-latest}
+  claude-connect:
+    image: ghcr.io/bina-solution/digital-office/claude-connect:${IMAGE_TAG:-latest}
   dgo-cloud:
     image: ghcr.io/bina-solution/digital-office/dgo-cloud:${IMAGE_TAG:-latest}
   domain-internic:
     image: ghcr.io/bina-solution/digital-office/domain-internic:${IMAGE_TAG:-latest}
+  draw:
+    image: ghcr.io/bina-solution/digital-office/draw:${IMAGE_TAG:-latest}
   drive-google:
     image: ghcr.io/bina-solution/digital-office/drive-google:${IMAGE_TAG:-latest}
   drive-host:
@@ -120,6 +126,8 @@ services:
     image: ghcr.io/bina-solution/digital-office/entities:${IMAGE_TAG:-latest}
   esign:
     image: ghcr.io/bina-solution/digital-office/esign:${IMAGE_TAG:-latest}
+  hear:
+    image: ghcr.io/bina-solution/digital-office/hear:${IMAGE_TAG:-latest}
   https-redirect:
     image: ghcr.io/bina-solution/digital-office/https-redirect:${IMAGE_TAG:-latest}
   kadima:

@@ -25,6 +25,8 @@ sentence telling a person to type `bbox run` is a line the rename must change to
   func      `bbox_<name>` — lib.sh's functions and every caller of one (also the `bbox_agent` package's imports)
   path      the checkout's `bbox` reached by a path: "${REPO_ROOT}/bbox" run, ../bbox, /workspace/office/bbox,
             f"{p}/bbox" — the callers `./bbox` cannot see (second reader, 2026-11-10)
+  agent     `dgo agent …`, the office agent's command under its former name: it is `dgo azaria` (DGO-3965). The verb
+            still answers to both; what this holds is that nothing new teaches the old one
 WHAT IS NOT: a bounding box — OCR (apps/apitools, the OCR research doc) says `bbox_*` for a rectangle and «the bbox
 order» for one, so `func` and a bare `bbox <word>` are skipped there (its hooks still call `./bbox apitools …`);
 legacy/ (an archive nobody runs); the alias's own files `bbox` and `bbox.cmd` (they are the old name until cli-108); a
@@ -138,6 +140,11 @@ SHAPES = {
     # after a string's escape it IS one: ".env": "A=1\nBBOX_X=2", f"cd …\nBBOX_X=1 bash …" (the `n` of `\n` read as
     # a longer name hid 12 lines, among them converge's hand-off to another office: DGO-2484 round 4)
     "env": re.compile(r"(?:(?<![A-Za-z0-9_])|(?<=\\[ntr]))BBOX_[A-Z0-9][A-Z0-9_]*"),
+    # the agent's verb by its former name (DGO-3965): typed (`./dgo agent list`, "${REPO_ROOT}/dgo" agent --app …), or
+    # as a list of words (["./dgo", "agent", …], [str(DGO), "agent", …]), or through a variable ("${DGO}" agent …).
+    # `dgo agents`, `dgo agent-x` are other words, and «the DGO agent» is the office's agent, not a command
+    "agent": re.compile(r"""(?<![\w-])(?:(?:dgo(?:\.cmd)?|\$\{?DGO\}?)["']?[ \t]+agent(?![\w-])"""
+                        r"""|(?:dgo["']|DGO)\)?,[ \t]*["']agent(?=["']))"""),
 }
 #: the shapes that are the CLI — the headline's callers; `env` is a setting, printed apart (cli-105c)
 CALLERS = [s for s in SHAPES if s != "env"]
@@ -180,7 +187,7 @@ def quote_spans(line: str, carry: bool = False) -> tuple[list[tuple[int, int]], 
 
 def matches(line: str, quotes=()):
     """(shape, match, quoted) for every use on one line; quoted: the use is inside one of the `quotes` spans."""
-    if "bbox" not in line and "BBOX_" not in line:          # every shape says one: most lines are done here
+    if not any(w in line for w in ("bbox", "BBOX_", "agent")):   # every shape says one: most lines are done here
         return
     for shape, rx in SHAPES.items():
         for m in rx.finditer(line):
@@ -279,7 +286,7 @@ def scan(paths=None, root: Path = REPO):
             SKIPPED["binary"] += 1                          # a binary file holds no caller
             continue
         files += 1
-        if b"bbox" not in raw.lower():
+        if b"bbox" not in raw.lower() and b"agent" not in raw:
             continue
         text = raw.decode("utf-8", "replace")
         said = sum(1 for line in text.splitlines() if "bbox" in line.lower())
@@ -338,12 +345,14 @@ def rename_line(line: str, shapes, rel: str = "", carry: bool = False, names=Non
                 shape in ("func", "env") and names is not None and m.group(0) not in names):
             word = m.group(0)
             if shape == "env":                             # a setting keeps its case: BBOX_TMP → DGO_TMP
-                at[m.start()] = "DGO"
+                at[m.start()] = ("BBOX", "DGO")
+            elif shape == "agent":
+                at[m.start() + word.rfind("agent")] = ("agent", "azaria")
             else:
-                at[m.start() + (word.rfind("bbox") if shape in LAST_BBOX else word.find("bbox"))] = "dgo"
+                at[m.start() + (word.rfind("bbox") if shape in LAST_BBOX else word.find("bbox"))] = ("bbox", "dgo")
             done[shape] += 1
     for i in sorted(at, reverse=True):                     # two shapes can claim one name (`./bbox` is cli and path)
-        line = line[:i] + at[i] + line[i + 4:]
+        line = line[:i] + at[i][1] + line[i + len(at[i][0]):]
     return line, done, after
 
 
@@ -576,6 +585,22 @@ def self_test() -> int:
               got == {"BBOX_HEAVY", "BBOX_HEAVY_FD", "BBOX_DISK_MIN_GB"}, got)
     MOVED.clear()
     MOVED_LEFT.clear()
+    # DGO-3965: the agent's verb by its former name
+    verbs = ('./dgo agent list\n`dgo agent` is\ndgo.cmd agent new\nbash "${REPO_ROOT}/dgo" agent --app x\n'
+             'run(["./dgo", "agent", "list"])\nrun([DGO, "agent", "--app"])\nrun([str(REPO / "dgo"), "agent"])\n'
+             'run([str(DGO), "agent"])\n"$DGO" agent list\n${DGO} agent list\n')
+    others = ("./dgo azaria list\nthe office agent\nthe DGO agent\ndgo agents\ndgo agent-x\nthe dgo_agent package\ndgo apps enable agent\n"
+              "a dgo-agent image\n{\"kind\": \"agent\"}\n")
+    got = scan_text(verbs)
+    check("the agent's verb by its former name is a use, typed or as a list of words (10), and nothing else is",
+          [(n, s) for n, s, _ in got] == [(n, "agent") for n in range(1, 11)] and not scan_text(others),
+          (got, scan_text(others)))
+    got = "".join(rename_line(line, {"agent"})[0] for line in verbs.splitlines(keepends=True))
+    check("…renamed it is `dgo azaria`, and counts 0", got == verbs.replace("agent", "azaria") and not scan_text(got), got)
+    got = rename_line("bbox agent list; «dgo agent list»; ./dgo agent list", {"cli", "agent"})[0]
+    check("…a quote keeps it", got == "dgo agent list; «dgo agent list»; ./dgo azaria list", got)
+    rc, _ = judge({"counts": {"agent": 3}, "files_read": 1}, {"agent": 4}, 1, Counter())
+    check("…and one more than the baseline FAILS", rc == 1)
     print("dgo-caller-lint self-test: " + ("PASS" if not fails else f"{fails} FAILED"))
     return 1 if fails else 0
 
@@ -707,7 +732,8 @@ def judge(doc: dict, counts: dict, files: int, per_folder: Counter, shims: int =
         # none — it was written before they were kept)
         said += [f"    {f}: {doc['folders'].get(f, 0)} → {c}" for f, c in per_folder.most_common()
                  if "folders" in doc and c > doc["folders"].get(f, 0)]
-        said.append("  the command is `./dgo` (`dgo.cmd` on Windows) — write that; `--list` names every line")
+        said.append("  the command is `./dgo` (`dgo.cmd` on Windows), and the agent's verb is `dgo azaria` — write that; "
+                    "`--list` names every line")
         return 1, said
     down = sum(base.get(s, 0) for s in SHAPES) - sum(counts.get(s, 0) for s in SHAPES)
     return 0, ["dgo-caller-lint — PASS: no shape counts more than the baseline"

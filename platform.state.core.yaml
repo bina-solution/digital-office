@@ -53,9 +53,10 @@ apps:
   data-management:  { enabled: false }
   n8n:              { enabled: false }
   # n8n's and supabase's PARTS (DGO-2542): when an app brings them in, a core office runs them as a new office
-  # does — n8n on the platform's sql with one worker, supabase without its Studio; and no speech engine (hear,
+  # does — n8n on the platform's sql as one process, supabase without its Studio; and no speech engine (hear,
   # apitools' part until DGO-3808) until Meet asks for it (platform.state.default.yaml says why).
   n8n-postgres:     { enabled: false }
+  n8n-queue:        { enabled: false }
   n8n-worker-2:     { enabled: false }
   supabase-studio:  { enabled: false }
   hear:             { enabled: false }
@@ -64,4 +65,4 @@ apps:
   indox:            { enabled: false }
   drive:            { enabled: false }
   mail:             { enabled: false }
-  bina-ds:          { enabled: false }
+  azaria:           { enabled: false }

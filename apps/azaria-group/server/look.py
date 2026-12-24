@@ -213,7 +213,7 @@ def office_logo(base=None, fetch=None) -> dict:
                 "he": "אין עדיין לוגו ב«זהות» — מעלים אותו שם" + (": " + link if link else ""), "link": link}
     m = re.search(r"/files/([0-9a-f]{64})\.", logo["png"])
     return {"png": logo["png"], "sha": m.group(1) if m else hashlib.sha256(logo["png"].encode()).hexdigest(),
-            "name": name}
+            "name": name, **({"ground": logo["ground"]} if logo.get("ground") in GROUNDS else {})}
 
 
 # ── the logo framed for a group's picture: PNG in, PNG out, the standard library only (the image has nothing else) ──
@@ -310,8 +310,13 @@ def png_rgb(w, h, rgb) -> bytes:
         chunk(b"IDAT", zlib.compress(lines, 9)) + chunk(b"IEND", b"")
 
 
+#: the grounds a logo is laid on, by the word «זהות» measured for it (/api/brand `ground`, digital-assets files.ground)
+GROUNDS = {"dark": (15, 22, 19)}
+
+
 def frame(data, bg=(255, 255, 255)) -> bytes:
-    """The logo as a group's picture: laid on white (a transparent PNG would come out black), in a square whose side is
+    """The logo as a group's picture: laid on `bg` — white, or the dark ground a white logo needs (DGO-3977: Exampleu's
+    group showed one red corner) — since a transparent PNG would come out black, in a square whose side is
     the logo's diagonal, so the circle Telegram shows keeps every corner of a wide logo (a square side would cut its
     ends) → PNG bytes. ValueError for a PNG not read here."""
     w, h, rgba = png_rgba(data)
@@ -458,7 +463,9 @@ def _group_photo(tg, token, me, chat, logo, fetch, mem, now, office_mark):
         return _line("group_photo", 1, "no group is chosen yet", "עוד לא נבחרה קבוצה")
     got, blob = logo(), None
     if got.get("png"):
-        src, whose = got["sha"][:16] + ":" + FRAME, got.get("name") or "the office"
+        # the ground is part of what the picture is made of, and only where it is not white: no other group's changes
+        src = got["sha"][:16] + ":" + FRAME + (":" + got["ground"] if got.get("ground") else "")
+        whose = got.get("name") or "the office"
         is_en, is_he, tail_en, tail_he = "%s's logo" % whose, "הלוגו של %s" % whose, "", ""
     elif got.get("down"):
         return _line("group_photo", 1, got.get("why") or "«זהות» did not answer", got.get("he") or "«זהות» לא ענה")
@@ -496,7 +503,7 @@ def _group_photo(tg, token, me, chat, logo, fetch, mem, now, office_mark):
         except (OSError, ValueError, http.client.HTTPException):
             return _line("group_photo", 1, "«זהות» did not give the logo's picture", "«זהות» לא מסר את תמונת הלוגו")
         try:
-            pic = frame(raw)
+            pic = frame(raw, GROUNDS.get(got.get("ground") or "", (255, 255, 255)))
         except (ValueError, zlib.error, struct.error) as e:
             sys.stderr.write("[azaria-group] look: the logo goes as it is: %s\n" % e)
             pic = raw

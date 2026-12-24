@@ -9,7 +9,7 @@
 # installed and nothing changes on the office.
 #
 #   dgo lang crawl                                                  this office, a browser on this machine
-#   dgo lang crawl --on computer_ssh-a7f8fb67:/opt/digital-office/exw-vps         an office this one reaches by SSH
+#   dgo lang crawl --on computer_ssh-00000008:/opt/digital-office/exw-vps         an office this one reaches by SSH
 #   dgo lang crawl --on … --browser computer_ssh-00000004           the browser on another computer of the herd
 #   dgo lang crawl --on … --only computers,mail                     some tiles only (the home and sign-in always)
 #

@@ -99,6 +99,20 @@ def test_rows_carry_their_office_and_are_not_reshared() -> None:
     assert row["removable"] is False and row["builtin"] is False
 
 
+def test_a_peers_own_host_is_named_by_its_office() -> None:
+    """Every office calls its own host «המחשב הזה»; carried as such, nine rows read the same (DGO-3476)."""
+    app = {"office": "examplen", "label": "דוגמה", "base": "http://x:9005", "host": "h"}
+    payload = {"computers": [
+        {"id": "computer_local-local", "label": "המחשב הזה", "builtin": True, "ok": True},
+        {"id": "computer_ssh-abc", "label": "Dell", "host": "10.0.0.5", "ok": True},
+    ]}
+    rows = remote.as_rows(app, payload)
+    assert [r["label"] for r in rows] == ["המחשב של דוגמה", "Dell"], [r["label"] for r in rows]
+    assert rows[0]["id"] == "computer_local-local.examplen" and rows[0]["builtin"] is False
+    unnamed = remote.as_rows({**app, "label": ""}, {"computers": [{"id": "computer_local-local"}]})
+    assert unnamed[0]["label"] == "המחשב של examplen", "an office with no label is named by its id"
+
+
 def test_what_the_office_gives_is_read_as_written() -> None:
     assert remote.machines_declared({}) == "*", "no serve block: today's behaviour"
     assert remote.machines_declared({"computers": {}}) == "*", "declared, no machines key"

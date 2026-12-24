@@ -48,6 +48,8 @@ _DEFAULT_SETTINGS = {
     'name': '', 'company_id': '', 'business_type': 'murshe',   # patur | murshe | company
     'street': '', 'city': '', 'zip': '', 'phone': '', 'fax': '', 'email': '',
     'logo_b64': '', 'vat_pct': 18.0, 'vat_registered': True,
+    # the ground the logo reads on, as «זהות» measured it (DGO-3977): 'dark' (a white logo), 'light', '' either
+    'logo_ground': '',
     'default_series': 'A', 'doc_start': 0, 'bank_name': '', 'bank_branch': '', 'bank_account': '',
     # how the business's documents present it (DGO-2029): the name in Latin letters, the site, the mark
     # ('i0' = the office's own; '' = the logo above, else the initial), who signs and as what, the brand
@@ -81,7 +83,10 @@ IDENTITY_EDIT_URL = (os.environ.get('IDENTITY_EDIT_URL') or '/#/m/digital-assets
 BRAND_TTL = float(os.environ.get('BRAND_TTL_SECONDS') or 30)
 #: the row's columns that ARE the business's identity: a value «זהות» holds for one of them wins
 IDENTITY_COLUMNS = ('name', 'name_en', 'company_id', 'business_type', 'street', 'city', 'zip', 'phone', 'email',
-                    'website', 'logo_b64', 'signatory', 'signatory_title', 'bank_name', 'bank_branch', 'bank_account')
+                    'website', 'logo_b64', 'logo_ground', 'signatory', 'signatory_title', 'bank_name', 'bank_branch',
+                    'bank_account')
+#: identity columns that are never «missing»: a place the business does not have to fill (a logo's ground is measured)
+_NEVER_MISSING = ('city', 'zip', 'logo_ground')
 #: the house tones the business's colour gives (house.family) — cleared again when «זהות» stops holding a colour
 COLOUR_KEYS = ('brand', 'brand_deep', 'brand_night', 'accent', 'accent_soft', 'wash', 'wash_line')
 _BRAND = {'at': 0.0, 'fields': None, 'color': '', 'color2': '', 'error': '', 'unmapped': []}
@@ -191,6 +196,9 @@ def identity_from_brand(b):
     put('phone', _il_phone(_text(b.get('phone'))))
     put('website', re.sub(r'^https?://', '', _text(b.get('website'))).rstrip('/'))
     put('logo_b64', _logo_bytes(b.get('logo')))
+    if out.get('logo_b64'):                 # the ground of the logo the row holds, never of one that did not arrive
+        ground = (b.get('logo') or {}).get('ground') if isinstance(b.get('logo'), dict) else ''
+        put('logo_ground', ground if ground in ('dark', 'light') else '')
     return out, unmapped
 
 
@@ -353,7 +361,7 @@ def get_business():
             log.warning('the identity mirror was not written: %s', type(e).__name__)
     m['identity'] = {'source': 'brand', 'url': IDENTITY_EDIT_URL, 'reachable': not _BRAND['error'],
                      'from_brand': sorted(fields),
-                     'missing': [k for k in IDENTITY_COLUMNS if k not in fields and k not in ('city', 'zip')],
+                     'missing': [k for k in IDENTITY_COLUMNS if k not in fields and k not in _NEVER_MISSING],
                      'unmapped': list(_BRAND['unmapped'])}
     return m
 
@@ -418,7 +426,8 @@ def issuer_party():
             'email': b['email'], 'vat_file_no': b['company_id'],
             'tax_status': b.get('business_type', 'murshe'),
             'name_en': b.get('name_en') or '', 'website': b.get('website') or '', 'mark': b.get('mark') or '',
-            'logo': _logo(b.get('logo_b64')), 'signatory': b.get('signatory') or '',
+            'logo': _logo(b.get('logo_b64')), 'logo_ground': b.get('logo_ground') or '',
+            'signatory': b.get('signatory') or '',
             'signatory_title': b.get('signatory_title') or ''}
 
 

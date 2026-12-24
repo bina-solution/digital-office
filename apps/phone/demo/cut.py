@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""cut.py — the film's second half: the phone's recording beside the office's panel, one file (DGO-3686).
+"""cut.py — the film's second half: the phone's recording under the office's panel, one file (DGO-3686).
+
+The film stands upright, in the shape of a phone's own screen: it is watched on one. Lying on its side, the filmed
+screen was a quarter of the width — some hundred pixels in a hand, where nothing it shows can be read.
 
 Runs INSIDE the office's film studio (kolnoa's container: ffmpeg, a headless Chrome, Hebrew fonts), in the
 film's folder, which `film.py cut` filled:
@@ -11,9 +14,10 @@ film's folder, which `film.py cut` filled:
     python3 cut.py [--out film.mp4]
 
 For every shot it takes a picture of the panel at each of the shot's moments (panel.html?shot=n&upto=k), holds
-each picture for as long as that moment lasted, lays the phone's clip to its left and writes the film's clock
-under the panel. The shots are then joined without a second encode. A shot's `speed` plays its clip that many
-times faster — a wait is a wait, and the panel says how long it really was. Nothing is drawn that film.json
+each picture for as long as that moment lasted, lays the phone's clip under its words and writes the film's clock
+beside them. The shots are then joined without a second encode. A shot's `speed` plays its clip that many
+times faster — a wait is a wait, and the panel says how long it really was. Its `skip` leaves out that many seconds
+of its beginning (a device still waking up). Nothing is drawn that film.json
 does not hold: an empty shot is an error, not a title card.
 
 Exit: 0 the film is written · 1 a tool failed (its last lines are printed), or a clip is not the take
@@ -28,9 +32,9 @@ import os
 import subprocess
 import sys
 
-W, H = 1920, 1080          # the film
-PHONE_W = 486              # a 720×1600 screen at the film's height
-PANEL_W = W - PHONE_W
+W, H = 1080, 2280          # the film, upright
+PANEL_H = 500              # the words at its top (panel.html draws the whole frame, and keeps to this much of it)
+PHONE_W, PHONE_H = W, H - PANEL_H - 24     # the band under them: a 720×1600 screen is 790 wide in it
 FPS = 30
 
 
@@ -64,6 +68,18 @@ def moments(shot: dict) -> list[tuple[int, float]]:
     return out
 
 
+def led(shot: dict) -> dict:
+    """The shot without its first `skip` seconds: its moments, its covers and its length, moved together."""
+    skip = float(shot.get("skip") or 0)
+    if not skip:
+        return shot
+    if not 0 < skip < float(shot["dur"]):
+        sys.exit(f"cut: shot {shot.get('id')} cannot skip {skip} of its {shot['dur']} seconds")
+    return dict(shot, dur=float(shot["dur"]) - skip,
+                events=[dict(e, t=max(float(e["t"]) - skip, 0.0)) for e in shot["events"]],
+                masks=[dict(m, **{"from": max(float(m["from"]) - skip, 0.0)}) for m in shot.get("masks") or []])
+
+
 def covers(shot: dict, screen: list, speed: float) -> str:
     """The boxes film.py asked to cover (a screen that holds a one-time invite), as filters over the joined picture.
     They are drawn in the film's time, not on the clip's frames: a screen that stands still records no new frame,
@@ -76,14 +92,14 @@ def covers(shot: dict, screen: list, speed: float) -> str:
     width, and a box placed by height alone landed beside its field. A cover of the whole screen is drawn as the
     whole band, whatever the clip's shape turned out to be."""
     w, h = float(screen[0]), float(screen[1])
-    k = min(PHONE_W / w, H / h)
-    left, top = (PHONE_W - w * k) / 2, (H - h * k) / 2
+    k = min(PHONE_W / w, PHONE_H / h)
+    left, top = (PHONE_W - w * k) / 2, PANEL_H + (PHONE_H - h * k) / 2
     out = ""
     for m in shot.get("masks") or []:
         x1, y1, x2, y2 = m["box"]
         a = max(float(m["from"]) - 3, 0) / speed
         if x1 <= 0 and y1 <= 0 and x2 >= w and y2 >= h:
-            place = f"x=0:y=0:w={PHONE_W}:h={H}"
+            place = f"x=0:y={PANEL_H}:w={PHONE_W}:h={H - PANEL_H}"
         else:
             place = (f"x={max(left + x1 * k - 2, 0):.0f}:y={max(top + y1 * k - 2, 0):.0f}:"
                      f"w={(x2 - x1) * k + 4:.0f}:h={(y2 - y1) * k + 4:.0f}")
@@ -129,13 +145,14 @@ def main() -> int:
         if abs(length_of(clip) - float(shot.get("clip_s") or -1)) > 0.001:
             sys.exit(f"cut: {clip} is not the take film.json describes for shot {n} ({shot.get('id')}): "
                      f"shoot it again")
+        skip, shot = float(shot.get("skip") or 0), led(shot)
         speed = float(shot.get("speed") or 1)
         length = float(shot["dur"]) / speed
         lines = []
         for k, hold in moments(shot):
             png = f"cut/panel-{n:02d}-{k:02d}.png"
             run([chrome, "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--allow-file-access-from-files",
-                 f"--window-size={PANEL_W},{H}", "--virtual-time-budget=1500", f"--screenshot={here}/{png}",
+                 f"--window-size={W},{H}", "--virtual-time-budget=1500", f"--screenshot={here}/{png}",
                  f"file://{here}/panel.html?shot={n}&upto={k}"], f"the panel's picture, shot {n} moment {k}")
             lines += [f"file '{here}/{png}'", f"duration {hold:.3f}"]
         lines.append(lines[-2])                       # the concat demuxer holds the last picture only if named again
@@ -144,14 +161,17 @@ def main() -> int:
             f.write("\n".join(lines) + "\n")
         part = f"cut/shot-{n:02d}.mp4"
         clock = (f"drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf:fontsize=30:"
-                 f"fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=10:x=w-tw-28:y=h-th-24:"
+                 f"fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=8:x=40:y={PANEL_H}-th-26:"
                  f"text='%{{pts\\:hms\\:{at:.3f}}}'")
         # The panel is the film's time: its pictures are held for exactly as long as each moment lasted. The
-        # phone's clip is laid over the black band to its left and its last frame stays — a screen that does
-        # not change records as one frame, and a filter that waits for a second frame gives none (measured).
-        graph = (f"[1:v]fps={FPS},scale={PANEL_W}:{H},pad={W}:{H}:{PHONE_W}:0:color=black[bg];"
-                 f"[0:v]setpts=PTS/{speed},scale={PHONE_W}:{H}:force_original_aspect_ratio=decrease[l];"
-                 f"[bg][l]overlay=x=({PHONE_W}-w)/2:y=({H}-h)/2:eof_action=repeat,"
+        # phone's clip is laid over the band under its words and its last frame stays — a screen that does
+        # not change records as one frame, and a filter that waits for a second frame gives none (measured):
+        # so what is skipped is cut off a clip whose still seconds were filled with frames first.
+        lead = f"fps={FPS},trim=start={skip:.3f},setpts=PTS-STARTPTS," if skip else ""
+        graph = (f"[1:v]fps={FPS},scale={W}:{H}[bg];"
+                 f"[0:v]{lead}setpts=PTS/{speed},"
+                 f"scale={PHONE_W}:{PHONE_H}:force_original_aspect_ratio=decrease:force_divisible_by=2[l];"
+                 f"[bg][l]overlay=x=({PHONE_W}-w)/2:y={PANEL_H}+({PHONE_H}-h)/2:eof_action=repeat,"
                  f"{covers(shot, film.get('screen') or [720, 1600], speed)}"
                  f"trim=duration={length:.3f},setpts=PTS-STARTPTS,{clock}[v]")
         run(["ffmpeg", "-y", "-loglevel", "error", "-i", clip, "-f", "concat", "-safe", "0", "-i", listing,

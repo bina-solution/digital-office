@@ -14,7 +14,7 @@
 //     the harness's `target="_blank"` opened a new tab for a link to the office in front of them.
 //
 // The live half of the proof is the office's own browser; this suite is what runs on every change:
-//   node --test apps/bina-ds/plugins/office-links/test/client.test.mjs
+//   node --test apps/azaria/plugins/office-links/test/client.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'

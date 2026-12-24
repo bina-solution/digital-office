@@ -22,8 +22,8 @@ translation, a screen, documentation, or a well-written bug report.
    [context/dgo/app-cli-api-standard.md](../context/dgo/app-cli-api-standard.md).
 3. Prove it on real output: run the office, use the screen or the command you changed, and say in the pull request
    what you ran and what it answered.
-4. Run the tests near your change (each app keeps its tests beside its code; Go tests under `packaging/dgo`:
-   `go test ./...`) and the structural gates: `python3 scripts/refactor/run-gates.py --all`, before and after your
+4. Run the tests near your change (each app keeps its tests beside its code; Go tests: `go test ./...` in
+   each folder with a `go.mod`, the list is `MODULES` in [go-test.yml](workflows/go-test.yml)) and the structural gates: `python3 scripts/refactor/run-gates.py --all`, before and after your
    change. A gate that was red before you started is not yours; one you turned red is. What each gate scans is in
    [scripts/refactor/GATES.md](../scripts/refactor/GATES.md).
 5. Open a pull request using the template. Say whether an AI tool helped write it — that is welcome; a person still

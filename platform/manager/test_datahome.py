@@ -1386,6 +1386,35 @@ def test_an_unreadable_manifest_holds_its_readers_and_no_other_app():
         dh.fs_type, pathlib.Path.read_text = real, real_read
 
 
+def test_what_root_wrote_goes_back_to_the_checkouts_owner():
+    """DGO-4057: a run as root in a container hands data/.moves/ to the checkout's owner, a link itself and never what
+    it points at; the owner's own run, and an office that root owns, change nothing."""
+    d = pathlib.Path(tempfile.mkdtemp())
+    w = d / "data" / ".moves" / "wait"
+    w.mkdir(parents=True)
+    (w / "app.yml").write_text("a", encoding="utf-8")
+    (d / "outside").write_text("b", encoding="utf-8")
+    (w / "link").symlink_to(d / "outside")
+    real = dh.REPO, dh.LEDGER, dh.os.stat, dh.os.lstat, dh.os.lchown
+    given, root_owns = [], []
+
+    def owned(st, uid):
+        return os.stat_result([*st[:4], uid, uid, *st[6:10]])
+    dh.REPO, dh.LEDGER = d, d / "data" / ".moves"
+    try:
+        dh.os.lstat = lambda p, **k: owned(real[3](p, **k), 0 if str(p).startswith(str(dh.LEDGER)) else 1000)
+        dh.os.stat = lambda p, **k: owned(real[2](p, **k), 0 if root_owns else 1000)
+        dh.os.lchown = lambda p, u, g: given.append((os.path.relpath(p, d), u, g))
+        assert dh.hand_back(euid=1000) == 0 and given == []
+        root_owns.append(1)
+        assert dh.hand_back(euid=0) == 0 and given == []
+        root_owns.clear()
+        assert dh.hand_back(euid=0) == 4
+    finally:
+        dh.REPO, dh.LEDGER, dh.os.stat, dh.os.lstat, dh.os.lchown = real
+    assert sorted(given) == [(f"data/.moves{x}", 1000, 1000) for x in ("", "/wait", "/wait/app.yml", "/wait/link")]
+
+
 def test_ledger_names():
     st = {"app": "notifications", "rel": "data/notifications"}
     assert dh.ledger_path(st).name == "_.json"

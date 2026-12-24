@@ -87,6 +87,11 @@ check(texts.filter((t) => JSON.stringify(s0.capOf(t)) !== JSON.stringify(perMinu
   "the screen's reading of a 429 is the door's, on all eight texts");
 check(s0.reasonHe(asScreen), "gemma-4-31b מקבל עד 16,000 טוקני קלט בדקה, והבקשות של עזריה עברו אותה בתוך דקה. זו תקרה של המודל, לא מכסה שנגמרה.",
   "Examplex's 429 is said as the model's ceiling — not «ספק המודל עמוס או שהמכסה נגמרה»");
+for (const [raw, what] of [
+  ['INVALID_REQUEST: 400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."},"request_id":"req_0114013"}', "Anthropic's 400 (2026-12-23)"],
+  ['QUOTA: 429: {"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}', "Z.ai's 429"], ["QUOTA: 402: Insufficient Balance", "DeepSeek's 402"]])
+  check(s0.reasonHe(raw), "ספק המודל סירב לבקשה. אפשר לבחור מודל אחר.", `${what}: a refusal, with what to do`);
+check(s0.reasonHe('INVALID_REQUEST: 400 {"message":"max_tokens: 9 > 402"}'), "המודל החזיר שגיאה.", "another 400 is still an error");
 check(s0.reasonHe(`QUOTA: ${DAILY}`), "ספק המודל עמוס או שהמכסה נגמרה.", "a quota that really ran out keeps its words");
 check(s0.reasonHe(`QUOTA: ${EXAMPLEX_429.message.replace("37.380510711s", "12.401887s")}`).startsWith("gemma-4-31b מקבל עד 16,000"), true,
   "a «401» inside the 429's numbers (a retry delay) is not read as a refused key");
@@ -102,9 +107,31 @@ const st1 = { pick: null, models: { azaria: { default: { provider: "openai", mod
 check(screen(st1).engineChoice(), { engine: "azaria", provider: "google", model: "gemini-pro-latest" },
   "no key for the default's provider: the next provider on the model the door picked of it, never its first");
 
+// ── 4. the thinking level that goes with a choice (DGO-3922, DGO-3921) ───────────────────────────────────────────
+const lineOf = (name) => new RegExp(`\\n  const ${name} = [^\\n]*`).exec(app)?.[0];
+for (const n of ["modelOfChoice", "levelsOf", "levelOf", "keepLevel", "choiceOf"]) if (!lineOf(n)) { console.error(`FAIL could not find ${n} in web/app.js`); process.exit(1); }
+{
+  const lv = (ids) => ({ efforts: ids.map((id) => ({ id })) }), ALL = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+  const levels = (dflt) => new Function("st", "isLocal", `${["modelOfChoice", "levelsOf"].map(lineOf).join("")}${fnOf("startLevel")}${lineOf("levelOf")} return levelOf;`)(
+    { models: { azaria: { default: dflt, groups: [{ id: "anthropic", models: [{ id: "opus", reasoning: lv(ALL) }, { id: "old", reasoning: lv(["off", "low", "high", "max"]) }] },
+      { id: "google", models: [{ id: "gemini" }] }, { id: "dgo-ollama-dell", models: [{ id: "qwen", reasoning: lv(["off", "low", "high"]) }] }] } } }, (p) => /^dgo-ollama-/.test(p));
+  const at = levels({ provider: "anthropic", model: "opus" }), c = (provider, model, effort) => ({ engine: "azaria", provider, model, ...(effort ? { effort } : {}) });
+  check([at(c("anthropic", "opus")), at(c("anthropic", "old"))], ["xhigh", "high"], "none chosen: «אקסטרה», or the nearest below it the model has — never above");
+  check([at(c("anthropic", "opus", "max")), at(c("anthropic", "old", "xhigh"))], ["max", "high"], "the chosen one; one its model does not have is not sent");
+  check([at(c("google", "gemini")), at(c("dgo-ollama-dell", "qwen")), at(c("dgo-ollama-dell", "qwen", "low")), at({ engine: "claude" }), at(null), at(c("gone", "x"))], [null, null, "low", null, null, null],
+    "none for a model with no levels, one on a computer unless chosen, the Claude app, nothing, and a model that left");
+  check(levels({ provider: "anthropic", model: "opus", reasoningEffort: "medium" })(c("anthropic", "opus")), "medium", "the DGO's default model with a level of its own keeps it");
+  check(at(c("anthropic", "opus"), false), null, "a conversation that runs with none said shows none");
+  const { keepLevel, choiceOf } = new Function(`${lineOf("keepLevel")}${lineOf("choiceOf")} return { keepLevel, choiceOf };`)();
+  const low = c("anthropic", "opus", "low");
+  check([keepLevel(c("anthropic", "opus"), low), keepLevel(c("anthropic", "opus", "max"), low), keepLevel(c("anthropic", "old"), low), keepLevel(c("anthropic", "opus"), null)],
+    [low, c("anthropic", "opus", "max"), c("anthropic", "old"), c("anthropic", "opus")], "the same model tapped again keeps its level; another level, or another model, does not");
+  check([choiceOf({ model: { provider: "anthropic", model: "opus", reasoningEffort: "low" } }), choiceOf({ model: null }), choiceOf(null)], [low, null, null], "a conversation's own model and level, as a choice");
+}
+
 {
   const pl = (st) => new Function("st", "L", "modelName", "routable", "claudeOk", "claudes", "remoteClaudes", "isLocal", "computerName", "claudeName", "claudeState",
-    `${fnOf("engineChoice")}${fnOf("places")} return places;`)(st, (he) => he, (c) => c.model,
+    `${lineOf("keepLevel")}${fnOf("engineChoice")}${fnOf("places")} return places;`)(st, (he) => he, (c) => c.model,
     (p) => st.models.azaria.routableProviders.includes(p), () => true, () => [], () => [], (p) => /^dgo-ollama-/.test(p || ""), (p) => p, (id) => id, () => "running");
   const st2 = { pick: null, models: { office_engine: { engine: "claude", app: "bina-claude" },
     azaria: { default: { provider: "openai", model: "gpt-5.3-codex" }, groups, routableProviders: ["google"] } } };
@@ -145,7 +172,7 @@ const srv = readFileSync(path.join(here, "server.mjs"), "utf8");
 const sfn = (name) => new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`).exec(srv)?.[0];
 const sline = (name) => new RegExp(`const ${name} = [^\\n]*\\n`).exec(srv)?.[0];
 for (const n of ["goOnAfterFailure", "nextModelAfterCap"]) if (!sfn(n)) { console.error(`FAIL could not find function ${n} in server.mjs`); process.exit(1); }
-for (const n of ["PASSING", "wentOn", "wentOnModel", "CAP_SWITCH_MS"]) if (!sline(n)) { console.error(`FAIL could not find ${n} in server.mjs`); process.exit(1); }
+for (const n of ["PASSING", "wentOn", "contd", "wentOnModel", "CAP_SWITCH_MS"]) if (!sline(n)) { console.error(`FAIL could not find ${n} in server.mjs`); process.exit(1); }
 function door({ events, model, chosen = null, pressure, cat, continuation = true, selectFails = false, catalogMs = 0 }) {
   const did = [];
   const pending = [];
@@ -159,11 +186,25 @@ function door({ events, model, chosen = null, pressure, cat, continuation = true
   const selectSessionModel = async (_call, id, sel) => { if (selectFails) throw new Error("the harness's settings are being written"); did.push(["select", id, sel]); return {}; };
   const api = new Function("snapshotEvents", "live", "rpc", "selectSessionModel", "randomUUID", "setTimeout", "console",
     "perMinuteCap", "flagship", "isOpen",
-    `${sline("PASSING")}${sline("wentOn")}${sline("wentOnModel")}${sline("CAP_SWITCH_MS")}${sfn("nextModelAfterCap")}${sfn("goOnAfterFailure")}
+    `${sline("PASSING")}${sline("wentOn")}${sline("contd")}${sline("wentOnModel")}${sline("CAP_SWITCH_MS")}${sfn("nextModelAfterCap")}${sfn("goOnAfterFailure")}
      return { goOnAfterFailure, wentOnModel };`)(
     async () => events, live, rpc, selectSessionModel, () => "r", (f) => { pending.push(f()); return { unref() {} }; },
     { error: () => {} }, perMinuteCap, flagship, isOpen);
   return { did, api, live, values, run: async (n = 1) => { for (let i = 0; i < n; i += 1) api.goOnAfterFailure("s1"); await Promise.all(pending.splice(0)); } };
+}
+// ONCE (DGO-3673): the continuation comes back to life with the live model, and a provider that is down is not asked all night
+{
+  const err = { code: "TRANSPORT", message: "socket hang up" }, end = (seq, e = err) => ({ seq, type: "turn.end", reason: e ? { kind: "error", error: e } : { kind: "completed" } }), start = (seq) => ({ seq, type: "turn.start" });
+  const events = [{ seq: 10, type: "user", text: "hi" }, start(11), end(20)], d = door({ events, model: { provider: "x", model: "y" }, cat: null });
+  await d.run(); check(d.did.map((x) => x[0]), ["session/prompt"], "a passing failure: the turn goes on by itself");
+  events.push(start(21), end(30)); await d.run(); check(d.did.length, 1, "…and when that one fails too, it waits for the person");
+  events.push(start(31), end(40)); await d.run(); check(d.did.length, 1, "…however many times the failure is told");
+  events.push({ seq: 41, type: "user", source: "plugin", text: "a note" }, start(42), end(50)); await d.run(); check(d.did.length, 1, "a plugin's note is not the person");
+  events.push({ seq: 51, type: "user", text: "again" }, start(52), end(60)); await d.run(); check(d.did.length, 2, "he wrote again: a new «once»");
+  events.push(start(61), end(70, null), start(71), end(80)); await d.run(); check(d.did.length, 3, "a turn that ended well: a new «once» too");
+  events.splice(0, events.length, ...Array.from({ length: 5 }, (_, i) => ({ seq: 200 + i, type: "tool.call" })), end(240)); await d.run(); check(d.did.length, 4, "a long turn, its beginning past the events read: it is not taken for the one that failed before");
+  const no = door({ events: [{ seq: 1, type: "user", text: "hi" }, start(2), end(3, { code: "INVALID_REQUEST", message: "no" })], model: { provider: "x", model: "y" }, cat: null });
+  await no.run(); check(no.did, [], "a refusal does not go on");
 }
 const failedTurn = (err, seq = 29) => [{ seq: 21, type: "turn.end", reason: { kind: "completed" } }, { seq, type: "turn.end", reason: { kind: "error", error: err } }];
 const gemma = { provider: "google", model: "gemma-4-31b-it" };

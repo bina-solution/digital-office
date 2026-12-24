@@ -859,6 +859,53 @@ class Nightly(unittest.TestCase):
         # the tests serve the app with lifespan off: what starts the loop is asserted to be wired
         self.assertIn(T.APP._start_schedule, T.APP.app.router.on_startup)
 
+    def test_nothing_starts_and_nothing_is_told_while_the_offices_backups_are_off(self):
+        # DGO-4083 (the owner, msg 7485): a DGO makes no backup nobody turned on. Only DGO_BACKUPS=on runs the
+        # nightly: a target due in the file waits, and no «no good run» notice is asked about it
+        targets = json.loads((T.WORK / "targets.json").read_text())
+        saved = json.dumps(targets, ensure_ascii=False)
+        only = {"herd-exampleu": {**targets["targets"]["herd-exampleu"], "nightly_utc": "03:00"}}
+        (T.WORK / "targets.json").write_text(json.dumps({"targets": only}, ensure_ascii=False))
+        state = BRT.SHARED / f"state-off-{secrets.token_hex(3)}"
+        state.mkdir(parents=True)
+        (state / "last-start-herd-exampleu").write_text(str(at(9, 3, 0).timestamp()))   # last night's: due tonight
+        started: list[str] = []
+        asked: list[datetime.datetime] = []
+        one = lambda now: asyncio.run(T.APP.nightly_pass(now, start=started.append))   # noqa: E731
+        saved_dir, T.APP.STATE_DIR = T.APP.STATE_DIR, state
+        saved_spread, BR.NIGHTLY_SPREAD = BR.NIGHTLY_SPREAD, 0
+        real_stale, T.APP.tell_stale = T.APP.tell_stale, lambda now, notify, running: asked.append(now) or []
+        saved_env = os.environ.pop("DGO_BACKUPS", None)
+        T.APP.SCHEDULE_TRIED.clear()
+        try:
+            for word in (None, "", "off", "no", "0", "of"):
+                if word is None:
+                    os.environ.pop("DGO_BACKUPS", None)                 # a fresh office: no line at all
+                else:
+                    os.environ["DGO_BACKUPS"] = word
+                self.assertEqual(one(at(10, 4, 0)), ([], []), repr(word))
+            self.assertEqual((started, asked), ([], []), "off: no start and no notice asked")
+            for word in ("on", " ON ", "1", "true", "yes"):
+                os.environ["DGO_BACKUPS"] = word
+                T.APP.SCHEDULE_TRIED.clear()
+                started.clear()
+                self.assertEqual(one(at(10, 4, 0)), (["herd-exampleu"], []), repr(word))
+                self.assertEqual(started, ["herd-exampleu"])
+            self.assertEqual(asked, [at(10, 4, 0)] * 5, "on: the notices are judged at the pass's own minute")
+            # and the office's line reaches the container: without it «on» in .env is off in here, silently
+            compose = (pathlib.Path(__file__).resolve().parent / "docker-compose.yml").read_text(encoding="utf-8")
+            self.assertIn("- DGO_BACKUPS=${DGO_BACKUPS:-}\n", compose)
+        finally:
+            T.APP.STATE_DIR = saved_dir
+            BR.NIGHTLY_SPREAD = saved_spread
+            T.APP.tell_stale = real_stale
+            T.APP.SCHEDULE_TRIED.clear()
+            if saved_env is None:
+                os.environ.pop("DGO_BACKUPS", None)
+            else:
+                os.environ["DGO_BACKUPS"] = saved_env
+            (T.WORK / "targets.json").write_text(saved)
+
     def test_a_slot_is_a_time_of_day(self):
         u = "http://files.example:8975"
         self.assertEqual(RS.check_target("t", {"url": u, "folder": "/a", "nightly_utc": "00:30"})["nightly_utc"],

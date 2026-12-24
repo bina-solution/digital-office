@@ -50,7 +50,7 @@ SIGNIN = {"roads": {"mail": False, "telegram": True}, "invites": [], "accounts":
     {"name": "agent", "display": "a", "email": "agent@office.local", "uid": "a1", "role": "agent", "usable": False,
      "codes": {"mail": False, "telegram": False}}]}
 ENTS = {"ent_310248f43bb9": {"id": "ent_310248f43bb9", "kind": "person", "name": "ישראל ישראלי", "archived": False,
-                             "fields": {"email": "person8@example.com", "mobile": "050-0000001", "telegram": "249080408"}},
+                             "fields": {"email": "person8@example.com", "mobile": "050-0000001", "telegram": "240000008"}},
         "ent_aaaaaaaaaaaa": {"id": "ent_aaaaaaaaaaaa", "kind": "organization", "name": "בינה סולושנס", "archived": False, "fields": {}}}
 
 
@@ -170,7 +170,7 @@ check(s == 200 and row["role"] == "admin", f"the token links a planned account: 
 
 s, r = call("GET", "/api/accounts", cookie=ADMIN)
 by = {a["name"]: a for a in r["accounts"]}
-check(by["akadmin"]["display"] == "ישראל ישראלי" and by["akadmin"]["entity"]["telegram"] == "249080408"
+check(by["akadmin"]["display"] == "ישראל ישראלי" and by["akadmin"]["entity"]["telegram"] == "240000008"
       and by["akadmin"]["ways"]["telegram"], f"akadmin, linked: {by.get('akadmin')}")
 check(by["examplen"]["state"] == "planned" and [n["key"] for n in by["examplen"]["needs"]] == ["invite"], f"examplen planned: {by.get('examplen')}")
 check(set(SEEN["entities_auth"]) <= {"Bearer tok-ent"}, f"«ישויות» is asked with its token: {SEEN['entities_auth']}")

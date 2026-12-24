@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+#: prepare — run by `dgo run` before the app starts: gives the drawing engine this machine's GPU when it has one (DRAW_DRI in .env; nobody types it):  ./dgo draw prepare
+# DRAW_DRI is the host's render-node directory, mapped into the container (docker-compose.yml `devices:`):
+#   - /dev/dri when the machine has one: the engine then draws on its discrete GPU (engine.py chooses);
+#   - unset with none: compose maps /dev/null, the container opens no GPU and the engine draws on the CPU.
+# A value an operator wrote that is not /dev/dri is never touched.
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+[ -f "${REPO_ROOT}/.env" ] || { echo "[draw] no .env yet — nothing to prepare"; exit 0; }
+. "${REPO_ROOT}/scripts/lib.sh"
+
+now="$(read_env_value DRAW_DRI)"
+if [ -n "${now}" ] && [ "${now}" != "/dev/dri" ]; then exit 0; fi   # an operator's own device: never touched
+# The render node is looked for in /sys, the host's own list of its devices wherever this hook runs: `dgo apps up`
+# runs it inside app-management, which has no /dev/dri of its own, and there /dev alone read «no GPU» on the Dell
+# and left its card unused (2026-12-23, DGO-3811). Only a node of a real device counts — one with a PCI vendor:
+# WSL lists a renderD128 of `vgem` (a virtual device, no vendor) and has no /dev/dri, so mapping it would break the
+# start (the HP, measured the same day). DRAW_DRI names the HOST's path, which compose maps.
+gpu_node() {
+  local n
+  for n in /sys/class/drm/renderD*; do [ -e "${n}/device/vendor" ] && return 0; done
+  return 1
+}
+if gpu_node; then
+  if [ "${now}" != "/dev/dri" ]; then
+    env_set DRAW_DRI /dev/dri
+    echo "[draw] this machine has a GPU render node: the engine is given /dev/dri (.env)"
+  fi
+  # the VRAM budget: the largest card's own memory less 0.4 GiB for the driver and the screen — on the Dell
+  # 4.0 → 3.6, the budget its first image was drawn with (2026-12-23). An operator's own value is kept.
+  vram="$(cat /sys/class/drm/card*/device/mem_info_vram_total 2>/dev/null | sort -n | tail -1)"
+  budget=""
+  [ -n "${vram}" ] && [ "${vram}" -gt 1073741824 ] 2>/dev/null \
+    && budget="$(awk -v b="${vram}" 'BEGIN{printf "%.1f", b/1073741824 - 0.4}')"
+  mark="$(read_env_value DRAW_MAX_VRAM_AUTO)"; have="$(read_env_value DRAW_MAX_VRAM)"
+  if [ -n "${budget}" ] && { [ -z "${have}" ] || [ "${have}" = "${mark}" ]; } && [ "${have}" != "${budget}" ]; then
+    env_set DRAW_MAX_VRAM "${budget}"
+    env_set DRAW_MAX_VRAM_AUTO "${budget}"
+    echo "[draw] the engine's VRAM budget is ${budget} GiB (.env)"
+  fi
+elif [ -n "${now}" ]; then
+  env_unset DRAW_DRI
+  echo "[draw] no GPU render node here: the engine draws on the CPU"
+fi
+
+# THE DRIVE a drawing is filed in («קבצים», server.py publish()): this office's own when it runs one (compose's
+# default, http://drive:8975), else the herd's home for drive, through the link. The Dell draws and the HP keeps the
+# files: the first drawing there was filed nowhere, «No address associated with hostname» (2026-12-23, DGO-3811).
+# The rules are meet's for its Plane (apps/meet/hooks/prepare): a drive that runs HERE (the compiler's
+# office.apps.json) is the one, so a client's office files in its own; else the copy the herd names
+# (scripts/herd_home.py), never a guess; and while the herd's home does not publish it (a dropped link, a catalog
+# mid-rebuild) the address is left as it is: it comes back with that office. An operator's own DRAW_DRIVE is kept.
+# The decision prints one line, «<set|unset|keep> <address> <why>»; no answer at all changes nothing (set -e).
+dmark="$(read_env_value DRAW_DRIVE_AUTO)"; dhave="$(read_env_value DRAW_DRIVE)"
+if [ -z "${dhave}" ] || [ "${dhave}" = "${dmark}" ]; then
+  dsay="$(python3 - "$(npath "${REPO_ROOT}")" "$(read_env_value DGO_OFFICE_ID)" "${dhave}" <<'PY' 2>/dev/null || true
+import importlib.util, json, os, sys
+root, me, have = sys.argv[1:4]
+reg = os.path.join(root, ".generated", "registry")
+try:
+    with open(os.path.join(reg, "office.apps.json"), encoding="utf-8") as fh:
+        here = any(isinstance(a, dict) and a.get("app") == "drive" for a in (json.load(fh).get("apps") or []))
+except (OSError, ValueError, AttributeError):
+    here = False
+if here:
+    print("unset - " if have else "keep - ")
+    sys.exit(0)
+spec = importlib.util.spec_from_file_location("herd_home", os.path.join(root, "scripts", "herd_home.py"))
+herd_home = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(herd_home)
+ours, url, why = herd_home.home("drive", me, reg, os.path.join(root, "apps", "computers", "herd.yaml"))
+if url:
+    print("set %s %s" % (url, why or ""))
+elif ours and why:
+    print("keep - %s" % why)                     # the herd's home, not answering now: comes back with it
+else:
+    print(("unset - " if have else "keep - ") + (why or ""))
+PY
+)"
+  read -r dact durl dwhy <<<"${dsay:-keep - }" || true
+  if [ "${dact}" = set ] && [ "${durl}" != "${dhave}" ]; then
+    env_set DRAW_DRIVE "${durl}"
+    env_set DRAW_DRIVE_AUTO "${durl}"
+    echo "[draw] drawings are filed in the herd's drive, ${durl} (.env)"
+  elif [ "${dact}" = unset ]; then
+    env_unset DRAW_DRIVE
+    env_unset DRAW_DRIVE_AUTO
+    echo "[draw] drawings are filed in this office's own drive"
+  elif [ -n "${dwhy}" ]; then
+    echo "[draw] the drive's address is left as it is: ${dwhy}"
+  fi
+fi

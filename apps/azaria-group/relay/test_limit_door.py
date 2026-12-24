@@ -3,7 +3,7 @@
     python3 apps/azaria-group/relay/test_limit_door.py
 Measured on the HP 17.12 23:34Z → 00:13Z: the Claude app's «Need more usage?» dialog held the door; every renewal
 (23:45, 23:55, 00:05) asked the same account again and was refused the same way, and the group was deaf 40 minutes
-until the account was switched by hand. Here a fake Azaria door (bina-ds) refuses its default Claude app with that
+until the account was switched by hand. Here a fake Azaria door (azaria) refuses its default Claude app with that
 dialog and answers on the office's second Claude Desktop: the renewal goes there, the door is kept, the group reads
 one line naming it, and the next renewal tries the chosen door again. Never Azaria's harness and never another engine
 (the owner, msg 4613, 12.12: no automatic switch when a provider falls — «זה פשוט מחזיר לי הודעה שמסבירה מה קרה
@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
 import relay_group     # noqa: E402
 
-# as the relay logged it on 17.12 23:45:04Z (the bina-claude adapter's 409, through bina-ds)
+# as the relay logged it on 17.12 23:45:04Z (the bina-claude adapter's 409, through azaria)
 DIALOG = ('the agent door did not start a session: HTTP 409 {"error":"a dialog is up over the app («Need more usage?»)'
           ' — nothing clicked","code":"covered"} "code":"covered"')
 REFUSED = ('the agent door did not take the message: HTTP 409 {"error":"a dialog is up over the app («Need more '
@@ -28,7 +28,7 @@ REFUSED = ('the agent door did not take the message: HTTP 409 {"error":"a dialog
 
 
 class FakeDoor:
-    """bina-ds as the relay meets it: POST /v1/sessions with {engine, app} → a session of that app, the dialog's 409
+    """azaria as the relay meets it: POST /v1/sessions with {engine, app} → a session of that app, the dialog's 409
     for every app in `refusing`, or `answers[app]` ((status, body)) for another refusal; GET /v1/engine → the door's
     default Claude app."""
 

@@ -5,7 +5,7 @@
 
 The Go twin (packaging/dgo) was written to answer exactly as reconcile.py does — the bugs included, because
 Python is its oracle. Each case here is one of those bugs, on the Python side, and fails on the code before
-its fix; the Go side of the same fix is held by the oracle tests in packaging/dgo/internal/compiler.
+its fix; the Go side of the same fix is held by the oracle tests in platform/golib/compiler.
 
 - DGO-632: a generations (or plans) folder named «²» — str.isdigit() takes it, int() refuses it, every render fell.
 - DGO-631: sync_identity wrote a CRLF .env back as LF — read_text had read its endings as \\n already.

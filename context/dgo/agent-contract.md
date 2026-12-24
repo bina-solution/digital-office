@@ -6,7 +6,7 @@ becomes a provider by serving the same routes. Callers never speak a harness's o
 
 Provider: the app that declares capability `office-agent` with `"interface": "agent.v1"`; its
 `endpoint` is the in-network base URL. Callers resolve it from the capability, never hardcode it.
-The client everyone uses is `dgo agent` (`scripts/dgo_agent/`, Python 3.9 + stdlib).
+The client everyone uses is `dgo azaria` (`scripts/dgo_agent/`, Python 3.9 + stdlib).
 
 ## Reach — why a call costs one socket and not a hand-off
 
@@ -14,7 +14,7 @@ The provider publishes its port on the **docker host's loopback only**
 (`127.0.0.1:${BINA_DS_AGENT_PORT:-3081}`, apps/bina-ds/docker-compose.yml). From a Linux docker host
 and from WSL that is `http://127.0.0.1:3081`; on the macOS engine Lima forwards a guest loopback port
 to the Mac's loopback (measured 2026-09-30: no configuration, no edge, no DNS), so the address is the
-same everywhere and `dgo agent` runs natively on the host. Nothing else is reachable that way.
+same everywhere and `dgo azaria` runs natively on the host. Nothing else is reachable that way.
 
 Measured before this design (2026-09-30, engine at load ~90): `dgo azaria list` from the Mac cost a
 hand-off into the guest, two bash start-ups (20 s each under load), a `docker version` probe (27 s),
@@ -40,7 +40,7 @@ Read routes answer JSON; `GET …/events` and `GET /v1/watch` answer `text/event
 |---|---|---|
 | `GET /v1/health[?deep=1]` | — | `{ok, provider, version, harness, harness_ms, uptime_s, stream, [sessions, list_ms]}` — no token needed |
 | `GET /v1/sessions[?fresh=1]` | — | `{sessions:[summary]}` (cached 3 s unless `fresh`) |
-| `POST /v1/sessions` | `{text?, title?, preset?, cwd?, files?, provider?, model?, effort?}` | `{id, preset}` — a session on the office checkout; `text` sent as its first message. The Claude door opens it on `model`, else on the office's model (the group's `azaria.model`, DGO-3700); the harness opens it on its default, and `dgo agent new --model` selects one there (`/model`) before the first message |
+| `POST /v1/sessions` | `{text?, title?, preset?, cwd?, files?, provider?, model?, effort?}` | `{id, preset}` — a session on the office checkout; `text` sent as its first message. The Claude door opens it on `model`, else on the office's model (the group's `azaria.model`, DGO-3700); the harness opens it on its default, and `dgo azaria new --model` selects one there (`/model`) before the first message |
 | `GET /v1/sessions/{id}` | — | summary: `{id, title, running, blank, updated_at, preset, permissions, model, goal, todos, turns, tokens, queue}` — `model` is the one the NEXT turn runs on |
 | `POST /v1/sessions/{id}/messages` | `{text, steer?, files?}` | `202 {accepted}` — queued behind the running turn, or steered into it |
 | `GET /v1/sessions/{id}/messages?limit=N` | — | `{events:[…], has_more}` — the latest N messages as contract events, oldest first |
@@ -87,7 +87,7 @@ The office's roadmap is data: `apps/project-pln/plans/<name>.yaml`, rendered int
 `./dgo project-pln plan <name>` (upsert, never delete; sequence numbers follow the file). The
 agent has an account of his own there, the items are assigned to him, and **one implementation**
 moves them — `./dgo project-pln tasks …` (`list|show|start|done|comment|take`, `--as <agent>`,
-`--json`). `dgo agent` only gives it the agent's point of view:
+`--json`). `dgo azaria` only gives it the agent's point of view:
 
 | Verb | Does |
 | --- | --- |

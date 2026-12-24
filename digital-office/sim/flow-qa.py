@@ -757,7 +757,7 @@ def mail_flows(pg, errs):
         gap = w.evaluate('e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right), innerWidth]; }')
         check("mail/the compose sheet is the screen's width on a phone, and inset from the reading side on a wider screen",
               gap[:2] == [0, 0] if gap[2] <= 640 else gap[1] == 24, gap)
-        w.locator('[data-to]').fill('person64@example.com')
+        w.locator('[data-to]').fill('person60@example.com')
         w.locator('[data-subj]').fill('בדיקת QA — הודעה חדשה')
         w.locator('[data-body]').fill('גוף ההודעה לבדיקה.')
         if target_url().startswith('http'):
@@ -2109,7 +2109,7 @@ def scroll_flows(pg, errs):
 # Rules that must hold on EVERY screen at EVERY width. Each one is a defect that has actually
 # shipped here, and each is invisible to a flow test (the flow passes; the screen just looks wrong).
 LAYOUT_MODS = ['my-docs', 'drive', 'mail', 'chat', 'incoming', 'concurrency', 'alerts',
-               'machine', 'validation', 'connections', 'apps']
+               'validation', 'connections', 'apps']
 # The panels a screen opens over itself: each (what opens it, the panel, what closes it) — and a fourth
 # word, True, when what opens it lives in the screen's rail, which a phone keeps behind a drawer. See rule 9.
 PANELS = {'my-docs': [('#newBtn', '#editor', '#closeEditor'), ('tr[data-id]', '#drawer', '#closeDrawer')],

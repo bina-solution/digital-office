@@ -646,10 +646,10 @@ def sse(*events):
     return b"".join(b"event: %s\ndata: %s\n\n" % (k.encode(), v.encode()) for k, v in events)
 
 
-#: the agent door's opening (bina-ds adapter opening.mjs): its words as `delta` events, then `end`
+#: the agent door's opening (azaria adapter opening.mjs): its words as `delta` events, then `end`
 STREAM = sse(("delta", '{"text":"של"}'), ("delta", '{"text":"ום"}'), ("end", '{}'))
 PICK = {"provider": "deepseek-official", "model": "deepseek-flash"}
-DOOR_URL = "http://bina-ds:3081"
+DOOR_URL = "http://azaria:3081"
 
 
 class Line(unittest.TestCase):
@@ -682,7 +682,7 @@ class Line(unittest.TestCase):
     def test_the_relay_holds_no_key_and_names_no_provider(self):
         # msg 3844: «שעזריה בקבוצה מדבר רק עם עזריה ולא עם הספק» — the door's two hosts are the line's only ones
         q, _ = self.quick([])
-        self.assertEqual(sorted(q.pools), sorted(["bina-ds:3081", quick.TELEGRAM]))
+        self.assertEqual(sorted(q.pools), sorted(["azaria:3081", quick.TELEGRAM]))
         for gone in ("PROVIDERS", "lease_key", "KEY_S"):
             self.assertFalse(hasattr(quick, gone), gone)
         self.assertFalse(hasattr(q, "key") or hasattr(q, "keys"))
@@ -807,7 +807,7 @@ class Line(unittest.TestCase):
         # Node closes a kept-alive connection idle 5 s: a line kept longer would be a broken one on the way to the words
         self.assertLess(quick.DOOR_IDLE_S, 5)
         q = quick.Quick(door=(DOOR_URL, lambda: "t", lambda: None))
-        self.assertEqual((q.pools["bina-ds:3081"].idle, q.pools[quick.TELEGRAM].idle), (quick.DOOR_IDLE_S, quick.IDLE_S))
+        self.assertEqual((q.pools["azaria:3081"].idle, q.pools[quick.TELEGRAM].idle), (quick.DOOR_IDLE_S, quick.IDLE_S))
 
     def test_no_door_no_quick_stage(self):
         old = os.environ.pop("AGENT_URL", None)

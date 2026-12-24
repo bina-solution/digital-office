@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS business_settings (
   default_series TEXT DEFAULT 'A', doc_start INTEGER DEFAULT 0,
   bank_name TEXT, bank_branch TEXT, bank_account TEXT,
   name_en TEXT, website TEXT, mark TEXT, signatory TEXT, signatory_title TEXT, brand TEXT, series_start TEXT,
-  identity_held TEXT, parties_from TEXT, series_resume TEXT,
+  identity_held TEXT, parties_from TEXT, series_resume TEXT, logo_ground TEXT,
   created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS customers (
@@ -182,6 +182,8 @@ MIGRATIONS = [
     "ALTER TABLE business_settings ADD COLUMN IF NOT EXISTS parties_from TEXT",
     # where such a series resumes after documents made elsewhere (DGO-3622), {type: number}: quotes only
     "ALTER TABLE business_settings ADD COLUMN IF NOT EXISTS series_resume TEXT",
+    # the ground the logo reads on, as «זהות» measured it (DGO-3977): 'dark' lays it on the dark ground
+    "ALTER TABLE business_settings ADD COLUMN IF NOT EXISTS logo_ground TEXT",
 ]
 
 

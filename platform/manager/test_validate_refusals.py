@@ -8,7 +8,7 @@ validate() is the compiler's first word on an app, and three manifest mistakes m
   * an id YAML does not read as text (`on`, `yes`, … `null`) — it validated, and then `plan` sorted the state's
     key True (or None) among the ids and died there; the state can never name such an app.
 Each is now one line that names the app and what is wrong; the type check's own line still says a wrong type.
-The native twin (packaging/dgo internal/compiler validate.go) says the same lines (readverbs_test.go).
+The native twin (platform/golib/compiler validate.go) says the same lines (readverbs_test.go).
 On the code before DGO-612 the first two raise and the third passes.
 """
 import importlib.util

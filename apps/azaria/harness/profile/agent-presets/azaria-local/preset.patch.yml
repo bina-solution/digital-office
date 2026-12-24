@@ -1,6 +1,6 @@
 # עזריה · מקומי — the agent for a LOCAL model (DGO-825), as a row of the harness's preset registry
 # (DeepSeek Harness 0.2.x; composed in by entrypoint.sh with `--patch`). Under 0.1.6 this preset was a
-# directory that bina-ds-llm-routes copied into the harness's user preset root once the office had a
+# directory that azaria-llm-routes copied into the harness's user preset root once the office had a
 # local route; 0.2.x has no such root, so it is declared here like the other two. It does not pin a
 # model — choose the local model in the session as well — so it is harmless where none exists.
 #

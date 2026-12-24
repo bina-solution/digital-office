@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""After a bina-ds update, no conversation is told to continue by itself (the owner's rule; issues/after-every-bina-ds-
+"""After an update of azaria, no conversation is told to continue by itself (the owner's rule; issues/after-every-bina-ds-
 update-the-harness-tells-recent-sessions-to-continue-and-re-arm-their-goals.yaml).
 
-Runs the REAL `resume_sessions` and `RESUME_MODE` of apps/bina-ds/self-update.sh in bash, with `dgo`, `curl`,
+Runs the REAL `resume_sessions` and `RESUME_MODE` of apps/azaria/self-update.sh in bash, with `dgo`, `curl`,
 `notify` and `log` stubbed: by default the cut conversations are named in one notice and none is sent a turn; only
 an explicit BINA_DS_SELF_UPDATE_RESUME=send writes into them — and even then never «continue without approval»
 and never «re-arm your goal».
 
-    python3 apps/bina-ds/test_self_update_resume.py
+    python3 apps/azaria/test_self_update_resume.py
 """
 import os
 import pathlib
@@ -88,7 +88,7 @@ class Resume(unittest.TestCase):
         sends = [ln for ln in out.splitlines() if ln.startswith("SEND")]
         self.assertEqual(len(sends), 2, out)
         for s in sends:
-            self.assertIn("agent send", s)
+            self.assertIn("azaria send", s)
             self.assertNotIn("ואל תמתין לאישור", s)
             self.assertNotIn("goal", s.split("אל תמשיך")[0])          # the only goal word is the «do not re-arm»
             self.assertNotIn("resume", s)
@@ -97,7 +97,7 @@ class Resume(unittest.TestCase):
 
     def test_the_script_holds_no_self_continue_sentence_anywhere(self):
         for said in ("ואל תמתין לאישור", "goal ${id} resume", "ממשיכות לבד", "להמשיך מאליהן",
-                     "חוזרות מעצמן", "come back through resume_sessions", "told to carry on (`dgo agent send`)"):
+                     "חוזרות מעצמן", "come back through resume_sessions", "told to carry on (`dgo"):
             self.assertNotIn(said, TEXT, said)
         host = (SCRIPT.parents[2] / "scripts/app-update.sh").read_text(encoding="utf-8")
         self.assertNotIn("continues whoever was mid-turn", host)

@@ -35,7 +35,7 @@
     {
       "id": "self-update",
       "why": "an agent rebuilt and restarted itself",
-      "when": {"source": "bina-ds", "source_id": "self-update"},
+      "when": {"source": "azaria", "source_id": "self-update"},
       "post": true,
       "repeat_minutes": 60
     },

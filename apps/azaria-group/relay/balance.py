@@ -8,7 +8,7 @@ DGO-2750.
 
 WHAT. run.py calls `tick` on a thread of its own (run.check_balance: every 30 s from the watch, every minute while
 the relay is idle); a provider is asked no more often than CHECK_S.
-- Its own balance endpoint (DeepSeek: GET /user/balance), asked by quick.Quick.balance through Azaria's app (bina-ds
+- Its own balance endpoint (DeepSeek: GET /user/balance), asked by quick.Quick.balance through Azaria's app (azaria
   GET /v1/opening/balance, DGO-3143), which holds the key: the relay never does, and never says one.
 - Each answer is a sample per currency (time, amount, currency) in the relay's store, BALANCE_FILE
   (/data/relay/balance.json, set by run.main). Unset, nothing is read or written: a test, or a tool run by hand, never

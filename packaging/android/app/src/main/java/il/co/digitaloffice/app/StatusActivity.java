@@ -210,26 +210,26 @@ public class StatusActivity extends Activity {
     }
 
     /**
-     * THE APPS BY WHERE THEY RUN (DGO-2995) — the owner asked for «תיוג יישומים לפי היכן שרצים», and for the two
-     * office apps he named to be on the phone: «סודות» (the connections vault) and «הרחבת לשכה» (dgo-extend,
-     * another office linked to this one). Both are one tap from here, and the whole list is one screen away.
+     * The two office apps the owner named to be on the phone (DGO-2995): «סודות» (the connections vault) and «הרחבת
+     * לשכה» (dgo-extend, another office linked to this one) — and the business's public door, on an APK that carries
+     * one. Each is the console's own screen of that app, in the one window the office has. Every app, by where it
+     * runs, is the console's home: a second list drawn here in Java was a second home to keep in step (DGO-4040).
      */
     private View placesCard(Office.Now n) {
         LinearLayout c = card();
-        c.addView(cardHead("היישומים", "כל אפליקציה ואיפה היא רצה: כאן, אצל לשכה מקושרת, או בדלת ציבורית", "", Office.OFF));
-        LinearLayout r = row();
-        r.setPadding(0, dp(10), 0, 0);
-        r.addView(text("מה רץ ואיפה", 13, false, R.color.text), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        r.addView(text("פתיחה", 12, true, R.color.ok));
-        r.setOnClickListener(v -> startActivity(new Intent(this, AppsActivity.class)));
-        c.addView(r);
-        c.addView(buttons(button("סודות", OUTLINE, v -> apps("secrets")), button("הרחבת לשכה", OUTLINE, v -> apps("extend"))));
+        c.addView(cardHead("היישומים", "כל היישומים, ואיפה כל אחד רץ — במסך הבית של הלשכה", "", Office.OFF));
+        c.addView(buttons(button("סודות", OUTLINE, v -> app("connections")), button("הרחבת לשכה", OUTLINE, v -> app("dgo-extend"))));
+        if (!BuildConfig.DOOR_URL.isEmpty()) {
+            c.addView(buttons(button("הדלת הציבורית", OUTLINE, v -> OfficeActivity.show(this, BuildConfig.DOOR_URL))));
+        }
         return c;
     }
 
-    /** The apps screen, opened on one of the two the owner named — or on the door, when the APK carries one. */
-    private void apps(String tab) {
-        startActivity(new Intent(this, AppsActivity.class).putExtra(AppsActivity.TAB, tab));
+    /** An app of this office, by the console's own address of it; while nothing runs, the screen that starts the office. */
+    private void app(String id) {
+        // with no owner yet the console's own sign-in leads to the one-time link (OfficeActivity.ownerLink)
+        if (NativeService.running()) OfficeActivity.show(this, MainActivity.CONSOLE + "/#/m/" + id);
+        else openOffice();
     }
 
     private View baseCard(Office.Now n) {
@@ -509,8 +509,7 @@ public class StatusActivity extends Activity {
     private void openOffice() {
         if (NativeService.running()) {
             String link = NativeService.firstRunUrl(this);   // while there is no owner: the one sign-in there is
-            startActivity(new Intent(this, OfficeActivity.class).putExtra(OfficeActivity.URL, link != null ? link : MainActivity.CONSOLE)
-                    .putExtra(OfficeActivity.NAME, getString(R.string.app_name)));
+            OfficeActivity.show(this, link != null ? link : MainActivity.CONSOLE);
             if (open) {
                 opening = true;
                 finish();

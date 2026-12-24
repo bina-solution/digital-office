@@ -19,7 +19,7 @@ function office({ json = true } = {}) {
   if (json) {
     writeFileSync(join(root, '.generated/registry/agent-context.json'), JSON.stringify({
       apps: [
-        { id: 'bina-ds', title: 'עזריה', file: 'AGENT.md', endpoint: 'http://bina-ds:3081',
+        { id: 'azaria', title: 'עזריה', file: 'AGENT.md', endpoint: 'http://azaria:3081',
           capabilities: [{ interface: 'agent.v1' }, { interface: 'agent.v1' }], brief: BRIEF },
         { id: 'drive', title: 'קבצים', file: 'AGENT.md', capabilities: [], brief: '' },
       ],
@@ -48,7 +48,7 @@ test('the section is an index: one line per app, its address, and where its brie
   assert.equal(s.interpolate, false)
   const text = s.text()
   assert.match(text, /2 app\(s\):/)
-  assert.match(text, /- \*\*עזריה\*\* `bina-ds` · `http:\/\/bina-ds:3081` \(agent\.v1\) — The office's AI: a Hebrew agent harness\. · brief: `apps\/bina-ds\/AGENT\.md`/)
+  assert.match(text, /- \*\*עזריה\*\* `azaria` · `http:\/\/azaria:3081` \(agent\.v1\) — The office's AI: a Hebrew agent harness\. · brief: `apps\/azaria\/AGENT\.md`/)
   assert.match(text, /- \*\*קבצים\*\* `drive` · brief: `platform-base\/drive\/AGENT\.md`/)
   assert.doesNotMatch(text, /a long trap the index must not carry/)
   assert.equal(text, s.text(), 'the same file renders the same bytes (a stable prompt prefix)')

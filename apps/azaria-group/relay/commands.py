@@ -3,13 +3,14 @@
 #:   «משימה: <מילים>»              a work item now: DGO-n and the link he opens, as a reply, within seconds
 #:   «מצב»                          the office as one table — the herd, the work, the meetings, «כל מקביל», שליטה ובקרה,
 #:                                  stability, his open requests, the agents — in about 20 seconds
-#:   «קדימה» [אחרי <פגישה>]          the same table first, then the answerer takes it forward (the meeting's items, his
-#:                                  open requests); every item it opens appears in the group by itself (dashboard-group)
+#:   «קדימה» alone                 no command of the relay's: his message, with the operative it stands for (FORWARD)
 #:   «חסום <כתובת>», or «חסום» as a reply to a notice that offered it   the truth of what the office that saw the
 #:                                  address does with a ban: enforcing, or only watching
 #:   «@<ספק או מודל> <מילים>»       the message to a session on the model he named, its answer as the reply (route.py)
 #:   «/model [שם]»                  the group's own model (DGO-2861): alone, the names that route now; with a name, every
 #:                                  plain message of the group goes to it as if it began «/<שם>»; «/model off» undoes it
+#:   «הגדר מאמץ <רמה>»             the level a new session starts on when none is named (DGO-3976: Extra when nothing is
+#:                                  chosen); «… לכל השיחות» after it, or after «הגדר מודל», the running ones too
 #
 # WHY A PARSER BEFORE THE AGENT (the owner, 2026-11-03 12:40, group): «תבנה אוטומציות שבעצם מאפשרות ניהול מלא דרך הקבוצה
 # יצירת משימות וגם פקודת קדימה … כל פעם שip חדש פונה אלינו … אני יכול גם להגיב אם לחסום»; and 2026-11-04 09:40: «קדימה
@@ -23,8 +24,8 @@
 # Telegram id, read from the app's settings when a message comes, azg-401) — in an office whose group is heard through its bot no
 # message is `out`, so without the list nobody could command there. And the herd's owner, written by the office that set
 # this one up (herd_owners, DGO-3869): a client office names no one, yet he commands its group. A command's words from anyone else
-# get one line (refused): who gives commands here, and where a person is added. «מצב» and «קדימה» are commands only when they stand
-# alone: as a REPLY to a message («מה המצב?» about that subject, «קדימה» to a proposal) they are the answerer's.
+# get one line (refused): who gives commands here, and where a person is added. «מצב» is a command only when it stands
+# alone: as a REPLY to a message («מה המצב?» about that subject) it is the answerer's.
 #
 # ONCE, AND NEVER LOST (the second reader). The relay delivers at least once, so a command meets its message again
 # after a reconnect. «משימה» is idempotent by itself — the item is found by its identity (external_id <chat>:<msg>)
@@ -122,17 +123,22 @@ HAND_OVER = (0, 10, 20, 40, 60, 90)   # seconds before each try of a thread's ha
 RLM, LRI, PDI = "‏", "⁦", "⁩"   # a line that starts with «DGO-n» or an address stays right-to-left
 LRM = chr(0x200E)                # … and an English line left-to-right
 
-# @i18n-ok — the command words he types, as the code listens for them (TASK, STATUS, FORWARD, BAN, SET_MODEL)
+# @i18n-ok — the command words he types, as the code listens for them (TASK, STATUS, BAN, SET_MODEL)
 TASK = re.compile(r"^\s*משימה(?:\s+חדשה)?\s*[:：\-–]\s*(?P<words>\S.*)$", re.S)
 STATUS = re.compile(r"^\s*(?:מה\s+ה)?מצב\s*[?!.]*\s*$")  # @i18n-ok
-FORWARD = re.compile(r"^\s*(?:ו?יאללה\s+)?קדימה(?![\w])[\s,.:!\-–]*(?P<rest>.*)$", re.S)  # @i18n-ok
+#: «קדימה» alone is no command: the message goes where every message of his goes, with one line — the operative it stands
+#: for, read and done by whoever answers (the owner, msg 7401, DGO-4004: «לא צריך לבנות לזה משהו מיוחד … כשאני אומר קדימה
+#: זה קורא את האופרטיב ועושה מה שכתוב פה»). With words after it, or as a reply, it is a word like any other.
+FORWARD = re.compile(r"^\s*(?:ו?יאללה\s+)?קדימה\s*[!.]*\s*$")  # @i18n-ok
+FORWARD_SAYS = ("commands: «קדימה» is the operative `office.forward` — read it now "  # @i18n-ok: the word he typed
+                "(`./dgo ops show office.forward`) and do what it says.")
 BAN = re.compile(r"^\s*חסום(?![\w])\s*[:\-–]?\s*(?P<ip>\S+)?\s*$")  # @i18n-ok
 #: «הגדר מודל אופוס» / «set model opus» (msg 4613, DGO-2753; DGO-3338, msg 4718): the one setting for who answers
 #: the group, as «/model opus» — the only words that change it; «היי <מודל>» routes one message and keeps it as it was.
 #: Alone, it lists the models. «תגדיר מודל X», «הגדר את מודל X», «הגדר מודל לX», «set model to X», «set the model X»
 #: too (the second reader): a miss would go on as a plain message and he would believe the model was set.
 SET_MODEL = re.compile(r"^\s*(?:הגדר|תגדיר|קבע|תקבע|set)\s+(?:את\s+ה?|the\s+)?(?:מודל|model)(?![\w])\s*[:\-–]?\s*"  # @i18n-ok
-                       r"(?:to\s+|ל(?=\S))?(?P<name>דיפ סיק|[^\s.!?]*(?:\s+(?:קלוד\s+)?[^\s.!?]+)?)"  # @i18n-ok
+                       r"(?:to\s+|ל(?=\S))?(?P<name>דיפ סיק|[^\s.!?]*(?:\s+(?:אופן\s+ראוטר|(?:קלוד\s+)?[^\s.!?]+))?)"  # @i18n-ok
                        r"\s*[.!?]*\s*$", re.I)  # DGO-3908: «הגדר מודל אופוס claude-platform» — a model and its provider
 #: «הגדר ספק אופוס» / «set provider opus» (msg 5961, DGO-3681): the group's own lines call who answers «הספק», so he
 #: says it too — and it went on as a plain message, the miss above. But «ספק» is a supplier as well («הגדר ספק פז», in
@@ -144,9 +150,27 @@ SET_PROVIDER = re.compile(r"^\s*(?:הגדר|תגדיר|קבע|תקבע|set)\s+(?
 #: `azaria.providers`, the same setting the app's screen shows. «ללא»/«none»/«default» takes it away.
 SET_MODEL_PROVIDER = re.compile(r"^\s*(?:הגדר|תגדיר|קבע|תקבע|set)\s+(?:את\s+ה?|the\s+)?(?:ספק|provider)(?![\w])\s*"  # @i18n-ok
                                 r"[:\-–]?\s*(?:ל(?=\S))?(?P<model>דיפ סיק|[^\s.!?]+)\s+(?:ל(?!לא\b)|to\s+)?"  # @i18n-ok
-                                r"(?P<prov>(?:קלוד\s+)?[^\s.!?]+)\s*[.!?]*\s*$", re.I)  # @i18n-ok
-#: «מודלים» / «models» alone — the list «/model» gives (DGO-3908)
-MODELS = re.compile(r"^\s*(?:מודלים|models)\s*[.!?]*\s*$", re.I)  # @i18n-ok
+                                r"(?P<prov>אופן\s+ראוטר|(?:קלוד\s+)?[^\s.!?]+)\s*[.!?]*\s*$", re.I)  # @i18n-ok
+#: «הגדר אופוס אנטרופיק» / «set opus anthropic» (msg 6690: «מגדיר את המודל בקבוצה לאופוס בapi»): «מודל» left out — only a
+#: model AND a provider of it, nothing more (bare_model). A model alone is no command here: «תגדיר את קלוד לכולם», «set
+#: claude for all» are talk, and set the whole group to Sonnet (the second reader, DGO-3916)
+SET_BARE = re.compile(r"^\s*(?:הגדר|תגדיר|set)\s+(?P<name>[^\s.!?]+(?:\s+[^\s.!?]+){1,2})\s*[.!?]*\s*$", re.I)  # @i18n-ok
+#: «ספקים אופוס» / «providers opus» (msg 6690): who has this model. «ספקים» is suppliers as well — «ספקים פז», «ספקים
+#: גוגל», «ספקים של גלם» in an office of invoices — so in Hebrew only his fixed words for a model are the command
+#: (route.said_model), and «ספקים» alone stays his plain message
+PROVIDERS_OF = re.compile(r"^\s*(?:ה?ספקים|providers)\s+(?:של\s+|of\s+|for\s+|ל(?=\S))?(?:ה?מודל\s+)?"  # @i18n-ok
+                          r"(?P<name>דיפ סיק|[^\s.!?]+)\s*[.!?]*\s*$", re.I)  # @i18n-ok
+#: «הגדר מאמץ אקסטרה» / «set effort extra» (DGO-3976, msg 7139): `azaria.effort`, the level a new session starts on when
+#: its caller names none; «ברירת מחדל» takes the choice away. One word: «הגדר מאמץ גדול יותר לשרת» stays his plain message.
+SET_EFFORT = re.compile(r"^\s*(?:הגדר|תגדיר|קבע|תקבע|set)\s+(?:את\s+ה?|the\s+)?(?:מאמץ|effort)(?![\w])\s*[:\-–]?\s*"  # @i18n-ok
+                        r"(?:to\s+|ל(?=\S))?(?P<name>ברירת\s+מחדל|[^\s.!?]*)\s*[.!?]*\s*$", re.I)  # @i18n-ok
+#: …and «לכל השיחות» / «for all sessions» after it, or after «הגדר מודל …»: the running ones too, in the same act
+EVERY = re.compile(r"\s+(?:לכולם|לכל\s+ה?(?:שיחות|סשנים)(?:\s+(?:ה|ש)רצ(?:ות|ים))?(?:\s+עכשיו)?"  # @i18n-ok
+                   r"|(?:for|on|in|to)\s+all(?:\s+(?:the\s+)?(?:running\s+)?(?:sessions|conversations|chats))?)"
+                   r"\s*[.!?]*\s*$", re.I)
+#: «מודלים» / «models» alone — the list «/model» gives (DGO-3908); «מודלים אנטרופיק», «מודלים של גלם»: one provider's, whole
+#: — of a provider connected here only (route.provider_called): «מודלים חדשים יצאו» is his message
+MODELS = re.compile(r"^\s*(?:מודלים|models)(?:\s+(?:של\s+|of\s+)?(?P<name>[^\s.!?][^\n]{0,40}?))?\s*[.!?]*\s*$", re.I)  # @i18n-ok
 #: «עזרה» / «help» / «/help» alone (the owner, 2026-12-21, DGO-3908: «תמיד כשאני כותב עזרה זה צריך לשלוח לי הסבר
 #: מלא על השימוש בקבוצה»): the whole guide, WORDS' «help» in the DGO's language (DGO-3520: G136), plus the group's
 #: model now
@@ -183,6 +207,17 @@ WORDS = {
            "model_off": "המודל של הקבוצה: עזריה", "model": "המודל של הקבוצה: ",
            "provider_set": "✅ מעכשיו «היי %s» הולך לספק %s", "provider_none": "✅ %s חזר לספק ברירת המחדל שלו",
            "provider_unknown": "⚠️ לא מצאתי ספק שיש בו את %s.",
+           "effort": "מעכשיו כל שיחה חדשה מתחילה במאמץ %s.",
+           "effort_now": "המאמץ של שיחה חדשה: %s.",
+           "effort_unknown": "אין רמת מאמץ בשם «%s».",
+           "effort_levels": "לשנות: «הגדר מאמץ <רמה>» — נמוך (Low), בינוני (Medium), גבוה (High), אקסטרה (Extra) או מקס "
+                            "(Max). עם «לכל השיחות» בסוף, גם השיחות שרצות עכשיו.",
+           "effort_not_done": "%s לא בוצע — ההגדרות של הקבוצה לא ענו. המאמץ לא השתנה.",
+           "every_going": "מחליף גם בשיחות שרצות עכשיו, אחת אחרי השנייה.",
+           "every_done": "השיחות שרצות עכשיו: %d הוחלפו, %d כבר היו כך.", "every_failed": "לא הוחלפו: %s",
+           "every_none": "אין עכשיו שיחה של Claude שרצה, ולכן לא היה מה להחליף.",
+           "every_down": "השיחות שרצות לא הוחלפו: הנתב של Claude לא ענה.",
+           "every_other": "המודל הזה לא רץ ביישום של Claude, ולכן השיחות שרצות נשארו כמו שהן.",
            "not_saved": "⚠️ %s לא נשמר — %s",
            "not_done": "⚠️ %s לא בוצע — הקטלוג או ההגדרות של הקבוצה לא ענו. המודל של הקבוצה לא השתנה.",
            "refused": "זו פקודה, ובקבוצה הזאת נותנים פקודות רק: %s. להוסיף אדם: «ניהול גישה» — %s",
@@ -220,6 +255,17 @@ WORDS = {
            "model_off": "The group's model: Azaria", "model": "The group's model: ",
            "provider_set": "✅ From now on «hi %s» goes to %s", "provider_none": "✅ %s is back on its default provider",
            "provider_unknown": "⚠️ I found no provider that has %s.",
+           "effort": "From now on every new session starts at effort %s.",
+           "effort_now": "A new session's effort: %s.",
+           "effort_unknown": "There is no effort level named «%s».",
+           "effort_levels": "To change it: «set effort <level>» — low, medium, high, extra or max. With «for all "
+                            "sessions» at the end, the running ones too.",
+           "effort_not_done": "%s was not done — the group's settings did not answer. The effort did not change.",
+           "every_going": "Changing the sessions that run now too, one after another.",
+           "every_done": "The sessions that run now: %d changed, %d were on it already.", "every_failed": "Not changed: %s",
+           "every_none": "No Claude session runs now, so there was nothing to change.",
+           "every_down": "The running sessions were not changed: Claude's driver did not answer.",
+           "every_other": "This model does not run in the Claude app, so the running sessions stay as they are.",
            "not_saved": "⚠️ %s was not saved — %s",
            "not_done": "⚠️ %s was not done — the group's catalog or settings did not answer. The group's model did "
                        "not change.",
@@ -237,22 +283,27 @@ HELP_WORDS = {"he": """📘 עזריה בקבוצה — איך משתמשים
 • הודעה רגילה — הולכת למודל של הקבוצה.
 • תגובה (reply) להודעה של מודל — ממשיכה את אותה שיחה.
 • היי <מודל> … — ההודעה הזאת למודל, בספק ברירת המחדל שלו: «היי אופוס תבדוק את השרת».
-• היי <מודל> <ספק> … — למודל בספק שנאמר: «היי אופוס קלוד-פלטפורם …», «היי אופוס קלוד-דסקטופ …».
+• היי <מודל> <ספק> … — למודל בספק שנאמר: «היי אופוס אנטרופיק …», «היי אופוס דסקטופ …».
+• היי <מודל> <ספק> <רמה> … — גם ברמת החשיבה שנאמרה: «היי אופוס אנטרופיק מקס …».
 • אפשר גם ‎@opus או ‎/opus בתחילת ההודעה.
 
 🧠 מודלים וספקים
-• מודלים — כל המודלים, מקובצים לפי ספק, ומה ברירת המחדל של כל אחד.
+• מודלים — המודלים של כל ספק, עם הציון, הטוב ביותר ראשון.
+• מודלים <ספק> — כל המודלים של ספק אחד, עם השם המדויק: «מודלים אנטרופיק».
+• ספקים <מודל> — אצל מי המודל הזה נמצא: «ספקים אופוס».
 • הגדר מודל <מודל> — מודל הקבוצה, בספק ברירת המחדל שלו: «הגדר מודל אופוס».
-• הגדר מודל <מודל> <ספק> — מודל הקבוצה בספק הזה: «הגדר מודל אופוס קלוד-פלטפורם».
-• הגדר ספק <מודל> <ספק> — לאן «היי <מודל>» הולך כשלא נאמר ספק: «הגדר ספק אופוס קלוד-פלטפורם».
+• הגדר <מודל> <ספק> — מודל הקבוצה בספק הזה: «הגדר אופוס אנטרופיק».
+• הגדר ספק <מודל> <ספק> — לאן «היי <מודל>» הולך כשלא נאמר ספק: «הגדר ספק אופוס אנטרופיק».
 • הגדר ספק <מודל> ללא — חזרה לספק ברירת המחדל של המודל.
 • ‎/model off — הקבוצה חוזרת לעזריה עצמה.
+• הגדר מאמץ <רמה> — המאמץ של כל שיחה חדשה: נמוך, בינוני, גבוה, אקסטרה או מקס. בלי בחירה הוא אקסטרה.
+• … לכל השיחות — בסוף «הגדר מודל» או «הגדר מאמץ»: גם השיחות שרצות עכשיו.
 הכל נשמר במקום אחד — גם במסך «עזריה בקבוצה» ← הגדרות.
 
 🗂 עבודה
 • משימה: <מה לעשות> — פותח פריט בניהול פרויקטים ומחזיר קישור.
 • מצב — מצב הלשכה: בקשות פתוחות, סוכנים, מרכז הבקרה.
-• קדימה — ממשיכים את העבודה הפתוחה.
+• קדימה — סורקים את כל המשימות ומסדרים לפי נושאים מה נשאר.
 • חסום <כתובת> — בקשת חסימה לאבטחה.
 • dgo <פקודה> — פקודה ללשכה (לבעלים בלבד).
 
@@ -262,22 +313,27 @@ HELP_WORDS = {"he": """📘 עזריה בקבוצה — איך משתמשים
 • A plain message — goes to the group's model.
 • A reply to a model's message — carries on that conversation.
 • «היי <model> …» — this one message goes to that model, at its default provider: «היי אופוס check the server».
-• «היי <model> <provider> …» — to the model at the provider named: «היי אופוס claude-platform …».
+• «היי <model> <provider> …» — to the model at the provider named: «היי אופוס anthropic …».
+• «היי <model> <provider> <level> …» — at the thinking level named, too: «היי אופוס anthropic max …».
 • @opus or /opus at the start of a message works too.
 
 🧠 Models and providers
-• «מודלים» or «models» — every model, grouped by provider, and each one's default.
+• «מודלים» or «models» — each provider's models with their score, the best rated first.
+• «models <provider>» — every model of one provider: «models anthropic».
+• «providers <model>» — who has this model: «providers opus».
 • «set model <model>» — the group's model, at its default provider: «set model opus».
-• «set model <model> <provider>» — the group's model at that provider: «set model opus claude-platform».
+• «set <model> <provider>» — the group's model at that provider: «set opus anthropic».
 • «set provider <model> <provider>» — where «היי <model>» goes when no provider is said.
 • «set provider <model> none» — back to the model's default provider.
 • /model off — the group goes back to Azaria herself.
+• «set effort <level>» — every new session's effort: low, medium, high, extra or max. With no choice it is extra.
+• «… for all sessions» — at the end of «set model» or «set effort»: the sessions that run now too.
 All of it is kept in one place — the «Azaria in the group» screen's settings show it too.
 
 🗂 Work
 • «משימה: <what to do>» — opens an item in project management and answers with its link.
 • «מצב» — the DGO's state: open requests, agents, the control centre.
-• «קדימה» — carries on with the open work.
+• «קדימה» — goes over every task and sorts what is left by subject.
 • «חסום <address>» — a block request for security.
 • dgo <command> — a command to the DGO (its owner only).
 
@@ -328,6 +384,36 @@ def model_word(name) -> bool:
     if not n or route is None:
         return False
     return bool(route.named(n)) or n.lower() in route.OFF or n in route.OFF
+
+
+#: a provider's names whether it is connected or not, so «הגדר אופוס אנטרופיק» on a DGO with no such key gets the line that
+#: says who is connected, never a model's guess that it was set
+PROVIDER_SAID = ("אנטרופיק", "anthropic", "אופן ראוטר", "אופן-ראוטר", "openrouter", "דסקטופ", "desktop")  # @i18n-ok
+
+
+def bare_model(name) -> bool:
+    """Is all of «הגדר <name>» a model and a provider of it, either order (SET_BARE)? The model is a name one has — his fixed
+    words, the catalog's own, heard or written — never a word of talk a gateway's hundreds of ids happen to hold («set
+    openrouter auto»), and never the app's own name («set claude desktop»). No network."""
+    if route is None:
+        return False
+    doc, words = route._CACHE["doc"], str(name or "").split()
+    for k in (1, 2):                             # the provider's words at the end, or at the start
+        for said, rest in ((words[-k:], words[:-k]), (words[:k], words[k:])):
+            said, rest = " ".join(said).lower(), " ".join(rest)
+            if not rest or rest.lower() in ("קלוד", "claude") and route.short_provider(said, doc) == route.CLAUDE:  # @i18n-ok
+                continue
+            if (said in PROVIDER_SAID or route.provider_id(said, doc, exact=True) or route.short_provider(said, doc)) and (
+                    route.said_model(rest, doc) or route.heard(rest, doc) or route.heard_model(rest, doc)):
+                return True
+    return False
+
+
+def a_model(name) -> bool:
+    """Does the name before «לכל השיחות» mean a model — a fixed word of his (model_word), a model with its provider, or a
+    name the catalog last read routes? No network: parse runs for every message."""
+    doc = route._CACHE["doc"]
+    return bool(model_word(name) or route.split_pick(name, doc)[1] or (doc and route.resolve(route.word(name), doc)))
 
 
 def access() -> tuple:
@@ -427,24 +513,44 @@ def parse(data: dict):
         # the whole command line is the OWNER's (the second reader: `dgo reset --force` wipes the office) — his own
         # account, or his id as the office declares it; a person the office named commands only the words below
         return ("dgo", (m.group("args") or "help").strip()) if owns(data) else None
+    text = (route.MARKS.sub("", text) if route is not None else text).strip()      # a line copied from our own list
     if not text or not may_command(data):
         return None
     if s and s[0] == route.MODEL:                # «/model [name]» (DGO-2861, msg 3242): the group's own model
         return "model", s[1]
-    m = SET_MODEL.match(text)
+    every = EVERY.search(text) if route is not None else None      # «… לכל השיחות»: the running sessions too (DGO-3976)
+    core = text[:every.start()] if every else text
+    m = SET_EFFORT.match(core)
+    # a level's word or nothing after «מאמץ»: «קבע מאמץ משותף», «set effort estimates for all» are his message
+    if m and route is not None and (not m.group("name") or route.efforts.known(m.group("name"))):
+        return "effort_all" if every and m.group("name") else "effort", m.group("name")
+    m = SET_MODEL.match(core)
+    if every and m and not a_model(m.group("name")):              # «קבע מודל חדש לכולם», «set model access for all»: read
+        every, m = None, SET_MODEL.match(text)                    # whole, as before «לכל השיחות» was a word here
     if m and route is not None and (len(m.group("name").split()) < 2 or m.group("name") == "דיפ סיק"  # @i18n-ok
-                                    or route.split_pick(m.group("name"), route._CACHE["doc"])[1]):
+                                    or route.split_pick(m.group("name"), route._CACHE["doc"])[1]
+                                    or bare_model(m.group("name"))):     # …or a provider not connected: told so
         # «הגדר מודל <שם>» / «set model <name>» (msg 4613): the same; two words only when one is a provider
         # (DGO-3908) — «הגדר מודל חדש לשרת» stays his plain message, as before
-        return "model", m.group("name")
+        return "model_all" if every and m.group("name") else "model", m.group("name")
     m = SET_PROVIDER.match(text)
     if m and model_word(m.group("name")):        # «הגדר ספק אופוס» (msg 5961): the same, for a model's name only
         return "model", m.group("name")
     m = SET_MODEL_PROVIDER.match(text)
     if m and route is not None and model_word(m.group("model")):   # «הגדר ספק אופוס claude-platform» (DGO-3908)
         return "provider", "%s %s" % (m.group("model"), m.group("prov"))
-    if MODELS.match(text) and route is not None:  # «מודלים» alone: every model by its provider (DGO-3908)
+    m = SET_BARE.match(core)
+    if m and not data.get("reply_to") and bare_model(m.group("name")):      # «הגדר אופוס אנטרופיק» (msg 6690)
+        return "model_all" if every else "model", m.group("name")
+    m = PROVIDERS_OF.match(text)
+    if m and route is not None and route.said_model(m.group("name").strip("«»\""), route._CACHE["doc"]):
+        # «ספקים אופוס» (msg 6690)
+        return "providers", m.group("name").strip("«»\"")
+    m = MODELS.match(text)
+    if m and route is not None and not m.group("name"):           # «מודלים» alone: every model by its provider (DGO-3908)
         return "model", ""
+    if m and route is not None and route.provider_called(m.group("name"), route._CACHE["doc"]):      # «מודלים אנטרופיק»
+        return "models_of", m.group("name").strip("«»\"")
     if (HELP.match(text) or (s and s[0] == "help" and not s[1])) and route is not None:   # «עזרה» (DGO-3908)
         return "model", "\x00help"
     m = TASK.match(text)
@@ -453,9 +559,6 @@ def parse(data: dict):
     reply = bool(data.get("reply_to"))
     if STATUS.match(text) and not reply:
         return "status", ""
-    m = FORWARD.match(text)
-    if m and not reply:
-        return "forward", " ".join(m.group("rest").split())
     m = BAN.match(text)
     if m:
         ip = (m.group("ip") or "").strip().rstrip(".!")
@@ -471,7 +574,7 @@ def parse(data: dict):
 #: opened the item (Examplex, 2026-12-20: «הגדר מודל גמיני» went to a Claude door that refused it for ten minutes, and
 #: nothing told him the command was not heard). «מצב» only alone: «מה המצב?» from a member is a greeting, the
 #: answerer's as before; «קדימה» is «go ahead» in any talk and «חסום» a word of one; the `dgo …` line is the owner's.
-REFUSED = ("model", "task", "status")
+REFUSED = ("model", "model_all", "models_of", "providers", "effort", "effort_all", "task", "status")
 BARE_STATUS = re.compile(r"^\s*מצב\s*[?!.]*\s*$")  # @i18n-ok — the command word alone (STATUS)
 PERSON_ID = re.compile(r"[0-9]{3,20}")            # a person's Telegram id (server.PERSON): a group or channel is nobody
 
@@ -743,16 +846,45 @@ def clean(text: str, rtl: bool = True) -> str:
     return rtl_lines(text) if rtl else text
 
 
+def never_left(e) -> bool:
+    """Did this failed send surely never reach the group? urllib wraps in URLError only what breaks while the request is
+    being SENT (reports._send's rule), and a 429 is Telegram turning it away unread: both may be sent again. Any other
+    HTTP answer is a refusal, a 5xx or an answer that broke while it was read may be in the group already."""
+    return e.code == 429 if isinstance(e, urllib.error.HTTPError) else isinstance(e, urllib.error.URLError)
+
+
 class Bot:
     """The bot's own voice: replies in the group, and the marks. The token from the vault, in memory, re-read hourly."""
 
+    AGAIN_S = 2.0                            # a reply that never left goes once more after this: one reset is no outage
+
     def __init__(self, token_fn):
         self.token_fn, self.tok, self.at = token_fn, "", 0.0
+        self.last = threading.local()        # how the last reply of THIS thread failed (unreached)
 
     def token(self) -> str:
         if not self.tok or time.time() - self.at > 3600:
             self.tok, self.at = self.token_fn(), time.time()
         return self.tok
+
+    def unreached(self) -> bool:
+        """Did this thread's last reply surely never reach the group (never_left)? The route then waits for the network
+        and sends it again (route.once_back, DGO-4017)."""
+        return bool(getattr(self.last, "unreached", False))
+
+    def _send(self, message_id, body: dict):
+        """sendMessage → Telegram's answer, or None: said in the log without the token, and kept for `unreached`."""
+        for more in (True, False):
+            self.last.unreached, began = False, time.monotonic()
+            try:
+                return http_json("%s/bot%s/sendMessage" % (BOT_API, self.token()), body, timeout=30)
+            except Exception as e:           # noqa: BLE001 — said without the token
+                self.last.unreached = never_left(e)
+                log("msg %s: the reply was not sent (%s)" % (message_id, str(e).replace(self.tok or "\0", "***")[:160]))
+                if not (more and self.last.unreached) or isinstance(e, urllib.error.HTTPError) \
+                        or time.monotonic() - began > 5:
+                    return None
+                time.sleep(self.AGAIN_S)
 
     def reply(self, chat_id, message_id, text: str):
         """The message id of the reply, or None. Internal addresses are masked first (clean).
@@ -769,10 +901,8 @@ class Bot:
                 "reply_parameters": {"message_id": int(message_id), "allow_sending_without_reply": True}}
         if entities:
             body["entities"] = entities
-        try:
-            got = http_json("%s/bot%s/sendMessage" % (BOT_API, self.token()), body, timeout=30)
-        except Exception as e:                   # noqa: BLE001 — said without the token
-            log("msg %s: the reply was not sent (%s)" % (message_id, str(e).replace(self.tok or "\0", "***")[:160]))
+        got = self._send(message_id, body)
+        if got is None:
             return None
         res = got.get("result") if isinstance(got, dict) else None
         res = res if isinstance(res, dict) else {}
@@ -804,10 +934,8 @@ class Bot:
         req = {"chat_id": chat_id, "text": head + "\n" + body, "disable_web_page_preview": True,
                "entities": [{"type": "pre", "offset": u16(head) + 1, "length": u16(body)}],
                "reply_parameters": {"message_id": int(message_id), "allow_sending_without_reply": True}}
-        try:
-            got = http_json("%s/bot%s/sendMessage" % (BOT_API, self.token()), req, timeout=30)
-        except Exception as e:                   # noqa: BLE001 — said without the token
-            log("msg %s: the reply was not sent (%s)" % (message_id, str(e).replace(self.tok or "\0", "***")[:160]))
+        got = self._send(message_id, req)
+        if got is None:
             return None
         res = got.get("result") if isinstance(got, dict) else None
         res = res if isinstance(res, dict) else {}
@@ -1064,7 +1192,7 @@ def do_task(r, ev, words: str, ctx) -> dict:
                                  "(DESK.md).%s" % (ref, told, file_note)}
 
 
-# ── «מצב» / «קדימה» — the table, then (קדימה) the answerer ────────────────────────────────────────────────────
+# ── «מצב» — the table ─────────────────────────────────────────────────────────────────────────────────────────
 def snapshot_lines() -> tuple:
     """(the dashboard's table — apps/dashboard/snapshot.py — or one line saying why there is none, the owner's offset
     from UTC as the dashboard measured it, or None)."""
@@ -1141,10 +1269,10 @@ def table(r, ctx, t: float, this=None) -> str:
     return "\n".join(w["mark"] + line for x in out for line in str(x).split("\n"))
 
 
-def run_table(ev, verb: str, rest: str, line_for_agent: str, ctx) -> None:
-    """In its own thread, with its own redis: the table as a reply; «מצב» is then answered (💯), «קדימה» is handed to
-    the answerer with the table, to be taken forward. Each part apart: a table that cannot be built is still a reply
-    that says why, a desk that refuses costs the record, and the hand-over is tried for minutes."""
+def run_table(ev, line_for_agent: str, ctx) -> None:
+    """In its own thread, with its own redis: the table as a reply, and «מצב» is answered (💯). Each part apart: a table
+    that cannot be built is still a reply that says why, a desk that refuses costs the record, and one that never went
+    out is handed to the answerer, tried for minutes."""
     data = ev.get("data") or {}
     chat, msg = data.get("chat_id"), data.get("message_id")
     t0 = time.time()
@@ -1157,16 +1285,15 @@ def run_table(ev, verb: str, rest: str, line_for_agent: str, ctx) -> None:
     text = table(r, ctx, t0, msg) if r is not None else "\n".join(
         w["mark"] + str(x).replace("\n", "\n" + w["open"]) for x in [w["snapshot"]] + snapshot_lines()[0])
     sent = ctx.bot.reply(chat, msg, text)
-    # @i18n-ok: «מצב» / «קדימה» are the command words he typed (STATUS, FORWARD), quoted in the log, the desk and the notes
-    log("msg %s: «%s» → the table in %.1f s (%s)" % (msg, "מצב" if verb == "status" else "קדימה", time.time() - t0,
-                                                   "msg %s" % sent if sent else "NOT sent"))
+    # @i18n-ok: «מצב» is the command word he typed (STATUS), quoted in the log, the desk and the note
+    log("msg %s: «מצב» → the table in %.1f s (%s)" % (msg, time.time() - t0,  # @i18n-ok
+                                                    "msg %s" % sent if sent else "NOT sent"))
     try:
         if r is not None and sent:
             ledger(r, "the answer", lambda: desk.add_answer(r, chat, msg, sent))
-            if verb == "status":
-                _move(r, data, ctx, "drop", lambda rec: desk.drop(
-                    rec, "«מצב» — the table, answered by the relay (msg %s)" % sent, by="commands"),  # @i18n-ok
-                      desk.MARKS["dropped"])
+            _move(r, data, ctx, "drop", lambda rec: desk.drop(
+                rec, "«מצב» — the table, answered by the relay (msg %s)" % sent, by="commands"),  # @i18n-ok
+                  desk.MARKS["dropped"])
     except Exception as e:                       # noqa: BLE001 — the thread's connection went: the record waits
         log("msg %s: the desk was not updated (%s)" % (msg, str(e)[:120]))
     finally:
@@ -1175,20 +1302,10 @@ def run_table(ev, verb: str, rest: str, line_for_agent: str, ctx) -> None:
                 r.close()
             except Exception:                    # noqa: BLE001
                 pass
-    if verb == "status":
-        if not sent:                             # a table that never went out is the answerer's to answer
-            # @i18n-ok: «מצב» is the command word he typed (STATUS)
-            ctx.hand_over(line_for_agent + "\ncommands: «מצב» — the relay's table did NOT go out (see its log). "
-                          "Answer him with the state yourself.", msg)
-        return
-    focus = (" The focus he named: «%s»." % rest) if rest else ""
-    posted = ("the table above is ALREADY posted as the reply (msg %s) — do not post it again" % sent) if sent else (
-        "the table above did NOT go out — post it to him first (`./dgo telegram say-group --for %s`)" % msg)
-    # @i18n-ok: «קדימה» is the command word he typed (FORWARD), and the recipe's name
-    ctx.hand_over(line_for_agent + "\n" + text + "\ncommands: «קדימה» — %s. Now take it forward, in this turn:%s (1) a "
-                  "meeting he named, or the newest meeting not yet processed: run the «קדימה» recipe "
-                  "(apps/operatives/operatives/office.forward.md) — every item you open appears in the group by itself; "
-                  "(2) then the oldest open requests of the desk." % (posted, focus), msg)
+    if not sent:                                 # a table that never went out is the answerer's to answer
+        # @i18n-ok: «מצב» is the command word he typed (STATUS)
+        ctx.hand_over(line_for_agent + "\ncommands: «מצב» — the relay's table did NOT go out (see its log). "
+                      "Answer him with the state yourself.", msg)
 
 
 # ── «חסום» — the truth of a ban ───────────────────────────────────────────────────────────────────────────────
@@ -1318,21 +1435,76 @@ def answered_here(ctx, data, sent, what: str, line_for_agent: str) -> None:
         ctx.hand_over(line_for_agent + "\ncommands: «%s» ran, but its reply did NOT go out; tell him." % what, msg)
 
 
-def run_model(ev, arg: str, line_for_agent: str, ctx, provider: bool = False) -> None:
+def ask_running(ctx, chat, msg, want: dict) -> str:
+    """«… לכל השיחות» (DGO-3976): `want` ({"model", "effort"}) asked for every Claude session that runs now → the line of
+    WORDS that says so. run.py does it (apply_once), never this thread: a model on another door starts the relay again,
+    and minutes of work would end in the middle, unsaid (the second reader)."""
+    try:
+        r = ctx.redis_fn()
+        for cmd in route.efforts.ask(time.time(), want=want, chat=chat, msg=msg)[1]:
+            r.cmd(*cmd)
+        return "every_going"
+    except Exception as e:                       # noqa: BLE001 — said in a fixed line
+        log("msg %s: the running sessions were not asked to change (%s)" % (msg, str(e)[:200]))
+        return "every_down"
+
+
+def tell_running(bot, chat, msg, got: dict):
+    """What became of it, below his message: how many changed, and the names of those that did not (the log says why)."""
+    w = language.words(WORDS)
+    changed, same, failed = got.get("changed") or [], got.get("same") or 0, got.get("failed") or []
+    if got.get("error"):
+        text = w["every_down"]
+    elif not (changed or same or failed):
+        text = w["every_none"]
+    else:
+        text = w["every_done"] % (len(changed), same)
+        if failed:
+            text += "\n" + w["every_failed"] % ", ".join("«%s»" % t for t in failed[:10])
+    sent = bot.reply(chat, msg, "\n".join(w["open"] + line for line in text.split("\n")))
+    log("msg %s: the running sessions — %s" % (msg, "answered msg %s" % sent if sent else "NOT answered"))
+
+
+def run_effort(ev, arg: str, line_for_agent: str, ctx, everyone: bool = False) -> None:
+    """«הגדר מאמץ <רמה>» (DGO-3976, msg 7139), in its own thread: `azaria.effort`, THE ONE SETTING for the level a new
+    session starts on when its caller names none — the screen and the CLI write the same. Alone, or a word that is no
+    level: the level now and the words it takes, nothing set. `everyone`: the running sessions too (ask_running)."""
+    data = ev.get("data") or {}
+    chat, msg = data.get("chat_id"), data.get("message_id")
+    asked, w, level = ("הגדר מאמץ " + arg).strip(), language.words(WORDS), route.efforts.setting(arg)  # @i18n-ok
+    try:
+        if not arg.strip() or level is None:
+            text = (w["effort_unknown"] % arg if arg.strip() else w["effort_now"] % ltr(route.efforts.name(route.kept_effort()))
+                    ) + "\n" + w["effort_levels"]
+        else:
+            route.set_group_effort(level)
+            text = w["effort"] % ltr(route.efforts.name(level))
+            if everyone:
+                text += "\n" + w[ask_running(ctx, chat, msg, {"effort": level or route.efforts.DEFAULT})]
+    except Exception as e:                       # noqa: BLE001 — one fixed line
+        log("msg %s: «%s» failed (%s)" % (msg, asked[:60], str(e)[:200]))
+        text = w["effort_not_done"] % ltr(asked)
+    sent = ctx.bot.reply(chat, msg, "\n".join(w["open"] + line for line in text.split("\n")))
+    log("msg %s: «%s» — %s" % (msg, asked[:60], "answered msg %s" % sent if sent else "NOT answered"))
+    answered_here(ctx, data, sent, asked, line_for_agent)
+
+
+def run_model(ev, arg: str, line_for_agent: str, ctx, provider: bool = False, everyone: bool = False) -> None:
     """«/model» and «הגדר מודל» (DGO-2861, msg 3242; DGO-3338, msg 4718), in its own thread. Alone: the names that
     route now, each with what it runs on, and the group's model. With a name: that name — in Hebrew too («אופוס») —
     resolved exactly like «/name» (route.resolve), kept as `azaria.model`, THE ONE SETTING for who answers: his plain
     messages, the desk's lanes and the group's own session, whose door follows it (route.door_of; run.py starts the
     relay again on the new door between messages, and the model is never erased by that). A name nothing answers to
     gets the names line and sets nothing. «/model off» (or «עזריה») gives plain messages back to the answerer —
-    Azaria herself. One reply."""
+    Azaria herself. One reply. `everyone` («… לכל השיחות», DGO-3976): a model of the Claude app is set on its running
+    sessions too, with the office's effort — each model's switch may move the level."""
     data = ev.get("data") or {}
     chat, msg = data.get("chat_id"), data.get("message_id")
     words = arg.split()
     # the whole argument, not only its first word: «הגדר מודל דיפ סיק» is one name looked up whole (msg 4613), and
     # «אופוס» is kept as «opus» exactly like «/opus» (route.word)
     name = route.word(arg) if words else ""
-    asked = ("/model " + arg).strip()
+    asked, more = ("/model " + arg).strip(), ""
     w = language.words(WORDS)
     try:
         before = route.group_model()
@@ -1344,22 +1516,26 @@ def run_model(ev, arg: str, line_for_agent: str, ctx, provider: bool = False) ->
             helping = arg == "\x00help"                     # «עזרה» (DGO-3908): the guide, then the models now
             if helping:
                 words, arg, asked = [], "", "עזרה"  # @i18n-ok
-                text = w["help"] + "\n\n" + route.models_list(before, doc)
+                text, more = w["help"], route.models_list(before, doc)      # two messages: one would be cut at 4,000
             name = route.word(arg) if words else ""          # again, with the catalog read: «גלם» is heard from it
             model, pid = route.split_pick(arg, doc) if len(words) >= 2 else (name, "")
             if pid:                                          # «אופוס claude-platform» (DGO-3908)
                 name = "%s/%s" % (pid, model)
             if helping:
                 name = ""
+            elif provider == "list":                         # «ספקים אופוס» (msg 6690): asked, nothing is set
+                asked, name, text = "ספקים " + arg, "", route.providers_list(arg, doc)  # @i18n-ok: his words
+            elif provider == "models":                       # «מודלים אנטרופיק»: asked, nothing is set
+                asked, name, text = "מודלים " + arg, "", route.models_list(before, doc, route.provider_called(arg, doc))  # @i18n-ok
             elif provider:                                   # «הגדר ספק אופוס claude-platform»: the model's default
                 model, pid = route.split_pick(arg, doc)
                 none = words[-1].lower() in ("ללא", "none", "default", "רגיל")  # @i18n-ok
                 if none:
                     route.set_model_provider(" ".join(words[:-1]), "")
-                    text = w["provider_none"] % ltr(route.word(" ".join(words[:-1])))
+                    text = w["provider_none"] % route.said_name(route.word(" ".join(words[:-1])))
                 elif pid:
                     route.set_model_provider(model, pid)
-                    text = w["provider_set"] % (ltr(model), ltr(pid)) + "\n" + route.model_line(model, doc)
+                    text = w["provider_set"] % (route.said_name(model), route.provider_name(pid, doc)) + "\n" + route.model_line(model, doc)
                 else:
                     text = w["provider_unknown"] % ltr(arg) + "\n" + route.providers_line(doc)
                 name = ""
@@ -1368,6 +1544,10 @@ def run_model(ev, arg: str, line_for_agent: str, ctx, provider: bool = False) ->
             elif route.resolve(name, doc):
                 route.set_group_model(name)
                 text = w["model"] + route.model_line(name, doc)
+                if everyone:
+                    pick = route.resolve(name, doc)
+                    on = {"model": pick.get("model"), "effort": route.kept_effort() or route.efforts.DEFAULT}
+                    text += "\n" + w[ask_running(ctx, chat, msg, on) if pick.get("provider") == route.CLAUDE else "every_other"]
             else:
                 text = route.names_line(name, doc)
                 name = ""
@@ -1380,6 +1560,8 @@ def run_model(ev, arg: str, line_for_agent: str, ctx, provider: bool = False) ->
         log("msg %s: «%s» failed (%s)" % (msg, asked[:60], str(e)[:200]))
         text = w["not_done"] % ltr(asked)
     sent = ctx.bot.reply(chat, msg, "\n".join(w["open"] + line for line in text.split("\n")))
+    if more:
+        ctx.bot.reply(chat, msg, "\n".join(w["open"] + line for line in more.split("\n")))
     log("msg %s: «%s» — %s" % (msg, asked[:60], "answered msg %s" % sent if sent else "NOT answered"))
     answered_here(ctx, data, sent, asked, line_for_agent)
 
@@ -1412,6 +1594,9 @@ def take(r, ev: dict, line_for_agent: str, ctx):
     out = kept_out(r, data)                      # «only approved» first: a stranger neither commands nor reaches her
     if out is not None:
         return out
+    ahead = bool(FORWARD.match(data.get("text") or "")) and not data.get("reply_to")
+    if ahead:
+        line_for_agent += "\n" + FORWARD_SAYS
     hit = routed(data, door=ctx.door) if getattr(ctx, "door", None) is not None else None
     if hit is None:
         # a plain reply continues the session of its message (msg 2994); any other plain message goes to the group's
@@ -1437,7 +1622,7 @@ def take(r, ev: dict, line_for_agent: str, ctx):
     if cmd is None:
         verb = refused(data)                     # a command's words from someone who may not command: one line (DGO-3869)
         if verb is None:
-            return None
+            return {"mark": "", "note": FORWARD_SAYS} if ahead else None
         cmd = ("refused", verb)
     verb, arg = cmd
     # one run per message at a time (the lease), and none for a message already answered: a replay of the stream
@@ -1454,12 +1639,20 @@ def take(r, ev: dict, line_for_agent: str, ctx):
         target, args = run_dgo, (ev, arg, line_for_agent, ctx)
     elif verb == "model":
         target, args = run_model, (ev, arg, line_for_agent, ctx)
+    elif verb == "model_all":                    # «הגדר מודל אופוס לכל השיחות» (DGO-3976)
+        target, args = run_model, (ev, arg, line_for_agent, ctx, False, True)
+    elif verb in ("effort", "effort_all"):       # «הגדר מאמץ אקסטרה [לכל השיחות]» (DGO-3976)
+        target, args = run_effort, (ev, arg, line_for_agent, ctx, verb == "effort_all")
     elif verb == "provider":                     # «הגדר ספק אופוס claude-platform» (DGO-3908)
         target, args = run_model, (ev, arg, line_for_agent, ctx, True)
+    elif verb == "providers":                    # «ספקים אופוס» (msg 6690)
+        target, args = run_model, (ev, arg, line_for_agent, ctx, "list")
+    elif verb == "models_of":                    # «מודלים אנטרופיק» (DGO-3916)
+        target, args = run_model, (ev, arg, line_for_agent, ctx, "models")
     elif verb == "refused":
         target, args = run_refused, (ev, arg, line_for_agent, ctx)
     else:
-        target, args = run_table, (ev, verb, arg, line_for_agent, ctx)
+        target, args = run_table, (ev, line_for_agent, ctx)
     # each command reads Plane or the snapshot (seconds to minutes when they are slow): in its own thread, so the next
     # message is never held behind it; each hands the message to the answerer itself, with what it did
     threading.Thread(target=target, args=args, daemon=True, name="%s-%s" % (verb, data.get("message_id"))).start()

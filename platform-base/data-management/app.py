@@ -584,7 +584,7 @@ async def api_backup(target: str = Query(..., pattern=r"^[a-z0-9][a-z0-9-]{0,62}
 SCHEDULE_TICK = 60.0
 SCHEDULE_RETRY = 3600.0
 SCHEDULE_TRIED: dict[str, float] = {}
-_SCHEDULE_SAID = {"error": "", "seen": ""}
+_SCHEDULE_SAID = {"error": "", "seen": "", "off": ""}
 _SCHEDULE_KEEP_JOBS = 60
 
 
@@ -841,18 +841,35 @@ def _save_stale(path, state: dict, before: str) -> None:
         os.replace(tmp, path)
 
 
+async def nightly_pass(now: datetime, start=None, notify=_notify) -> tuple[list[str], list[str]]:
+    """One minute of the nightly: the target it started and the notices it told, for the test. NOTHING while this
+    office's backups are off (backup_run.backups_on, DGO-4083 — off unless its .env says DGO_BACKUPS=on): a target
+    in the file waits, and no «no good run» notice is told about a backup nobody turned on."""
+    if not BACKUP.backups_on():
+        if not _SCHEDULE_SAID.get("off"):                     # said once, not every minute
+            print("[data-management] schedule: backups are off in this DGO (DGO_BACKUPS is not «on») — "
+                  "no nightly backup starts", flush=True)
+            _SCHEDULE_SAID["off"] = "said"
+        return [], []
+    _SCHEDULE_SAID["off"] = ""
+    started: list[str] = []
+    told: list[str] = []
+    try:
+        started = await schedule_tick(now, start)
+    except Exception as e:                                    # noqa: BLE001 — the schedule must outlive one bad pass
+        print(f"[data-management] schedule: {type(e).__name__}: {e}", flush=True)
+    try:
+        running = frozenset(j.get("target") for j in JOBS.values()
+                            if j.get("kind") == "backup" and j.get("state") in ("starting", "running"))
+        told = await asyncio.to_thread(tell_stale, now, notify, running)
+    except Exception as e:                                    # noqa: BLE001 — as the schedule
+        print(f"[data-management] stale notice: {type(e).__name__}: {e}", flush=True)
+    return started, told
+
+
 async def _schedule_loop() -> None:
     while True:
-        try:
-            await schedule_tick(datetime.now(timezone.utc))
-        except Exception as e:                                # noqa: BLE001 — the schedule must outlive one bad pass
-            print(f"[data-management] schedule: {type(e).__name__}: {e}", flush=True)
-        try:
-            running = frozenset(j.get("target") for j in JOBS.values()
-                                if j.get("kind") == "backup" and j.get("state") in ("starting", "running"))
-            await asyncio.to_thread(tell_stale, datetime.now(timezone.utc), _notify, running)
-        except Exception as e:                                # noqa: BLE001 — as the schedule
-            print(f"[data-management] stale notice: {type(e).__name__}: {e}", flush=True)
+        await nightly_pass(datetime.now(timezone.utc))
         await asyncio.sleep(SCHEDULE_TICK)
 
 

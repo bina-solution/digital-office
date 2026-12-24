@@ -17,16 +17,14 @@ name: local-hebrew-doc-ex
 # The 2-vCPU runner gets 1 OCR slot from autoscale — budget via repo var
 # EXTRACTION_GATE_BUDGET_S; tighten after a few green runs.
 
+# ON A DISPATCH ONLY (DGO-3389). Its push named main, owner-laptop, release-v2-lockin and platform-os-refactor. Here
+# main stands at 2026-06-15 and the others are gone: its last push run was 2026-07-30 (red in 0.4 min). In the release
+# stage and the public copy main IS the release branch, and no runner there has this job's labels: every release queued
+# one run that never started and was cancelled (the release stage: 4 of 4 since 2026-12-17). It is
+# apitools' Hebrew-extraction suite, and it holds the Dell's one runner for the corpus' length: by the decision of
+# 2026-11-25 (DGO-2511) it is not run there until a second runner exists (DGO-1896); then nightly, on a dgo-stable
+# commit (ci-wheel.yaml wci-403). Until then: `gh workflow run local-hebrew-doc-ex.yml --ref dgo-stable`.
 on:
-  push:
-    branches: [main, owner-laptop, release-v2-lockin, platform-os-refactor]
-    paths:
-      # the extraction chain — anything else shouldn't burn a full corpus run
-      - 'apps/apitools/**'
-      - 'apps/indox/blueprint/fixtures/settings.json'
-      - 'apps/indox/**'
-      - 'scripts/extraction-corpus-check.py'
-      - '.github/workflows/local-hebrew-doc-ex.yml'
   workflow_dispatch:
 
 concurrency:

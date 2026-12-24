@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Is the self-update port pre-flight still able to tell "taken by someone else" from "mine"?
 
-WHY THIS EXISTS. `busy_ports` in apps/bina-ds/self-update.sh refuses a swap while a host port the NEW
+WHY THIS EXISTS. `busy_ports` in apps/azaria/self-update.sh refuses a swap while a host port the NEW
 definition publishes is held by somebody else — written after 2026-09-30, when 127.0.0.1:3081 was held
-by a host forwarder and bina-ds sat down for 41 minutes (compose stops the old container, the new one
+by a host forwarder and azaria sat down for 41 minutes (compose stops the old container, the new one
 cannot bind, and the rollback fails the same way).
 
-On 2026-10-13 12:04 that guard refused a REAL swap and named the holder as `bina-ds-staging` — the very
+On 2026-10-13 12:04 that guard refused a REAL swap and named the holder as `azaria-staging` — the very
 container being replaced. A port held by the container about to be replaced is freed by the replace, so
 refusing on it is always wrong; the swap then waited for a hand on the host. Two causes, both fixed in
 the script: `current_container` read a `dc ps -a` list (a `Created` leftover has EMPTY port bindings, so
@@ -27,15 +27,15 @@ It is a SHELL function, so it is extracted from the script verbatim (the body th
 called with a stub `dc` returning the ports we ask about.
 
 TWO MODES, and it says which one it used:
-  LIVE  a docker engine is reachable: the scenario is built on the real running bina-ds.
+  LIVE  a docker engine is reachable: the scenario is built on the real running azaria.
   STUB  no engine (a gate container runs with `--network none`): a fake `docker` on PATH answers
         inspect/ps/run, and the same five cases run deterministically. The gate therefore tests the
         RULE; an office run tests the rule against the real engine.
 
-The proof that it catches the defect: `BINA_DS_SELF_UPDATE_SCRIPT=<git show HEAD:apps/bina-ds/self-update.sh>`
+The proof that it catches the defect: `BINA_DS_SELF_UPDATE_SCRIPT=<git show HEAD:apps/azaria/self-update.sh>`
 run here → B fails. Run against the fixed script → 5/5.
 
-Run: python3 apps/bina-ds/tools/self-update-port-selfcheck.py
+Run: python3 apps/azaria/tools/self-update-port-selfcheck.py
 """
 from __future__ import annotations
 
@@ -50,8 +50,8 @@ import sys
 import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
-# the app this check belongs to is its own directory (apps/<id>/tools/): the azaria clone checks azaria, not bina-ds
-# — after the cut-over a fixed name made it SKIP for want of a running bina-ds (DGO-3933)
+# the app this check belongs to is its own directory (apps/<id>/tools/), never a fixed name:
+# after the cut-over from bina-ds one made it SKIP for want of a running container (DGO-3933)
 APP = pathlib.Path(__file__).resolve().parents[1].name
 # BINA_DS_SELF_UPDATE_SCRIPT points the check at another copy of the script — the proof above.
 SCRIPT = pathlib.Path(
@@ -129,7 +129,7 @@ def report(results, mode: str) -> int:
 STUB_OWN = "127.0.0.1:3081"
 STUB_OTHER = "0.0.0.0:3081"
 STUB_FOREIGN = "127.0.0.1:39999"
-STUB_CID = "stubbina-ds01"
+STUB_CID = "stubazaria01"
 STUB_IMAGE = "stub-image"
 
 
@@ -174,7 +174,7 @@ def stub_mode(harness: pathlib.Path) -> int:
     return report(results, "stub")
 
 
-# ── LIVE: a real engine, a real running bina-ds ─────────────────────────────────────────────────────
+# ── LIVE: a real engine, a real running azaria ─────────────────────────────────────────────────────
 def bina_ds_container():
     out = run(f"docker ps --filter label=com.docker.compose.service={SERVICE} "
               "--format '{{.ID}} {{.Image}}'").stdout.split()
@@ -244,7 +244,7 @@ def main() -> int:
     if not SCRIPT.exists():
         print(f"SELFCHECK FAIL — no script to read at {SCRIPT}")
         return 1
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="bina-ds-port-selfcheck-"))
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="azaria-port-selfcheck-"))
     try:
         harness = tmp / "busy_ports.sh"
         extract_busy_ports(harness)

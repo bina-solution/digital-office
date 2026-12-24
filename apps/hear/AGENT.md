@@ -5,8 +5,24 @@ its live captions, dictation in the composer, a reel listened back. Never start 
 never call an outside speech API directly — ask hear (the owner, msg 6179, DGO-3807).
 
 Models (one in memory at a time, released after 5 idle minutes; `GET /speechModels` lists what this office has):
-`ivrit` — ivrit.ai's Hebrew Whisper, the default; `whisper` — OpenAI's Whisper, for English and for
-`language=auto` (each stretch in the language it was spoken). A job names one: `-F model=whisper`.
+`ivrit` — ivrit.ai's Hebrew Whisper, the default; `parakeet` — NVIDIA's Parakeet TDT v2, English only, and what
+`language=en` gets when the job names no model; `whisper` — OpenAI's Whisper, for `language=auto` (each stretch in
+the language it was spoken) and any language the others do not hear. A job names one: `-F model=whisper`; naming
+`parakeet` with another language is refused (400), never answered in English.
+
+**The catalogue** (`asr/catalog.json`, DGO-4034, the owner's msg 7404): every downloadable Hebrew/English model
+worth knowing, with its size, licence, source and published WER, and those that run here (faster-whisper, or
+sherpa-onnx offline/online) can be downloaded, chosen and removed from the screen or the shell —
+`GET /speechCatalog`, `POST /speechModelDownload|speechModelChoose|speechModelRemove`; `./dgo hear catalog`, `get`,
+`choose <he|en|live_he|live_en> <id|default>`, `remove`. A choice (data/hear/state/models.json) is what a job
+naming only a language gets; `model=fast` (or `live`) is the chosen streaming model (ivrit.ai's 72 MB zipformer for
+Hebrew, Kroko for English): a first draft in seconds, less accurate than `ivrit`. A small model (≤ 400 MB on disk)
+loads beside the big one; a big one evicts every model not held. A model too big for the disk's reserve (3 GB) is
+refused (507). Research-only entries (`runtime: null`) say why they do not run here (Telegram's TinyASR among them).
+- **Live draft.** `POST /v1/live?language=he` → `{id}`; `POST /v1/live/<id>/audio` with raw 16 kHz mono int16
+  little-endian (≤ 10 s a piece) → `{lines, partial, heard_seconds, decode_ms}`; `POST /v1/live/<id>/end` → the
+  whole draft. Three streams at most; one nobody feeds for 30 s is closed. The screen's recorder shows it while
+  recording, then sends the recording to the accurate model.
 
 ```bash
 # a file — short audio is answered inline, long audio (> 120 s) becomes a job

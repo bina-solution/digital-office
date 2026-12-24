@@ -53,15 +53,15 @@ offices:
   dell: {aliases: [portable-ubuntu, portable], wg_public_key: '%(dell)s'}
   vps1: {link_host: link.staging.digital-office.co.il, public: true, wg_public_key: '%(vps1)s'}
 hub: vps1
-admin_apps: [connections, computers, bina-ds, bina-claude, claude-terminal, browser42]
+admin_apps: [connections, computers, azaria, bina-claude, claude-terminal, browser42]
 give:
   hp-laptop:
-    vps1: [bina-ds, bina-claude, browser42, telegram, newsflow, project-pln]
-    macbook: [bina-ds, bina-claude, browser42, computers, project-pln]
+    vps1: [azaria, bina-claude, browser42, telegram, newsflow, project-pln]
+    macbook: [azaria, bina-claude, browser42, computers, project-pln]
 """ % KEY
 #: The HP's registry, as its compiler renders the tiles the incident is about (ports as declared)
 REGISTRY = {"apps": [
-    {"app": "bina-ds", "alias": "bina", "name": "בינה", "port": 3080, "agent_api_port": 3081},
+    {"app": "azaria", "alias": "bina", "name": "בינה", "port": 3080, "agent_api_port": 3081},
     {"app": "bina-claude", "alias": "bina-claude", "name": "בינה קלוד", "port": 3000},
     {"app": "bina-claude", "alias": "claude-terminal", "name": "בינה קלוד · מסוף", "port": 7681},
     {"app": "browser42", "alias": "browser42", "name": "דפדפן הלשכה", "port": 6080, "agent_api_port": 8931},
@@ -72,10 +72,6 @@ REGISTRY = {"apps": [
     {"app": "dashboard", "alias": "dashboard", "name": "מרכז הבקרה", "port": 80},
     {"app": "drive", "alias": "drive", "name": "קבצים", "port": 8975},
     {"app": "calculator", "alias": "calculator", "name": "מחשבון", "port": 8997}]}
-#: The HP's registry for THE REAL FILE: since 2026-12-21 the agent's tile «bina» is azaria's, bina-ds's clone that
-#: replaces it, and bina-ds's tile is «bina-ds-old» (apps/*/app.json, 611b4e50b; herd.yaml bc48cd6e8, DGO-3933)
-REAL_REGISTRY = {"apps": [dict(r, alias="bina-ds-old") if r["app"] == "bina-ds" else r for r in REGISTRY["apps"]] + [
-    {"app": "azaria", "alias": "bina", "name": "עזריה", "port": 3081}]}
 #: The HP's `serve:` after 12:56 — the seven apps the answerer declared — and vps1's narrowing as it was
 INCIDENT = {"newsflow": {"port": 8991}, "drive": {"port": 8975}, "computers": {"port": 8977},
             "telegram": {"port": 8984}, "calculator": {"port": 8997}, "project-pln": {"port": 80},
@@ -121,6 +117,26 @@ def on_disk() -> dict:
 
 
 def main() -> int:
+    # ── an app given by the id it had: bina-ds, whose place azaria took (DGO-4081) ─────────────────────────────
+    old = {"bina-ds": {"port": 3080, "agent_api_port": 3081}, "calculator": {"port": 8997}, "exclude": ["drive"],
+           "only": {"vps1": ["bina-ds", "telegram"], "macbook": "bina-ds"}}
+    now = give.renamed(old)
+    check(now == {"azaria": {"port": 3080, "agent_api_port": 3081}, "calculator": {"port": 8997}, "exclude": ["drive"],
+                  "only": {"vps1": ["azaria", "telegram"], "macbook": ["azaria"]}}, f"every place a map names it: {now}")
+    check("bina-ds" in old and old["only"]["vps1"][0] == "bina-ds", "the map it was given is not changed")
+    check(give.renamed({"*": {}, "exclude": "bina-ds"})["exclude"] == ["azaria"], "what kept it back keeps it back")
+    check(give.renamed({"bina-ds": {"port": 1}, "azaria": {"port": 2}}) == {"azaria": {"port": 2}}, "its present name wins")
+    same = {"*": {}, "only": {"vps1": ["drive"]}}
+    check(give.renamed(same) is same and give.renamed(None) is None, "a map that names none is the same map")
+    setup("hp-laptop", {"calculator": {"port": 8997}}, herd=HERD.replace("[azaria,", "[bina-ds,"))
+    check("bina" in given("macbook") and "bina" in given("vps1"), f"a herd line with the old id gives her: {given('macbook')}")
+    setup("hp-laptop", {"bina-ds": {"port": 3080, "agent_api_port": 3081}}, herd=None)
+    check("azaria" in app._named_agents(cv.home_office(), "examplex"), "an entry of the map names her for the agent's token")
+    check("bina-ds" in on_disk(), "…read so, never rewritten")
+    setup("hp-laptop", {"*": {}}, herd=None)
+    os.environ["DGO_SERVE_AGENTS"] = "bina-ds"
+    check("azaria" in app._named_agents(cv.home_office(), "examplex"), "…and so does DGO_SERVE_AGENTS")
+    os.environ.pop("DGO_SERVE_AGENTS")
     # ── the incident: seven apps written over the HP's list ─────────────────────────────────────────────────────
     setup("hp-laptop", INCIDENT)
     v, m = given("vps1"), given("macbook")
@@ -132,8 +148,8 @@ def main() -> int:
     check("calculator" in m and "drive" in m, f"…and the MacBook keeps what serve: gives it: {m}")
     check(on_disk() == INCIDENT, f"the floor is NEVER written into home.json: {on_disk()}")
     eff = cv.home_office()["serve"]
-    check(eff["bina-ds"] == {"port": 3080} and eff["bina-claude"] == {"port": 3000},
-          f"a floor app is named with its OWN tile's registry port: {eff.get('bina-ds')}, {eff.get('bina-claude')}")
+    check(eff["azaria"] == {"port": 3080} and eff["bina-claude"] == {"port": 3000},
+          f"a floor app is named with its OWN tile's registry port: {eff.get('azaria')}, {eff.get('bina-claude')}")
     check(INCIDENT["only"]["vps1"] == ["telegram", "newsflow", "plane", "bina", "bina-claude", "browser42"],
           "merge never changes the map it was given")
     d = given("portable-ubuntu")
@@ -153,18 +169,18 @@ def main() -> int:
     home = cv.home_office()
     plan = linkproxy.build_multi(home, [{"office": {"id": "macbook", "tunnel": {"slot": 5}}, "slot": 5, "side": 1}],
                                  registry=REGISTRY)
-    agent_ports = sorted(r["port"] for r in plan["rules"] if r.get("kind") == "agent" or r.get("app") == "bina-ds")
-    check(any(r.get("app") == "bina-ds" for r in plan["rules"]),
-          f"the delivery plan opens bina-ds's agent door for the MacBook: {agent_ports}")
+    agent_ports = sorted(r["port"] for r in plan["rules"] if r.get("kind") == "agent" or r.get("app") == "azaria")
+    check(any(r.get("app") == "azaria" for r in plan["rules"]),
+          f"the delivery plan opens azaria's agent door for the MacBook: {agent_ports}")
     plan = linkproxy.build_multi(home, [{"office": {"id": "vps1", "tunnel": {"slot": 3}}, "slot": 3, "side": 1}],
                                  registry=REGISTRY)
-    check(any(r.get("app") == "bina-ds" for r in plan["rules"]),
+    check(any(r.get("app") == "azaria" for r in plan["rules"]),
           "…and for vps1, whose only: list named the tile `bina` and not the app id the door is keyed by")
     # …and the agent's token is named for it (api_link_agent hands it only to a NAMED agent)
-    check("bina-ds" in app._named_agents(home, "macbook"), "the herd's name counts as a name for the agent token")
-    check("bina-ds" not in app._named_agents(home, "portable-ubuntu"),
+    check("azaria" in app._named_agents(home, "macbook"), "the herd's name counts as a name for the agent token")
+    check("azaria" not in app._named_agents(home, "portable-ubuntu"),
           "…for the office it names only: the Dell sees the tile, and is handed no token for it")
-    check("bina-ds" in app._named_agents(home, "vps1"), "…and vps1, named, is")
+    check("azaria" in app._named_agents(home, "vps1"), "…and vps1, named, is")
 
     # ── the shapes `serve:` takes ───────────────────────────────────────────────────────────────────────────────
     setup("hp-laptop", {})
@@ -226,7 +242,7 @@ def main() -> int:
         check("bina" not in given("vps1"), "a herd file YAML refuses: serve: as it is")
     except Exception as e:                                  # noqa: BLE001
         check(False, f"a herd file YAML refuses must never fail the catalog: {type(e).__name__}")
-    setup("hp-laptop", INCIDENT, herd=HERD.replace("vps1: [bina-ds,", "vps1: [BINA DS!, bina-ds,"))
+    setup("hp-laptop", INCIDENT, herd=HERD.replace("vps1: [azaria,", "vps1: [BINA DS!, azaria,"))
     check("bina" in given("vps1"), "a name that is not one is dropped, never guessed — the rest still holds")
     setup("hp-laptop", INCIDENT, herd=HERD.replace("aliases: [portable-ubuntu, portable]", "aliases: true"))
     check("bina" in given("vps1"), "aliases: true names nobody — and raises nothing")
@@ -240,7 +256,7 @@ def main() -> int:
     check("dashboard" in gone.get("macbook", []), f"the answer names what the write withdrew from the MacBook: {gone}")
     check("bina" not in gone.get("macbook", []), "…and not what the herd kept")
     check(report.get("given_by_herd", {}).get("vps1") == sorted(
-        ["bina-ds", "bina-claude", "browser42", "telegram", "newsflow", "project-pln"]),
+        ["azaria", "bina-claude", "browser42", "telegram", "newsflow", "project-pln"]),
         f"…and names what the herd keeps: {report.get('given_by_herd')}")
     if hasattr(app, "api_link_serve") and not app.STOOD_IN:
         out = asyncio.run(app.api_link_serve(tai._Asked({"serve": {"drive": {"port": 8975}}})))
@@ -250,7 +266,7 @@ def main() -> int:
     if hasattr(app, "_admin_withheld"):
         setup("hp-laptop", {"*": {}})
         w = app._admin_withheld("vps1")
-        check("bina-ds" not in w and "browser42" not in w, f"the herd's names are not withheld from vps1: {sorted(w)}")
+        check("azaria" not in w and "browser42" not in w, f"the herd's names are not withheld from vps1: {sorted(w)}")
         check("claude-terminal" in w and "connections" in w, f"…and what it does not name still is: {sorted(w)}")
 
     # ── a DOOR the herd gives (DGO-2125): the HP's signer page, narrowed to /s/ and opened, to vps1 ──────────────
@@ -347,8 +363,8 @@ def main() -> int:
               f"a door that breaks the rule gives nothing: {bad}")
     # one door, two offices, two answers: given to none
     setup("hp-laptop", INCIDENT, herd=door_herd.replace(
-        "macbook: [bina-ds, bina-claude, browser42, computers, project-pln]",
-        "macbook: [bina-ds, bina-claude, browser42, computers, project-pln, {door: esign-public, paths: [/x/]}]", 1))
+        "macbook: [azaria, bina-claude, browser42, computers, project-pln]",
+        "macbook: [azaria, bina-claude, browser42, computers, project-pln, {door: esign-public, paths: [/x/]}]", 1))
     door_registry()
     check(not doors_of("vps1") and not doors_of("macbook"), "one door given with two answers is given to none")
     # the apps' floor does not move for a door in the line
@@ -359,7 +375,7 @@ def main() -> int:
 
     # ── THE REAL FILE ──────────────────────────────────────────────────────────────────────────────────────────
     real = (REPO / "apps" / "computers" / "herd.yaml").read_text(encoding="utf-8")
-    setup("hp-laptop", INCIDENT, herd=real, registry=REAL_REGISTRY)
+    setup("hp-laptop", INCIDENT, herd=real, registry=REGISTRY)
     for peer, apps in (("vps1", ("bina", "bina-claude", "browser42", "plane")), ("macbook", ("bina", "computers"))):
         for a in apps:
             check(a in given(peer), f"apps/computers/herd.yaml gives {peer} the HP's {a}: {given(peer)}")

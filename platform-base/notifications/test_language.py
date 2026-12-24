@@ -154,9 +154,9 @@ class PushLanguageTest(unittest.TestCase):
         self.assertEqual(push.in_language("הדיסק מלא", "", {}, "en"), ("A notice written in Hebrew", ""),
                          "no twin: a line that names the language it was written in")
         m = json.loads(push.message("", "", "", "t", "error", lang="en"))["notification"]
-        self.assertEqual((m["title"], m["lang"]), ("A notice from the office", "en"))
+        self.assertEqual((m["title"], m["lang"]), ("A notice from the DGO", "en"))
         m = json.loads(push.message("", "", "", "t", "error"))["notification"]
-        self.assertEqual((m["title"], m["lang"]), ("התראה מהמשרד", "he"))
+        self.assertEqual((m["title"], m["lang"]), ("התראה מהלשכה", "he"))
 
 
 class ReadInLanguageTest(unittest.TestCase):

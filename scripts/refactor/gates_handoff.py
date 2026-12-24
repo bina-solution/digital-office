@@ -127,6 +127,17 @@ def _daemon_ok() -> bool:
         return False
 
 
+def split_run(args: list) -> tuple:
+    """(what argparse reads, the command after --run or None). Everything after --run is the command and never
+    argparse's to read: Python 3.13's argparse refuses a REMAINDER that starts with «--» («unrecognized arguments:
+    -- bash scripts/ci/gates.sh --fast»), the very line gates.sh hands itself over with, so inside the Claude app
+    no gate ran at all (DGO-3618)."""
+    if "--run" not in args:
+        return args, None
+    cut = args.index("--run")
+    return args[:cut], args[cut + 1:]
+
+
 def self_test() -> int:
     import tempfile
     ok = True
@@ -144,6 +155,11 @@ def self_test() -> int:
         b.write_text("unconfined\n")
         check(in_app(str(a)) is True and in_app(str(b)) is False, "detection: the app's label is in, another label is out")
         check(in_app(str(pathlib.Path(d, "none"))) is False, "detection: no attr file is not in the app")
+
+    # 1b. gates.sh's own handoff line reaches the container whole, «--» and the gate's flags included (DGO-3618)
+    check(split_run(["--run", "--", "bash", "scripts/ci/gates.sh", "--fast"])
+          == ([], ["--", "bash", "scripts/ci/gates.sh", "--fast"]), "handoff: «--run -- bash gates.sh --fast» is kept whole")
+    check(split_run(["--mode"]) == (["--mode"], None), "handoff: no --run leaves the flags to argparse")
 
     if not _daemon_ok():
         print("  [skip] no docker daemon here: the container checks did not run (this is not a pass)")
@@ -185,7 +201,10 @@ def main() -> int:
     ap.add_argument("--mode", action="store_true", help="print container or off, and exit")
     ap.add_argument("--read", metavar="RUN", help="print the saved result of a run by its container name")
     ap.add_argument("--run", nargs=argparse.REMAINDER, help="-- <argv>: run argv in the gates image, return its result")
-    a = ap.parse_args()
+    args, run = split_run(sys.argv[1:])
+    a = ap.parse_args(args)
+    if run is not None:
+        a.run = run
     repo = pathlib.Path(__file__).resolve().parents[2]
     if a.self_test:
         return self_test()

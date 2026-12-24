@@ -12,7 +12,7 @@
  *      HP 12-18 04:2xZ it blocks a server that searched a few times (202, «bots use DuckDuckGo too»), as do Bing,
  *      Mojeek, Brave and Yahoo — so it is only the fast first try;
  *   2. the office browser (browser42): Google in the office's own Chrome, over its agent door with the runner's token
- *      from the vault (browser42 names bina-ds a token reader). Measured from inside bina-ds 04:4xZ: «ענן הכנסת» → 8
+ *      from the vault (browser42 names azaria a token reader). Measured from inside azaria 04:4xZ: «ענן הכנסת» → 8
  *      results, knesset.cloud first, in 38 s. One search at a time: it is one shared browser.
  * A way that answers nothing usable is said with the other's reason, never an empty «no results».
  */

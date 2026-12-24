@@ -112,6 +112,28 @@ class HandFree(unittest.TestCase):
             drive.hand_free = keep
         self.assertEqual(order[:3], ["enter", "hand_free", "said"])
 
+    def test_send_says_it_fills_a_composer_before_its_link_is_handed(self):
+        # late_page waits for a page the app shows late only in a call that fills a composer after its link (DGO-3982)
+        fills = []
+        drive._filling = False
+        drive.records = lambda: {"local_s": {"cliSessionId": "c"}}
+        drive.not_idle = lambda *a, **k: None
+        drive.delivered_link = lambda url, want=None: fills.append(drive._filling) or True
+        drive.not_shown = lambda *a: None
+        drive.fill = lambda *a: None
+        drive.ready_to_send = lambda *a: None
+        drive.enter = lambda sid=None: None
+        drive.transcript = lambda rec: None
+        drive.size = lambda p: 0
+        drive.status = lambda sid: ("idle", None)
+        drive.said = lambda *a: True
+        try:
+            with redirect_stdout(io.StringIO()):
+                drive.send("local_s", "hello")
+        finally:
+            drive._filling = False
+        self.assertEqual(fills, [True])
+
 
 class LeftLocked(unittest.TestCase):
     def tearDown(self):

@@ -40,7 +40,7 @@ WHAT IT CHECKS — four things, each of which fails the gate:
   2. EACH NAMING FILE IS CLASSIFIED, and the classification is printed with its reason. A match that
      is only a comment or a docstring is a MENTION, not a consumer (read with `tokenize` + `ast` for
      python, by comment marker otherwise — `apps/dgo-extend/firewall.py:56` is prose inside the
-     module docstring, `apps/bina-ds/harness/customize.sh:6` is a `#` comment, and neither reads
+     module docstring, `apps/azaria/harness/customize.sh:6` is a `#` comment, and neither reads
      anything). Docs, tests, plans, diagrams and one-shot tools are not code paths. A file in
      `platform-base/<x>/` whose app has no `app.json` is not an installed app. Nor is a CHECKER: the
      files in `CHECKER_DIRS` name the family in order to SEARCH for it (the gates beside this one) or
@@ -143,7 +143,7 @@ PRODUCERS: dict[str, dict] = {
             "the serving office's user before forwarding into a linked office. This is the ONE file "
             "that is both a rewriter and a reader, which is why the pair is written down.",
     },
-    "packaging/dgo/internal/compiler/serve.go": {
+    "platform/golib/compiler/serve.go": {
         "reads": False,
         "reason":
             "the NATIVE port of `platform/manager/serve.py` above (:296) — renders the same per-office "
@@ -151,7 +151,7 @@ PRODUCERS: dict[str, dict] = {
             "the family is EMITTED by the successor as well. Layer 0 has no manifest to declare it in, "
             "which is why the supply side is where it has to be written down.",
     },
-    "packaging/dgo/internal/console/edge.go": {
+    "platform-base/console/core/edge.go": {
         "reads": False,
         "reason":
             "the native console's guard — `identityHeader()` names every family a caller may not "
@@ -159,7 +159,7 @@ PRODUCERS: dict[str, dict] = {
             "trusted proxy (and any `_`-spelled one even from the trusted proxy). A STRIP, like "
             "`apps/dgo-extend/link-proxy.py`; a swap of the family moves this list with it.",
     },
-    "packaging/dgo/internal/link/link.go": {
+    "apps/dgo-extend/core/link/link.go": {
         "reads": False,
         "reason":
             "the phone's side of a pair (DGO-3686) — the door on the tunnel's address that answers the "
@@ -178,7 +178,7 @@ PRODUCERS: dict[str, dict] = {
             "core's edge signed for this machine (FORWARD_AUTH_EDGE_TOKEN): the core's identity handed on, "
             "taken only as signed. Its app provides `identity` itself, so the reading is declared.",
     },
-    "packaging/dgo/internal/edge/edge.go": {
+    "platform-base/traefik/core/edge.go": {
         "reads": False,
         "reason":
             "the native EDGE (`dgo be-child edge`, DGO-1090) — traefik's `authentik@file` for the core "
@@ -211,22 +211,6 @@ PRODUCERS: dict[str, dict] = {
             "signed-in user's onto the request: the family's producer on the console's LAN name and on "
             "every shared app's `…-console-lan` router, as `authentik-forwardauth.yaml` is on the "
             "domain. A swap of the sign-in moves this middleware with it.",
-    },
-    "apps/ai-openwebui/bridge/office_bridge.py": {
-        "reads": True,
-        "reason":
-            "the engine's door (DGO-3693) — READS `x-authentik-username` and hands Open WebUI the one header it "
-            "is told to trust (`x-office-email`, the user as an account of the office). And once, at start, it "
-            "WRITES that same header to itself on loopback (`kick`) to sign in the app's own CLI account, the "
-            "engine's first and only administrator; a name sent that way from anywhere but loopback is refused. "
-            "A swap of the family moves the constant it reads and the one it sends together.",
-    },
-    "apps/ai-openwebui/cli.py": {
-        "reads": False,
-        "reason":
-            "the app's CLI, run INSIDE the engine's container (`where.sh` pipes it in): every call goes to the "
-            "bridge above on loopback carrying `X-authentik-username: <the CLI's account>` — the door the "
-            "bridge opens to loopback alone. It reads no identity; it moves with the bridge.",
     },
 }
 
@@ -420,12 +404,10 @@ def has_write_sign(texts: list[str]) -> bool:
 #: control plane of `dgo be-child native`, the phone's core with no containers (DGO-1090). What a twin
 #: reads, the app reads: it is declared in THAT app's manifest, as the Python original's reading is.
 TWINS = {
-    "packaging/dgo/internal/console/": "platform-base/console",
-    "packaging/dgo/internal/serve/": "platform-base/app-management",
+    "platform-base/console/core/": "platform-base/console",
+    "platform-base/app-management/core/": "platform-base/app-management",
     # the phone's core (`dgo be-child native`): what it reads, it reads as the console's hooks (Config.More)
     "packaging/dgo/internal/native/": "platform-base/console",
-    # «הטלפון» on a phone (DGO-3686): the door that answers apps/phone's routes in the core, where no container can
-    "packaging/dgo/internal/phone/": "apps/phone",
 }
 
 

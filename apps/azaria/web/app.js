@@ -1,6 +1,482 @@
 // עזריה — the screen (EXU-64). One list of every conversation (Azaria's and Claude's), one conversation,
 // one composer. Data: the adapter's /ui door (adapter/ui.mjs), addressed RELATIVE to the page, so the same
 // file works on azaria.<domain> and framed by the console under /a/bina/. No library, no build.
+
+// THE OFFICE'S ONE SHEET (DGO-3875, the owner's msg 6485: «כמו בגוגל מפס»): every pop-up of this screen rises from the
+// bottom as platform-base/bina-ui/bina-sheet.js draws it — its grabber, its three heights, its head. Gate G27 keeps
+// this copy byte-identical; edit the source, then `python3 scripts/refactor/theme-token-lint.py --fix`.
+/* @bina-sheet:start */
+(function (global) {
+  "use strict";
+  if (global.binaSheet) return;
+  var doc = global.document;
+  var CSS = [
+    /* the layer over the screen; its dim is a layer of its own, so the sheet never fades with it */
+    ".bs-scrim{position:fixed;inset:0;z-index:var(--bs-z,50);display:flex;flex-direction:column;justify-content:flex-end;align-items:center;overscroll-behavior:contain;-webkit-tap-highlight-color:transparent}",
+    ".bs-scrim::before{content:\"\";position:absolute;inset:0;background:var(--scrim);opacity:var(--bs-dim,1);transition:opacity .32s ease}",
+    ".bs-scrim.bs-out::before{opacity:0}",
+    ".bs{--bs-r:22px;--bs-gap:32px;position:relative;box-sizing:border-box;width:100%;max-width:640px;max-height:calc(100% - var(--bs-gap));display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border-radius:var(--bs-r) var(--bs-r) 0 0;box-shadow:var(--shadow-lg);padding-bottom:env(safe-area-inset-bottom,0px);outline:none;touch-action:none;transition:height .32s cubic-bezier(.2,.85,.25,1),transform .32s cubic-bezier(.2,.85,.25,1),opacity .2s ease}",
+    ".bs.bs-out{transform:translateY(calc(100% + 40px))}",
+    ".bs.bs-drag,.bs.bs-still,.bs-scrim.bs-drag::before,.bs-scrim.bs-still::before{transition:none}",
+    /* the grabber: the pill is what the eye finds, the whole strip is what the thumb takes */
+    ".bs-grab{display:flex;align-items:center;justify-content:center;flex:none;width:100%;height:22px;margin:0;padding:0;border:0;border-radius:var(--bs-r) var(--bs-r) 0 0;background:none;color:inherit;font:inherit;cursor:grab;touch-action:none}",
+    ".bs-grab::before{content:\"\";width:36px;height:4px;border-radius:999px;background:var(--muted);opacity:.5}",
+    ".bs-grab:active{cursor:grabbing}",
+    ".bs-head{display:flex;align-items:center;gap:10px;flex:none;min-height:48px;padding:0 16px 6px;padding-inline-end:10px;cursor:grab}",
+    ".bs.bs-scrolled .bs-head{box-shadow:0 1px 0 var(--line)}",
+    ".bs-ic{display:inline-flex;flex:none;color:var(--accent-d)}",
+    ".bs-title{flex:1 1 auto;min-width:0;margin:0;font-size:16px;font-weight:700;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    ".bs-head>:not(.bs-title){flex:none}",
+    ".bs-x{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;margin:0;padding:0;border:0;border-radius:999px;background:var(--surface-2);color:var(--ink);cursor:pointer}",
+    ".bs-x:hover{background:var(--line)}",
+    /* ONE track that may shrink below its content: a long line is a grid item's min-content, and an auto track drew it
+       past the sheet's own box on a phone (Azaria, group msg 3631) */
+    ".bs-body{flex:1 1 auto;min-height:0;overflow:hidden;overscroll-behavior:contain;touch-action:none;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;padding:4px 16px 16px}",
+    ".bs-body>*{min-width:0}",
+    ".bs.bs-top .bs-body{overflow-y:auto;touch-action:pan-y}",
+    ".bs-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 16px 12px;border-top:1px solid var(--line);background:var(--surface);border-radius:0}",
+    "@media (pointer:coarse){.bs-x{width:44px;height:44px}}",
+    /* a wide screen with a mouse: a dialog in the middle */
+    "@media (min-width:761px) and (hover:hover) and (pointer:fine){" +
+      ".bs-scrim{justify-content:center;padding:16px;box-sizing:border-box}" +
+      ".bs{width:min(480px,100%);height:auto!important;max-height:86%;border-radius:16px;padding-bottom:0;touch-action:auto}" +
+      ".bs.bs-small{width:min(380px,100%)}" +
+      ".bs.bs-out{transform:translateY(10px) scale(.98);opacity:0}" +
+      ".bs-grab{display:none}" +
+      ".bs-head{padding-top:12px;cursor:auto}" +
+      ".bs-body{overflow-y:auto;touch-action:auto}" +
+      ".bs-foot{border-radius:0 0 16px 16px}}",
+    /* where a hand drags the sheet closed, the X is one control too many (group msg 7647: «האיקס מיותר אם אפשר
+       לגרור»): the drag, a tap beside the sheet and «back» close it. It stays for a screen reader and a keyboard —
+       and is drawn the moment a key reaches it. The query is the dialog's own, turned over: one rule or the other */
+    "@media not all and (min-width:761px) and (hover:hover) and (pointer:fine){" +
+      ".bs-x:not(:focus-visible){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}",
+    "@media (prefers-reduced-motion:reduce){.bs,.bs-scrim::before{transition:none!important}}",
+  ].join("\n");
+
+  var mq = function (q) { return global.matchMedia ? global.matchMedia(q) : { matches: false }; };
+  var RM = mq("(prefers-reduced-motion: reduce)");
+  var WIDE = mq("(min-width: 761px) and (hover: hover) and (pointer: fine)");
+  var still = function () { return !!RM.matches; };
+  var sheetMode = function () { return !WIDE.matches; };
+  var L = function (he, en) { return typeof global.L === "function" ? global.L(he, en) : he; };
+  var now = function () { return global.performance && performance.now ? performance.now() : Date.now(); };
+  var live = new WeakMap();          // scrim -> its state
+  var memo = new WeakMap();          // container -> what the open sheet was (a re-render keeps it)
+  var opened = [];                   // the open sheets, the newest last (Esc closes the newest)
+  var FIELD = "input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]),textarea,select,[contenteditable=true]";
+  var FOCUSABLE = "a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),iframe,summary,[tabindex]:not([tabindex='-1'])";
+
+  function style() {
+    if (doc.getElementById("bina-sheet-style")) return;
+    var s = doc.createElement("style");
+    s.id = "bina-sheet-style";
+    s.textContent = CSS;
+    (doc.head || doc.documentElement).appendChild(s);
+  }
+
+  // ── heights, measured off the sheet's own layout ───────────────────────────────────────────────
+  // what the body's content takes: the lowest edge of what it shows, not its scrollHeight — that never drops below the
+  // body's own box, so a sheet whose content shrank (a fold closed) would never come back down to it
+  function contentH(b) {
+    if (!b) return 0;
+    var cs = global.getComputedStyle(b), top = b.getBoundingClientRect().top, low = 0;
+    var walk = function (el) {
+      for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
+        if (global.getComputedStyle(c).display === "contents") { walk(c); continue; }
+        var r = c.getBoundingClientRect();
+        if (r.height > 0 && r.bottom - top > low) low = r.bottom - top;
+      }
+    };
+    walk(b);
+    return Math.ceil((low ? low + b.scrollTop : parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0));
+  }
+  function measure(s) {
+    var H = s.scrim.clientHeight;
+    var gap = parseFloat(global.getComputedStyle(s.bs).getPropertyValue("--bs-gap")) || 32;
+    var full = Math.max(0, H - gap);
+    var chrome = 0, kids = s.bs.children;
+    for (var i = 0; i < kids.length; i++) if (kids[i] !== s.body) chrome += kids[i].offsetHeight;
+    var cs = global.getComputedStyle(s.bs);
+    chrome += (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    var natural = chrome + contentH(s.body);
+    var fit = Math.min(full, Math.ceil(natural));
+    var half = Math.round(H * 0.5);
+    // PEEK: everything that stays in sight (the grabber, the head, the footer) and the body's first row whole — with the
+    // footer left out, it took the row's room and the peek showed half a search box (the simulation's own picture)
+    var first = s.body && s.body.firstElementChild;
+    var pad = s.body ? parseFloat(global.getComputedStyle(s.body).paddingTop) || 0 : 0;
+    var peek = Math.max(96, Math.ceil(chrome + pad + (first ? Math.min(first.offsetHeight, 56) : 40) + 12));
+    var allow = s.bs.hasAttribute("data-bs-detents") ? s.bs.getAttribute("data-bs-detents") : "peek half";
+    var d = {};
+    if (fit <= half + 48) d.fit = fit;                 // a short sheet: its own height, and down closes it
+    else {
+      if (/\bpeek\b/.test(allow) && peek < half - 48) d.peek = peek;
+      if (/\bhalf\b/.test(allow) && half < fit - 48) d.half = half;
+      d[fit >= full - 1 ? "full" : "fit"] = fit;
+    }
+    s.d = d; s.H = H;
+    s.top = names(s).pop();
+  }
+  function names(s) {
+    return Object.keys(s.d).sort(function (a, b) { return s.d[a] - s.d[b]; });
+  }
+  function openName(s) {
+    var o = s.bs.getAttribute("data-bs-open") || "half";
+    if (o === "full" || o === "top") return s.top;
+    return s.d[o] != null ? o : s.d.half != null ? "half" : s.top;
+  }
+  function nearest(s, h) {
+    var best = s.top, dist = Infinity;
+    names(s).forEach(function (n) { var x = Math.abs(s.d[n] - h); if (x < dist) { dist = x; best = n; } });
+    return best;
+  }
+  function dim(s, h) {
+    var ref = s.d.half != null ? s.d.half : s.d[s.top] || 1;
+    s.scrim.style.setProperty("--bs-dim", Math.max(0, Math.min(1, h / ref)).toFixed(3));
+  }
+
+  // ── settle on a height ─────────────────────────────────────────────────────────────────────────
+  function set(s, name, anim) {
+    if (!sheetMode()) { s.cur = ""; s.bs.style.height = ""; s.bs.classList.add("bs-top"); s.scrim.style.removeProperty("--bs-dim"); remember(s); return; }
+    if (s.d[name] == null) name = s.top;
+    s.cur = name; s.h = s.d[name];
+    if (!anim) { s.bs.classList.add("bs-still"); s.scrim.classList.add("bs-still"); }
+    s.bs.style.height = s.h + "px";
+    s.bs.classList.toggle("bs-top", name === s.top);
+    s.bs.setAttribute("data-bs-at", name);
+    if (name !== s.top && s.body && s.body.scrollTop) { s.body.scrollTop = 0; s.bs.classList.remove("bs-scrolled"); }
+    dim(s, s.h);
+    if (!anim) { void s.bs.offsetHeight; s.bs.classList.remove("bs-still"); s.scrim.classList.remove("bs-still"); }
+    remember(s);
+    s.scrim.dispatchEvent(new CustomEvent("bina-sheet", { bubbles: true, detail: { at: name, h: s.h, d: s.d } }));
+  }
+  function relayout(s) {
+    if (s.raf || s.closing) return;
+    s.raf = global.requestAnimationFrame(function () {
+      s.raf = 0;
+      if (s.closing || !s.scrim.isConnected || (s.g && s.g.mode === "drag")) return;
+      // while a field is being typed in, the sheet keeps its height: a search that hides rows must not pull it down
+      // under the keyboard
+      var a = doc.activeElement;
+      if (a && s.bs.contains(a) && a.matches && a.matches(FIELD) && s.cur) return;
+      // a sheet at its top stays at its top: a fold opened in a short sheet (only FIT) gives it new heights, and the
+      // nearest to the old one was PEEK — it shrank and hid the rows just opened (the second reader's finding)
+      var was = s.cur, h = s.h, wasTop = !!was && was === s.top;
+      measure(s);
+      // no height yet: it was the dialog of a wide window until now, and opens as a sheet does
+      set(s, !was ? openName(s) : wasTop ? s.top : s.d[was] != null ? was : nearest(s, h), true);
+    });
+  }
+  function remember(s) {
+    var m = s.box && memo.get(s.box);
+    if (!m || m.s !== s) return;
+    // «at its top» is a choice only where there was another height: a one-row «checking…» sheet has just its own, and
+    // when its list arrives it opens as a list does, at half
+    m.cur = s.cur; m.top = !!s.cur && s.cur === s.top && names(s).length > 1; m.scroll = s.body ? s.body.scrollTop : 0; m.ret = s.ret;
+  }
+  // what takes the focus is brought into sight: a chosen row far down the list, a field under the fold. Below the top the
+  // content does not scroll, so the sheet goes to its top first. Never under a finger: a tapped row is in sight already
+  function bring(s, el) {
+    var b = s.body;
+    if (!b || el === b || !b.contains(el)) return;
+    var r = el.getBoundingClientRect(), v = b.getBoundingClientRect();
+    if (!r.height || (r.top >= v.top - 1 && r.bottom <= v.bottom + 1)) return;
+    if (sheetMode() && s.cur !== s.top) set(s, s.top, !still());
+    b.scrollTop += r.top - v.top - Math.max(0, (Math.min(v.height, b.clientHeight) - r.height) / 3);
+  }
+
+  // ── the person's hand: a touch anywhere on the sheet, a mouse or a pen on its grabber or head ────
+  function begin(s, x, y, target, touch) {
+    s.g = { x0: x, y0: y, h0: s.h, touch: touch, mode: "", target: target, pts: [], pid: null };
+  }
+  function decide(s, g, dy) {
+    var t = g.target;
+    if (t && t.closest && t.closest("[data-bs-nodrag],input[type=range],textarea")) return "no";
+    var b = s.body;
+    if (!b || !b.contains(t)) return "drag";                        // the grabber, the head, the footer
+    if (s.cur !== s.top) return "drag";                             // below the top the content does not scroll
+    if (b.scrollHeight <= b.clientHeight + 1) return "drag";        // nothing to scroll: the sheet moves
+    if (dy > 0 && b.scrollTop <= 0) return "drag";                  // at its own top, a pull down is the sheet's
+    return "scroll";
+  }
+  // `t` is the EVENT's own time (`e.timeStamp`), never the time this code ran: a busy page receives a phone's touches
+  // in batches, and timed by its handler a flick read as a slow drag (measured on the HP at load 37: six moves over
+  // 517 ms, the release 119 ms after the last, for a gesture of under 100 ms)
+  var at = function (e) { return e && e.timeStamp > 0 ? e.timeStamp : now(); };
+  function move(s, x, y, t) {
+    var g = s.g;
+    if (!g || g.mode === "no" || g.mode === "scroll") return false;
+    var dx = x - g.x0, dy = y - g.y0;
+    if (!g.mode) {
+      if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return false;
+      if (Math.abs(dx) > Math.abs(dy)) { g.mode = "no"; return false; }
+      g.mode = decide(s, g, dy);
+      if (g.mode !== "drag") return false;
+      // from where the hand is now, so the sheet does not jump by the few pixels it took to decide
+      g.h0 = s.bs.getBoundingClientRect().height; g.y0 = y;
+      s.bs.classList.add("bs-drag"); s.scrim.classList.add("bs-drag");
+      if (doc.activeElement && s.bs.contains(doc.activeElement) && doc.activeElement.matches(FIELD)) doc.activeElement.blur();
+    }
+    var top = s.d[s.top], h = g.h0 - (y - g.y0);
+    if (h > top) h = top + Math.min(24, (h - top) * 0.2);           // past the top it resists, and stops
+    if (h < 0) h = 0;
+    s.h = h; s.bs.style.height = h + "px"; dim(s, h);
+    g.pts.push([y, t]); if (g.pts.length > 8) g.pts.shift();
+    return true;
+  }
+  function velocity(pts, tEnd) {                                   // px a ms over the last 100 ms; + is down
+    if (pts.length < 2) return 0;
+    var last = pts[pts.length - 1], i = pts.length - 2;
+    if (tEnd - last[1] > 100) return 0;                             // the hand stopped before it let go: no flick
+    while (i > 0 && last[1] - pts[i - 1][1] <= 100) i--;
+    var dt = last[1] - pts[i][1];
+    return dt > 0 ? (last[0] - pts[i][0]) / dt : 0;
+  }
+  function end(s, cancelled, t) {
+    var g = s.g; s.g = null;
+    if (!g || g.mode !== "drag") return;
+    s.bs.classList.remove("bs-drag"); s.scrim.classList.remove("bs-drag");
+    // the browser may still send the tap's click after a short drag (under its own tap slop), and later than a
+    // zero timer: it is swallowed by the next click, or forgotten after 400 ms
+    s.swallow = true; global.clearTimeout(s.swT); s.swT = global.setTimeout(function () { s.swallow = false; }, 400);
+    var v = cancelled ? 0 : velocity(g.pts, t), h = s.h, ns = names(s), target = null;
+    if (cancelled) target = s.cur;
+    else if (v > 0.5) {                                             // a flick down: one height lower, closed from the lowest
+      for (var i = ns.length - 1; i >= 0; i--) if (s.d[ns[i]] < h - 4) { target = ns[i]; break; }
+    } else if (v < -0.5) {                                          // a flick up: one height higher
+      target = s.top;
+      for (var j = 0; j < ns.length; j++) if (s.d[ns[j]] > h + 4) { target = ns[j]; break; }
+    } else {
+      target = nearest(s, h);
+      if (h < s.d[ns[0]] * 0.5) target = null;                      // let go well below the lowest: closed
+    }
+    if (target) set(s, target, true); else dismiss(s);
+  }
+  function cycle(s) {                                               // the grabber's tap, Enter, Space: one height up
+    if (!sheetMode() || s.closing) return;
+    var ns = names(s), i = ns.indexOf(s.cur);
+    set(s, i >= 0 && i < ns.length - 1 ? ns[i + 1] : openName(s), true);
+  }
+  function trap(s, e) {
+    // what can take the focus NOW: a row inside a closed fold is not laid out (content-visibility), yet has a parent
+    var all = [].filter.call(s.bs.querySelectorAll(FOCUSABLE), function (el) {
+      return el === doc.activeElement || (el.checkVisibility ? el.checkVisibility() : el.offsetParent !== null);
+    });
+    if (!all.length) { e.preventDefault(); return; }
+    var first = all[0], last = all[all.length - 1], a = doc.activeElement;
+    if (e.shiftKey && (a === first || !s.bs.contains(a))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (a === last || !s.bs.contains(a))) { e.preventDefault(); first.focus(); }
+  }
+  function dismiss(s) {
+    if (s.closing) return;
+    if (s.opts.onClose) s.opts.onClose();
+    // an app that forgot to close it after its own state changed still sees it go
+    if (!s.closing && s.scrim.isConnected) close(s.scrim);
+  }
+
+  // the sheet a hand is moving NOW: an app that re-renders its container mid-drag mounts a new sheet, while the
+  // finger's events keep going to the one it touched — they are passed on to its successor
+  function latest(s) { while (s.next) s = s.next; return s; }
+  function wire(s) {
+    var bs = s.bs;
+    // a new touch is a new act: what a drag left to swallow is over, or the tap right after it was lost
+    var fresh = function () { s.swallow = false; global.clearTimeout(s.swT); };
+    bs.addEventListener("touchstart", function (e) {
+      fresh();
+      if (e.touches.length !== 1 || !sheetMode() || s.closing) {
+        // a second finger ends the first one's drag on a height, never left between two
+        if (s.g && s.g.mode === "drag") end(s, true, at(e)); else s.g = null;
+        return;
+      }
+      begin(s, e.touches[0].clientX, e.touches[0].clientY, e.target, true);
+    }, { passive: true });
+    bs.addEventListener("touchmove", function (e) {
+      var c = latest(s);
+      if (!c.g || !c.g.touch || e.touches.length !== 1) return;
+      if (move(c, e.touches[0].clientX, e.touches[0].clientY, at(e)) && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    bs.addEventListener("touchend", function (e) { var c = latest(s); if (c.g && c.g.touch) end(c, false, at(e)); });
+    bs.addEventListener("touchcancel", function (e) { var c = latest(s); if (c.g && c.g.touch) end(c, true, at(e)); });
+    bs.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "touch" || e.button !== 0 || !sheetMode() || s.closing) return;
+      fresh();
+      var t = e.target, hold = t.closest(".bs-grab,.bs-head");
+      if (!hold || t.closest(".bs-head button,.bs-head a,.bs-head input,.bs-head select")) return;
+      begin(s, e.clientX, e.clientY, t, false);
+      s.g.pid = e.pointerId;
+      // held by the grabber (or the head) itself: a pointer held by the sheet sends its click to the sheet, and a
+      // mouse's click on the grabber did nothing
+      try { hold.setPointerCapture(e.pointerId); } catch (_) { /* a pointer already gone */ }
+    });
+    bs.addEventListener("pointermove", function (e) {
+      var c = latest(s);
+      if (!c.g || c.g.touch || e.pointerId !== c.g.pid) return;
+      // no button is held: it was let go where this sheet could not hear it (a re-render mid-drag drops the capture)
+      if (!e.buttons) { end(c, true, at(e)); return; }
+      move(c, e.clientX, e.clientY, at(e));
+    });
+    bs.addEventListener("pointerup", function (e) { var c = latest(s); if (c.g && !c.g.touch && e.pointerId === c.g.pid) end(c, false, at(e)); });
+    bs.addEventListener("pointercancel", function (e) { var c = latest(s); if (c.g && !c.g.touch && e.pointerId === c.g.pid) end(c, true, at(e)); });
+    // a mouse's wheel in a narrow window: below the top the content does not scroll, so the wheel down raises the
+    // sheet to its top, where it does
+    bs.addEventListener("wheel", function (e) {
+      if (sheetMode() && !s.closing && s.cur && s.cur !== s.top && e.deltaY > 0) { e.preventDefault(); set(s, s.top, !still()); }
+    }, { passive: false });
+    // a drag that moved the sheet is not also a tap on what it began on
+    bs.addEventListener("click", function (e) {
+      if (s.swallow) { s.swallow = false; e.preventDefault(); e.stopPropagation(); return; }
+      if (e.target.closest("[data-bs-close]")) { e.preventDefault(); dismiss(s); }
+    }, true);
+    s.grab.addEventListener("click", function (e) { e.preventDefault(); cycle(s); });
+    s.scrim.addEventListener("click", function (e) { if (e.target === s.scrim && !s.closing) dismiss(s); });
+    if (s.body) s.body.addEventListener("scroll", function () {
+      s.bs.classList.toggle("bs-scrolled", s.body.scrollTop > 0); remember(s);
+    }, { passive: true });
+    // what changes the sheet's own height: a fold opened or closed
+    bs.addEventListener("toggle", function () { relayout(s); }, true);
+    bs.addEventListener("focusin", function (e) {
+      var field = e.target.matches && e.target.matches(FIELD);
+      if (field && sheetMode() && s.cur && s.cur !== s.top) set(s, s.top, !still());
+      // a field always; another focus when the app gives it as the sheet opens, or the keyboard moves it — not the one
+      // a re-render gives back (he may have scrolled on), nor a finger's
+      if (field || s.first || s.tab) bring(s, e.target);
+    });
+    bs.addEventListener("keydown", function (e) {
+      if (e.key !== "Tab") return;
+      s.tab = true; global.setTimeout(function () { s.tab = false; }, 0);
+      trap(s, e);
+    });
+  }
+
+  var ro = global.ResizeObserver ? new ResizeObserver(function (es) {
+    es.forEach(function (en) { var s = live.get(en.target); if (s) relayout(s); });
+  }) : null;
+  function watch(box) {
+    // the container lost its sheet without `close` (the app emptied it): the next one is a new opening
+    if (!global.MutationObserver) return null;
+    var mo = new MutationObserver(function () {
+      var m = memo.get(box);
+      if (m && m.open && !box.querySelector(":scope > .bs-scrim")) m.open = false;
+    });
+    mo.observe(box, { childList: true });
+    return mo;
+  }
+
+  function mount(scrim, opts) {
+    if (!scrim || !scrim.querySelector) return null;
+    style();
+    var had = live.get(scrim);
+    if (had) { if (opts) had.opts = opts; return had.api; }
+    var bs = scrim.querySelector(".bs");
+    if (!bs) return null;
+    var s = { scrim: scrim, bs: bs, box: scrim.parentNode, opts: opts || {}, d: {}, cur: "", h: 0, top: "",
+              body: bs.querySelector(".bs-body"), head: bs.querySelector(".bs-head"), grab: bs.querySelector(".bs-grab") };
+    if (!s.grab) {
+      s.grab = doc.createElement("button");
+      s.grab.type = "button"; s.grab.className = "bs-grab";
+      bs.insertBefore(s.grab, bs.firstChild);
+    }
+    s.grab.setAttribute("aria-label", L("שינוי גובה החלון", "Resize the sheet"));
+    s.grab.title = L("גרירה לשינוי הגובה, הקשה להגדלה", "Drag to resize, tap to grow");
+    if (!bs.hasAttribute("tabindex")) bs.tabIndex = -1;
+    s.api = {
+      el: bs, snap: function (n) { set(s, n, !still()); }, close: function () { close(scrim); },
+      at: function () { return s.cur; }, heights: function () { var o = {}; for (var k in s.d) o[k] = s.d[k]; o.screen = s.H; return o; },
+    };
+    live.set(scrim, s);
+    wire(s);
+    var key = scrim.getAttribute("data-bs-key") || "";
+    var m = s.box && memo.get(s.box);
+    var again = !!(key && m && m.open && m.key === key);
+    // what the open sheet was, read BEFORE this one's first `set` writes the memo over it (it wrote the new, empty
+    // list's scroll 0 there, and the re-render lost the place — the second reader's finding)
+    var was = again ? { cur: m.cur, top: m.top, scroll: m.scroll, ret: m.ret } : null, old = m && m.s;
+    s.ret = again ? was.ret : doc.activeElement;
+    if (s.box) {
+      if (!m) { m = { mo: watch(s.box) }; memo.set(s.box, m); }
+      m.key = key; m.open = true; m.s = s; m.ret = s.ret;
+    }
+    // the sheet this one replaced (the app re-rendered its container) is let go
+    if (old && old !== s && !old.scrim.isConnected) { if (ro) ro.unobserve(old.scrim); live.delete(old.scrim); }
+    opened = opened.filter(function (o) { return o.scrim.isConnected; }); opened.push(s);
+    measure(s);
+    if (ro) ro.observe(scrim);
+    s.first = !again; global.setTimeout(function () { s.first = false; }, 0);       // the app's own focus follows at once
+    if (again) {
+      // at its top it stays at its top, whatever that is now: more rows turn a FIT sheet into a FULL one
+      set(s, was.top ? s.top : sheetMode() && s.d[was.cur] != null ? was.cur : openName(s), false);
+      if (s.body && was.scroll && (!sheetMode() || s.cur === s.top)) {
+        s.body.scrollTop = was.scroll; s.bs.classList.toggle("bs-scrolled", s.body.scrollTop > 0); remember(s);
+      }
+      // a hand still on the sheet it replaced goes on moving this one, from where it is
+      if (old && old !== s && old.g && !old.closing) {
+        s.g = old.g; old.next = s;
+        if (s.g.mode === "drag") {
+          s.h = old.h; s.bs.style.height = s.h + "px"; dim(s, s.h);
+          s.bs.classList.add("bs-drag"); s.scrim.classList.add("bs-drag");
+        }
+      }
+    } else {
+      set(s, openName(s), false);
+      // the dialog takes the focus (no ring: .bs draws no outline), so Tab walks the sheet and never the page behind
+      // it; a focus the app gives its own content after mounting (a field, the chosen row) comes later and wins
+      if (!bs.contains(doc.activeElement)) { try { bs.focus({ preventScroll: true }); } catch (_) { /* an old engine */ } }
+      if (!still()) {                                               // in from below (a dialog: in place)
+        s.bs.classList.add("bs-still", "bs-out"); s.scrim.classList.add("bs-still", "bs-out");
+        void s.bs.offsetHeight;
+        s.bs.classList.remove("bs-still", "bs-out"); s.scrim.classList.remove("bs-still", "bs-out");
+      }
+    }
+    return s.api;
+  }
+
+  function close(target, then) {
+    var scrim = target && target.classList && target.classList.contains("bs-scrim") ? target
+      : target && target.querySelector ? target.querySelector(":scope > .bs-scrim") : null;
+    if (!scrim) { if (then) then(); return; }
+    var s = live.get(scrim), box = scrim.parentNode, m = box && memo.get(box);
+    if (m && (!s || m.s === s)) m.open = false;
+    if (!s) { scrim.remove(); if (then) then(); return; }
+    if (s.closing) return;
+    s.closing = true; s.g = null;
+    scrim.style.pointerEvents = "none";
+    opened = opened.filter(function (o) { return o !== s; });
+    var ret = s.ret;
+    if (ret && ret.isConnected && ret.focus && s.bs.contains(doc.activeElement)) { try { ret.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
+    var done = function () {
+      if (s.gone) return;
+      s.gone = true;
+      if (ro) ro.unobserve(scrim);
+      live.delete(scrim);
+      scrim.remove();
+      if (then) then();
+    };
+    if (still() || !scrim.isConnected) return done();
+    s.bs.classList.remove("bs-drag", "bs-still"); scrim.classList.remove("bs-drag", "bs-still");
+    s.bs.classList.add("bs-out"); scrim.classList.add("bs-out");
+    s.bs.addEventListener("transitionend", function (e) { if (e.target === s.bs && e.propertyName === "transform") done(); });
+    global.setTimeout(done, 400);
+  }
+
+  doc.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    for (var i = opened.length - 1; i >= 0; i--) {
+      var s = opened[i];
+      // handled: an app's own Escape (one that checks defaultPrevented) does not also act on this key
+      if (s.scrim.isConnected && !s.closing) { e.preventDefault(); dismiss(s); return; }
+    }
+  });
+  if (doc.head) style();
+
+  global.binaSheet = {
+    mount: mount,
+    close: close,
+    snap: function (scrim, name) { var s = live.get(scrim); if (s) set(s, name, !still()); },
+    state: function (scrim) { var s = live.get(scrim); return s ? { at: s.cur, h: s.h, heights: s.api.heights(), top: s.top } : null; },
+  };
+})(window);
+/* @bina-sheet:end */
 (() => {
   "use strict";
   // THE OFFICE'S LANGUAGE (context/dgo/platform-language.md, DGO-3321): every word on this screen is `L(he, en)`, the
@@ -38,7 +514,8 @@
     const text = await r.text();
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = null; }
-    if (!r.ok) throw new Error((body && body.error) || L("עזריה לא ענה כרגע. אפשר לנסות שוב.", "Azaria did not answer right now. You can try again."));
+    // (`status`: the door's own answer. An error without one, or a 5xx, says nothing of whether the act was done)
+    if (!r.ok) throw Object.assign(new Error((body && body.error) || L("עזריה לא ענה כרגע. אפשר לנסות שוב.", "Azaria did not answer right now. You can try again.")), { status: r.status });
     return body;
   }
   function ago(iso) {
@@ -242,7 +719,7 @@
   function argOf(e) {
     const a = e.input || e.args || e.arguments || {};
     if (typeof a === "string") return a.slice(0, 160);
-    for (const k of ["command", "cmd", "file_path", "path", "pattern", "url", "query", "description", "prompt"]) if (typeof a[k] === "string" && a[k]) return a[k].split("\n")[0].slice(0, 160);
+    for (const k of ["command", "cmd", "file_path", "path", "pattern", "url", "query", "description", "prompt"]) if (typeof a[k] === "string" && a[k]) return a[k].replace(/^\s*cd\s+\S+\s*\n\s*/, "").split("\n")[0].slice(0, 160);
     const s = JSON.stringify(a);
     return s === "{}" ? "" : s.slice(0, 160);
   }
@@ -268,15 +745,19 @@
   function toBlocks(events) {
     const out = [];
     let work = null, lastAt = NaN, failed = null;
+    const calls = new Map();                                        // call id → its step, the latest with that id
+    let turn = 0;
     // The office's Stop hook sent Claude back after its answer (the Claude door says so with a `hook` event): what
     // Claude writes next is the same turn going on, not a reply to anything new (DGO-2037, the HP: every answer came
     // twice, the second one unexplained). Said once, quietly, where it goes on — and only after that event: a slash
     // command or an image-only message also leaves no message of the person's, and they are not this (second reader).
     let hooked = false;
     const goesOn = (seq) => { if (hooked) { hooked = false; work = null; out.push({ k: "cont", key: `c${seq}` }); } };
-    const workAt = (seq, at) => {
+    // one event of Azaria's can carry the thinking, the words and the call: a row that opens with the thinking and the one
+    // that opens with the call are two rows, each with its own key (`r`) — under one key the first was never drawn
+    const workAt = (seq, at, r = "") => {
       goesOn(seq);
-      if (!work) { work = { k: "work", key: `w${seq}`, steps: [], from: Number.isFinite(lastAt) ? lastAt : at }; out.push(work); }
+      if (!work) { work = { k: "work", key: `w${seq}${r}`, steps: [], from: Number.isFinite(lastAt) ? lastAt : at }; out.push(work); }
       work.to = at;
       return work;
     };
@@ -284,24 +765,32 @@
       const seq = e.seq ?? out.length;
       const at = Date.parse(e.at || "");
       if (e.type === "hook") { hooked = true; continue; }
-      if (e.type === "turn.start") { hooked = false; if (failed) failed.goneOn = true; failed = null; }
+      if (e.type === "turn.start") { turn += 1; hooked = false; if (failed) failed.goneOn = true; failed = null; }
       if (Number.isFinite(at) && e.type !== "retry" && e.type !== "retry.start") lastAt = at;
       if (e.type === "user") {
         if (e.source && e.source !== "user") continue;
         if (!e.text || SYSTEM_MSG.test(e.text)) continue;
-        work = null; hooked = false; failed = null;
+        work = null; hooked = false; failed = null; turn += 1;
         // a conversation carried over from one that ran out of room opens with its summary: a note, not a bubble
         out.push(CONTINUED.test(e.text) ? { k: "sum", key: `s${seq}`, text: e.text } : { k: "u", key: `u${seq}`, seq: Number(seq), text: e.text });
       } else if (e.type === "assistant") {
         if (e.text && e.text.trim()) { goesOn(seq); work = null; out.push({ k: "a", key: `a${seq}`, text: e.text }); }
       } else if (e.type === "reasoning") {
-        if (e.text && e.text.trim()) workAt(seq, at).steps.push({ kind: "think", text: e.text });
+        if (e.text && e.text.trim()) workAt(seq, at, "r").steps.push({ kind: "think", seq, text: e.text });
       } else if (e.type === "tool.call") {
-        workAt(seq, at).steps.push({ kind: "tool", id: e.id, name: e.name || e.tool || "", arg: argOf(e), ok: null });
+        // Azaria's harness tells a call twice, in the model's message and again when it runs: one row, not a second one
+        // that never got a result
+        const same = e.id ? calls.get(e.id) : null, args = e.args ?? e.input ?? e.arguments ?? null;
+        if (same && same.ok === null && same.turn === turn) { if (same.args == null) { same.args = args; same.arg = argOf(e); } continue; }
+        const step = { kind: "tool", id: e.id, seq, turn, name: e.name || e.tool || "", arg: argOf(e), args, ok: null, out: null, cut: false };
+        workAt(seq, at).steps.push(step);
+        if (e.id) calls.set(e.id, step);
       } else if (e.type === "tool.result") {
-        for (let i = out.length - 1; i >= 0; i--) {
-          const t = out[i].k === "work" && out[i].steps.find((x) => x.kind === "tool" && x.id === e.id);
-          if (t) { t.ok = e.ok !== false; if (out[i] === work) work.to = at; break; }
+        const t = calls.get(e.id);
+        if (t) {
+          t.ok = e.ok !== false; t.out = typeof e.text === "string" ? e.text : "";
+          t.cut = e.cut === true || t.out.length === 8000;           // a Claude door from before `cut` stops there unsaid
+          if (work && work.steps.includes(t)) work.to = at;
         }
       } else if (e.type === "turn.end") {
         work = null;
@@ -353,15 +842,24 @@
   // «איפה שיחה יכולה לרוץ» — is where an API key is entered, and it had no address of its own: the owner was
   // sent a link to the app and still had to find the button, on a phone. `?pop=providers` opens it on load.
   // The two words are a WHITELIST, never a pass-through: a value out of a URL must not name any sheet it likes.
-  const ASKED_SHEET = { providers: "providers", account: "account" };
+  const ASKED_SHEET = { providers: "providers", account: "account", live: "live" };
   const PICK_KEY = "azaria.pick";                                    // the model chosen last, on this device
   let saved = null;
   try { const v = JSON.parse(localStorage.getItem(PICK_KEY) || "null"); if (v && (v.engine === "claude" || v.engine === "azaria")) saved = v; } catch { /* none */ }
+  const kept = store.get("azaria.drafts", {});                       // what was written and not sent, before this page (keepDraft)
   const st = {
     sessions: null, engines: {}, filter: "all", q: "", cur: asked ? null : "new", events: [], loadedFor: null, sig: "",
     drawer: false, pop: ASKED_SHEET[new URLSearchParams(location.search).get("pop") || ""] || null, models: null, pick: saved, sending: false, pending: null, error: "", asked,
-    draft: "", drafts: {}, openTools: new Set(), busy: { list: false, thread: false },
-    more: false, full: new Set(), loadingOld: false, outbox: null, popId: null,
+    draft: kept.new || "", drafts: { ...kept }, openTools: new Set(),
+    // the queue's strip (DGO-3521): when it was last changed here (conversation → time), the messages known to be read or
+    // taken back (their ids and names), what is being done to a message (id → act), the files of the ones sent from this
+    // page, when the run was first seen idle with messages waiting, and a send whose answer never came
+    qat: {}, qgone: new Set(), qbusy: new Map(), qfiles: new Map(), qidle: null, qopen: null,
+    tried: (() => { const t = store.get("azaria.tried", null); return t && t.id && t.rid ? { ...t, files: [] } : null; })(),
+    // the drafts as this page last read or wrote them, the files of the boxes not open, and when the open one was last read whole
+    onDisk: { ...kept }, filesOf: {}, readAt: null,
+    busy: { list: false, thread: false },
+    more: false, full: new Set(), loadingOld: false, outbox: null, popId: null, popPick: null,
     stream: { id: null, text: "", think: "" }, answers: {}, answering: null, editing: null, files: [],
     pins: new Set(store.get("azaria.pins", [])), seen: store.get("azaria.seen", null), providers: null, binding: null, keying: null, savingKey: false,
     // Claude's door takes a message at once and hands it to the app in the background (DGO-2044): the
@@ -379,7 +877,47 @@
   // it went: counted by sequence, not by how many there are, because both engines return a window of the
   // last 400 events, and the newest one pushes the oldest out.
   const lastSeq = (events) => { const e = events && events[events.length - 1]; const n = e ? Number(e.seq) : NaN; return Number.isFinite(n) ? n : -1; };
-  const arrived = (events, p) => (events || []).some((e) => e.type === "user" && (!e.source || e.source === "user") && Number(e.seq) > p.seq && !SYSTEM_MSG.test(e.text || ""));
+  // (by the name it was sent under where the event carries one: a message that waited before it is not this one)
+  const arrived = (events, p) => (events || []).some((e) => e.type === "user" && (!e.source || e.source === "user") && Number(e.seq) > p.seq && !SYSTEM_MSG.test(e.text || "") && (!p.rid || !e.rid || e.rid === p.rid));
+  // THE BOX (DGO-3521: «בחיים אני לא מאבד הודעה»). What he wrote and did not send, of each conversation: its words on this
+  // device too, so a page that reloads, or that the phone closed, gives them back; its files while the page lives. While a
+  // sent message is edited, what was in the box before it waits aside (`editing.draft`, `editing.files`); an edit he
+  // walks away from is kept with it.
+  const boxWords = () => (!st.editing ? st.draft : (st.draft || "").trim() && st.draft !== st.editing.text ? [st.draft, st.editing.draft].filter(Boolean).join("\n\n") : st.editing.draft) || "";
+  const boxFiles = () => (st.editing ? [...st.files, ...st.editing.files] : st.files);
+  // On the device the words of a send stay until its answer came, before what he has written since. Only what this page
+  // changed is written: another page of his, with an older box, does not take away what this one holds.
+  function keepDraft(id, text) {
+    st.drafts[id] = text || "";
+    const words = [st.outbox && st.outbox.own && st.outbox.id === id ? st.outbox.text : "", (text || "").trim() ? text : ""].filter(Boolean).join("\n\n");
+    if (words === (st.onDisk[id] || "")) return;
+    st.onDisk[id] = words;
+    const all = store.get("azaria.drafts", {});
+    delete all[id];
+    if (words) all[id] = words;
+    store.set("azaria.drafts", Object.fromEntries(Object.entries(all).slice(-100)));
+  }
+  // Words and files that come back — a send that failed, a message taken back out of the queue — before what stands in
+  // that conversation's box, never over it, and once. Answers whether that box is the open one.
+  function putBack(id, text, files = []) {
+    const here = (st.cur || "new") === id, was = (here ? (st.editing ? st.editing.draft : st.draft) : st.drafts[id]) || "";
+    const next = !text || was === text || was.startsWith(`${text}\n\n`) ? was : [text, was.trim()].filter(Boolean).join("\n\n");
+    const join = (old) => [...files, ...(old || []).filter((f) => !files.includes(f))].slice(0, 10);
+    if (here && st.editing) { st.editing.draft = next; st.editing.files = join(st.editing.files); }
+    else if (here) { st.draft = next; st.files = join(st.files); }
+    else st.filesOf[id] = join(st.filesOf[id]);
+    keepDraft(id, here ? boxWords() : next);
+    return here;
+  }
+  // The box goes with him to the conversation that takes this one's place (a new one, a new version of an edited one)
+  function moveBox(from, to) {
+    const words = boxWords(), files = boxFiles();
+    st.editing = null; st.draft = ""; st.files = [];
+    keepDraft(from, ""); keepDraft(to, words); st.filesOf[to] = files;
+  }
+  // A send that has no answer yet, or never got one: remembered on the device under the name it went by (triedIn)
+  function trying(t) { st.tried = t; store.set("azaria.tried", t && { id: t.id, rid: t.rid, text: t.text, n: t.n, at: t.at }); }
+  const uid = () => { try { return crypto.randomUUID(); } catch { return [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join(""); } };
   const sessionOf = (id) => (st.sessions || []).find((s) => s.id === id) || null;
   // a Claude conversation's app (its row says it), sent with every call about it: the door then asks that app first,
   // whatever it still remembers (second reader, DGO-2036)
@@ -444,7 +982,7 @@
   // What the official app's composer offers (DGO-2575, apps/bina-claude/COMPOSER-MAP.md): its models — the app's own
   // live catalog, as its Claude door reads it — each one's effort levels, and its five run modes. Until the door has
   // answered, the list measured on the app (2026-11-25) stands in, so the menus are never empty.
-  const EFFORT_HE = { low: L("נמוכה", "Low"), medium: L("בינונית", "Medium"), high: L("גבוהה", "High"), xhigh: L("אקסטרה", "Extra"), max: L("מקס", "Max") };
+  const EFFORT_HE = { off: L("כבויה", "Off"), minimal: L("מינימלית", "Minimal"), low: L("נמוכה", "Low"), medium: L("בינונית", "Medium"), high: L("גבוהה", "High"), xhigh: L("אקסטרה", "Extra"), max: L("מקס", "Max") };
   // a mode's name in the office's language (`name`); the app's own English name beside it in a Hebrew office (`en`)
   const MODES = [
     { id: "auto", he: "אוטומטי", en: "Auto", ds: L("Claude מחליט לבד מה דורש אישור", "Claude decides what needs approval") },
@@ -527,6 +1065,9 @@
       <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
       <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></symbol>
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+      <!-- עזריה לייב (DGO-4099, the owner's msg 7598): Azaria's mark, the one standing line, and then an 8 standing up,
+           drawn as an infinity's one stroke — read together, «18» -->
+      <symbol id="i-live" viewBox="0 0 24 24"><line x1="6" y1="4" x2="6" y2="20"/><path d="M15.5 12C18.5 9.2 19.6 7.6 19.6 6.3C19.6 4.9 17.8 4 15.5 4C13.2 4 11.4 4.9 11.4 6.3C11.4 7.6 12.5 9.2 15.5 12C18.5 14.8 19.6 16.4 19.6 17.7C19.6 19.1 17.8 20 15.5 20C13.2 20 11.4 19.1 11.4 17.7C11.4 16.4 12.5 14.8 15.5 12Z"/></symbol>
     </svg>`;
   const el = { side: document.getElementById("side"), chips: document.getElementById("chips"), rows: document.getElementById("rows"), foot: document.getElementById("foot"),
                top: document.getElementById("top"), body: document.getElementById("body"), cwrap: document.getElementById("cwrap"), pop: document.getElementById("pop"), q: document.getElementById("q"),
@@ -622,7 +1163,93 @@
         <span class="who"><b>Claude</b><small><span class="dot ${dot}"></span>${state}</small></span></button>
       <button type="button" class="acct" data-act="providers" title="${L("ספקים, מחשבים ויישומים — איפה שיחה יכולה לרוץ", "Providers, computers and apps — where a conversation can run")}">
         <span class="avatar" aria-hidden="true">${ic("sliders", "sm")}</span>
-        <span class="who"><b>${L("איפה זה רץ", "Where it runs")}</b><small>${L("ספקים, מחשבים ויישומים", "Providers, computers and apps")}</small></span></button>`;
+        <span class="who"><b>${L("איפה זה רץ", "Where it runs")}</b><small>${L("ספקים, מחשבים ויישומים", "Providers, computers and apps")}</small></span></button>
+      <button type="button" class="acct" data-act="live" title="${L("עזריה לייב — פרוטוקול השבת, כל יום", "Azaria Live — the Shabbat protocol, every day")}">
+        <span class="avatar" aria-hidden="true">${ic("live", "sm")}</span>
+        <span class="who"><b>${L("עזריה לייב", "Azaria Live")}</b><small>${liveLine()}</small></span></button>`;
+  }
+  // ── עזריה לייב (DGO-4099) ─────────────────────────────────────────────────────────────────────────────
+  // The owner, msg 7598: the Shabbat protocol as a standing feature — on, the day is a 24-hour cycle from 18:00 cut ten
+  // by ten, and a guard keeps the set session working on the slot of the moment, its whole time. The screen shows the
+  // switch, the slot now, the session and what the guard last did, and the hundred slots; the office does the rest.
+  const LIVE_PHASES = {
+    idea: L("הרעיון", "The idea"), "owner-will": L("רצון הבעלים", "Owner will"), context: L("בניית הקשר", "Context"),
+    "action-plan": L("פעולה נמרצת", "Aggressive action"), repair: L("תיקון וניקוי", "Repair and cleanup"),
+    consolidation: L("איחוד", "Consolidation"), finality: L("סופיות", "Finality"), glim: L("גלים — הממשק", "Glim — the interface"),
+    basic: L("בסיס", "Basic"), kinghood: L("מלכות", "Kinghood"),
+  };
+  const LIVE_SES = { running: L("עובד", "working"), idle: L("ממתין", "idle"), waiting: L("מחכה לתשובה", "waiting for an answer"),
+    starting: L("עולה", "starting"), queued: L("בתור", "queued"), failed: L("לא עלה", "did not start"), gone: L("איננו", "gone"), none: L("אין", "none") };
+  // what the guard did on its last tick, in the office's language (the log keeps its own line: the tooltip)
+  const LIVE_DID = {
+    worked: L("הסשן עובד על המשבצת", "The session is working on the slot"),
+    waiting: L("ממתין לסשן שעולה", "Waiting for a session that is starting"),
+    nudged: L("הסשן לא כתב במשבצת — השומר שלח לו את ההקשר, השאלה והקובץ שלה", "The session wrote nothing in the slot — the guard sent it the slot's context, question and file"),
+    nudge_failed: L("השומר ניסה למסור לסשן את המשבצת וזה לא נמסר — ינסה שוב בעוד 5 דקות", "The guard tried to hand the session the slot and it was not delivered — again in 5 minutes"),
+    opened: L("השומר פתח סשן חדש למשבצת", "The guard opened a new session for the slot"),
+    opened_queued: L("השומר פתח סשן חדש למשבצת — הוא בתור ועוד לא התחיל", "The guard opened a new session for the slot — it is queued, not started yet"),
+    open_failed: L("השומר ניסה לפתוח סשן למשבצת ולא הצליח — ינסה שוב בעוד 5 דקות", "The guard tried to open a session for the slot and could not — again in 5 minutes"),
+  };
+  function liveLine() {
+    const v = st.live;
+    if (!v) return L("בודק…", "Checking…");
+    if (v.failed) return L("לא ידוע כרגע", "Not known right now");
+    if (!v.live) return `<span class="dot"></span>${L("כבוי", "Off")}`;
+    const n = v.now, ok = v.last && v.last.ok && n && v.last.slot === n.n;
+    return n ? `<span class="dot ${ok ? "ok" : "run"}"></span>${L(`דלוק · משבצת ${n.n}`, `On · slot ${n.n}`)}`
+      : `<span class="dot ok"></span>${L(`דלוק · המחזור מתחיל ב-${v.at}`, `On · the cycle starts at ${v.at}`)}`;
+  }
+  function liveSheet() {
+    const v = st.live;
+    let h = sheetOpen("live", L("עזריה לייב", "Azaria Live"), "live", L("עזריה לייב", "Azaria Live"), { open: "full" });
+    if (!v) return h + `<div class="typing" role="status"><span class="dot run"></span>${L("בודק…", "Checking…")}</div>` + sheetShut();
+    if (v.failed) return h + `<p class="why">${L("לא ידוע כרגע: עזריה לייב לא ענה. אפשר לפתוח שוב בעוד רגע.", "Not known right now: Azaria Live did not answer. You can open it again in a moment.")}</p>` + sheetShut();
+    h += `<button type="button" class="live-switch" role="switch" aria-checked="${!!v.live}" data-act="live-toggle"${st.liveBusy ? " disabled" : ""}>
+        <span class="live-mark" aria-hidden="true">${ic("live")}</span>
+        <span class="who"><b>${v.live ? L("דלוק", "On") : L("כבוי", "Off")}</b><small>${L(`מחזור של 24 שעות מ-${esc(v.at || "18:00")} · 10 × 10 משבצות · שומר על כל משבצת`, `A 24-hour cycle from ${esc(v.at || "18:00")} · 10 × 10 slots · a guard on every slot`)}</small></span>
+        <span class="knob" aria-hidden="true"></span></button>`;
+    const n = v.now;
+    if (n) {
+      const last = v.last || {}, ses = v.session || {};
+      const sesState = last.slot === n.n ? last.session_state : "";
+      h += `<div class="live-now">
+          <div class="live-slot"><b>${L("משבצת", "Slot")} ${esc(n.n)}</b><span><bdi dir="ltr">${esc(n.starts.slice(11, 16))}–${esc(n.ends.slice(11, 16))}</bdi> · ${L(`נשארו ${n.left_min} דק׳`, `${n.left_min} min left`)}</span></div>
+          <div class="live-lens">${L("שלב", "Phase")} ${n.phase} «${esc(LIVE_PHASES[liveKey(n.phase)] || n.phase_name)}» ${L("דרך", "through")} «${esc(LIVE_PHASES[n.lens] || n.lens)}»</div>
+          ${n.question ? `<p class="live-q" dir="auto">${esc(n.question)}</p>` : ""}
+          <div class="live-facts">
+            <span><span class="dot ${n.written ? "ok" : "wait"}"></span>${n.written ? L(`הקובץ נכתב ב-${esc(n.written)}`, `The file written at ${esc(n.written)}`) : n.opened ? L("הקובץ לא נכתב במשבצת הזאת", "The file not written in this slot") : L("הקובץ עוד לא נפתח", "The file not opened yet")}</span>
+            <span><span class="dot ${sesState === "running" ? "ok" : sesState ? "wait" : ""}"></span>${ses.id ? L(`הסשן ${esc(String(ses.id).slice(0, 14))}… · ${LIVE_SES[sesState] || L("לא נבדק עדיין", "not checked yet")}`, `Session ${esc(String(ses.id).slice(0, 14))}… · ${LIVE_SES[sesState] || "not checked yet"}`) : L("אין עדיין סשן מוגדר", "No session set yet")}</span>
+          </div>
+          ${last.slot === n.n && LIVE_DID[last.kind] ? `<p class="why" title="${esc(last.did || "")}">${L("השומר", "The guard")} <bdi dir="ltr">${esc(String(last.at || "").slice(11, 16))}</bdi>: ${LIVE_DID[last.kind]}</p>` : ""}
+        </div>`;
+    } else if (v.live) {
+      h += `<p class="why">${L(`אין עכשיו משבצת: המחזור הבא מתחיל ${esc(String(v.run.start).slice(0, 16).replace("T", " "))}.`, `No slot now: the next cycle starts ${esc(String(v.run.start).slice(0, 16).replace("T", " "))}.`)}</p>`;
+    }
+    if ((v.cells || []).length) {
+      const c = v.count || {};
+      h += `<div class="ogrp">${L("100 המשבצות", "The hundred slots")} · ${L(`עבדו ${c.worked || 0} · חלקי ${c.thin || 0} · ריק ${c.empty || 0}`, `worked ${c.worked || 0} · thin ${c.thin || 0} · empty ${c.empty || 0}`)}</div>
+        <div class="live-grid" role="img" aria-label="${L(`100 משבצות: עבדו ${c.worked || 0}, חלקי ${c.thin || 0}, ריק ${c.empty || 0}, עוד ${c.future || 0}`, `100 slots: worked ${c.worked || 0}, thin ${c.thin || 0}, empty ${c.empty || 0}, to come ${c.future || 0}`)}">
+        ${v.cells.map((x) => `<i class="s-${esc(x.state)}" title="${esc(x.n)} · ${esc(x.starts)}–${esc(x.ends)} · ${esc(LIVE_PHASES[x.lens] || x.lens)}"></i>`).join("")}</div>
+        <div class="live-key"><span><i class="s-worked"></i>${L("עבדה", "Worked")}</span><span><i class="s-thin"></i>${L("חלקית", "Thin")}</span><span><i class="s-empty"></i>${L("ריקה", "Empty")}</span><span><i class="s-now"></i>${L("עכשיו", "Now")}</span><span><i class="s-future"></i>${L("עוד", "To come")}</span></div>`;
+    }
+    if ((v.log || []).length) h += `<div class="ogrp">${L("מה השומר עשה", "What the guard did")}</div><pre class="live-log" dir="ltr">${esc(v.log.join("\n"))}</pre>`;
+    return h + sheetShut(`<button type="button" class="btn sm" data-act="close">${L("סיום", "Done")}</button>`);
+  }
+  const liveKey = (p) => ["", "idea", "owner-will", "context", "action-plan", "repair", "consolidation", "finality", "glim", "basic", "kinghood"][p] || "";
+  async function loadLive() {
+    try { st.live = await api("live"); }
+    catch (e) { if (!st.live) st.live = { failed: true }; }
+    renderFoot();
+    if (st.pop === "live" && !st.liveBusy) render(["pop"]);
+  }
+  async function toggleLive() {
+    if (!st.live || st.liveBusy) return;
+    st.liveBusy = true; render(["pop"]);
+    try { st.live = await api("live", { method: "POST", body: JSON.stringify({ on: !st.live.live }) }); toast(st.live.live ? L("עזריה לייב דלוק", "Azaria Live is on") : L("עזריה לייב כבוי", "Azaria Live is off")); }
+    catch (e) { toast(e.message); }
+    st.liveBusy = false;
+    renderFoot();
+    render(["pop"]);
   }
 
   // ── the conversation ─────────────────────────────────────────────────────────────────────────
@@ -669,6 +1296,55 @@
   const isGateway = (g) => { const ms = (g && g.models) || []; return ms.filter((m) => String(m.id).includes("/")).length * 2 > ms.length; };
   // a model as the sheet and the pill say it: «Muse Glimmer 1.5» (its company is the fold it sits in), «Qwen 3.5 · 4B»
   const shownModel = (m) => prettyModel(m.id) || String(m.name || "").replace(/^[^:/]{1,40}:\s+/, "") || m.id;
+  // THE LEVEL, BESIDE THE MODEL (DGO-3922, msg 6716: «מבט מלא על כל הספקים המודלים והמצבים»): how long a model thinks before
+  // it answers, from the levels its provider gives it. A new conversation with none chosen starts on the DGO's own — its
+  // default model's, else «אקסטרה» (msg 6712, 7139), or the nearest below it the model has. A model on a computer of the
+  // office keeps its own: there a level is minutes of waiting.
+  const modelOfChoice = (c) => { const g = ((st.models && st.models.azaria && st.models.azaria.groups) || []).find((x) => x.id === (c && c.provider)); return g && (g.models || []).find((x) => x.id === c.model); };
+  const levelsOf = (m) => (m && m.reasoning && Array.isArray(m.reasoning.efforts) ? m.reasoning.efforts.filter((e) => e && e.id) : []);
+  function startLevel(c) {
+    const has = new Set(levelsOf(modelOfChoice(c)).map((e) => e.id)), d = st.models && st.models.azaria && st.models.azaria.default;
+    if (d && d.provider === c.provider && d.model === c.model && has.has(d.reasoningEffort)) return d.reasoningEffort;
+    return isLocal(c.provider) ? null : ["xhigh", "high", "medium", "low"].find((e) => has.has(e)) || null;
+  }
+  // the level a choice goes with: its own when its model still has it, else — for a new conversation — the one above
+  const levelOf = (c, fresh = true) => (!c || c.engine === "claude" ? null : c.effort && levelsOf(modelOfChoice(c)).some((e) => e.id === c.effort) ? c.effort : fresh ? startLevel(c) : null);
+  const levelName = (e) => EFFORT_HE[e] || e;
+  const levelRow = (c, fresh = true) => {
+    const ls = levelsOf(modelOfChoice(c)), now = levelOf(c, fresh);
+    return ls.length ? `<div class="lvl"><span class="lvl-n">${L("רמת החשיבה", "Thinking level")}</span><div class="seg" role="radiogroup" aria-label="${L("רמת החשיבה", "Thinking level")}">${ls.map((e) => `<button type="button" role="radio" aria-checked="${now === e.id}" data-pick='${esc(JSON.stringify({ engine: "azaria", provider: c.provider, model: c.model, effort: e.id }))}'>${esc(EFFORT_HE[e.id] || e.name || e.id)}</button>`).join("")}</div></div>` : "";
+  };
+  // the same model tapped again keeps the level it has
+  const keepLevel = (pick, now) => (pick && !pick.effort && pick.engine === "azaria" && now && now.effort && now.provider === pick.provider && now.model === pick.model ? { ...pick, effort: now.effort } : pick);
+  // a conversation's own model and level, as a choice
+  const choiceOf = (s) => (s && s.model && s.model.provider ? { engine: "azaria", provider: s.model.provider, model: s.model.model, ...(s.model.reasoningEffort || s.model.effort ? { effort: s.model.reasoningEffort || s.model.effort } : {}) } : null);
+  async function setModel(id, pick) {
+    const s = sessionOf(id), level = levelOf(pick), now = choiceOf(s);
+    if (!s || (now && now.provider === pick.provider && now.model === pick.model && (now.effort || null) === level)) return;
+    try {
+      await api(`sessions/${encodeURIComponent(id)}/model`, { method: "POST", body: JSON.stringify({ provider: pick.provider, model: pick.model, ...(level ? { effort: level } : {}) }) });
+      const row = sessionOf(id) || s;                                          // the list may have been read again meanwhile
+      row.model = { provider: pick.provider, model: pick.model, ...(level ? { reasoningEffort: level } : {}) };
+      render(["list", "top", "composer"]); toast(`${L("מהתשובה הבאה", "From the next answer")}: ${placeName({ engine: "azaria", provider: pick.provider, model: pick.model })}${level ? ` · ${levelName(level)}` : ""}`);
+    } catch (e) { toast(e.message); }
+  }
+  // the model just chosen, marked where it stands, with its levels under it: the list keeps its place and its search
+  function showLevels(c) {
+    for (const o of el.pop.querySelectorAll(".provs .opt[data-pick]")) {
+      let p = null; try { p = JSON.parse(o.dataset.pick); } catch { /* a button this page wrote */ }
+      const on = !!p && p.engine === "azaria" && p.provider === c.provider && p.model === c.model;
+      o.setAttribute("aria-checked", String(on));
+      if (o.nextElementSibling && o.nextElementSibling.classList.contains("lvl")) o.nextElementSibling.remove();
+      if (on) o.insertAdjacentHTML("afterend", levelRow(c));
+    }
+  }
+  // A provider's models as a person chooses among them (msg 6530): the best rated first (`score`, the door's
+  // model-facts.mjs), then the ones the index does not rate, the newest first by the numbers of their names.
+  // A release's date is no version («Mistral Small 2603», «Deep Research (04-2026)»).
+  const versionOf = (m) => shownModel(m).replace(/\([^)]*\)|\d{4,}/g, "").replace(/^\D+/, "");
+  const byScore = (ms) => [...ms].sort((a, b) => (b.score || 0) - (a.score || 0)
+    || versionOf(b).localeCompare(versionOf(a), "en", { numeric: true })
+    || shownModel(a).localeCompare(shownModel(b), "en", { numeric: true }));
   function twoWays(choice) {
     const groups = (st.models && st.models.azaria && st.models.azaria.groups) || [], k = modelKey(choice.model);
     const g = groups.find((x) => x.id === choice.provider);
@@ -699,11 +1375,11 @@
       const g = (ch.engine === "azaria" && ch.provider && !isLocal(ch.provider) && cloud.find((x) => x.id === ch.provider))
         || (d && cloud.find((x) => x.id === d.provider && routable(x.id))) || cloud.find((x) => routable(x.id)) || cloud[0];
       const m = ch.provider === g.id && ch.model ? ch.model : d && d.provider === g.id ? d.model : g.pick || g.models[0].id;
-      out.push({ key: "cloud", pick: { engine: "azaria", provider: g.id, model: m }, icon: "zap", name: L("עזריה", "Azaria"), sub: `${g.name || g.id} · ${L("בענן", "in the cloud")}`, ok: routable(g.id) });
+      out.push({ key: "cloud", pick: keepLevel({ engine: "azaria", provider: g.id, model: m }, ch), icon: "zap", name: L("עזריה", "Azaria"), sub: `${g.name || g.id} · ${L("בענן", "in the cloud")}`, ok: routable(g.id) });
     }
     for (const g of groups.filter((x) => isLocal(x.id))) {
       const m = ch.provider === g.id && ch.model ? ch.model : d && d.provider === g.id ? d.model : g.pick || g.models[0].id;
-      out.push({ key: g.id, pick: { engine: "azaria", provider: g.id, model: m }, icon: "cpu", name: L("עזריה", "Azaria"), sub: `${L("מקומי", "local")} · ${computerName(g.id)}`, ok: routable(g.id) });
+      out.push({ key: g.id, pick: keepLevel({ engine: "azaria", provider: g.id, model: m }, ch), icon: "cpu", name: L("עזריה", "Azaria"), sub: `${L("מקומי", "local")} · ${computerName(g.id)}`, ok: routable(g.id) });
     }
     // every Claude app of the office: the first, and each further account (DGO-1920 instances)
     for (const c of claudes()) out.push({ key: `claude:${c.id}`, pick: { engine: "claude", app: c.id }, icon: "msg", name: claudeName(c.id),
@@ -764,7 +1440,7 @@
        <button type="button" class="opt" data-act="${s.archived ? "unarchive" : "archive"}" data-id="${esc(s.id)}">${ic("trash")}<span class="nm">${s.archived ? L("החזרה מהארכיון", "Restore from the archive") : L("העברה לארכיון", "Move to the archive")}</span><span class="ds">${s.archived ? L("השיחה תחזור לרשימה", "The conversation returns to the list") : L("השיחה יוצאת מהרשימה ונשמרת בארכיון; אפשר להחזיר אותה בכל רגע", "The conversation leaves the list and is kept in the archive; it can come back at any time")}</span></button>`
     : `<a class="opt" href="${esc(officialClaude(s.app))}" target="${outTarget}" rel="noopener">${ic("ext")}<span class="nm">${L("פתיחה ביישום הרשמי", "Open in the official app")}</span><span class="ds">${L("שינוי שם, ארכיון והרשאות של שיחת Claude נעשים שם", "A Claude conversation is renamed, archived and given permissions there")}</span></a>`;
   const outboxHTML = (o) => `<div class="msg-u" dir="auto">${esc(o.text)}</div>
-    <div class="typing" role="status"><span class="dot run"></span>${o.claude ? L("שולחים ל-Claude…", "Sending to Claude…") : L("שולחים לעזריה…", "Sending to Azaria…")}</div>`;
+    <div class="typing" role="status">${work(!o.claude)}${o.claude ? L("שולחים ל-Claude…", "Sending to Claude…") : L("שולחים לעזריה…", "Sending to Azaria…")}</div>`;
   function renderBody() {
     if ((st.cur === "new" || !st.cur) && st.outbox && st.outbox.id === "new") {
       el.body.className = "thread";
@@ -798,6 +1474,24 @@
   const view = { col: null, nodes: new Map(), for: null };
   const nodeOf = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
   const info = (key, html) => ({ k: "info", key, html });
+  // AZARIA AT WORK is his line man, not a dot (DGO-4096, the owner's msgs 7588 and 7591): his mark — one standing
+  // line — opens into a figure, does one small thing and closes into the mark again (web/lineman.js). A working row
+  // is redrawn with every word of the stream, and a figure born with its row would start again each time: so there
+  // is ONE figure for the page, and a redraw only gives it its seat. Claude's rows, and a page that did not load the
+  // engine, keep the dot. Every working row is drawn in the conversation's body, so that is all the screen watches;
+  // a message sent while he works draws a second row under the first, and he stays in the first — the second stands
+  // as the mark (app.css, .lm:empty).
+  const linemanOn = !!(window.Lineman && window.MutationObserver);   // both, or the dot: a seat nobody fills would stand still for ever
+  const work = (azaria) => (azaria && linemanOn ? `<span class="lm" aria-hidden="true"></span>` : `<span class="dot run"></span>`);
+  let lineman = null;
+  const linemanRound = {};   // his ten loops are one round for the page: a figure that follows another goes on where it stopped
+  function seatLineman() {
+    const seat = el.body.querySelector(".lm");
+    if (!seat) { if (lineman) { lineman.stop(); lineman = null; } return; }
+    if (!lineman) lineman = window.Lineman.mount(document.createElement("span"), { round: linemanRound });
+    if (lineman.el.parentNode !== seat) seat.replaceChildren(lineman.el);
+  }
+  if (linemanOn) new MutationObserver(seatLineman).observe(el.body, { childList: true, subtree: true });
   function patchThread(blocks) {
     const col = view.col, keep = new Set();
     let prev = null;
@@ -808,8 +1502,11 @@
         const fresh = nodeOf(blockHTML(b));
         if (!fresh) continue;
         fresh.dataset.key = b.key;
-        if (n) n.el.replaceWith(fresh);
-        n = { el: fresh, sig };
+        // a turn that works adds a step every few seconds: the steps that did not change stay the same elements, with the
+        // words he is selecting in them and the button he stands on
+        const kept = n && b.k === "work" && patchWork(n.el, fresh);
+        if (n && !kept) n.el.replaceWith(fresh);
+        n = { el: kept ? n.el : fresh, sig };
         view.nodes.set(b.key, n);
       }
       const want = prev ? prev.nextSibling : col.firstChild;
@@ -818,12 +1515,30 @@
     }
     for (const [k, n] of view.nodes) if (!keep.has(k)) { n.el.remove(); view.nodes.delete(k); }
   }
+  function patchWork(el, fresh) {
+    const [row, list] = el.children, [row2, list2] = fresh.children;
+    if (!list || !list2) return false;
+    el.className = fresh.className;
+    // his seat stands empty in a fresh header and holds him in the one on the screen (seatLineman): the two are compared
+    // without him, or a header that did not change would be written again with every step (DGO-4096)
+    const bare = (r) => { const s = r.querySelector(".lm"); if (!s || !s.firstChild) return r; const c = r.cloneNode(true); c.querySelector(".lm").replaceChildren(); return c; };
+    if (!bare(row).isEqualNode(row2)) { row.innerHTML = row2.innerHTML; row.setAttribute("aria-expanded", row2.getAttribute("aria-expanded")); }
+    const rows = [...list2.children];
+    rows.forEach((li, i) => { const old = list.children[i]; if (!old) list.appendChild(li); else if (!old.isEqualNode(li)) old.replaceWith(li); });
+    while (list.children.length > rows.length) list.lastElementChild.remove();
+    return true;
+  }
   const opened = (key) => st.openTools.has(`${st.cur}:${key}`);
+  // a step is known by its own event, and a work row is open while any of its steps' keys is: the row's own key is its
+  // FIRST step, which changes when older history loads above it or the last-400 window moves on in a long turn
+  const stepKey = (s) => `t${s.seq}.${s.id || ""}`;
+  const workKeys = (b) => b.steps.map((s) => `w${s.seq}${s.kind === "think" ? "r" : ""}`);
+  const openedWork = (b) => opened(b.key) || (st.openTools.size > 0 && workKeys(b).some(opened));
   function sigOf(b) {
     switch (b.k) {
       case "u": return `u|${b.editable ? 1 : 0}|${b.text}`;
       case "a": return `a|${b.acts || ""}|${b.last ? 1 : 0}|${b.text}`;
-      case "work": return `w|${b.live ? 1 : 0}|${opened(b.key) ? 1 : 0}|${workLabel(b).text}|${b.steps.length}|${b.steps.map((s) => (s.ok === null ? "-" : s.ok ? "+" : "x")).join("")}`;
+      case "work": return `w|${b.live ? 1 : 0}|${openedWork(b) ? 1 : 0}|${workLabel(b).text}|${b.steps.length}|${b.steps.map((s) => (s.ok === null ? "-" : s.ok ? "+" : "x") + (opened(stepKey(s)) ? `o${(s.out || "").length}${opened(stepKey(s) + "+a") ? "a" : ""}${opened(stepKey(s) + "+o") ? "w" : ""}` : "")).join("")}`;
       case "sum": return `s|${opened(b.key) ? 1 : 0}|${b.text.length}`;
       case "err": case "warn": return `${b.k}|${b.retry ? 1 : 0}|${b.goneOn ? 1 : 0}|${b.soon ? 1 : 0}|${b.on ? `${b.on.to.provider}/${b.on.to.model}` : ""}|${b.text}`;
       case "live": return `l|${b.secs}|${b.think.length}|${b.text}`;
@@ -872,6 +1587,8 @@
     // one model's per-minute ceiling first: its 429 may carry «401» in a number (a retry delay, a quota value)
     const cap = capOf(t);
     if (cap) return capHe(cap);
+    // a provider that serves no request of this DGO's now, whatever status it says it under (402, Z.ai's 429, Anthropic's 400)
+    if (/^\W*(?:\w+: ?)?402\b|insufficient[ _]balance|credit balance is too low|please recharge|credits are depleted/i.test(t)) return L("ספק המודל סירב לבקשה. אפשר לבחור מודל אחר.", "The model provider refused the request. You can choose another model.");
     if (/401|unauthori[sz]ed|api[ _-]?key|credential|authentication/i.test(t)) return L("ספק המודל לא קיבל את המפתח.", "The model provider did not accept the key.");
     if (/429|rate.?limit|quota|too many requests|overloaded|529/i.test(t)) return L("ספק המודל עמוס או שהמכסה נגמרה.", "The model provider is overloaded, or the quota ran out.");
     if (/timed? ?out|timeout|deadline/i.test(t)) return L("ספק המודל לא ענה בזמן.", "The model provider did not answer in time.");
@@ -895,6 +1612,65 @@
     const shown = /bash|shell|exec|command/i.test(s.name) ? a.replace(/^\s*cd\s+\S+\s*&&\s*/, "") : a;
     return `<span class="mono" dir="ltr">${esc(shown)}</span>`;
   }
+  // ONE STEP, OPENED (DGO-4001, the owner's voice msg 6657: «אני פותח, אני רואה בדיוק את הפקודות שהוא הריץ, אני רואה את
+  // התוצאה של הפקודות»). The row is a button; under it, the whole of what was asked — a command as it was run, an edit
+  // as the lines it took away and put in — and what came back, a failure's own words with it. Both were in the events
+  // all along, and only the row's one cut line was shown. Built when it is opened: a long turn has hundreds of them.
+  function stepRow(s, key, live) {
+    const open = opened(key);
+    return `<li class="st${open ? " open" : ""}"><button type="button" class="stb" data-act="tools" data-step="1" data-key="${esc(`${st.cur}:${key}`)}" aria-expanded="${open}">${ic(STEP_IC(s.name), "sm")}<span class="step${s.ok === false ? " bad" : ""}" title="${esc(s.arg || s.name)}">${stepHTML(s)}</span>${s.ok === false ? `<span class="badge">${L("נכשל", "Failed")}</span>` : ""}${ic("left", "sm chev")}</button>${open ? stepOpen(s, key, live) : ""}</li>`;
+  }
+  const STEP_LINES = 12, STEP_LINE = 400;                          // an opened box: its first lines, before «הצג הכל»
+  const STEP_MOST = 60000, STEP_ROWS = 2000;                       // …and at most, whole: a phone draws no megabyte
+  // a terminal's colours and cursor moves are not words
+  const plainOut = (t) => String(t || "").replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "").replace(/\r\n?/g, "\n").replace(/^\n+/, "").trimEnd();
+  // the pairs an edit is told in, by the tools of both engines
+  const EDIT_PAIRS = [["old_string", "new_string"], ["old_str", "new_str"], ["old_text", "new_text"], ["oldText", "newText"], ["search", "replace"]];
+  const first = (a, keys) => keys.map((k) => a[k]).find((x) => typeof x === "string" && x);
+  // what a step was asked: {label, file, rows: [[class, text]]} — null when it was given nothing
+  function stepAsked(s) {
+    const a = s.args, rows = (t, cls = "", sign = "") => (t === "" ? [] : String(t).replace(/\n$/, "").split("\n").map((x) => [cls, sign + x]));
+    if (a == null || a === "") return null;
+    if (typeof a === "string") return { label: L("הפקודה", "The command"), rows: rows(a) };
+    const file = first(a, ["file_path", "path", "filePath", "file", "notebook_path"]) || "";
+    const one = (x) => { const p = x && typeof x === "object" && EDIT_PAIRS.find(([o, n]) => typeof x[o] === "string" && typeof x[n] === "string"); return p ? [[...rows(x[p[0]], "del", "− "), ...rows(x[p[1]], "add", "+ ")]] : []; };
+    const edits = Array.isArray(a.edits) ? a.edits.flatMap(one) : one(a), patch = first(a, ["patch", "diff"]);
+    if (edits.length) return { label: L("מה השתנה", "What changed"), file, diff: true, rows: edits.flatMap((x, i) => (i ? [["gap", ""], ...x] : x)) };
+    if (patch) return { label: L("מה השתנה", "What changed"), file, diff: true, rows: patch.split("\n").map((x) => [/^\+(?!\+\+)/.test(x) ? "add" : /^-(?!--)/.test(x) ? "del" : "ctx", x]) };
+    const text = ["content", "file_text", "contents"].map((k) => a[k]).find((x) => typeof x === "string");
+    if (file && text !== undefined) return { label: L("מה נכתב", "What was written"), file, rows: rows(text) };
+    const cmd = first(a, ["command", "cmd", "script"]) || (Array.isArray(a.command) ? a.command.join(" ") : "");
+    if (cmd && !file) return { label: L("הפקודה", "The command"), file: first(a, ["cwd", "workdir"]) || "", rows: rows(cmd) };
+    const all = Object.entries(a).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n");
+    return all ? { label: L("מה התבקש", "What was asked"), rows: rows(all) } : null;
+  }
+  // the words of an opened step's box («a» what was asked, «o» what came back), for its copy button: all of them, also
+  // while only the first lines show
+  function stepWords(id) {
+    const [key, part] = [id.slice(0, -2), id.slice(-1)];
+    for (const b of toBlocks(st.events)) for (const s of b.steps || []) if (s.kind === "tool" && stepKey(s) === key)
+      return part === "o" ? plainOut(s.out) : (stepAsked(s)?.rows || []).map(([, t]) => t).join("\n");
+    return "";
+  }
+  const stepNote = (t) => `<p class="stn">${t}</p>`;
+  function stepBox(label, rows, cls, id) {
+    const whole = opened(id), n = rows.length, long = n > STEP_LINES || rows.some(([, t]) => t.length > STEP_LINE);
+    let shown = [], left = STEP_MOST;
+    if (whole) for (const [c, t] of rows) { if (left <= 0 || shown.length >= STEP_ROWS) break; shown.push([c, t.slice(0, left)]); left -= t.length + 1; }
+    else shown = rows.slice(0, STEP_LINES).map(([c, t]) => [c, t.length > STEP_LINE ? t.slice(0, STEP_LINE) + "…" : t]);
+    const part = whole && (shown.length < n || left < -1);
+    const say = whole ? L("הצג פחות", "Show less") : n > STEP_LINES ? L(`הצג הכל · ${n} שורות`, `Show all · ${n} lines`) : L("הצג הכל", "Show all");
+    return `<div class="stx${cls}"><div class="stbar"><span>${label}</span><button type="button" class="icbtn" data-codecopy="${esc(id)}" title="${L("העתקה", "Copy")}" aria-label="${L("העתקה", "Copy")} · ${label}">${ic("copy", "sm")}</button></div><pre>${shown.map(([c, t]) => `<span${c ? ` class="${c}"` : ""}>${esc(t) || " "}</span>`).join("")}</pre>${long ? `<button type="button" class="more" data-act="tools" data-step="1" data-key="${esc(`${st.cur}:${id}`)}" aria-expanded="${whole}">${say}</button>` : ""}</div>${part ? stepNote(L("זה החלק הראשון. ההעתקה מעתיקה את הכל.", "This is the first part. Copy takes all of it.")) : ""}`;
+  }
+  function stepOpen(s, key, live) {
+    const asked = stepAsked(s), text = s.ok === null ? "" : plainOut(s.out);
+    const out = s.ok === null
+      ? stepNote(live ? `<span class="dot run"></span>${L("עוד רץ. התוצאה תופיע כאן.", "Still running. The result will show here.")}` : L("אין תוצאה: התור נעצר לפני שהצעד הסתיים.", "No result: the turn stopped before this step ended."))
+      : !text ? stepNote(s.ok ? L("הסתיים. לא חזר שום טקסט.", "Done. No text came back.") : L("נכשל, בלי להגיד למה.", "Failed, with no reason given."))
+      : stepBox(s.ok ? L("התוצאה", "The result") : L("מה נכשל", "What failed"), text.split("\n").map((t) => ["", t]), s.ok ? " out" : " out bad", `${key}+o`)
+        + (s.cut ? stepNote(L("התוצאה הגיעה לכאן חתוכה: רק ההתחלה שלה.", "The result came here cut: only its beginning.")) : "");
+    return `<div class="stbody">${asked ? (asked.file ? `<p class="stn file" dir="ltr">${esc(asked.file)}</p>` : "") + (asked.rows.length ? stepBox(asked.label, asked.rows, asked.diff ? " diff" : "", `${key}+a`) : "") : ""}${out}</div>`;
+  }
   function blockHTML(b) {
     switch (b.k) {
       case "u":
@@ -904,11 +1680,11 @@
         return `<div class="msg-a${b.last ? " last" : ""}"><div class="md" dir="auto">${markdown(b.text)}</div>${b.acts ? `<div class="acts">
           <button type="button" class="icbtn" data-copy="${b.acts}" title="${L("העתקת התשובה", "Copy the answer")}" aria-label="${L("העתקת התשובה", "Copy the answer")}">${ic("copy", "sm")}</button></div>` : ""}</div>`;
       case "work": {
-        const lb = workLabel(b), open = opened(b.key);
-        return `<div class="tools work${open ? " open" : ""}${b.live ? " live" : ""}"><button type="button" data-act="tools" data-key="${esc(`${st.cur}:${b.key}`)}" aria-expanded="${open}" title="${L("מה נעשה בדרך", "What was done on the way")}">${b.live ? `<span class="dot run"></span>` : ic("tool", "sm")}<span class="wl">${esc(lb.text)}</span>${lb.extra ? `<span class="plus">+${lb.extra}</span>` : ""}${ic("left", "sm chev")}</button>
+        const lb = workLabel(b), open = openedWork(b);
+        return `<div class="tools work${open ? " open" : ""}${b.live ? " live" : ""}"><button type="button" data-act="tools" data-key="${esc(`${st.cur}:${b.key}`)}" aria-expanded="${open}" title="${L("מה נעשה בדרך", "What was done on the way")}">${b.live ? work((cur() || {}).engine === "azaria") : ic("tool", "sm")}<span class="wl">${esc(lb.text)}</span>${lb.extra ? `<span class="plus">+${lb.extra}</span>` : ""}${ic("left", "sm chev")}</button>
           <ol>${b.steps.map((s) => s.kind === "think"
             ? `<li class="think">${ic("zap", "sm")}<div class="md" dir="auto">${markdown(s.text)}</div></li>`
-            : `<li>${ic(STEP_IC(s.name), "sm")}<span class="step${s.ok === false ? " bad" : ""}" title="${esc(s.arg || s.name)}">${stepHTML(s)}</span>${s.ok === false ? `<span class="badge">${L("נכשל", "Failed")}</span>` : ""}</li>`).join("")}</ol></div>`;
+            : stepRow(s, stepKey(s), b.live)).join("")}</ol></div>`;
       }
       case "sum": {
         const open = opened(b.key);
@@ -926,7 +1702,7 @@
       case "live":
         // the model's own words from its first one: its thinking as it is written (the newest lines, faded above),
         // then the answer as it grows — as Claude and ChatGPT show a turn that is still thinking
-        return `<div class="msg-a streaming">${b.think && !b.text ? `<div class="thinking" role="status"><span class="wl"><span class="dot run"></span>${L("חושב", "Thinking")}${b.secs ? ` · ${b.secs}` : "…"}</span><div class="tail" dir="auto">${esc(b.think.slice(-360))}</div></div>` : ""}${b.text ? `<div class="md" dir="auto">${markdownLive(b.text)}</div>` : ""}</div>`;
+        return `<div class="msg-a streaming">${b.think && !b.text ? `<div class="thinking" role="status"><span class="wl">${work((cur() || {}).engine === "azaria")}${L("חושב", "Thinking")}${b.secs ? ` · ${b.secs}` : "…"}</span><div class="tail" dir="auto">${esc(b.think.slice(-360))}</div></div>` : ""}${b.text ? `<div class="md" dir="auto">${markdownLive(b.text)}</div>` : ""}</div>`;
       case "q": return questionHTML(b);
       case "todo": return todoHTML(b.items);
       case "cont": return `<div class="cont" role="note">${L("המשיך בלי הודעה חדשה ממך", "Went on without a new message from you")}</div>`;
@@ -1022,15 +1798,15 @@
     if (azaria && Array.isArray(s.todos) && s.todos.length && s.todos.some((t) => t.status !== "completed")) out.push({ k: "todo", key: "todo", items: s.todos });
     if (st.outbox && st.outbox.id === st.cur) {
       out.push(info(`o${st.outbox.text.length}`, `<div class="uwrap"><div class="msg-u" dir="auto">${esc(st.outbox.text)}${st.outbox.files ? `<div class="ufiles">${st.outbox.files.map((f) => `<span>${ic("file", "sm")}${esc(f)}</span>`).join("")}</div>` : ""}</div></div>`));
-      out.push(info("status", `<div class="typing" role="status"><span class="dot run"></span>${st.outbox.claude ? L("שולחים ל-Claude…", "Sending to Claude…") : st.outbox.files ? L("מעלים את הקבצים ושולחים לעזריה…", "Uploading the files and sending to Azaria…") : L("שולחים לעזריה…", "Sending to Azaria…")}</div>`));
+      out.push(info("status", `<div class="typing" role="status">${work(!st.outbox.claude)}${st.outbox.claude ? L("שולחים ל-Claude…", "Sending to Claude…") : st.outbox.files ? L("מעלים את הקבצים ושולחים לעזריה…", "Uploading the files and sending to Azaria…") : L("שולחים לעזריה…", "Sending to Azaria…")}</div>`));
     } else if (st.handing.has(st.cur) && st.queued[st.cur]) {
       // the office's Claude runs as many turns as it may at once: this message waits its turn, and goes by itself
       const q = st.queued[st.cur];
-      out.push(info(`queued${q}`, `<div class="typing" role="status"><span class="dot wait"></span>${L("בתור ל-Claude", "Queued for Claude")}${q > 1 ? ` · ${L(`מקום ${q}`, `place ${q}`)}` : ""} — ${L("ההודעה תיכנס לבד כשאחת השיחות שרצות עכשיו תסתיים", "the message goes in by itself when one of the running conversations ends")}</div>`));
+      out.push(info(`queued${q}`, `<div class="typing" role="status"><span class="dot wait"></span>${L("בתור ל-Claude", "Queued for Claude")}${q > 1 ? ` · ${L(`מקום ${q}`, `place ${q}`)}` : ""} — ${L("ההודעה תיכנס לבד, אין צורך לשלוח שוב", "the message goes in by itself, no need to send it again")}</div>`));
     } else if (st.handing.has(st.cur)) {
       out.push(info("status", `<div class="typing" role="status"><span class="dot run"></span>${L("מעבירים ל-Claude דרך היישום הרשמי…", "Handing over to Claude through the official app…")}</div>`));
     } else if (live && !streaming && !(tail && tail.live) && !(s && s.waiting)) {
-      out.push(info("status", `<div class="typing" role="status"><span class="dot run"></span>${esc(azaria ? nowHe() : L("Claude עובד…", "Claude is working…"))}</div>`));
+      out.push(info("status", `<div class="typing" role="status">${work(azaria)}${esc(azaria ? nowHe() : L("Claude עובד…", "Claude is working…"))}</div>`));
     }
     if (!blocks.length && !st.pending && !live && !st.outbox && !unsent) out.push(info("empty", `<div class="empty">${L("אין עדיין הודעות בשיחה הזאת.", "No messages in this conversation yet.")}</div>`));
     return out;
@@ -1066,7 +1842,7 @@
   // what the composer shows depends on: which conversation, its engine and model, and whether Claude can be used
   const composerKey = () => {
     const s = cur(), app = s ? s.app : engineChoice().app;
-    return [st.cur, s && s.engine, modelOf(s), JSON.stringify(engineChoice()), claudeOk(app), JSON.stringify(claudeSettings(s, app)), s && st.csetting[s.id] ? 1 : 0].join("|");
+    return [st.cur, s && s.engine, modelOf(s), (s && s.model && s.model.reasoningEffort) || "", JSON.stringify(engineChoice()), claudeOk(app), JSON.stringify(claudeSettings(s, app)), s && st.csetting[s.id] ? 1 : 0].join("|");
   };
   // a Claude conversation's two controls, as the official app's composer has them: the model with its effort, and the run mode
   function claudeControls(s, app) {
@@ -1126,8 +1902,8 @@
     // a new conversation of Azaria's picks where it runs; a going one of Azaria's switches its model here
     const pill = claudeSide ? claudeControls(isNew ? null : s, isNew ? choice.app : s && s.app)
       : isNew
-        ? `<button type="button" class="pill" data-act="models" title="${L("בחירת המודל לשיחה", "Choose the conversation's model")}">${ic(isLocal(choice.provider) ? "cpu" : "zap", "sm")}<span><bdi>${esc(placeName(choice))}</bdi></span>${ic("down", "sm")}</button>`
-        : `<button type="button" class="pill" data-act="switch-model" title="${L("החלפת המודל של השיחה הזאת", "Switch this conversation's model")}">${ic(/ollama|local/.test((s && s.model && s.model.provider) || (st.models && st.models.azaria && st.models.azaria.default && st.models.azaria.default.provider) || "") ? "cpu" : "zap", "sm")}<span><bdi>${esc(modelOf(s) || L("עזריה", "Azaria"))}</bdi></span>${ic("down", "sm")}</button>`;
+        ? `<button type="button" class="pill" data-act="models" title="${L("בחירת המודל לשיחה", "Choose the conversation's model")}">${ic(isLocal(choice.provider) ? "cpu" : "zap", "sm")}<span><bdi>${esc(placeName(choice))}</bdi>${levelOf(choice) ? ` · ${esc(levelName(levelOf(choice)))}` : ""}</span>${ic("down", "sm")}</button>`
+        : `<button type="button" class="pill" data-act="switch-model" title="${L("החלפת המודל של השיחה הזאת", "Switch this conversation's model")}">${ic(/ollama|local/.test((s && s.model && s.model.provider) || (st.models && st.models.azaria && st.models.azaria.default && st.models.azaria.default.provider) || "") ? "cpu" : "zap", "sm")}<span><bdi>${esc(modelOf(s) || L("עזריה", "Azaria"))}</bdi>${s && s.model && s.model.reasoningEffort ? ` · ${esc(levelName(s.model.reasoningEffort))}` : ""}</span>${ic("down", "sm")}</button>`;
     // files and images go with a message to either engine: the paperclip beside send, a paste, a drop
     const files = st.files.length ? `<div class="fchips">${st.files.map((f, i) => `<span class="fchip">${ic(/^image\//.test(f.type) ? "image" : "file", "sm")}<bdi>${esc(f.name)}</bdi><button type="button" class="icbtn" data-unfile="${i}" title="${L("הסרת הקובץ", "Remove the file")}" aria-label="${L("הסרת הקובץ", "Remove the file")}">${ic("x", "sm")}</button></span>`).join("")}</div>` : "";
     const editing = st.editing && st.editing.id === st.cur ? `<div class="editing">${ic("edit", "sm")}<span>${L("עריכת הודעה — תיפתח גרסה חדשה של השיחה מהנקודה הזאת, והמקורית תישאר", "Editing a message — a new version of the conversation opens from this point, and the original stays")}</span><button type="button" class="linkish" data-act="cancel-edit">${L("ביטול", "Cancel")}</button></div>` : "";
@@ -1140,12 +1916,11 @@
         <div class="cbar"><span class="ctl">${pill}</span><span class="cgo">
           <button type="button" class="icbtn clip" data-act="attach" title="${L("צירוף קבצים או תמונות", "Attach files or images")}" aria-label="${L("צירוף קבצים או תמונות", "Attach files or images")}" ${blocked ? "disabled" : ""}>${ic("clip")}</button><input type="file" id="files" multiple hidden>
           <button type="button" class="send stop" id="stop" data-act="stop" title="${L("עצירה", "Stop")}" aria-label="${L("עצירה", "Stop")}" hidden>${ic("stop")}</button>
-          <button type="button" class="steerbtn" id="steer" data-act="steer" title="${L("הפרעה — לשלוח את ההודעה לריצה הנוכחית עכשיו", "Steer — send the message into the running step now")}" aria-label="${L("הפרעה", "Steer")}" hidden>${ic("zap", "sm")}<span>${L("הפרעה", "Steer")}</span></button>
           <button type="button" class="send" id="send" title="${L("שליחה", "Send")}" aria-label="${L("שליחה", "Send")}" disabled>${ic("up")}</button></span></div></div>
       </div>`;
     const box = document.getElementById("box");
     box.value = st.draft || "";
-    box.addEventListener("input", () => { st.draft = box.value; autosize(box); updateSend(); });
+    box.addEventListener("input", () => { st.draft = box.value; keepDraft(st.cur || "new", boxWords()); autosize(box); updateSend(); });
     if (!blocked) {
       const picker = document.getElementById("files");
       picker.addEventListener("change", () => { addFiles(picker.files); picker.value = ""; });
@@ -1163,7 +1938,7 @@
       if (e.key === "Enter" && !e.shiftKey && !coarse && !e.isComposing) {
         e.preventDefault();
         const s = cur();
-        // Ctrl/Cmd+Enter while Azaria works: a steer into the running turn (DGO-3502); plain Enter goes to the queue
+        // Ctrl/Cmd+Enter while Azaria works: straight into the running turn (DGO-3502); plain Enter goes to the queue
         if ((e.ctrlKey || e.metaKey) && working(s) && s && s.engine === "azaria") return send(undefined, "steer");
         if (!working(s) || (s && (s.engine === "azaria" || s.engine === "claude"))) send();   // either takes it into its queue
       }
@@ -1193,10 +1968,12 @@
     const text = !!(st.draft || "").trim();
     const azaria = !!(s && s.engine === "azaria");
     // while a session works, a written message goes to its queue (DGO-2873, msg 3210): Azaria's harness reads it
-    // after the current turn, and the Claude door keeps it in its line until the turn ends. And «הפרעה» (DGO-3502)
-    // sends it straight into the running turn — the harness's own `steer`; a Claude app has no mid-turn steering,
-    // so only Azaria's conversation offers it. Stop has its own button, so every choice stays while words are typed.
-    const queue = running && !st.sending && s && (azaria || s.engine === "claude") && text;
+    // after the current turn, and the Claude door keeps it in its line until the turn ends. One way to send, then: what
+    // else can be done with a message is on the message itself, where it waits (paintQueue) — the owner, msg 6657:
+    // «תחשוב איך לארגן את זה בצורה מינימלית, בלי 700 כפתורים» (DGO-3521). With an empty box there is nothing to send,
+    // and stop stands alone; with words, both.
+    const queue = running && !st.sending && s && (azaria || s.engine === "claude") && (text || (azaria && st.files.length));
+    btn.hidden = running && !text && !st.files.length;
     const SEND = L("שליחה", "Send"), STOP = L("עצירה", "Stop");
     if (queue) setSend(btn, "send queue", false, s.engine === "claude" ? L("לתור — ייכנס כש-Claude מסיים את התור הנוכחי", "To the queue — it goes in when Claude finishes the current turn")
       : L("לתור — עזריה יקרא את זה אחרי התור הנוכחי", "To the queue — Azaria reads it after the current turn"), L("שליחה לתור", "Send to the queue"), "up", "send");
@@ -1213,42 +1990,45 @@
       stop.title = handing ? L("עוד רגע אפשר לעצור", "You can stop in a moment") : STOP;
       if (stop.getAttribute("aria-label") !== STOP) stop.setAttribute("aria-label", STOP);
     }
-    const steer = document.getElementById("steer");
-    if (steer) {
-      const can = running && !st.sending && azaria && text;
-      steer.hidden = !can;
-      steer.disabled = !can;
-    }
     paintQueue();
   }
-  // The messages waiting in Azaria's queue (DGO-3502), above the composer: each says what it holds, and can be sent
-  // into the running turn now («עכשיו» — `session/updateQueue` steer) or taken out. Filled IN PLACE from the open
-  // conversation's row (`queue_items`, the adapter's live control stream), so a list refresh never rebuilds the box.
+  // The messages that wait for Azaria (DGO-3502, DGO-3521), above the composer: one place, and one state for each — goes in
+  // now, next, waiting. On a waiting one, two things: «עכשיו» puts it into the running turn, and the pencil takes it back
+  // to the box, to change it or drop it. Taking back is the only way out of the queue, so no message of his is ever lost
+  // (msg 6657: «בחיים אני לא מאבד הודעה»). Past three the rest are folded. When nothing runs — he stopped her, or the run
+  // failed — what waited stays and does not go in by itself (the harness wakes for a new message only): then the first one
+  // says so, with «שליחה», and the others follow it. Filled IN PLACE from the open conversation's row (`queue_items`, the
+  // adapter's live control stream), so a list refresh never rebuilds the box.
+  const Q_ROWS = 3, Q_REST = 2500;                                   // (between two turns nothing runs for a moment: not a rest)
   function paintQueue() {
     const box = document.getElementById("qdock");
     if (!box) return;
-    const s = cur();
-    const items = s && Array.isArray(s.queue_items) ? s.queue_items : [];
-    const key = items.map((q) => `${q.id}:${q.placement}:${q.text || ""}:${q.files || 0}`).join("|");
+    const s = cur(), live = working(s);
+    // (the message just sent into a rest is in the conversation already, as sent)
+    const items = (s && Array.isArray(s.queue_items) ? s.queue_items : []).filter((q) => !(q.rid && st.pending && st.pending.rid === q.rid));
+    const going = items.filter((q) => q.placement === "steering"), wait = items.filter((q) => q.placement !== "steering");
+    const all = [...going, ...wait], open = st.qopen === st.cur, fold = all.length > Q_ROWS;
+    if (live || !wait.length) st.qidle = null;
+    else if (!st.qidle || st.qidle.id !== st.cur) { st.qidle = { id: st.cur, at: Date.now() }; setTimeout(paintQueue, Q_REST + 50); }
+    const idle = !!st.qidle && Date.now() - st.qidle.at >= Q_REST;
+    const key = JSON.stringify([live, idle, open, [...st.qbusy], all.map((q) => [q.id, q.placement, (q.text || "").slice(0, 300), q.files || 0])]);
     if (box.dataset.k === key) return;
     box.dataset.k = key;
-    box.hidden = !items.length;
-    if (!items.length) { box.innerHTML = ""; return; }
-    box.innerHTML = `<div class="qdock-in" role="list" aria-label="${esc(L("ההודעות בתור", "Messages in the queue"))}">
-      <div class="qhd"><span class="dot wait"></span><span>${L("בתור", "Queued")} · ${items.length}</span></div>
-      ${items.map((q) => {
-        const steering = q.placement === "steering";
-        const words = q.text || (q.files ? L(`${q.files} קובץ מצורף`, q.files === 1 ? "1 attached file" : `${q.files} attached files`) : "");
-        // a local echo, or a message the harness already moved into its inbox for the next turn (DGO-3920): shown, with
-        // no «now»/«remove» — those act on the harness's queue, which no longer holds it
-        const local = String(q.id || "").startsWith("local-") || q.placement === "next-turn" || q.placement === "next-step";
-        return `<div class="qrow" role="listitem" data-qid="${esc(q.id)}">
-          <span class="qtext" dir="auto">${esc(words)}</span>
-          ${steering ? `<span class="qnow-mark">${L("נכנסת לריצה", "Entering the run")}</span>`
-            : local ? "" : `<button type="button" class="qnow" data-act="qsteer" data-qid="${esc(q.id)}" title="${L("הפרעה — הכנס את ההודעה לריצה שרצה עכשיו", "Steer — put the message into the run now")}">${ic("zap", "sm")}<span>${L("עכשיו", "Now")}</span></button>
-              <button type="button" class="icbtn qdel" data-act="qremove" data-qid="${esc(q.id)}" title="${L("הסרה מהתור", "Remove from the queue")}" aria-label="${L("הסרה מהתור", "Remove from the queue")}">${ic("x", "sm")}</button>`}
-        </div>`;
-      }).join("")}</div>`;
+    box.hidden = !all.length;
+    if (!all.length) { box.innerHTML = ""; return; }
+    const row = (q) => {
+      const now = q.placement === "steering", sent = !now && String(q.id || "").startsWith("local-"), busy = st.qbusy.get(q.id) || "", first = q === wait[0];
+      const files = q.files ? L(q.files === 1 ? "קובץ אחד" : `${q.files} קבצים`, q.files === 1 ? "1 file" : `${q.files} files`) : "";
+      const state = now || busy === "now" ? L("נכנסת עכשיו", "Going in now") : busy ? L("חוזרת לתיבה", "Going back to the box") : sent ? L("נשלחת לתור", "Going to the queue") : first ? (idle ? L("מחכה לשליחה", "Waiting to be sent") : L("הבאה בתור", "Next")) : L("ממתינה", "Waiting");
+      const go = live ? ["qsteer", L("להפריע: ההודעה נכנסת לריצה שרצה עכשיו", "Interrupt: the message goes into the run now"), L("עכשיו", "Now")]
+        : idle && first ? ["qgo", L("לשלוח לעזריה. ההודעות שאחריה ייכנסו אחריה", "Send to Azaria. The messages after it follow"), L("שליחה", "Send")] : null;
+      // (files alone, sent from another page: there is nothing to give back, so there is no way to lose them either)
+      const back = q.text || st.qfiles.has(q.rid);
+      return `<div class="qrow" role="listitem"><span class="qwords"><small>${now || busy === "now" ? `<span class="dot run"></span>` : ""}${state}${files && q.text ? ` · ${files}` : ""}</small><span class="qtext" dir="auto">${esc((q.text || files).slice(0, 300))}</span></span>
+        ${now || sent || busy ? "" : `${go ? `<button type="button" class="qnow" data-act="${go[0]}" data-qid="${esc(q.id)}" title="${go[1]}">${go[2]}</button>` : ""}${!back ? "" : `<button type="button" class="icbtn qback" data-act="qback" data-qid="${esc(q.id)}" title="${L("להחזיר לתיבת הכתיבה, לעריכה או למחיקה", "Take it back to the box, to edit or drop it")}" aria-label="${L("להחזיר לתיבת הכתיבה", "Take back to the box")}">${ic("edit", "sm")}</button>`}`}</div>`;
+    };
+    const shown = fold && !open ? all.slice(0, Q_ROWS - 1) : all, rest = all.length - shown.length;
+    box.innerHTML = `<div class="qdock-in" role="list" aria-label="${esc(L("הודעות שממתינות לעזריה", "Messages waiting for Azaria"))}">${shown.map(row).join("")}${fold ? `<button type="button" class="qmore" data-act="qmore" aria-expanded="${open}">${open ? L("הצג פחות", "Show less") : L(`ועוד ${rest} ממתינות`, `${rest} more waiting`)}</button>` : ""}</div>`;
   }
   // The button in one of its states, written only where it changes: every render ends in updateSend, and rewriting
   // the icon under a finger that was tapping it detached the touched icon — the tap was lost and the message stayed
@@ -1263,53 +2043,71 @@
   }
 
   // ── sheets ───────────────────────────────────────────────────────────────────────────────────
-  const closeX = () => `<button type="button" class="icbtn" data-act="close" title="${L("סגירה", "Close")}" aria-label="${L("סגירה", "Close")}">${ic("x")}</button>`;
+  // ONE SHEET (DGO-3875): every pop-up here is the office's bottom sheet (the block at the top of this file) — its
+  // grabber, its heights, its head (icon, title, close), and the content's scroll handed back to the sheet at its top.
+  // What a sheet SAYS stays this screen's own. `small`: the narrow dialog on a wide screen; `detents`/`open`: the
+  // sheet's `data-bs-detents`/`data-bs-open`.
+  const closeX = () => `<button type="button" class="bs-x" data-act="close" title="${L("סגירה", "Close")}" aria-label="${L("סגירה", "Close")}">${ic("x")}</button>`;
+  const sheetOpen = (key, label, icon, title, { small = false, detents = null, open = null } = {}) => `<div class="bs-scrim" data-bs-key="${key}">
+      <section class="bs${small ? " bs-small" : ""}" role="dialog" aria-modal="true" aria-label="${label}"${detents === null ? "" : ` data-bs-detents="${detents}"`}${open ? ` data-bs-open="${open}"` : ""}>
+      <header class="bs-head">${icon ? `<span class="bs-ic">${ic(icon, "sm")}</span>` : ""}<h2 class="bs-title" dir="auto">${title}</h2>${closeX()}</header>
+      <div class="bs-body">`;
+  const sheetShut = (foot = "") => `</div>${foot ? `<footer class="bs-foot">${foot}</footer>` : ""}</section></div>`;
+  // the sheet drawn, and wired: the person's own closing (a drag down, the dim, Esc) ends in the one close path below
+  function showSheet(html) {
+    el.pop.innerHTML = html;
+    binaSheet.mount(el.pop.firstElementChild, { onClose: () => { if (st.pop) { st.pop = null; render(["pop"]); } } });
+  }
+  // a focus the sheet's own content takes on opening must not scroll a body that does not scroll yet
+  const focusIn = (n) => n?.focus({ preventScroll: true });
   function renderPop() {
-    if (!st.pop) { el.pop.innerHTML = ""; return; }
+    // a model chosen for this conversation and left at that: it goes now, however the sheet was left (its levels were
+    // open under it). One selection, not one for the model and another for its level: the door does them one after the
+    // other, and the second landed 13 s after the tap — a message sent meanwhile ran on the first (DGO-3922)
+    if (st.popPick && st.pop !== "models") { const p = st.popPick; st.popPick = null; setModel(p.id, p.pick); }
+    // every closing slides the sheet out (the office's sheet), then empties the layer
+    if (!st.pop) { binaSheet.close(el.pop); return; }
     if (st.pop === "signin") {
       // the official app's own sign-in screen, framed (DGO-2610). Drawn once per opening: a render of the rest of the
-      // screen must not reload the stream under his fingers while he types the code.
-      const id = claudeId(st.popId), frame = el.pop.querySelector("iframe.claude-signin");
+      // screen must not reload the stream under his fingers while he types the code. A frame in a sheet still sliding
+      // out (`.bs-out`, up to 400 ms after a close) is not the open one: reopened then, it is drawn again.
+      const id = claudeId(st.popId), frame = el.pop.querySelector(":scope > .bs-scrim:not(.bs-out) iframe.claude-signin");
       if (frame && frame.dataset.app === id) return;
-      el.pop.innerHTML = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="${L("התחברות ל-Claude", "Sign in to Claude")}">
-        <h3>${ic("login", "sm")}${L(`התחברות ל-${esc(claudeName(id))}`, `Sign in to ${esc(claudeName(id))}`)}<span class="sp"></span>${closeX()}</h3>
+      showSheet(`${sheetOpen("signin", L("התחברות ל-Claude", "Sign in to Claude"), "login", L(`התחברות ל-${esc(claudeName(id))}`, `Sign in to ${esc(claudeName(id))}`), { open: "full" })}
         <p class="why">${L("המסך של יישום Claude הרשמי: «Continue with email», המייל, ואת הקוד מהקישור שבמייל מקלידים כאן. עזריה לא רואה ולא שומר אף אחד מהם, והמסך נסגר לבד כשהחיבור מצליח.",
                           "The official Claude app's own screen: «Continue with email», the e-mail, and the code from the link in that e-mail are typed here. Azaria neither sees nor keeps any of them, and the screen closes by itself once the sign-in succeeds.")}</p>
         <iframe class="claude-signin" data-app="${esc(id)}" src="${esc(claudeScreen(id))}" title="${L("המסך של יישום Claude הרשמי", "The official Claude app's screen")}" style="display:block;width:100%;height:min(56vh,600px);border:0;border-radius:12px" allow="clipboard-read; clipboard-write; autoplay; fullscreen"></iframe>
-      </div></div>`;
+      ${sheetShut()}`);
       return;
     }
     if (st.pop === "rename") {
       const s = sessionOf(st.popId);
-      if (!s) { st.pop = null; el.pop.innerHTML = ""; return; }
-      el.pop.innerHTML = `<div class="scrim" data-act="close"><div class="sheet small" role="dialog" aria-modal="true" aria-label="${L("שינוי שם השיחה", "Rename the conversation")}">
-        <h3>${ic("edit", "sm")}${L("שינוי שם", "Rename")}<span class="sp"></span>${closeX()}</h3>
+      if (!s) { st.pop = null; binaSheet.close(el.pop); return; }
+      showSheet(`${sheetOpen("rename", L("שינוי שם השיחה", "Rename the conversation"), "edit", L("שינוי שם", "Rename"), { small: true })}
         <input id="rename-box" class="field" type="text" dir="auto" maxlength="120" value="${esc(s.title || "")}" aria-label="${L("שם השיחה", "The conversation's name")}">
-        <div class="btns"><button type="button" class="btn" data-act="rename-save">${L("שמירה", "Save")}</button><button type="button" class="btn ghost" data-act="close">${L("ביטול", "Cancel")}</button></div>
-      </div></div>`;
+      ${sheetShut(`<button type="button" class="btn" data-act="rename-save">${L("שמירה", "Save")}</button><button type="button" class="btn ghost" data-act="close">${L("ביטול", "Cancel")}</button>`)}`);
       const box = document.getElementById("rename-box");
-      box.focus(); box.select();
+      focusIn(box); box.select();
       box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); renameSave(); } });
       return;
     }
     if (st.pop === "row") {
       // one conversation's actions, as in the Claude apps' per-chat menu
       const s = sessionOf(st.popId);
-      if (!s) { st.pop = null; el.pop.innerHTML = ""; return; }
+      if (!s) { st.pop = null; binaSheet.close(el.pop); return; }
       const pinned = st.pins.has(s.id);
-      el.pop.innerHTML = `<div class="scrim" data-act="close"><div class="sheet small" role="dialog" aria-modal="true" aria-label="${L("פעולות על השיחה", "Conversation actions")}">
-        <h3><span class="ttl1" dir="auto">${esc(s.title || L("שיחה ללא שם", "Untitled conversation"))}</span><span class="sp"></span>${closeX()}</h3>
+      showSheet(`${sheetOpen("row", L("פעולות על השיחה", "Conversation actions"), "", esc(s.title || L("שיחה ללא שם", "Untitled conversation")), { small: true })}
         <button type="button" class="opt" data-pin="${esc(s.id)}">${ic("pin")}<span class="nm">${pinned ? L("ביטול ההצמדה", "Unpin") : L("הצמדה לראש הרשימה", "Pin to the top of the list")}</span><span class="ds">${pinned ? L("השיחה תחזור למקומה לפי הזמן", "The conversation goes back to its place by time") : L("השיחה תופיע תמיד למעלה, במכשיר הזה", "The conversation always shows at the top, on this device")}</span></button>
         ${ROW_ACTIONS(s)}
-      </div></div>`;
-      el.pop.querySelector(".opt")?.focus();
+      ${sheetShut()}`);
+      focusIn(el.pop.querySelector(".opt"));
       return;
     }
     if (st.pop === "models") {
       // for a new conversation (the next one's engine and model), or for THIS Azaria conversation, mid-way
       const conv = st.popId ? sessionOf(st.popId) : null;
       const dflt = st.models && st.models.azaria && st.models.azaria.default;
-      const ch = conv ? { engine: "azaria", ...((conv.model && conv.model.provider) ? { provider: conv.model.provider, model: conv.model.model } : (dflt || {})) } : engineChoice();
+      const ch = conv ? { engine: "azaria", ...((conv.model && conv.model.provider) ? { provider: conv.model.provider, model: conv.model.model, effort: conv.model.reasoningEffort || conv.model.effort } : (dflt || {})), ...(st.popPick && st.popPick.id === st.popId ? st.popPick.pick : {}) } : engineChoice();
       // ONE FOLD A CONNECTED PROVIDER, ITS MODELS ONE LINE EACH (DGO-3871, msg 6480: «הכל יהיה מאורגן כל הספקים המחוברים
       // וכל המודלים שלהם כרגע התצוגה שם מרגישה לי קצת מפוזרת»). It was one flat list: every model of every provider in
       // two lines, the second a blurb guessed from its id. Now: the direct providers in the catalog's order, a gateway
@@ -1322,16 +2120,18 @@
       const dm = st.models && st.models.azaria && st.models.azaria.default;
       const row = (g, m, open) => {
         const on = ch.engine === "azaria" && ch.provider === g.id && ch.model === m.id;
-        const mark = dm && dm.provider === g.id && dm.model === m.id ? `<small>${L("ברירת המחדל", "the default")}</small>` : "";
-        return `<button type="button" class="opt c" role="radio" aria-checked="${on}" ${open ? "" : "disabled"} title="${esc(m.id)}" data-find="${esc(`${shownModel(m)} ${m.name || ""} ${m.id} ${g.name || g.id}`.toLowerCase())}" data-pick='${esc(JSON.stringify({ engine: "azaria", provider: g.id, model: m.id }))}'>
-          <span class="nm" dir="auto">${esc(shownModel(m))}${mark}</span>${ic("check", "ck")}</button>`;
+        const mark = dm && dm.provider === g.id && dm.model === m.id ? L("ברירת המחדל", "the default") : "", he = L("he", "") ? m.he : "";
+        return `<button type="button" class="opt c" role="radio" aria-checked="${on}" ${open ? "" : "disabled"} title="${esc(m.id)}" data-find="${esc(`${shownModel(m)} ${m.name || ""} ${m.id} ${g.name || g.id} ${m.he || ""} ${g.he || ""}`.toLowerCase())}" data-pick='${esc(JSON.stringify({ engine: "azaria", provider: g.id, model: m.id }))}'>
+          <span class="nm two"><b><bdi>${esc(he || shownModel(m))}</bdi></b>${he || mark ? `<small>${he ? `<bdi dir="ltr">${esc(shownModel(m))}</bdi>` : ""}${he && mark ? " · " : ""}${mark}</small>` : ""}</span>${!g.models.some((x) => x.score) ? "" : m.score ? `<span class="sc" aria-label="${esc(L(`ציון ${m.score} מתוך 100`, `score ${m.score} of 100`))}">${esc(m.score)}</span>` : `<span class="sc"></span>`}${ic("check", "ck")}</button>${on && open ? levelRow(ch, !conv || !!st.popPick) : ""}`;
       };
+      const rated = groups.some((g) => g.models.some((m) => m.score));
       const fold = (cls, icon, name, n, body, opened, note = "") => `<details class="${cls}"${opened ? " open" : ""} data-open="${opened ? 1 : 0}">
         <summary>${icon}<span class="pn" dir="auto">${name}</span><span class="n" aria-label="${n} ${L("מודלים", "models")}">${n}</span><span class="sp"></span>${note}${ic("down", "sm chev")}</summary><div class="in">${body}</div></details>`;
       let body = "";
       for (const g of order) {
         const local = isLocal(g.id), open = routable(g.id), holds = ch.engine === "azaria" && ch.provider === g.id;
-        const name = esc(local ? L(`מודל מקומי · ${computerName(g.id)}`, `local model · ${computerName(g.id)}`) : g.name || g.id);
+        const name = local ? esc(L(`מודל מקומי · ${computerName(g.id)}`, `local model · ${computerName(g.id)}`))
+          : g.he && L("he", "") ? `${esc(g.he)} <small dir="ltr">${esc(g.name || g.id)}</small>` : esc(g.name || g.id);
         const note = open ? "" : `<small class="note">${L("אין מפתח", "No key")}</small>`;
         let rows;
         if (isGateway(g)) {
@@ -1344,27 +2144,28 @@
           }
           const cos = [...by.keys()].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
           rows = cos.map((co) => {
-            const ms = by.get(co).sort((a, b) => shownModel(a).localeCompare(shownModel(b), "en", { numeric: true }));
+            const ms = byScore(by.get(co));
             return fold("co", "", esc(co), ms.length, ms.map((m) => row(g, m, open)).join(""), holds && ms.some((m) => m.id === ch.model));
           }).join("");
-        } else rows = g.models.map((m) => row(g, m, open)).join("");
+        } else rows = byScore(g.models).map((m) => row(g, m, open)).join("");
         body += fold("prov", ic(local ? "cpu" : "zap", "sm"), name, g.models.length, rows, all || holds, note);
       }
       // each Claude app of the office, on its own account (DGO-1920 instances)
       if (cs.length) body += fold("prov", ic("msg", "sm"), `Claude · ${L("ביישום הרשמי", "in the official app")}`, cs.length, cs.map((c) => `<button type="button" class="opt c" role="radio" aria-checked="${chosen === c.id}" data-find="${esc(`claude ${claudeName(c.id)}`.toLowerCase())}" data-pick='${esc(JSON.stringify({ engine: "claude", app: c.id }))}' ${c.installed && c.signed_in ? "" : "disabled"}>
           <span class="nm" dir="auto">${esc(claudeName(c.id))}${!c.installed ? `<small>${L("לא פועל בלשכה", "Not running in the office")}</small>` : !c.signed_in ? `<small>${L("לא מחובר", "Not signed in")}</small>` : ""}</span>${ic("check", "ck")}</button>`).join(""), all || ch.engine === "claude");
-      el.pop.innerHTML = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="${L("בחירת המודל", "Choose the model")}">
-        <h3>${ic("zap", "sm")}${conv ? L("המודל של השיחה הזאת", "This conversation's model") : L("המודל לשיחה חדשה", "The model for a new conversation")}<span class="sp"></span>${closeX()}</h3>
+      // the search stays at the top of the list as it scrolls, and «another provider» in the footer, in sight at every
+      // height of the sheet (DGO-3875: «שיהיה הרבה יותר מאורגן»)
+      showSheet(`${sheetOpen("models", L("בחירת המודל", "Choose the model"), "zap", conv ? L("המודל של השיחה הזאת", "This conversation's model") : L("המודל לשיחה חדשה", "The model for a new conversation"))}
         ${all ? "" : `<label class="search">${ic("search", "sm")}<input id="model-find" type="search" dir="auto" autocomplete="off" placeholder="${L("חיפוש מודל או ספק", "Find a model or a provider")}" aria-label="${L("חיפוש מודל או ספק", "Find a model or a provider")}"></label>`}
         <div class="provs" role="radiogroup" aria-label="${L("המודלים", "The models")}">${body}</div>
         <p class="empty" id="model-none" hidden>${L("אין מודל כזה בספקים המחוברים.", "No such model in the connected providers.")}</p>
+        ${rated ? `<p class="why">${L("המספר ליד מודל: הציון המשוקלל של Artificial Analysis, מ-0 עד 100. מודל בלי מספר לא דורג.", "The number beside a model: its Artificial Analysis index, 0 to 100. A model with no number is not rated.")}</p>` : ""}
         <p class="why">${conv ? L("מהתשובה הבאה, השיחה הזאת עונה מהמודל שנבחר. מה שכבר נכתב נשאר.", "From the next answer on, this conversation answers from the chosen model. What was written stays.")
           : L("הבחירה נשמרת במכשיר הזה לשיחות הבאות.", "The choice is kept on this device for the next conversations.")}</p>
-        <div class="btns"><button type="button" class="btn ghost sm" data-act="providers" title="${L("הספקים, המפתחות והמחשבים של הלשכה", "The office's providers, keys and computers")}">${ic("key", "sm")}${L("ספק נוסף או מפתח", "Another provider or a key")}</button></div>
-      </div></div>`;
+      ${sheetShut(`<button type="button" class="btn sm" data-act="close">${L("סיום", "Done")}</button><button type="button" class="btn ghost sm" data-act="providers" title="${L("הספקים, המפתחות והמחשבים של הלשכה", "The office's providers, keys and computers")}">${ic("key", "sm")}${L("ספק נוסף או מפתח", "Another provider or a key")}</button>`)}`);
       const find = document.getElementById("model-find");
       if (find) find.addEventListener("input", () => findModel(find.value));
-      (el.pop.querySelector('[aria-checked="true"]:not([disabled])') || el.pop.querySelector(".opt:not([disabled])"))?.focus();
+      focusIn(el.pop.querySelector('[aria-checked="true"]:not([disabled])') || el.pop.querySelector(".opt:not([disabled])"));
       return;
     }
     if (st.pop === "cmodel" || st.pop === "cmode") {
@@ -1374,16 +2175,14 @@
       const when = s ? L("מהתשובה הבאה של השיחה הזאת. מה שכבר נכתב נשאר.", "From this conversation's next answer. What was written stays.")
         : L("הבחירה נשמרת במכשיר הזה לשיחות Claude הבאות.", "The choice is kept on this device for the next Claude conversations.");
       const set = (patch) => esc(JSON.stringify(patch));
-      const x = closeX();
       const fresh = s ? "" : L(" · שיחה חדשה", " · new conversation");
       let h;
       if (st.pop === "cmode") {
-        h = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="${L("מצב הריצה", "Run mode")}">
-          <h3>${ic("shield", "sm")}${L("מצב הריצה", "Run mode")}${fresh}<span class="sp"></span>${x}</h3><div role="radiogroup" aria-label="${L("מצבי הריצה", "The run modes")}" style="display:contents">`;
+        h = `${sheetOpen("cmode", L("מצב הריצה", "Run mode"), "shield", `${L("מצב הריצה", "Run mode")}${fresh}`)}<div role="radiogroup" aria-label="${L("מצבי הריצה", "The run modes")}" style="display:contents">`;
         // in a Hebrew office the app's own English name rides beside the mode's, as the app shows it
         for (const md of MODES) h += `<button type="button" class="opt${md.id === "bypassPermissions" ? " warn" : ""}" role="radio" aria-checked="${c.mode === md.id}" data-cset='${set({ mode: md.id })}'>
             ${ic(md.id === "plan" ? "pen" : md.id === "acceptEdits" ? "edit" : "shield")}<span class="nm">${esc(md.name)}${md.name !== md.en ? ` <small dir="ltr">${esc(md.en)}</small>` : ""}</span>${ic("check", "ck")}<span class="ds">${esc(md.ds)}</span></button>`;
-        h += `</div><p class="why">${s ? L("חל מיד על השיחה הזאת, כמו ביישום.", "Applies to this conversation at once, as in the app.") : when}</p></div></div>`;
+        h += `</div><p class="why">${s ? L("חל מיד על השיחה הזאת, כמו ביישום.", "Applies to this conversation at once, as in the app.") : when}</p>${sheetShut()}`;
       } else {
         const m = c.model && claudeModel(app, c.model), efforts = (m && m.efforts && m.efforts.length ? m.efforts : FIVE);
         // one compact row a model, as the app's menu has them; the effort right under them; the older models folded
@@ -1393,8 +2192,7 @@
         const row = (mm) => `<button type="button" class="opt c" role="radio" aria-checked="${c.model === mm.id}" data-cset='${set({ model: mm.id })}'${off}>
             ${ic("msg")}<span class="nm" dir="ltr">${esc(mm.name)}</span>${ic("check", "ck")}</button>`;
         const main = cat.models.filter((mm) => mm.section !== "overflow"), more = cat.models.filter((mm) => mm.section === "overflow");
-        h = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="${L("המודל והרמה", "Model and effort")}">
-          <h3>${ic("zap", "sm")}${L("המודל והרמה", "Model and effort")}${fresh}<span class="sp"></span>${x}</h3>
+        h = `${sheetOpen("cmodel", L("המודל והרמה", "Model and effort"), "zap", `${L("המודל והרמה", "Model and effort")}${fresh}`)}
           <div role="radiogroup" aria-label="${L("המודל", "The model")}" style="display:contents">${main.map(row).join("")}</div>
           <div class="ogrp">${L("רמה", "Effort")}${m && m.recommended ? ` · ${L(`מומלצת ל־${esc(m.name)}`, `recommended for ${esc(m.name)}`)}: ${esc(EFFORT_HE[m.recommended] || m.recommended)}` : ""}</div>
           <div class="seg" role="radiogroup" aria-label="${L("הרמה", "The effort")}">${efforts.map((e) => `<button type="button" role="radio" aria-checked="${c.effort === e.id}" data-cset='${set({ effort: e.id })}'${m && m.recommended === e.id ? ` class="rec" title="${L("מומלץ", "Recommended")}"` : ""}${off}>${esc(EFFORT_HE[e.id] || e.name || e.id)}</button>`).join("")}</div>
@@ -1404,17 +2202,17 @@
           <div class="ogrp">${L("ביישום עצמו", "In the app itself")}</div>
           <div class="opt c info">${ic("zap")}<span class="nm">${L("מצב מהיר", "Fast mode")}</span><span class="ds">${L("דורש קרדיט שימוש בחשבון Claude — מופעל בתפריט המודל של היישום", "Needs usage credit on the Claude account — turned on in the app's model menu")}</span></div>
           <div class="opt c info">${ic("tool")}<span class="nm" dir="ltr">Ultracode</span><span class="ds">${L("משימה גדולה בין כמה סוכנים — מופעל בתפריט הרמה של היישום", "A large task across several agents — turned on in the app's effort menu")}</span></div>
-          <p class="why">${when}</p></div></div>`;
+          <p class="why">${when}</p>${sheetShut()}`;
       }
-      el.pop.innerHTML = h;
-      (el.pop.querySelector('[aria-checked="true"]') || el.pop.querySelector(".opt"))?.focus();
+      showSheet(h);
+      focusIn(el.pop.querySelector('[aria-checked="true"]') || el.pop.querySelector(".opt"));
       return;
     }
+    if (st.pop === "live") { showSheet(liveSheet()); return; }
     if (st.pop === "providers") {
       // every place a conversation can run, what each one is doing now, and the one thing it needs (DGO-2036)
       const p = st.providers;
-      let h = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="${L("איפה שיחה יכולה לרוץ", "Where a conversation can run")}">
-        <h3>${ic("sliders", "sm")}${L("איפה שיחה יכולה לרוץ", "Where a conversation can run")}<span class="sp"></span>${closeX()}</h3>`;
+      let h = sheetOpen("providers", L("איפה שיחה יכולה לרוץ", "Where a conversation can run"), "sliders", L("איפה שיחה יכולה לרוץ", "Where a conversation can run"));
       if (!p) h += `<div class="typing" role="status"><span class="dot run"></span>${L("בודק ספקים, מחשבים ויישומים…", "Checking providers, computers and apps…")}</div>`;
       else {
         h += `<div class="ogrp">${L("בענן · עזריה על מודל של ספק", "In the cloud · Azaria on a provider's model")}</div>`;
@@ -1478,10 +2276,10 @@
         }
         h += `<p class="why">${L("מפתח לא עובר במסך הזה: הוא נשמר ב«סודות» של הלשכה, ועזריה קורא אותו משם בכל בקשה. כל הגדרות המודלים — ב", "A key does not pass through this screen: it is kept in the office's «Secrets», and Azaria reads it from there on every request. Every model setting is in the ")}<a href="${esc(fullUi(null))}" target="${outTarget}" rel="noopener">${L("ממשק המלא", "full interface")}</a>.</p>`;
       }
-      el.pop.innerHTML = h + `</div></div>`;
+      showSheet(h + sheetShut());
       const kb = document.getElementById("key-box");
-      if (kb) { kb.focus(); kb.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); saveKey(st.keying); } }); }
-      else el.pop.querySelector(".btn,.icbtn")?.focus();
+      if (kb) { focusIn(kb); kb.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); saveKey(st.keying); } }); }
+      else focusIn(el.pop.querySelector(".bs-body .btn,.bs-x"));
       return;
     }
     if (st.pop === "account") {
@@ -1497,12 +2295,11 @@
         </div>
         <div class="btns">${c.installed ? (c.signed_in ? `<a class="btn ghost" href="${esc(officialClaude(c.id))}" target="${outTarget}" rel="noopener">${ic("ext", "sm")}${L("פתיחת היישום הרשמי", "Open the official app")}</a>` : signinBtn(c)) : claudeFix(c)}</div>`;
       }).join("");
-      el.pop.innerHTML = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="${L("Claude בתוך עזריה", "Claude inside Azaria")}">
-        <h3>${ic("msg", "sm")}${L("Claude בתוך עזריה", "Claude inside Azaria")}<span class="sp"></span>${closeX()}</h3>
+      showSheet(`${sheetOpen("account", L("Claude בתוך עזריה", "Claude inside Azaria"), "msg", L("Claude בתוך עזריה", "Claude inside Azaria"))}
         ${blocks}
         <p class="why">${L("הכניסה ל-Claude נעשית במסך של Anthropic עצמה, בתוך יישום Claude הרשמי של הלשכה — פעם אחת לכל יישום, וכל יישום על חשבון משלו. עזריה מציג את השיחות ושולח אליהן, ולא שומר סיסמה, קוד או טוקן. הודעה שנשלחת כאן נספרת במנוי של אותו חשבון.",
                           "Claude is signed in to on Anthropic's own screen, inside the office's official Claude app — once per app, and each app on an account of its own. Azaria shows the conversations and sends to them, and keeps no password, code or token. A message sent here counts toward that account's subscription.")}</p>
-      </div></div>`;
+      ${sheetShut()}`);
     }
   }
 
@@ -1531,7 +2328,7 @@
   }
   function open(id) {
     // each conversation keeps its own unsent text
-    st.drafts[st.cur || "new"] = st.draft;
+    keepDraft(st.cur || "new", boxWords()); st.filesOf[st.cur || "new"] = boxFiles();
     closeStream();
     // a Claude conversation not started yet (`pending-…`) has nothing to load: it shows at once. So does one this
     // screen has just started: its message stays where it is and it streams from its first event, while its history
@@ -1540,7 +2337,7 @@
     st.cur = id; st.drawer = false; st.events = []; st.loadedFor = id.startsWith("pending-") || fresh ? id : null; st.sig = ""; st.scrollDown = true; st.more = false;
     st.stream = { id: null, text: "", think: "" }; st.editing = null;
     if (id !== "new") markSeen(id);
-    st.draft = st.drafts[id] || "";
+    st.draft = st.drafts[id] || ""; st.files = st.filesOf[id] || [];
     setUrl(); render();
     if (fresh) openStream(id);
     if (id !== "new") loadThread(id);
@@ -1551,11 +2348,13 @@
   async function loadList() {
     if (st.busy.list) return;                                        // one request in flight at a time
     st.busy.list = true;
+    const asked = Date.now();
     try {
       const r = await api("sessions");
       const opened = cur();
       // a promise that started is never listed again under its own id (a list asked before it started can come after)
-      st.sessions = (r.sessions || []).filter((s) => !st.adopted.has(s.id)); st.engines = r.engines || {};
+      const rows = (r.sessions || []).filter((s) => !st.adopted.has(s.id)); carryQueue(rows, asked);
+      st.sessions = rows; st.engines = r.engines || {};
       // a conversation started from a promise of this screen (`from`) takes over its pin, draft and place, open or not
       for (const s of [...st.sessions]) if (s.from && !st.adopted.has(s.from)) adopt(s.from, s.id);
       // the ring (DGO-2575): the list's `context` is current only while the door's parser is — someone follows the
@@ -1664,7 +2463,8 @@
     if (st.handing.delete(pid)) st.handing.add(real);
     delete st.queued[pid];                                           // started: it waits in no line any more
     delete st.unsent[pid];
-    if (st.drafts[pid] !== undefined) { if (!st.drafts[real]) st.drafts[real] = st.drafts[pid]; delete st.drafts[pid]; }
+    if (st.drafts[pid] !== undefined) { if (!st.drafts[real]) keepDraft(real, st.drafts[pid]); keepDraft(pid, ""); delete st.drafts[pid]; }
+    if (st.filesOf[pid]) { st.filesOf[real] = [...st.filesOf[pid], ...(st.filesOf[real] || [])]; delete st.filesOf[pid]; }
     if (st.pins.has(pid)) { st.pins.delete(pid); st.pins.add(real); store.set("azaria.pins", [...st.pins]); }
     if (st.cur !== pid) return render(["list"]);
     closeStream();
@@ -1701,9 +2501,9 @@
       // them again could repeat the message in the conversation); the note says so, and quotes them.
       let back = false, fresh = false;
       if (!f.maybe && text) {
-        if (dead) { if (!st.drafts.new) { st.drafts.new = text; fresh = true; } }
-        else if (st.cur === id) { if (!(st.draft || "").trim()) { st.draft = text; back = true; render(["composer"]); } }
-        else if (!st.drafts[id]) { st.drafts[id] = text; back = true; }
+        if (dead) { if (!st.drafts.new) { keepDraft("new", text); fresh = true; } }
+        else if (st.cur === id) { if (!(st.draft || "").trim()) { putBack(id, text); back = true; render(["composer"]); } }
+        else if (!st.drafts[id]) { putBack(id, text); back = true; }
       }
       st.unsent[id] = { error: String(f.error || L("ההודעה לא נשלחה.", "The message was not sent.")), at: f.at, said, back, fresh, dead, maybe: !!f.maybe, text, since };
       toast(st.unsent[id].error);
@@ -1716,7 +2516,7 @@
     if (st.busy.thread === id && !all) return;                      // this conversation is already asked for
     st.busy.thread = id;
     const whole = all || st.full.has(id);
-    const tailOnly = whole && !all && st.loadedFor === id && st.events.length > 0;
+    const tailOnly = whole && !all && st.loadedFor === id && st.events.length > 0, askedAt = Date.now();
     try {
       const r = await api(`sessions/${encodeURIComponent(id)}/messages?limit=${tailOnly ? 200 : whole ? "all" : 400}${appQ(id)}`);
       if (st.cur !== id) return;                                      // the person moved on
@@ -1749,7 +2549,7 @@
       // what changed is the count, the last event, and how far its text has grown — not the whole JSON
       const sig = `${events.length}:${last ? last.seq ?? last.at ?? "" : ""}:${last && last.text ? last.text.length : 0}`;
       const changed = sig !== st.sig || st.loadedFor !== id || news;
-      st.events = events; st.loadedFor = id; st.sig = sig;
+      st.events = events; st.loadedFor = id; st.sig = sig; st.readAt = { id, at: askedAt }; queueRead(id, events);
       const p = st.pending;
       if (p && p.id === id && arrived(events, p) && st.handing.delete(id)) { st.landed.add(id); updateSend(); }
       // the bubble goes when the message is in — or three minutes on, unless it is still on its way (a line holds it)
@@ -1816,6 +2616,7 @@
         const n = Number(e && e.seq), top = lastSeq(st.events);
         if (!e || !Number.isFinite(n) || n < top || (n === top && heldAt(e, n))) continue;
         st.events.push(e); added = true;
+        if (e.type === "user") queueRead(id, [e]);
       }
       return added;
     };
@@ -1889,6 +2690,7 @@
     const box = el.pop.querySelector(".provs");
     if (!box) return;
     for (const o of box.querySelectorAll(".opt[data-find]")) o.hidden = !words.every((w) => o.dataset.find.includes(w));
+    for (const l of box.querySelectorAll(".lvl")) l.hidden = l.previousElementSibling.hidden;      // the levels go with their model
     for (const d of [...box.querySelectorAll("details.co"), ...box.querySelectorAll("details.prov")]) {
       const any = !!d.querySelector(".opt[data-find]:not([hidden])");
       d.hidden = !!words.length && !any;
@@ -1944,8 +2746,9 @@
   }
   const TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } })();
   async function send(text, mode) {
+    const own = text === undefined || text === null;                 // his box (else a ready phrase: the box stays as it is)
     text = (text ?? st.draft ?? "").trim();
-    const files = st.files.slice();
+    const files = st.editing ? [] : st.files.slice();               // (an edit sends words alone: files stay in the box)
     if ((!text && !files.length) || st.sending) return;
     if (composerBlocked()) return toast(L("Claude לא זמין לשיחה הזאת כרגע — הסיבה, ומה עושים, מעל שורת הכתיבה", "Claude is not available for this conversation right now — why, and what to do, is above the composer"));
     // the conversation this message belongs to, fixed now: the person may open another one while it goes
@@ -1970,13 +2773,25 @@
       return toast(st.unsent[id].maybe ? L("לא ידוע אם השיחה הזאת נפתחה ביישום Claude — בדקו ברשימה, או פתחו שיחה חדשה.", "It is not known whether this conversation opened in the Claude app — check the list, or start a new conversation.")
                                        : L("השיחה הזאת לא נפתחה ביישום Claude — פתחו שיחה חדשה.", "This conversation did not open in the Claude app — start a new conversation."));
     }
-    st.sending = true; st.outbox = { id, text, claude: toClaude, files: files.length ? files.map((f) => f.name) : null };
-    if (here()) { st.draft = ""; st.files = []; st.scrollDown = true; render(["body", "composer"]); }
+    st.sending = true; st.outbox = { id, text, own, claude: toClaude, files: files.length ? files.map((f) => f.name) : null };
+    // the words leave the box now, once: what he writes from here on, and what comes back into it, is not this message
+    // (its answer emptied the draft of a conversation he had moved on from). On the device they stay until it is in.
+    const rest = (was) => { const w = (was || "").trim(); return w.startsWith(text) ? w.slice(text.length).trimStart() : w; };   // (typed while the models were asked for)
+    if (here()) { if (own) st.draft = rest(st.draft); if (!editing) st.files = []; st.scrollDown = true; render(["body", "composer"]); }
+    else { if (own) st.drafts[id] = rest(st.drafts[id]); st.filesOf[id] = []; }
+    const wentIn = (to = id) => { if (own) keepDraft(to, (st.cur || "new") === to ? boxWords() : st.drafts[to]); };
+    // sent again as it was, minutes after an answer that never came: under the same name, and the engine takes a name once
+    // (later on, the same words are a new message: under the old name they would be taken for told, and lost)
+    const again = own && st.tried && st.tried.id === id && st.tried.text === text && st.tried.files.length === files.length && (st.tried.n || 0) === files.length && files.every((f) => st.tried.files.includes(f)) && Date.now() - (st.tried.at || 0) < 600000;
+    const rid = again ? st.tried.rid : uid();
     updateSend();
     try {
       if (editing) {
         const r = await api(`sessions/${encodeURIComponent(id)}/edit`, { method: "POST", body: JSON.stringify({ seq: editing.seq, text, tz: TZ }) });
-        st.editing = null; st.outbox = null; st.sending = false;
+        st.outbox = null; st.sending = false;
+        // what stood in the box before the edit, and what he wrote since, goes on with him to the new version
+        if (r && r.id && here()) moveBox(id, r.id);
+        else { if (st.editing === editing) st.editing = null; wentIn(); }
         if (r && r.id) {
           st.pending = { id: r.id, text, seq: -1, at: Date.now() };
           const from = sessionOf(id);
@@ -1989,8 +2804,8 @@
         const ch = engineChoice();
         // the model goes with the message whenever it is not the office's default (a choice, or a fallback)
         const d = st.models && st.models.azaria && st.models.azaria.default;
-        const own = ch.provider && !(d && d.provider === ch.provider && d.model === ch.model);
-        const model = own ? { model: { provider: ch.provider, model: ch.model } } : {};
+        const level = levelOf(ch), own = ch.provider && !(d && d.provider === ch.provider && d.model === ch.model && level === (d.reasoningEffort || null));
+        const model = own ? { model: { provider: ch.provider, model: ch.model, ...(level ? { effort: level } : {}) } } : {};
         let r;
         // a new Claude conversation carries the model, effort and mode chosen for it (none: the app's own composer settings)
         const cset = Object.fromEntries(Object.entries(st.cpick).filter(([, v]) => v !== undefined && v !== null && v !== ""));
@@ -2009,7 +2824,8 @@
           await api(`sessions/${encodeURIComponent(r.id)}/messages`, { method: "POST", body: JSON.stringify({ text, receipts, tz: TZ }) });
         }
         const wasHere = here();
-        st.drafts.new = ""; st.outbox = null; st.sending = false;
+        if (r && r.id && wasHere) { st.outbox = null; moveBox("new", r.id); }      // (what he wrote meanwhile was written to it)
+        st.outbox = null; st.sending = false; wentIn();
         if (r && r.id) {
           st.pending = { id: r.id, text: text || files.map((f) => f.name).join(", "), seq: -1, at: Date.now() };
           // the row carries the model it was started on, so the bar and the composer agree from the first moment
@@ -2019,21 +2835,26 @@
           const app = ch.engine === "claude" ? claudeApp(r.app || ch.app) || claudeApp() : null;
           st.sessions = [{ id: r.id, engine: ch.engine, title: (text || files[0].name).slice(0, 60), running: true, updated_at: new Date().toISOString(), adoptedAt: Date.now(),
                            ...(app ? { app: app.id, app_key: app.key || null } : {}),
-                           model: ch.provider ? { provider: ch.provider, model: ch.model } : null, model_label: modelName(ch) }, ...(st.sessions || [])];
+                           model: ch.provider ? { provider: ch.provider, model: ch.model, ...(levelOf(ch) ? { reasoningEffort: levelOf(ch) } : {}) } : null, model_label: modelName(ch) }, ...(st.sessions || [])];
           if (r.pending) { st.handing.add(r.id); st.sentSeq[r.id] = -1; } // Claude: opened at once, its message on its way
           if (wasHere) open(r.id); else render(["list"]);
         }
       } else {
         const receipts = files.length ? await uploadAll(id, files) : [];
         const steerNow = mode === "steer";
-        const r = await api(`sessions/${encodeURIComponent(id)}/messages`, { method: "POST", body: JSON.stringify({ text, receipts, tz: TZ, ...(steerNow ? { mode: "steer" } : {}), ...appOfRow(id) }) });
-        st.drafts[id] = ""; st.outbox = null; st.sending = false;
+        if (own && !toClaude) trying({ id, rid, text, files, n: files.length, at: again ? st.tried.at : Date.now() });
+        const r = await api(`sessions/${encodeURIComponent(id)}/messages`, { method: "POST", body: JSON.stringify({ text, receipts, tz: TZ, rid, ...(steerNow ? { mode: "steer" } : {}), ...appOfRow(id) }) });
+        st.outbox = null; st.sending = false; wentIn();
+        if (st.tried && st.tried.rid === rid) trying(null);
         const s = sessionOf(id);
         // into a working Azaria conversation the words wait in its queue (DGO-3502): the queue dock shows them with
         // «עכשיו» and «הסרה», not the conversation as if they were already read. A steer enters the running turn.
-        const queuedNow = !steerNow && wasLive && s && s.engine === "azaria";
-        if (queuedNow) s.queue_items = [...(s.queue_items || []), { id: `local-${Date.now()}`, placement: "queued", text, files: receipts.length }];
-        else st.pending = { id, text, seq, at: Date.now() };
+        const azaria = !!(s && s.engine === "azaria"), waits = wasLive && azaria;
+        if (azaria && files.length) st.qfiles.set(rid, files);      // taken back, they are there to go again
+        if (waits) {
+          // (read already, before its own answer came: it stands in the conversation, and nowhere else)
+          if (!qGone(id, { rid })) { s.queue_items = [...(s.queue_items || []), { id: `local-${rid}`, rid, at: Date.now(), placement: steerNow ? "steering" : "queued", text, files: receipts.length }]; qTouched(id); }
+        } else st.pending = { id, text, seq, at: Date.now(), ...(azaria ? { rid } : {}) };
         if (s) { s.running = true; s.failed = false; }
         // Claude's door took it at once; the app gets it in the background (and a conversation opened here may
         // have started meanwhile: the answer names the id it goes on under)
@@ -2045,10 +2866,12 @@
       }
       setTimeout(loadList, 800);
     } catch (e) {
-      // nothing went: the words go back to the composer they left, and the door says why — in Hebrew
+      // nothing went: the words go back to the composer they left, before anything he wrote since, and the door says why
       st.outbox = null; st.sending = false;
-      if (here()) { if (!st.draft) st.draft = text; if (!st.files.length) st.files = files; render(["body", "composer"]); }
-      else if (!st.drafts[id]) st.drafts[id] = text;
+      if (editing && st.editing === editing) { st.draft = [text, (st.draft || "").trim()].filter(Boolean).join("\n\n"); keepDraft(id, boxWords()); }
+      else putBack(id, own ? text : "", files);
+      if (st.tried && st.tried.rid === rid && e.status < 500) trying(null);    // the door's own no. Without a word from it, it may be in after all (triedIn)
+      if (here()) render(["body", "composer"]);
       toast(e.message);
     }
     st.outbox = null; st.sending = false; updateSend();
@@ -2083,18 +2906,102 @@
     delete st.csetting[id];
     render(["pop", "composer", "top", "list"]);
   }
-  // One message waiting in Azaria's queue (DGO-3502): send it into the running turn now (`steer`), or take it out.
-  async function queueAct(itemId, action) {
+  // What he just did with the queue, against a list that does not know it yet (his words, msg 6694: «אני רואה שנייה כתוב
+  // ממתין וזה נעלם»): one asked for before it — seconds, on a loaded machine — is older than the strip and leaves it as it
+  // is. A message read or taken back never returns to it; one just sent stays until a list names it, or until it is read.
+  const qTouched = (id) => { st.qat[id] = Date.now(); };
+  // (known by the conversation too: a version of it opened by an edit holds the same messages)
+  const qKeys = (id, q) => [q.id, q.rid].filter(Boolean).map((k) => `${id} ${k}`);
+  const qGone = (id, q) => qKeys(id, q).some((k) => st.qgone.has(k));
+  function carryQueue(rows, asked) {
+    for (const s of rows) {
+      const was = sessionOf(s.id), had = (was && Array.isArray(was.queue_items) ? was.queue_items : []).filter((q) => !qGone(s.id, q));
+      if ((st.qat[s.id] || 0) >= asked) { s.queue_items = had; continue; }
+      const now = (Array.isArray(s.queue_items) ? s.queue_items : []).filter((q) => !qGone(s.id, q)), named = (rid) => now.findIndex((q) => q.rid && q.rid === rid);
+      const unnamed = had.filter((q) => q.at && named(q.rid) < 0);
+      s.queue_items = [...now, ...unnamed];
+      // half a minute, and the list still does not know it: it was read, or it never got there. Only the conversation can
+      // say, read since then: with it there, it leaves the strip (queueRead); without it, its words come back to the box
+      for (const q of st.loadedFor === s.id ? unnamed.filter((x) => asked - x.at >= 30000) : []) {
+        if (!(st.readAt && st.readAt.id === s.id && st.readAt.at - q.at >= 30000)) { setTimeout(() => loadThread(s.id), 0); continue; }
+        s.queue_items = s.queue_items.filter((x) => x !== q);
+        const files = st.qfiles.get(q.rid) || [];
+        putBack(s.id, q.text, files); trying({ id: s.id, rid: q.rid, text: q.text, files, n: -1, at: 0 });     // (should it turn up after all: triedIn)
+        toast(L("הודעה לא הגיעה לתור. היא חזרה לתיבה.", "A message did not reach the queue. It is back in the box."));
+        if (st.cur === s.id) setTimeout(() => render(["composer"]), 0);
+      }
+      if (st.tried && st.tried.id === s.id && named(st.tried.rid) >= 0) triedIn();
+      // sent into a rest, it shows in the conversation as sent; behind others that waited there, it waits with them
+      if (st.pending && st.pending.id === s.id && st.pending.rid && named(st.pending.rid) > 0) st.pending = null;
+    }
+  }
+  // Messages that were read: they stand in the conversation, and leave the strip in the same moment — the list that would
+  // say so comes seconds later, and until then they would show in both
+  function queueRead(id, events) {
+    for (const e of events) if (e && e.type === "user") { for (const k of qKeys(id, e)) st.qgone.add(k); if (e.rid) st.qfiles.delete(e.rid); }
+    if (st.tried && st.tried.id === id && qGone(id, st.tried)) triedIn();
+    const s = sessionOf(id), items = (s && s.queue_items) || [], left = items.filter((q) => !qGone(id, q));
+    if (left.length === items.length) return;
+    s.queue_items = left;
+    if (st.cur === id) paintQueue();
+  }
+  // A send whose answer was lost on the way, and the message is in after all: its words leave the box they came back to,
+  // if he has not touched them — sent again, they would be told twice
+  function triedIn() {
+    if (st.sending) return;                                          // its own answer is still on the way
+    const { id, text, files } = st.tried; trying(null);
+    const here = st.cur === id && !st.editing;
+    const was = (here ? st.draft : st.drafts[id]) || "", rest = was === text ? "" : was.startsWith(`${text}\n\n`) ? was.slice(text.length + 2) : null;
+    if (rest === null) return;
+    if (here) { st.draft = rest; st.files = st.files.filter((f) => !files.includes(f)); } else if (st.filesOf[id]) st.filesOf[id] = st.filesOf[id].filter((f) => !files.includes(f));
+    keepDraft(id, rest);
+    if (here) { render(["composer"]); toast(L("ההודעה הקודמת כן נשלחה.", "The last message was sent after all.")); }
+  }
+  // One message waiting in Azaria's queue (DGO-3502, DGO-3521): into the running turn now, on its way when nothing runs,
+  // or back to the box
+  const queueAsk = (id, itemId, action) => api(`sessions/${encodeURIComponent(id)}/queue`, { method: "POST", body: JSON.stringify({ item_id: itemId, action }) });
+  const queued = (id, itemId) => (sessionOf(id)?.queue_items || []).find((x) => x.id === itemId);
+  async function queueNow(itemId, action = "steer") {
     const id = st.cur;
-    if (!id || id === "new") return;
+    if (!id || id === "new" || st.qbusy.has(itemId)) return;
+    st.qbusy.set(itemId, "now"); paintQueue();                       // «נכנסת עכשיו» at once, under the finger
     try {
-      await api(`sessions/${encodeURIComponent(id)}/queue`, { method: "POST", body: JSON.stringify({ item_id: itemId, action }) });
+      await queueAsk(id, itemId, action);
+      const q = queued(id, itemId), s = sessionOf(id);
+      if (q) q.placement = "steering";
+      if (s && action === "go") s.running = true;
+      qTouched(id);
+    } catch (e) { toast(e.message); }
+    st.qbusy.delete(itemId); updateSend(); setTimeout(loadList, 500);
+  }
+  async function queueBack(itemId) {
+    const id = st.cur, q = queued(id, itemId);
+    if (!id || id === "new" || !q || st.qbusy.has(itemId)) return;
+    st.qbusy.set(itemId, "back"); paintQueue();
+    // first out of the queue, then into the box: a turn that ends meanwhile can no longer read words he is changing
+    let lost = null;
+    try { await queueAsk(id, itemId, "remove"); } catch (e) { lost = e; }
+    st.qbusy.delete(itemId);
+    if (lost && lost.status < 500) { paintQueue(); toast(lost.message); setTimeout(loadList, 500); return; }
+    // (no word from the door: it may be out already, and then these words are nowhere else — they come back either way,
+    // and the strip keeps the message until a list says)
+    if (!lost) {
+      for (const k of qKeys(id, q)) st.qgone.add(k);
       const s = sessionOf(id);
-      if (s && Array.isArray(s.queue_items)) s.queue_items = s.queue_items.filter((q) => q.id !== itemId);
-      paintQueue();
-      if (action === "steer") toast(L("ההודעה נכנסת לריצה עכשיו", "The message is going into the run now"));
-      setTimeout(loadList, 500);
-    } catch (e) { toast(e.message); setTimeout(loadList, 800); }
+      if (s) s.queue_items = (s.queue_items || []).filter((x) => x.id !== itemId);
+      qTouched(id);
+    }
+    if (st.tried && st.tried.rid === q.rid) trying(null);            // (its name is spent: sent again, it goes under a new one)
+    const files = st.qfiles.get(q.rid), editing = !!(st.cur === id && st.editing), here = putBack(id, q.text, files);
+    if (here) {
+      render(["composer"]);
+      const box = document.getElementById("box");
+      if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
+    }
+    if (lost) toast(L("לא ידוע אם ההודעה יצאה מהתור. המילים בתיבה.", "It is not known whether the message left the queue. Its words are in the box."));
+    else if (editing) toast(L("ההודעה מחכה בתיבה, אחרי העריכה.", "The message waits in the box, after the edit."));
+    else if (q.files && !files) toast(L("המילים חזרו לתיבה. את הקבצים צריך לצרף שוב.", "The words are back in the box. The files need attaching again."));
+    setTimeout(loadList, 500);
   }
 
   async function stop() {
@@ -2120,25 +3027,25 @@
       // this conversation's model, switched mid-way (the harness answers the next turn on it)
       let pick = null; try { pick = JSON.parse(b.dataset.pick); } catch { /* a button this page wrote */ }
       const id = st.popId, s = sessionOf(id);
-      st.pop = null; render(["pop"]);
-      if (!pick || !s) return;
-      try {
-        await api(`sessions/${encodeURIComponent(id)}/model`, { method: "POST", body: JSON.stringify({ provider: pick.provider, model: pick.model }) });
-        s.model = { provider: pick.provider, model: pick.model };
-        render(["list", "top", "composer"]); toast(`${L("מהתשובה הבאה", "From the next answer")}: ${placeName({ engine: "azaria", provider: pick.provider, model: pick.model })}`);
-      } catch (e) { toast(e.message); }
-      return;
+      if (pick && s) st.popPick = { id, pick: keepLevel(pick, choiceOf(s)) };
+      // a model with levels: they open under it, and the sheet stays for the one he may choose (renderPop sends it)
+      if (pick && s && !pick.effort && levelsOf(modelOfChoice(pick)).length) return showLevels(st.popPick.pick);
+      st.pop = null; return render(["pop"]);
     }
     if (b.dataset.pick) {
-      try { st.pick = JSON.parse(b.dataset.pick); } catch { /* a button this page wrote */ }
+      const now = engineChoice(); let tapped = null;
+      try { tapped = JSON.parse(b.dataset.pick); st.pick = keepLevel(tapped, now); } catch { /* a button this page wrote */ }
       try { localStorage.setItem(PICK_KEY, JSON.stringify(st.pick)); } catch { /* a private window */ }
+      if (st.pop === "models" && tapped && tapped.engine === "azaria" && !tapped.effort && levelsOf(modelOfChoice(st.pick)).length) {
+        showLevels(st.pick); return render(["top", "composer", ...(st.cur === "new" || !st.cur ? ["body"] : [])]);
+      }
       st.pop = null; return render(["top", "composer", "pop", ...(st.cur === "new" || !st.cur ? ["body"] : [])]);
     }
     if (b.dataset.edit) {
       // a sent message back in the composer; sending it opens a new version of the conversation from there
       const seq = Number(b.dataset.edit), u = toBlocks(st.events).find((x) => x.k === "u" && x.seq === seq);
       if (!u) return;
-      st.editing = { id: st.cur, seq }; st.draft = u.text; st.files = [];
+      st.editing = { id: st.cur, seq, text: u.text, draft: boxWords(), files: boxFiles() }; st.draft = u.text; st.files = [];
       render(["composer"]);
       const box = document.getElementById("box"); box?.focus(); box?.setSelectionRange(box.value.length, box.value.length);
       return;
@@ -2154,8 +3061,8 @@
       return render(["body"]);
     }
     if (b.dataset.codecopy) {
-      const code = b.closest(".code")?.querySelector("code")?.textContent || "";
-      try { await navigator.clipboard.writeText(code); toast(L("הקוד הועתק", "The code is copied")); } catch { toast(L("ההעתקה לא אושרה בדפדפן", "The browser did not allow the copy")); }
+      const step = b.dataset.codecopy !== "1", code = step ? stepWords(b.dataset.codecopy) : b.closest(".code")?.querySelector("code")?.textContent || "";
+      try { await navigator.clipboard.writeText(code); toast(step ? L("הועתק", "Copied") : L("הקוד הועתק", "The code is copied")); } catch { toast(L("ההעתקה לא אושרה בדפדפן", "The browser did not allow the copy")); }
       return;
     }
     if (b.dataset.pin) { togglePin(b.dataset.pin); return; }
@@ -2167,17 +3074,41 @@
       return;
     }
     const a = b.dataset.act;
-    if (a === "close") { if (e.target !== b && !e.target.closest(".icbtn")) return; st.pop = null; return render(["pop"]); }
+    // the X and «ביטול»: the sheet's dim is the office's sheet's own (a tap on it reaches showSheet's onClose), so no
+    // `data-act="close"` wraps the content any more and a click inside one of them is always the close
+    if (a === "close") { st.pop = null; return render(["pop"]); }
     if (a === "tools") {
       // remembered in the state, so a refresh of the conversation keeps what the person opened
-      const k = b.dataset.key, on = !st.openTools.has(k);
-      if (on) st.openTools.add(k); else st.openTools.delete(k);
+      const k = b.dataset.key, on = b.getAttribute("aria-expanded") !== "true";
+      const rows = toBlocks(st.events).filter((x) => x.k === "work"), at = rows.findIndex((x) => `${st.cur}:${x.key}` === k);
+      if (on) { st.openTools.add(k); if (at >= 0) for (const w of workKeys(rows[at])) st.openTools.add(`${st.cur}:${w}`); }
+      else {
+        st.openTools.delete(k);
+        // closed: with the keys of its steps that are no longer loaded, or it opens by itself when they load again
+        if (at >= 0) {
+          const from = at ? Number(rows[at - 1].steps.at(-1).seq) : -Infinity, to = Number(rows[at].steps.at(-1).seq), mine = new Set(workKeys(rows[at]));
+          for (const x of [...st.openTools]) {
+            const w = x.startsWith(`${st.cur}:w`) ? x.slice(st.cur.length + 1) : "", n = Number(/^w(\d+)r?$/.exec(w)?.[1] ?? NaN);
+            if (mine.has(w) || (n > from && n <= to)) st.openTools.delete(x);
+          }
+        }
+      }
+      if (b.dataset.step) {
+        // a step is built when it opens. The page stays where it was (near the end of the conversation a redraw goes to
+        // the bottom, past a long result); and «show less» stays under the finger, with the long text gone from above it
+        const y = el.body.scrollTop, was = b.getBoundingClientRect().top;
+        render(["body"]); el.body.scrollTop = y;
+        const now = [...el.body.querySelectorAll("[data-step]")].find((x) => x.dataset.key === k);
+        if (now && !on) el.body.scrollTop += now.getBoundingClientRect().top - was;
+        now?.focus({ preventScroll: true });
+        return;
+      }
       b.parentElement.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on));
       return;
     }
     if (a === "older") return loadOlder();
     if (a === "attach") { document.getElementById("files")?.click(); return; }
-    if (a === "cancel-edit") { st.editing = null; st.draft = ""; return render(["composer"]); }
+    if (a === "cancel-edit") { if (st.editing) { st.draft = st.editing.draft || ""; st.files = st.editing.files; st.editing = null; keepDraft(st.cur || "new", st.draft); } return render(["composer"]); }
     if (a === "raw") {
       try { await navigator.clipboard.writeText(b.title || ""); toast(L("פרטי השגיאה הועתקו", "The error's details are copied")); } catch { toast(b.title || ""); }
       return;
@@ -2200,6 +3131,8 @@
     if (a === "account") { st.pop = "account"; st.drawer = false; return render(["pop"]); }
     if (a === "signin") { st.pop = "signin"; st.popId = claudeId(b.dataset.app); st.drawer = false; render(["pop"]); return watchSignin(); }
     if (a === "providers") { st.pop = "providers"; st.popId = null; st.drawer = false; render(["pop"]); return loadProviders(); }
+    if (a === "live") { st.pop = "live"; st.popId = null; st.drawer = false; render(["pop"]); return loadLive(); }
+    if (a === "live-toggle") return toggleLive();
     if (a === "bind-key") return bindKey(b.dataset.id);
     if (a === "key-open") { st.keying = b.dataset.id; return render(["pop"]); }
     if (a === "key-cancel") { st.keying = null; return render(["pop"]); }
@@ -2213,10 +3146,11 @@
     if (a === "ctx") { const s = cur(), c = s && s.context; if (c && c.window > 0) toast(ctxRing(c).words); return; }   // a phone has no hover
     if (a === "bottom") { el.body.scrollTo({ top: el.body.scrollHeight, behavior: "smooth" }); return; }
     if (a === "send") return send();
-    if (a === "steer") return send(undefined, "steer");
     if (a === "stop") return stop();
-    if (a === "qsteer") return queueAct(b.dataset.qid, "steer");
-    if (a === "qremove") return queueAct(b.dataset.qid, "remove");
+    if (a === "qsteer") return queueNow(b.dataset.qid);
+    if (a === "qgo") return queueNow(b.dataset.qid, "go");
+    if (a === "qback") return queueBack(b.dataset.qid);
+    if (a === "qmore") { st.qopen = st.qopen === st.cur ? null : st.cur; return paintQueue(); }
   });
   el.q.addEventListener("input", () => { st.q = el.q.value.trim(); renderList(); });
   // a free answer to Azaria's question is kept as it is typed, without redrawing the card under the cursor
@@ -2252,6 +3186,7 @@
     if (s && (st.handing.has(s.id) || st.landed.has(s.id) || (!streaming && (working(s) || s.running)))) loadThread(s.id);
     else if (s && tick % (streaming ? 24 : 8) === 0) loadThread(s.id);
     if (tick % 24 === 0) loadModels();
+    if (tick % (st.pop === "live" ? 12 : 48) === 0) loadLive();       // its sheet: every 30 s; the line under it: 2 min
   }, 2500);
   // a phone that slept dropped its stream: back on the screen, the list and the conversation catch up
   document.addEventListener("visibilitychange", () => {
@@ -2265,6 +3200,7 @@
   app.removeAttribute("aria-busy");
   loadList();
   loadModels();
+  loadLive();
   // A SHEET A LINK OPENED READS ITS OWN DATA (msg 3408). `?pop=providers` drew the sheet and left it on
   // «בודק ספקים, מחשבים ויישומים…» forever, because the read only happened when a person PRESSED the button —
   // a link that lands there showed an endless spinner and none of the rows, which is the worst shape of the

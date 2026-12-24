@@ -9,8 +9,8 @@
   "page": "meetings",
   "version": "0.1.0",
   "summary": {
-    "he": "שיחות וידאו של המשרד — Jitsi Meet בעברית, מהדפדפן ומהנייד; מארחים נכנסים בחשבון המשרד, אורחים בקישור",
-    "en": "The office's video meetings — Jitsi Meet in Hebrew, from a browser or a phone; hosts sign in with the office account, guests join by link"
+    "he": "שיחות וידאו של הלשכה — Jitsi Meet בעברית, מהדפדפן ומהנייד; מארחים נכנסים בחשבון הלשכה, אורחים בקישור",
+    "en": "The DGO's video meetings — Jitsi Meet in Hebrew, from a browser or a phone; hosts sign in with the DGO's account, guests join by link"
   },
   "capabilities": [
     {

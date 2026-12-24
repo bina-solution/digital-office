@@ -41,12 +41,69 @@ from urllib.parse import urlparse
 HOME = os.environ.get("HOME") or "/config"
 SOCK = os.path.join(HOME, ".bina-claude-tree.sock")
 LOCK = os.path.join(HOME, ".bina-claude-tree.lock")
+# the server's own log: a line per question that ACTS — when, what, its seconds, how it ended, when it pressed, and
+# whether its caller still listened (note) — per read that was refused (noted), and per server that came to listen
+# (note_start). It had none: twice on 2026-12-22 (17:37:55Z, 21:48:45Z) a set_model's answer came after its caller
+# stopped listening, «unknown», and where its 24 s went could only be inferred (DGO-3982)
+LOG = os.path.join(HOME, ".bina-claude-tree.log")
+LOG_MAX = 256 * 1024   # past this the older half goes
+ACTS = ("press", "set_model", "set_effort", "set_folder", "open_window", "close_window", "close_menu", "cancel_dialog")
 HERE = os.path.abspath(__file__)
 A11Y = os.path.join(os.path.dirname(HERE), "a11y")
 # no question this long: the server ends. It was 900 s: the Claude door is asked rarely (an «@opus» in the group, a
 # lane's start), so nearly every one found it cold and paid its start under load — 17.6 s on the HP 2026-12-16 17:18Z
 # (DGO-3532). A server kept up is ~23 MB; it still ends by itself when its source or a11y's changes
 IDLE_S = 12 * 3600
+# how much longer a menu item that was SEEN without its action is looked for (Tree._item)
+ITEM_BARE_S = 3.0
+# A focus that was TAKEN reads «not focused» for a moment (Tree.focus). The HP, twice in a day, each with 11 s of its
+# question unused, and each time the message went the click's way and was refused «the text is not in the composer»:
+# 2026-12-23 04:28:44Z (answered in 0.9 s) and 07:11:49Z (in 0.3 s: no slow call in it). So it is taken and read
+# again, FOCUS_LOOK apart, for as long as its question has time: FOCUS_HOLD_S at most, and no look is BEGUN that would
+# end — were it as long as the one before — in the last FOCUS_KEEPS of its caller's wait, the answer's own way back (a
+# look that turns out slower than the one before may still outlast it). A question that names no end is looked at once.
+FOCUS_HOLD_S, FOCUS_KEEPS, FOCUS_LOOK = 6.0, 2.0, 0.2
+FRAME_UP = 16            # how far up from a page its window is looked for (Tree._active; measured: 8 levels)
+ACTIVE_KEEPS, ACTIVE_WALK_S = 2.0, 1.5   # …no level is asked in the question's last 2 s (FOCUS_KEEPS: the answer's way
+                                         # back), nor after 1.5 s of walking: a fact for the log, never the answer late
+PRESS_KEEPS = 1.0        # a button is not pressed in the last second of its caller's wait (Tree.press): the answer's way back
+# libatspi's time for ONE call to the app stays its own 0.8 s for EVERY question (Tree.answer names a11y.call_time its
+# least). A question that only reads was given up to a11y.CALL_MS, 4 s a call, on 2026-12-23 11:23–11:50Z — side by
+# side, a slow app's reads had come back right with it (a11y). But the time was named once a question, and a read is
+# many calls: with the app stalled, a read then held this one-thread server 30–58 s (11:38–11:42Z: five reads nobody
+# heard, 6–54 s after their callers had left, the questions behind them «late»), where 0.8 s a call ends such a read
+# in 5–15 s. Before a call is given more again, its time is fitted to what its question has left AT EACH CALL.
+# AN APP THAT DID NOT ANSWER IS ASKED ONE CHEAP CALL, AND NOTHING ELSE, UNTIL IT ANSWERS THAT AT ONCE (DGO-3982).
+# A call the tree gave up on is still WORKED by the app, in its turn, for nobody — and what the tree asks most is a
+# search of a whole window or of the whole app (overlay: two of them; a window chosen: one; a composer lost: two). On
+# the HP 2026-12-23 18:30–19:40Z the app answered no call in time; the drive asked «overlay» every 11 s of every
+# round all the same, nine starts took turns, and at 19:40Z the app did not answer its own NAME in 30 s: it stood
+# behind an hour of searches nobody was listening for, and could not come back while they kept coming. So the question
+# after one that was not answered (answer_safely: heard) first asks the app ONE call that costs it nothing — how many
+# windows it has — with the patience its own caller has left (PULSE_MOST_S at most, PULSE_KEEPS kept for the way
+# back). Not answered: the question ends on the words of a read that was not answered («read failed twice …»: its
+# caller asks again, undoes nothing) and NOTHING else was asked — the app has only what it already has to work off.
+# Calls come out in the order they went in, so the one that is answered also says the earlier ones are behind it.
+#
+# ANSWERED, HOWEVER LATE, THE APP IS HERE — AND THE QUESTION'S CALLS ARE GIVEN THE TIME IT JUST TOOK. The gate's first
+# quarter of an hour on the live app (20:40–20:56Z, 84 questions) measured what no log had: ONE cheap call answered
+# after 0.7–11.3 s, 3.6 s in the middle, 70 of 89 times; this server itself had a processor 1 s in 37. The app was
+# alive all the two hours no question was answered — at 0.8 s a call every call ran out, and «answered only after
+# 3 s» was refused like «not answered». A roundtrip costs what the machine gives, 20 ms on a quiet evening and seconds
+# on a loaded one, and the driver's times follow what is MEASURED: the call's seconds are kept (`_lat`), and every
+# call of the question may take PATIENCE_X × that + PATIENCE_ADD (PATIENCE_MOST at most), cut at each guarded read and
+# each step to what the question's asker has left (a11y.fit) — and no read is begun once that is over. An app that
+# answers in 0.1 s is given libatspi's own 0.8 s, as ever. The cheap call is asked first whenever a question went
+# unanswered, AND when the app was not heard for PULSE_IDLE_S: the time it takes is only known while it is fresh.
+# AND AN APP THAT ANSWERS ONE CHEAP CALL ONLY AFTER PULSE_FAST_S IS ASKED NOTHING ELSE (back, 2026-12-23 23:58Z). The
+# app kills its own page when the page does not answer it («Main webview is unresponsive, will kill it», its
+# main.log) and loads it again — 24–103 s each time, an error card in between. With every question refused at this
+# call the page stood 77 minutes (21:22–22:39Z); two minutes after questions were let through to a slow app with the
+# patience above (22:37Z) the app killed it, and nine more times in the 65 minutes after. A slow app is one that is
+# near that kill: what a question would press and ask of it is what tips it over. So the patience is for the calls
+# of a question that BEGAN on an app that answers; a question that would begin on a slow one is not begun.
+PULSE_MOST_S, PULSE_KEEPS, PULSE_FAST_S, PULSE_EDGE, PULSE_IDLE_S = 12.0, 1.5, 0.6, 0.05, 3.0
+PATIENCE_X, PATIENCE_ADD, PATIENCE_MOST = 3.0, 0.5, 8.0
 # how long a client waits for a server it started. Measured on the Dell 2026-12-15: at load 4.6 a cold start did NOT
 # answer within 3.0 s (answered 1.6 s later); at 02:03:52Z a drive call started one whose socket came at 02:03:56 — and
 # the drive, its first question unanswered, went the pixel way for the whole call (the stage 3 video's refused cold
@@ -170,7 +227,7 @@ def ask(op, **kw):
         except (OSError, ValueError):
             # every question that ACTS is asked once: a window opened by an open_window whose answer was lost was a
             # window nobody recorded, and the app then only focused it (DGO-3303, measured 17:4xZ)
-            if op in ("press", "set_model", "set_folder", "open_window", "close_window"):
+            if op in ("press", "set_model", "set_effort", "set_folder", "open_window", "close_window"):
                 return {"ok": False, "why": "unknown"}
             # a read reads nothing twice that matters: asked once more, its own wait — unless its caller sized its wait
             # (`timeout`): that one is waited for once, so a covered_by before every click never costs 2 × (6 + 12) s
@@ -181,6 +238,8 @@ def ask(op, **kw):
             return {"ok": False, "why": "busy"}
         if doc is not None and doc.get("why") != "stale":
             return doc
+        if op == "outcome":                       # no server now: what the one that was asked did, nobody can say —
+            return {"ok": False, "why": "gone"}   # and none is started to be asked about another's question
         if late:                                  # its second ask found no server or a stale one: as the first said
             return {"ok": False, "why": "busy"}
         if attempt or not start():
@@ -208,6 +267,7 @@ class Tree:
         self.a = importlib.util.module_from_spec(importlib.util.spec_from_loader("a11y", loader))
         loader.exec_module(self.a)
         self.r = self.a.Reader()
+        self._heard_at = float("-inf")            # when the app last answered this server (heard, _pulse): never yet
 
     def forget(self):
         """Every node of the app this tree keeps, forgotten — and the AT-SPI client's own cache of the app's nodes cleared
@@ -217,6 +277,7 @@ class Tree:
         app = self.r.app
         self.r.app = self.r.page = self.r.box = None
         self.r.scope = self.r.scope_key = None
+        self._main = self._dock_of = None         # the main window and the strip's root, kept (_choose, _dock)
         if app is not None:
             try:
                 app.clear_cache()
@@ -232,14 +293,27 @@ class Tree:
         does not hold this message as it was typed» (msg 5235)."""
         nest = (self.a.Atspi.Role.LIST, self.a.Atspi.Role.LIST_ITEM)
 
+        # Every count and every name here is a read libatspi answers «nothing» for when the app did not answer it (a
+        # count 0 or -1, a name «») — and a text of some thousand characters is some hundreds of them. Each is asked as
+        # a11y.asked asks (again while «nothing» came only after the whole of a call's wait), and a piece never
+        # answered ends the read: the text is NOT KNOWN (state: «read failed twice …»), never a shorter text taken
+        # for the box's (the HP, 2026-12-23 16:26Z: 5,417 of 6,262 characters read, the start refused as «another
+        # text»; 16:29Z: «Send» not pressed, «the composer does not hold this message as it was typed»; DGO-3982)
+        def count(n):
+            return max(0, self._asked(n.get_child_count, (0, -1)) or 0)
+
+        def name(k):
+            return self._asked(k.get_name) or ""
+
         def lines(p, depth=0):
-            kids = [k for k in (p.get_child_at_index(j) for j in range(p.get_child_count())) if k is not None]
+            # (…and a child not given is not «no such word»: _kid)
+            kids = [k for k in (self._kid(p, j) for j in range(count(p))) if k is not None]
             if depth > 8 or p.get_role() not in nest:
-                return ["".join((k.get_name() or "") for k in kids)]
+                return ["".join(name(k) for k in kids)]
             out, mark = [], ""
             for k in kids:
-                if not k.get_child_count():
-                    mark += k.get_name() or ""     # an item's marker, «1. »: said before its first line
+                if not count(k):
+                    mark += name(k)                # an item's marker, «1. »: said before its first line
                     continue
                 got = lines(k, depth + 1)          # an item, or an item's paragraph
                 if got and mark:
@@ -247,17 +321,43 @@ class Tree:
                 out += got
             return out + ([mark] if mark else [])
         box, paras = self.r.box, []
-        for i in range(box.get_child_count()):
-            p = box.get_child_at_index(i)
+        for i in range(count(box)):
+            p = self._kid(box, i)
             if p is not None:
                 paras += lines(p)
         return "\n".join(paras)
 
+    def _asked(self, read, nothing=("", None)):
+        """One read of the app that says «nothing» when it was not answered (a11y.asked) — inside this question's own
+        time. A reader with no such rule (a fake's): read once, as before."""
+        ask = getattr(getattr(self, "a", None), "asked", None)
+        return ask(read, nothing, getattr(self, "_until", None)) if callable(ask) else read()
+
+    def _kid(self, node, i, must=True):
+        """A node's child under its count, asked as a name is (_asked): libatspi gives None, and no error, for a child
+        the app did not answer — a paragraph left out of the box's text made it a shorter one, or the asked one with a
+        line of the box's own dropped (the second reader). `must` (the box's text): a child the app SAYS is not there
+        — None at once: its count fell, the box moved under its read — is not known either, never a line left out. Not
+        `must` (the app's windows): that None is skipped, as it was. A reader with no such rule (a fake's): read once,
+        None skipped as before."""
+        k = self._asked(lambda: node.get_child_at_index(i), (None,))
+        late = getattr(getattr(self, "a", None), "Unanswered", None)
+        if k is None and must and late is not None:
+            raise late("a child under its parent's count was not given")
+        return k
+
     def uri(self):
+        """The page's address — «» for a page with no Document (no URI, no page known), and None when the app did not
+        ANSWER: an address nobody read is not «another page» (state). It read as one: «» is no session's page and not
+        the New page, so a wait ended at once on «page» and its start was refused as «another page shown»."""
+        t = time.monotonic()
         try:
-            return self.a.Atspi.Document.get_document_attribute_value(self.r.page, "URI") or ""
-        except Exception:                         # noqa: BLE001 — a page with no Document: no URI, no page known
-            return ""
+            got = self.a.Atspi.Document.get_document_attribute_value(self.r.page, "URI") or ""
+        except Exception as e:                    # noqa: BLE001 — a page with no Document: no URI, no page known
+            return None if "timeout" in str(e).lower() else ""
+        late = getattr(self.a, "unanswered_s", None)   # the wait this call was given (a11y.fit names it; 0.75 s of old)
+        late = late() if callable(late) else getattr(self.a, "UNANSWERED_S", float("inf"))
+        return None if not got and time.monotonic() - t >= late else got
 
     def _popout(self, fr):
         """A pop-out session window (DGO-3303): its own title bar has a button that takes it back to the main window — the
@@ -265,23 +365,34 @@ class Tree:
         4.4212.0, every pop-out of DGO-3347's rerun), «Move to main window»: with only the first known, no pop-out was one
         and every send into one was refused «window» for 40 minutes (the conductor)."""
         At = self.a.Atspi
-        for b in fr.get_matches(self.a.rule([At.Role.PUSH_BUTTON], [At.StateType.SHOWING]),
-                                At.CollectionSortOrder.CANONICAL, 0, True) or []:
-            if (b.get_name() or "").strip() in POPOUT_MARKS:
+        # (its buttons, and each one's name, asked — _asked: a title bar not answered is not «the main window»)
+        for b in self._asked(lambda: fr.get_matches(self.a.rule([At.Role.PUSH_BUTTON], [At.StateType.SHOWING]),
+                                                    At.CollectionSortOrder.CANONICAL, 0, True), ([], None)) or []:
+            if (self._asked(b.get_name) or "").strip() in POPOUT_MARKS:
                 return True
         return False
 
     def _scope(self, frame=None, title=None):
         """_choose's answer — tried once more after the app was found again: a dead app's cached object raised here on
-        every question, and nothing reset it (the reader)."""
+        every question, and nothing reset it (the reader). A window list the app did not ANSWER (a11y.Unanswered, or a
+        read that raised its «timeout») is not known: for the main window «read failed twice …», the words every caller
+        takes for «ask again» — nothing is forgotten for it; a pop-out's stays «window», as it was."""
+        late = getattr(getattr(self, "a", None), "Unanswered", ())
         try:
             return self._choose(frame, title)
+        except late as e:
+            return "window" if pop_scope(frame) else "read failed twice: %s" % e
         except Exception:                         # noqa: BLE001 — the app restarted, a frame gone: find it all again
             self.forget()
             try:
                 return self._choose(frame, title)
+            except late as e:
+                return "window" if pop_scope(frame) else "read failed twice: %s" % e
             except Exception as exc:              # noqa: BLE001
-                return "window" if pop_scope(frame) else f"the app could not be read ({exc})"[:120]
+                if pop_scope(frame):
+                    return "window"
+                why = f"the app could not be read ({exc})"
+                return ("read failed twice: " + why)[:160] if "timeout" in why.lower() else why[:120]
 
     def _choose(self, frame=None, title=None):
         """The window an op reads and presses in (DGO-3303) — None, or why not. By default the app's MAIN window (the
@@ -295,7 +406,30 @@ class Tree:
         app = self.r._app()
         if app is None:
             return self.r.error or "app"
-        frames = [(i, app.get_child_at_index(i)) for i in range(app.get_child_count())]
+        # THE MAIN WINDOW IS FOUND ONCE AND KEPT (DGO-3982). Finding it asked the app, at EVERY question: how many
+        # windows, each window, each title — and, to tell it from a pop-out, the NAME OF EVERY BUTTON the window shows
+        # (_popout: the main window has no such button, so all of them were read, the sidebar's with them). Some tens of
+        # roundtrips before a question asked anything of its own: nothing at 20 ms each, and every question's whole
+        # time at the seconds a loaded machine gives one (the note at PULSE_MOST_S). A window is the same window for
+        # its whole life, and one that is a pop-out never becomes the main one. Kept only while the READER still
+        # reads in it: a read that raised drops its window (Reader.read), a failed question forgets everything
+        # (forget) — and then it is found again, as it was at every question. AND only while the reader holds a
+        # composer there: a window that is gone (the app started again) answers a search «nothing» at once and
+        # raises nothing, so its reader says «composer» — with no box the window is found again, and with it the
+        # app (the reader: else «composer» for as long as this server lived).
+        kept = getattr(self, "_main", None)
+        if kept is not None and not pop_scope(frame) and getattr(self.r, "scope", None) is kept \
+                and getattr(self.r, "box", None) is not None:
+            return None
+        # the app's windows: a count, a window and a title the app did not answer are not «no window» — with none found
+        # the WHOLE app was read, another window's composer with it (_asked, _kid; the second reader). A pop-out's
+        # question reads them once, as it did: its answer is «window» either way, and its caller asks that again
+        # itself — thirty times, so three asks here made an app that answers nothing cost it 75 s for 27 (the reader)
+        if pop_scope(frame):
+            frames = [(i, app.get_child_at_index(i)) for i in range(app.get_child_count())]
+        else:
+            frames = [(i, self._kid(app, i, must=False))
+                      for i in range(max(0, self._asked(app.get_child_count, (0, -1)) or 0))]
         if pop_scope(frame):
             At = self.a.Atspi
             active = [(i, fr) for i, fr in frames if fr is not None and fr.get_state_set().contains(At.StateType.ACTIVE)]
@@ -313,8 +447,9 @@ class Tree:
             self.r.use(fr, ("pop", i, name, path))
             return None
         # the main window: titled MAIN_TITLE and NOT a pop-out (a session itself titled «Claude» has one too — the reader)
-        main = next((fr for i, fr in frames if fr is not None and (fr.get_name() or "") == MAIN_TITLE and not self._popout(fr)), None)
+        main = next((fr for i, fr in frames if fr is not None and (self._asked(fr.get_name) or "") == MAIN_TITLE and not self._popout(fr)), None)
         self.r.use(main, ("main",) if main is not None else None)
+        self._main = main                         # (None — no such window, the whole app is read: found again each time)
         return None
 
     def frames(self):
@@ -326,12 +461,16 @@ class Tree:
             if app is None:
                 return {"ok": False, "why": self.r.error or "app"}
             out = []
-            for i in range(app.get_child_count()):
-                fr = app.get_child_at_index(i)
+            # (asked, as _choose asks them: a list nobody answered read as «no window yet», and the one found after
+            # «New window» could then be a window that was there before — the second reader)
+            for i in range(max(0, self._asked(app.get_child_count, (0, -1)) or 0)):
+                fr = self._kid(app, i, must=False)
                 if fr is not None:
-                    out.append({"path": frame_path(fr), "title": (fr.get_name() or "").translate(BIDI).strip(),
+                    out.append({"path": frame_path(fr), "title": (self._asked(fr.get_name) or "").translate(BIDI).strip(),
                                 "pop": self._popout(fr)})
             return {"ok": True, "frames": out}
+        except getattr(self.a, "Unanswered", ()) as e:   # a title bar not answered: not known, and nothing forgotten
+            return {"ok": False, "why": "read failed twice: %s" % e}
         except Exception as e:                    # noqa: BLE001 — an app that restarted: found again at the next question
             self.forget()
             return {"ok": False, "why": ("%s: %s" % (type(e).__name__, e))[:120]}
@@ -341,9 +480,30 @@ class Tree:
         if why:
             return {"ok": False, "why": why}
         got = self.r.read(row)
+        if got is None and self.r.error == "window" and not pop_scope(frame):
+            # «window» is a pop-out's word — «not its window» — and the reader says it of ANY scoped read that raised
+            # (a node gone mid-read, a call not answered), dropping its scope so that nothing is read in the whole app.
+            # The MAIN window is a scope too: 38 of 332 questions on the HP 2026-12-23 were answered «window» off the
+            # main window, and a wait ends on that word at once, as on another page (DGO-3982). So the main window is
+            # scoped again here and read once more; a read that raised twice is said as every such read is
+            why = self._scope(frame, title)
+            if why:
+                return {"ok": False, "why": why}
+            got = self.r.read(row)
+            if got is None and self.r.error == "window":
+                return {"ok": False, "why": "read failed twice: the main window's read raised"}
         if got is None:
             return {"ok": False, "why": self.r.error or "no composer"}
         uri, names = self.uri(), [b["name"] for b in got["buttons"]]
+        if uri is None:
+            if not pop_scope(frame):
+                return {"ok": False, "why": "read failed twice: the page's address was not answered"}
+            uri = ""                              # a pop-out is never told by its page's address (below): as it was
+        # the box's text — some hundreds of reads for a long one — only for a question that compares it (answer)
+        try:
+            text = self.text() if getattr(self, "_reads_text", True) else None
+        except getattr(self.a, "Unanswered", ()) as e:
+            return {"ok": False, "why": "read failed twice: %s — the box's text is not known" % e}
         # a session's page ends in its id; the New page is exactly claude.ai's /epitaxy (measured), no other page. A
         # pop-out's document is about:blank (measured): its session is the window the drive activated, checked above
         u = urlparse(uri)
@@ -352,7 +512,7 @@ class Tree:
         return {"ok": True, "page": uri, "page_ok": ok, "title": (got.get("page") or "").translate(BIDI).strip(),
                 "frame": frame or "main",
                 "focused": got["composer"]["focused"], "placeholder": got["composer"]["placeholder"],
-                "text": self.text(), "buttons": names, "send": "Send" in names, "stop": "Stop" in names,
+                "text": text, "buttons": names, "send": "Send" in names, "stop": "Stop" in names,
                 "dock": self._dock()}
 
     DOCK_UP, DOCK_MOST = 7, 12
@@ -370,14 +530,37 @@ class Tree:
         «no banner» for a strip nobody read."""
         try:
             At = self.a.Atspi
-            root = self.r.box
-            for _ in range(self.DOCK_UP):
-                root = root.get_parent() if root is not None else None
+            # (the box's ancestor DOCK_UP levels up is asked for once per box, not at every read: seven roundtrips)
+            box, kept = self.r.box, getattr(self, "_dock_of", None)
+            statics = self.a.rule([At.Role.STATIC], [At.StateType.SHOWING])
+
+            def walked():
+                root = box
+                for _ in range(self.DOCK_UP):
+                    root = root.get_parent() if root is not None else None
+                self._dock_of = (box, root) if root is not None else None
+                return root
+
+            def texts(root):
+                # a search the app did not answer comes back empty, and empty is «no banner»: asked as a name is
+                # (_asked) — with the root kept, no parent is asked first that would have said «not answered» for it
+                return self._asked(lambda: root.get_matches_to(
+                    box, statics, At.CollectionSortOrder.CANONICAL, At.CollectionTreeTraversalType.INORDER, False,
+                    self.DOCK_MOST, True), ([], None)) or []
+            was = kept[1] if kept is not None and kept[0] is box else None
+            root = was if was is not None else walked()
             if root is None:
                 return None
-            statics = self.a.rule([At.Role.STATIC], [At.StateType.SHOWING])
-            got = root.get_matches_to(self.r.box, statics, At.CollectionSortOrder.CANONICAL,
-                                      At.CollectionTreeTraversalType.INORDER, False, self.DOCK_MOST, True) or []
+            got = texts(root)
+            if not got and was is not None:
+                # NOTHING from a kept root is not trusted: a root that left the page answers «nothing» at once, for as
+                # long as its box lives (the reader). The seven parents are asked again, and the search too when they
+                # lead somewhere else
+                root = walked()
+                if root is None:
+                    return None
+                if root is not was:
+                    got = texts(root)
 
             def in_message(n):
                 a = n.get_parent()
@@ -396,6 +579,7 @@ class Tree:
                 out.append(text)
             return out[-self.DOCK_MOST:]
         except Exception:                         # noqa: BLE001 — a node gone mid-read: no strip read, never a guess
+            self._dock_of = None                  # …and its root asked for again at the next read
             return None
 
     def _on_page(self, page, frame=None, title=None):
@@ -408,8 +592,64 @@ class Tree:
         st = self._on_page(page, frame, title)
         if not st["ok"]:
             return st
-        self.a.Atspi.Component.grab_focus(self.r.box)
-        return self.state(page, frame=frame, title=title)
+        until, t0, looks = getattr(self, "_until", None), time.monotonic(), 0
+        # how long it is taken and read again (FOCUS_HOLD_S): not at all where the question names no end
+        hold = min(FOCUS_HOLD_S, until - time.time() - FOCUS_KEEPS) if isinstance(until, (int, float)) else 0.0
+        while True:
+            began = time.monotonic()
+            self.a.Atspi.Component.grab_focus(self.r.box)
+            st = self.state(page, frame=frame, title=title)
+            looks += 1
+            now = time.monotonic()
+            # read again only where it may still come: the same page, its composer read, and only while one more look,
+            # as long as this one was (a slow app's look is seconds), still ends inside the hold
+            if (not st.get("ok") or st.get("focused") or (page is not None and st.get("page_ok") is False)
+                    or now - t0 + FOCUS_LOOK + (now - began) > hold):
+                break
+            time.sleep(FOCUS_LOOK)
+        if looks > 1:
+            # for the server's log, and for its caller: it was looked at again HERE, and for how long it could be — a
+            # caller asks its own second round only where that was short (drive.focus_named)
+            st.update(looks=looks, hold=round(max(0.0, hold), 1))
+        if st.get("ok") and page is not None and st.get("page_ok") is False:
+            # ANOTHER page came up under it: refused as a page that is not this one is (_on_page). Answered «ok», a
+            # box the app itself focused there read as this session's, and its caller pasted into it (the reader)
+            st.update(ok=False, why="page")
+        if st.get("ok") and not st.get("focused"):
+            # a focus taken that did not hold: whether its window was the ACTIVE one, for the server's log — the HP,
+            # 2026-12-23 04:28:44Z: «focus» ok, focused false, and nothing said which (DGO-3982)
+            st["active"] = self._active()
+        return st
+
+    def _active(self):
+        """Is the window this question read in the ACTIVE one — True, False, or None where that could not be read. With
+        the whole app searched (no window of its own named) it is the window the page that was read is in: FRAME_UP
+        levels up at most — 2026-12-23 07:11:49Z the main window's focus did not hold and this said None. Each level is
+        a call to the app: none is made in the last ACTIVE_KEEPS of the question, nor after ACTIVE_WALK_S of them
+        (None then)."""
+        try:
+            At, fr, until = self.a.Atspi, self.r.scope, getattr(self, "_until", None)
+            told = getattr(self.a, "patience", None)
+            if callable(told):
+                told(0)                           # (no patience from here on: the question ends with this walk)
+            told = getattr(self.a, "call_time", None)
+            if callable(told):
+                told(0)                           # each level asked with libatspi's own 0.8 s, whatever the read had
+            end = time.time() + ACTIVE_WALK_S
+            if isinstance(until, (int, float)):
+                end = min(end, until - ACTIVE_KEEPS)
+            late = lambda: time.time() > end      # noqa: E731
+            if fr is None:
+                fr = getattr(self.r, "page", None)
+                for _ in range(FRAME_UP):
+                    if fr is None or late() or fr.get_role() == At.Role.FRAME:
+                        break
+                    fr = fr.get_parent()
+                else:
+                    fr = None
+            return None if fr is None or late() else bool(fr.get_state_set().contains(At.StateType.ACTIVE))
+        except Exception:                         # noqa: BLE001 — a fact for the log, never a focus's failure
+            return None
 
     def wait(self, text="", page=None, timeout=4.0, frame=None, title=None):
         t0, want = time.monotonic(), words(text)
@@ -424,23 +664,46 @@ class Tree:
             time.sleep(POLL)
 
     def press(self, name, page=None, frame=None, title=None, text=None):
-        st = self._on_page(page, frame, title)
-        if not st["ok"]:
-            return st
-        # the box holds exactly the message to send, or nothing is pressed (DGO-3303: two windows titled alike)
-        if text is not None and words(st["text"]) != words(text):
-            return {"ok": False, "why": "text"}
-        At = self.a.Atspi
-        for b in self.a.buttons_after(self.r.page, self.r.box, 12):
-            if b.get_name() == name:
-                act = b.get_action_iface()
-                acts = [At.Action.get_action_name(act, i) for i in range(At.Action.get_n_actions(act))]
-                try:
-                    At.Action.do_action(act, acts.index("press") if "press" in acts else 0)
-                except Exception:                 # noqa: BLE001 — a late reply: the app may still press it
-                    return {"ok": False, "why": "unknown"}
-                return {"ok": True, "pressed": name}
-        return {"ok": False, "why": "no button %r in the composer's row" % name, "buttons": st["buttons"]}
+        """The composer's button `name`, pressed — after the page, the box's text and the button were READ. Everything
+        up to the press itself is a read: a refusal from there says `pressed: False`, whatever failed, so that its
+        caller knows the message was not sent and may ask again (drive.enter). The HP, 2026-12-23 07:55:17Z: those
+        reads took 8.7 s and ended in «timeout from dbind»; the answer left after its caller's 4 s, the caller read
+        «unknown» — which it must take as «may have been pressed» — and the message rested in the box, never sent again.
+        And nothing is pressed in the last PRESS_KEEPS of its caller's wait: a press its caller never hears of."""
+        found = None
+        try:
+            st = self._on_page(page, frame, title)
+            if not st["ok"]:
+                return dict(st, pressed=False)
+            # the box holds exactly the message to send, or nothing is pressed (DGO-3303: two windows titled alike)
+            if text is not None and words(st["text"]) != words(text):
+                return {"ok": False, "why": "text", "pressed": False}
+            At = self.a.Atspi
+            for b in self.a.buttons_after(self.r.page, self.r.box, 12):
+                if self._asked(b.get_name) == name:   # a name not answered is not «no such button» (a11y.asked)
+                    act = b.get_action_iface()
+                    acts = [At.Action.get_action_name(act, i) for i in range(At.Action.get_n_actions(act))]
+                    found = (act, acts.index("press") if "press" in acts else 0)
+                    break
+        except getattr(self.a, "Unanswered", ()) as e:   # not known, and nothing pressed: asked again by its caller
+            return {"ok": False, "why": "read failed twice: %s" % e, "pressed": False}
+        except Exception as e:                    # noqa: BLE001 — a read that failed: said as answer_safely says one
+            try:
+                self.forget()
+            except Exception:                     # noqa: BLE001 — a reader with nothing kept
+                pass
+            return {"ok": False, "why": ("%s: %s" % (type(e).__name__, e))[:200], "pressed": False}
+        if found is None:
+            return {"ok": False, "why": "no button %r in the composer's row" % name, "buttons": st["buttons"],
+                    "pressed": False}
+        until = getattr(self, "_until", None)
+        if isinstance(until, (int, float)) and time.time() > until - PRESS_KEEPS:
+            return {"ok": False, "why": "late", "pressed": False}
+        try:
+            At.Action.do_action(*found)
+        except Exception:                         # noqa: BLE001 — a late reply: the app may still press it
+            return {"ok": False, "why": "unknown"}
+        return {"ok": True, "pressed": name}
 
     def _showing(self, roles, root):
         At = self.a.Atspi
@@ -448,9 +711,12 @@ class Tree:
 
     def _action(self, node):
         """(its action interface, the index of the action that presses it) — read, nothing pressed. An error here is
-        an error BEFORE any press (the reader: never «unknown»)."""
+        an error BEFORE any press (the reader: never «unknown»). A node with no action interface says so in words
+        (libatspi's next call on that None: «TypeError: Argument 0 does not allow None as a value», DGO-4027)."""
         At = self.a.Atspi
         act = node.get_action_iface()
+        if act is None:
+            raise RuntimeError("an item with no action: the app gave none for it")
         acts = [At.Action.get_action_name(act, i) for i in range(At.Action.get_n_actions(act))]
         # «check» too: a folder on the app's screen of 2026-12-15 is a check item, its actions «check», «showContextMenu»
         # (measured). Never «showContextMenu» by default: a node with nothing else is not pressed at all (the reader)
@@ -466,15 +732,48 @@ class Tree:
         self.a.Atspi.Action.do_action(act, i)
 
     def _item(self, name, timeout=6.0):
-        """A showing menu item named `name`, waited for (a menu's items read ~1 s after it opens — measured; on the
-        loaded Dell, more than 3 s once)."""
-        At, end = self.a.Atspi, time.monotonic() + timeout
-        while time.monotonic() < end:
+        """A showing menu item named `name` THAT CAN BE PRESSED, waited for (a menu's items read ~1 s after it opens —
+        measured; on the loaded Dell, more than 3 s once).
+
+        One seen without its action interface is not there yet. Measured on the HP 2026-12-23 04:19Z (DGO-4027): the
+        first look at the session's menu took ~8 s — the app was not answering — and gave «Open in» with no action; the
+        press then raised «TypeError: Argument 0 does not allow None as a value» with the menu up, and the drive said
+        «not-opened» after 31 s. Minutes later the same menu's items all had «select», and the window opened.
+        libatspi (2.56.2, atspi-accessible.c) asks the app for an item's interfaces at its first read: an ask the app
+        does not answer reads as «no action» that time, and an answer that came is kept for good. So the item is found
+        again with the rest and asked again — what is kept of it dropped first (clear_cache_single), so an answer that
+        came without the action is not kept either — and it is returned only with its action.
+        Seen so, it is coming: looked for ITEM_BARE_S more, once, from that look (the look that ran the time out is
+        the one that saw it) — and no look for it is begun that, were it as long as the last one, would end inside the
+        last 2 s of the question's own time: its caller still has to choose, or to close the menu, while it is heard.
+        `_item_bare`: whether this call saw it so; `_item_look`: what its last look cost. Nothing is pressed here."""
+        At, end, more = self.a.Atspi, time.monotonic() + timeout, None
+        until = getattr(self, "_until", None)
+        self._item_bare, self._item_look = False, 0.0
+        if timeout <= 0:
+            return None
+        while True:
+            began, bare = time.monotonic(), False
             for n in self._showing([At.Role.MENU_ITEM], self.r.app):
                 if (n.get_name() or "").strip() == name:
-                    return n
+                    if n.get_action_iface() is not None:
+                        self._item_look = time.monotonic() - began
+                        return n
+                    bare = True
+                    try:
+                        n.clear_cache_single()
+                    except Exception:             # noqa: BLE001 — no such call in an older libatspi, or it failed: asked as it is
+                        pass
+            now = time.monotonic()
+            self._item_look = now - began
+            if bare and more is None:
+                more, self._item_bare = now + ITEM_BARE_S, True
+                self._mark("%s: no action yet" % name)
+            if more is not None and until is not None and time.time() + 0.1 + self._item_look > until - 2.0:
+                return None
             time.sleep(0.1)
-        return None
+            if time.monotonic() >= (end if more is None else max(end, more)):   # after the pause, as it always was
+                return None
 
     def open_window(self, page):
         """The session `page` in a window of its own (DGO-3303): on its page in the MAIN window, its title bar's «More
@@ -499,14 +798,23 @@ class Tree:
         why, press = None, None
         try:
             item = self._item("Open in")
+            until = getattr(self, "_until", None)         # its caller gave up meanwhile: no window it would never record
             if item is None:
-                why = "its menu has no «Open in»"
+                # seen, and never with its action in the time there was — said apart from a menu without it (DGO-4027)
+                why = "«Open in» gave no action" if getattr(self, "_item_bare", False) else "its menu has no «Open in»"
+            elif (getattr(self, "_item_bare", False) and until is not None
+                  and time.time() + getattr(self, "_item_look", 0.0) > until - 2.0):
+                # an «Open in» that was seen without its action and looked for again: when the look for «New window»,
+                # were it as long as the last one, would end inside its caller's last 2 s, it is said now — the submenu
+                # never opened, the menu closed while its caller still hears it. One found whole at its first look goes
+                # on as it always did: that look carries the menu's opening and says little of the next (the readers)
+                why = "late"
             else:
                 self._do(item)
                 item = self._item("New window")
-                until = getattr(self, "_until", None)     # its caller gave up meanwhile: no window it would never record
                 if item is None:
-                    why = "«Open in» has no «New window»"
+                    why = ("«New window» gave no action" if getattr(self, "_item_bare", False)
+                           else "«Open in» has no «New window»")
                 elif until is not None and time.time() > until - 2.0:   # (the second reader, DGO-3303)
                     why = "late"
                 else:
@@ -537,7 +845,8 @@ class Tree:
 
     def set_model(self, name, more=False, page=None):
         """The composer's model chosen BY NAME (DGO-3491): its «Model: …» button, the menu's item named `name` (the app's
-        catalog name, «Haiku 5.5»; under «More models» when `more`), then the button read back. Measured on the Dell
+        catalog name, «Haiku 5.5»), in the menu itself or under its «More models», wherever it stands (_model_item: `more`,
+        the catalog's word on it, is not asked), then the button read back. Measured on the Dell
         2026-12-14: the button reads «Model: Opus 5.5 Extra»; its menu «Opus 5.5», «Fable 5.2», «Sonnet 5.5», «Haiku 5.5»,
         «Effort …», «More models». Already so: nothing pressed. Not found: its menu closed by its own button (never
         Escape), nothing chosen. An error on the way (the app's bus timing out, measured under memory pressure
@@ -546,19 +855,39 @@ class Tree:
         A dialog up: nothing pressed at all (the purchase dialog, issues/…-opened-a-purchase-dialog.yaml). Its answer
         says what the button read before (`was`), so the drive can put the New page back as it found it (DGO-3491, the
         conductor 15:57Z: «the drive leaves the app as it found it»)."""
+        want = "Model: " + str(name)
+        return self._by_menu(page, name, lambda: self._set_model(name, want), lambda: self._model_is(want))
+
+    def set_effort(self, name, page=None):
+        """The composer's effort chosen BY NAME (DGO-3976): the «Model: …» button, its menu's «Effort …», the level
+        named `name` there (the app's catalog name, «Extra»), then the button read back — it ends in the level.
+        Measured on the HP 2026-12-22: the button reads «Model: Opus 5.5 Medium»; its menu has one item «Effort
+        Medium»; under it radio items «Low», «Medium Recommended», «High», «Extra», «Max 3.5× or more usage» — a level's
+        name may be followed by the app's own words — and a check item «Ultracode …», never touched. The app keeps the
+        level per ACCOUNT: signed in to another one it is back on the model's recommended level, Medium — every session
+        of 2026-12-22 opened so. Everything else as set_model: already so, nothing pressed; not found, its menu closed
+        by its own button; a dialog up, nothing pressed; `was` when the button changed."""
+        return self._by_menu(page, name, lambda: self._set_effort(name), lambda: self._effort_is(name))
+
+    def _by_menu(self, page, name, choose, is_set):
+        """What set_model and set_effort share: the page and the screen looked at, their time and page kept, an error on
+        the way read back, and what the button read before."""
         st = self._on_page(page)
         if not st["ok"]:
             return st
         over = self.overlay()
         if over.get("dialog"):
             return {"ok": False, "why": "a dialog is up («%s»): nothing pressed" % "», «".join(over["dialog"])}
-        want, before = "Model: " + str(name), self._model_reads()
+        before = self._model_reads()
         # its own time, and its own page: every press of it is checked against both (_press_own) — a set_model that
         # outlived its caller once kept pressing while the next call read the screen (the third reader)
         self._sm_end, self._sm_uri = time.monotonic() + SET_MODEL_DEADLINE, self.uri()
         until = getattr(self, "_until", None)     # and never past its caller's own wait, less 2 s for its own close
         if until is not None:
             self._sm_end = min(self._sm_end, time.monotonic() + (until - time.time()) - 2.0)
+        # what it pressed so far, for an error on the way (_after_error): anything at all; the choice itself, and when; its
+        # menu's button, to close it
+        self._sm_pressed, self._sm_chose, self._sm_shut = False, None, False
 
         def said(a):                              # whatever the answer: what the button read before, when it changed
             try:
@@ -568,16 +897,49 @@ class Tree:
                 pass
             return a
         try:
-            return said(self._set_model(name, more, want))
+            return said(choose())
         except Exception as e:                    # noqa: BLE001 — read back, and never a menu left up
-            why = ("%s: %s" % (type(e).__name__, e))[:200]
+            self._mark("error")
+            return said(self._after_error(("%s: %s" % (type(e).__name__, e))[:200], name, is_set))
+
+    def _mark(self, what):
+        """A step of this question, for the server's log (note): what, and its seconds since the question came."""
+        try:
+            self._marks.append([round(time.monotonic() - self._t0, 1), str(what)])
+        except Exception:                         # noqa: BLE001 — a log's line, never a question's failure
+            pass
+        try:                                      # …and the next calls' time, cut to what the question has left NOW
+            fit = getattr(getattr(self, "a", None), "fit", None)
+            if callable(fit):
+                fit()
+        except Exception:                         # noqa: BLE001
+            pass
+
+    def _after_error(self, why, name, is_set):
+        """An error on the way, read back: set after all is ok. Else a menu it left up is closed — watched for while its
+        caller still listens, for a press whose answer was lost may still have reached the app and its menu come up
+        seconds later, over the next conversation (the second reader, DGO-3976); the watch's own errors only wait. Its
+        button is pressed once in all, by whoever closes (_sm_shut): the first may have landed though its answer was
+        lost, and a second opens the menu again. And once the choice was pressed the menu closes by itself, seconds
+        after it under load: pressed only when it did not in the 6 s _chosen gives it — a press meanwhile reaches the
+        app after its own close, and opens it again (the third reader)."""
+        end = max(self._sm_end, time.monotonic() + self._listens(4.0))
+        while True:
             try:
-                if self._model_is(want) and not self._menu_up():
-                    return said({"ok": True, "model": self._model_reads(), "pressed": str(name), "late": why})
-                self._close_own()
-            except Exception:                     # noqa: BLE001 — the refusal stands; the next call closes it first
+                up, here = self._model_open(), self.uri() == self._sm_uri
+                if not up and self._sm_pressed and is_set():
+                    return {"ok": True, "model": self._model_reads(), "pressed": str(name), "late": why}
+                if not here or (not up and (self._sm_shut or not self._sm_pressed)):
+                    break                         # never pressed on another page; or nothing left to come
+                if up and not self._sm_shut and (self._sm_chose is None or time.monotonic() - self._sm_chose >= 6.0):
+                    self._close_own()             # looked at again: a choice that landed late is still said as set
+                    continue
+            except Exception:                     # noqa: BLE001 — the bus still timing out: looked at again
                 pass
-            return said({"ok": False, "why": why})
+            if time.monotonic() >= end:
+                break
+            time.sleep(0.2)
+        return {"ok": False, "why": why}
 
     FOLDER_DEADLINE = 12.0   # set_folder presses nothing after this; its caller's socket waits SET_FOLDER_S + 4 (drive)
     DIALOG_LATE_S = 1.2      # after its choice, how long a dialog it may raise is watched for (a menu's items: ~1 s)
@@ -640,6 +1002,7 @@ class Tree:
             if up() and self.uri() == uri:
                 b = self._folder_button()
                 if b is not None:
+                    self._mark("close")
                     self._do(b)
             t = time.monotonic() + 2.0
             while up() and time.monotonic() < t:
@@ -652,6 +1015,7 @@ class Tree:
 
         pressed = {}                              # once its item is pressed, EVERY answer says so (the reader)
         try:
+            self._mark("press")                   # the log's line: when its menu was opened, its item chosen, a close pressed
             self._do(btn)
             # a folder is a RADIO item on one build of the app's screen and a CHECK item on the next (measured 2026-12-15:
             # 01:3xZ «digital-office» radio; after the 03:06Z recreate a check item, beside a search box and submenus)
@@ -672,6 +1036,7 @@ class Tree:
                 sub = [n for n in self._showing([At.Role.MENU_ITEM], self.r.app)
                        if (n.get_name() or "").translate(BIDI).strip() == "Folders"]
                 if len(sub) == 1 and time.monotonic() < end and self.uri() == uri:   # nothing is pressed after `end`
+                    self._mark("submenu")
                     self._do(sub[0])
                     t = time.monotonic() + 2.0
                     while time.monotonic() < min(t, end) and not mine:
@@ -701,6 +1066,7 @@ class Tree:
                 close()
                 return {"ok": False, "why": "out of its time, or the page changed: nothing chosen", "was": before,
                         "opened": True}
+            self._mark("choice")
             self._do(mine[0])
             pressed = {"pressed": path}
             t = time.monotonic() + 1.5            # a choice closes its menu by itself
@@ -753,31 +1119,45 @@ class Tree:
         if len(ds) == 1:
             cancel = [b for b in self._showing([At.Role.PUSH_BUTTON], ds[0]) if (b.get_name() or "").strip() == "Cancel"]
             if len(cancel) == 1:
+                self._mark("cancel")
                 self._do(cancel[0])
                 end = time.monotonic() + 2.0
                 while self._showing([At.Role.DIALOG, At.Role.ALERT], app) and time.monotonic() < end:
                     time.sleep(0.1)
         return name, not self._showing([At.Role.DIALOG, At.Role.ALERT], app)
 
-    def _press_own(self, node):
-        """A press of set_model's: only within its time and on the page it began on — else it raises, nothing pressed."""
+    def _press_own(self, node, choice=False):
+        """A press of set_model's: only within its time and on the page it began on — else it raises, nothing pressed.
+        Kept before it is made (its answer may be lost): `choice` is the item itself, whose menu closes by itself."""
         if time.monotonic() > self._sm_end:
             raise TimeoutError("set_model ran out of its %g s" % SET_MODEL_DEADLINE)
         if self.uri() != self._sm_uri:
             raise RuntimeError("the page changed under set_model")
+        self._sm_pressed, self._sm_shut, self._sm_chose = True, False, time.monotonic() if choice else None
+        self._mark("choice" if choice else "press")
         self._do(node)
 
-    def _close_own(self, wait=2.0):
+    def _close_own(self):
         """set_model's menu closed by its own button — pressed ONLY while a menu reads up, on the page it began on (never
-        a press that would open one: the third reader) — then read closed. True when no menu is up."""
-        if self._menu_up() and self.uri() == self._sm_uri:
+        a press that would open one: the third reader) — then read closed. True when no menu is up. Up is what
+        _model_open reads: one still being drawn shows no item yet, was left as «no menu», and came up after the call
+        was over, for the next conversation to meet (DGO-3979). Pressed once and waited for as long as the caller
+        listens, as close_menu: a wait of 2 s ended before the app's own close, and the next press opened it again."""
+        if self._model_open() and self.uri() == self._sm_uri and not self._sm_shut:
             b = self._model_button()
             if b is not None:
+                self._sm_pressed = self._sm_shut = True
+                self._mark("close")
                 self._do(b)
-        end = time.monotonic() + wait
-        while self._menu_up() and time.monotonic() < end:
+        end = time.monotonic() + max(2.0, self._listens(1.5))
+        while self._model_open() and time.monotonic() < end:
             time.sleep(0.1)
-        return not self._menu_up()
+        return not self._model_open()
+
+    def _listens(self, keep):
+        """Seconds this call's caller still listens, less `keep` for what is left to do; 0 when it named no end."""
+        until = getattr(self, "_until", None)
+        return max(0.0, until - time.time() - keep) if isinstance(until, (int, float)) else 0.0
 
     MENU_ROLES = ("MENU_ITEM", "RADIO_MENU_ITEM", "CHECK_MENU_ITEM")
 
@@ -798,25 +1178,81 @@ class Tree:
         """A menu up, closed by the one button that opened it — EXPANDED and HAS_POPUP — pressed by name, then read
         closed; never Escape, never a click. Measured 2026-12-14 15:5xZ: the sidebar's sections («digital-office», «No
         folder») are EXPANDED too, without a popup; the model menu's «Model: …» was the one EXPANDED + HAS_POPUP. Not
-        exactly one such button: nothing pressed, refused."""
+        exactly one such button: nothing pressed, refused — at once when two or more say so; when none does, after the
+        menu was watched for as long as the caller listens (it may be on its way out, and gone is closed)."""
         app = self.r._app()
         if app is None:
             return {"ok": False, "why": self.r.error or "app"}
         At = self.a.Atspi
         roles = [getattr(At.Role, r) for r in self.MENU_ROLES]
-        if not self._showing(roles, app):
+        began = time.monotonic()
+        up = self._showing(roles, app)
+        cost = time.monotonic() - began          # what one read of the whole app costs just now: the wait below starts from it
+        if not up:
             return {"ok": True, "closed": None}
-        owners = [b for b in self._showing([At.Role.PUSH_BUTTON, At.Role.TOGGLE_BUTTON, At.Role.COMBO_BOX], app)
-                  if b.get_state_set().contains(At.StateType.EXPANDED) and b.get_state_set().contains(At.StateType.HAS_POPUP)]
+        def opened():
+            return [b for b in self._showing([At.Role.PUSH_BUTTON, At.Role.TOGGLE_BUTTON, At.Role.COMBO_BOX], app)
+                    if b.get_state_set().contains(At.StateType.EXPANDED) and b.get_state_set().contains(At.StateType.HAS_POPUP)]
+        owners = opened()
+        look = time.monotonic() - began          # …and what a look at the menu AND at who opened it costs: two such reads
+        until = getattr(self, "_until", None)
+        timed = isinstance(until, (int, float)) and not isinstance(until, bool) and until == until
+        # ONE end for the whole question, the watch below and the wait after a press: its caller's own deadline
+        # (`until`: when its socket stops listening — the drive's `timeout` and 4 s more), less 1 s for the answer's way
+        # back, and at most 30 s from here: this server answers one question at a time (the reader: a watch and then a
+        # wait, each with 30 s of its own, held it for 60).
+        end = time.monotonic() + (min(until - time.time() - 1.0, 30.0) if timed else 2.0)
+        # A menu up that NO button says it opened may be one on its way out: the app took the button's EXPANDED off
+        # and has not yet taken the menu's items down. This refused it at once — msg 7307, 2026-12-22 23:02:16Z: the
+        # folder's menu, its choice made, read up 0.6 s into this question, «0 button(s) say they opened it», and the
+        # start was refused; 14 s later the same question found nothing up (DGO-3982). It is watched now, NOTHING
+        # pressed, for as long as its caller listens: gone → closed by itself; one button says it opened it → pressed
+        # once, as ever — but only while a read of its close still fits before its caller leaves (a press whose end
+        # nobody reads is not made: the reader); still nobody's when its caller leaves → the same refusal. Two or more
+        # that say so are refused, never guessed between: at the first look at once, as before. A look is begun only
+        # when the wait before it and the last look's own time say it ends before its caller leaves.
+        watched = not owners
+        if watched:
+            self._mark("nobody's")               # the log's line says which way this question went, and when
+        while not owners and time.monotonic() + 0.2 + (look if timed else 0.0) < end:
+            time.sleep(0.2)
+            began = time.monotonic()
+            up = self._showing(roles, app)
+            cost = time.monotonic() - began
+            if not up:
+                return {"ok": True, "closed": None}
+            owners = opened()
+            look = time.monotonic() - began
         if len(owners) != 1:
             return {"ok": False, "why": "a menu is up and %d button(s) say they opened it" % len(owners)}
+        if watched and timed and time.monotonic() + cost >= end:
+            return {"ok": False, "why": "a menu is up, and its button said it opened it too late for its close to be "
+                                        "read in its caller's wait: nothing pressed"}
         name = (owners[0].get_name() or "").translate(BIDI).strip()
+        self._mark("press")
         self._do(owners[0])
-        end = time.monotonic() + 2.0
-        while time.monotonic() < end:
-            if not self._showing(roles, app):
+        # Read closed for as long as its caller still listens (DGO-3979), pressed once and never again meanwhile. The
+        # fault was this wait's own: a fixed 2.0 s, a number that says nothing of the app or of the caller. On
+        # 2026-12-22 13:25Z the model menu closed later than that: msg 7176's new conversation was refused «the menu of
+        # 'Model: Opus 5.5 Extra' did not close» and the owner read «לא הגיע לספק». The bound is now the caller's own
+        # deadline — `end`, above, the question's one end. A read is begun only when the last read's own time says it
+        # ends by then: the time of the read before the press starts that count (the readers: a whole-app read takes
+        # seconds on a busy machine, and an answer that leaves after its caller stopped listening is the same refusal,
+        # with this server held for nothing). With no deadline at all (nobody asked through ask()), the 2 s it always
+        # had, from the press, a look begun at any moment inside them.
+        if not timed:
+            end = time.monotonic() + 2.0
+        looks = 0
+        while time.monotonic() + (cost if timed else 0.0) < end:
+            began = time.monotonic()
+            closed = not self._showing(roles, app)
+            cost = time.monotonic() - began
+            looks += 1
+            if closed:
                 return {"ok": True, "closed": name}
             time.sleep(0.1)
+        if not looks:                           # pressed, and no read fits before its caller leaves: said as it is
+            return {"ok": False, "why": "the menu of %r was pressed, and its close was not read in its caller's wait" % name}
         return {"ok": False, "why": "the menu of %r did not close" % name}
 
     def _model_button(self):
@@ -835,46 +1271,130 @@ class Tree:
         now = self._model_reads()
         return now == want or now.startswith(want + " ")
 
+    def _effort_is(self, name):
+        """The button ends in the level: «Model: Opus 5.5 Extra» (a model with none ends in its own name)."""
+        return self._model_reads().endswith(" " + str(name))
+
     def _menu_up(self):
         return bool(self._showing([self.a.Atspi.Role.RADIO_MENU_ITEM], self.r.app))
 
-    def _set_model(self, name, more, want):
+    def _model_open(self):
+        """A menu's items show, or the model button itself says its menu is open — EXPANDED with a popup, as close_menu
+        reads it — while the app is still drawing them (over 6 s at load 36, 2026-12-22 13:24Z)."""
+        if self._menu_up():
+            return True
+        b, st = self._model_button(), self.a.Atspi.StateType
+        has = b.get_state_set() if b is not None else None
+        return bool(has is not None and has.contains(st.EXPANDED) and has.contains(st.HAS_POPUP))
+
+    def _items(self):
+        """The names of the menu items that show now."""
         At = self.a.Atspi
-        button, reads, menu_up = self._model_button, self._model_reads, self._menu_up
+        return {(n.get_name() or "").translate(BIDI).strip()
+                for n in self._showing([getattr(At.Role, r) for r in self.MENU_ROLES], self.r.app)}
+
+    def _named(self, roles, what, more_words=False, over=frozenset()):
+        """A showing item of the model button's menu named `what` — or, with `more_words`, `what` and the app's own words
+        after it («Medium Recommended») — waited for as long as this call has, less 1 s for the close. It was 6 s from
+        the press: under load the menu, or the submenu under it, took longer to be drawn at all (2026-12-22 13:24Z, load
+        36), and the call gave up on an item that was coming. `over`: the items that showed before the press that opens
+        this menu — the parent's, for a submenu. None: this menu showed, without it — an absence the caller never asks
+        again; no item of its own in all that time raises, as any call out of its time (the third reader)."""
+        what, own = str(what), False
+        while time.monotonic() < self._sm_end - 1.0:
+            for n in self._showing(roles, self.r.app):
+                said = (n.get_name() or "").translate(BIDI).strip()
+                if said == what or (more_words and said.startswith(what + " ")):
+                    return n
+            # drawn, and still without it: read inside the time, never after it — a menu drawn between the last look and
+            # a read past the end was said to lack what it had
+            got = self._items() - over
+            own = bool(got) and not any(g == what or (more_words and g.startswith(what + " ")) for g in got)
+            time.sleep(0.1)
+        if not own:
+            raise TimeoutError("set_model ran out of its %g s before %r showed" % (SET_MODEL_DEADLINE, what))
+        return None
+
+    def _model_item(self, name):
+        """In the model menu just opened: (the item named `name`, None), or (None, its «More models») when the menu is
+        drawn without it, or (None, None) when it has neither. WHICH list a model stands in is the menu's to say, never
+        the catalog's: on 2026-12-22 16:24Z the app's catalog was read anew with Opus 5.6 and Sonnet 5.6 in it, and still
+        said Opus 5.5 is in the main list, while the menu had moved it under «More models» — every start on Opus 5.5
+        was refused, «no model named 'Opus 5.5' in its menu», msgs 7223 and 7224 among them (DGO-3976)."""
+        R, drawn, further = self.a.Atspi.Role, 0, None
+        while time.monotonic() < self._sm_end - 1.0:
+            items = {(n.get_name() or "").translate(BIDI).strip(): n
+                     for n in self._showing([R.RADIO_MENU_ITEM, R.MENU_ITEM], self.r.app)}
+            if str(name) in items:
+                return items[str(name)], None
+            further = items.get("More models")
+            drawn = drawn + 1 if items else 0
+            if further is not None and drawn >= 2:          # two looks alike: a menu caught half drawn has a second one
+                return None, further
+            time.sleep(0.1)
+        if not drawn:
+            raise TimeoutError("set_model ran out of its %g s before %r showed" % (SET_MODEL_DEADLINE, str(name)))
+        return None, None
+
+    def _set_model(self, name, want):
+        At = self.a.Atspi
+        button, reads, menu_up = self._model_button, self._model_reads, self._model_open
         btn = button()
         if btn is None:
             return {"ok": False, "why": "no «Model: …» button by the composer"}
 
         def is_set():
             return self._model_is(want)
-
-        def closed(wait):
-            end = time.monotonic() + wait
-            while menu_up() and time.monotonic() < end:
-                time.sleep(0.1)
-            return not menu_up()
         if menu_up():                             # left up by an earlier call: closed first, or this press reopens it
             if not self._close_own():             # — and before «already so»: never an ok over a menu up (the reader)
                 return {"ok": False, "why": "a menu is up and did not close"}
         if is_set():
             return {"ok": True, "model": reads(), "pressed": None}
         self._press_own(btn)
-        if more:
-            item = self._item("More models")
-            if item is None:
-                self._close_own()
-                return {"ok": False, "why": "the model menu has no «More models»"}
-            self._press_own(item)
-        item, end = None, time.monotonic() + 6.0
-        while item is None and time.monotonic() < end:
-            item = next((n for n in self._showing([At.Role.RADIO_MENU_ITEM, At.Role.MENU_ITEM], self.r.app)
-                         if (n.get_name() or "").translate(BIDI).strip() == str(name)), None)
-            if item is None:
-                time.sleep(0.1)
+        item, further = self._model_item(name)
+        if further is not None:
+            over = self._items()
+            self._press_own(further)
+            item = self._named([At.Role.RADIO_MENU_ITEM, At.Role.MENU_ITEM], name, over=over)
         if item is None:
             self._close_own()
             return {"ok": False, "why": "no model named %r in its menu" % name}
+        self._press_own(item, choice=True)
+        return self._chosen(name, is_set, want)
+
+    def _set_effort(self, name):
+        At = self.a.Atspi
+        btn = self._model_button()
+        if btn is None:
+            return {"ok": False, "why": "no «Model: …» button by the composer"}
+        if self._model_open() and not self._close_own():   # as _set_model: never an ok over a menu up
+            return {"ok": False, "why": "a menu is up and did not close"}
+        if self._effort_is(name):
+            return {"ok": True, "model": self._model_reads(), "pressed": None}
+        self._press_own(btn)
+        item = self._named([At.Role.MENU_ITEM], "Effort", more_words=True)
+        if item is None:
+            self._close_own()
+            return {"ok": False, "why": "the model menu has no «Effort …»"}
+        over = self._items()
         self._press_own(item)
+        item = self._named([At.Role.RADIO_MENU_ITEM], name, more_words=True, over=over)
+        if item is None:
+            self._close_own()
+            return {"ok": False, "why": "no effort named %r in its menu" % name}
+        self._press_own(item, choice=True)
+        return self._chosen(name, lambda: self._effort_is(name), "… " + str(name))
+
+    def _chosen(self, name, is_set, want):
+        """An item of the model button's menu was just pressed: the button read back, a dialog it raised cancelled, and
+        the menu read closed."""
+        reads = self._model_reads
+
+        def closed(wait):
+            end = time.monotonic() + wait
+            while self._menu_up() and time.monotonic() < end:
+                time.sleep(0.1)
+            return not self._menu_up()
         # read back ≤ 6 s, and once more at its end: measured 16:2xZ, right after the New page's link the button took
         # just over 3 s to say the model chosen (the restore read «not set», then the page read it set)
         end = time.monotonic() + 6.0
@@ -894,9 +1414,9 @@ class Tree:
                 return {"ok": False, "why": ("the app asked «%s» — cancelled by its own «Cancel»: nothing changed" if dlg[1]
                                              else "the app asked «%s» and it is still up — nothing more pressed") % dlg[0]}
             return {"ok": False, "why": "the button reads %r, not %r" % (reads(), want)}
-        # ok only once its menu READS closed: it closes by itself after the choice (≤ 1 s), else its own button once —
-        # never pressed while it may still be closing, which would open it again (the reader)
-        if not closed(1.0) and not self._close_own():
+        # ok only once its menu READS closed: it closes by itself after the choice (≤ 1 s; seconds more under load), else
+        # its own button once — never pressed while it may still be closing, which would open it again (both readers)
+        if not closed(max(1.0, min(5.0, self._listens(4.0)))) and not self._close_own():
             return {"ok": False, "why": "chosen, but its menu did not close"}
         return {"ok": True, "model": reads(), "pressed": str(name)}
 
@@ -915,14 +1435,111 @@ class Tree:
                 return {"ok": True, "pressed": "Close"}
         return {"ok": False, "why": "no «Close» in its title bar"}
 
+    def _pulse(self):
+        """ONE cheap call to the app — how many windows it has — given what this question's caller has left: None when
+        the app answered it — how long it took is kept (`_lat`) — else the words of a read that was not answered (the note at the top).
+        The app is FOUND first, at libatspi's own time, as every question finds it: an app forgotten after a raised
+        timeout is found by a name read of each app on the bus, and under the patient time that was a second whole
+        wait, and one more for every other silent app (the reader: 24 s for 12, and past its caller's end). Only the
+        count is patient, and its time is what the caller has left once the app is found. An app that is not found,
+        a find that failed, or a kept handle that is dead is not this rule's to judge: None, `_pulsed` None, and the
+        question says its own word about it as it always did."""
+        self._pulsed = None                       # how long the one call took; None: no call was judged
+        try:
+            app = self.r._app()
+        except Exception:                         # noqa: BLE001 — the find failed: the question's own word, as it was
+            return None
+        if app is None:
+            return None
+        until = getattr(self, "_until", None)
+        told = getattr(getattr(self, "a", None), "call_time", None)
+        wait = 0.8                                # libatspi's own, as answer() named it: a question with no end, or a
+        if callable(told) and isinstance(until, (int, float)):   # reader module that cannot be told a time
+            named = told(int(max(0.0, min(PULSE_MOST_S, until - time.time() - PULSE_KEEPS)) * 1000), int(PULSE_MOST_S * 1000))
+            wait = named / 1000.0 if named else 0.8
+        began, failed = time.monotonic(), None
+        try:
+            app.get_child_count()
+        except Exception as e:                    # noqa: BLE001 — judged by its words and its time, below
+            failed = str(e)
+        finally:
+            took = time.monotonic() - began
+            if callable(told):
+                told(0)                           # the question's own calls: libatspi's 0.8 s, as answer named it
+        late = took >= wait - PULSE_EDGE or (failed is not None and "timeout" in failed.lower())
+        if failed is not None and not late:
+            return None                           # a handle that is gone: the question's own word
+        self._pulsed = took
+        if late or took >= PULSE_FAST_S:
+            self._unheard = time.monotonic()
+            if not late:
+                self._lat = took                  # (what the app took, for the log's line — no question runs on it)
+            return "read failed twice: the app %s — nothing else was asked of it" % (
+                "did not answer one call in %.1f s" % took if late else "answered one call only after %.1f s" % took)
+        # answered at once: the app is here, and what one roundtrip costs just now is known (_patient)
+        self._unheard, self._heard_at, self._lat = None, time.monotonic(), took
+        return None
+
+    def _patient(self):
+        """Give this question's calls the time the app was just measured to need (the note at PULSE_MOST_S): PATIENCE_X ×
+        what its one cheap call took + PATIENCE_ADD, PATIENCE_MOST at most — named to the reader, which cuts it to
+        what the question's asker has left before every guarded read (a11y.patience, a11y.fit). An app that answers
+        in 0.1 s: libatspi's own 0.8 s, as ever. A reader with no such rule (a fake's): nothing."""
+        a = getattr(self, "a", None)
+        say, fit = getattr(a, "patience", None), getattr(a, "fit", None)
+        if callable(say) and callable(fit):
+            wrap = getattr(a, "fit_calls", None)  # every call to the app names its time first, the plain ones too
+            if callable(wrap):
+                if not getattr(self, "_fitted", 0):
+                    try:
+                        self._fitted = wrap()     # (0: no libatspi yet — asked again at the next question)
+                    except Exception:             # noqa: BLE001
+                        self._fitted = 0
+                if not self._fitted:              # nothing could be wrapped: a patience would be every plain call's,
+                    say(0)                        # uncut, in a chain — so none is named, and every call is
+                    return                        # libatspi's own 0.8 s, as it was (the reader)
+            say(min(PATIENCE_MOST, PATIENCE_X * (getattr(self, "_lat", 0.0) or 0.0) + PATIENCE_ADD))
+            fit()
+
     def answer(self, q):
+        self._t0, self._marks = time.monotonic(), []      # this question's own steps, for the server's log (note)
+        n = getattr(getattr(self, "a", None), "calls", None)   # …and the calls to the app before it (answer_safely)
+        self._c0 = n() if callable(n) else None
         op = q.get("op")
         if op == "ping":
             return {"ok": True}
         until = q.get("until")
         if isinstance(until, (int, float)) and time.time() > until:   # its caller gave up: nothing read, nothing pressed
-            return {"ok": False, "why": "late"}
+            return {"ok": False, "why": "late", **({"pressed": False} if op == "press" else {})}
         self._until = until if isinstance(until, (int, float)) else None
+        told = getattr(self.a, "ask_until", None)   # …and the reader's own reads are asked again only inside it
+        if callable(told):
+            told(self._until)
+        # the box's text is read only for a question that compares it or hands it to its caller (state): a long text is
+        # some hundreds of reads, and a folder's, a model's and an effort's question read all of them at every look at
+        # their page — a text they never use (DGO-3982)
+        self._reads_text = op in ("state", "focus", "wait", "press")
+        # every question — one that only reads too — gives each call to the app libatspi's own 0.8 s (0: a11y.call_time's
+        # least), named here once a question: whatever was named before it does not stand (the note at the top says why)
+        told = getattr(self.a, "call_time", None)
+        if callable(told):
+            told(0)
+        told = getattr(self.a, "patience", None)  # …until the app's own time is known for THIS question (_patient): the
+        if callable(told):                        # one cheap call, and the find before it, are never given the last one's
+            told(0)
+        if op == "pulse":                         # its caller's own look before it opens a page: is the app answering
+            why = self._pulse()                   # (`asked` False: no app was found to ask — nothing is known of it,
+            if why:                               # and its caller's next question says so in its own word)
+                return {"ok": False, "why": why}
+            return {"ok": True, "asked": False} if self._pulsed is None else {"ok": True, "took": round(self._pulsed, 2)}
+        # the question before this one was not answered, or the app was not heard for a while (a tree built with no
+        # such record — a test's — was «heard just now»): ONE cheap call first (_pulse)
+        if (getattr(self, "_unheard", None) is not None
+                or time.monotonic() - getattr(self, "_heard_at", time.monotonic()) > PULSE_IDLE_S):
+            why = self._pulse()
+            if why:
+                return {"ok": False, "why": why, **({"pressed": False} if op == "press" else {})}
+        self._patient()                           # its calls: the time the app was measured to need, inside its own
         fr, ti = q.get("frame"), q.get("title")   # a pop-out session window (DGO-3303): frame="active", its title
         if op == "state":
             return self.state(q.get("page"), frame=fr, title=ti)
@@ -938,6 +1555,8 @@ class Tree:
             return self.close_window(fr, ti)
         if op == "set_model":
             return self.set_model(str(q.get("name") or ""), bool(q.get("more")), q.get("page"))
+        if op == "set_effort":
+            return self.set_effort(str(q.get("name") or ""), q.get("page"))
         if op == "set_folder":
             return self.set_folder(str(q.get("path") or ""), q.get("page"))
         if op == "overlay":
@@ -959,13 +1578,225 @@ def answer_safely(tree, q):
     it — «object /org/a11y/atspi/accessible/10108 does not exist». Nothing is asked again here: a question that may have
     pressed is never pressed twice."""
     try:
-        return tree.answer(q if isinstance(q, dict) else {})
+        got = tree.answer(q if isinstance(q, dict) else {})
     except Exception as e:                        # noqa: BLE001 — an answer, never a dead server
+        if isinstance(e, getattr(getattr(tree, "a", None), "Unanswered", ())):
+            # a read the app did not answer — or one not begun, its question's time over (a11y.over): not known, in
+            # the words every caller asks again on, and NOTHING forgotten: no node went away, the app was late.
+            # libatspi's own cache of the app is still cleared, as forget() clears it: it keeps a node's interfaces
+            # for good, and «no action» kept from an ask that was not answered would live on (the reader)
+            try:
+                tree.r.app.clear_cache()
+            except Exception:                     # noqa: BLE001 — no app kept, or a reader with none
+                pass
+            got = {"ok": False, "why": ("read failed twice: %s" % e)[:200]}
+        else:
+            try:
+                tree.forget()
+            except Exception:                     # noqa: BLE001 — a reader with nothing kept: nothing to forget
+                pass
+            got = {"ok": False, "why": ("%s: %s" % (type(e).__name__, e))[:200]}
+    global _COST
+    try:                                          # what the question cost the app, for the server's log: its roundtrips,
+        n, c0 = getattr(getattr(tree, "a", None), "calls", None), getattr(tree, "_c0", None)   # and the app's seconds
+        tree._cost = ({"calls": n() - c0, "lat": round(float(getattr(tree, "_lat", 0.0) or 0.0), 1)}   # for one
+                      if callable(n) and isinstance(c0, int) else None)
+    except Exception:                             # noqa: BLE001 — a log's line, never a failed answer
+        tree._cost = None
+    _COST = tree._cost                            # …kept for this question's line, which takes it once (note)
+    heard(tree, q, got)
+    return got
+
+
+def heard(tree, q, got):
+    """Whether the app answered this question, kept for the next one (Tree._pulse, the note at the top): not answered —
+    «read failed twice …», a raised «timeout from dbind» — and the next question asks ONE cheap call first; answered
+    and ok, and it asks as it always did. Any other word (the page's own «not yet», «page», «window»; «late», which
+    asked nothing) changes nothing, and neither does a ping, which never asks the app."""
+    try:
+        if not isinstance(got, dict) or (q if isinstance(q, dict) else {}).get("op") in ("ping", "pulse"):
+            return
+        why = "" if got.get("ok") else str(got.get("why") or "")
+        if got.get("ok"):
+            tree._unheard, tree._heard_at = None, time.monotonic()
+        elif why.startswith("read failed twice") or "timeout from dbind" in why:
+            tree._unheard = time.monotonic()
+    except Exception:                             # noqa: BLE001 — a fact for the next question, never a failed answer
+        pass
+
+
+MENU_ACTS = ("set_model", "set_effort", "set_folder")   # what THEY quote plainly is a model's, an effort's, a folder's
+
+
+def fixed(why, op):
+    """A refusal's words as the log keeps them: without what the app itself named. A dialog's name («…») and a
+    session's own button (%r of «More options for <its title>») may carry a person's words, so everything from the
+    first quoting mark to the last is left out (the reader): «» for every question, and ' and " too for one that names
+    a button or a window. An apostrophe inside a word («its caller's wait») quotes nothing. A title can itself hold any
+    mark, so no pair is matched: the first and the last are the cut — and with one mark alone, everything after it."""
+    why = str(why or "")
+    marks = "«»" if op in MENU_ACTS else "«»'\""
+    at = [i for i, c in enumerate(why) if c in marks
+          and not (c == "'" and 0 < i < len(why) - 1 and why[i - 1].isalnum() and why[i + 1].isalnum())]
+    if at:
+        # one mark alone opened a quote whose end was cut off (an error's words are cut at a length): all after it goes
+        why = why[:at[0]] + "…" + (why[at[-1] + 1:] if len(at) > 1 else "")
+    return why[:160]
+
+
+_COST = None             # what the question just answered cost the app (answer_safely): taken once, by its own line
+
+
+def note(q, a, took, marks=(), sent=True, cost=None):
+    """(`cost`: what the question cost the app — `calls`, its roundtrips, and `lat`, the seconds the app last took for
+    one cheap call: two numbers. Not given, it is what answer_safely kept for the question it just answered (_COST) —
+    taken once, so a question that ran no code of its own, an outcome's or a stale server's, has none.)
+    One line in the server's log (LOG) for a question that ACTS, and for a read that was refused or a focus that did
+    not hold (noted) — never for a read that was answered, never a composer's text, and of a refusal only its fixed
+    words (fixed): when it was answered, the question and what it named (a button, a model, a
+    folder, a page), its seconds, how it ended, the steps it marked (Tree._mark: each press, with its second), what its
+    caller's wait still had then (`to_end`; negative: answered after it), and whether its caller heard it (`heard`:
+    sent whole, and not after the caller's `until` — an answer after it is the «unknown» the drive gets). A read names
+    nothing; a wait still waiting adds three measures and no text (`box`, `want`: lengths; `send`: shown or not); and a
+    read's same answer again is one run — its first line, then one every REPEAT_S, until an act. The file is
+    its user's own (0600), whoever made it. A log that cannot be written is not a question's failure."""
+    global _COST
+    cost, _COST = (_COST if cost is None else cost), None
+    try:
+        if not isinstance(q, dict) or not isinstance(a, dict) or not noted(q, a):
+            return
+        until, now = q.get("until"), time.time()
+        ends = isinstance(until, (int, float))
+        read = q.get("op") in READS               # a read names nothing in its line: what it carries is a box's text
+        line = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), "op": q.get("op"),
+                "name": "" if read else str(q.get("name") or q.get("path") or "")[:80],
+                "page": str(q.get("page") or "")[:60],
+                "s": round(float(took), 1), "ok": bool(a.get("ok")), "why": fixed(a.get("why"), q.get("op")),
+                "heard": bool(sent) and (not ends or now <= until),
+                # an outcome ran no step of its own: the tree's marks then are still the other question's
+                "marks": [] if q.get("op") == "outcome" else list(marks or ())[:20]}
+        if ends:
+            line["to_end"] = round(until - now, 1)
+        if isinstance(cost, dict):
+            line.update({k: cost[k] for k in ("calls", "lat") if type(cost.get(k)) in (int, float)})
+        if q.get("op") == "outcome":              # what it was told of the other question: how it ended, never its words
+            was = a.get("was") if isinstance(a.get("was"), dict) else {}
+            line["was_ok"] = bool(was.get("ok"))
+            if was.get("pressed") is False:
+                line["was_pressed"] = False
+        if q.get("op") == "focus":
+            line["focused"] = bool(a.get("focused"))
+            if "active" in a:                     # a focus that did not hold: was its window the active one (Tree.focus)
+                line["active"] = a["active"] if isinstance(a["active"], bool) else None
+            if type(a.get("looks")) is int:       # how often it was taken and read (Tree.focus): said when more than once
+                line["looks"] = a["looks"]
+        if read:
+            # A read's same answer again is one RUN, and a run is its first line, then one every REPEAT_S: a caller
+            # polls — a new page's `wait` every 0.12 s for 12 s while the app still shows the page before it («page»,
+            # 80 lines a start), a pop-out's reads every 0.1 s — and the repeats would push out the acts this log is
+            # for (the reader: 500 act lines gone after 14 slow starts). An act between two reads ends the run.
+            still = not a.get("ok") and a.get("why") == "not yet"
+            if still:
+                # a wait still waiting, said by lengths only: what the box holds, what was waited for, whether Send shows
+                line.update(box=len(words(a.get("text") or "")), want=len(words(q.get("text") or "")),
+                            send=bool(a.get("send")))
+            # …and a wait whose box changed is another answer: empty, then holding the text with no «Send», is the
+            # difference its caller acts on (the drive's link_text) — a line of its own (the reader)
+            run = (line["op"], line["page"], line["why"], line.get("focused"), line.get("active"),
+                   still and (line["send"], line["box"] == 0, line["box"] == line["want"]))
+            if _RUN.get("run") == run and 0 <= now - _RUN.get("at", 0.0) < REPEAT_S:
+                return
+            _RUN.update(run=run, at=now)
+        else:
+            _RUN.clear()
+        _keep(line)
+    except Exception:                             # noqa: BLE001 — a log's line, never a question's failure
+        pass
+
+
+REPEAT_S = 10.0          # between two lines of one run: a read's same answer, on the same page, asked again
+_RUN = {}                # the last read's line kept: its run (op, page, why, focused, active, a wait's box) and when
+
+
+def noted(q, a):
+    """Does the log keep this question's answer? Every question that ACTS. A READ only where its answer sends its
+    caller off the tree's way, which the log never said: refused — «page», «composer», «window», «app», «bus», a wait
+    still waiting («not yet»), one answered after its caller left («late»), one a replaced server refused («stale»), an
+    error — or a focus that was taken and did not hold; its repeats are one run (note). Msg 7312, 2026-12-22 23:20Z:
+    a send went the click's way and was refused, with this server up since 23:06Z — and no line says what its focus,
+    or its wait for the pasted text, had been answered (DGO-3982). A read that is answered writes no line, as before."""
+    op = q.get("op")
+    if op in ACTS:
+        return True
+    if op == "outcome":                           # a caller that came back for an answer it had not heard: when it got it
+        return bool(a.get("ok"))
+    if op not in READS:
+        return False
+    if not a.get("ok"):
+        return True
+    # …and a focus that held only when it was looked at again: how long one takes to hold was never on record
+    return op == "focus" and (a.get("focused") is False or (type(a.get("looks")) is int and a["looks"] > 1))
+
+
+def _age():
+    """How long this process has lived, in seconds: the machine's clock since boot, less the moment of that clock at
+    which its /proc entry says it began (the reader: the boot's wall time is whole seconds, 0.8 s off here). None where
+    that cannot be read (no /proc)."""
+    try:
+        with open("/proc/self/stat", encoding="ascii") as f:
+            ticks = int(f.read().rsplit(")", 1)[1].split()[19])
+        return time.clock_gettime(time.CLOCK_BOOTTIME) - ticks / os.sysconf("SC_CLK_TCK")
+    except Exception:                             # noqa: BLE001
+        return None
+
+
+def note_start(tree, age=None):
+    """One line for a server that listens: how long its start took, from its process's first moment, and whether it
+    found the app (`ok`; else what its reader said: «bus», «app», «finding the app failed: …»). A cold start is on its
+    caller's clock — the client waits START_WAIT for it, and a drive whose tree did not come goes the click's way for
+    its whole call — and nothing said how long one takes on this machine. A start that never came to listen (it died
+    on the way, or another server held the lock) writes nothing. Never a question's failure."""
+    try:
+        age = _age() if age is None else age
+        r = getattr(tree, "r", None)
+        _keep({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time())), "op": "serve", "name": "",
+               "page": "", "s": round(max(0.0, age), 1) if isinstance(age, (int, float)) else None,
+               "ok": getattr(r, "app", None) is not None, "why": fixed(getattr(r, "error", "") or "", "serve"),
+               "heard": True, "marks": []})
+    except Exception:                             # noqa: BLE001
+        pass
+
+
+def _keep(line):
+    """A line added to the server's log, the file its user's own (0600); past LOG_MAX the older half goes first."""
+    try:
         try:
-            tree.forget()
-        except Exception:                         # noqa: BLE001 — a reader with nothing kept: nothing to forget
+            if os.path.getsize(LOG) > LOG_MAX:
+                with open(LOG, "rb") as f:
+                    kept = f.read()[-LOG_MAX // 2:]
+                with open(LOG, "wb") as f:
+                    f.write(kept[kept.find(b"\n") + 1:])
+        except FileNotFoundError:
             pass
-        return {"ok": False, "why": ("%s: %s" % (type(e).__name__, e))[:200]}
+        fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o600)          # a file that was already there keeps no wider mode
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    except Exception:                             # noqa: BLE001 — a log's line, never a question's failure
+        pass
+
+
+def outcome(kept, q):
+    """What became of a question that ACTS and whose caller did not hear its answer: the answer itself (`was`), asked
+    by the name the caller gave its question (`id`). The HP, 2026-12-23 08:19:39Z, a new conversation at load 32: «Send»'s
+    press read the page for 16.7 s, found another text in the box and pressed NOTHING — 12.7 s after its caller had
+    left with «unknown», which a caller must read as «may have been pressed»: «Return pressed, but no new session shows
+    the text yet», the message unsent and never sent again. The server takes one question at a time, so this one is
+    read the moment that one is answered. Only the last such question is kept, and only while this server lives."""
+    of = q.get("of") if isinstance(q, dict) else None
+    if kept and isinstance(of, str) and of and of == kept[0]:
+        return {"ok": True, "was": kept[1]}
+    return {"ok": False, "why": "no such question"}
 
 
 def serve():
@@ -993,7 +1824,9 @@ def serve():
         os.umask(old)
     ino = os.stat(SOCK).st_ino                    # ours: removed at the end only if no newer server replaced it
     srv.listen(8)
+    note_start(tree)
     last = time.monotonic()
+    kept = None                                   # the last acting question that named itself, and its answer (outcome)
     try:
         while time.monotonic() - last < IDLE_S:
             if not select.select([srv], [], [], 30)[0]:
@@ -1003,6 +1836,7 @@ def serve():
             with conn:
                 conn.settimeout(10)
                 stale = _stamp() != stamp
+                q, came = None, time.monotonic()
                 try:
                     buf = b""
                     while not buf.endswith(b"\n"):
@@ -1011,13 +1845,21 @@ def serve():
                             break
                         buf += chunk
                     q = json.loads(buf.decode("utf-8") or "{}")
-                    a = {"ok": False, "why": "stale"} if stale else answer_safely(tree, q)
+                    if isinstance(q, dict) and q.get("op") == "outcome":
+                        a = outcome(kept, q)      # of a question this server answered: no code of its own is run for it
+                    else:
+                        a = {"ok": False, "why": "stale"} if stale else answer_safely(tree, q)
+                        if isinstance(q, dict) and q.get("op") in ACTS and isinstance(q.get("id"), str) and q["id"]:
+                            kept = (q["id"], a)
                 except Exception as e:            # noqa: BLE001 — an answer, never a dead server
                     a = {"ok": False, "why": ("%s: %s" % (type(e).__name__, e))[:200]}
+                sent = True
                 try:
                     conn.sendall((json.dumps(a, ensure_ascii=False) + "\n").encode("utf-8"))
                 except OSError:
-                    pass
+                    sent = False                  # its caller is gone: said in the log's line, as not heard
+                # after the answer, never its delay; a stale server answered nothing, so no step is this question's
+                note(q, a, time.monotonic() - came, () if stale else getattr(tree, "_marks", ()), sent)
             # no bus, or no app on it: this server ends, and the next question starts one that finds them afresh — a bus
             # that restarted under it is never followed (a11y.connect), and with IDLE_S of hours nothing else would end
             # it (the second reader, DGO-3532)

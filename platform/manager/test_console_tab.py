@@ -6,7 +6,7 @@
 The console's bar on a phone named four layer-3 apps in its own layer-2 code (app.js buildBottomNav). The faithful
 fix is that each app declares it wants the place, as it declares its name and icon, and the console reads the
 declaration. The compiler writes an explicit key list for every tile, so the key has to be carried through: here
-for reconcile.py, and by the render oracle (packaging/dgo/internal/compiler/render_test.go) for its Go twin.
+for reconcile.py, and by the render oracle (platform/golib/compiler/render_test.go) for its Go twin.
 """
 import importlib.util
 import json

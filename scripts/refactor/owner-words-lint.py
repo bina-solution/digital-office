@@ -10,7 +10,7 @@ His rulings on words, each said as a ruling, never as taste:
   the product (12-03); on 2026-12-10 (DGO-3095 cell 8.6) two screens still said it (meet's «לא נמצאה אפליקציה במכשיר
   הזה», my-docs' «…או לכל אפליקציה»), and no gate had ever looked.
 
-It reads every tracked screen file of the office: apps/*/static, apps/*/web and platform-base/*/static (html, js, mjs,
+It reads every tracked screen file of the office: apps/*/static, apps/*/web (under core/ too, DGO-4049) and platform-base/*/static (html, js, mjs,
 css, json), with comments and tests left out (a comment that QUOTES his words is not the screen speaking), and says how
 many files it read; reading none fails. A new ruling is one more line in RULINGS.
 
@@ -34,7 +34,7 @@ if hasattr(sys.stdout, "reconfigure"):
 RULINGS = [(re.compile(r"אפליקצי(?:ה|ות|ית|יות)"), "יישום / יישומים", "msg 2827 (5b2063ab1)")]
 EXTS = (".html", ".js", ".mjs", ".css", ".json")
 COMMENT = re.compile(r"^\s*(//|/?\*|<!--|#)")
-SCREENS = re.compile(r"^(apps/[^/]+/(static|web)/|platform-base/[^/]+/static/)")
+SCREENS = re.compile(r"^(apps/[^/]+/(core/)?(static|web)/|platform-base/[^/]+/static/)")
 
 
 def is_test(rel: str) -> bool:

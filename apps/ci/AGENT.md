@@ -24,6 +24,9 @@ GitHub for nothing. The plan, its research and the simulation: `ci-artifacts/dgo
   still gives it a start and an end) is waiting, never runner time. Reruns under one run id are COUNTED, not timed:
   listRunJobs gives each job's latest instance, so the replaced attempts are not listed (a carried-over job is).
 - `./dgo ci recent [--n 30]` — the last runs that ran, each with its jobs (a carried-over job marked).
+- `./dgo ci probes [--apply]` — the gates' probe work trees left behind (`probes.py`, DGO-3899): a detached tree nobody
+  touched for 48 hours, clean, used by no process and no container, goes; the rest is counted and named. `make-room`
+  runs it by itself when a heavy job is under its disk floor (lib.sh `disk_prune`).
 
 ## Read, never decided here
 Every list is read where it is held, never written a second time: gates from `scripts/refactor/run-gates.py`

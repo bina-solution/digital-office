@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """DGO-36 · phase 3 — the reverse direction and pairing: the gate of
-context/private/docs/dgo-extend-plan.md §12.
+context/dgo/dgo-extend-plan.md §12.
 
 Run with `dgo link test 3`. What it checks, and why each one is the gate rather than a symptom:
 
@@ -860,9 +860,9 @@ def c_agent_list():
     if not served or not office:
         return False, ("NOT BUILT — this office declares no agent app under `serve:`, so no other "
                        "office can be handed a credential for it")
-    code, out = run(["./dgo", "agent", "list"], 90)
+    code, out = run(["./dgo", "azaria", "list"], 90)
     if code != 0:
-        return False, f"`dgo agent list` failed on this office: {out[:120]}"
+        return False, f"`dgo azaria list` failed on this office: {out[:120]}"
     # `both` uses this office's apps too: a two-way link (what a pairing makes by default) was read
     # as "nobody uses this office" and the check called a served office NOT BUILT (hp-laptop,
     # 2026-10-05, paired both ways with the MacBook).
@@ -1278,7 +1278,7 @@ def c_remote_live():
         return False, "the link plane answered without this office's own record"
     items = doc.get("offices") or []
     for item in items:
-        if item.get("state") not in ("up", "down", "unknown"):
+        if item.get("state") not in ("up", "down", "unknown", "away"):   # away: a phone that is not connected now
             return False, f"a linked office must carry its state, got {item.get('state')!r}"
     summary = ", ".join(f"{i.get('office')}={i.get('state')}({len(i.get('apps') or [])} apps)"
                         for i in items) or "no linked office"

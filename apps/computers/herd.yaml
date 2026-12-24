@@ -109,8 +109,8 @@ hub_console: console.bina-solutions.digital-office.co.il
 # added here when it is added (dgo-extend: an office's links, `serve:` and pairing).
 # `claude-terminal` stays listed after its deletion (DGO-1684) until every office has taken that change: an
 # office that still runs it must not give it away by `*` meanwhile.
-admin_apps: [connections, computers, app-management, git, security, console, claude-terminal, terminal, bina-ds,
-             azaria,      # bina-ds's clone that replaces it: the office's agent, acting as its owner (DGO-3933)
+admin_apps: [connections, computers, app-management, git, security, console, claude-terminal, terminal,
+             azaria,      # the office's agent, acting as its owner (DGO-3933)
              bina-claude, openhands, browser42, machine, office-routes, data-management, portainer, redisinsight,
              n8n, domain-internic, dgo-extend,   # domain-internic writes the company's DNS (DGO-1473)
              phone]   # «הטלפון»: a phone's SMS, calls, apps and screen — it acts as its owner (DGO-3686)
@@ -185,7 +185,7 @@ give:
     # was never the link — the HP ran its 12-03 image under the 12-05 fix of its script, which threw before its first
     # request, on every console; rebuilt, it opened on the hub at the phone size (DGO-3545). Not mcp (it mints tokens
     # for AI apps) nor accounts (not committed)
-    vps1: [siach-demo, ai-openwebui, accounting, bina-ds, azaria, bina-claude, browser42, telegram, newsflow, project-pln, bs-group, my-docs, documents, entities,
+    vps1: [calendar, siach-demo, accounting, azaria, bina-claude, browser42, telegram, newsflow, project-pln, bs-group, my-docs, documents, entities,
            azaria-group, dashboard, digital-assets, security, git, domain-internic, any-concurrency, console, cameras,
            attendance, archify, calculator, kadima, telegram-desktop, meet-telegram,
            {door: esign-public, paths: [/s/], public: true}]
@@ -201,11 +201,11 @@ give:
     # change nothing in security (guard_write; SECURITY_REMOTE_CONTROL defaults to 0), and host.js falls back to its
     # api/host/overview. `machine` is NOT given, for the HP's reason above: its writes have no such fence
     vps1: [security]
-    hp-laptop: [computers, security, bina-ds]
-    dell: [security, bina-ds]
+    hp-laptop: [computers, security, azaria]
+    dell: [security, azaria]
   vps1:
-    macbook: [computers, machine, security, bina-ds, bina-claude]
-    hp-laptop: [computers, machine, security, bina-ds, bina-claude]
+    macbook: [computers, machine, security, azaria, bina-claude]
+    hp-laptop: [computers, machine, security, azaria, bina-claude]
   # the owner, 2026-11-13: «I want to see it [the Dell's emulator] from staging». The Dell narrows what it gives the
   # hub to nothing (its `serve.only.vps1: []`), so vps1 gets exactly this line: the phone's screen — its full API on
   # :8080 never crosses a link (apps/android-emulator/app.json names an `interface`, so no agent door is derived).
@@ -221,7 +221,7 @@ give:
     # machine: the owner's 825 ask 3 — «המחשב הזה» of the Dell loading to the end, opened from his phone; on 11-29
     # 10:48Z it loaded whole through the HP's link (CPU, memory, disk, network, 42/48 containers), never on the hub
     # the Dell's OTHER Claude Desktops — one account each (DGO-1920 instances): the owner, msg 3388 (2026-12-06)
-    # «תתקין עוד קלוד דסקטופ על הדל ותחבר את החשבון של person24@example.com», and A second copy beside it (DGO-2868).
+    # «תתקין עוד קלוד דסקטופ על הדל ותחבר את החשבון של person21@example.com», and A second copy beside it (DGO-2868).
     # Shared by their own ids so every office can hand a conversation to that account behind the scenes (msg 3390:
     # «בלי להפנות אותי ליישום שם פשוט לנתב מאחורי הקלעים את שכבת הספק»); until they were named here only the first
     # copy crossed the link, and the second copies had no agent door at all (`agent_api_port: null`).
@@ -231,15 +231,29 @@ give:
     # לשכה»; admins only on the hub (REMOTE_SIGN_IN), until it runs on vps1 itself at knesset.cloud
     # hear («שמע», the herd's ears, DGO-3808): transcription runs on the Dell, always; its screen is the owner's on the
     # hub console and on the HP's — the owner's msg 6179, «כל מה שקשור לשמיעה … ייכנס ליישום חדש שמע»
-    vps1: [android-emulator, bina-claude, bina-claude-ytzilip, bina-claude-willi, machine, kolnoa, knesset-cloud, hear]
-    macbook: [computers, machine, bina-ds]
-    hp-laptop: [computers, machine, git, bina-ds, bina-claude, bina-claude-ytzilip, bina-claude-willi, kolnoa, hear]
+    # draw («ציור», DGO-3811): drawn and edited on the Dell's GPU; its screen on the hub console, and to Azaria on the
+    # HP, the conversation in front of it — msg 7434, «הממשק של זה מהישום ציור וגם מתוך עזריה»
+    vps1: [android-emulator, bina-claude, bina-claude-second, bina-claude-third, machine, kolnoa, knesset-cloud, hear, draw]
+    macbook: [computers, machine, azaria]
+    hp-laptop: [computers, machine, git, azaria, bina-claude, bina-claude-second, bina-claude-third, kolnoa, hear, draw]
 
 # STAGED (DGO-863, AGENTS rule 8): the offices that give admin apps to the home offices BY NAME only. An office not
 # listed keeps `*` for the home offices, as before, until its own door is measured. The dell's was measured on
 # 2026-11-13 from its own door log (the `give: dell:` lines above), so it is listed. (The hub, a public office and a
 # foreign one are withheld from by every office, listed or not: DGO-1360.)
 admin_by_name: [macbook, hp-laptop, vps1, dell]
+
+# HANDED ON (DGO-4050; the owner, msg 7602, 2026-12-23: «אני ממש רוצה לחבר את זה ולהתחיל להשתמש באפלקציה לאנדרואיד
+# כנקודת השליטה המרכזית של כל העדר שלנו»): every office of the herd hands on, to each office it gives to, what every
+# OTHER office of the herd gave it (apps/dgo-extend/give.py handed_on; `herd` is the one value). A phone links one
+# office, the hub, and saw only what that office hands on: vps1's own `serve.shared` named the HP alone (read
+# 2026-12-23), so the Dell's apps never reached the phone. By key, as `give:` — both ends hold the keys above — and
+# read on top of each office's `serve.shared`, never written into it. ONE HOP (catalog.reshare): what is handed on is
+# what the origin gave as its OWN apps; an office linked directly is always reached directly; `only.<office>` still
+# narrows, and a client's office is still given nothing. An admin app, and every instance of one (`<app>-<key>`: a
+# Claude Desktop on another account), is handed on this way only by name, whatever the office in the middle gives by
+# name of its own (apps/dgo-extend/app.py _handed_withheld).
+hand_on: herd
 
 # A company's office this office set up is linked to it one way, and listed here: its herd, its link door and the
 # fingerprint its owner approved (DGO Extend's clients, apps/dgo-extend/clients.py). An office lists none until then.
@@ -284,7 +298,7 @@ apps:
   drive-local: hp-laptop         # «קבצים»'s engines run beside it: drive requires both (DGO-1500, apps/drive/ENGINES.md)
   drive-google: hp-laptop
   project-pln: hp-laptop
-  bina-ds: hp-laptop             # one Azaria; it operates the other offices through the links (DGO-926). The owner,
+  azaria: hp-laptop              # one Azaria; it operates the other offices through the links (DGO-926). The owner,
                                  # 2026-11-26 (msg 1858): «צריך שיהיה רק בhp ומעודכן» — vps1's own copy goes
   azaria-group: hp-laptop        # «עזריה בקבוצה», the office's Telegram group, beside Azaria and telegram (msg 1858)
   dashboard: hp-laptop           # «מרכז הבקרה»: on the HP, given to the MacBook and vps1 (the owner, msg 1860)
@@ -319,12 +333,10 @@ apps:
   hear: dell                     # «שמע», speech to text: it was apitools' part; the owner, transcription runs on the Dell, always (DGO-3808)
   ollama: dell
   voice: dell                    # the office's local voices (ONNX on the CPU): heavy work, beside the other models
+  # «ציור», images drawn and edited locally: the Dell is the herd's one machine with a GPU — its AMD Radeon R7 M265
+  # (4 GiB) drew 512×512 through Vulkan on 2026-12-23; the owner, msg 7434's thread: «כל היישומים החדשים … ירוצו שם»
+  draw: dell
   kolnoa: dell                   # «קולנוע», the film studio: a render is heavy work (DGO-2629); given to the HP and vps1
-  # the first of the open-source engines of the owner's msg 5984 (DGO-3693: «צריך להכניס את כל אלה כיישומי לשכה»).
-  # Open WebUI's slim image rests at 250 MiB (measured 12-18) and asks the Dell's Ollama through the link, so it is
-  # the organisation's own app, on the HP. The engines that load weights (ComfyUI, Voicebox, ACE-Step) and Hermes
-  # get their line here when a computer has room for them: issues/no-office-of-the-herd-has-room-for-a-new-engine-app-…
-  ai-openwebui: hp-laptop        # «צ׳אט עם מודלים», Open WebUI over the herd's Ollama
   # placed where they run, as the herd read them on 2026-11-28 (msg 947: «NOT IN TARGET — give it an office»)
   android-emulator: dell         # the office's Android device: heavy, on the workshop; the Dell gives vps1 its screen (give:)
   ci-runner: dell                # the office's GitHub Actions runner — the gates run on the Dell's own runner

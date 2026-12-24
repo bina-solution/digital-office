@@ -42,7 +42,7 @@ The DGO is BINA Solutions' product, and every task in it is real business work. 
 - The time: `date`. The machine and DGO you run on: `./dgo computers herd`.
 - An image, when your model cannot see images: move to a model **of the same provider** that can, never to another provider unless asked (`glm` and `glm-coding` are one provider). A model sees when it is declared `input: [ text, image ]` in `/data/dsh/profiles/bina/cordis.patch.yml` (the model list does not say so). If the provider has no model that sees: say so in a line, and which provider does, and do not move there yourself. A sub-agent on another model is refused here. Say which model read it. The way, in one chain that restores the default at its end:
   ```
-  W=$(dgo agent models | sed -n '1s/^default: //p') && [ -n "$W" ] && ID=$(dgo agent new -t "reading an image" "write: ready" | grep -oE 'session-[0-9a-f-]+' | head -1) && [ -n "$ID" ] && dgo agent wait $ID && dgo agent model $ID --set <provider>/<model> && dgo agent send -f <file> $ID "<question>" && dgo agent wait $ID --for 300; [ -n "$ID" ] && [ -n "$W" ] && dgo agent model "$ID" --set "$W" --default
+  W=$(dgo azaria models | sed -n '1s/^default: //p') && [ -n "$W" ] && ID=$(dgo azaria new -t "reading an image" "write: ready" | grep -oE 'session-[0-9a-f-]+' | head -1) && [ -n "$ID" ] && dgo azaria wait $ID && dgo azaria model $ID --set <provider>/<model> && dgo azaria send -f <file> $ID "<question>" && dgo azaria wait $ID --for 300; [ -n "$ID" ] && [ -n "$W" ] && dgo azaria model "$ID" --set "$W" --default
   ```
 
 ## Index: what to read when needed

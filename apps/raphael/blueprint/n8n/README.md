@@ -6,7 +6,7 @@ on an anomaly, post a notice (`notifications`, source `raphael`) and trigger a R
 import/remove with the app's enable/disable (and with `./dgo raphael start`).
 
 Planned, one per awareness aspect (the agent's matching scan skill drives the same engine when he is
-triggered — see `apps/bina-ds/harness/profile/agent-presets/raphael/skills/`):
+triggered — see `apps/azaria/harness/profile/agent-presets/raphael/skills/`):
 
 | workflow (to add) | probes | anomaly |
 |---|---|---|

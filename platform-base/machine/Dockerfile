@@ -11,8 +11,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py desk.py history.py prune.py ./
-COPY static/ ./static/
+COPY app.py desk.py history.py prune.py windows_disk.py ./
 
 EXPOSE 8080
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips=*"]

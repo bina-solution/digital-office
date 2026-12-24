@@ -53,9 +53,16 @@ log = logging.getLogger("dgo-extend.give")
 HERD_FILE = Path(os.environ.get("DGO_HERD_FILE", "/herd/herd.yaml"))
 #: The herd file's key for it.
 KEY = "give"
+#: …and for what every office of the herd hands on of the others (`handed_on`, DGO-4050).
+HAND_ON = "hand_on"
 #: The keys of a `serve:` map that are not apps (catalog.RESERVED, repeated so this module stands alone).
 _RESERVED = ("exclude", "only", "label", "identity", "shared", "services")
 _WILDCARD = "*"
+#: An app that took another's place: {old id: its id now} — reconcile's LEGACY_APP_IDS, of an app that is GIVEN by name.
+#: What an office gives is written by hand and by its screens into home.json, and in `.env`; when azaria replaced bina-ds
+#: (2026-12-21) those kept the old name, and an admin app is given by name alone: the HP gave the MacBook and the Dell no
+#: Azaria for two days, and an `exclude` that named her would have stopped excluding (DGO-4081). Read, never rewritten.
+FORMER = {"bina-ds": "azaria"}
 #: An app id or an alias, as `serve.only` takes one (app.py api_link_serve).
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}\Z")
 #: A door in a `give:` line (DGO-2125): `{door: <alias>, paths: [...], public: true}` — the keys catalog.clean_services
@@ -209,7 +216,7 @@ def _names(value) -> set:
     for v in value:
         n = str(v).strip().lower() if isinstance(v, str) else ""
         if NAME_RE.match(n):
-            out.add(n)
+            out.add(current(n))
     return out
 
 
@@ -266,6 +273,27 @@ def floor(doc: dict, home: dict, records: list) -> dict:
         if names:
             out.setdefault(rid, set()).update(names)
     return out
+
+
+def handed_on(doc: dict, home: dict, records: list) -> set:
+    """{peer id as THIS office's record names it} — the offices of the herd whose apps this office HANDS ON
+    (`serve.shared`, catalog.reshare) because the herd file says `hand_on: herd` (DGO-4050): every peer whose record
+    here holds the herd file's key for it, when this office is the herd's by key — `herd_peer`, both ends, as `floor`.
+
+    The owner's phone links one office, the hub, so it saw what that office hands on and no more: vps1's own
+    `serve.shared` named the HP alone, and the Dell's apps never reached the phone. Written once in the herd file, it
+    is every office's rule and every office of the herd's — one that joins later is handed on by its key alone.
+    Empty when the key is absent, and for any value but `herd`, said once: a typo must never hand on more than was
+    written. What is handed on, and to whom, is catalog.reshare's — one hop, `only.<office>` — and every admin app and
+    its instances stay back whatever this office names (app._handed_withheld)."""
+    value = (doc or {}).get(HAND_ON)
+    if value is None:
+        return set()
+    if str(value).strip().lower() != "herd":
+        _once("the herd file's hand_on: %r is not `herd` — nothing is handed on by it", value)
+        return set()
+    return {str(rec["id"]).strip().lower() for rec in records or []
+            if isinstance(rec, dict) and rec.get("id") and herd_peer(doc, home, rec)}
 
 
 def _plain(p) -> bool:
@@ -325,6 +353,34 @@ def doors(doc: dict, home: dict, records: list, registry=None) -> dict:
                   "gives nothing", alias)
             out.pop(alias)
     return out
+
+
+def current(name) -> str:
+    """The id an app answers to now, for a name as somebody wrote it."""
+    n = _low(name)
+    return FORMER.get(n, n)
+
+
+def renamed(serve_map):
+    """`serve_map` with every app it names by a former id under its id now — the entries, `exclude`, and each office's
+    `only`. The same object when it names none; an entry under the present id wins over one under the former."""
+    if not isinstance(serve_map, dict):
+        return serve_map
+
+    def names(value):
+        return list(dict.fromkeys(current(x) if _low(x) in FORMER else x for x in ([value] if isinstance(value, str) else value)))
+    out = {}
+    for key, value in serve_map.items():
+        if key == "exclude" and isinstance(value, (list, str)):
+            value = names(value)
+        elif key == "only" and isinstance(value, dict):
+            value = {office: names(v) if isinstance(v, (list, str)) else v for office, v in value.items()}
+        elif key not in _RESERVED and _low(key) in FORMER:
+            if current(key) in {_low(k) for k in serve_map}:
+                continue
+            key = current(key)
+        out[key] = value
+    return serve_map if out == serve_map else out
 
 
 def _within(paths, given) -> bool:

@@ -1,9 +1,9 @@
-# azaria — the office agent, the clone of apps/bina-ds that replaces it (DGO-3933). A customized DeepSeek Harness (MIT) served as one container.
+# azaria — the office agent (until 2026-12-21 the app `bina-ds`, DGO-3933). A customized DeepSeek Harness (MIT) served as one container.
 #
-# What is customized, and where: apps/bina-ds/harness/ — the profile (which plugins run and how the
+# What is customized, and where: apps/azaria/harness/ — the profile (which plugins run and how the
 # web surface is composed), one node-side change in customize.sh (accept the identity Traefik already
 # established, like every other embedded app), and the Hebrew language pack + Bina brand under
-# apps/bina-ds/plugins/. The harness itself is installed pinned from npm at image build.
+# apps/azaria/plugins/. The harness itself is installed pinned from npm at image build.
 #
 # Reachability: ONLY through the edge. The index is embedded by the console at /a/bina/ (stripped),
 # and because the harness's browser code addresses /api and /plugins at the origin ROOT, those two
@@ -105,7 +105,7 @@ services:
       # survives the container; rotated daily and pruned by age.
       - BINA_TIMELINE_DIR=/data/dsh/timeline
       - BINA_TIMELINE_KEEP_DAYS=${BINA_TIMELINE_KEEP_DAYS:-14}
-      # The office redis, for flowpub only: the same plugin tells every turn on dgo:flow:bina-ds through the office's
+      # The office redis, for flowpub only: the same plugin tells every turn on dgo:flow:azaria through the office's
       # ONE flow.v1 publisher, mounted below (plugins/timeline-lanes/lib/flow.js, DGO-1885). The checkout this
       # container already mounts holds .env, so this is no new reach.
       - REDIS_PASSWORD=${REDIS_PASSWORD:-}
@@ -180,9 +180,9 @@ services:
     # it does throttle (60047 of 1078207 periods over 2 days), which is the measurement against
     # cutting it to 1 — the comment above is why the cap stays 2 on a machine that has the cores.
     # Per office (DGO-1730):
-    #   BINA_DS_CPUS       this cap. It is part of the container's configuration: changing it re-creates
-    #                      bina-ds at the office's next converge, and every lane in it ends.
-    #   BINA_DS_CPU_FLOOR  what the CPU budget (gate G65) may not take below, when it scales every cap
+    #   AZARIA_CPUS        this cap. It is part of the container's configuration: changing it re-creates
+    #                      azaria at the office's next converge, and every lane in it ends.
+    #   AZARIA_CPU_FLOOR   what the CPU budget (gate G65) may not take below, when it scales every cap
     #                      down to the machine. An `x-` field, outside what compose hashes, so setting it
     #                      re-creates nothing: `docker update` gives it to the running container. The HP,
     #                      where the herd's lanes live, had this 2 scaled to 1.13 and every lane starved.
@@ -195,7 +195,7 @@ services:
   # Every Ollama this office can reach (its own `ollama` app, or a linked office's) as a model route of
   # the agent, beside DeepSeek (tools/llm-routes.mjs, DGO-825). The harness mounts its pi-ai adapter
   # dormant and re-reads the `llm-pi-ai:` section of settings.yaml per request, so a route written
-  # here is in the model picker on the next request with no restart of bina-ds. Same image (node and the
+  # here is in the model picker on the next request with no restart of azaria. Same image (node and the
   # harness's YAML library), same settings volume, the checkout read-only for the compiled registry,
   # and the office network, where a linked office's app answers at `<alias>.<office>`.
   azaria-llm-routes:
@@ -204,8 +204,8 @@ services:
     container_name: azaria-llm-routes-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     init: true
-    # No `depends_on: bina-ds`, on purpose. Compose run from INSIDE bina-ds brings up every service but
-    # its own (scripts/lib.sh, the self-guard), and a dependency would pull bina-ds back into that run
+    # No `depends_on: azaria`, on purpose. Compose run from INSIDE azaria brings up every service but
+    # its own (scripts/lib.sh, the self-guard), and a dependency would pull azaria back into that run
     # and recreate the container the run lives in. The writer waits for settings.yaml by itself.
     entrypoint: ["node", "${BBOX_REPO_HOST:-/workspace/office}/apps/azaria/tools/llm-routes.mjs", "--loop", "60"]
     environment:
@@ -218,7 +218,7 @@ services:
         source: ${BBOX_REPO_HOST:-../../}
         target: ${BBOX_REPO_HOST:-/workspace/office}
         read_only: true
-      # The short form, as bina-ds above: a host folder named by OBSIDIAN_VAULT_HOST or the named volume.
+      # The short form, as azaria above: a host folder named by OBSIDIAN_VAULT_HOST or the named volume.
       # The long `type: volume` form refuses a path and made the whole project invalid (DGO-3360).
       - ${OBSIDIAN_VAULT_HOST:-obsidian_vault}:/workspace/vault:ro
     networks:

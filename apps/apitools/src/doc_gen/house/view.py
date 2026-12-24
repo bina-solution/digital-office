@@ -192,6 +192,7 @@ def party(p, *, issuer=False):
         'signatory_title': p.get('signatory_title') or '',
         'initial': (p.get('name') or 'ב').strip()[:1],
         'logo': p.get('logo') or '',
+        'logo_ground': p.get('logo_ground') or '',
         'mark': p.get('mark') or '',
     }
 
@@ -215,12 +216,15 @@ def mark(sup, colours):
     """The business's mark: its own logo (an SVG text or a data URI), the office's i0, or its initial.
 
     A logo is always drawn as an image, never written into the page: an SVG's text is whoever saved it, and
-    inline it could carry a script or close the page's style (DGO-2029, the second reader)."""
+    inline it could carry a script or close the page's style (DGO-2029, the second reader).
+    A logo that reads only on a dark ground (white, as Exampleu's: «זהות» measured it, DGO-3977) is laid on that
+    ground; on paper any other logo already reads, and is drawn as it was."""
     logo = (sup.get('logo') or '').strip()
     if logo.startswith('<svg'):
         logo = 'data:image/svg+xml;base64,' + base64.b64encode(logo.encode('utf-8')).decode('ascii')
     if _DATA_IMAGE.match(logo):
-        return Markup(f'<span class="mark own"><img src="{esc(logo)}" alt=""/></span>')
+        ground = ' on-dark' if sup.get('logo_ground') == 'dark' else ''
+        return Markup(f'<span class="mark own{ground}"><img src="{esc(logo)}" alt=""/></span>')
     if (sup.get('mark') or '') == 'i0':
         return Markup('<span class="mark">' + I0.format(tile=colours['mark_tile'], glyph=colours['mark_glyph'],
                                                          accent=colours['mark_accent']) + '</span>')

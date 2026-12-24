@@ -3,6 +3,6 @@
 /dgo.exe
 /dgo-*
 /dist/
-# the console's files a release build copies in for -tags consoleembed (internal/console/builtin.go):
-# platform-base/console is their one source, so a copy of them is never tracked
+# where a build put the console's files until the console's Go left for platform-base/console/core (DGO-4043): a
+# checkout that built one still has the copy, and it is never tracked
 /internal/console/snapshot/

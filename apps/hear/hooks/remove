@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: remove <id> [--json] — delete a downloaded catalogue model from the disk; never one of the three built in, one
+#: chosen for a role, or one at work (DGO-4034):  ./dgo hear remove whisper-tiny
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh"
+hear_cli remove "$@"

@@ -27,7 +27,7 @@ echo "${aid} — ${state:-not in platform.state.yaml} (${root}/${aid})"
 services="$(awk '
   /^services:/ {s=1; next}
   s && /^[^[:space:]#]/ {s=0}
-  s && /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ {if (n) print n, p, o; n=$1; sub(/:$/, "", n); p="-"; o="-"; next}
+  s && /^  [A-Za-z0-9_.-]+:[[:space:]]*(#.*)?$/ {if (n) print n, p, o; n=$1; sub(/:$/, "", n); p="-"; o="-"; next}
   s && n && /^    profiles:/ {p="profile"}
   s && n && /^    restart:[[:space:]]*["\x27]?no["\x27]?[[:space:]]*$/ {o="once"}
   END {if (n) print n, p, o}' "${compose}")"

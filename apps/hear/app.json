@@ -182,6 +182,50 @@
         "he": "מצב המנוע: איזה מודל בזיכרון, עומק התור, המגבלות",
         "en": "the engine's state: which model is in memory, the queue's depth, the limits"
       }
+    },
+    {
+      "id": "catalog",
+      "method": "GET",
+      "path": "/speechCatalog",
+      "access": "read",
+      "verb": "catalog",
+      "summary": {
+        "he": "מאגר כל מודלי התמלול לעברית ולאנגלית: גודל, דיוק, מהירות, מה רץ כאן ומה נבחר לכל שפה",
+        "en": "every speech model for Hebrew and English: size, accuracy, speed, what runs here and what each language uses"
+      }
+    },
+    {
+      "id": "download",
+      "method": "POST",
+      "path": "/speechModelDownload",
+      "access": "write",
+      "verb": "get",
+      "summary": {
+        "he": "הורדת מודל מהמאגר לדיסק של הלשכה, ברקע",
+        "en": "download a catalogue model to the office's disk, in the background"
+      }
+    },
+    {
+      "id": "choose",
+      "method": "POST",
+      "path": "/speechModelChoose",
+      "access": "write",
+      "verb": "choose",
+      "summary": {
+        "he": "בחירת המודל של שפה, או של הטיוטה החיה שלה",
+        "en": "choose the model a language is heard by, or its live draft's"
+      }
+    },
+    {
+      "id": "remove",
+      "method": "POST",
+      "path": "/speechModelRemove",
+      "access": "write",
+      "verb": "remove",
+      "summary": {
+        "he": "מחיקת מודל שהורד מהמאגר ולא נבחר",
+        "en": "delete a downloaded catalogue model that no role uses"
+      }
     }
   ]
 }

@@ -5,7 +5,7 @@
 
 The vault hands an agent's token to dgo-extend and, from this registry, to the services of the apps that the
 agent's app NAMES for a capability (`token_readers`), that `use` it, where that app is its one provider. The Go twin writes the same file, held by
-the render oracle (packaging/dgo/internal/compiler/render_test.go).
+the render oracle (platform/golib/compiler/render_test.go).
 """
 import importlib.util
 import pathlib

@@ -10,7 +10,7 @@ is g-l-m, GLM), so a provider with a name of route.HEARD_MIN sounds or more need
 never guessed by sound («היי פני» must not reach OpenAI, p-n), so such a provider needs a Hebrew word in
 HEBREW_MODELS — and this gate is what makes that part of adding it.
 
-WHAT IT READS. The office's provider rows: the OFFERS table of apps/bina-ds/adapter/ui.mjs (Azaria's providers sheet,
+WHAT IT READS. The office's provider rows: the OFFERS table of apps/azaria/adapter/ui.mjs (Azaria's providers sheet,
 where a provider is added: its key, its connection, its name). For each row, the names the catalog will call it by —
 the first word of its name («Google Gemini» → Google) and its id — and the relay's own route.sounds, HEARD_MIN and
 HEBREW_MODELS (imported, never copied). A row passes when one of those names is heard by sound, or when HEBREW_MODELS
@@ -26,7 +26,7 @@ import sys
 
 sys.stdout.reconfigure(encoding="utf-8")          # it prints Hebrew: a Windows console would die on it (G10)
 REPO = pathlib.Path(__file__).resolve().parents[2]
-OFFERS = REPO / "apps/bina-ds/adapter/ui.mjs"
+OFFERS = REPO / "apps/azaria/adapter/ui.mjs"
 RELAY = REPO / "apps/azaria-group/relay"
 #: a row of the table: its id (quoted or not) and its own `{…}` — a row is a flat object, so its first «}» ends it
 ROW = re.compile(r"""(?:^|[,{])\s*["']?([A-Za-z0-9][A-Za-z0-9_-]*)["']?\s*:\s*\{([^}]*)\}""", re.M)

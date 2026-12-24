@@ -28,7 +28,8 @@
         "listMessages"
       ],
       "token_readers": [
-        "azaria-group"
+        "azaria-group",
+        "calendar"
       ]
     }
   ],

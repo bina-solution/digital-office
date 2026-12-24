@@ -67,6 +67,7 @@ const BINA_ICONS = {
   layers:    '<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
   refresh:   '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   clock:     '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  calendar:  '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
   link:      '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   plus:      '<path d="M5 12h14"/><path d="M12 5v14"/>',
   trash:     '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
@@ -422,24 +423,35 @@ async function loadSelf() {
   // older server sends no reason, and the cell alone is then what there is to say.
   const only = !l && p.dial_only ? p.dial_only : null;
   $("self").innerHTML = `${SELF.named ? "" : `<div class="callout warn"><b>${L("ללשכה הזאת עוד אין שם.", "This office has no name yet.")}</b> ${L("עד שתקבל שם היא מופיעה בלשכות אחרות לפי המזהה שלה.", "Until it gets one, other offices show it by its ID.")}</div>`}
-    <div class="meta">
+    ${g && !p.phone ? `<div id="giveCell" title="${esc(giveTitle(g))}">${share(L("נותנת לכל מי שמחובר", "Gives to everyone connected"),
+      g.count ? chips([...g.apps.filter((a) => a.given).map(appName), ...((g.doors || []).length ? [doorsText(g.doors.length)] : [])]) : `<span class="muted">${esc(giveText(g))}</span>`, "")}</div>` : ""}
+    ${detailsOf("@self", L("הזהות של הלשכה הזאת", "This office's identity"), `<div class="meta">
       ${SELF.named ? `<div><div class="k">${L("שם", "Name")}</div><div class="v">${esc(officeName(SELF, SELF.id))}</div></div>` : ""}
       <div><div class="k">${L("מזהה", "ID")}</div><div class="v"><span class="tok">${esc(SELF.id || "")}</span></div></div>
       <div><div class="k">${L("טביעת זהות", "Fingerprint")}</div><div class="v"><span class="tok">${esc(SELF.fingerprint || "")}</span></div></div>
       <div><div class="k">${L("כתובת למנהרה", "Tunnel address")}</div><div class="v" id="reachCell">${l ? `<span class="tok">${esc(l.endpoint)}:${esc(l.port)}</span>` : L("אין — רק מחייגת", "None — it only dials out")}</div></div>
-      ${g ? `<div><div class="k">${L("נותנת ללשכות מחוברות", "Gives to linked offices")}</div><div class="v" id="giveCell" title="${esc(giveTitle(g))}">${esc(giveText(g))}</div></div>` : ""}
-    </div>
+    </div>`)}
     ${only ? `<div class="callout subline" id="dialOnly"><b>${L("הלשכה הזאת רק מחייגת", "This office only dials out")}</b> — ${L("היא מתחברת רק ללשכה שאפשר לחייג אליה.", "it links only to an office it can dial.")} ${ticks(only.reason)} ${ticks(only.fix)}</div>` : ""}
     ${l && l.moved_from ? `<div class="callout subline" id="listenMoved"><b>${L("הכתובת של המחשב התחלפה.", "The computer's address changed.")}</b> ${L("ההצהרה עדיין אומרת", "The declaration still says")} <span class="tok">${esc(l.moved_from)}</span>${L("; הלשכות שמחייגות מגיעות לכתובת שלמעלה, וההצעה הבאה לצימוד תישא אותה. ההצהרה מתעדכנת בהפעלה הבאה של הלשכה.", "; the offices that dial in reach the address above, and the next pairing offer carries it. The declaration is updated at the office's next start.")}</div>` : ""}`;
   $("btnGive").classList.toggle("hidden", !g);
   const btn = $("btnRename");
   btn.textContent = SELF.named ? L("שינוי שם", "Rename") : L("מתן שם", "Name it");
   btn.className = SELF.named ? "btn ghost sm" : "btn sm";
+  // an office that answers only some of the verbs names them (`stands`: a phone that joined, DGO-4040) — it connects
+  // one more office, and it installs none, invites none and gives by name only
+  if (p.stands) keepVerbs(p.stands);
+}
+
+// the page's verbs, but for the ones this office answers, are put away
+function keepVerbs(stands) {
+  for (const [id, verb] of [["btnRename", "rename"], ["btnGive", "give"], ["btnConnect", "connect"], ["btnPhone", "phone"], ["btnAdd", "add"]])
+    if (!stands.includes(verb)) $(id)?.classList.add("hidden");
 }
 
 async function loadContext() {
   CTX = await api("api/context");
   const h = CTX.home || {};
+  if (h.phone) return;   // a phone has no checkout of its own: no version to compare, nothing to install from
   // The version is read on the machine that runs this office. An office with no door to its own
   // machine cannot read it — and that is a state with consequences, so it is said as one sentence
   // with what it costs; the engine's own reason stays one hover away.
@@ -463,12 +475,12 @@ async function loadContext() {
       ${L("לכן הגרסה שלה אינה ידועה ו„התקנת לשכה על מחשב” אינה זמינה מכאן. צימוד לשכה עובד בלי זה, ויישום חדש של לשכה מחוברת מופיע כאן כאריח מעצמו.", "So its version is unknown and “Install an office on a computer” is not available from here. Pairing works without it, and a new app of a linked office appears here as a tile by itself.")}</div>`;
     return;
   }
-  $("home").innerHTML = `<div class="meta">
+  $("home").innerHTML = detailsOf("@version", L("הגרסה של הלשכה הזאת", "This office's version"), `<div class="meta">
     <div><div class="k">${L("מאגר", "Repository")}</div><div class="v mono small">${repoCell(h.repo)}</div></div>
     <div><div class="k">${L("ענף", "Branch")}</div><div class="v mono">${esc(h.branch)}</div></div>
     <div><div class="k">${L("גרסה", "Version")}</div><div class="v" title="${esc(h.commit || "")}"><bdi>${esc(h.subject || "—")}</bdi></div></div>
     <div><div class="k">${L("פורסמה ל־origin", "Pushed to origin")}</div><div class="v">${h.pushed ? L("כן", "Yes") : `<span style='color:var(--red)'>${L("לא — לשכה מרוחקת לא תוכל למשוך אותה", "No — a remote office cannot pull it")}</span>`}</div></div>
-  </div>${h.dirty ? `<div class="small muted subline">${L(`${h.dirty} שינויים שלא נשמרו ב־git (לא יגיעו ללשכה מרוחקת)`, h.dirty === 1 ? "One change not committed to git (it will not reach a remote office)" : `${h.dirty} changes not committed to git (they will not reach a remote office)`)}</div>` : ""}`;
+  </div>${h.dirty ? `<div class="small muted subline">${L(`${h.dirty} שינויים שלא נשמרו ב־git (לא יגיעו ללשכה מרוחקת)`, h.dirty === 1 ? "One change not committed to git (it will not reach a remote office)" : `${h.dirty} changes not committed to git (they will not reach a remote office)`)}</div>` : ""}`);
 }
 
 async function revealLogin(oid, btn) {
@@ -502,19 +514,86 @@ function shook(t) {
   return `<div><div class="k">${L("לחיצת יד אחרונה", "Last handshake")}</div><div class="v ${cls}" title="${esc(t.endpoint ? L("נשמעה לאחרונה מ-", "Last heard from ") + t.endpoint : L("עוד לא נשמעה", "Not heard yet"))}">${text}</div></div>`;
 }
 const STATE_HE = { up: ["ok", L("מחוברת", "Linked")], down: ["warn", L("לא עונה", "Not answering")], unknown: ["unset", L("ממתינה לחיבור", "Waiting to link")],
+                   away: ["unset", L("לא מחובר עכשיו", "Not connected now")],
                    unlinked: ["unset", L("עוד לא מקושרת", "Not linked yet")] };
 
-// An office that is given LESS than the rest (`serve.only`) says so on its own card: the office's card
-// above states what is given to linked offices, and this is the one fact that is per office. An
-// office that is not narrowed gets no cell — it is given what that card says.
-function givenTo(office, giving) {
-  const list = giving && giving.only && giving.only[office];
-  if (!list) return "";
-  const names = list.map((a) => { const row = (giving.apps || []).find((x) => x.alias === a || x.app === a); return row ? appName(row) : a; });
-  const text = !names.length ? L("לא מקבלת דבר", "Gets nothing") : names.length <= 2 ? L(`רק ${names.join(" · ")}`, `Only ${names.join(" · ")}`) : L(`רק ${names.length} יישומים`, `Only ${names.length} apps`);
-  return `<div><div class="k">${L("מקבלת מהלשכה הזאת", "Gets from this office")}</div><div class="v" title="${esc(names.join(" · "))}">${esc(text)}</div></div>`;
+// WHAT PASSES, BY NAME (DGO-4050). A person who connects a phone or an office asks two things: what does it get from
+// here, and what do I get from it. The card answers both with the names of the apps — a number says how many and never
+// which — and each answer carries its own button. How the tunnel is dialed, its address and its fingerprint are the
+// link's details, one press away.
+const CHIPS = 8;
+function chips(names, off) {
+  if (!names.length) return "";
+  const rest = names.length - CHIPS;
+  return `<span class="chips${off ? " off" : ""}">${names.map((n, i) => `<span class="chip${rest > 0 && i >= CHIPS ? " more" : ""}">${esc(n)}</span>`).join("")}${
+    rest > 0 ? `<button class="chip act" type="button" data-more title="${L("להראות את כולם", "Show them all")}">+${rest}</button>` : ""}</span>`;
 }
-function pairedCard(p, link, giving) {
+// one box for one app: its tiles go together (one app behind one port — «קבצים · הקלטות»), and an administration app
+// (`by_name`) reaches an office only when a person ticks it, so it never starts ticked
+function appBoxes(apps) {
+  const by = new Map();
+  for (const a of apps) by.set(a.app || a.alias, [...(by.get(a.app || a.alias) || []), a]);
+  return [...by.values()].map((r) => ({ alias: r[0].alias, name: r.map(appName).join(" · "), names: r.flatMap((a) => [a.alias, a.app]), tiles: r,
+    given: r.some((a) => a.given), held: r.some((a) => a.by_name) }));
+}
+function appTicks(apps, on, off, part) {
+  const all = appBoxes(apps), held = all.filter((b) => b.held), box = (b) =>
+    `<label><input type="checkbox" data-give="${esc(b.alias)}" ${on(b) ? "checked" : ""} ${off ? "disabled" : ""}> ${esc(b.name)}${part ? part(b) : ""}</label>`;
+  return all.filter((b) => !b.held).map(box).join("") + (held.length
+    ? `<span class="muted small wide">${L("יישומי ניהול — עוברים רק אם מסמנים אותם", "Administration apps — given only when ticked")}</span>` + held.map(box).join("") : "");
+}
+const share = (k, v, act) => `<div class="share"><div class="share-k">${k}</div><div class="share-v">${v}</div>${act ? `<div class="share-a">${act}</div>` : ""}</div>`;
+const isPhone = (link) => (link || {}).device === "phone";
+
+// what the linked office gets from here: the list its door answers with now (/api/link/gives), else — an older
+// server — what this office gives and its own narrowing. null when nothing here can say (a phone's core).
+function getsFrom(p, giving, gives) {
+  if (p.direction === "use") return giving ? [] : null;
+  if (gives && gives[p.office]) return gives[p.office].map((a) => (a.door ? L("דלת: ", "Door: ") + a.alias : appName(a)));
+  if (!giving) return null;
+  const list = (giving.only || {})[p.office];
+  return giving.apps.filter((a) => a.given && (!list || list.includes(a.alias) || list.includes(a.app))).map(appName);
+}
+function giveRow(p, link, giving, gives) {
+  const names = getsFrom(p, giving, gives);
+  if (!names) return "";
+  const phone = isPhone(link), narrowed = !!(giving && (giving.only || {})[p.office]);
+  return share(phone ? L("מקבל מכאן", "Gets from here") : L("מקבלת מכאן", "Gets from here"),
+    names.length ? chips(names) : `<span class="muted">${phone ? L("לא מקבל דבר", "Gets nothing") : L("לא מקבלת דבר", "Gets nothing")}</span>`,
+    giving && giving.apps ? `<button class="btn ghost sm" type="button" data-terms="${esc(p.office)}" title="${
+      narrowed ? L("הבחירה הזאת נעשתה במיוחד. לחיצה משנה אותה", "Chosen for it alone. Press to change it") : L("מה שמקבלים כולם. לחיצה בוחרת במיוחד", "What everyone gets. Press to choose for it alone")}">${L("בחירה", "Choose")}</button>` : "");
+}
+const takesFrom = (p, l) => (l.takes === undefined ? p.direction !== "serve" : l.takes);
+const takeBtn = (p, on, text, title) => `<button class="btn ghost sm" type="button" data-take="${esc(p.office)}" data-on="${on ? 1 : 0}" title="${title}">${text}</button>`;
+function takeRow(p, link) {
+  const l = link || {}, phone = isPhone(l);
+  const k = phone ? L("נותן לכאן", "Gives to here") : L("נותנת לכאן", "Gives to here");
+  if (!takesFrom(p, l)) {
+    return share(k, `<span class="muted">${phone ? L("היישומים שלו לא מוצגים כאן", "Its apps are not shown here") : L("היישומים שלה לא מוצגים כאן", "Its apps are not shown here")}</span>`,
+      GIVING ? takeBtn(p, 1, L("להציג כאן", "Show here"), L("הלשכה הזאת מבקשת את רשימת היישומים, והם מופיעים בקונסול. הצימוד נשאר כמו שהוא", "This office asks for the list of apps, and they appear in the console. The pairing stays as it is")) : "");
+  }
+  const names = (l.apps || []).filter((a) => !a.hidden).map((a) => L((a.title || {}).he || a.alias, (a.title || {}).en || a.alias));
+  if (names.length) return share(k, chips(names, l.state !== "up"), "");
+  const how = phone
+    ? L("עוד לא נתן יישומים. נותנים אותם בטלפון: ביישום «הטלפון», תחת «מי שולט בטלפון».", "Has not given any yet. They are given on the phone: in the “Phone” app, under “Who controls the phone”.")
+    : L("עוד לא נתנה יישומים. נותנים אותם אצלה: ב«הרחבת הלשכה», «בחירה» ליד השם של הלשכה הזאת.", "Has not given any yet. They are given there: in “DGO Extend”, “Choose” beside this office's name.");
+  return share(k, `<span class="muted">${l.state === "up" ? how : phone ? L("הרשימה תגיע כשהטלפון יהיה מחובר", "The list arrives when the phone is connected") : L("הרשימה תגיע כשהיא תענה", "The list arrives when it answers")}</span>`, "");
+}
+// …and what comes through it from the offices IT is linked to, each by its own name (a phone reaches them all through
+// the one office it joined, DGO-4040)
+function viaRow(s, link) {
+  const names = (s.apps || []).map((a) => L((a.title || {}).he || a.alias, (a.title || {}).en || a.alias));
+  return names.length ? share(L("דרכה, מ־", "Through it, from ") + `<b>${esc(officeName(s, s.office))}</b>`, chips(names, (link || {}).state !== "up"), "") : "";
+}
+// the details a person opened stay open while the list is drawn again
+const OPEN = new Set();
+document.addEventListener("toggle", (ev) => {
+  const id = ev.target.dataset && ev.target.dataset.link;
+  if (id) OPEN[ev.target.open ? "add" : "delete"](id);
+}, true);
+const detailsOf = (id, title, body) => `<details class="linkd" data-link="${esc(id)}"${OPEN.has(id) ? " open" : ""}><summary>${title}</summary>${body}</details>`;
+
+function pairedCard(p, link, giving, gives) {
   // DELIVERY, NOT THE TUNNEL. `state` says the peer's catalog arrived; `delivery` (when this office's
   // code measures it) adds whether this pair's own door answers HERE. A link with a live handshake
   // and a dead door was a whole day of "502" that no screen named — so a door that does not answer
@@ -522,7 +601,10 @@ function pairedCard(p, link, giving) {
   // WHICH hop fell, and the sentence for it, are the office's own verdict (`verdict` — the one the
   // console marks her tiles by). What the catalog pull itself ended with is a detail after it, never
   // the reason: it is the name of an exception.
+  const phone = isPhone(link);
   let [cls, text] = STATE_HE[(link || {}).state] || STATE_HE.unknown;
+  if (phone && (link || {}).state === "up") text = L("מחובר", "Connected");
+  if (phone && !(link || {}).state) text = L("ממתין לחיבור", "Waiting to connect");
   const v = (link || {}).verdict || {};
   if (v.hop === "door") [cls, text] = ["warn", L("הדלת לא עונה", "The door is not answering")];
   // A pair written the wrong way round is neither "not answering" nor "waiting": nothing on this
@@ -540,33 +622,41 @@ function pairedCard(p, link, giving) {
   const addr = `${p.endpoint}:${p.port}`;
   const reach = p.dial === "relay" ? L("דרך לשכה שלישית", "Through a third office")
     : `${listens ? L("מאזינה כאן", "Listens here") : L("מחייגת אליה", "Dials it")} · <span class="mono num">${esc(listens ? "UDP " + p.port : addr)}</span>`;
-  const apps = ((link || {}).apps || []).filter((a) => !a.hidden).length;
-  const mark = officeMark(link);
+  const mark = officeMark(link), t = (link || {}).tunnel || {};
+  const seen = t.handshake_age_s == null ? "" : t.alive ? ago(t.handshake_age_s) : L(`נראה לאחרונה ${ago(t.handshake_age_s)}`, `last seen ${ago(t.handshake_age_s)}`);
   return `<div class="ocard"${mark.hue}><div class="top">
-      <div><h4>${mark.animal}${esc(officeName(p, p.office))}</h4>
-        <div class="small muted">${L("לשכה מצומדת", "Paired office")}${p.paired_at ? L(" · מאז ", " · since ") + when(p.paired_at) : ""}</div></div>
-      <div class="rowacts"><span class="pill ${cls}" title="${esc(why)}">${text}</span>
-        <button class="btn danger sm" type="button" data-unpair="${esc(p.office)}" data-label="${esc(officeName(p, p.office))}" data-fp="${esc(p.fingerprint || "")}"
-          title="${L("מסיר את הקישור מהלשכה הזו: הרשומה, האסימון, העמית במנהרה והאריחים שלה", "Removes the link from this office: the record, the token, the tunnel peer and its tiles")}">${L("ביטול צימוד", "Unpair")}</button></div></div>
-      <div class="meta">
-        <div><div class="k">${L("מה הקישור מאפשר", "What the link allows")}</div><div class="v">${esc(DIR_HE[p.direction] || "")}</div></div>
+      <div><h4>${phone ? `<span class="office-animal">${mIcon("phone")}</span>` : mark.animal}${esc(officeName(p, p.office))}</h4>
+        <div class="small muted">${phone ? L("טלפון", "A phone") : L("לשכה מצומדת", "Paired office")}${p.paired_at ? L(" · מאז ", " · since ") + when(p.paired_at) : ""}</div></div>
+      <div class="rowacts">${seen ? `<span class="small muted">${seen}</span>` : ""}<span class="pill ${cls}" title="${esc(why)}">${text}</span></div></div>
+      ${v.why && cls !== "ok" ? `<div class="callout warn subline">${ticks(v.why)}</div>` : ""}
+      ${giveRow(p, link, giving, gives)}
+      ${takeRow(p, link)}
+      ${((link || {}).shared || []).map((s) => viaRow(s, link)).join("")}
+      ${detailsOf(p.office, L("פרטי הקישור", "Link details"), `<div class="meta">
         <div><div class="k">${L("המנהרה", "The tunnel")}</div><div class="v" title="${esc(addr)} · ${L("זוג", "pair")} ${esc(p.slot)}">${reach}</div></div>
         ${shook((link || {}).tunnel)}
-        <div><div class="k">${L("יישומים שהיא נותנת", "Apps it gives")}</div><div class="v">${(link || {}).publishes_nothing ? L("לא נותנת דבר", "Gives nothing") : `<span class="num">${apps}</span>`}</div></div>
-        ${givenTo(p.office, giving)}
-        <div><div class="k">${L("טביעת זהות", "Fingerprint")}</div><div class="v" title="${L("מזהה:", "ID:")} ${esc(p.office)}"><span class="tok">${esc(p.fingerprint || "")}</span></div></div>
-      </div></div>`;
+        ${v.hop === "carry" ? `<div><div class="k">${L("הנתיב", "The path")}</div><div class="v" title="${L(
+          "שתי הלשכות צריכות לעבור באותו נתיב. עברה רק אחת מהן? dgo link transport <לשכה> tcp מעביר גם את השנייה",
+          "Both sides must use the same path. If only one moved: dgo link transport <office> tcp moves the other")}">${L("TCP · לא מחובר", "TCP · not connected")}</div></div>` : ""}
+        <div><div class="k">${L("מזהה", "ID")}</div><div class="v"><span class="tok">${esc(p.office)}</span></div></div>
+        <div><div class="k">${L("טביעת זהות", "Fingerprint")}</div><div class="v"><span class="tok">${esc(p.fingerprint || "")}</span></div></div>
+      </div>
+      <div class="rowacts subline">${GIVING && (link || {}).takes ? takeBtn(p, 0, L("לא להציג כאן את היישומים שלה", "Stop showing its apps here").replace("שלה", phone ? "שלו" : "שלה"),
+          L("היישומים יורדים מהקונסול. הצימוד נשאר", "The apps leave the console. The pairing stays")) : ""}<button class="btn danger sm" type="button" data-unpair="${esc(p.office)}" data-label="${esc(officeName(p, p.office))}" data-fp="${esc(p.fingerprint || "")}"
+          title="${L("מסיר את הקישור מהלשכה הזו: הרשומה, האסימון, העמית במנהרה והאריחים שלה", "Removes the link from this office: the record, the token, the tunnel peer and its tiles")}">${phone ? L("ניתוק הטלפון", "Disconnect the phone") : L("ביטול צימוד", "Unpair")}</button></div>`)}</div>`;
 }
 
 async function loadList() {
-  const [{ items: all }, pairs, link, giving] = await Promise.all([
+  const [{ items: all }, pairs, link, giving, gives] = await Promise.all([
     api("api/office"),
     // an office on older code has no pairing yet; one that REFUSES it in words (409: a phone, DGO-1328) is said so
     api("api/pair").catch((e) => ({ items: [], refused: e.status === 409 })),
     api("api/link").catch(() => ({ items: [] })),
     api("api/pair/giving").catch(() => null),              // …and which office is given less than the rest
+    api("api/link/gives").then((d) => d.offices).catch(() => null),   // …and what each one's door gives it now
   ]);
-  const paired = pairs.items || [];
+  // the newest first: the phone that was just connected is what a person came here to see
+  const paired = [...(pairs.items || [])].sort((a, b) => (b.paired_at || 0) - (a.paired_at || 0));
   const pairedIds = new Set(paired.map((p) => p.office));
   const items = all.filter((o) => !pairedIds.has(o.id) && o.kind !== "paired");
   const linkOf = (id) => (link.items || []).find((i) => i.office === id);
@@ -574,7 +664,7 @@ async function loadList() {
   // word — and an office that has neither is taken as one of this office's own herd.
   const ownHerd = (link.home || {}).herd || "";
   const herdOf = (id) => (linkOf(id) || {}).herd || ownHerd;
-  const cards = paired.map((p) => ({ herd: herdOf(p.office), html: pairedCard(p, linkOf(p.office), giving) }));
+  const cards = paired.map((p) => ({ herd: herdOf(p.office), html: pairedCard(p, linkOf(p.office), giving, gives) }));
   if (!items.length && !cards.length) {
     // the two verbs are offered only where they are not refused (the office's card says why they are)
     $("list").innerHTML = pairs.refused
@@ -904,8 +994,19 @@ document.addEventListener("keydown", (ev) => {
 function alertBox(msg) { $("alerts").innerHTML = `<div class="callout bad"><b>${L("שגיאה:", "Error:")}</b> ${esc(msg)}</div>`; }
 
 document.addEventListener("click", async (ev) => {
-  const t = ev.target.closest("[data-close],[data-run],[data-edit],[data-log],[data-forget],[data-upgrade],[data-login],[data-unpair]");
+  const t = ev.target.closest("[data-close],[data-run],[data-edit],[data-log],[data-forget],[data-upgrade],[data-login],[data-unpair],[data-more],[data-terms],[data-take]");
   if (!t) return;
+  if (t.dataset.more !== undefined) { t.closest(".chips").classList.add("all"); return; }
+  if (t.dataset.terms) return openGive(t.dataset.terms);
+  if (t.dataset.take) {
+    const on = t.dataset.on === "1";
+    t.disabled = true;
+    try {
+      await post("api/pair/terms", { office: t.dataset.take, take: on });
+      binaTell(on ? L("הרשימה התבקשה, והיישומים יופיעו בתוך דקה", "The list was asked for, and the apps appear within a minute") : L("היישומים ירדו מהקונסול", "The apps left the console"), "ok");
+    } catch (e) { alertBox(e.message); }
+    return loadList().catch((e) => alertBox(e.message));
+  }
   if (t.dataset.close !== undefined) { t.closest(".modal-ov").classList.add("hidden"); if (t.closest("#runDlg")) { clearTimeout(POLL); RUN_OFFICE = null; } return; }
   if (t.dataset.run) return run(t.dataset.run);
   if (t.dataset.log) return openRun(t.dataset.log);
@@ -1002,8 +1103,21 @@ $("fName").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("btnR
 
 // WHAT THIS OFFICE GIVES. `all` ticks every box and locks them (it also covers apps installed later,
 // which no list of boxes can show); `some` is exactly the ticked ones; `none` hides the list.
+let GIVE_FOR = "";                       // "" — what everyone gets; else the one office the dialog chooses for
 function renderGive() {
   const mode = $("giveMode").value;
+  if (GIVE_FOR) {
+    const list = (GIVING?.only || {})[GIVE_FOR], open = (GIVING?.apps || []).filter((a) => a.given || !GIVING.chosen);
+    $("giveAppsBox").classList.toggle("hidden", mode === "none");
+    $("giveHint").textContent = mode === "same" ? L("כל שינוי במה שהלשכה הזאת נותנת יגיע גם לשם, כולל יישומים שיותקנו בעתיד.", "Every change in what this office gives reaches it too, apps installed later included.")
+      : mode === "some" ? L("יישום שיותקן בעתיד לא יגיע לשם עד שיסומן כאן.", "An app installed later does not reach it until it is ticked here.")
+        : L("הקישור נשאר, אבל לא יוצג שם אף יישום מכאן.", "The link stays, but it is shown no app from here.");
+    $("giveApps").innerHTML = appTicks(open, (b) => (mode === "same" || !list ? !b.held : b.names.some((n) => list.includes(n))), mode === "same", (b) => {
+      const now = list && !list.includes(b.tiles[0].app) ? b.tiles.filter((t) => list.includes(t.alias)) : b.tiles;
+      return now.length && now.length < b.tiles.length ? ` <span class="muted">${L("(כעת רק ", "(now only ")}${esc(now.map(appName).join(" · "))})</span>` : "";
+    }) || `<span class="muted small">${L("ללשכה הזאת אין יישומים לתת", "This office has no apps to give")}</span>`;
+    return;
+  }
   $("giveAppsBox").classList.toggle("hidden", mode === "none");
   // "nothing" closes the doors for machines too (the writer reads it as nothing at all): said here,
   // with their number, before anyone saves — a door closed by accident cuts another office's workflow
@@ -1013,23 +1127,45 @@ function renderGive() {
       + (doors ? (doors === 1 ? L(" גם הדלת היחידה למכונות שהיא נותנת תיסגר.", " The one door for machines it gives closes too.")
         : L(` גם ${doors} הדלתות למכונות שהיא נותנת ייסגרו.`, ` The ${doors} doors for machines it gives close too.`)) : "")
     : mode === "some" ? L("יישום שיותקן בעתיד לא יינתן עד שיסומן כאן.", "An app installed later is not given until it is ticked here.") : "";
-  $("giveApps").innerHTML = (GIVING?.apps || []).map((a) =>
-    `<label><input type="checkbox" data-give="${esc(a.alias)}" ${mode === "all" || a.given ? "checked" : ""} ${mode === "all" ? "disabled" : ""}>
-      ${esc(appName(a))} <span class="muted tok">${esc(a.alias)}</span></label>`).join("")
+  $("giveApps").innerHTML = appBoxes(GIVING?.apps || []).map((b) =>
+    `<label><input type="checkbox" data-give="${esc(b.alias)}" ${mode === "all" || b.given ? "checked" : ""} ${mode === "all" ? "disabled" : ""}>
+      ${esc(b.name)}</label>`).join("")
     || `<span class="muted small">${L("ללשכה הזאת אין יישומים לתת", "This office has no apps to give")}</span>`;
 }
-$("btnGive").onclick = () => {
-  $("giveMode").value = GIVING?.mode === "none" && !GIVING?.chosen ? "all" : (GIVING?.mode || "all");
+// one dialog, two questions: what everyone connected gets (the office's own card), and what ONE of them gets (its card)
+async function openGive(oid) {
+  // asked for the one office the dialog is about: which of the apps reach it only by name is that office's own answer
+  try { GIVING = await api("api/pair/giving" + (oid ? "?office=" + encodeURIComponent(oid) : "")); } catch (e) { return alertBox(e.message); }
+  GIVE_FOR = oid || "";
+  const card = oid && document.querySelector(`[data-unpair="${CSS.escape(oid)}"]`);
+  const name = card ? card.dataset.label : oid;
+  $("giveTitle").textContent = oid ? L(`מה «${name}» מקבל מכאן`, `What “${name}” gets from here`) : L("מה הלשכה הזאת נותנת", "What this office gives");
+  $("giveNote").classList.toggle("hidden", !!oid);
+  // «all» is what everyone gets; «same» is the one office's «like everyone»
+  for (const o of $("giveMode").options) o.hidden = o.disabled = o.value === (oid ? "all" : "same");
+  const list = (GIVING.only || {})[oid];
+  $("giveMode").value = oid ? (!list ? "same" : list.length ? "some" : "none")
+    : GIVING.mode === "none" && !GIVING.chosen ? "all" : (GIVING.mode || "all");
   $("giveErr").innerHTML = "";
   renderGive();
   $("giveDlg").classList.remove("hidden");
-};
+}
+$("btnGive").onclick = () => openGive("");
 $("giveMode").onchange = renderGive;
 $("btnGiveSave").onclick = async () => {
   const btn = $("btnGiveSave");
   btn.disabled = true; btn.textContent = L("שומר…", "Saving…");
   const apps = [...document.querySelectorAll("#giveApps input[data-give]:checked")].map((c) => c.dataset.give);
-  try { await post("api/pair/giving", { mode: $("giveMode").value, apps }); $("giveDlg").classList.add("hidden"); await loadSelf(); }
+  try {
+    const out = GIVE_FOR ? await post("api/pair/terms", { office: GIVE_FOR, give: $("giveMode").value, apps })
+      : await post("api/pair/giving", { mode: $("giveMode").value, apps });
+    $("giveDlg").classList.add("hidden");
+    // saved, and the doors did not follow: said, because until they do an app taken away may still open
+    const r = out.render || {}, bad = (r.rendered || []).find((x) => x.ok === false);
+    const why = r.ok === false ? r.error || r.reason || "?" : (r.proxy || {}).refused || (bad && (bad.reason || bad.office));
+    if (why) alertBox(L("הבחירה נשמרה, אבל הדלתות של הקישור לא עודכנו: ", "The choice was saved, but the link's doors were not updated: ") + why);
+    await Promise.all([loadSelf(), loadList()]);
+  }
   catch (e) { $("giveErr").innerHTML = `<div class="callout bad">${esc(e.message)}</div>`; }
   finally { btn.disabled = false; btn.textContent = L("שמירה", "Save"); }
 };
@@ -1047,7 +1183,8 @@ async function loadJoin() {
   JOIN = d;
   const door = d.door || {}, me = d.joiner || {};
   const declared = me.state && me.state !== "off";
-  $("joinCard").classList.toggle("hidden", !door.host && !declared);
+  // a phone that joined has the office's own card for it: this one is for a join still on its way
+  $("joinCard").classList.toggle("hidden", !door.host && (!declared || d.phone && me.state === "joined"));
   $("btnInvite").classList.toggle("hidden", !door.host);
   const left = (t) => Math.max(0, Math.round((t - Date.now() / 1000) / 60));
   const reqs = (d.requests || []).filter((r) => r.state === "pending");
@@ -1074,7 +1211,7 @@ async function loadJoin() {
         </tbody></table>` : `<div class="small muted">${L("אין בקשות הצטרפות ממתינות.", "No join requests are waiting.")}</div>`}
       ${invs.length ? `<table class="table subline" id="joinInvites"><thead><tr><th>${L("הזמנה", "Invite")}</th><th>${L("ללשכה", "For office")}</th><th>${L("כיוון", "Direction")}</th><th>${L("שימושים", "Uses")}</th><th>${L("פגה", "Expires")}</th><th></th></tr></thead><tbody>
         ${invs.map((i) => `<tr><td><span class="tok">${esc(i.id)}</span></td><td>${esc(i.office || L("כל לשכה", "Any office"))}${i.reusable ? L(" · רב-פעמית", " · reusable") : ""}</td>
-          <td>${esc(DIR_HE[i.direction] || i.direction)}</td><td>${esc(i.uses || 0)}</td><td>${i.expires_at ? when(i.expires_at) : L("לעולם לא", "Never")}</td>
+          <td>${esc(DIR_HE[i.direction] || i.direction)}${i.apps ? ` · ${i.apps.length ? L("רק ", "only ") + esc(i.apps.join(", ")) : L("בלי יישומים", "no apps")}` : ""}</td><td>${esc(i.uses || 0)}</td><td>${i.expires_at ? when(i.expires_at) : L("לעולם לא", "Never")}</td>
           <td><button class="btn ghost sm" data-revoke="${esc(i.id)}" type="button">${L("ביטול", "Revoke")}</button></td></tr>`).join("")}
         </tbody></table>` : ""}` : ""}`;
 }
@@ -1110,15 +1247,34 @@ $("btnInvite").onclick = () => {
   $("inviteOut").classList.add("hidden");
   $("inviteErr").innerHTML = "";
   $("inviteText").value = "";
+  $("iGive").value = "same";
+  inviteApps();
   $("inviteDlg").classList.remove("hidden");
   $("iOffice").focus();
 };
+// what the invited office will get (DGO-3724): what everyone gets, or the apps ticked here for it alone. The list is
+// written for its name before it is let in, so it needs the name; an app that reaches it only by name starts unticked
+async function inviteApps() {
+  const some = $("iGive").value === "some", box = $("iApps"), oid = $("iOffice").value.trim();
+  $("iGiveBox").classList.toggle("hidden", $("iDirection").value === "use");
+  box.classList.toggle("hidden", !some);
+  if (!some) return;
+  const was = new Map([...box.querySelectorAll("input[data-give]")].map((c) => [c.dataset.give, c.checked]));
+  try {
+    const g = await api("api/pair/giving" + (oid ? "?office=" + encodeURIComponent(oid) : ""));
+    box.innerHTML = appTicks((g.apps || []).filter((a) => a.given || !g.chosen), (b) => (was.has(b.alias) ? was.get(b.alias) : !b.held), false);
+  } catch (e) { box.innerHTML = `<span class="muted small wide">${esc(e.message)}</span>`; }
+}
+$("iGive").onchange = $("iDirection").onchange = inviteApps;
+$("iOffice").onchange = () => { $("iApps").innerHTML = ""; inviteApps(); };
 $("btnInviteMake").onclick = async () => {
   const btn = $("btnInviteMake");
   btn.disabled = true; btn.textContent = L("יוצר…", "Creating…");
   try {
     const out = await post("api/invite", { office: $("iOffice").value.trim(), direction: $("iDirection").value,
-      ttl_seconds: Number($("iTtl").value), reusable: $("iReusable").checked });
+      ttl_seconds: Number($("iTtl").value), reusable: $("iReusable").checked,
+      ...($("iGive").value === "some" && $("iDirection").value !== "use"
+        ? { apps: [...document.querySelectorAll("#iApps input[data-give]:checked")].map((c) => c.dataset.give) } : {}) });
     // ONE CODE (v04b-101): the bare invite, which the joining office's /connect reads pasted or scanned; the
     // .env line is the same code after `DGO_JOIN=` (said under it). The QR is the vendored encoder's own
     // black-on-white picture, so a camera reads it in any theme.
@@ -1163,9 +1319,7 @@ async function boot() {
       // …and every verb refused the same way: a phone pairs and installs nothing (DGO-1328). A verb the office
       // names as standing stays: a phone that waits for an invite takes it on the pairing screen, and its own
       // sentence sends the person there — with the button put away nobody could follow it (DGO-3686).
-      const stands = (e.body && e.body.stands) || [];
-      for (const [id, verb] of [["btnRename", "rename"], ["btnGive", "give"], ["btnConnect", "connect"], ["btnPhone", "phone"], ["btnAdd", "add"]])
-        if (!stands.includes(verb)) $(id)?.classList.add("hidden");
+      keepVerbs((e.body && e.body.stands) || []);
       $("homeRefused")?.remove();   // the same sentence, drawn first by loadContext: said once, here
     }
   });
@@ -1183,3 +1337,20 @@ async function boot() {
 }
 boot().then(applyRoute);   // …and the URL decides which declaration is open (a deep link lands on it)
 showMap();                 // …and `map/…` opens the DGO map in place of the list
+
+// THE LIST STAYS TRUE BY ITSELF. What a linked office or a phone gives arrives with its catalog, pulled every
+// minute (PROJECTION_SECONDS), but the list was read once, when the page opened: the owner gave «הטלפון» on his
+// phone, and the card he had open went on saying «עוד לא נתן יישומים» until he reloaded (msg 7642). So the list
+// is read again while the page is seen, and at once when it is seen again — never under a person's hand: not while
+// a dialog is open, a field of the list has the focus, or a list of names he opened is drawn in full.
+const LIST_EVERY_MS = 30000;
+let RELISTING = false;
+async function relist() {
+  if (document.hidden || RELISTING || document.querySelector(".modal-ov:not(.hidden)")
+    || $("list").querySelector(".chips.all, input:focus, select:focus, textarea:focus")) return;
+  RELISTING = true;
+  try { await loadList(); } catch (_) { /* a list once read keeps what it read; the next read tries again */ }
+  finally { RELISTING = false; }
+}
+setInterval(relist, LIST_EVERY_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) relist(); });

@@ -101,7 +101,6 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-CI = REPO / ".github" / "workflows" / "ci-verify.yml"
 # What each test READS, recorded when G72_TRACE_DIR names a folder (DGO-2582, plans/ci-wheel.yaml wci-204): a Python
 # test — and every Python child of a shell test — runs with this folder first on PYTHONPATH, whose sitecustomize writes
 # what the interpreter opened, listed and imported; at the end the passing tests' reads go to <dir>/record.json. Off,
@@ -260,7 +259,7 @@ def discover(repo: pathlib.Path) -> list[pathlib.Path]:
     and bash 4, and come in when a lane that has both runs them.
 
     `apps/*/plugins/*/test/*` since 2026-10-13: an app's CLIENT PLUGINS keep their suites one level
-    deeper than the app (`apps/bina-ds/plugins/nav-collapse/test/client.test.mjs`), and the patterns
+    deeper than the app (`apps/azaria/plugins/nav-collapse/test/client.test.mjs`), and the patterns
     above stopped at the app — so two suites that say of themselves "this suite is what runs on every
     change" ran nowhere, and a change to the link plugin of the office's own agent was covered by
     nothing but memory (found while closing ui2-060)."""
@@ -423,12 +422,23 @@ def run(test: pathlib.Path, repo: pathlib.Path) -> tuple[str, str]:
     if trace_dir and test.suffix == ".py":
         env["PYTHONPATH"] = os.pathsep.join([str(TRACER)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
         env["DGO_CI_TRACE"] = os.path.join(trace_dir, trace_slug(test.relative_to(repo).as_posix()))
+    # what its processes left at exit — a line to the internet, a thread that died, a daemon still running (DGO-3654;
+    # scripts/ci/test_guard.py): every Python test, traced or not, read back after it ends whatever its verdict
+    guard = None
+    if GUARD is not None and test.suffix == ".py":
+        try:
+            guard = GUARD.prepare(env, TRACER)
+        except Exception:                       # a guard that cannot start (a full /tmp) guards nothing: never a red
+            guard = None
     limit = budget(test)
     try:
         r = subprocess.run(cmd + [str(test.relative_to(repo))], cwd=repo, env=env, timeout=limit,
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
         return "FAIL", f"still running after {limit} s"
+    finally:
+        if guard is not None:
+            GUARDED[test] = GUARD.collect(guard)
     out = (r.stdout or "") + (r.stderr or "")
     whole = ([ln.strip() for ln in out.splitlines() if ln.strip()] or [f"exit {r.returncode}"])[-1]
     last = whole[:110]
@@ -873,6 +883,22 @@ def run_all(tests: list[pathlib.Path], repo: pathlib.Path, jobs: int, runner=Non
     return out, alone
 
 
+def guard_rule():
+    """scripts/ci/test_guard.py (DGO-3654), loaded by its path: None where it cannot be (nothing is guarded then)."""
+    try:
+        spec = importlib.util.spec_from_file_location("test_guard", REPO / "scripts" / "ci" / "test_guard.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
+GUARD = guard_rule()
+#: {test: {kind: [what]}} — what each Python test's processes left at exit, filled by run()
+GUARDED: dict = {}
+
+
 def held_rule():
     """scripts/ci/held.py (DGO-3654), loaded by its path: None where it cannot be (a tree without it runs everything)."""
     try:
@@ -896,6 +922,7 @@ def check(repo: pathlib.Path, strict: bool, in_images: bool = False, jobs: int |
     except Exception as e:                      # a store that fails runs everything: never a red of its own
         print(f"plane-tests-lint: nothing is held — scripts/ci/held.py failed ({e!r})", file=sys.stderr)
         hkey, kept_by = "", {}
+    known = GUARD.baseline(repo / "scripts" / "refactor" / "test-guard-baseline.json") if GUARD is not None else None
     counts = {"PASS": 0, "FAIL": 0, "NOT RUN": 0, "HELD": 0}
     failed: list[str] = []
     print("plane-tests-lint — G72: the tests beside the planes and the apps")
@@ -926,8 +953,16 @@ def check(repo: pathlib.Path, strict: bool, in_images: bool = False, jobs: int |
             verdict, said, took = results[t]
             if verdict == "NOT RUN" and built is not None and t.suffix == ".py":
                 verdict, said = run_in_image(t, repo, built, kit, tars)
+            # what its processes left at exit (DGO-3654): a NEW line to the internet or a NEW thread that died fails a
+            # test that passed — the crash it waits for is chance, the cause is there on every run
+            refused, told = GUARD.judge(rel, GUARDED[t], known) if GUARDED.get(t) else ([], [])
+            if refused and verdict == "PASS":
+                verdict, said = "FAIL", f"it passed, and {refused[0]} (scripts/ci/test_guard.py)"
+                results[t] = (verdict, said, took)
             counts[verdict] += 1
             print(f"  {verdict:8}  {rel}  — {said}  ({took:.1f} s)")
+            for line in told:
+                print(f"  GUARD     {rel}  — {line}")
             if verdict == "FAIL":
                 failed.append(f"  FAIL      {rel}  — {said}")
     finally:
@@ -946,6 +981,19 @@ def check(repo: pathlib.Path, strict: bool, in_images: bool = False, jobs: int |
         held[t.parent.relative_to(repo).as_posix()] += v[2]
     print("  the longest directories: " + ", ".join(
         f"{d} {s:.0f} s" for d, s in sorted(held.items(), key=lambda ds: ds[1], reverse=True)[:5]))
+    if GUARD is not None:
+        left = {t.relative_to(repo).as_posix(): f for t, f in GUARDED.items() if f and t in results}
+        if left:
+            n = {k: sum(1 for f in left.values() if k in f) for k in GUARD.WORDS}
+            print(f"\n  GUARD     {len(left)} test(s) left something at exit: {n['net']} a line to the internet, "
+                  f"{n['died']} a thread that died, {n['daemon']} a daemon still running"
+                  + ("" if known is not None else " — said, never a verdict: there is no baseline yet"))
+        ran = {t.relative_to(repo).as_posix() for t, v in results.items()
+               if t.suffix == ".py" and v[0] in ("PASS", "FAIL")}
+        gone = GUARD.stale(left, ran, known)
+        if gone:
+            print("  GUARD     the baseline names what these no longer do — take them out, it only falls: "
+                  + ", ".join(gone))
     if alone:
         print("\n  passed only ALONE — each shares something with another test (a file, a port, a name): fix it")
         for t in alone:
@@ -1256,7 +1304,7 @@ def self_test() -> int:
         mask("Authorization: ApiKey abc123") == "Authorization: «…»",
         mask("POSTGRES_PASSWORD=Xy7&kLm9;Qw") == "POSTGRES_PASSWORD=«…»",
         mask("expected 94ffa5224e1c0d3b5a6f7e8d9c0b1a2f3e4d5c6b here") == "expected 94ffa5224… here",
-        mask("mail to person28@example.com, call 054-1234567") == "mail to «…», call «…»",
+        mask("mail to person24@example.com, call 054-1234567") == "mail to «…», call «…»",
         all(mask(s) == s for s in (name, "/home/runner/work/digital-office/digital-office/.env", "KeyError: 'x'",
                                    "FAILED apps/x/test_token.py::test_token_is_read - assert 1 == 2", "no such key: office_name",
                                    "keys=3", "basic authentication failed", rule, "apps/project-pln/plans/v040b.yaml",

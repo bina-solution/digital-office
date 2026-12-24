@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: status — weights present, what is drawing now, how long the last image took (reads):  ./dgo draw status
+# The verb the app's manifest declares for this op (app.json ops → verb): `./dgo draw api` listed it and nothing
+# answered it («unknown: dgo draw status», examplen 2026-12-18). It is the same request, made inside the office's network.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"    # UTF-8 io for python, and npath (G10)
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"      # here, or the office the herd draws on (the Dell's GPU)
+exec python3 "$(npath "${REPO_ROOT}/scripts/remote.py")" "${DRAW_AT}" "${DRAW_ALIAS}" /api/status -X GET "$@"

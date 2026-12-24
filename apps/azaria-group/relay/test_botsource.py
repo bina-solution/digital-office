@@ -208,6 +208,76 @@ class FileTests(unittest.TestCase):
         self.assertEqual(src.offset, 46, "the poll moved past both: the refused file id replays nothing")
 
 
+class QuotedTests(unittest.TestCase):
+    """DGO-3857: «מעולה תעשה את זה ותנקה הכל» (msg 6371) replied to a post of another office's bot, which this bot never
+    heard: Telegram had sent its words in the same update, and the session was told «not found»."""
+
+    class Store(FakeRedis):
+        def __init__(self):
+            super().__init__()
+            self.h, self.order = {}, []
+
+        def cmd(self, *a):
+            if a[0] == "HGET":
+                return self.h.get(a[2])
+            if a[0] == "HSET":
+                self.order.append("kept")
+                self.h[a[2]] = a[3]
+                return 1
+            if a[0] == "XADD":
+                self.order.append("published")
+            return super().cmd(*a)
+
+    THEIRS = {"message_id": 6368, "date": 1766237000, "from": {"id": 77, "is_bot": True, "first_name": "Raphael"},
+              "text": "אפשר למחוק את 12 התיקיות הישנות. לאשר?"}
+
+    def handled(self, r, **kw):
+        source(r).handle(r, {"update_id": 1, "message": msg(6371, "מעולה תעשה את זה ותנקה הכל", **kw)})
+        return r
+
+    def test_the_words_he_replied_to_are_kept_before_his_reach_the_stream(self):
+        r = self.handled(self.Store(), reply_to_message=dict(self.THEIRS))
+        got = json.loads(r.h["6368"])
+        self.assertEqual((got["sender"], got["text"], got["sender_id"]), ("Raphael", self.THEIRS["text"], None))
+        self.assertTrue(got["at"].startswith("2025-12-20T"), got["at"])
+        self.assertEqual(r.order, ["kept", "published"])
+
+    def test_the_session_then_reads_them(self):
+        import relay_group
+        r = self.handled(self.Store(), reply_to_message=dict(self.THEIRS))
+        ev = {"at": "2026-12-20T13:31:00Z", "data": json.loads(r.xadds[0][1]["data"])}
+        line = relay_group.line_for(ev, relay_group.quote_of(r, ev["data"]))
+        self.assertIn(self.THEIRS["text"], line)
+        self.assertIn("Raphael", line)
+        self.assertNotIn("not found", line)
+
+    def test_what_the_office_has_is_never_written_over(self):
+        r = self.Store()
+        r.h["6368"] = json.dumps({"sender": "ED", "text": "המילים כפי שנשמרו"})
+        self.handled(r, reply_to_message=dict(self.THEIRS))
+        self.assertEqual(json.loads(r.h["6368"])["text"], "המילים כפי שנשמרו")
+
+    def test_a_topics_first_line_and_a_message_with_no_reply_keep_nothing(self):
+        r = self.handled(self.Store(), reply_to_message={"message_id": 5, "forum_topic_created": {"name": "x"}})
+        self.assertEqual(self.handled(r).h, {})
+
+    def test_a_refused_record_never_stops_his_message_and_a_lost_connection_asks_again(self):
+        class Refuses(self.Store):
+            why = "redis refused HSET: OOM"
+
+            def cmd(self, *a):
+                if a[0] == "HSET":
+                    raise ConnectionError(self.why)
+                return super().cmd(*a)
+        r = self.handled(Refuses(), reply_to_message=dict(self.THEIRS))
+        self.assertEqual(len(r.xadds), 1)
+        r = Refuses()
+        r.why = "the connection was closed"
+        with self.assertRaises(ConnectionError):
+            self.handled(r, reply_to_message=dict(self.THEIRS))
+        self.assertEqual(r.xadds, [], "nothing on the stream: the update is asked for again")
+
+
 class HandleTests(unittest.TestCase):
 
     def test_the_groups_message_goes_on_the_apps_stream_and_another_chats_never(self):
@@ -637,14 +707,14 @@ class OnePublisherTests(unittest.TestCase):
     turn a long message into a note the relay drops, so the text is bounded by its bytes first (the second reader)."""
 
     def test_a_long_message_of_emoji_or_newlines_reaches_the_stream_whole_enough(self):
-        for text in ("😀" * 4000, "😀\n" * 2000, "א" * 4000):
+        for text in ("😀" * 4000, "😀\n" * 2000, "א" * 4096):       # 4096: Telegram's own limit for one message
             r = FakeRedis()
             botsource.publish(r, *botsource.event_of(msg(9, text=text, chat=dict(CHAT, title="😀" * 128))))
             data = json.loads(r.xadds[0][1]["data"])
             self.assertNotIn("note", data, "the data was cut to a note: the relay would drop the message")
             self.assertEqual(data["message_id"], 9)
             self.assertTrue(text.startswith(data["text"]) and data["text"])
-        self.assertEqual(len(data["text"]), 4000, "Hebrew within TEXT_MAX is never cut")
+        self.assertEqual(len(data["text"]), 4096, "Hebrew within Telegram's limit is never cut")
 
     def test_an_old_publisher_in_the_container_is_said(self):
         from unittest import mock

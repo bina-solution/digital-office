@@ -5,6 +5,8 @@ needs no address, no key and no rebuild; the audio of `transcribe` arrives on st
     transcribe [--model M] [--language L] [--format F] [--speakers N] [--prompt P] [--async] [--wait] [--name N]
     status <id>          result <id> [--format txt|json|verbose_json|vtt|srt|docx]          cancel <id>
     jobs                 models                 health                 busy
+    catalog [--lang he|en]                      get <id>               remove <id>
+    choose <he|en|live_he|live_en> <id|default>
 
 Every read takes --json: one JSON object, nothing else on stdout. Exit codes (context/dgo/app-cli-api-standard.md):
 0 done, 1 failed (the line before says why), 2 usage, 3 hear did not answer. `busy` is hooks/busy's question:
@@ -31,9 +33,12 @@ def die(code: int, msg: str) -> None:
     sys.exit(code)
 
 
-def call(method: str, path: str, body: bytes | None = None, ctype: str | None = None, timeout: float = 60):
-    """(status, bytes, content-type) of one route. A route that answers 4xx/5xx is an answer, not an exception."""
+def call(method: str, path: str, body: list | None = None, ctype: str | None = None, timeout: float = 60):
+    """(status, bytes, content-type) of one route; `body` is its parts in order, sent one after another. A route that
+    answers 4xx/5xx is an answer, not an exception."""
     req = urllib.request.Request(BASE + path, data=body, method=method)
+    if body is not None:
+        req.add_header("Content-Length", str(sum(len(part) for part in body)))   # else they would go out chunked
     if ctype:
         req.add_header("Content-Type", ctype)
     try:
@@ -79,14 +84,16 @@ def flags(argv: list, known: dict) -> tuple:
 
 
 def multipart(fields: dict, audio: bytes, name: str) -> tuple:
+    """(the body's parts in order, its content type). The audio stays the one copy that was read: joined into one body it
+    was held three times over, and the throwaway container of an office without hear has 512 MB (cli.sh)."""
     b = uuid.uuid4().hex
     out = b""
     for k, v in fields.items():
         if v not in (None, ""):
             out += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
     out += (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
-            "Content-Type: application/octet-stream\r\n\r\n").encode() + audio + f"\r\n--{b}--\r\n".encode()
-    return out, f"multipart/form-data; boundary={b}"
+            "Content-Type: application/octet-stream\r\n\r\n").encode()
+    return [out, audio, f"\r\n--{b}--\r\n".encode()], f"multipart/form-data; boundary={b}"
 
 
 def line_of(job: dict) -> str:
@@ -136,7 +143,7 @@ def transcribe(argv: list) -> None:
         die(2, f"--format {fmt}: one of {', '.join(FORMATS)}")
     audio = sys.stdin.buffer.read()
     if not audio:
-        die(2, "no audio on stdin — usage: ./dgo hear transcribe <file> [--model ivrit|whisper] [--language he|en|auto]")
+        die(2, "no audio on stdin — usage: ./dgo hear transcribe <file> [--model ivrit|parakeet|whisper] [--language he|en|auto]")
     body, ctype = multipart({"model": o.get("model"), "language": o.get("language"),
                              "response_format": "verbose_json" if fmt in ("txt", "text") else fmt,
                              "prompt": o.get("prompt")}, audio, o.get("name") or "audio")
@@ -237,11 +244,65 @@ def reads(verb: str, argv: list) -> None:
     else:
         for name, m in (doc.get("models") or {}).items():
             st = m.get("state")
+            if st == "absent" and name not in ("ivrit", "whisper", "parakeet"):
+                continue        # a catalogue model nobody downloaded (DGO-4034): `catalog` lists those
+
             print(f"{name:<10} {STATE_HE.get(st, st)}{'  עסוק' if m.get('busy') else ''}"
                   f"{'  — ' + str(m.get('last_error')) if st == 'error' and m.get('last_error') else ''}")
         js = doc.get("jobs") or {}
         print(f"תור {js.get('queue_depth', 0)}/{js.get('queue_limit', '?')}, בעבודה: {js.get('current') or 'אין'}, "
               f"נכשלו {(js.get('counts') or {}).get('error', 0)}, הושלמו {(js.get('counts') or {}).get('completed', 0)}")
+
+
+ROLE_HE = {"he": "עברית", "en": "אנגלית", "live_he": "זמן אמת בעברית", "live_en": "זמן אמת באנגלית"}
+
+
+def catalog_verbs(verb: str, argv: list) -> None:
+    """The catalogue (DGO-4034): `catalog [--lang he|en] [--json]` lists every model; `get <id>` downloads one;
+    `choose <he|en|live_he|live_en> <id|default>` makes it a role's; `remove <id>` deletes a downloaded one."""
+    pos, o = flags(argv, {"json": 0, "lang": 1})
+    q = urllib.parse.quote
+    if verb == "catalog":
+        if pos:
+            die(2, "./dgo hear catalog takes no argument (--lang he|en, --json)")
+        doc = as_json(*call("GET", "/speechCatalog", timeout=20)[:2], "/speechCatalog")
+        if o.get("json"):
+            print(json.dumps(doc, ensure_ascii=False))
+            return
+        chosen = doc.get("chosen") or {}
+        print("  ".join(f"{ROLE_HE[r]}: {chosen.get(r) or 'ברירת המחדל'}" for r in ROLE_HE))
+        for m in doc.get("models") or []:
+            if o.get("lang") and o["lang"] not in (m.get("languages") or []):
+                continue
+            wer = " ".join(f"{w['set']}={w['value']}" for w in m.get("wer") or [] if not o.get("lang") or w["lang"] == o["lang"])
+            state = (STATE_HE.get(m.get("state"), m.get("state")) if m.get("runnable") else "לא רץ כאן")
+            print(f"{m['id']:<22} {'/'.join(m.get('languages') or []):<6} {str(m.get('size_mb') or '?'):>6}MB "
+                  f"{'זורם ' if m.get('streaming') else ''}{state}{'  [' + ','.join(m.get('roles')) + ']' if m.get('roles') else ''}"
+                  f"  {wer}")
+        return
+    if verb == "get" and len(pos) == 1:
+        path = f"/speechModelDownload?id={q(pos[0])}"
+    elif verb == "choose" and len(pos) == 2:
+        path = f"/speechModelChoose?role={q(pos[0])}" + ("" if pos[1] == "default" else f"&id={q(pos[1])}")
+    elif verb == "remove" and len(pos) == 1:
+        path = f"/speechModelRemove?id={q(pos[0])}"
+    else:
+        die(2, {"get": "./dgo hear get <id>", "choose": "./dgo hear choose <he|en|live_he|live_en> <id|default>",
+                "remove": "./dgo hear remove <id>"}[verb])
+    status, raw = call("POST", path, timeout=30)[:2]
+    doc = as_json(status, raw, path) if status < 400 else {}
+    if status >= 400:
+        try:
+            detail = json.loads(raw or b"{}").get("detail")
+        except ValueError:
+            detail = raw[:200]
+        die(1, f"{detail or status}")
+    if o.get("json"):
+        print(json.dumps(doc, ensure_ascii=False))
+    elif verb == "choose":
+        print("  ".join(f"{ROLE_HE[r]}: {(doc.get('chosen') or {}).get(r) or 'ברירת המחדל'}" for r in ROLE_HE))
+    else:
+        print(f"{doc.get('id')}: {STATE_HE.get(doc.get('state'), doc.get('state'))}")
 
 
 def main(argv: list) -> None:
@@ -255,8 +316,11 @@ def main(argv: list) -> None:
         one_job(verb, rest)
     elif verb in ("jobs", "models", "health", "busy"):
         reads(verb, rest)
+    elif verb in ("catalog", "get", "choose", "remove"):
+        catalog_verbs(verb, rest)
     else:
-        die(2, f"unknown verb {verb!r} (transcribe, status, result, cancel, jobs, models, health, busy)")
+        die(2, f"unknown verb {verb!r} (transcribe, status, result, cancel, jobs, models, health, busy, "
+               "catalog, get, choose, remove)")
 
 
 if __name__ == "__main__":

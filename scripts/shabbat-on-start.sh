@@ -7,7 +7,7 @@
 #               (kick keeps its mark)
 #   exit 1      nothing started (kick tries again, three times in all)
 #
-# It hands off and returns: `dgo agent new` opens the session in the app and comes back; nothing of this script stays
+# It hands off and returns: `dgo azaria new` opens the session in the app and comes back; nothing of this script stays
 # running (kick gives it DGO_SHABBAT_HOOK_S, 120 s). DGO_SHABBAT_HOOK_DRY=1 says what it would do and starts nothing.
 set -uo pipefail
 notes="${1:?usage: shabbat-on-start.sh <notes> <start> <end>}"
@@ -26,7 +26,7 @@ if [ -d "${notes}" ]; then
   # log.md and queue.md are not a manager's proof: the office's own hourly progress writes both whether anyone works
   # or not (the 12-10 run: 22 hours of «closed 0» lines in a folder nobody worked, DGO-3244; the 12-16 run: its
   # manager died at 23:09 and queue.md's hourly line kept it «worked» for 16 hours) — shabbat.py's OFFICE_WRITES
-  recent="$(find "${notes}" -maxdepth 2 -type f ! -name '.*' ! -name log.md ! -name queue.md -mmin -10 2>/dev/null \
+  recent="$(find "${notes}" -maxdepth 2 -type f ! -name '.*' ! -name log.md ! -name queue.md ! -name live.md -mmin -10 2>/dev/null \
     | head -1)"
   if [ -n "${recent}" ]; then
     echo "already being worked: ${recent#"${notes}"/} written $(date -r "${recent}" +%H:%M)"
@@ -55,7 +55,7 @@ app=(--app "${via}")
 # door has one model, its own: nothing to name there.
 model=()
 [ "${via}" != bina-claude ] && model=(--model "${DGO_SHABBAT_MODEL:-anthropic/claude-opus-5-5}")
-cmd=(./dgo agent "${app[@]}" new --json "${lane[@]}" "${model[@]}" -t "Run ${start%%T*} — manager" "${brief[@]}" "${text}")
+cmd=(./dgo azaria "${app[@]}" new --json "${lane[@]}" "${model[@]}" -t "Run ${start%%T*} — manager" "${brief[@]}" "${text}")
 
 if [ "${DGO_SHABBAT_HOOK_DRY:-}" = 1 ]; then
   printf 'would run:'; printf ' %q' "${cmd[@]}"; echo

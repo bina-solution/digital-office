@@ -43,7 +43,6 @@ import java.util.zip.ZipInputStream;
 public class NativeService extends Service {
 
     static final String STOP = "stop";
-    static final String CONSOLE = "http://console.localhost:8080";
     private static final String SIGNIN = "http://signin.localhost:8080";
     private static final String CHANNEL = "office";
     private static final Object LOCK = new Object();
@@ -132,6 +131,7 @@ public class NativeService extends Service {
             new Thread(this::shutdown).start();
             return START_NOT_STICKY;
         }
+        Boot.stopped(this, false);
         synchronized (LOCK) {
             if (starting || (core != null && core.isAlive())) return START_NOT_STICKY;   // one core
             starting = true;
@@ -254,6 +254,8 @@ public class NativeService extends Service {
             env.put("FORWARD_AUTH_SECRET", secret(new File(authDir, "secret")));
             env.put("FORWARD_AUTH_EXTERNAL_URL", SIGNIN);
             env.put("FORWARD_AUTH_ALLOWED_HOSTS", ".localhost");
+            // the apps of a linked office open on hosts under the console's: one sign-in for all of them (DGO-4040)
+            env.put("FORWARD_AUTH_SESSION_UNDER", "console.localhost");
             env.put("FORWARD_AUTH_USERS_FILE", users.getAbsolutePath());
             env.put("FORWARD_AUTH_SETUP_FILE", new File(authDir, "setup").getAbsolutePath());
             env.put("TMPDIR", getCacheDir().getAbsolutePath());
@@ -633,7 +635,7 @@ public class NativeService extends Service {
         if (!"pending".equals(said)) {
             throw new IOException("forward-auth -first-run said " + said + (ended ? " (exit " + p.exitValue() + ")" : " and did not end"));
         }
-        place(firstRunLink(this), SIGNIN + "/setup?code=" + code + "&rd=" + CONSOLE + "/");
+        place(firstRunLink(this), SIGNIN + "/setup?code=" + code + "&rd=" + MainActivity.CONSOLE + "/");
     }
 
     /** text at f, whole or not at all: a .part, synced, then renamed — a cut-short write is never f. */

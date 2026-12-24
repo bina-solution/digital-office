@@ -22,14 +22,17 @@ import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import path from "node:path";
 import { flagship } from "./model-pick.mjs";
+import { withFacts } from "./model-facts.mjs";
 
 const WEB = process.env.BINA_DS_WEB_DIR || new URL("../web/", import.meta.url).pathname;
 const EDGE = (process.env.DSH_TRUST_PROXY_AUTH_HEADER || "").toLowerCase();
 const CLAUDE_API = (process.env.BINA_CLAUDE_API || "http://bina-claude:3091").replace(/\/+$/, "");
 const CLAUDE_CONTAINER = process.env.BINA_CLAUDE_CONTAINER || `bina-claude-${process.env.DEPLOYMENT_NAME || "bina-deployment"}`;
 const FILES = { "index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "app.css": "text/css; charset=utf-8",
+                "lineman.js": "text/javascript; charset=utf-8",   // Azaria's line man, the figure of a working row (DGO-4096)
                 "vendor/markdown-it.min.js": "text/javascript; charset=utf-8" };
 const ID = /^[A-Za-z0-9_.-]{1,96}$/;
+const headerOf = (req, name) => String(req.headers[name] || "");
 
 // ── the office's language (context/dgo/platform-language.md, DGO-3321) ──────────────────────────
 // ONE fact for the whole office, compiled into .generated/registry/locale.json. The console writes it into every page it
@@ -294,7 +297,7 @@ async function claude(app, method, p, body, timeoutMs) {
         signal: AbortSignal.timeout(timeoutMs || (method === "GET" ? 15000 : 210000)),
       });
     } catch (e) {
-      console.error(`[bina-ds] ui: ${app.id} ${method} ${p}: ${e && e.message}`);
+      console.error(`[azaria] ui: ${app.id} ${method} ${p}: ${e && e.message}`);
       // a connection that never opened sent nothing; a timeout may have (the app could be pressing keys)
       if (e && e.cause && ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH"].includes(e.cause.code)) {
         throw new UiError(502, method === "GET" ? L("יישום Claude לא עונה כרגע.", "The Claude app is not answering right now.") : CLAUDE_SAYS["no-app"], "no-app");
@@ -306,7 +309,7 @@ async function claude(app, method, p, body, timeoutMs) {
     let json = null;
     try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
     if (!r.ok) {
-      console.error(`[bina-ds] ui: ${app.id} ${method} ${p} → ${r.status} ${(json && json.code) || ""}: ${((json && json.error) || text).slice(0, 300)}`);
+      console.error(`[azaria] ui: ${app.id} ${method} ${p} → ${r.status} ${(json && json.code) || ""}: ${((json && json.error) || text).slice(0, 300)}`);
       const code = json && typeof json.code === "string" ? json.code : null;
       // a refusal this door does not know: for a read, the app did not answer as it should; for a message, it may
       // have gone, so it is not said to be unsent
@@ -345,7 +348,7 @@ async function claudeAll(app, id) {
       return [];
     } catch (e) {
       if (e instanceof UiError) throw e;
-      console.error(`[bina-ds] ui: Claude history of ${id}: ${e && e.message}`);
+      console.error(`[azaria] ui: Claude history of ${id}: ${e && e.message}`);
       throw new UiError(504, L("ההיסטוריה המלאה של Claude לא נטענה בזמן. אפשר לנסות שוב.", "Claude's whole history did not load in time. You can try again."));
     } finally { clearTimeout(timer); ctl.abort(); }
   }
@@ -376,7 +379,7 @@ const claudeFacts = async (apps) => (await Promise.all(apps.map((app) => claudeS
 // routes, `glm` and `glm-coding`, which read one reference, ZAI_API_KEY: one key, one row, named by the first route.
 // `group`: the provider's id in the harness's own catalog (session/modelCatalog), when it is not the row's id. The
 // row's id stays what the screen and PUT /ui/providers/<id> use; its models and «routable» are read from the catalog
-// by either name. Measured 2026-12-20 on bina-ds-hp: the catalog says `deepseek-official` and `google-gemini`, so
+// by either name. Measured 2026-12-20 on azaria-hp: the catalog says `deepseek-official` and `google-gemini`, so
 // both rows showed «connected» with no models while Gemini answered in the group (msg 6209, DGO-3827).
 const OFFERS = {
   deepseek: { ref: "DEEPSEEK_API_KEY", connection: "deepseek-key", name: "DeepSeek", group: "deepseek-official" },
@@ -469,7 +472,7 @@ const engineOf = (id) => (id.startsWith("local_") || id.startsWith("pending-") ?
 const MAX_UPLOAD = 25 << 20;
 export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshList, office, archived = () => new Set(), setArchived = () => {},
                            follow = null, upload = null, claudeApps = null, claudeToken = null, officeEngine = null,
-                           vaultSet = null, selectModel = null }) {
+                           vaultSet = null, selectModel = null, waitingIn = () => [] }) {
   // a conversation's model, through the door's guard (server.mjs selectSessionModelSoon: the office's default does not
   // move with it, DGO-3645); the harness's own call where the door gives none
   const selectFor = (id, m) => (selectModel ? selectModel(id, m)
@@ -614,6 +617,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     // fallback and a provider's card start there — never on the catalog's first, never on an open model like Gemma
     if (catalog && Array.isArray(catalog.groups)) {
       const d = catalog.default;
+      catalog = withFacts(catalog);
       catalog = { ...catalog, groups: catalog.groups.map((g) => ({ ...g, pick: flagship(g.models, { declared: d && d.provider === g.id ? d.model : "" }) || null })) };
     }
     // a local model's computer, by the name the link gave it: the screen says «Dell», not a route id
@@ -625,12 +629,33 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     // the Claude Desktops of the linked offices: seen and opened here, never run from this office's door
     const remote = await claudeFacts(remoteClaudeApps(office));
     const menus = await Promise.all(apps.map((app, i) => (claudes[i].installed ? claude(app, "GET", "/v1/models", null, 5000).catch(() => null) : null)));
-    claudes.forEach((c, i) => { const m = menus[i]; if (m && Array.isArray(m.models) && m.models.length) { c.catalog = { models: m.models, modes: m.modes || null }; c.composer = m.composer || null; } });
+    claudes.forEach((c, i) => { const m = menus[i]; if (m && Array.isArray(m.models) && m.models.length) { c.catalog = { models: withFacts({ models: m.models }).models, modes: m.modes || null }; c.composer = m.composer || null; } });
     // the office's default engine (engine.mjs, GET/PUT /v1/engine; the owner, msg 1895): what a NEW conversation on
     // this screen opens with when this device has not chosen one
     let office_engine = null;
     try { office_engine = officeEngine ? officeEngine() : null; } catch { office_engine = null; }
     return { azaria: catalog, claude: claudes[0], claudes, remote_claudes: remote, computers, office_engine };
+  }
+
+  // Azaria Live («עזריה לייב», DGO-4099): the Shabbat protocol as a standing feature — its switch, the 24-hour cycle
+  // from 18:00 cut ten by ten, the slot now, the session the guard keeps on it, the hundred slots. One engine, the
+  // office's scripts/azaria-live.py, read and switched here exactly as the CLI does; the guard itself runs on the run
+  // clock's tick (scripts/shabbat.py kick), never in this process.
+  function liveRun(args, by) {
+    return new Promise((resolve, reject) => {
+      execFile("python3", [path.join(officeDir, "scripts", "azaria-live.py"), ...args], {
+        cwd: officeDir, timeout: 30000, maxBuffer: 4 << 20, env: { ...process.env, ...(by ? { DGO_LIVE_BY: by } : {}) },
+      }, (err, out, errOut) => {
+        if (err) return reject(new UiError(502, L("עזריה לייב לא ענה: ", "Azaria Live did not answer: ") + String(errOut || err.message).trim().slice(-200)));
+        try { resolve(JSON.parse(String(out).trim().split("\n").pop())); }
+        catch { reject(new UiError(502, L("עזריה לייב ענה משהו שאינו JSON", "Azaria Live answered something that is not JSON"))); }
+      });
+    });
+  }
+  async function liveSet(b, who) {
+    if (typeof b?.on !== "boolean") throw new UiError(400, L("on הוא true או false", "on is true or false"));
+    await liveRun(b.on ? ["on", "18:00"] : ["off"], who || "azaria-screen");
+    return liveRun(["status", "--json"]);
   }
 
   // Every place a conversation can run, and what each one needs: a cloud provider (is its key there, and
@@ -831,12 +856,14 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   // person's own time zone. rc.3's prompt parts: text · {file, receiptId} (an image's receipt enters as the image).
   // `mode` (DGO-3502): "queue" waits in the harness inbox for the next turn; "steer" puts the message into the
   // RUNNING turn's next step, so the agent reads it now — the harness's own `agent.steer`.
-  async function promptAzaria(id, text, receipts, tz, mode = "queue") {
+  // `rid`: the name the screen gave this message — it comes back on the waiting message and on the event of its reading.
+  const ridOf = (b) => (typeof b.rid === "string" && /^[\w-]{16,64}$/.test(b.rid) ? b.rid : null);
+  async function promptAzaria(id, text, receipts, tz, mode = "queue", rid = null) {
     const content = [];
     if (text) content.push({ type: "text", text });
     for (const r of receipts) content.push({ type: "file", receiptId: r });
     if (!content.length) throw new UiError(400, L("ההודעה ריקה", "The message is empty"));
-    await rpc("session/prompt", { request: { requestId: randomUUID(), sessionId: id, mode: mode === "steer" ? "steer" : "queue", content, ...(tz ? { clientTimeZone: tz } : {}) } });
+    await rpc("session/prompt", { request: { requestId: rid || randomUUID(), sessionId: id, mode: mode === "steer" ? "steer" : "queue", content, ...(tz ? { clientTimeZone: tz } : {}) } });
   }
   const receiptsOf = (b) => (Array.isArray(b.receipts) ? b.receipts.filter((r) => typeof r === "string" && r).slice(0, 20) : []);
   const tzOf = (b) => (typeof b.tz === "string" && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(b.tz) ? b.tz : null);
@@ -893,11 +920,36 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
         () => viaApp(target, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(target)}/messages`, { text, lane: OWNER, ...(receipts.length ? { files: receipts } : {}) })));
       return { accepted: true, id: target, background: true };
     } else {
-      await promptAzaria(id, text, receipts, tzOf(b), b.mode === "steer" ? "steer" : "queue");
+      await promptAzaria(id, text, receipts, tzOf(b), b.mode === "steer" ? "steer" : "queue", ridOf(b));
       refreshList(true);
       return { accepted: true, id, mode: b.mode === "steer" ? "steer" : "queue" };
     }
     return { accepted: true, id };
+  }
+
+  // The queue sent on when nothing runs. A run that was stopped, or that failed, leaves what waited where it is, and the
+  // harness starts again only for a NEW message (read in 0.2.2-rc.3, seen on a throwaway of it: two messages waited after
+  // a stop until a third came — DGO-3521). So one is sent, and taken back out at once: the run it starts takes the queue's
+  // first message, then the next, in their order. Its words harm nothing should she read them after all.
+  async function goOn(id, itemId) {
+    const there = waitingIn(id);
+    if (!there.some((q) => q.id === itemId)) throw new UiError(409, L("ההודעה הזאת כבר לא בתור.", "That message is no longer in the queue."));
+    const rid = randomUUID();
+    await promptAzaria(id, L("להמשיך עם ההודעות שממתינות.", "Go on with the waiting messages."), [], null, "queue", rid);
+    const out = (async () => {
+      for (let i = 0; i < 600; i += 1) {
+        const mine = waitingIn(id).find((q) => q.rpcId === rid);
+        if (mine) {
+          await rpc("session/updateQueue", { request: { sessionId: id, itemId: mine.id, action: { kind: "remove" } } })
+            .catch((e) => { if (!/queue-item-not-found/.test(String(e?.code || ""))) console.error(`azaria: ${id} — the message that woke the queue stayed in it (${e.message})`); });
+          return;
+        }
+        await new Promise((r) => setTimeout(r, i < 60 ? 50 : 200));
+      }
+    })();
+    await Promise.race([out, new Promise((r) => { setTimeout(r, 3000).unref?.(); })]);   // (a slow engine: looked for on, behind the answer)
+    refreshList(true);
+    return { accepted: true, id, item_id: itemId, action: "go" };
   }
 
   // One message already waiting in Azaria's queue (DGO-3502): send it into the running turn now («steer» — the
@@ -905,7 +957,8 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   async function queueAction(id, itemId, b) {
     if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY());
     const kind = typeof b.action === "string" ? b.action : "";
-    if (typeof itemId !== "string" || !itemId || (kind !== "steer" && kind !== "remove")) throw new UiError(400, L("בקשה לא תקינה", "An invalid request"));
+    if (typeof itemId !== "string" || !itemId || !["steer", "remove", "go"].includes(kind)) throw new UiError(400, L("בקשה לא תקינה", "An invalid request"));
+    if (kind === "go") return goOn(id, itemId);
     try {
       await rpc("session/updateQueue", { request: { sessionId: id, itemId, action: { kind } } });
     } catch (e) {
@@ -1119,6 +1172,9 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       if (req.method === "GET" && parts[0] === "sessions" && parts.length === 1) payload = await sessions();
       else if (req.method === "GET" && parts[0] === "models" && parts.length === 1) payload = await models();
       else if (req.method === "GET" && parts[0] === "providers" && parts.length === 1) payload = await providers();
+      else if (req.method === "GET" && parts[0] === "live" && parts.length === 1) payload = await liveRun(["status", "--json"]);
+      else if (req.method === "POST" && parts[0] === "live" && parts.length === 1)
+        payload = await liveSet(await readJson(req), headerOf(req, "x-authentik-username").slice(0, 80));
       // a credential write is JSON or nothing (readJson refuses anything else, and it is not caught here)
       else if (req.method === "POST" && parts[0] === "providers" && parts.length === 3 && parts[2] === "vault" && ID.test(parts[1])) {
         await readJson(req);
@@ -1156,7 +1212,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     } catch (e) {
       status = e instanceof UiError ? e.status : (e.status || 502);
       // the harness's own words (English, a code) go to the log; the person reads what it means
-      if (!(e instanceof UiError)) console.error(`[bina-ds] ui: ${req.method} ${p}: ${e && (e.code || "")} ${e && e.message}`);
+      if (!(e instanceof UiError)) console.error(`[azaria] ui: ${req.method} ${p}: ${e && (e.code || "")} ${e && e.message}`);
       payload = { error: e instanceof UiError ? e.message : L("עזריה לא הצליח לבצע את זה כרגע. אפשר לנסות שוב.", "Azaria could not do that right now. You can try again.") };
     }
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });

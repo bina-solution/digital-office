@@ -5,7 +5,7 @@ description: "The guardian agent: n8n flows that scan the office on a schedule a
 
 ## What it is
 
-«Raphael» (`raphael`) is the hands of the guardian agent: [Automations](/en/apps/n8n) flows that scan the office on a schedule, and when they find something out of line, write a message in [Notifications](/en/apps/notifications). It has no container. The agent Raphael itself, with its skills, is a definition inside [«Bina»](/en/apps/bina-ds).
+«Raphael» (`raphael`) is the hands of the guardian agent: [Automations](/en/apps/n8n) flows that scan the office on a schedule, and when they find something out of line, write a message in [Notifications](/en/apps/notifications). It has no container. The agent Raphael itself, with its skills, is a definition inside [«Azaria»](/en/apps/azaria).
 
 It is off in a new install. Turning it on also starts n8n.
 
@@ -40,4 +40,4 @@ Two scans need another app: the collector check needs `any-concurrency`, and the
 
 - [Automations](/en/apps/n8n)
 - [Notifications](/en/apps/notifications)
-- [«Bina»](/en/apps/bina-ds)
+- [«Azaria»](/en/apps/azaria)

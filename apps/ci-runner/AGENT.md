@@ -13,13 +13,15 @@ service installed by hand on a machine. It runs where an office enables it (the 
   heavy-job slot (heavy_admit's flock) through `scripts/ops/heavy-hold.sh` — held until `postjob.sh` or the job's
   Runner.Worker ends, at most 2 h — then waits, under the slot, for memory by its class (`classes.yaml`), heat and a
   fresh boot; the desk is said («would wait»), not waited for. One bound (45 min); a refused job gives the slot back.
+  A run cancelled while it waits leaves within seconds (DGO-3778), and a
+  version's proof (gates-hosted on dgo-stable) stands first in the line for the slot (`HEAVY_QUEUE_FIRST`, DGO-4016).
   Each job is recorded (`record.py` → `/state/jobs.jsonl`).
 - The work folder is a host directory mounted at the SAME path (`CI_RUNNER_WORK`): jobs drive the office's engine
   through its socket, and the engine resolves a job's bind mounts on the host. The steps a job runs in the agent are
   bounded by its ceiling (2 cores, 4 GB); what it starts through the socket runs beside it — the slot is what keeps
   one heavy job at a time.
 - Its registration is on the volume (`/state/registration`, copied in at each listener start, never printed). The
-  Dell's is its host runner's own (`portable-ssd`), moved there 2026-11-20 (DGO-1797); github-runner.service is
+  Dell's is its host runner's own (`portable-ssd`, DGO-1797); github-runner.service is
   retired, /opt/actions-runner kept as the backup. One registration holds ONE GitHub session: never run both. Back
   to the host only when the office decides the container cannot serve (said in a line first): pause,
   `./dgo apps disable ci-runner`, then the unit via as-host-root.sh.
@@ -47,8 +49,8 @@ runs one at a time in the office's checkout, in a clean environment and its own 
 
 ## Not yet — said, not hidden
 - The desk as a condition (after a week of «would wait» lines, AGENTS rule 8); load never is. A short job (`decide`)
-  waits for the slot like a long one. The holder's end on a real job is read from the runner's source (hooks run as
-  `bash -e`; the orphan cleanup comes after the completed hook): `postjob.sh` records «given back» on every job.
+  waits for the slot like a long one. The holder's end is read from the runner's source, not
+  seen; `postjob.sh` records it.
 - The `ssd` jobs come here now; none has run here yet. Toolchains come from the setup-* actions into the tool cache,
   keys from GitHub, never from the host: each first run is its proof. No `/dev/kvm`: the Android check asks the
   office's device (`check.py`), its host-way job fails here. The screen's `ssd` warning is expected now, and needs a

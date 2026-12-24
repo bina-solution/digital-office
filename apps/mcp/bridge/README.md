@@ -77,12 +77,12 @@ So the Dell's list is 11 on both clients. The server says the same with the toke
   object, or a failure inside the bridge each get one sentence.
 - The bridge never hangs and never dies of one message.
 
-## Another Claude account: `../plugin/`
+## Another Claude account: the plugin `dgo`, in `apps/claude-connect/plugin/`
 
-`../plugin/` is a marketplace holding one plugin, `dgo`.
+The plugin lives with «דלת לקלוד» (DGO-4062), listed in the repo's root marketplace (`dgo@digital-office`).
 - Its `.mcp.json` declares `azaria-tools` as an `http` server at `${user_config.office_url}`, with no secret. The
   person signs in through mcp's OAuth, which sends them to their office's sign-in.
-- Check it with `claude plugin validate apps/mcp/plugin` and `…/plugin/dgo`.
+- Check it with `claude plugin validate apps/claude-connect/plugin` and `claude plugin validate .`.
 - On claude.ai and in Cowork a plugin's server needs a FIXED public URL. There the person adds the screen's address
   as a custom connector instead, and the screen shows it as a QR when the office has a public name.
 - Publishing to Claude's directory (a public package, a paid account, a privacy policy URL) is the owner's decision.

@@ -156,7 +156,7 @@ def c_machine():
         return False, f"could not read the declarations: {err}"
     if not offs:
         return False, ("no office is declared yet — the portable machine is registered in `computers` "
-                       "as computer_ssh-2a63fd64, but nothing declares it as an office")
+                       "as computer_ssh-00000010, but nothing declares it as an office")
     if _paired_only(offs):
         return True, _paired_only(offs)
     lines, ok = [], True

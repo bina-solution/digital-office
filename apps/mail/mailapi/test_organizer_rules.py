@@ -129,7 +129,7 @@ def test_seed_speaks_the_office_language_and_skips_indox_without_indox(store, mo
     "attachments.length > 0 && !includesAny(email.labels, [\"a\", \"b\"])",
     "attachments.some(a => !a.inline)",
     "attachments.filter((a, i) => a.size > 1000 && i < 3).length > 0",
-    "thread.messages[0].text === 'x' || thread.from === \"person51@example.com\"",
+    "thread.messages[0].text === 'x' || thread.from === \"person47@example.com\"",
     "noHebrew(email.text) && (isEmpty(email.cc) ? true : false)",
     "email.ageDays <= 3 && email.size !== 0",
     "email.from?.toLowerCase() === \"a@b.c\"",

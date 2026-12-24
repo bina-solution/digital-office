@@ -227,7 +227,7 @@
       const by = Object.fromEntries(((r.ok && r.body.slots) || []).map((s) => [s.key, s]));
       const lg = ['identity.logo.square', 'identity.logo.primary'].map((k) => by[k] && by[k].active).find((a) => a && a.thumb);
       const nm = ['identity.name.brand-he', 'identity.name.brand-en'].map((k) => by[k] && by[k].active).find(Boolean);
-      host.innerHTML = `<div class="st">${lg ? `<img alt="${L('לוגו', 'Logo')}" src="${esc(lg.thumb)}">` : stateBox('', 'award', L('אין עדיין לוגו', 'No logo yet'), '')}</div>
+      host.innerHTML = `<div class="st${lg && lg.ground ? ` on-${esc(lg.ground)}` : ''}">${lg ? `<img alt="${L('לוגו', 'Logo')}" src="${esc(lg.thumb)}">` : stateBox('', 'award', L('אין עדיין לוגו', 'No logo yet'), '')}</div>
         <div class="bar"><span class="nm">${esc(nm ? nm.text : L('זהות', 'Identity'))}</span></div>`;
       return;
     }

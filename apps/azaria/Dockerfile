@@ -1,4 +1,4 @@
-# bina-ds — a customized DeepSeek Harness (MIT), served as one container. See docker-compose.yml.
+# azaria — a customized DeepSeek Harness (MIT), served as one container. See docker-compose.yml.
 #
 # TWO STAGES (DGO-2542, decision C.7 of DGO-2520). The first builds the profile — the harness and the office's
 # plugins — and leaves behind what nothing runs: the pnpm store its install fills (59 MB beyond node_modules),

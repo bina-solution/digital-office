@@ -5,7 +5,7 @@
 
 The Dell's .env gave Ollama 9G of its 15.4 GB while the app declares 6g, and nothing said a word. ceiling_warnings()
 says it, for every app alike; the Go twin is held to the same lines by the render oracle
-(packaging/dgo/internal/compiler/render_test.go).
+(platform/golib/compiler/render_test.go).
 """
 import importlib.util
 import pathlib

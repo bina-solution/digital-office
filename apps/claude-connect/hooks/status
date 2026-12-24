@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#: is Claude's door armed — the MCP address Claude adds, the plugin's two lines, the last commands Claude ran
+#
+#   ./dgo claude-connect status
+#
+# Reads the app's own /api/state from inside its container (loopback; nothing outside it is asked).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # cn, say, colors
+
+C="$(cn claude-connect)"
+[ -n "${C}" ] || { say "${cy}claude-connect is not running here — ./dgo apps up claude-connect${c0}"; exit 1; }
+
+docker exec -i "${C}" python3 - <<'PY'
+import json, urllib.request
+s = json.load(urllib.request.urlopen("http://127.0.0.1:8080/api/state", timeout=10))["data"]
+print(f"\n  «דלת לקלוד» — the command line for Claude: {'ARMED' if s['runner'] else 'NOT ARMED (no claude-connect-token)'}")
+print(f"  the address Claude adds: {s['mcp_url']}")
+print(f"  Claude Code:  {s['plugin']['marketplace']}")
+print(f"                {s['plugin']['install']}")
+runs = s["runs"]
+print(f"\n  last commands ({len(runs)}):" if runs else "\n  no command has been run yet")
+for r in runs[:10]:
+    said = "refused" if r.get("phase") == "refused" else ("timed out" if r.get("timed_out") else f"exit {r.get('code')}")
+    print(f"    {r.get('at','')[:16]}  {r.get('person') or '—':<14} {said:<9} dgo {' '.join(r.get('argv') or [])[:80]}")
+print()
+raise SystemExit(0 if s["runner"] else 2)
+PY

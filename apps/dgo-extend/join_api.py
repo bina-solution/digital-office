@@ -254,7 +254,10 @@ class Hub:
 
     # ── invites ──────────────────────────────────────────────────────────────────────────────────
     def invite_create(self, office: str = "", direction: str = "both", ttl: int | None = None,
-                      reusable: bool = False, label: str = "") -> dict:
+                      reusable: bool = False, label: str = "", apps=None) -> dict:
+        """`apps`: what the office that joins is given — None for what every linked office is given, a list for
+        those apps alone, an empty one for nothing (DGO-3724). It is written for the invited office before it is let
+        in, so an invite that chooses names the office it is for."""
         host = self.host()
         if not host:
             raise PairError("ללשכה הזאת אין דלת קישור ציבורית (DGO_LINK_HOST) — אין לאן להזמין", 409)
@@ -266,6 +269,12 @@ class Hub:
         if reusable and not office:
             # a reusable key for ANY name would let one leaked line become any number of offices
             raise PairError("הזמנה רב-פעמית נקשרת ללשכה אחת בשמה — ציינו office", 400)
+        if apps is not None and not isinstance(apps, list):
+            raise PairError("apps הוא רשימה של יישומים", 400)      # never read as «not said», which gives everything
+        if apps is not None:
+            if not office:
+                raise PairError("הזמנה שבוחרת יישומים נקשרת ללשכה אחת בשמה — ציינו office", 400)
+            apps = self._offered(apps)
         ttl = DEFAULT_INVITE_TTL if ttl is None else int(ttl)
         if ttl < 0:
             raise PairError("תוקף ההזמנה אינו יכול להיות שלילי", 400)
@@ -275,7 +284,8 @@ class Hub:
         now = int(self.now())
         row = {"id": iid, "office": office, "direction": direction, "reusable": bool(reusable),
                "label": str(label or "")[:60], "pub": pub, "created_at": now,
-               "expires_at": now + ttl if ttl else 0, "uses": 0}
+               "expires_at": now + ttl if ttl else 0, "uses": 0,
+               **({} if apps is None else {"apps": apps})}
         with self.lock:
             doc = self.store.load()
             doc.setdefault("invites", {})[iid] = row
@@ -294,7 +304,18 @@ class Hub:
                  "used" if not row.get("reusable") and row.get("uses") else "live")
         return {k: row.get(k) for k in ("id", "office", "direction", "reusable", "label", "created_at",
                                         "expires_at", "uses", "last_used_at", "last_office", "revoked_at")} \
-            | {"state": state}
+            | ({"apps": row["apps"]} if "apps" in row else {}) | {"state": state}
+
+    def _offered(self, apps) -> list[str]:
+        """The invite's list, checked where it is made: a name this office does not give would join as nothing."""
+        offered = self.engine.offered()
+        out: list[str] = []
+        for a in apps or []:
+            rows = offered.get(str(a or "").strip().lower())
+            if not rows:
+                raise PairError(f"„{a}” אינו יישום שהלשכה הזאת נותנת", 400)
+            out += [r["alias"] for r in rows if r["alias"] not in out]
+        return out
 
     def invites(self) -> list[dict]:
         return [self._public(r) for r in sorted((self.store.load().get("invites") or {}).values(),
@@ -363,9 +384,15 @@ class Hub:
             if not verify_offer(row["pub"], iid, text, sig):
                 raise PairError("מפתח ההזמנה לא חתם על הבקשה הזאת", 403)
             direction = row["direction"]
+
             # An invite for ANY office only creates: a name it does not carry is no claim on a record.
-            reply = self._grant(text, offer, direction, via=f"invite:{iid}",
-                                replace=False if not row.get("office") else None)
+            def grant():
+                return self._grant(text, offer, direction, via=f"invite:{iid}",
+                                   replace=False if not row.get("office") else None)
+            # The invite's list is written once, with the first join. An office that joins again by itself with a
+            # reusable one comes back to what it is given NOW: a person may have narrowed it since.
+            chosen = isinstance(row.get("apps"), list) and not row.get("uses")
+            reply = self.engine.narrowed(offer["office"], row["apps"], grant) if chosen else grant()
             # _grant wrote the store (who joined): the use is counted on what it wrote, not on the copy
             # read before it
             doc = self.store.load()
@@ -1060,7 +1087,8 @@ def build_admin_router(hub: Hub, joiner: Joiner, clients=None):
         b = await body_of(request)
         ttl = b.get("ttl_seconds")
         return await guarded(hub.invite_create, str(b.get("office") or ""), str(b.get("direction") or "both"),
-                             None if ttl is None else int(ttl), bool(b.get("reusable")), str(b.get("label") or ""))
+                             None if ttl is None else int(ttl), bool(b.get("reusable")), str(b.get("label") or ""),
+                             b.get("apps"))
 
     @router.get("/api/invite")
     async def invites():

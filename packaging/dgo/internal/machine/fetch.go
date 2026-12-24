@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/serve"
+	serve "github.com/bina-solution/digital-office/platform-base/app-management/core"
 )
 
 // The network's states, as the app's proxy answers them (Unmetered.java): only on an unmetered one is

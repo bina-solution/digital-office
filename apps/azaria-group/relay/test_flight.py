@@ -173,7 +173,7 @@ class Left(unittest.TestCase):
         def refusing(method, path, body=None):
             calls["n"] += 1
             if calls["n"] <= 2:                # the vault's first minutes after a restart: 403, no token
-                raise ConnectionError("the vault did not give bina-ds's token (HTTP 403)")
+                raise ConnectionError("the vault did not give azaria's token (HTTP 403)")
             return door(method, path, body)
         self.ctx.door = refusing
         self.adopt()
@@ -185,7 +185,7 @@ class Left(unittest.TestCase):
         self.keep(until=10.0)
 
         def never(method, path, body=None):
-            raise ConnectionError("the vault did not give bina-ds's token (HTTP 403)")
+            raise ConnectionError("the vault did not give azaria's token (HTTP 403)")
         self.ctx.door = never
         self.adopt()
         self.assertEqual(self.bot.said[0][1].lstrip("‏"), "אבד", "his reply is as it was")
@@ -228,13 +228,13 @@ class Left(unittest.TestCase):
 def asked(mid, seq, at="2026-12-07T11:59:29.000Z"):
     """The route message of `mid` as the session's log holds it: brief()'s own words, whole (measured on
     session-51f247b5, 2026-12-09: the door keeps the posted text as it was sent, 3447–4174 chars), its source «user»
-    and its time as the door gives them (bina-ds normalize)."""
+    and its time as the door gives them (azaria normalize)."""
     return {"type": "user", "seq": seq, "at": at, "source": "user",
             "text": route.brief("ds", DS, "TG: ED msg %d …" % mid, GROUP, "ED", mid)}
 
 
 def door_order(mid, seq, *texts, error=None):
-    """A route message and its turn as bina-ds really writes them (session-51f247b5, seq 1576–1814, read 2026-12-09):
+    """A route message and its turn as azaria really writes them (session-51f247b5, seq 1576–1814, read 2026-12-09):
     the message as the door took it in («inbox»), its turn's start, the message as the session was given it, the
     prompt's own notices (runtime-context, time-context) — then its words and its end."""
     text = asked(mid, seq)["text"]
@@ -249,7 +249,7 @@ def door_order(mid, seq, *texts, error=None):
 
 
 def notice(seq, source="tool-jobs", text="background job bash-1 completed"):
-    """A message the harness itself put in the session's log (bina-ds tags it with its source)."""
+    """A message the harness itself put in the session's log (azaria tags it with its source)."""
     return {"type": "user", "seq": seq, "source": source, "text": text}
 
 
@@ -293,7 +293,7 @@ class Restarted(unittest.TestCase):
         if path == "/v1/sessions/s51":
             return dict({"id": "s51", "running": False}, **self.row)
         if path.startswith("/v1/sessions/s51/messages"):
-            return {"events": self.log, "has_more": False}     # bina-ds never says more
+            return {"events": self.log, "has_more": False}     # azaria never says more
         if path.endswith("/cancel"):
             return {"accepted": True}
         raise AssertionError("unexpected door call %s %s" % (method, path))
@@ -424,7 +424,7 @@ class Restarted(unittest.TestCase):
         self.assertEqual(flying(self.r), {})
 
     def test_a_waiting_message_the_log_cannot_show_is_not_posted_blind(self):
-        # the door gives the log's tail and says nothing of the rest (bina-ds: no `has_more`): a tail that begins after
+        # the door gives the log's tail and says nothing of the rest (azaria: no `has_more`): a tail that begins after
         # the message was kept cannot say it is absent
         later = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 3600))
         self.log = [asked(3772, 900, at=later)] + ended(901, "תשובה ל-3772")
@@ -769,7 +769,7 @@ class Restarted(unittest.TestCase):
 
 
 class Numbered(Door):
-    """A door that numbers its events as bina-ds does (`seq`), and gives every message its own turn — a turn that
+    """A door that numbers its events as azaria does (`seq`), and gives every message its own turn — a turn that
     shows only at the third look after its message: until then the session reads «not running» with its PREVIOUS
     turn the last one ended, which is what a real session looks like in the seconds before its new turn begins."""
 

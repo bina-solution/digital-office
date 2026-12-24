@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: apply [--json] — every running session of the Claude app takes the model and the effort set here (azaria.model, azaria.effort), one after another:  ./dgo azaria-group apply
+# Pipes the app's own CLI (apps/azaria-group/cli.py) into its container: no address, no key, no rebuild (DGO-3976).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T azaria-group python - apply "$@" < "$(npath "${REPO_ROOT}")/apps/azaria-group/cli.py"

@@ -5,7 +5,9 @@
 #   scripts/ci/gates.sh --fast     every self-test and every gate not in SLOW (the proof's first step)
 #   scripts/ci/gates.sh --slow     the gates in SLOW alone (the proof's second step, once --fast passed)
 #   scripts/ci/gates.sh --list     print the gate script names, one per line (with --fast/--slow: that lane's)
-#   scripts/ci/gates.sh --verify-ci  assert ci-verify.yml enumerates exactly this list
+#   scripts/ci/gates.sh --verify-ci  assert this registry holds: every gate it names exists, its lanes and
+#                                    flags agree with each other and with run-gates.py, and every *-lint
+#                                    gate a workflow runs by name is in it
 #
 # WHY ONE LIST. The gates were enumerated in two places that had already drifted:
 # `.github/workflows/ci-verify.yml` (as named steps) and `scripts/fresh-machine-check.sh` (as a
@@ -13,9 +15,11 @@
 # of them, so "baseline is green" and "the invariants hold" were unrelated statements. A gate that
 # some lanes run is a gate you cannot reason about.
 #
-# CI still declares one STEP per gate, because a named step is what turns a failure into a
-# readable check rather than one red blob. That enumeration is now checked against this list by
-# --verify-ci, so the two cannot drift apart silently.
+# THIS FILE IS THE REGISTRY, and nothing else is (DGO-3389). ci-verify.yml declared one step per gate
+# and --verify-ci held the two lists equal — but ci-verify.yml runs on no branch anyone pushes since
+# 2026-08-04 (its push named retired branches), so a gate that was only a step there ran nowhere: G140
+# and G144 were written, self-tested and wired that way, and never ran. The proof (gates-hosted.yml)
+# runs THIS list, --fast then --slow, and the per-gate verdict is its log's `PASS <gate> (N s)` line.
 # A GATE PRINTS THE SENTENCES OF THE THINGS IT JUDGES, and several of those are Hebrew. Without a
 # UTF-8 io encoding python writes them in the host's default (cp1252 on Windows) and the gate dies on
 # its own output before it can report anything — `portability-lint` (G10) refuses exactly that. The
@@ -281,11 +285,17 @@ GATES=(
   # ── A service that moved to another app is called by its new name (DGO-3808): the transcriber was apitools' part and
   # is the app hear; 47 files named it the old way. Static, office-free; --strict: the list was empty when it landed.
   moved-service-lint       # G142 a caller that names a service by the name it had before it moved
+  # ── Two gates that were only ever steps of ci-verify.yml, which runs on no live branch since 2026-08-04: written,
+  # self-tested and green, and run by nothing (DGO-3389). Both passed on the tree that wired them. Static, office-free.
+  ps1-encoding-lint        # G140 a PowerShell script with non-ASCII text and no UTF-8 BOM
+  azaria-context-lint      # G144 Azaria's context is one main file per language, and the preset injects nothing else
+  product-in-packaging-lint  # G145 a package of the product's Go left in packaging/, or one that came back (DGO-4043: 7 still to move)
+  windows-disk-contract-lint  # G146 what Windows measures of C: has one reader, reading only what the writer writes
 )
 
 #: Gates that also ship a --self-test. Proving a gate CAN fail is part of running it: a gate only
 #: ever observed passing has not been tested (GATES.md, "Adding a gate", step 3).
-SELF_TESTED=(dgo-caller-lint tracked-ignored-lint shared-network-name-lint image-pin-lint capability-use-lint stalled-pagination-lint unread-error-lint undefined-name-lint desktop-windows-lint palette-lint embed-coverage-lint embed-route-lint route-claim-lint screen-words-lint registry-drift-lint raw-exception-lint issue-file-lint manifest-lint layer0-lint engine-bypass-lint state-writer-lint legacy-ref-lint browser42-site-neutrality-lint paginated-list-lint source-id-lint dangling-workflow-ref-lint trigger-schema-drift-lint fixture-live-key-lint switch-fallback-lint dead-activation-lint n8n-loop-order-lint drive-connection-lint app-tag-lint noop-success-lint dropped-signal-lint node-credential-lint swallowed-subcall-lint fixture-delete-scope-lint credential-blank-lint plane-tests-lint compose-pin-lint endpoint-credential-lint open-destructive-webhook-lint identity-header-lint exposure-lint link-write-guard-lint counted-plural-lint pinned-credential-lint heredoc-substitution-lint cpu-budget-lint tracked-secret-lint env-template-secret-lint checkout-owner-lint office-link-lint human-ui-auth-lint no-phone-home-lint reporter-target-lint webhook-auth-lint one-claude-lint tile-screen-lint menu-host-lint wrapped-app-lint schema-migration-drift-lint lifted-copy-lint app-standard-lint empty-env-lint log-rotation-lint public-route-lint ops-faces-lint single-file-bind-lint data-home-lint actions-pin-lint ownership-lint coarse-target-lint agent-door-routes-lint desktop-doors-lint health-path-lint accounts-contract-lint relay-language-lint provider-spoken-lint stopped-app-lint private-link-lint android-palette-lint moved-service-lint)
+SELF_TESTED=(dgo-caller-lint tracked-ignored-lint shared-network-name-lint image-pin-lint capability-use-lint stalled-pagination-lint unread-error-lint undefined-name-lint desktop-windows-lint palette-lint embed-coverage-lint embed-route-lint route-claim-lint screen-words-lint registry-drift-lint raw-exception-lint issue-file-lint manifest-lint layer0-lint engine-bypass-lint state-writer-lint legacy-ref-lint browser42-site-neutrality-lint paginated-list-lint source-id-lint dangling-workflow-ref-lint trigger-schema-drift-lint fixture-live-key-lint switch-fallback-lint dead-activation-lint n8n-loop-order-lint drive-connection-lint app-tag-lint noop-success-lint dropped-signal-lint node-credential-lint swallowed-subcall-lint fixture-delete-scope-lint credential-blank-lint plane-tests-lint compose-pin-lint endpoint-credential-lint open-destructive-webhook-lint identity-header-lint exposure-lint link-write-guard-lint counted-plural-lint pinned-credential-lint heredoc-substitution-lint cpu-budget-lint tracked-secret-lint env-template-secret-lint checkout-owner-lint office-link-lint human-ui-auth-lint no-phone-home-lint reporter-target-lint webhook-auth-lint one-claude-lint tile-screen-lint menu-host-lint wrapped-app-lint schema-migration-drift-lint lifted-copy-lint app-standard-lint empty-env-lint log-rotation-lint public-route-lint ops-faces-lint single-file-bind-lint data-home-lint actions-pin-lint ownership-lint coarse-target-lint agent-door-routes-lint desktop-doors-lint health-path-lint accounts-contract-lint relay-language-lint provider-spoken-lint stopped-app-lint private-link-lint android-palette-lint moved-service-lint ps1-encoding-lint azaria-context-lint gallery-default-lint windows-disk-contract-lint product-in-packaging-lint)
 
 #: Gates CI runs with --strict: the end state, not the scoreboard a migration reads. This runner
 #: called every gate bare, so for as long as they had findings G9 (layering) and G25 (capability
@@ -319,12 +329,13 @@ case " $* " in
 esac
 
 verify=""; case " $* " in *" --verify-ci "*) verify=1 ;; esac   # anywhere among the arguments, as --list
-if [ -n "${verify}" ]; then
-  wf="${REPO_ROOT}/.github/workflows/ci-verify.yml"
-  rc=0
-  for g in "${GATES[@]}"; do
-    grep -q "refactor/${g}.py" "${wf}" || { echo "  MISSING from ci-verify.yml: ${g}"; rc=1; }
-  done
+# THE REGISTRY'S OWN CHECK: `--verify-ci`, and the first thing every run of the fast lane does (DGO-3389). Until then it
+# held this list equal to ci-verify.yml's steps, and its one caller was a step of ci-verify.yml — so it ran where that
+# file ran: on no branch anyone pushes, since 2026-08-04. It reads this file, the workflows and the gates' own files,
+# nothing else, in well under a second. Each disagreement is said on a line of its own; 0 when the registry holds.
+registry_check() {
+  local rc=0 g f wfs here has
+  wfs=("${REPO_ROOT}"/.github/workflows/*.yml)
   # ── The registration is only half the fact; the SCRIPT has to be there too. ──────────────────
   # 2026-08-06: G45's `n8n-layout-lint.py` was deleted (deliberately — replaced by
   # n8n-loop-order-lint after the owner ruled node positions are load-bearing) and ci-verify.yml
@@ -357,9 +368,13 @@ if [ -n "${verify}" ]; then
   # every local "run every gate" path — silently skipped it, while --verify-ci reported
   # "enumerates all 40 gates" and exited 0. Same shape as the drift this file was written to end,
   # just pointing the other way: a one-directional subset check reads like an equality check.
+  # Since DGO-3389 the question is asked of EVERY workflow: a *-lint gate a workflow runs is a gate of this list, wherever
+  # the step is (a gate added as a step of a workflow alone runs only where that workflow runs — G140 and G144 did).
+  # A gate not named *-lint (paths-exist, node-coverage-gate, ui-pixel-diff) is not asked: those three are steps of
+  # workflows that start only on a dispatch, by design, and run-gates.py's unwired_gates() counts them as wired.
   for f in "${REPO_ROOT}"/scripts/refactor/*-lint.py; do
     g="$(basename "${f}" .py)"
-    grep -q "refactor/${g}.py" "${wf}" || continue          # not run by CI: not this check's business
+    grep -q "refactor/${g}\.py" "${wfs[@]}" 2>/dev/null || continue   # run by no workflow: not this check's business
     # Membership WITHOUT A PIPE. This line used to be
     #     printf '%s\n' "${GATES[@]}" | grep -qx "${g}" || { … rc=1 … }
     # and under this file's own `set -uo pipefail` that is a RACE: `grep -q` exits on its first
@@ -372,7 +387,7 @@ if [ -n "${verify}" ]; then
     # (see the SELF_TESTED membership test below) and cannot race.
     case " ${GATES[*]} " in
       *" ${g} "*) ;;
-      *) echo "  RUN BY CI BUT MISSING FROM THE GATES LIST: ${g}"; rc=1 ;;
+      *) echo "  RUN BY A WORKFLOW BUT MISSING FROM THE GATES LIST: ${g} ($(grep -l "refactor/${g}\.py" "${wfs[@]}" 2>/dev/null | sed 's#.*/##' | tr '\n' ' '))"; rc=1 ;;
     esac
   done
   for g in "${SELF_TESTED[@]}"; do
@@ -391,13 +406,15 @@ if [ -n "${verify}" ]; then
   # gate under the same name (see STRICT), and a self-test only CI runs is one a local change to
   # the gate never meets: two were. Both flags, both directions — and the third runner, which
   # keeps its own copy of the arguments.
+  # The flags were compared with how ci-verify.yml invoked each gate; with no second list the --self-test half asks the
+  # GATE (DGO-3389): a script that handles a quoted "--self-test" is in SELF_TESTED, and one in SELF_TESTED handles it.
+  # gallery-default-lint (G23) had a self-test that no runner ever ran: ci-verify.yml called it bare, so the two agreed.
   for g in "${GATES[@]}"; do
-    for flag in --strict --self-test; do
-      list="${STRICT[*]}"; [ "${flag}" = --self-test ] && list="${SELF_TESTED[*]}"
-      here=no; case " ${list} " in *" ${g} "*) here=yes ;; esac
-      ci=no; grep -q -- "refactor/${g}\.py ${flag}" "${wf}" && ci=yes
-      [ "${here}" = "${ci}" ] || { echo "  ${flag} DISAGREES for ${g}: here=${here}, ci-verify.yml=${ci}"; rc=1; }
-    done
+    f="${REPO_ROOT}/scripts/refactor/${g}.py"
+    [ -f "${f}" ] || continue                                  # said above
+    here=no; case " ${SELF_TESTED[*]} " in *" ${g} "*) here=yes ;; esac
+    has=no; grep -q -E -e "[\"']--self-test[\"']" "${f}" && has=yes
+    [ "${here}" = "${has}" ] || { echo "  --self-test DISAGREES for ${g}: in SELF_TESTED=${here}, the script handles it=${has}"; rc=1; }
   done
   for g in "${STRICT[@]}"; do
     grep -q "\"${g}\": \[\"--strict\"\]" "${REPO_ROOT}/scripts/refactor/run-gates.py" || {
@@ -411,7 +428,11 @@ if [ -n "${verify}" ]; then
       *) echo "  IN SLOW BUT NOT IN GATES (a lane of nothing): ${g}"; rc=1 ;;
     esac
   done
-  [ "$rc" = 0 ] && echo "gates: ci-verify.yml enumerates all ${#GATES[@]} gates with the same flags, and every gate + self-test script exists" \
+  return "${rc}"
+}
+if [ -n "${verify}" ]; then
+  registry_check; rc=$?
+  [ "$rc" = 0 ] && echo "gates: the registry holds — ${#GATES[@]} gates and ${#SELF_TESTED[@]} self-tests on disk, every *-lint gate a workflow runs is listed, the lanes and flags agree" \
                 || echo "gates: registry has drifted (see above)"
   exit "$rc"
 fi
@@ -486,6 +507,19 @@ fi
 # Each line says its seconds (DGO-2123): where a proof's half hour goes is read off the log, not guessed. The self-tests
 # run in the fast lane (all 66 took 29 s), the gates in their lane (SLOW, above).
 fail=0; failed=(); began=${SECONDS}; ran=0; tested=0
+# THE REGISTRY FIRST, in the lane that runs the self-tests (DGO-3389): every verdict below is a verdict on this list, and
+# the check that the list holds had one caller, a step of a workflow that ran on no live branch. A red here is a failure
+# of the run, named `gates-registry` in the `  FAIL  <gate>  (N s)` line the log readers parse (apps/ci/ci.py and
+# apps/bs-group's collect.py), with the check's own lines; it never stops the gates after it.
+if [ "${lane}" != slow ]; then
+  t=${SECONDS}
+  if out=$(registry_check 2>&1); then
+    printf '  registry  holds: %s gates, %s self-tests  (%s s)\n' "${#GATES[@]}" "${#SELF_TESTED[@]}" "$((SECONDS - t))"
+  else
+    echo "  FAIL  gates-registry  ($((SECONDS - t)) s)"; printf '%s\n' "${out}" | sed 's/^/      /'
+    fail=$((fail+1)); failed+=("gates-registry")
+  fi
+fi
 # A self-test's output, kept to be compared with the gate's own run below (DGO-3470): a gate that does not know
 # `--self-test` runs its ordinary check, exits 0 and was counted as a passed self-test — agent-door-routes-lint and
 # coarse-target-lint did, for two days. Two indexed arrays, not an associative one: the Mac's bash is 3.2.
@@ -540,6 +574,9 @@ for g in "${GATES[@]}"; do
     # …and G72's ten slowest tests and its longest directories (one worker each), so the next cut of the proof's
     # longest gate is chosen from its own log
     printf '%s\n' "${out}" | grep -E '^  the (slowest|longest directories): ' | sed 's/^/      /' || true
+    # …and what its tests left at exit — a line to the internet, a thread that died, a daemon still running
+    # (DGO-3654, scripts/ci/test_guard.py): the release owner reads it here before a candidate, not after a crash
+    printf '%s\n' "${out}" | grep -E '^  GUARD ' | head -80 | sed 's/^/      /' || true
   else
     printf '  FAIL  %s  (%s s)\n' "${g}" "$((SECONDS - t))"; printf '%s\n' "${out}" | tail -8 | sed 's/^/      /'
     fail=$((fail+1)); failed+=("${g}")

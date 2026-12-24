@@ -8,7 +8,7 @@
   * the code is read as reconcile.py reads every value: trimmed, any case;
   * a code no dictionary has is refused BY NAME before anything renders, and is never handed to a caller;
   * `available` is the registry in its order, so a switcher renders it rather than a pair of its own.
-The native twin (packaging/dgo internal/compiler) writes the same file and says the same line; its parity
+The native twin (platform/golib/compiler) writes the same file and says the same line; its parity
 tests compare the two compilers byte for byte.
 """
 import importlib.util

@@ -2,7 +2,7 @@
 # runner.sh — the follow cycle for an office whose `dgo` runs inside containers (r030-205, DGO-1233).
 #
 # WHY. scripts/follow.sh keeps an office on DGO_FOLLOW from a HOST systemd timer, and `dgo run` installs that timer —
-# when it runs on the host. The HP is updated by its agent running `./dgo run` inside bina-ds, where there is no host
+# when it runs on the host. The HP is updated by its agent running `./dgo run` inside azaria, where there is no host
 # systemd, so it never got the timer (measured 2026-11-03). Everything a cycle needs is reachable from a container —
 # git on the checkout, `./dgo run` through the engine socket, `scripts/dc ps` — only the schedule was missing. This
 # service is that schedule. On an office that has the host timer it is not enabled (platform.state.default.yaml).
@@ -13,11 +13,11 @@
 # checkout and the engine socket, outside compose (nothing `up --remove-orphans` touches). This loop only starts one
 # when none runs; the engine refuses a second container of that name, and follow.sh holds its own flock besides.
 #
-# AS WHOM. Root, as bina-ds — the checkout's writer on such an office — is (FOLLOW_USER declares another). The cycle is
+# AS WHOM. Root, as azaria — the checkout's writer on such an office — is (FOLLOW_USER declares another). The cycle is
 # kept after it ends, until the next start reads how it ended (a failure before follow.sh logs anything is not lost).
 # THE GIT CREDENTIAL. Whatever the checkout's own git config carries; or, where the office declares it,
 # DGO_FOLLOW_GIT_CREDENTIALS — a file ON THE HOST in git's `store` format, mounted read-only into the cycle alone.
-# Measured: a container on vps1 has no git credential of its own (`git ls-remote` fails in its bina-ds).
+# Measured: a container on vps1 has no git credential of its own (`git ls-remote` fails in its azaria).
 set -uo pipefail
 REPO="${BBOX_REPO_HOST:?BBOX_REPO_HOST is the path of the checkout on the host}"
 DN="${DEPLOYMENT_NAME:-bina-deployment}"
@@ -52,7 +52,7 @@ start_cycle() {   # [heal]: `follow.sh heal`, the heal a cycle starts with and n
   esac
   img="$("${DOCKER}" inspect -f '{{.Image}}' "follow-runner-${DN}" 2>/dev/null)"
   [ -n "${img}" ] || { say "cannot read this service's own image — no cycle started"; return 1; }
-  # AS WHOM: root by default — on an office operated from containers the checkout is written by bina-ds, as root, and a
+  # AS WHOM: root by default — on an office operated from containers the checkout is written by azaria, as root, and a
   # uid that did not write git's objects or data/.locks cannot write them; the socket is root on the engine either way.
   # FOLLOW_USER=uid:gid declares another writer (it then gets the socket's group).
   if [ -n "${FOLLOW_USER:-}" ]; then

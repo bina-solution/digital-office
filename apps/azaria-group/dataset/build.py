@@ -5,7 +5,7 @@ WHY. The owner, msg 4614 (2026-12-12): «מחקר עומק מלא על כל הב
 תגובה מהמודל בפחות מ0.3s פחות מ1s או יותר וכמה פקודות הריץ, האם קיבל את הקונטקסט הנכון האם ידע להגיע לקונטקסט הנכון ?
 מה עשה בתכלס ? ומה הכי טוב שהיה יכול להיות … צריך לבנות את הדאטה סט הזה להוסיף ולנתח אותו כל הזמן ולהציע שיפורים כדי
 שנוכל לאמן עליו בהמשך את המודל של עזריה». Nothing held those answers in one place: the desk knows the request and its
-answers, redis knows when each message was posted, and what the agent did is in the session that took it — a bina-ds
+answers, redis knows when each message was posted, and what the agent did is in the session that took it — a azaria
 session (the group's answerer, or a «/model» route) or a Claude Desktop session (engine claude, «@opus»).
 
 WHAT IT DOES. Three stages, each re-runnable:
@@ -28,7 +28,7 @@ WHERE THE FACTS COME FROM (read-only, nothing is written anywhere but --work, or
   times      redis `dgo:desk:msgs:<chat>` — every group message by number with the time it was posted (the bot's with
              ms; the owner's is Telegram's date, whole seconds, so the latency's t0 is the desk's receipt, ms)
   routes     redis `dgo:desk:route-session` (message → its session and model), `route-ans`, `route-ack` (the opening)
-  sessions   bina-ds-hp:/data/dsh/sessions/*/<sid>/session.v4.jsonl.zstd, streamed (the door's /v1/sessions/<id>/
+  sessions   azaria-hp:/data/dsh/sessions/*/<sid>/session.v4.jsonl.zstd, streamed (the door's /v1/sessions/<id>/
              messages serves a reduced form and does not know Claude sessions); Claude Desktop transcripts in
              ~/.claude/projects/*/<uuid>.jsonl. A message reaches a session as «TG: <sender> HH:MM UTC msg N …»
              (relay_group.line_for); everything the agent did until the next message it was handed is that request's.
@@ -52,16 +52,16 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 CHAT = "-1001234567890"
-OWNER_ID = 249080408                 # ED, the owner — by Telegram id, never by a name
+OWNER_ID = 240000008                 # ED, the owner — by Telegram id, never by a name
 REDIS = "redis-hp"
-DS = "bina-ds-hp"
+DS = "azaria-hp"
 DS_SESSIONS = "/data/dsh/sessions"
 CLAUDE_PROJECTS = os.path.expanduser("~/.claude/projects")
 TG = re.compile(r"TG: (?P<who>[^\n]{1,40}?) (?P<hm>\d\d:\d\d) UTC msg (?P<msg>\d+)")
 #: a desk lane's worker is handed its request in other words (lanes.brief), with the same item's other open messages
 LANE = re.compile(r"the owner's request msg (\d+) in «")
 LANE_MORE = re.compile(r"^- msg (\d+) \(", re.M)
-#: the event types of a bina-ds log this reads; the rest (tool results, request headers: most of the bytes) are skipped
+#: the event types of a azaria log this reads; the rest (tool results, request headers: most of the bytes) are skipped
 #: by their first characters, unparsed
 KEEP = ('{"type":"user/message"', '{"type":"tool/call"', '{"type":"assistant/message"', '{"type":"model/selection"',
         '{"type":"turn/end"')
@@ -241,7 +241,7 @@ def tool_arg(name, args):
 
 
 def ds_sessions(since):
-    """→ [(mtime, path)] of the bina-ds logs written since"""
+    """→ [(mtime, path)] of the azaria logs written since"""
     out = subprocess.run(["docker", "exec", DS, "find", DS_SESSIONS, "-name", "session.v4.jsonl.zstd", "-newermt",
                           time.strftime("%Y-%m-%d", time.gmtime(since)), "-printf", "%T@ %p\n"],
                          capture_output=True, text=True, check=True)
@@ -257,7 +257,7 @@ def claude_sessions(since):
 
 
 def scan_ds(path):
-    """One bina-ds log, streamed → its windows."""
+    """One azaria log, streamed → its windows."""
     sid = path.rstrip("/").split("/")[-2]
     p1 = subprocess.Popen(["docker", "exec", DS, "cat", path], stdout=subprocess.PIPE)
     p2 = subprocess.Popen(["zstd", "-dcq"], stdin=p1.stdout, stdout=subprocess.PIPE)
@@ -284,7 +284,7 @@ def scan_ds(path):
             if cur:
                 wins.append(cur)
                 cur = None
-            cur = opened("bina-ds", sid, t, model, text)
+            cur = opened("azaria", sid, t, model, text)
         elif cur and ty == "tool/call":
             cur.tool(t, d.get("name") or "?", tool_arg(d.get("name"), d.get("arguments")))
         elif cur and ty == "assistant/message":
@@ -355,7 +355,7 @@ def index_sessions(work, since, log):
     found = {}
     ds, cl = ds_sessions(since), claude_sessions(since)
     paths = [("ds", m, p) for m, p in ds] + [("claude", m, p) for m, p in cl]
-    log("sessions to read: %d bina-ds, %d claude" % (len(ds), len(cl)))
+    log("sessions to read: %d azaria, %d claude" % (len(ds), len(cl)))
     t0 = time.time()
     for i, (kind, mtime, p) in enumerate(paths):
         key = re.sub(r"[^A-Za-z0-9_.-]", "_", p)[-140:] + ".%d.v%d" % (int(mtime), VERSION)
@@ -491,7 +491,7 @@ def facts(args, log):
         rs = route_sess.get(mid) or {}
         routed = r.get("routed") or rs.get("label") or ""
         wins = sorted(found.get(mid, []), key=lambda w: w["t"])
-        # the session that took it: a route's own (a bina-ds id; a Claude route's desktop id is not its transcript's,
+        # the session that took it: a route's own (a azaria id; a Claude route's desktop id is not its transcript's,
         # so the Claude window), else the first session that did anything with it (a renewed answerer is handed the
         # backlog again); a desk lane's work on it comes after, and is its own list
         handed = [w for w in wins if w.get("kind", "message") == "message"] or wins

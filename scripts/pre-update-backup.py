@@ -45,8 +45,15 @@ scripts/test_pre_update_backup.py, and every run prints what it keeps and what i
 
 They live in data/backups/pre-update/ — gitignored, and data/ is where the office's own state lives (G118). They are
 local on purpose: a copy that undoes an update, not one that survives the machine (that is data-management's restic
-repository and the off-site target). Exit codes: 0 done, 1 refused, 2 nothing to do (this commit already has its copy),
-3 something failed (said, and the copy's manifest says `complete: false`).
+repository and the off-site target). Exit codes: 0 done, 1 refused, 2 nothing to do (this commit already has its copy,
+or this office's backups are off), 3 something failed (said, and the copy's manifest says `complete: false`).
+
+OFF UNLESS THE OFFICE TURNS THEM ON (DGO-4083, the owner's msg 7485: «יישום גיבויים צריך להיות ברירת מחדל כבוי … אם אני
+מתקין עכשיו לשכה חדשה, שלא מתחיל לייצר לי גיבויים בלי שביקשתי»). `take` copies only where the office's .env says
+DGO_BACKUPS=on; anywhere else it says so and exits 2, and the take goes on with no copy. A copy on the machine it
+copies filled Exampleu's disk (10.9 GB, DGO-4061), Examplen's (5.7 GB twice, DGO-4088) and vps1's (19 GB, DGO-3664), and
+protects nothing the machine's own loss takes with it. follow runs THIS file from the merged checkout, so the switch
+holds from the very take that brings it: an older follow.sh reads exit 2 as «nothing to do».
 """
 from __future__ import annotations
 
@@ -80,6 +87,9 @@ BROKEN_DAYS = 90
 SUPERSEDES_HOURS = 2
 #: where the copies live, under the checkout (gitignored)
 BACKUP_DIR = "data/backups/pre-update"
+#: the office's switch for the backups it takes by itself, in its .env (DGO-4083); only these words turn them on
+BACKUPS_SWITCH = "DGO_BACKUPS"
+ON_WORDS = ("on", "1", "true", "yes")
 #: this program's name in a copy's manifest — what makes a directory there OURS (and so removable) or a person's
 ENTRY = "pre-update-backup"
 
@@ -102,6 +112,27 @@ def say(msg):
 
 def warn(msg):
     print(f"[pre-update] {msg}", file=sys.stderr, flush=True)
+
+
+def backups_on(env_file=None) -> bool:
+    """Does this office take backups by itself? Only DGO_BACKUPS=on in its .env says yes (DGO-4083). The line is
+    read as scripts/lib.sh read_env_value reads it: the first one, a quoted value up to its quote, a bare one up to a
+    trailing ` # comment`. No .env, no line or any other word is off."""
+    f = pathlib.Path(env_file) if env_file else REPO / ".env"
+    try:
+        lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        if not line.startswith(BACKUPS_SWITCH + "="):
+            continue
+        v = line.split("=", 1)[1].strip()
+        if v[:1] in ("'", '"'):
+            v = v[1:].split(v[0], 1)[0]
+        else:
+            v = v.split(" #", 1)[0]
+        return v.strip().lower() in ON_WORDS
+    return False
 
 
 def archiver():
@@ -436,7 +467,19 @@ def _have_copies(root: pathlib.Path):
 
 
 def take(commit="", ref="", dry_run=False):
-    """One scoped copy for the update. 0 taken, 1 refused, 2 this commit already has one, 3 something failed."""
+    """One scoped copy for the update. 0 taken, 1 refused, 2 this commit already has one or backups are off, 3 something
+    failed."""
+    if not dry_run and not backups_on():
+        # first, before the archiver is even loaded: a copy nobody wants never stops a take. The copies an earlier take
+        # left still go by the retention they were taken under — off, nothing else would ever remove them. A prune that
+        # cannot run (a copies folder this user cannot read) is said and never turns «off» into a refused take
+        try:
+            prune()
+        except Exception as e:                    # noqa: BLE001 — said; the answer stays «off, no copy»
+            warn(f"the old copies could not be pruned: {e}")
+        say(f"backups are off in this DGO ({BACKUPS_SWITCH} in .env is not «on»; off is the product's default, "
+            "DGO-4083) — no copy taken")
+        return 2
     A = archiver()
     commit = commit or head_commit()
     if not commit:
@@ -735,6 +778,9 @@ def mark(commit, healthy):
             man["healthy"] = bool(healthy)
             (_d / "manifest.json").write_text(json.dumps(man, indent=2, ensure_ascii=False), encoding="utf-8")
             hits += 1
+    if not hits and not backups_on():
+        say(f"{commit[:12]}: no copy to mark — backups are off in this DGO ({BACKUPS_SWITCH})")
+        return 0
     say(f"{commit[:12]}: marked {'healthy' if healthy else 'UNHEALTHY'} in {hits} copy/copies")
     return 0 if hits else 1
 

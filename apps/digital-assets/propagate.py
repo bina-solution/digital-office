@@ -342,7 +342,9 @@ def brand(public_base: str | None = None) -> dict:
 
     `brand` holds every field of the contract (brand_fields.CORE) whose slot holds an active value, and any
     other field a blueprint declared with a `channel: brand` target (the product's own name and mark);
-    `missing` names the contract's fields that hold nothing yet. A file is {url, png, mime}; the rest is text."""
+    `missing` names the contract's fields that hold nothing yet. A file is {url, png, mime},
+    a logo also {ground}: the ground it reads on, "dark" or "light", "" when either will do (files.ground, DGO-3977);
+    the rest is text."""
     base = (public_base or SELF_URL).rstrip("/")
     actives = store.active_map()
 
@@ -354,7 +356,8 @@ def brand(public_base: str | None = None) -> dict:
         if asset.get("file_sha"):
             return {"url": f"{base}/files/{asset['file_sha']}.{asset['file_ext']}",
                     "png": f"{base}/files/{asset['file_sha']}.{asset['file_ext']}?px=512",
-                    "mime": asset.get("mime")}
+                    "mime": asset.get("mime"),
+                    **({"ground": files.ground(asset["file_sha"], asset["file_ext"])} if ".logo" in key else {})}
         text = asset.get("text")
         return text if isinstance(text, str) and text.strip() else None
 

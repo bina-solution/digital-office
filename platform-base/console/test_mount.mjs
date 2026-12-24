@@ -64,6 +64,14 @@ console.log("\nmounted by another office's console — everything stays inside t
   check("fetch goes through the seam", calls, ["/a/console-home.macbook/api/modules"]);
 }
 
+console.log("\nan address of the shell itself that is not `/` (both servers answer it with the shell) is home:");
+{
+  const { win, calls } = boot("http://console.localhost/open");
+  check("DGO_MOUNT is empty", win.DGO_MOUNT, "");
+  win.fetch("/api/modules");
+  check("fetch asks this office", calls, ["/api/modules"]);
+}
+
 console.log("\na page on ANOTHER origin (a peer's nested host) is not a mount:");
 {
   const { win } = boot("http://console-home.macbook.console.localhost/");

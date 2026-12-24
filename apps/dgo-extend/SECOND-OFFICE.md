@@ -16,7 +16,7 @@ an app runs where it runs.
 
 **The destination changed during the work (2026-10-01 18:05).** The first target was the portable
 machine on the LAN (`192.0.2.103`, ~15 GB, Docker 29) — it was registered as
-`computer_ssh-2a63fd64` and nothing was ever installed on it; it has since been **removed from the
+`computer_ssh-00000010` and nothing was ever installed on it; it has since been **removed from the
 fleet**. The destination is now **second-office**: a Windows machine running **WSL Ubuntu** at
 `192.0.2.104` (`<windows-host>.local`), SSH on **port 2222**, registered in `computers` as
 **`computer_ssh-<id>`** (user `<user>`).

@@ -683,7 +683,7 @@ retired() {   # service — did THIS take retire it on purpose? (TAKE_PREV/TAKE_
   [ -n "${TAKE_PREV:-}" ] && [ -n "${TAKE_MERGED:-}" ] || return 1
   [ "${TAKE_APPS_MOVED:-0}" = 1 ] && return 0
   # a here-string, never `git diff | grep -q`: under pipefail the grep that leaves early fails the diff (SIGPIPE)
-  grep -qE "^-  ${1//./\\.}:[[:space:]]*\$" <<<"$(git diff -U0 "${TAKE_PREV}" "${TAKE_MERGED}" -- \
+  grep -qE "^-  ${1//./\\.}:[[:space:]]*(#.*)?\$" <<<"$(git diff -U0 "${TAKE_PREV}" "${TAKE_MERGED}" -- \
     ':(glob)**/docker-compose*.yml' ':(glob)**/compose*.yml')"
 }
 model_deps() {   # "<service> <dependency>" for every depends_on edge of the compiled model; empty when unreadable
@@ -1078,6 +1078,10 @@ room() {   # 0 when a take may build here; otherwise the cycle is put off, and t
   # never the one refused half-way; and never told over a notice already open about something else (a conflict keeps
   # its row until it is cleared)
   office_disk admit && return 0
+  no_room; return 1
+}
+
+no_room() {   # the floor refused the take: the owner told once, the cycle put off
   # …under WSL the Windows drive under the distro's disk, named with what frees it (DGO-2318); its free space only in
   # the cycle's line, so that the owner's row is not told again each time the number moves
   local floor; floor="$(disk_floor_gb)"
@@ -1085,12 +1089,11 @@ room() {   # 0 when a take may build here; otherwise the cycle is put off, and t
     [ -n "$(st_get NOTICE)" ] || tell "לא ניתן לעדכן: כונן ${VOLUME%% *}: של Windows כמעט מלא — ${OFFICE}" "The Windows drive ${VOLUME%% *}: holds this distro's disk (ext4.vhdx), and its free space is under the floor of ${floor} GiB (DGO_DISK_MIN_GB) even after the dangling images and the build cache were given back: no take builds here until it is freed. What frees it: $(wsl_volume_frees "${VOLUME}")." \
       "Cannot update: Windows drive ${VOLUME%% *}: is almost full — ${OFFICE}"
     finish skipped "disk: $(wsl_volume_said "${VOLUME}" "${floor}")"
-    return 1
+    return 0
   fi
   [ -n "$(st_get NOTICE)" ] || tell "לא ניתן לעדכן: הדיסק כמעט מלא — ${OFFICE}" "Free space is under the floor of $(disk_floor_gb) GiB (DGO_DISK_MIN_GB) even after the dangling images and the build cache were given back: no take builds here until space is freed. What holds it: ./dgo machine storage." \
     "Cannot update: the disk is almost full — ${OFFICE}"
   finish skipped "disk: $(office_disk free) GiB free, under the floor of $(disk_floor_gb) GiB"
-  return 1
 }
 
 # READY-MADE IMAGES (DGO-2123; the design: context/private/research/CICD 2026-11/images.md). A take BUILDS what changed: vps1
@@ -1251,7 +1254,9 @@ office_run() {   # dgo run, logged; the exit code is the run's
 # a take had no copy behind it at all. scripts/pre-update-backup.py takes what the update can damage — the compiled
 # .generated/, platform.state.yaml, .env, every database's logical dump (by the app that owns it), and the stores of the
 # apps whose OWN files the merge changes — and prunes the old copies by the retention it declares. It fails CLOSED: a copy
-# that could not be taken means the take does not run (AGENTS.md, «no recreate without its backup»).
+# that could not be taken means the take does not run (AGENTS.md, «no recreate without its backup»). An office whose
+# backups are off — every office whose .env does not say DGO_BACKUPS=on, the product's default (DGO-4083) — takes no
+# copy: the script says so and exits 2, and the take goes on.
 pre_update_backup() {   # prev merged → 0 with a copy taken (or this commit's already taken), 1 when there is none
   local prev="$1" merged="$2" rc=0 log; local -a t=()
   if [ -n "${DGO_FOLLOW_BACKUP_CMD:-}" ]; then "${DGO_FOLLOW_BACKUP_CMD}" "${prev}" "${merged}"; return; fi
@@ -1525,6 +1530,12 @@ install_timer() {
   # …and the run clock's: a run whose window opened is started by the office itself (scripts/shabbat.py, DGO-3118)
   [ ! -f "${REPO_ROOT}/scripts/shabbat.py" ] || python3 "$(npath "${REPO_ROOT}")/scripts/shabbat.py" install >/dev/null 2>&1 \
     || say "${cy}could not install the run clock's timer (scripts/shabbat.py install)${c0}"
+  # …and, in a WSL guest, its disk's: what the guest frees goes back to C: from inside, with no wsl.exe — the one thing
+  # that cannot get in when memory is short, which is when C: filled (scripts/wsl/guest-trim.sh, DGO-3991)
+  if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null && [ -f "${REPO_ROOT}/scripts/wsl/guest-trim.sh" ]; then
+    ${sudo} bash "${REPO_ROOT}/scripts/wsl/guest-trim.sh" install --office "${REPO_ROOT}" \
+      || say "${cy}could not install the guest's disk trim (scripts/wsl/guest-trim.sh install)${c0}"
+  fi
   install_dns_wait "${sudo}" || return 0   # said when it fails; the follow timer stands on its own
 }
 
@@ -2772,6 +2783,17 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
       finish failed "the backup before the take failed, and undoing the merge was refused"
     fi
     return 1
+  fi
+  # THE COPY TOOK ROOM ITSELF (DGO-4061): the floor above was read before it, and at Exampleu on 2026-12-23 a copy of
+  # 10.9 GB left 2 of the 13 GiB it had admitted — the builds then took the rest, and two databases restarted in a loop
+  # for three minutes on a full disk. So the floor is asked again (DGO_DISK_ADMITTED: not the first answer), before
+  # anything is built. The copy stays: the next cycle finds it taken, and starts once there is room for what follows it.
+  if ! DGO_DISK_ADMITTED="" office_disk admit; then
+    if reset_keep "${prev}" 2>/dev/null; then
+      st_set TAKING "" MERGED "" BEFORE ""
+      no_room; return 0
+    fi
+    finish failed "the backup before the take left too little room, and undoing the merge was refused"; return 1
   fi
   say "took ${what} $(short "${tgt}") into ${BRANCH} — bringing the office up on it"
   local took_at; took_at="$(date +%s)"   # a container started from here on runs the take's code (folders_changed)

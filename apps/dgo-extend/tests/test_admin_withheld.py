@@ -30,7 +30,7 @@ catalog = app.catalog
 
 FAIL: list[str] = []
 ADMIN = ["connections", "computers", "app-management", "git", "security", "console", "claude-terminal",
-         "bina-ds", "bina-claude", "browser42"]
+         "azaria", "bina-claude", "browser42"]
 KEY = {"macbook": "+0B1Hc+7nYPESAjx/uu3JSDeuYQYadu7dvV0eb/C5B8=",
        "hp-laptop": "OUBWvxLVZJDWW19J9sZPePVPi3i1rickvdqcXagbbns=",
        "dell": "goMFvhsFv7EUbKsnI2PGwdBOnEFdhdIzMBBp8axs4Vg=",
@@ -54,7 +54,7 @@ REGISTRY = {"apps": [
     {"app": "connections", "alias": "connections", "name": "חיבורים", "port": 8990},
     {"app": "computers", "alias": "computers", "name": "מחשבים", "port": 8977},
     {"app": "git", "alias": "git-accounts", "name": "חשבונות", "port": 9100},
-    {"app": "bina-ds", "alias": "bina", "name": "בינה", "port": 3080, "agent_api_port": 3081},
+    {"app": "azaria", "alias": "bina", "name": "בינה", "port": 3080, "agent_api_port": 3081},
     {"app": "dashboard", "alias": "dashboard", "name": "מרכז הבקרה", "port": 80},
     {"app": "drive", "alias": "drive", "name": "קבצים", "port": 8975}]}
 
@@ -65,10 +65,7 @@ def check(cond, what):
 
 
 #: every app the real herd file's admin lines name, for the real-file check (names resolve to tiles of the registry).
-#: Since 2026-12-21 the agent's tile «bina» is azaria's, bina-ds's clone that replaces it, and bina-ds's is
-#: «bina-ds-old» (apps/*/app.json, 611b4e50b, DGO-3933)
-REAL_REGISTRY = {"apps": [dict(r, alias="bina-ds-old") if r["app"] == "bina-ds" else r for r in REGISTRY["apps"]] + [
-    {"app": "azaria", "alias": "bina", "name": "עזריה", "port": 3081},
+REAL_REGISTRY = {"apps": REGISTRY["apps"] + [
     {"app": "machine", "alias": "machine", "name": "מכונה", "port": 8994},
     {"app": "security", "alias": "security", "name": "אבטחה", "port": 8995},
     {"app": "office-routes", "alias": "office-routes", "name": "דרכים", "port": 8996},
@@ -131,10 +128,10 @@ def main() -> int:
 
     # BY NAME IN THE HERD FILE (DGO-863): a `give:` line hands a home office exactly the admin apps it names — and
     # only to that office: another home office still gets none of them
-    gives = HERD + "give:\n  macbook:\n    hp-laptop: [computers, bina-ds]\n"
+    gives = HERD + "give:\n  macbook:\n    hp-laptop: [computers, azaria]\n"
     setup("macbook", {"*": {}}, herd=gives)
     check(given("hp-laptop") == ["bina", "computers", "dashboard", "drive"],
-          f"give: names computers and bina-ds for the HP: {given('hp-laptop')}")
+          f"give: names computers and azaria for the HP: {given('hp-laptop')}")
     check(given("portable-ubuntu") == plain, f"…and not for the Dell: {given('portable-ubuntu')}")
     check(given("vps1") == plain, "…nor for the hub")
     setup("macbook", {"*": {}}, herd=gives, records={**RECORDS, "hp-laptop": OTHER})
@@ -189,7 +186,7 @@ def main() -> int:
     check(3081 in ports(frozenset()), f"without the rule the agent's adapter is spliced: {ports(frozenset())}")
     check(3081 not in ports(frozenset(ADMIN)), f"a withheld agent's adapter is not spliced: {ports(frozenset(ADMIN))}")
     fw = cv._served_ports_local(home, 7, REGISTRY, peer="vps1", withheld=frozenset(ADMIN))
-    check("bina-ds:agent" not in fw, f"…and the firewall opens no port for it: {sorted(fw)}")
+    check("azaria:agent" not in fw, f"…and the firewall opens no port for it: {sorted(fw)}")
     # "*" (a herd file there and never read whole, DGO-2111 root 23): no app's port is spliced or opened — only the
     # link's own (this app's catalog door and the door), without which the office could not read the herd again
     app_ports = {p for r in REGISTRY["apps"] for p in (r.get("port"), r.get("agent_api_port")) if p}
@@ -199,12 +196,12 @@ def main() -> int:
     # a home office, from an office in admin_by_name (DGO-863): the agent's port only where `give:` names the agent
     setup("macbook", {"*": {}})
     w = app._admin_withheld("hp-laptop")
-    check("bina-ds:agent" not in cv._served_ports_local(home, 7, REGISTRY, peer="hp-laptop", withheld=w),
+    check("azaria:agent" not in cv._served_ports_local(home, 7, REGISTRY, peer="hp-laptop", withheld=w),
           f"a home office the herd names no agent for gets no agent port: withheld {sorted(w)}")
-    setup("macbook", {"*": {}}, herd=HERD + "give:\n  macbook:\n    hp-laptop: [bina-ds]\n")
+    setup("macbook", {"*": {}}, herd=HERD + "give:\n  macbook:\n    hp-laptop: [azaria]\n")
     w = app._admin_withheld("hp-laptop")
-    check("bina-ds:agent" in cv._served_ports_local(home, 7, REGISTRY, peer="hp-laptop", withheld=w),
-          f"…and gets it once give: names bina-ds for it: withheld {sorted(w)}")
+    check("azaria:agent" in cv._served_ports_local(home, 7, REGISTRY, peer="hp-laptop", withheld=w),
+          f"…and gets it once give: names azaria for it: withheld {sorted(w)}")
     # STAGED: an office NOT in admin_by_name (here the Dell, whose door was not measured) keeps `*` for the home
     # offices as before — and still withholds from the hub
     setup("dell", {"*": {}}, records={**RECORDS, "macbook": KEY["macbook"]})
@@ -239,7 +236,7 @@ def main() -> int:
     # the agent door follows the app: no agent port for an agent that is not given
     setup("macbook", {"*": {}})
     doors = catalog.serve_with_agents(REGISTRY, {"*": {}}, "vps1", app._admin_withheld("vps1"))
-    check("bina-ds" not in doors, f"no agent door for a withheld agent: {sorted(doors)}")
+    check("azaria" not in doors, f"no agent door for a withheld agent: {sorted(doors)}")
 
     # the hand-on: another office's admin surface is never handed on to the hub by `*`
     fetched = {"hp-laptop": {"apps": [
@@ -255,26 +252,26 @@ def main() -> int:
     real = (REPO / "apps" / "computers" / "herd.yaml").read_text(encoding="utf-8")
     setup("macbook", {"*": {}}, herd=real, registry=REAL_REGISTRY)
     w = app._admin_withheld("vps1")
-    check({"connections", "computers", "git", "terminal", "n8n", "machine", "bina-ds", "azaria", "dgo-extend"} <= w,
+    check({"connections", "computers", "git", "terminal", "n8n", "machine", "azaria", "dgo-extend"} <= w,
           f"apps/computers/herd.yaml withholds them from vps1: {sorted(w)}")
     # …and keeps open EVERY admin app a home office was measured opening at another (DGO-863: every door's served
     # requests, 72 h to 2026-11-11 ~09Z, through each office's security app; apps/computers/herd.yaml says the
     # numbers), while the vault and app management — opened once or twice — are withheld from every home office.
     # COMPUTED from ci-artifacts/…/door-counts-2026-11-11.txt (each admin row, by alias → app id), not from the
     # give: lines: the HP's 45 requests to the HP's computers by vps1 are left out — vps1 is the hub, withheld from
-    # by DGO-1360 whatever this flip does. The agent (bina-ds) is held open wherever give: names it: its port is a
+    # by DGO-1360 whatever this flip does. The agent (azaria) is held open wherever give: names it: its port is a
     # raw splice with no access record, so it was not measured. Since 2026-12-21 the HP's agent for the MacBook and
-    # the Dell is azaria, bina-ds's clone that replaces it (herd.yaml bc48cd6e8, DGO-3933): the agent held open there.
+    # the Dell is azaria (DGO-3933): the agent held open there.
     measured = {
         "hp-laptop": {"macbook": ["computers", "machine", "azaria", "bina-claude", "security", "browser42"],
                       "portable-ubuntu": ["security", "machine", "office-routes", "azaria"],
-                      "vps1": ["bina-ds", "bina-claude", "browser42"]},
+                      "vps1": ["azaria", "bina-claude", "browser42"]},
         # git was measured here too, and left the MacBook for the HP on 2026-11-27 (the owner, DGO-2623; herd.yaml
         # 96ca45f69): the HP gives it now, so the MacBook's door keeps it open for nobody
-        "macbook": {"hp-laptop": ["computers", "security", "bina-ds"],
-                    "portable-ubuntu": ["security", "bina-ds"]},
-        "vps1": {"macbook": ["computers", "machine", "security", "bina-ds"],
-                 "hp-laptop": ["computers", "machine", "security", "bina-ds"]},
+        "macbook": {"hp-laptop": ["computers", "security", "azaria"],
+                    "portable-ubuntu": ["security", "azaria"]},
+        "vps1": {"macbook": ["computers", "machine", "security", "azaria"],
+                 "hp-laptop": ["computers", "machine", "security", "azaria"]},
     }
     peers = {**RECORDS, "macbook": KEY["macbook"]}
     for door, openers in measured.items():

@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, BinaryIO
 
-from .engine import ENGINE, ENGINES
+from .engine import engine_for
 from . import diarize
 
 LOG = logging.getLogger("asr.jobs")
@@ -429,7 +429,7 @@ class Jobs:
         if flowpub is None:
             return
         try:
-            model = ENGINES.get(job.options.get("model") or "", ENGINE).name
+            model = engine_for(job.options.get("model"), job.options.get("language")).name
             duration = float(job.source.get("duration") or 0.0)
             if not duration:
                 # a `path` job has no length yet; the one probe is kept where _run reads it
@@ -497,7 +497,7 @@ class Jobs:
         # the model the job asked for (a job from before there were two names none: the default);
         # language `auto` = each stretch in the language it is spoken (faster-whisper's multilingual
         # mode finds it per 30 s window; 1.2.1 does not say which, so the segments do not either)
-        chosen = ENGINES.get(opts.get("model") or "", ENGINE)
+        chosen = engine_for(opts.get("model"), language)
         auto = language == "auto"
         # the caller's words for this audio (app._options `prompt`, EXF-471): the text before the first words of
         # each piece — with condition_on_previous_text off, only the first 30-s window of a piece sees it, which

@@ -1,0 +1,78 @@
+# claude-connect — «the door to Claude» (DGO-4062; see server.py's docstring).
+#
+# What is load-bearing here:
+#
+#  * THE CHECKOUT AT ITS HOST PATH, AND THE ENGINE. `./dgo` operates the DGO (compose, docker exec, git), and every
+#    compose file bind-mounts host paths that dockerd resolves from the engine's side — so the checkout is mounted at
+#    the same absolute path the engine sees, exactly as azaria and bina-claude mount it. Root on the engine, by the
+#    owner's decision of 2026-09-17 ("full access to the office"); this app is the door he asked for (DGO-4062).
+#  * NO OPEN ROUTER. The screen sits behind the DGO's sign-in (admins only). The one caller of /api/run is mcp, over
+#    traefik-network, with the token the two share (connection claude-connect-token) — never through the edge.
+#  * ONE STATE FOLDER: runs.jsonl, a line per command run, with the person mcp named.
+services:
+  claude-connect:
+    image: ghcr.io/bina-solution/digital-office/claude-connect:${IMAGE_TAG:-latest}
+    pull_policy: missing
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        COMPOSE_VERSION: ${DGO_COMPOSE_VERSION:-2.40.3}
+    container_name: claude-connect-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: claude-connect
+    restart: unless-stopped
+    environment:
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      - DEPLOYMENT_DOMAIN=${DEPLOYMENT_DOMAIN:-localhost}
+      # the address Claude adds is mcp's (the one door, its OAuth); this screen only shows it
+      - MCP_BASE_URL=${MCP_BASE_URL:-}
+      # the token mcp's `dgo` tool sends: the connection claude-connect-token, auto-minted and LEASED from the
+      # credential plane at the call (server.py token()); a value here pins it instead. No token = the runner refuses all
+      - CONNECTIONS_URL=${CONNECTIONS_URL:-http://connections:8990}
+      - CLAUDE_CONNECT_TOKEN=${CLAUDE_CONNECT_TOKEN:-}
+      - CLAUDE_CONNECT_RUN_MAX_S=${CLAUDE_CONNECT_RUN_MAX_S:-600}
+      - DGO_ROOT=${BBOX_REPO_HOST:-/workspace/office}
+      # Where the checkout is mounted and which socket dgo uses in here — and the HOST's own socket path and zone,
+      # for what a `./dgo` run from here compiles into other containers: the two lines every service that brings
+      # containers up carries (app-management's compose file says why; without them a container built from here
+      # differs from `dgo run`'s and each re-creates what the other made). A compose command that would recreate
+      # THIS container is refused by scripts/lib.sh's compose_self_guard (no hooks/self-update here): run it from
+      # the host or the apps screen.
+      - BBOX_REPO_HOST=${BBOX_REPO_HOST:-/workspace/office}
+      - BBOX_DOCKER_SOCK=/var/run/docker.sock
+      - BBOX_HOST_DOCKER_SOCK=${BBOX_DOCKER_SOCK:-/var/run/docker.sock}
+      - BBOX_HOST_TZ=${TZ:-UTC}
+      - TZ=${TZ:-Asia/Jerusalem}
+    volumes:
+      - ../../data/claude-connect/state:/data
+      - type: bind
+        source: ${BBOX_REPO_HOST:-../../}
+        target: ${BBOX_REPO_HOST:-/workspace/office}
+      - ${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8080/healthz',timeout=8).status==200 else 1)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          # a `dgo` verb is a bash + python process tree; `apps up` renders the whole DGO and runs compose — that is
+          # the ceiling (azaria's shell runs the same verbs)
+          cpus: '1.0'
+          memory: 768M
+        reservations:
+          cpus: '0.02'
+          memory: 32M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

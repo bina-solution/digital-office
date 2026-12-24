@@ -4,7 +4,7 @@
     python3 capture-edge.py <listen-port> --route <name>=<host:port> [--route …] [--root <name>=<host:port>]
 
 WHY. A capture runs inside the office network and reaches the console by its container address, so
-it never visits Traefik — and Traefik is where the office's own ROOT paths are routed. `apps/bina-ds`
+it never visits Traefik — and Traefik is where the office's own ROOT paths are routed. `apps/azaria`
 declares three passthroughs mounted at the console host's root (`/api`, `/plugins`, `/assets`,
 `mount: root` in its app.json): the agent's page is framed at the console's own origin and addresses
 those paths at that origin's root. Through Traefik they reach bina-ds; in a capture they reach the

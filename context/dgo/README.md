@@ -186,7 +186,7 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 | `profiles-and-engines.md` | Engines, profiles and profile-connections: the cross-app contract and its vocabulary, with each app's gaps. |
 | `identity-and-people.md` | People and private-engine users: the shared user/person model for app engines; its framing superseded by `profiles-and-engines.md`. |
 | `office-accounts.md` | Office accounts in every app with profiles (msg 4823): one contract, so every new DGO and every new account gets its accounts in each app with no hand step (the accounts app, «חשבונות»). |
-| `agent-contract.md` | `agent.v1`: the one office-agent interface (bina-ds first), loopback reach, auth, and the `dgo agent` client. |
+| `agent-contract.md` | `agent.v1`: the one office-agent interface (bina-ds first), loopback reach, auth, and the `dgo azaria` client. |
 | `browser-session-connection.md` | `browser_session.v1`: how an app acts inside a service with no API, through the owner's signed-in office browser. |
 | `web-engine.md` | The web engine: a slow, human-gated web UI as a backend (cache, jobs, a change feed); in production for `apps/domains`. |
 | `platform-service-contract.md` | The platform service + secret-base contract v1: connection → container → item, the protocols, frozen so apps build in parallel. |
@@ -223,6 +223,7 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 | `research/architecture-2026.md` · `research/bootstrapper-signing-size.md` · `research/omni-binary-and-registry.md` · `research/package-registry.md` · `research/android-path.md` | The five research briefs — every claim with a source URL and date — on platform-OS precedents and patterns, the signed bootstrapper (size floor measured), the single-binary base and the registry at apps.net.digital-office.co.il, the package format, and what Android can and cannot run. |
 | `research/challenges-from-the-100-items.md` | The challenge inventory as DGO-491…591 state it: today's implementation, what the items measured, the gap against the owner's bar. |
 | `binary-release-plan.md` | The owner's binary-release plan of 2026-10-14: a ≤5 MB installer, layer 0 in Go, layer-1 apps from the store, the budget. |
+| `app-folder-standard.md` | One folder per app (`app.json`, `core/`, one folder per system), the engines the core ships, every app one by one, and where `packaging/` goes (DGO-4049, DGO-4052). |
 | `core-native-plan.md` | The core as native binaries (core-005, DGO-481): what must exist before a container is native, and the build order. |
 | `core-go-forward-auth.md` | Replacing authentik with a Go forward-auth service (core-006): what authentik does here, measured, and the migration. |
 

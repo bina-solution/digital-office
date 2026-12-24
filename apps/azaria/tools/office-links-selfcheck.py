@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """office-links-selfcheck — does a link to the office stay in the tab the person is already in?
 
-    python3 apps/bina-ds/tools/office-links-selfcheck.py [<gui url>]
+    python3 apps/azaria/tools/office-links-selfcheck.py [<gui url>]
 
 Runs a real Chromium against a running bina (a scratch container of the image is enough — the edge's
 identity header authenticates it, so no credential is involved) and clicks links the way the

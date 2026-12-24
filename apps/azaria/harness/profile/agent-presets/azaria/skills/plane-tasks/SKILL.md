@@ -13,7 +13,7 @@ whenToUse: כשמופיע בהודעה `@project-pln/<PROJECT>-<n>` (למשל `c
 
 ## הכלי
 
-הכלי היחיד הוא הפועל של היישום (המימוש האחד; גם `dgo agent tasks` של הבעלים משתמש בו):
+הכלי היחיד הוא הפועל של היישום (המימוש האחד; גם `dgo azaria tasks` של הבעלים משתמש בו):
 
 ```bash
 ./dgo project-pln tasks list --as azaria                 # מה מוקצה לך, לפי מצב

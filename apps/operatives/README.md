@@ -140,7 +140,7 @@ A step is ONE command, whole, with no pipe the model has to keep. Given `curl â€
 gemma4:e2b ran only the second half and reported "no content". So the printer fetches by itself
 (`slots.py content '<word>' --via <office> <alias>`).
 
-What the relay (`apps/bina-ds/tools/llm-routes.mjs`) mends on the way, so a recipe need not:
+What the relay (`apps/azaria/tools/llm-routes.mjs`) mends on the way, so a recipe need not:
 - it hands each request its recipe;
 - it labels and times bash calls;
 - it cuts a tool's long answer to the model's window, never a file that was read;

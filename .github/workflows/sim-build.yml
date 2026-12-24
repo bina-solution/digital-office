@@ -47,7 +47,6 @@ on:
       - 'apps/indox/blueprint/schema/display.json'
       - 'platform-base/console/static/**'
       - 'platform-base/notifications/static/**'
-      - 'platform-base/machine/static/**'
       - 'platform-base/app-management/static/**'
       - 'platform-base/connections/ui.html'
       - 'platform-base/bina-ui/**'

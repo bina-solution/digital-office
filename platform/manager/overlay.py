@@ -3,7 +3,7 @@
 
 scripts/lib.sh compose_args calls it for each OVERLAYS file and passes on the path it prints — the file itself when
 nothing is dropped or anything goes wrong (reconcile.overlay_for_compiled, DGO-3520). Not a verb of reconcile.py: its
-argparse is mirrored by the native compiler (packaging/dgo/internal/compiler/args.go), and this is the shell's helper.
+argparse is mirrored by the native compiler (platform/golib/compiler/args.go), and this is the shell's helper.
 """
 import os
 import sys

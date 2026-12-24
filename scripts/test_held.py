@@ -234,10 +234,12 @@ class TheCommandLine(Base):
 
 
 class GatesSh(Base):
-    """The real gates.sh, its lists cut to two gates of this tree: alpha (fast, self-tested) and beta (slow)."""
+    """The real gates.sh, its lists cut to two gates of this tree: alpha (fast, self-tested) and beta (slow). The lists
+    hold for gates.sh's own registry check, which every fast lane starts with (DGO-3389): beta takes no --self-test, and
+    run-gates.py is there, with no --strict gate."""
 
-    GATE = ('import sys\nif "--self-test" in sys.argv:\n    print("{n} self-test: ok")\n    sys.exit(0)\n'
-            'print("{n}: checked")\nsys.exit(1 if open("verdict.txt").read().strip() == "red" else 0)\n')
+    SELF_TEST = 'if "--self-test" in sys.argv:\n    print("{n} self-test: ok")\n    sys.exit(0)\n'
+    GATE = 'print("{n}: checked")\nsys.exit(1 if open("verdict.txt").read().strip() == "red" else 0)\n'
 
     def setUp(self):
         super().setUp()
@@ -254,7 +256,9 @@ class GatesSh(Base):
         shutil.copy(LOCK, self.repo / "scripts" / "ci" / "gates-lock.sh")
         shutil.copy(HELPER, self.repo / "scripts" / "ci" / "held.py")
         for n in ("alpha-lint", "beta-lint"):
-            (self.repo / "scripts" / "refactor" / f"{n}.py").write_text(self.GATE.format(n=n), encoding="utf-8")
+            code = "import sys\n" + (self.SELF_TEST if n == "alpha-lint" else "") + self.GATE
+            (self.repo / "scripts" / "refactor" / f"{n}.py").write_text(code.format(n=n), encoding="utf-8")
+        (self.repo / "scripts" / "refactor" / "run-gates.py").write_text("GATE_ARGS = {}\n", encoding="utf-8")
         (self.repo / "verdict.txt").write_text("green\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", "gates")
@@ -269,6 +273,7 @@ class GatesSh(Base):
     def test_a_rerun_on_the_same_tree_runs_nothing_that_passed(self):
         rc, out = self.lane("--fast")
         self.assertEqual(rc, 0, out)
+        self.assertRegex(out, r"(?m)^  registry  holds: 2 gates, 1 self-tests  ")
         self.assertRegex(out, r"(?m)^  self-test  alpha-lint  \(\d+ s\)  alpha-lint self-test: ok$")
         self.assertRegex(out, r"(?m)^  PASS  alpha-lint  \(\d+ s\)$")
         self.assertNotIn("held: passed", out)
@@ -307,12 +312,14 @@ class GatesSh(Base):
         self.assertNotIn("held: passed", out)
 
     def test_a_self_test_that_is_the_plain_run_is_never_kept(self):
-        (self.repo / "scripts" / "refactor" / "alpha-lint.py").write_text('print("alpha-lint: checked")\n')
+        (self.repo / "scripts" / "refactor" / "alpha-lint.py").write_text(
+            'print("alpha-lint: checked")  # it names "--self-test", so the lists hold, and ignores it\n')
         git(self.repo, "commit", "-qam", "alpha ignores --self-test")
         for _ in range(2):
             rc, out = self.lane("--fast")
             self.assertEqual(rc, 1, out)
             self.assertIn("SELF-TEST IS THE PLAIN RUN  alpha-lint", out)
+            self.assertIn("gates: 1 FAILING — alpha-lint:self-test-ignored", out)      # that alone is the red
             self.assertNotIn("held: passed", out)
 
     def test_without_a_store_every_gate_runs(self):

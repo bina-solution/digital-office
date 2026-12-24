@@ -46,7 +46,7 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      # how the render oracle asks reconcile.py (DGO-2511, packaging/dgo/internal/compiler/pydriver_test.go): each call
+      # how the render oracle asks reconcile.py (DGO-2511, platform/golib/compiler/pydriver_test.go): each call
       # its own process; one long-lived driver; or both, held to each other byte for byte — the driver's proof
       oracle:
         description: "driver (the default since its proof) | process | crosscheck"
@@ -80,18 +80,26 @@ jobs:
     # Defence in depth only: a pull request runs the workflow files of its own merge commit, which its author can
     # change. The boundary is the repository's setting — the self-hosted runner not available to the public
     # repository, or every outside contributor's run held for approval.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    #
+    # Nor does it start where our machine is not (DGO-4106): in the public copy, and in the private stage the owner reads
+    # a version in — whose only refs are main and release/v<V> — it waited a day for a runner and read as stuck on every
+    # version. What a version ships was tested on dgo-stable before it was cut, and a public tag's own build runs these
+    # tests first (release-binaries.yml, on GitHub's machine).
+    if: >-
+      github.event_name == 'workflow_dispatch' || (github.event.repository.private
+      && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && github.base_ref != 'main'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: [self-hosted, portable]
     permissions:
       contents: read
       actions: write   # scripts/ci/step-aside: whether a version's proof is waiting, and the cancel of this run
-    timeout-minutes: 75   # 30 for the job + up to 45 that apps/ci-runner/prejob.sh may hold it (memory, heat, a fresh boot)
-    # ONE JOB FOR THE FIVE MODULES (DGO-2511). It was a five-leg matrix, and the one runner ran the legs one after
+    timeout-minutes: 105   # 60 for the job (the compiler's tests, in platform/golib, have 45: scripts/ci/go-test-limit) + up to 45 that apps/ci-runner/prejob.sh may hold it (memory, heat, a fresh boot)
+    # ONE JOB FOR EVERY MODULE (DGO-2511; the apps' own Go since DGO-4043). It was a five-leg matrix, and the one runner ran the legs one after
     # another anyway: each leg its own place in the queue (15–317 minutes before a leg started, 2026-11-20…25) and its
     # own checkout, Go, Python and pip, for four modules whose tests take under a minute together. Every module still
     # gets its vet, gofmt and test, and a red one does not stop the others: the job fails at the end, naming each.
     env:
-      MODULES: packaging/trust packaging/installer packaging/relsign platform-base/forward-auth packaging/dgo
+      MODULES: packaging/trust packaging/installer packaging/relsign platform-base/forward-auth platform/golib platform-base/traefik/core platform-base/console/core platform-base/app-management/core apps/phone/core apps/dgo-extend/core packaging/dgo
     steps:
       # A VERSION'S PROOF GOES FIRST (DGO-1819): the price above, measured — on 2026-11-11 a version's proof stood
       # 45 minutes behind office-branch jobs; on 2026-11-19 batch 84's proof waited behind its own go-test and 85's, so
@@ -209,7 +217,7 @@ jobs:
           fi
           unset FETCH_TOKEN   # before any of the repository's code runs
           (cd packaging/dgo && CGO_ENABLED=0 go build -o "${RUNNER_TEMP}/dgo-ci" .) \
-            || echo "::warning::dgo does not build: every package runs, and nothing is recorded"
+            || echo "::warning::dgo does not build: every package runs, and what they read is not recorded"
           printf '%s\n' '#!/usr/bin/env bash' \
             '# the test step'"'"'s -exec: each test binary gets an action log of its own, beside the folder it runs in' \
             'bin="$1"; shift' \
@@ -217,7 +225,7 @@ jobs:
             'pwd > "${DGO_TESTLOG_DIR}/${name}.cwd"' \
             'exec "$bin" "$@" -test.testlogfile="${DGO_TESTLOG_DIR}/${name}.log"' > "${RUNNER_TEMP}/testlog-exec.sh"
 
-      - name: vet + gofmt — every module
+      - name: vet + gofmt, and that it builds for Windows — every module
         run: |
           # GitHub starts a step as `bash -e`: +e, so a red module is counted and the next one still runs
           set +e -uo pipefail
@@ -227,6 +235,9 @@ jobs:
             if ! (cd "${m}" && go vet ./...); then red+=("${m}: vet"); fi
             unformatted="$(cd "${m}" && gofmt -l .)"
             if [ -n "${unformatted}" ]; then echo "::error::${m} not gofmt-formatted: ${unformatted}"; red+=("${m}: gofmt"); fi
+            # Every module ships for Windows too (packaging/build-binaries.sh), and only the release job compiled it there,
+            # after the tag: forward-auth had not built for it since 2026-11-10 when v0.4.5's failed on it (DGO-4106).
+            if ! (cd "${m}" && CGO_ENABLED=0 GOOS=windows go build -o /dev/null ./...); then red+=("${m}: does not build for Windows"); fi
             echo "::endgroup::"
           done
           if [ "${#red[@]}" -gt 0 ]; then printf '::error::%s\n' "${red[@]}"; exit 1; fi
@@ -257,8 +268,16 @@ jobs:
         run: |
           # GitHub starts a step as `bash -e`: +e, so a red module is counted and the next one still runs
           set +e -uo pipefail
+          # ONE GO TEST PER TREE (DGO-3654): the five modules passed on this very tree, with this Go and Python, in an
+          # earlier run on this runner — the version's proof's `go` job, or go-test on another branch — so their verdict
+          # is had (scripts/ci/tree-green). Measured 2026-12-12…18: 6 dgo-stable runs, 111 runner-minutes, tested again a
+          # tree the proof had passed minutes before. A push only: a hand-run asks for its run, a pull request is its own.
+          if [ "${GITHUB_EVENT_NAME}" = push ] && bash scripts/ci/tree-green check go-tests; then
+            exit 0
+          fi
+          full=1   # every module ran every package: what tree-green's `go-tests` names (none selected, none skipped)
           # A version's proof pushed while this job tests still goes first: asked every 30 s, not only at the job's
-          # first step (step-aside --watch, DGO-2123) — packaging/dgo holds the runner minutes. Its token goes to the
+          # first step (step-aside --watch, DGO-2123) — the compiler's tests hold the runner minutes. Its token goes to the
           # watcher alone, never into the tests' environment.
           GH_TOKEN="${STEP_ASIDE_TOKEN}" bash "${GITHUB_WORKSPACE}/scripts/ci/step-aside" --watch --line-too & watcher=$!
           unset STEP_ASIDE_TOKEN
@@ -282,6 +301,7 @@ jobs:
               records="$(ls "${DGO_CI_CACHE}"/*/"${m//\//_}.json" 2>/dev/null | paste -sd, -)"
               pkgs="$("${dgo_ci}" ci go-affected --module "${m}" --inputs "${records}" --env "${ci_env}")" || pkgs="./..."
             fi
+            [ "${pkgs}" = "./..." ] || full=""
             echo "::group::test — ${m}"
             if [ -z "${pkgs}" ]; then
               echo "${m}: nothing its tests read changed since each of its packages passed — not run (dgo ci go-affected)"
@@ -295,8 +315,10 @@ jobs:
             # one per CPU. On the Dell (an i7-5500U laptop, 4 threads) the full width ran the package to 96°C and froze
             # it (DGO-1122, 2026-11-02). Its oracle cases run one at a time: two (DGO_ORACLE_JOBS=2) gained nothing
             # beside -p 2 on two cores (run 45599562171).
+            # The limit is written once, for the three workflows that run these tests: scripts/ci/go-test-limit.
+            t="$(bash scripts/ci/go-test-limit "${m}")" || exit 1
             # shellcheck disable=SC2086  # the packages, one word each
-            (cd "${m}" && DGO_TESTLOG_DIR="${actions}" go test -p 2 -count=1 -timeout 20m -v "${through[@]}" ${pkgs}) 2>&1 | tee "${log}"
+            (cd "${m}" && DGO_TESTLOG_DIR="${actions}" go test -p 2 -count=1 -timeout "${t}" -v "${through[@]}" ${pkgs}) 2>&1 | tee "${log}"
             rc="${PIPESTATUS[0]}"
             [ "${rc}" = 0 ] || red+=("${m}: go test")
             echo "::endgroup::"
@@ -321,3 +343,8 @@ jobs:
             fi
           done
           if [ "${#red[@]}" -gt 0 ]; then printf '::error::%s\n' "${red[@]}"; exit 1; fi
+          # green, every package of every module, in the default oracle mode, not a pull request: the tree's verdict
+          # (vet, gofmt and govulncheck passed in the steps before — a red there ends the job before this one)
+          if [ -n "${full}" ] && [ "${GITHUB_EVENT_NAME}" != pull_request ] && [ -z "${DGO_ORACLE_PROCESS:-}" ]; then
+            bash scripts/ci/tree-green record go-tests
+          fi

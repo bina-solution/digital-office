@@ -1689,9 +1689,12 @@ def build_catalog(now: int | None = None, office: str = "") -> dict:
     # Its own catalog says so; a caller inside this office runs this code, and does.
     one_port = not office or catalog.ONE_PORT in catalog.peer_reads(STATE_DIR, office)
     rows = []
+    phone = pair_api.is_phone(office)
     for row in (reg.get("apps") or []):
         if not isinstance(row, dict):
             continue
+        if phone and row.get("tile") is False:
+            continue                    # a phone draws what it is given: this one's screen is in another app (DGO-4097)
         # one app's port is not every tile's (an app with two tiles listens on two, DGO-1269) — counted
         # over the WHOLE registry, not the rows `serve.only` left for this office
         spec = catalog.tile_spec(serve, row, registry.get("apps") or [])
@@ -1758,7 +1761,7 @@ def build_catalog(now: int | None = None, office: str = "") -> dict:
 _WITHHOLD_SAID: set = set()      # "no herd file, nothing withheld" is logged once, not on every catalog request
 
 
-def _admin_withheld(office: str) -> frozenset:
+def _admin_withheld(office: str, handed: bool = False) -> frozenset:
     """What `*` never gives `office`: the herd file's `admin_apps` — the vault, root commands and terminals, app
     management, git, security, the console, the full-access agents, the office browser — to ANY office: the herd's
     hub, an office marked `public: true`, an office that is not the herd's own (a client's, a sandbox) (DGO-1360),
@@ -1775,10 +1778,13 @@ def _admin_withheld(office: str) -> frozenset:
     `give:` (apps/computers/herd.yaml), and apps/dgo-extend/tests/test_admin_withheld.py holds those pairs open.
 
     Measured 2026-11-05: the MacBook's fresh join with vps1 inherited `*`, and for 15 minutes the public server
-    could reach the MacBook's vault, its root commands on every machine it holds keys for, and its GitHub proxy."""
+    could reach the MacBook's vault, its root commands on every machine it holds keys for, and its GitHub proxy.
+
+    `handed`: for the apps of ANOTHER office this one hands on (`_handed_withheld`, DGO-4050) — the whole list once
+    the herd file is read, with no office's `give:` names off it and no home office let through."""
     import net as netmod
     who = str(office or "").strip().lower()
-    if not who:
+    if not who and not handed:
         return frozenset()
     doc, last = _herd_doc(), _HERD_GOOD["doc"]
     try:
@@ -1815,6 +1821,8 @@ def _admin_withheld(office: str) -> frozenset:
     admin = frozenset(str(a).strip().lower() for a in listed if str(a).strip())
     if not admin:
         return frozenset()
+    if handed:
+        return admin                # another office's admin surface, handed on: the whole list, whoever asks (DGO-4050)
     entry = _herd_entry(doc, who)
     if not entry:
         return admin
@@ -1848,17 +1856,61 @@ def _admin_withheld(office: str) -> frozenset:
     return frozenset(a for a in admin if a not in named) if named else admin
 
 
+def _handing_on(home: dict) -> set:
+    """The origins the herd's `hand_on: herd` adds to what `home`'s `serve.shared` names (give.handed_on, DGO-4050):
+    the herd's other offices this office links, by key, less those it names itself ("*" names every one). Read here,
+    where `serve.shared` is read, and never written into home.json: taking the line out of the herd file stops it
+    again. Nothing when the read fails (said once): a hand-on that fails costs the hand-on, never `serve.shared`."""
+    serve = home.get("serve")
+    if not isinstance(serve, dict):
+        return set()
+    import give
+    try:
+        origins = give.handed_on(give.load_herd(), home, cv.declarations())
+    except Exception as e:                              # noqa: BLE001 — see the docstring
+        give._once("the herd's hand_on: was not applied (%s: %s)", type(e).__name__, str(e)[:200])
+        return set()
+    have = catalog.shared_for(serve)
+    return set() if catalog.WILDCARD in have else origins - have
+
+
+def _handed_withheld(office: str, fetched: dict, origins: set) -> frozenset:
+    """What the herd's hand-on never gives `office` by `*` (DGO-4050): EVERY admin app of the herd file, whatever this
+    office gives `office` by name — `_admin_withheld` takes this office's own `give:` names off its set, and those
+    name its own apps, never another office's (the second reader: the HP names its own git for vps1, and would have
+    handed vps1 the Dell's) — and every instance of one, `<app>-<key>` (platform/manager/instances.py instance_id):
+    a Claude Desktop on another account is that account, and its row says nothing of whose instance it is. Such an
+    app reaches `office` only by name, `<alias>.<origin>` in `only.<office>`. Withholding more costs only a tile."""
+    full = _admin_withheld(office, handed=True)
+    if not full or "*" in full:
+        return full
+    ids = {str(a.get(k) or "").strip().lower() for o in origins for a in ((fetched.get(o) or {}).get("apps") or [])
+           if isinstance(a, dict) for k in ("app", "alias")}
+    return full | {i for i in ids if any(i.startswith(f"{w}-") for w in full)}
+
+
 def _reshared(home: dict, office: str) -> list[dict]:
     """The `shared` sections for `office`: from the catalogs this office pulled (what each origin gave
     it), through this office's own door to each origin (its plan), minus what it hides itself. A read
-    that fails hands on nothing — never a guess — and says so once in the log."""
+    that fails hands on nothing — never a guess — and says so once in the log. The origins `serve.shared`
+    names are handed on as they always were; those the herd adds (`_handing_on`), with `_handed_withheld`."""
     serve = home.get("serve")
-    if not catalog.shared_for(serve):
+    added = _handing_on(home)
+    if not catalog.shared_for(serve) and not added:
         return []
+    if catalog.only_for(serve, office) == set():
+        return []                   # an office given nothing (a client's: clients.narrow) is handed on nothing either
     try:
         doors = {oid: p.get("door") for oid, p in projection.own_plan(home, str(STATE_DIR)).items()}
-        return catalog.reshare(serve, office, str(home.get("id") or ""), catalog.load_all(STATE_DIR),
-                               doors, projection.load_exclude(STATE_DIR), _admin_withheld(office))
+        fetched, hidden, me = catalog.load_all(STATE_DIR), projection.load_exclude(STATE_DIR), str(home.get("id") or "")
+        tileless = ({str(r.get("app")) for r in catalog.load_registry(REGISTRY_DIR).get("apps") or []
+                     if isinstance(r, dict) and r.get("tile") is False} if pair_api.is_phone(office) else None)
+        out = catalog.reshare(serve, office, me, fetched, doors, hidden, _admin_withheld(office), tileless) \
+            if catalog.shared_for(serve) else []
+        if added:
+            out += catalog.reshare(dict(serve, shared=sorted(added)), office, me, fetched, doors, hidden,
+                                   _handed_withheld(office, fetched, added), tileless)
+        return sorted(out, key=lambda s: s["office"])
     except Exception as e:                              # noqa: BLE001 — the catalog itself must answer
         # …for EVERY linked office: one origin's stored catalog is another machine's output, and a
         # raise here was `/api/link/catalog` failing for all of them (second reader, 2026-10-19).
@@ -1940,13 +1992,13 @@ def _named_agents(home: dict, office: str = "") -> set[str]:
     written = home.get("serve_written") if isinstance(home.get("serve_written"), dict) else serve
     named = {str(k).strip().lower() for k in catalog.app_specs(written) if str(k) != catalog.WILDCARD}
     named |= {str(n).strip().lower() for n in (catalog.only_for(serve, office) or set())}
+    import give
     if office:
-        import give
         named |= give.names_for(cv.given_by_herd(), office, catalog.load_registry(REGISTRY_DIR))
     for word in re.split(r"[,\s]+", os.environ.get("DGO_SERVE_AGENTS") or ""):
         word = word.strip().lower()
         if word and _AGENT_NAME_RE.fullmatch(word):
-            named.add(word)
+            named.add(give.current(word))
     return named
 
 
@@ -3220,9 +3272,8 @@ def _carry_measured() -> dict:
 _HOP_HE = {
     # The pair rides the carriers' TCP path and that path is not connected: the other machine is off,
     # not on this network, or its office is not running its carrier (`dgo-carry`).
-    "carry": "הקישור הזה עובר בנתיב TCP, והנתיב אליה לא מחובר: המחשב השני כבוי או לא באותה רשת, "
-             "הלשכה שלו לא מריצה את dgo-carry, או שרק לשכה אחת עברה ל-TCP — `dgo link transport "
-             "<לשכה> tcp` נאמר בשתיהן.",
+    # Said as a person needs it; the path itself (TCP, one side only) is in the link's details (static/app.js).
+    "carry": "המחשב השני כבוי, לא מחובר לרשת, או שהלשכה שבו לא רצה. כשהוא חוזר, הקישור מתחבר לבד.",
     "tunnel": "המנהרה אליה לא מעבירה תנועה: היא כבויה, מנותקת מהרשת, או שהקישור נפל.",
     # connected: the tunnel answers and the office's catalog check did not, in time — never said as a disconnect
     "office": "מחוברת: המנהרה אליה חיה, אבל הלשכה לא ענתה לבדיקה בזמן (עמוסה או מופעלת מחדש). זה לא ניתוק.",
@@ -3237,9 +3288,8 @@ _HOP_HE = {
 }
 #: `_HOP_HE`, in English: the English twin (DGO-3313) of a fallen hop, for the notices an English office reads.
 _HOP_EN = {
-    "carry": "This link goes over the TCP path, and the path to it is not connected: the other computer is off or "
-             "not on the same network, its office does not run dgo-carry, or only one office moved to TCP — "
-             "`dgo link transport <office> tcp` must be run in both offices.",
+    "carry": "The other computer is off, not on the network, or its DGO is not running. When it is back, the link "
+             "connects by itself.",
     "tunnel": "The tunnel to it carries no traffic: it is off, off the network, or the link is down.",
     "office": "Connected: the tunnel to it is alive, but the office did not answer the check in time (busy or "
               "restarting). This is not a disconnect.",
@@ -3641,6 +3691,12 @@ def api_link():
         cat = stored.get(oid) or {}
         # an office inside its quick retries is unmeasured, here and on every tile: not yet a verdict
         state = {} if projection.retried(_silent, oid) else status.get(oid) or {}
+        # …and a link in which this office only GIVES has no catalog to pull: nothing is ever read from it, and the
+        # office read «ממתינה לחיבור» for as long as it was paired, seconds after its handshake (the owner's phone,
+        # 2026-12-23, DGO-4050). What says it is there is the tunnel itself.
+        takes = pair_api.mirror((link or {}).get("direction")) in ("use", "both") if link else True
+        if not takes:
+            state = {}
         up = bool(state.get("ok"))
         # The apps THIS office shows of that office — the pulled catalog, with each app marked
         # `hidden` when the show/hide switch removed it. The hidden ones are included on purpose: a
@@ -3670,7 +3726,28 @@ def api_link():
         carry = (carried.get(f"wg{int((d.get('tunnel') or {}).get('slot') or 0)}") or {}
                  if transport == "tcp" else None)
         label, label_en = _peer_names(d, cat, oid, herd_ctx)
+        verdict = _verdict(state, tunnel, delivery["door"], mispaired=_mispaired(d, home), listen=listen, carry=carry)
+        alive = bool((tunnel or {}).get("alive"))
+        word = "up" if up else "down" if state else "unknown"
+        if not takes and tunnel and tunnel.get("handshake_age_s") is not None:
+            word = "up" if alive else "down"
+            verdict = {"ok": True if alive else None, "hop": "", "why": ""}
+        # …and one whose apps were just asked for here (`asked_at`), or a phone since it was paired, has answered
+        # nothing yet: its own record still says it only uses ours, so its firewall opens nothing to us until a person
+        # there gives. The tunnel is up and no list came since — that is no fall, and no alert. Any other office that
+        # never answered IS one that does not answer.
+        since = int((link or {}).get("asked_at") or (d.get("paired_at") if pair_api.is_phone(oid) else 0) or 0)
+        not_given = bool(takes and state and not up and alive and verdict.get("hop") == "office"
+                         and catalog._stamp(cat.get("generated_at")) < since)
+        if not_given:
+            word, verdict = "up", {"ok": None, "hop": "", "why": ""}
+        phone = pair_api.is_phone(oid)
+        if phone and word == "down" and verdict.get("hop") != "door":
+            # a phone that sleeps or is off is away, not a link that fell: no alert, no «not answering»
+            word, verdict = "away", {"ok": None, "hop": "", "why": ""}
         items.append({"office": oid, "declared": bool(link),
+                      # what the screen draws it as, and whether this office shows its apps at all
+                      "device": "phone" if phone else "office", "takes": takes, "not_given": not_given,
                       "delivery": delivery,
                       # the TUNNEL itself, measured where its interface lives — absent when nothing
                       # measures it, so a screen says "not measured" and never guesses
@@ -3679,8 +3756,7 @@ def api_link():
                       "carry": carry,
                       # where this office is the side that is dialed: is that port published at all
                       "listen": listen,
-                      "verdict": _verdict(state, tunnel, delivery["door"], mispaired=_mispaired(d, home),
-                                          listen=listen, carry=carry),
+                      "verdict": verdict,
                       "publishes_nothing": publishes_nothing,
                       # `office` = a machine converged by SSH; `paired` = a peer that joined from the
                       # pairing screens and has no machine here. The screen must not offer to converge
@@ -3704,7 +3780,7 @@ def api_link():
                       # record (an office whose code publishes none — EXW's), then what the office says
                       # about itself, else none — the screen groups an office with no herd with its own.
                       "herd": _peer_herd(d, cat, herd_ctx),
-                      "state": "up" if up else ("down" if state else "unknown"),
+                      "state": word,
                       "state_at": state.get("at"),
                       "state_error": state.get("error") or "",
                       # The office's MARK (flt-004): the pair it published with its catalog, or the pair
@@ -3844,6 +3920,27 @@ def _map_clients(items: list, ctx: tuple | None = None) -> list:
     return out
 
 
+@app.get("/api/link/gives")
+def api_link_gives():
+    """What each linked office is given NOW — the very list its door answers with, so an app withheld from it (an
+    administration app, its own narrowing) is not counted as given: `{office: [{alias, name, name_en}]}`, and the
+    doors with no tile that name it (`services`, open whatever its list of apps says) after them, `door: true`."""
+    names = {str(r.get("alias")): r for r in (catalog.load_registry(REGISTRY_DIR).get("apps") or [])
+             if isinstance(r, dict)}
+    out = {}
+    for oid, aliases in _given_now().items():
+        rows = [names.get(a) or {} for a in sorted(aliases)]
+        out[oid] = [{"alias": a, "name": str(r.get("name") or a), "name_en": str(r.get("name_en") or "")}
+                    for a, r in zip(sorted(aliases), rows)]
+        try:
+            doors = build_catalog(office=oid).get("services") or []
+        except Exception:                                   # noqa: BLE001 — a report, as `_given_now`
+            doors = []
+        out[oid] += [{"alias": str(d.get("alias")), "name": str(d.get("alias")), "name_en": "", "door": True}
+                     for d in doors if isinstance(d, dict) and d.get("alias")]
+    return {"offices": out}
+
+
 @app.get("/api/map")
 def api_map():
     """The DGO MAP (DGO-1006): every herd this office sees, the offices of each, how each is linked
@@ -3869,7 +3966,7 @@ def api_map():
         oid = str(i.get("office") or "")
         cat = stored.get(oid) or {}
         shared, _dropped = catalog.shared_sections(cat, home.get("id") or "")
-        items.append({**{k: i.get(k) for k in ("office", "label", "label_en", "herd", "kind", "direction", "state",
+        items.append({**{k: i.get(k) for k in ("office", "label", "label_en", "herd", "kind", "device", "direction", "state",
                                                "state_error", "transport", "endpoint", "commit", "mark")},
                       "handshake_age_s": (i.get("tunnel") or {}).get("handshake_age_s"),
                       "apps": _map_apps(cat.get("apps"), hidden.get(oid) or ()),
@@ -4689,6 +4786,9 @@ _PAIRED_REFUSAL = ("זו לשכה מצומדת (kind: paired): היא הותקנ
 
 class _PairPorts:
     """What the pairing engine needs from this app, and nothing more (see `pair_api.Pairing`)."""
+
+    def withheld(self, oid: str) -> frozenset:
+        return _admin_withheld(oid)
 
     def home(self) -> dict:
         return cv.home_office()

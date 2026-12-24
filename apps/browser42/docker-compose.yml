@@ -117,7 +117,7 @@ services:
         limits:
           # 6 -> 2 BY DEFAULT, 2026-10-11 (eng-012): the office's browser is the platform's biggest
           # single consumer, and 6 on a 4-core machine let it hold 3.63 cores of 4 — the documented
-          # posture is 2 (`apps/bina-ds/harness/.../office-browser/SKILL.md`, the resource table), and
+          # posture is 2 (`apps/azaria/harness/.../office-browser/SKILL.md`, the resource table), and
           # this is the knob the owner turns when the office feels slow. The value stays env-driven so
           # a bigger machine can hand it more (`BROWSER42_CPUS` in .env; `dgo_clamp_cpus_to_host`
           # rewrites it on a host with fewer cores).

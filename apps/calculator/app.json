@@ -12,6 +12,7 @@
   "capabilities": [],
   "use": [],
   "connections": [],
+  "runtime": { "engine": "static", "entry": "core/static", "pages": ["/expr/"] },
   "compose": "docker-compose.yml",
   "agent": { "context": "AGENT.md", "order": 40 },
   "routing": [

@@ -26,7 +26,8 @@ WHAT IT KNOWS, AND FROM WHERE (nothing here is a second copy of another app's st
 Endpoints: GET /healthz · GET /api/status · GET|POST /api/settings · GET /api/feed?n=40 · GET /api/desk ·
 GET /api/release · POST /api/release/choice ({"version", "choice": all|chosen|later, "apps"}) (release.py, DGO-3510) ·
 POST /api/bot-token ({"token"}) · POST /api/test (the connection, checked; one message to the group) · POST /api/look
-(the look, checked and set now) · GET /ops · POST /status|/settings|/feed|/desk|/flow ({"ok":true,"op":…,"data":…}) ·
+(the look, checked and set now) · POST /api/apply (the running Claude sessions asked to take the model and the effort set
+here, DGO-3976: the relay does it, GET /api/status `apply` says what became of it) · GET /ops · POST /status|/settings|/feed|/desk|/flow ({"ok":true,"op":…,"data":…}) ·
 GET / and /<tab> = the screen.
 """
 import http.client
@@ -82,6 +83,7 @@ try:
     import dropped  # noqa: E402       # the providers that refused the office (relay/dropped.py, DGO-3119)
 except ImportError:
     dropped = None
+import efforts  # noqa: E402           # the thinking levels and their words (relay/efforts.py)
 import updates  # noqa: E402           # the items' events in the group: its defaults and kinds (relay/updates.py)
 
 #: The office's choices, as a new office starts (nothing of one company here: the group is chosen on the screen).
@@ -95,7 +97,9 @@ DEFAULTS = {
     # model: who answers the group — THE ONE SETTING (DGO-3338, context/dgo/azaria.md §4.4): «הגדר מודל <שם>» and «/model»
     # in the group, this screen and the CLI all write it; "" is nothing chosen (the newest Opus, relay/route.py
     # DEFAULT_MODEL). The door the group's own session runs through is derived from it (route.door_of), never chosen
-    "azaria": {"on": True, "mode": "all", "model": "", "desk": True, "renew": True, "lanes": 4},
+    # effort: the thinking level EVERY new session of the DGO starts on when its caller names none (DGO-3976) — «הגדר
+    # מאמץ <רמה>» in the group, this screen and the CLI write it, the Claude app's door reads it; "" is Extra (xhigh)
+    "azaria": {"on": True, "mode": "all", "model": "", "effort": "", "desk": True, "renew": True, "lanes": 4},
     "access": {"door_requests": True, "only_approved": False, "people": []},
     # every: the report's cadence in days — 1 is every day, 14 once in two weeks, counted from the day it last went out
     # (relay/reports.py, due; the owner, msg 4628 — DGO-3298)
@@ -149,7 +153,7 @@ def every_of(v):
 #: where a section belongs, and every read of the status died on it until the file was edited by hand)
 LEAVES = {
     "group": {"title": str, "chat_id": "chat_id", "source": ("account", "bot")},
-    "azaria": {"on": bool, "mode": ("all", "addressed"), "model": "model", "desk": bool, "renew": bool,
+    "azaria": {"on": bool, "mode": ("all", "addressed"), "model": "model", "effort": "effort", "desk": bool, "renew": bool,
                "lanes": "lanes", "providers": "providers"},
     "access": {"door_requests": bool, "only_approved": bool, "people": "people"},
     "rules": {"errors": bool, "links": bool, "warnings": bool},
@@ -356,6 +360,11 @@ def _leaf(sec, key, v):
             raise ValueError("%s: שם של מודל באנגלית, כמו opus, ds או deepseek-official/deepseek-v4-pro (off — עזריה "
                              "עצמה; ריק — אופוס, ברירת המחדל)" % where)
         return m
+    if kind == "effort":
+        e = efforts.setting(v)
+        if e is None:
+            raise ValueError("%s: רמת מאמץ — low, medium, high, xhigh (Extra) או max; ריק — Extra, ברירת המחדל" % where)
+        return e
     if kind == "people":
         # a person is their Telegram id — what a command is allowed by, never a name anyone can take — and a name to
         # read it by: «123456789 משה» (azg-401)
@@ -584,23 +593,51 @@ def models_state(r=None):
     return out
 
 
+def ask_apply(r=None) -> dict:
+    """«החל על כולן» / `dgo azaria-group apply` (DGO-3976): the running sessions of the Claude app asked to take the model
+    and the effort set here (efforts.APPLY_KEY). The relay does it within seconds (run.py) and says what became of it."""
+    ask, put = efforts.ask(time.time())
+    try:
+        (r or Redis()).cmds(*put)
+    except (OSError, ConnectionError, ValueError):
+        raise ValueError("הבקשה לא נשמרה: מאגר הלשכה לא ענה. לנסות שוב בעוד דקה")
+    return {"ok": True, "ask": ask}
+
+
+# what apply_state reads: the last ask in line, and the last result
+APPLY_READS = (("LINDEX", efforts.APPLY_KEY, "-1"), ("GET", efforts.APPLIED_KEY))
+
+
+def apply_state(r=None) -> dict:
+    """What the screen says of it: {asked: the last ask in line, {id, at} | None once all were done, last: the last result |
+    None}."""
+    try:
+        ask, last = (r or Redis()).cmds(*APPLY_READS)
+    except (OSError, ConnectionError, ValueError):
+        return {"asked": None, "last": None}
+    ask, last = _json(ask or "", None), _json(last or "", None)
+    return {"asked": ask if isinstance(ask, dict) else None, "last": last if isinstance(last, dict) else None}
+
+
 class Batch:
     """The keys status() reads, in ONE round trip, then answered from memory to each reader that asks (relay_status,
     relay_idle, bot_state, reports_state): the screen asks every 10 s while the setup card is open, and each Redis()
-    call is a connection and a name lookup of its own (measured on a client's host: a lookup that fails takes 4 s)."""
+    call is a connection and a name lookup of its own (measured on a client's host: a lookup that fails takes 4 s).
+    A key is read with GET; a reader that asks another way (apply_state's LINDEX) is named by its whole command."""
 
     def __init__(self, r, keys):
         self.r = r or Redis()
+        asks = [k if isinstance(k, tuple) else ("GET", k) for k in keys]
         try:
-            self.got = dict(zip(keys, self.r.cmds(*[("GET", k) for k in keys])))
+            self.got = dict(zip(asks, self.r.cmds(*asks)))
         except (OSError, ConnectionError, ValueError):
             self.got = None
 
     def cmds(self, *commands):
         if self.got is None:
             raise ConnectionError("redis did not answer")
-        if all(c[0] == "GET" and c[1] in self.got for c in commands):
-            return [self.got[c[1]] for c in commands]
+        if all(c in self.got for c in commands):
+            return [self.got[c] for c in commands]
         return self.r.cmds(*commands)
 
 
@@ -908,7 +945,7 @@ def relay_checks(say, relay, idle, chosen, done):
 def status(r=None, acc=None, ask_account=True) -> dict:
     """The channel's grade and what the screen draws. `ask_account`: ask the other apps too — the telegram app's account
     and the vault's bot rows (a test passes False)."""
-    r = Batch(r, (STATUS_KEY, IDLE_KEY, BOT_KEY, REPORTS_KEY, updates.STATE_KEY, MODELS_KEY))
+    r = Batch(r, (STATUS_KEY, IDLE_KEY, BOT_KEY, REPORTS_KEY, updates.STATE_KEY, MODELS_KEY, *APPLY_READS))
     relay, err = relay_status(r)
     st = load_settings()
     idle = idle_now(relay_idle(r, relay), st)
@@ -947,7 +984,9 @@ def status(r=None, acc=None, ask_account=True) -> dict:
             # that says why it waits is that service
             "enforced": bool((relay or {}).get("settings_from") == APP or idle),
             # the screen's «מי עונה בקבוצה» list: the names the relay's own «/» menu routes now (msg 5050)
-            "models": models_state(r)}
+            "models": models_state(r),
+            # the running sessions asked to take the model and the effort set here, and what became of it (DGO-3976)
+            "apply": apply_state(r)}
 
 
 def look_now(r=None) -> dict:
@@ -1160,6 +1199,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(415, {"ok": False, "detail": "הבדיקה נשלחת מהמסך של היישום (JSON)"})
             self._body()
             return self._send(200, test_connection())
+        if p == "/api/apply":
+            # it changes every running session: JSON only, like the test's door
+            if (self.headers.get("content-type") or "").split(";")[0].strip().lower() != "application/json":
+                return self._send(415, {"ok": False, "detail": "ההחלה נשלחת מהמסך או מה-CLI של היישום (JSON)"})
+            self._body()
+            return self._send(200, ask_apply())
         if p == "/api/look":
             # it renames the bot and changes two pictures: JSON only, like the test's door
             if (self.headers.get("content-type") or "").split(";")[0].strip().lower() != "application/json":

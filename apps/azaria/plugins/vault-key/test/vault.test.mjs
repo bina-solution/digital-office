@@ -4,7 +4,7 @@
  * (`resolve`/`describe`) is a thin layer over these, and the app's acceptance run
  * (`/tmp/vault-key-acceptance.mjs` in the built image) exercises the real service.
  *
- *   node --test apps/bina-ds/plugins/vault-key/test/
+ *   node --test apps/azaria/plugins/vault-key/test/
  */
 
 import test from 'node:test'
@@ -42,7 +42,7 @@ test('a lease yields the value the reference names', () => {
 /** A VaultSource whose transport is a test double. */
 function source(answers, { cacheSeconds = 30 } = {}) {
   const calls = []
-  const vault = new VaultSource({ url: 'http://vault.test', service: 'bina-ds', cacheSeconds, timeoutMs: 500 })
+  const vault = new VaultSource({ url: 'http://vault.test', service: 'azaria', cacheSeconds, timeoutMs: 500 })
   vault.fetchLease = async (connection) => {
     calls.push(connection)
     const answer = typeof answers === 'function' ? answers(connection, calls.length) : answers
@@ -68,9 +68,9 @@ test('a cached lease serves the second read without touching the vault', async (
 })
 
 test('a refused lease is an error, not "no key"', async () => {
-  const reason = "'deepseek-key' is not in bina-ds's declared connections[]"
+  const reason = "'deepseek-key' is not in azaria's declared connections[]"
   const { vault } = source({ ok: false, reason })
-  await assert.rejects(() => vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), /could not be read.*not in bina-ds/u)
+  await assert.rejects(() => vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), /could not be read.*not in azaria/u)
   const state = await vault.state('deepseek-key')
   assert.equal(state.configured, false)
   assert.equal(state.reason, reason, 'the refusal the vault gave is kept, verbatim')
@@ -146,10 +146,10 @@ test('a renewal the vault does not answer keeps the grant to the end of its life
   silent.vault.forget('deepseek-key')
 
   const refusing = source((_, n) => (n === 1 ? { ok: true, env: { DEEPSEEK_API_KEY: 'sk-1' } }
-    : { ok: false, reason: "'deepseek-key' is not in bina-ds's declared connections[]" }), { cacheSeconds: 30 })
+    : { ok: false, reason: "'deepseek-key' is not in azaria's declared connections[]" }), { cacheSeconds: 30 })
   assert.equal(await refusing.vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1')
   await refusing.vault.ask('deepseek-key')                         // the renewal: refused
-  await assert.rejects(() => refusing.vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), /not in bina-ds/u)
+  await assert.rejects(() => refusing.vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), /not in azaria/u)
   refusing.vault.forget('deepseek-key')
 })
 

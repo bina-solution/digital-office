@@ -42,7 +42,7 @@
 // that run on it.
 //
 //   node llm-routes.mjs --once [--dry-run]     one pass; --dry-run prints the section, writes nothing
-//   node llm-routes.mjs --loop 60              a pass every 60 s (the bina-ds-llm-routes container)
+//   node llm-routes.mjs --loop 60              a pass every 60 s (the azaria-llm-routes container)
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -54,6 +54,7 @@ import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { CLOUD, catalogDir, catalogModels, catalogPrices, liveCatalog, plan as cloudPlanOf, priceBook,
          apply as applyCloud } from "./cloud-routes.mjs";
+import { scoresOf } from "../adapter/model-facts.mjs";
 
 const HOME = process.env.DSH_HOME || "/data/dsh";
 // Where the harness keeps the user's settings. Since DeepSeek Harness 0.2.x that is the profile's own
@@ -70,6 +71,9 @@ const STATE = path.join(HOME, "llm-routes.json");
 // cacheRead?, cacheWrite?}}}, USD per 1M tokens). Neither holds a secret: both are a provider's public catalog.
 const LIVE = path.join(HOME, "llm-routes.live.json");
 const PRICES = path.join(HOME, "cloud-prices.json");
+// Each model's Artificial Analysis Intelligence Index, off the same live catalog ({at, source, scores}): what the door
+// says beside a model (adapter/model-facts.mjs, DGO-3889)
+const SCORES = path.join(HOME, "model-scores.json");
 const LIVE_S = 6 * 3600, LIVE_RETRY_S = 600, LIVE_MAX_BYTES = 8 << 20;
 const OFFICE = process.env.OFFICE_ROOT || "/workspace/office";
 const REGISTRY = path.join(OFFICE, ".generated", "registry");
@@ -116,7 +120,7 @@ const log = (...a) => console.log(`[llm-routes] ${new Date().toISOString()}`, ..
 const readJson = (f, dflt) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return dflt; } };
 
 // ── the relay between the agent and an Ollama ───────────────────────────────────────────────────
-// Every route's baseURL is this process (`http://bina-ds-llm-routes-<office>:11435/<route>/v1`), not
+// Every route's baseURL is this process (`http://azaria-llm-routes-<office>:11435/<route>/v1`), not
 // the Ollama itself. Ollama sends its response headers with the first token, and a CPU reads the
 // whole prompt first; the harness's fetch (Node's undici) gives up on headers after 300 s, whatever
 // the route's own timeouts say: measured 2026-10-21 03:47 and 03:56 UTC, the HP asking the Dell's
@@ -1089,7 +1093,8 @@ async function refreshLive(write) {
   for (const [id, row] of Object.entries(CLOUD)) {
     if (!row.live) continue;
     const had = liveNow[id] && typeof liveNow[id] === "object" ? liveNow[id] : {};
-    if (now - (had.at || 0) < LIVE_S || now - (had.tried || 0) < LIVE_RETRY_S) continue;
+    // a catalog kept before the scores were read off it is due now, not at the end of its six hours
+    if ((had.scores && now - (had.at || 0) < LIVE_S) || now - (had.tried || 0) < LIVE_RETRY_S) continue;
     liveNow[id] = { ...had, tried: now };
     changed = true;
     try {
@@ -1097,13 +1102,20 @@ async function refreshLive(write) {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const text = await r.text();
       if (text.length > LIVE_MAX_BYTES) throw new Error(`${text.length} bytes`);
-      const got = liveCatalog(JSON.parse(text));
+      const reply = JSON.parse(text), got = { ...liveCatalog(reply), scores: scoresOf(reply) };
       if (!got.models.length) throw new Error("no model the agent can use in it");
       liveNow[id] = { at: now, tried: now, ...got };
       log(`${id}: its live catalog — ${got.models.length} models the agent can use, ${got.skip.length} left out`);
     } catch (e) { log(`${id}: its live catalog was not read (${e.message || e.name}) — the last one stays`); }
   }
   if (changed && write) writeSmall(LIVE, JSON.stringify(liveNow));
+}
+// The scores by themselves, written when they changed; a catalog that rates no model at all (its shape moved) leaves the last.
+function writeScores() {
+  const by = Object.assign({}, ...Object.keys(CLOUD).filter((id) => CLOUD[id].live).map((id) => (liveNow[id] || {}).scores || {}));
+  if (!Object.keys(by).length || JSON.stringify((readJson(SCORES, {}) || {}).scores) === JSON.stringify(by)) return;
+  writeSmall(SCORES, JSON.stringify({ at: Math.floor(Date.now() / 1000), source: "Artificial Analysis Intelligence Index", scores: by }));
+  log(`model scores: ${Object.keys(by).length} models rated`);
 }
 // The cost meter's price book, written when it changed (a provider's public prices: mode 0644).
 function writePrices() {
@@ -1188,6 +1200,7 @@ async function pass() {
   }
   try { pairPreset(); } catch (e) { log(`preset pairing: ${e.code || e.message}`); }
   try { writePrices(); } catch (e) { log(`price book: ${e.message}`); }
+  if (!DRY) try { writeScores(); } catch (e) { log(`model scores: ${e.message}`); }
   const changed = write(routes);
   fs.writeFileSync(STATE, JSON.stringify(state));
   if (changed) log(`routes: ${Object.keys(routes).join(", ") || "none"}`);
@@ -1213,7 +1226,7 @@ function mapAt(doc, keys, absentOk) {
   return YAML.isMap(n);
 }
 
-// The presets made for a local model (apps/bina-ds/presets/<id>/, e.g. `azaria-local`) go into the
+// The presets made for a local model (apps/azaria/presets/<id>/, e.g. `azaria-local`) go into the
 // harness's user preset root, $DSH_HOME/.agent-presets, which it scans on every listing: a file that
 // differs from the repo's is rewritten, and nothing is ever removed (a session may be running on it).
 function installPresets() {
@@ -1239,7 +1252,7 @@ function installPresets() {
 // on Exampleu the owner made the local qwen3.5:4b the default (2026-11-09) while the default preset stayed the
 // full Azaria — some 31.7k tokens of instructions and 26 tools before the first word, in a 32k window. On
 // four cores that read took 40+ minutes at 380% CPU, and the answer was ONE token (max-tokens: the prompt
-// left no room). The lean `azaria-local` (apps/bina-ds/presets/, ~2.5k tokens) answered the same office in
+// left no room). The lean `azaria-local` (apps/azaria/presets/, ~2.5k tokens) answered the same office in
 // 47 s. So while the default model is one of OUR routes, the default preset is the local one — written into
 // the harness's own `agent-presets` section (the one its preset picker writes), and only when that section
 // is ABSENT: a default a person chose is theirs and is never touched. When the default model stops being

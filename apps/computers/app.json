@@ -74,7 +74,7 @@
     {"id": "share-revoke", "method": "DELETE", "path": "/api/shares/{sid}", "access": "write",
      "summary": {"he": "ביטול השאלה (share revoke)", "en": "end a loan (share revoke)"}},
     {"id": "herd", "method": "GET", "path": "/api/herd", "access": "read",
-     "summary": {"he": "משרדי העדר, כפי שהיישום הזה רואה אותם", "en": "the herd's offices, as this app sees them"}}
+     "summary": {"he": "הלשכות בעדר, כפי שהיישום הזה רואה אותן", "en": "the herd's DGOs, as this app sees them"}}
   ],
   "use": [
     {
@@ -124,7 +124,7 @@
       ],
       "module": {
         "group": "ניהול הלשכה",
-        "icon": "monitor",
+        "icon": "server",
         "embed": true,
         "alias": "computers",
         "id": "computers",

@@ -3,7 +3,7 @@
 The phone a DGO runs on, given to that DGO (DGO-3686). The Android app is a whole office in one binary; this is
 the part of it that makes the device itself one of the office's things: its SMS, its calls, the apps installed on
 it, and its screen. It exists only on a phone (app.json `requires_host`: Android's /dev/binder) and has no
-container: the office's core answers `/a/phone/` in its own process (packaging/dgo/internal/phone) and asks the
+container: the office's core answers `/a/phone/` in its own process (apps/phone/core) and asks the
 Android app over a socket only the app can open (Phone.java, PhoneControl.java).
 
 ## What it does

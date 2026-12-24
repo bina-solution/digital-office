@@ -61,7 +61,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -155,12 +154,12 @@ func (b *secondBook) hold() (func(), error) {
 		b.mu.Unlock()
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := lockFile(f); err != nil {
 		f.Close()
 		b.mu.Unlock()
 		return nil, err
 	}
-	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close(); b.mu.Unlock() }, nil
+	return func() { unlockFile(f); f.Close(); b.mu.Unlock() }, nil
 }
 
 // sameOwner answers whether this process may replace path without changing whose file it is: a file left
@@ -171,8 +170,7 @@ func sameOwner(path string) bool {
 	if err != nil {
 		return true // nothing there yet
 	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	return !ok || int(st.Uid) == os.Geteuid()
+	return ownFile(fi)
 }
 
 // open answers, before anything is read, whether this step may try at all.
@@ -681,7 +679,8 @@ func (s *server) secondHandler(w http.ResponseWriter, r *http.Request, book *sec
 	now := time.Now()
 	stp, ok := s.readStep(r, now)
 	if !ok || r.Method != http.MethodPost || r.ParseForm() != nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		// the form, also in a browser signed in as someone else: this person was in the middle of their own sign-in
+		http.Redirect(w, r, "/login?as=other", http.StatusSeeOther)
 		return
 	}
 	name := stp.Name

@@ -9,19 +9,36 @@
 # itself, with no clock to keep.
 #
 # A service not named here is `user`. A name is the compose SERVICE (`docker ps --format
-# '{{.Label "com.docker.compose.service"}}'`), the same key the CPU plan uses.
-weights: {core: 4096, user: 2048, progress: 2048, background: 128}
+# '{{.Label "com.docker.compose.service"}}'`), the same key the CPU plan uses. This file is the LAST word on a weight:
+# what it says replaces a service's own `cpu_shares`, so a service whose weight matters has to be named here.
+weights: {recording: 16384, core: 4096, user: 2048, progress: 2048, background: 128}
 default: user
+# Beside one of these, the service goes to the back. A transcript can wait; a recording cannot be made again
+# (apps/hear/docker-compose.yml, examplef 2026-10-26: two transcriptions ran under a whole 48-minute call).
+yields_to:
+  hear: [meet-jibri]
 tiers:
+  # a meeting while it is recorded and carried (MEET-48). Until 2026-12-22 these two were not named, so every `up` put
+  # them back to `user`: the recorder ran at 2048 on vps1 and on examplef, not at the 16384 apps/meet declares (the
+  # bridge that carries the call declares 8192 there; here it goes with the recorder).
+  recording: [meet-jibri, meet-jvb]
+  # the person at the other end. Everything unnamed is here already; `hear` is named because it was `background` until
+  # 2026-12-22 (the owner's msg 7127, DGO-3975): on the Dell, at load 17, a 12-second voice note took 353 seconds
+  # behind the build runner, which weighed sixteen times as much.
+  # n8n's runners (the process its Code nodes run in) are here since 2026-12-23 (DGO-4038), beside the person and never
+  # before them: they have a deadline on their START, so at the back they do not wait, they fail. n8n's leave to connect
+  # lasts 15 s (GRANT_TOKEN_TTL) and the launcher ends one that is not up in a minute, both fixed; at 128 on the HP
+  # (load 46–54) the load took over 80 s, so it was ended and started again without end, 7 s of CPU each time, and every
+  # execution failed at 300 s. At 2048, same load: up at the first try. n8n and its workers stay in the background.
+  user: [hear, n8n-task-runners, n8n-worker-1-runners, n8n-worker-2-runners]
   # what every other part needs to exist: the edge, sign-in, routes, the console, the databases, the links
   core: [traefik-deployment, https-redirect, forward-auth, office-routes, console, connections, connections-docker-proxy,
          docker-socket-proxy, redis, machine, security, security-sensor, autoheal, app-management, data-management,
          computers, notifications, dgo-carry, dgo-extend, dgo-link, dgo-net, db, plane-db, plane-redis, project-pln,
          n8n-postgres]
   # the four lanes and whatever carries them
-  progress: [bina-claude, bina-claude-desktop, bina-ds, bina-ds-llm-routes, azaria-group, azaria-group-relay, terminal]
+  progress: [bina-claude, bina-claude-desktop, azaria, azaria-llm-routes, azaria-group, azaria-group-relay, terminal]
   # scheduled and automated: runs whenever the cores are free, waits when they are not
-  background: [newsflow, n8n, n8n-webhook, n8n-task-runners, n8n-worker-1, n8n-worker-1-runners, n8n-worker-2,
-               n8n-worker-2-runners, browser42-browser, browser42-task-runner, browser42-task-watchdog, browser42-reaper,
-               follow-runner, dashboard-feed, documents, archify, hear, telegram, bina-claude-2,
+  background: [newsflow, n8n, n8n-webhook, n8n-worker-1, n8n-worker-2, browser42-browser, browser42-task-runner,
+               browser42-task-watchdog, browser42-reaper, follow-runner, dashboard-feed, documents, archify, telegram, bina-claude-2,
                bina-claude-2-desktop, studio, meta]

@@ -139,6 +139,16 @@ class PairError(RuntimeError):
         self.status = status
 
 
+#: The name «חיבור טלפון» mints for a phone's invite (static/connect.js phoneName): this office's own word for it.
+PHONE_RE = re.compile(r"^phone-[a-z0-9]{4,12}\Z")
+
+
+def is_phone(oid: str) -> bool:
+    """Is this linked office a phone? A phone sleeps, changes networks and is switched off, so its silence is
+    «away» and never a fallen link: no alert, no «not answering» (DGO-4050)."""
+    return bool(PHONE_RE.match(str(oid or "")))
+
+
 def mirror(direction: str) -> str:
     """The same link seen from the other end (`both` is its own mirror) — `converge._mirror`'s rule,
     restated here so the pure half of this module imports nothing but the standard library."""
@@ -479,13 +489,22 @@ class Pairing:
                         "agent_api_port": r.get("agent_api_port")})
         return out
 
-    def giving(self) -> dict:
+    def _held(self, oid: str) -> frozenset:
+        """The apps `*` never gives `oid` — the herd's administration apps (app.py `_admin_withheld`). One of them
+        reaches it only when its own list NAMES it, so a screen must not tick it for the person."""
+        get = getattr(self.ports, "withheld", None)
+        return frozenset(get(oid) or ()) if get and oid else frozenset()
+
+    def giving(self, office: str = "") -> dict:
         """What THIS office gives to the offices linked to it, as a person reads it: every app it
         runs (`all`), a chosen few (`some`) or nothing (`none`). It is one declaration for the whole
         office, so the screen shows it on the office's own card — and `only` beside it is the one
         thing that is per office: the offices given LESS than that, each with its own list
-        (`serve.only`, catalog.only_for)."""
+        (`serve.only`, catalog.only_for).
+
+        `office` asks it for ONE of them: an app that reaches that office only by name says so (`by_name`)."""
         serve = self._serve()
+        held = self._held(str(office or "").strip().lower())
         every = WILDCARD in serve
         raw_skip = serve.get("exclude") if isinstance(serve.get("exclude"), list) else []
         skip = {str(x).strip().lower() for x in raw_skip if str(x).strip()}
@@ -495,7 +514,7 @@ class Pairing:
             names = {r["alias"], r["app"]}
             given = (every and not (skip & names)) or bool(named & names)
             apps.append({"alias": r["alias"], "app": r["app"], "name": r["name"], "name_en": r.get("name_en") or "",
-                         "given": given})
+                         "given": given, **({"by_name": True} if "*" in held or held & names else {})})
         count = sum(1 for a in apps if a["given"])
         mode = "all" if every and not skip else ("none" if not count else "some")
         # `chosen`: false while an empty declaration is only "nobody was asked yet" — the next pairing
@@ -560,6 +579,126 @@ class Pairing:
                 mark()
             rendered = self.ports.render()
         return {"ok": True, "giving": self.giving(), "render": rendered}
+
+    # ── ONE linked office: what it gets from here, and whether its apps show here (DGO-4050) ─────
+    def narrow(self, oid: str, mode: str, apps=None) -> list | None:
+        """Choose what ONE office is given: `same` (what every linked office is given), `some` (the named apps)
+        or `none`. Written to `serve.only`, which only ever narrows: an app this office gives to nobody is
+        refused here rather than ticked and never arriving. Returns the office's list, None for `same`.
+
+        The names in the old list that are no app of this registry — a door with no tile, an app of another
+        office handed on (`<alias>.<origin>`) — are no choice this one is about, and stay."""
+        with self.lock:
+            return self._narrow(str(oid or "").strip().lower(), str(mode or "").strip(), apps)
+
+    def offered(self) -> dict:
+        """{app id and alias: the tiles it stands for} of what a linked office can be given: what this office gives.
+        One that was never asked gives everything from its first pairing on (`_write`), so everything is on offer
+        there too. An app's tiles go together, whichever of them is named: they are one app behind one port, and the
+        door reads a listed name against the app's id too (catalog.publishable) — «קבצים» and «הקלטות» are both
+        `drive`, and a list that named the first alone would have opened the second unsaid."""
+        unasked = not self._gives_anything() and not self._chose()
+        tiles: dict[str, list] = {}
+        for a in self.giving()["apps"]:
+            if a["given"] or unasked:
+                tiles.setdefault(a["app"], []).append(a)
+        return {**tiles, **{a["alias"]: rows for rows in tiles.values() for a in rows}}
+
+    def narrowed(self, oid: str, apps, then):
+        """Let `oid` in with `apps` alone: `then` writes its pair. An app this office no longer gives is no reason to
+        refuse the join: it is not given.
+
+        A NEW office is narrowed BEFORE its pair is written — one that chose three apps must not show all of them for
+        a moment — and put back when `then` refuses. One that is ALREADY here is narrowed after: until it is let in it
+        keeps what it was given, and a join that is refused changed nothing for the office that holds the name."""
+        oid = str(oid or "").strip().lower()
+        with self.lock:
+            offered = self.offered()
+            still = [a for a in apps or [] if str(a or "").strip().lower() in offered]
+            mode = "some" if still else "none"
+            if self._existing(oid):
+                out = then()
+                self._narrow(oid, mode, still)
+                self.ports.render()                      # the pairing rendered its doors before the list was written
+                return out
+            was = self._serve()
+            self._narrow(oid, mode, still)
+            try:
+                return then()
+            except Exception:
+                if not self._existing(oid):              # a pair that WAS written keeps the list it was let in with
+                    # `only` said out loud: the writer reads a map without it as «keep the lists there are»
+                    self._declare({**was, "only": was.get("only") or {}})
+                raise
+
+    def _narrow(self, oid: str, mode: str, apps) -> list | None:
+        if not pairing.OFFICE_RE.match(oid):
+            raise PairError("מזהה הלשכה אינו תקין", 400)
+        serve = self._serve()
+        if mode != "none" and not self._gives_anything() and not self._chose():
+            serve = {WILDCARD: {}, **serve}                  # the pairing's own rule: nobody was asked, all is given
+        only = dict(serve.get("only")) if isinstance(serve.get("only"), dict) else {}
+        if mode == "same":
+            only.pop(oid, None)
+            names = None
+        elif mode == "none":
+            names = only[oid] = []
+        elif mode == "some":
+            offered = self.offered()
+            names = []
+            for a in apps or []:
+                rows = offered.get(str(a or "").strip().lower())
+                if not rows:
+                    raise PairError(f"„{a}” אינו יישום שהלשכה הזאת נותנת — קודם מסמנים אותו ב„מה הלשכה הזאת נותנת”", 400)
+                names += [r["alias"] for r in rows if r["alias"] not in names]
+            if not names:
+                raise PairError("לא נבחר אף יישום — בחרו לפחות אחד, או „לא לתת דבר”", 400)
+            own = {n for r in self._publishable() for n in (r["alias"], r["app"])}
+            names += [n for n in (only.get(oid) or []) if n not in own and n not in names]
+            only[oid] = names
+        else:
+            raise PairError("mode חייב להיות same, some או none", 400)
+        self._declare({**serve, "only": only})
+        return names
+
+    def terms(self, oid: str, give: str = "", apps=None, take=None) -> dict:
+        """Change what a pair that already exists allows, without pairing again: `give` as in `narrow`, `take`
+        whether this office shows the other one's apps.
+
+        Each side decides only for itself. Asking for the other's apps opens nothing there: what arrives is what
+        that office gives (its own list, its own firewall; a phone, its owner's word on the phone)."""
+        oid = str(oid or "").strip().lower()
+        with self.lock:
+            rec = self._existing(oid)
+            if not rec:
+                raise PairError("אין כאן לשכה מצומדת בשם הזה", 404)
+            if not declaration.is_paired(rec):
+                raise PairError(f"{oid} היא לשכה שהותקנה מכאן — מה שהיא נותנת ומקבלת נקבע בהצהרה שלה", 409)
+            link = dict((rec.get("links") or [{}])[0])
+            theirs = str(link.get("direction") or "use")     # the record's word is the OTHER office's: use = it uses ours
+            uses_ours = theirs in ("use", "both") or bool(give and give != "none")
+            shown_here = theirs in ("serve", "both") if take is None else bool(take)
+            if not uses_ours and not shown_here:
+                raise PairError("קישור שאף צד לא משתמש בו הוא קישור מיותר — במקום זה מבטלים את הצימוד", 400)
+            if give:
+                self._narrow(oid, give, apps)
+            now = "both" if uses_ours and shown_here else "use" if uses_ours else "serve"
+            dropped = theirs in ("serve", "both") and not shown_here
+            asked = shown_here and theirs not in ("serve", "both")
+            if now != theirs:
+                link["direction"] = now
+                # when its apps were asked for from here: until it answers after that, it has not given yet — its own
+                # record says it only uses ours — and that is no fall (app.py api_link)
+                link.pop("asked_at", None)
+                if asked:
+                    link["asked_at"] = int(self.now())
+                self.ports.save({**rec, "links": [link] + list((rec.get("links") or [])[1:])})
+            rendered = self.ports.render()
+        # its tiles leave with the choice; its tiles arrive with its catalog, on the next pass. Outside the lock, as
+        # the unpairing's: a compile takes minutes, and a join would wait behind it
+        compiled = self.ports.compile() if dropped else None
+        return {"ok": True, "office": oid, "direction": mirror(now), "giving": self.giving(oid), "render": rendered,
+                **({"compiled": compiled} if compiled else {})}
 
     # ── the JOINER: show an offer, read the reply, confirm ──────────────────────────────────────
     def offer(self, direction: str = "", label: str = "") -> dict:
@@ -959,14 +1098,21 @@ def build_router(engine: Pairing):
         return await run(engine.rename, str(b.get("label") or ""))
 
     @router.get("/api/pair/giving")
-    async def pair_giving():
-        return await run(engine.giving)
+    async def pair_giving(office: str = ""):
+        return await run(engine.giving, office)
 
     @router.post("/api/pair/giving")
     async def pair_give(request: Request):
         b = await body_of(request)
         return await run(engine.give, str(b.get("mode") or ""),
                          b.get("apps") if isinstance(b.get("apps"), list) else [])
+
+    @router.post("/api/pair/terms")
+    async def pair_terms(request: Request):
+        b = await body_of(request)
+        return await run(engine.terms, str(b.get("office") or ""), str(b.get("give") or ""),
+                         b.get("apps") if isinstance(b.get("apps"), list) else [],
+                         b.get("take") if isinstance(b.get("take"), bool) else None)
 
     @router.post("/api/pair/offer")
     async def pair_offer(request: Request):
@@ -1065,9 +1211,14 @@ class _MemoryPorts:
     def set_label(self, label): self._home["label"] = label
     def serve(self): return self.served
     def publishable(self): return self.registry
-    def set_serve(self, serve): self.served = dict(serve); return self.served
+    def set_serve(self, serve):
+        kept = {k: self.served[k] for k in ("only", "shared", "services")
+                if k not in serve and self.served.get(k) and (serve or k != "services")}
+        self.served = {k: v for k, v in {**kept, **serve}.items() if v or k not in ("only", "shared", "services")}
+        return self.served
     def chose_giving(self): return self.chose
     def mark_giving(self): self.chose = True
+    def withheld(self, oid): return getattr(self, "held", frozenset())
     def published_label(self, oid): return self.published.get(oid, "")
     def compile(self): self.compiles += 1; return {"ran": True, "ok": True}
     def render(self):

@@ -25,10 +25,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/compiler"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/pyval"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/yamlish"
 	"github.com/bina-solution/digital-office/packaging/trust"
+	"github.com/bina-solution/digital-office/platform/golib/compiler"
+	"github.com/bina-solution/digital-office/platform/golib/pyval"
+	"github.com/bina-solution/digital-office/platform/golib/yamlish"
 )
 
 const (
@@ -624,7 +624,7 @@ func seq(v any) ([]any, bool) {
 	return l, ok
 }
 
-// pyStr is str() of a YAML scalar — spelled by internal/pyval, the one copy of Python's spellings;
+// pyStr is str() of a YAML scalar — spelled by platform/golib/pyval, the one copy of Python's spellings;
 // false for what str() would spell as Python syntax, which this build refuses rather than publish.
 func pyStr(v any) (string, bool) {
 	switch v.(type) {

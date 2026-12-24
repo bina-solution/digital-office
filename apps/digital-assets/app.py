@@ -127,6 +127,8 @@ def _asset_view(a: dict | None) -> dict | None:
         out["file"] = f"files/{a['file_sha']}.{a['file_ext']}"
         out["ext"] = a["file_ext"]
         out["thumb"] = out["file"] + ("" if a["file_ext"] == "svg" else "?px=480")
+        if ".logo" in str(a.get("slot_key") or ""):
+            out["ground"] = files.ground(a["file_sha"], a["file_ext"])   # the ground it reads on (DGO-3977)
     return out
 
 

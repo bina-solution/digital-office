@@ -68,7 +68,7 @@ fault, while `scripts/ci/gates.sh` ran it without `--strict` and showed it green
 
 THE MIRROR IMAGE: A USE[] NOBODY PROVIDES
 
-Measured 2026-10-09: `apps/bina-ds/app.json` was edited to `"capability": "notifications"` — the
+Measured 2026-10-09: `apps/azaria/app.json` was edited to `"capability": "notifications"` — the
 provider's real name is `notify` — and `python3 platform/manager/reconcile.py validate` answered
 `OK — 41 manifest(s) valid` without a word. Nothing was broken by it, because nothing read it: the
 compiler resolves providers only inside `resolve()`, which walks the ENABLED apps and only the HARD
@@ -355,8 +355,8 @@ def self_test() -> int:
     # the failing shape the accident produced: `notifications` where the provider says `notify`.
     # (`notify` is a `wants`, so the compiler's own resolve() never looked at it either.)
     provided = {"notifications": fake("notifications", caps=("notify",))}
-    typo = {**provided, "bina-ds": fake("bina-ds", uses=("notifications",))}
-    good = {**provided, "bina-ds": fake("bina-ds", uses=("notify",))}
+    typo = {**provided, "azaria": fake("azaria", uses=("notifications",))}
+    good = {**provided, "azaria": fake("azaria", uses=("notify",))}
     waived = fake("edge-client", uses=("external-thing",))
     cases = [
         ("a database with flags on its command is a server", one_shot(server), False),
@@ -383,7 +383,7 @@ def self_test() -> int:
                    {"image": "traefik:v3.3", "depends_on": ["sp"]}), {"traefik"}),
         ("a use[] a manifest provides is satisfied", unsatisfied(good), []),
         ("a use[] NOBODY provides is refused, by name and manifest",
-         unsatisfied(typo), [("bina-ds", "notifications", "requires", "apps/bina-ds/app.json")]),
+         unsatisfied(typo), [("azaria", "notifications", "requires", "apps/azaria/app.json")]),
         ("a use[] a waiver names is satisfied", unsatisfied({"x": waived}, {"external-thing": "why"}), []),
         ("a waiver is by name, never a blanket", unsatisfied(typo, {"external-thing": "why"}) != [], True),
     ]

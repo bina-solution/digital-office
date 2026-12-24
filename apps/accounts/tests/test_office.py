@@ -20,8 +20,8 @@ def check(cond, what):
 
 ENT = {
     "ent_310248f43bb9": {"id": "ent_310248f43bb9", "name": "ישראל ישראלי", "kind": "person", "archived": False,
-                         "email": "person8@example.com", "phone": "050-0000001", "telegram": "+972500000001, 249080408"},
-    "ent_ad84a28d406a": {"id": "ent_ad84a28d406a", "name": "דוגמה פרידברג", "kind": "person", "archived": False,
+                         "email": "person8@example.com", "phone": "050-0000001", "telegram": "+972500000001, 240000008"},
+    "ent_ad84a28d406a": {"id": "ent_ad84a28d406a", "name": "דוגמה ישראלי", "kind": "person", "archived": False,
                          "email": "person6@example.com", "phone": "", "telegram": ""},
     "ent_fbee216f6d89": {"id": "ent_fbee216f6d89", "name": "אדל", "kind": "person", "archived": False,
                          "email": "", "phone": "", "telegram": ""},
@@ -111,10 +111,10 @@ away = office.roster({}, LINKS[:1], ent_of)
 check(away["accounts"][0]["state"] == "planned" and not any(away["accounts"][0]["ways"].values()), f"away: {away}")
 
 # a Telegram user id: a number on its own, never a phone or part of one
-for field, want in [("+972500000001, 249080408", "249080408"), ("+972500000001", ""), ("0500000001", ""),
-                    ("@owner", ""), ("249080408", "249080408"), ("id 7351234567 (bot chat)", ""), ("@examplen; 7351234567", "7351234567"), ("", ""),
+for field, want in [("+972500000001, 240000008", "240000008"), ("+972500000001", ""), ("0500000001", ""),
+                    ("@owner", ""), ("240000008", "240000008"), ("id 7351234567 (bot chat)", ""), ("@examplen; 7351234567", "7351234567"), ("", ""),
                     # the digits of a phone are no id, however it is written (the second reader)
-                    ("050-0000001", ""), ("+972-50-0000001", ""), ("(058) 3100333", ""), ("050 0000001", "")]:
+                    ("050-0000001", ""), ("+972-50-0000001", ""), ("(058) 0000001", ""), ("050 0000001", "")]:
     check(office.telegram_id(field) == want, f"telegram_id({field!r}) = {office.telegram_id(field)!r}, want {want!r}")
 
 if FAIL:

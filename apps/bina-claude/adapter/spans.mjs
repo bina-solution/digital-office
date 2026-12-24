@@ -7,7 +7,7 @@
 // drives and the app's own session records name (.config/Claude/claude-code-sessions). Bina Claude is ONLY
 // that app, with ONE sign-in; there is no terminal. A store may take more homes (`roots`), the tests do.
 // The adapter already reads these files for agent.v1, so this reads them once more as spans and writes
-// nothing. azaria keeps a ledger of its own (apps/bina-ds/plugins/timeline-lanes/README.md) because
+// nothing. azaria keeps a ledger of its own (apps/azaria/plugins/timeline-lanes/README.md) because
 // its harness HANDS it events that are gone afterwards; here the transcript already is the ledger.
 //
 // THE READER RULES ARE azaria's, so any-concurrency reads both lanes the same way:

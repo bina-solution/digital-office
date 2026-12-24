@@ -5,6 +5,7 @@
 #   bash scripts/ci/step-aside --dispatch-too   # …where a hand-run (workflow_dispatch) yields to a version's proof too
 #   bash scripts/ci/step-aside --watch &        # …and beside a long step's work: asked again every STEP_ASIDE_EVERY s
 #   bash scripts/ci/step-aside --clear          # a version's proof, at the end of its jobs: its next job goes next
+#   bash scripts/ci/step-aside --newer-proof    # a version's proof, at its gates' first step: does a newer one hold it?
 #
 # WHY (DGO-1819, issues/the-versions-proof-stands-behind-office-branch-jobs-on-the-one-runner-which-has-no-queue-
 # priorities.yaml). Every workflow's jobs run on the Dell's one self-hosted runner, and GitHub has no queue
@@ -68,6 +69,14 @@
 # DGO-1797 measured a «not the head» rule taking away (above). Only EXPIRES' workflows: an APK is not covered by a newer
 # run that built nothing (re-ask's line_build). Never while watching: a run at work finishes.
 #
+# A NEWER PROOF OF THE LINE (--newer-proof, DGO-4016). The gates of a version's proof wait for the runner, then up to 45
+# minutes at its door, and on 2026-12-22 candidate 7's went on to test for two hours a tree that candidate 8, pushed
+# before they began, already held: 8 got the runner two hours and 24 minutes after its push. So at the first step of its
+# `gates`, before any work, a proof asks whether a newer push of dgo-stable holds its head and asks for the gates
+# (gates-asked reads that push's message: its `decide` waits for this same runner, so it has not answered), is not over
+# — or passed — and has no job that failed. Then this run expires, as SUPERSEDED says, and the newer one is next. A proof
+# whose gates are at work is never stopped (DGO-1619), nor is a hand-run; a newer proof that failed takes nothing away.
+#
 # WHAT NEVER STEPS ASIDE. dgo-stable without --line-too (gates-hosted, and public-copy's copy of the line). A ref that is not a branch — a tag,
 # a pull request's merge ref: it runs, and says nothing. A hand-run (workflow_dispatch) is an explicit ask: it yields
 # to a version's proof only where the workflow says --dispatch-too — the Android builds, whose runs off dgo-stable are
@@ -81,14 +90,15 @@
 # holds each decision, with curl standing in for GitHub.
 set -uo pipefail
 
-dispatch_too="" line_too="" watch="" clear=""
+dispatch_too="" line_too="" watch="" clear="" newer_asked=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dispatch-too) dispatch_too=1; shift ;;
     --line-too) line_too=1; shift ;;
     --watch) watch=1; shift ;;
     --clear) clear=1; shift ;;
-    *) echo "usage: $0 [--dispatch-too] [--line-too] [--watch] | --clear" >&2; exit 2 ;;
+    --newer-proof) newer_asked=1; shift ;;
+    *) echo "usage: $0 [--dispatch-too] [--line-too] [--watch] | --clear | --newer-proof" >&2; exit 2 ;;
   esac
 done
 
@@ -220,9 +230,14 @@ print(", ".join(str(j.get("name")) for j in json.load(sys.stdin).get("jobs") or 
   exit 0
 fi
 
+if [ -n "${newer_asked}" ] && { [ "${GITHUB_REF:-}" != "refs/heads/${PROOF_BRANCH}" ] \
+     || [ "${GITHUB_EVENT_NAME:-}" != push ] || [ "$(workflow_file)" != "${PROOF_WORKFLOW}" ]; }; then
+  decided no "--newer-proof is a version's proof's own question (a push of ${PROOF_BRANCH}, ${PROOF_WORKFLOW})"
+  exit 0
+fi
 case "${GITHUB_REF:-}" in
   "refs/heads/${PROOF_BRANCH}")
-    [ -n "${line_too}" ] || { decided no "${PROOF_BRANCH}: a version's proof never steps aside"; exit 0; }
+    [ -n "${line_too}${newer_asked}" ] || { decided no "${PROOF_BRANCH}: a version's proof never steps aside"; exit 0; }
     branch="${PROOF_BRANCH}" ;;   # --line-too: a job of the line's other workflows, behind the line's proof
   refs/heads/?*)
     branch="${GITHUB_REF#refs/heads/}" ;;
@@ -236,6 +251,7 @@ if [ -z "${repo}" ] || [ -z "${token}" ]; then
 fi
 hand=""; [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ] || hand=1
 what="office-branch job"; [ "${branch}" != "${PROOF_BRANCH}" ] || what="job of the line's ${GITHUB_WORKFLOW:-other} workflow"
+[ -z "${newer_asked}" ] || what="version's proof"
 [ -z "${hand}" ] || what="hand-run"
 run_url() { echo "${GITHUB_SERVER_URL:-https://github.com}/${repo}/actions/runs/$1"; }
 
@@ -424,6 +440,42 @@ sys.exit(0 if same and all(j.get("status") in live or j.get("conclusion") in ("s
   return 1
 }
 
+# A NEWER PROOF THAT HOLDS THIS ONE (--newer-proof, the header) → 0 with `newer` and `newer_sha` set; 1 when there is
+# none, or when an answer does not say so
+newer_proof() {
+  local body c id sha asks
+  asks="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/gates-asked"
+  [ -n "${GITHUB_SHA:-}" ] && [ -r "${asks}" ] || return 1
+  body="$(gh_api GET "repos/${repo}/actions/workflows/${PROOF_WORKFLOW}/runs?branch=${PROOF_BRANCH}&event=push&per_page=20")" || return 1
+  for c in $(printf '%s' "${body}" | OWN="${GITHUB_RUN_ID:-0}" SHA="${GITHUB_SHA}" python3 -c '
+import base64, json, os, sys
+own, sha = int(os.environ["OWN"] or 0), os.environ["SHA"]
+for r in json.load(sys.stdin).get("workflow_runs") or []:
+    if not isinstance(r.get("id"), int) or r["id"] <= own or not r.get("head_sha") or r["head_sha"] == sha:
+        continue
+    if r.get("status") == "completed" and r.get("conclusion") != "success":
+        continue                          # red, cancelled or skipped: this one may still be the green the line has
+    msg = str((r.get("head_commit") or {}).get("message") or "")
+    print("%s:%s:%s" % (r["id"], r["head_sha"], base64.b64encode(msg.encode()).decode()))' 2>/dev/null); do
+    id="${c%%:*}" sha="${c#*:}"; sha="${sha%%:*}"
+    [ "$(printf '%s' "${c##*:}" | base64 -d 2>/dev/null | bash "${asks}" --branch "${PROOF_BRANCH}" 2>/dev/null)" = true ] || continue
+    body="$(gh_api GET "repos/${repo}/actions/runs/${id}/jobs?filter=latest&per_page=100")" || continue
+    # …no job of it failed, and it does test: a trailer the workflow's own `if:` did not take skips decide and gates,
+    # and the run still ends well
+    printf '%s' "${body}" | python3 -c '
+import json, sys
+sys.exit(1 if any(j.get("conclusion") in ("failure", "cancelled", "timed_out")
+                  or (j.get("conclusion") == "skipped" and j.get("name") in ("decide", "gates"))
+                  for j in json.load(sys.stdin).get("jobs") or []) else 0)' 2>/dev/null || continue
+    body="$(gh_api GET "repos/${repo}/compare/${GITHUB_SHA}...${sha}?per_page=1")" || continue
+    printf '%s' "${body}" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("status") == "ahead" else 1)' \
+      2>/dev/null || continue
+    newer="${id}" newer_sha="${sha}"
+    return 0
+  done
+  return 1
+}
+
 expire() {   # at a job's first step: a superseded run cancels itself and never returns; any other goes on
   local wf head="${GITHUB_SHA:-}"
   [ -z "${hand}" ] || return 0                       # a hand-run is an explicit ask: never superseded
@@ -459,6 +511,14 @@ ask() {   # one question: steps aside (and never returns), or says why this job 
   decided no "a hand-run on ${branch}: it does not yield to run ${proof}"
 }
 
+if [ -n "${newer_asked}" ]; then
+  if newer_proof; then
+    step_aside "run ${newer} ($(run_url "${newer}")) proves this run's head (${GITHUB_SHA:0:9}) within its own (${newer_sha:0:9}): this run is superseded" \
+      "it owes nothing — re-ask never asks a superseded run again" superseded || exit 0
+  fi
+  decided no "${PROOF_BRANCH}: no newer proof holds this one"
+  exit 0
+fi
 if [ -z "${watch}" ]; then
   expire
   ask

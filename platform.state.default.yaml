@@ -16,7 +16,7 @@
 #
 # THE LIST BELOW is the owner's decision of 2026-09-17 — "the platform, the four business apps, the
 # office agent, and nothing else" — written out: **the platform's chassis apps marked `true` below,
-# apitools, drive, mail and bina-ds on**, and the rest off. Two amendments since:
+# apitools, drive, mail and azaria on**, and the rest off. Two amendments since:
 #   • any-concurrency ON and indox OFF (the owner, 2026-12-05, msg 3338: a fresh office should carry the
 #     timeline and not the incoming-documents app — he had to install «כל מקביל» himself). The lines below are the list and the
 # count; a number here went stale as the catalog grew («19 of 41» when it was written, 17 of 70 on
@@ -30,7 +30,8 @@
 # `data-api`, so the compiler pulled both in while this file said off; nothing that runs changed, the
 # declaration stopped lying. What a NEW office does not run of them is written as their PARTS, each named
 # off below its app: n8n's own Postgres (n8n-postgres — a new office's n8n has its own database and role on
-# the platform's sql), n8n's second worker (n8n-worker-2 — a new office has no backlog), supabase's Studio
+# the platform's sql), n8n's queue and its second worker (n8n-queue, n8n-worker-2 — a new office has no backlog:
+# n8n runs as one process and scales by `dgo apps enable n8n-queue`, DGO-4038), supabase's Studio
 # (supabase-studio — the admin screen; rest, storage and kong stay). The speech engine that was apitools' part
 # is the app hear since DGO-3808 (torch, over a gigabyte; it comes on with Meet, which uses `speech`, where apitools runs — reconcile.py resolve). A part line is a
 # disposition like an app's, and these lines reach only new offices (reconcile.py running_parts): an office
@@ -78,7 +79,8 @@ apps:
   console:          { enabled: true }
   n8n:              { enabled: false }   # provides workflow — pulled in by whoever requires it (the office agent, drive, INDOX), and the plan says so (msg 3566)
   n8n-postgres:     { enabled: false }   # part of n8n: its own Postgres 17 — a new office's n8n is on the platform's sql
-  n8n-worker-2:     { enabled: false }   # part of n8n: the second worker and its runner — a setting
+  n8n-queue:        { enabled: false }   # part of n8n: queue mode — a worker and a webhook receiver of their own; off, n8n is one process (DGO-4038)
+  n8n-worker-2:     { enabled: false }   # part of n8n: the second worker and its runner, on that queue — a setting
   notifications:    { enabled: true }
   any-concurrency:  { enabled: true }   # the office's timeline — ON in a fresh office (the owner, msg 3338: «כל מקביל לעומת זאת כן (הייתי צריך להתקין בעצמי)»)
   machine:          { enabled: true }
@@ -95,8 +97,8 @@ apps:
   drive:            { enabled: true }
   mail:             { enabled: true }
   # 2026-09-17 (owner): "בינה" — the office agent, the platform's primary app going forward. A
-  # customized DeepSeek Harness embedded in the console; see apps/bina-ds/README.md.
-  bina-ds:          { enabled: true }
+  # customized DeepSeek Harness embedded in the console; see apps/azaria/README.md. (`bina-ds` until DGO-4070.)
+  azaria:           { enabled: true }
   # 2026-11-19 (owner, DGO-2048/DGO-2101): the business's own records, the core the other apps use —
   # «זהות», the business itself (brand.v1), and «ישויות», everyone it works with (entities.v1).
   digital-assets:   { enabled: true }

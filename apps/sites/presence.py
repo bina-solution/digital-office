@@ -398,6 +398,8 @@ def shared(pages: list[dict]) -> dict:
             for k in out:
                 if r[k]:
                     out[k].setdefault(r[k], set()).add(r["path"])
+    _, names, site = site_names(pages)
+    out["names"], out["site"] = {lang: v for lang, (_, v) in names.items()}, site
     return out
 
 
@@ -445,6 +447,20 @@ def check(row: dict, share: dict, values: dict | None = None) -> dict:
     if not row["og_image"]:
         out.append(_item("no_og_image", "warn", "אין תמונת שיתוף — וואטסאפ וטלגרם יציגו את הכרטיס בלי תמונה",
                          "No share picture — WhatsApp and Telegram show the card without one"))
+    # the site's name: a page that SAYS another than its language's (DGO-3973) — one with none is not a second name
+    want, said = (share.get("names") or {}).get(row["lang"], ""), row["og_site"]
+    if want and said and said != want:
+        out.append(_item("other_site_name", "warn", f"שם האתר בכרטיס השיתוף הוא «{said}» — בעמודים בשפה הזו הוא «{want}»",
+                         f"The share card names the site «{said}» — pages in this language say «{want}»",
+                         said=said, want=want))
+    site = share.get("site") or ""
+    if site and row["has_website"] and row["site_name"] != site:
+        n = row["site_name"]
+        out.append(_item("other_website_name", "warn",
+                         "בנתונים המובנים (WebSite) " + (f"שם האתר «{n}»" if n else "אין שם לאתר") +
+                         f" — האתר כולו נקרא «{site}»",
+                         "The structured data (WebSite) " + (f"names the site «{n}»" if n else "gives no site name") +
+                         f" — the whole site is «{site}»", said=n, want=site))
     state = "bad" if any(x["sev"] == "bad" for x in out) else "warn" if out else "ok"
     return {"state": state, "items": out, "title_px": px}
 
@@ -458,6 +474,27 @@ def _home(pages: list[dict], lang: str = "") -> dict | None:
             if r["path"] == want:
                 return r
     return min(pool, key=lambda r: (r["path"].count("/"), len(r["path"])), default=None)
+
+
+def site_names(pages: list[dict]) -> tuple[dict | None, dict, str]:
+    """(the site's home, {lang: (that language's home, its name)}, the domain's name). A site's name is one per
+    language: every page in a language says its home's in og:site_name (the site's home may say it in WebSite.name
+    alone). The WebSite node is the domain itself, so every page's says the site home's name, and the other
+    languages' names are its alternateName (DGO-3973, msg 7206)."""
+    own = [r for r in pages if r["own"]]
+    home = _home(own) or _home(pages)
+    if not home:
+        return None, {}, ""
+    names = {}
+    for lang in dict.fromkeys([home["lang"]] + [r["lang"] for r in own if r["lang"]]):
+        h = home if lang == home["lang"] else _home(own, lang)
+        if h:
+            names[lang] = (h, h["og_site"] or (h["site_name"] if h is home else ""))
+    return home, names, home["site_name"] or names.get(home["lang"], (None, ""))[1]
+
+
+def _most(values: list[str]) -> str:
+    return max(dict.fromkeys(values), key=values.count) if values else ""
 
 
 def image_facts(data: bytes) -> dict:
@@ -552,23 +589,26 @@ def identity(site: dict, pages: list[dict], bundle: dict) -> dict:
     """The card above every result: the site's name in each of its languages and where it comes from, its other
     names, its mark, its share picture and the pattern its titles follow."""
     own = [r for r in pages if r["own"]]
-    home = _home(own) or _home(pages)
+    home, by_lang, domain = site_names(pages)
     if not home:
         return {}
     slots = (bundle or {}).get("slots") or {}
-    langs = list(dict.fromkeys([home["lang"]] + [r["lang"] for r in own if r["lang"]]))
     names = []
-    for lang in langs:
-        h = home if lang == home["lang"] else _home(own, lang)
-        if not h:
-            continue
+    for lang, (h, value) in by_lang.items():
         key = h["slots"].get("og_site") or (h["ld_slots"].get("site_name") if h is home else "") or ""
         mine = [r for r in own if r["lang"] == lang]
-        names.append({"lang": lang, "value": h["og_site"] or (h["site_name"] if h is home else ""), "key": key,
+        others = [r["og_site"] for r in mine if value and r["og_site"] and r["og_site"] != value]
+        names.append({"lang": lang, "value": value, "key": key,
                       "in_assets": key in slots, "page": h["path"], "pages": len(mine),
                       "mapped": sum(1 for r in mine if key and r["slots"].get("og_site") == key),
                       "ld_name": h["site_name"] if h is home else "",
-                      "ld_key": h["ld_slots"].get("site_name", "") if h is home else ""})
+                      "ld_key": h["ld_slots"].get("site_name", "") if h is home else "",
+                      # the pages in this language that SAY another name (DGO-3973): the card's warning
+                      "other": len(others), "other_name": _most(others)})
+    if names and domain:                    # the domain's name, on the home's row: every WebSite node says it
+        nodes = [r for r in own if r["has_website"]]
+        wrong = [r["site_name"] for r in nodes if r["site_name"] != domain]
+        names[0]["website"] = {"name": domain, "pages": len(nodes), "other": len(wrong), "other_name": _most(wrong)}
     og = urljoin(home["url"], home["og_image"]) if home["og_image"] else ""
     picture = _file_facts(site, og) if og else {}
     if picture:
@@ -879,6 +919,31 @@ def map_json(text: str, path: str, key: str) -> str:
     raise PresenceError(f"בנתונים המובנים של העמוד אין {path.split('.')[0]}", 409)
 
 
+def set_json(text: str, path: str, value) -> str:
+    """The page with `path` (`WebSite.name`) of its structured data set to `value` in the file itself — for a field
+    that reads no slot. Mapping it is not the way: a slot in the home's language is never applied to a page in
+    another (site_kit.fits), and the WebSite node says the home's name on every page (DGO-3973). Written as
+    site_kit writes a node: indented when it was, `</` escaped."""
+    import site_kit
+    for el in _head_elements(text):
+        if el["tag"] != "script" or (el["attrs"].get("type") or "").strip().lower() != "application/ld+json" \
+                or el["inner_end"] is None:
+            continue
+        try:
+            doc = json.loads(el["text"])
+        except ValueError:
+            continue
+        if not _nodes(doc, path.split(".")[0]):
+            continue
+        if not site_kit._json_set(doc, path, value):
+            return text
+        pretty = "\n" in el["text"].strip()
+        out = json.dumps(doc, ensure_ascii=False, indent=2 if pretty else None,
+                         separators=None if pretty else (",", ":")).replace("</", "<\\/")
+        return text[:el["inner_start"]] + out + text[el["inner_end"]:]
+    return text
+
+
 def _remote(site: dict, rel: str) -> str:
     src = public._served_dir(site)
     if not src:
@@ -1000,14 +1065,18 @@ def _set(sid: str, job: int | None = None, **kw) -> None:
         _jobs[sid] = {**_jobs.get(sid, {}), **kw}
 
 
-def _after(site: dict, urls: list[str], synced: bool) -> None:
-    """In the background: the cache takes the changed files (only when a file changed — a whole-site sync), then the
+def _after(site: dict, urls: list[str], synced: bool, first=None) -> None:
+    """In the background: `first(job)` when given (the rest of a save's pages, one at a time: True when a file
+    changed), the cache takes the changed files (only when a file changed — a whole-site sync), then the
     engines hear of the addresses. The job was started by the save (`_start`), before it wrote anything."""
     sid = site["id"]
     job = (_jobs.get(sid) or {}).get("id")            # this save's job: what follows updates it and no other
 
     def work():
+        nonlocal synced
         try:
+            if first and first(job):
+                synced = True
             if synced:
                 res = public.sync(site, force=True, wait=True)
                 _set(sid, job, sync=bool(res.get("ok")), at=int(time.time()))
@@ -1141,8 +1210,11 @@ def _settle_failed(site: dict, synced: bool, e: Exception) -> None:
 
 def save_identity(site: dict, body: dict, actor: str = "owner") -> dict:
     """POST /api/sites/<id>/presence {identity: {names: {<lang>: <name>}, alternate: [..]}} — the site's name and its
-    other names to «זהות». The name is the slot the language's home reads for og:site_name (and, on the home,
-    WebSite.name, which is where Google takes the site name from); a site with none gets one, mapped on that home."""
+    other names to «זהות». A name is one per language (DGO-3973, msg 7206): the slot the language's home reads for
+    og:site_name (and, on the home, WebSite.name, which is where Google takes the site name from); a site with none
+    gets one, mapped on that home. Every other page of the language is made to say it too, in the background, and
+    every WebSite node that reads no slot says the domain's name, the home's; the other languages' names join the
+    site's other names (WebSite.alternateName). Never one name for all languages."""
     ident = body if isinstance(body, dict) else {}
     sid = site["id"]
     with _lock(sid):
@@ -1153,6 +1225,7 @@ def save_identity(site: dict, body: dict, actor: str = "owner") -> dict:
             raise PresenceError("לאתר אין עמודים בעותק של הלשכה", 409)
         by_path = {r["path"]: r for r in pages}
         puts, edits, urls = [], {}, set()       # puts: (key, words, kind, lang of a new slot, label)
+        chosen = {}                             # lang → (its slot, its name): what its pages are made to say
         for lang, value in (ident.get("names") or {}).items():
             entry = next((n for n in card["names"] if n["lang"] == lang), None)
             if not entry:
@@ -1174,12 +1247,22 @@ def save_identity(site: dict, body: dict, actor: str = "owner") -> dict:
                 puts.append((entry["ld_key"], value, "text", lang, ("", "")))
             urls |= {r["url"] for r in pages if r["own"] and r["slots"].get("og_site") in (key, entry["ld_key"])}
             urls.add(by_path[home]["url"])
+            chosen[lang] = (key, value)
+        # the domain has one name, its home language's; each other language's name is one of its other names
+        final = {**{n["lang"]: n["value"] for n in card["names"]}, **{k: v for k, (_, v) in chosen.items()}}
+        domain = final.get(card["names"][0]["lang"], "") if card["names"] else ""
+        lines = None
         if "alternate" in ident:
             alt = ident["alternate"]
             lines = [_clean(x, "name") for x in (alt if isinstance(alt, list) else str(alt).splitlines())]
             lines = [x for x in dict.fromkeys(lines) if x]
             if not lines:                   # «זהות» keeps no empty version of a slot (it answers 400)
                 raise PresenceError("השאירו לפחות שם נוסף אחד — «זהות» לא שומרת רשימה ריקה", 400)
+        can_alt = card["alternate"]["key"] or (card["alternate"]["website"] and not built(site))
+        base = lines if lines is not None else list(card["alternate"]["value"])
+        more = [v for v in dict.fromkeys(final.values()) if v and v != domain and v not in base] if can_alt else []
+        if lines is not None or (chosen and more):
+            lines = base + more
             key = card["alternate"]["key"]
             if not key:
                 if not card["alternate"]["website"]:
@@ -1193,7 +1276,14 @@ def save_identity(site: dict, body: dict, actor: str = "owner") -> dict:
         if edits and built(site):
             raise PresenceError("האתר נבנה מקוד המקור שלו — המיפוי לשם האתר מתחבר במקור, לא כאן", 409,
                                 fields=sorted({e[0] for v in edits.values() for e in v}))
-        _start(sid, "identity")
+        # the rest of the pages, in the background as «חבר את כולם» is (one at a time, alone): a built site's pages
+        # change in its source, and the card's warning counts the ones that say another name
+        rest = [] if built(site) else _name_todo(site, pages, chosen, domain, lines, edits)
+        urls |= {r["url"] for r, _ in rest}
+        if rest:
+            _start(sid, "connect", total=len(rest), count=0, failed=[])
+        else:
+            _start(sid, "identity")
         changed = asked = False
         try:
             for rel, todo in edits.items():
@@ -1215,10 +1305,63 @@ def save_identity(site: dict, body: dict, actor: str = "owner") -> dict:
         forget(sid)
         store.event(sid, "presence", "«חיפוש ושיתוף»: זהות האתר נשמרה ב«זהות»",
                     {"actor": actor, "slots": [w["key"] for w in wrote], "file": changed})
-        _after(site, sorted(urls), changed)
+        _after(site, sorted(urls), changed, (lambda job: _name_pass(site, rest, job)) if rest else None)
         # a name already mapped changes its slot alone: live at once only where the office applies «זהות» as it serves
-        return {"ok": True, "slots": wrote, "file": changed, "sync": "running" if changed else "none",
-                "urls": len(urls), "live": "now" if served_at_once(site) else ("sync" if changed else "publish")}
+        writes = changed or bool(rest)
+        return {"ok": True, "slots": wrote, "file": changed, "sync": "running" if writes else "none",
+                "urls": len(urls), "pages": len(rest),
+                "live": "now" if served_at_once(site) else ("sync" if writes else "publish")}
+
+
+def _name_todo(site: dict, pages: list[dict], chosen: dict, domain: str, alternate: list | None,
+               edits: dict) -> list[tuple[dict, list]]:
+    """The pages a name save must still write, each with what it is missing (DGO-3973): a page in a saved language
+    reads its language's name for og:site_name (mapped, and its words written in the file too); a WebSite node that
+    reads no slot says the domain's name and, when they are saved now, its other names. A field a slot carries, or
+    one the save maps on the home itself, is the slot's — except where «זהות» is not applied as the site is served,
+    and the file must say the words."""
+    at_once = served_at_once(site)
+    out = []
+    for r in pages:
+        if not r["own"]:
+            continue
+        planned = {e[0] for e in edits.get(r["path"], [])}
+        ops = []
+        got = chosen.get(r["lang"])
+        if got and "og_site" not in planned and (r["slots"].get("og_site") != got[0] or
+                                                 (not at_once and r["og_site"] != got[1])):
+            ops.append(("og_site", got[0], got[1]))
+        if r["has_website"]:
+            if domain and r["site_name"] != domain and not r["ld_slots"].get("site_name") \
+                    and "json:WebSite.name" not in planned:
+                ops.append(("json", "WebSite.name", domain))
+            if alternate is not None and r["alternate"] != alternate and not r["ld_slots"].get("alternate") \
+                    and "json:WebSite.alternateName" not in planned:
+                ops.append(("json", "WebSite.alternateName", alternate))
+        if ops:
+            out.append((r, ops))
+    return out
+
+
+def _name_pass(site: dict, todo: list[tuple[dict, list]], job) -> bool:
+    """`_name_todo`'s pages, one at a time through the machine's door: one that cannot be read or written is said
+    and skipped, never the end of the ones already written. True when a file changed (the sync then takes them)."""
+    sid = site["id"]
+    n, failed = 0, []
+    for i, (r, ops) in enumerate(todo, 1):
+        def change(text: str, ops=ops) -> str:
+            for kind, a, b in ops:
+                text = set_json(text, a, b) if kind == "json" else map_field(text, kind, a, b)
+            return text
+        try:
+            with _lock(sid):
+                if _rewrite(site, r["path"], change):
+                    n += 1
+        except (PresenceError, machines.MachineError) as e:
+            failed.append({"page": r["path"], "why": getattr(e, "message", "") or str(e)})
+        _set(sid, job, count=i, failed=failed[:20])
+    _set(sid, job, changed=n)
+    return bool(n)
 
 
 def connect_name(site: dict, lang: str, actor: str = "owner") -> dict:

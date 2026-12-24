@@ -24,6 +24,7 @@ const constOf = (name) => (src.match(new RegExp(`^const ${name} = .*;$`, "m")) |
 const constLines = (name) => (src.match(new RegExp(`^const ${name} = [\\s\\S]*?;$`, "m")) || [""])[0];
 const parts = {
   CENTER_GO: constOf("CENTER_GO"), CENTER_VIDEO: constOf("CENTER_VIDEO"), HOME_BAR_AGENT: constOf("HOME_BAR_AGENT"), kindOf: constOf("kindOf"),
+  HOME_BAR_RECORDER: constOf("HOME_BAR_RECORDER"), recorderOf: constOf("recorderOf"),
   ownHerd: constOf("ownHerd"), remoteInfo: fnOf("remoteInfo"), rather: fnOf("rather"), homeModel: fnOf("homeModel"),
   remoteTip: fnOf("remoteTip"), brandSvg: fnOf("brandSvg"), homeBar: fnOf("homeBar"),
   AZARIA_MARK: constLines("AZARIA_MARK"),   // homeBar's composer draws it since a2b4b0972
@@ -79,6 +80,11 @@ check("the camera stands beside the mic, as the demo's (msg 2392): two actions, 
   [...bar([agent(), T("t-rec", { tab: "center", icon: "mic" })]).matchAll(/class="(hb-act[^"]*)"[^>]*><svg data-icon="([^"]+)"/g)].map((m) => `${m[1]}:${m[2]}`),
   ["hb-act:mic", "hb-act hb-vid:video"]);
 check("no centre app: no camera either", bar([agent()]).includes("hb-vid"), false);
+// a phone reads `tab` from its own copy of the manifests and carries those of what it runs only (msg 7651)
+check("the recorder another DGO gave, with no `tab`: the mic and the camera, on the tile the dock opens",
+  hrefs(bar([agent(), H("recorder", "hp-laptop")])), [`#/m/${AGENT}`, "#/m/recorder.hp-laptop/go", "#/m/recorder.hp-laptop/video"]);
+check("…and the app that asks for the centre comes before it",
+  hrefs(bar([agent(), H("recorder", "hp-laptop"), T("t-rec", { tab: "center" })]))[1], "#/m/t-rec/go");
 
 console.log(`test_home_bar: ${bad ? bad + " FAILED" : "ok"}`);
 process.exit(bad ? 1 : 0);

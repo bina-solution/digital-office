@@ -75,7 +75,7 @@
   // (OfficeActivity.open). On the owner's phone the link did nothing (msg 6121, DGO-3805), while his app HAS the
   // screen: the refusal on that same page, «מדליקים אותה במסך «הטלפון» שבמכשיר (הגדרות ← נגישות)», is Phone.java's,
   // which came with PhoneActivity in one commit (cd8d8205b). This page runs inside the console's frame, and the one
-  // difference from the office's dgo:// links that do open from that frame (packaging/dgo/internal/serve/serve.go,
+  // difference from the office's dgo:// links that do open from that frame (platform-base/app-management/core/serve.go,
   // dgo://status) is target="_top": the TOP frame goes to the address. On a phone only — on a computer the link
   // has nowhere to go, and Firefox would put its error page over the whole console.
   // When the screen still does not open, the page says so where the link is, with the way that needs no link

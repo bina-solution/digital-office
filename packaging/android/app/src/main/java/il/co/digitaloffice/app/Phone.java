@@ -58,7 +58,7 @@ import java.util.concurrent.TimeUnit;
  * built without cgo) answers /a/phone/ — who may ask, what was asked, the log — but it holds no Android
  * permission and can touch nothing of the device. This is the one thing only the app can be: a socket in the
  * core's own directory (files/run, the app's alone — whatever connects is this app) where the core asks one
- * thing a connection, a line of JSON, and gets a line back (packaging/dgo/internal/phone):
+ * thing a connection, a line of JSON, and gets a line back (apps/phone/core):
  *
  * <pre>
  *   → {"op": "sms.send", "to": "…", "text": "…"}
@@ -315,7 +315,7 @@ final class Phone implements Closeable {
     /**
      * The name servers of the network the phone is on now. The core is Go with no libc under it: it would read
      * /etc/resolv.conf, Android has none, and every lookup would go to 127.0.0.1:53 where nothing listens — so
-     * the core asks here before each lookup (internal/phone/names.go), and a phone that moved from Wi-Fi to the
+     * the core asks here before each lookup (apps/phone/core/names.go), and a phone that moved from Wi-Fi to the
      * cellular network is answered with that network's servers.
      */
     private Answer nameServers() throws JSONException {

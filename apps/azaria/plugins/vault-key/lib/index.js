@@ -47,7 +47,7 @@ export const Config = z.object({
   /** The connections app on the office network. */
   vaultUrl: z.string().default('http://connections:8990'),
   /** This app's compose service — the broker grants only what it declares, and refuses a mismatch. */
-  service: z.string().default('bina-ds'),
+  service: z.string().default('azaria'),
   /** How long one connection's lease is reused. Short: a rotation should reach the next few requests. */
   cacheSeconds: z.number().min(0).default(30),
   /** One lease's whole timeout. */

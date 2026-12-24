@@ -36,7 +36,7 @@
 <button class="btn" type="submit">כניסה</button>
 </form>
 {{/* the other way in, where the office can mail or chose Telegram (code.go, DGO-2632): the same return-to rides along */}}
-{{if .CodeOn}}<p class="xn-sub"><a href="/code?rd={{.ReturnTo}}&amp;st={{.State}}">כניסה עם קוד {{if and .CodeMail .CodeTg}}במייל / בטלגרם{{else if .CodeTg}}בטלגרם{{else}}במייל{{end}}</a></p>{{end}}
+{{if .CodeOn}}<p class="xn-sub"><a href="/code?rd={{.ReturnTo}}&amp;st={{.State}}&amp;as=other">כניסה עם קוד {{if and .CodeMail .CodeTg}}במייל / בטלגרם{{else if .CodeTg}}בטלגרם{{else}}במייל{{end}}</a></p>{{end}}
 {{/* after the form, so the field is there when it runs: a deep link's `#…` goes back on the return-to (DGO-569) */}}
 <script src="/ui/return.js?v={{js}}"></script>
 <script src="/ui/reveal.js?v={{reveal}}"></script>
@@ -84,7 +84,7 @@
 {{end}}
 </form>
 {{end}}
-<p class="xn-sub"><a href="/login?rd={{.ReturnTo}}&amp;st={{.State}}">כניסה עם סיסמה</a></p>
+<p class="xn-sub"><a href="/login?rd={{.ReturnTo}}&amp;st={{.State}}&amp;as=other">כניסה עם סיסמה</a></p>
 {{template "bottom"}}{{end}}
 
 {{define "logout"}}{{template "top" (head "יציאה" "")}}
@@ -158,7 +158,8 @@
 <form method="post" action="/account" class="xn-row">
 <input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="do" value="signout">
 <button class="xn-small" type="submit">ניתוק כל הדפדפנים האחרים</button>
-</form></section>
+</form>
+<p class="xn-sub"><a href="/login?as=other">כניסה עם חשבון אחר</a></p></section>
 <script src="/ui/reveal.js?v={{reveal}}"></script>
 {{template "bottom"}}{{end}}
 

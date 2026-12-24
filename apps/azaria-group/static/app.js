@@ -74,7 +74,36 @@
     sel.value = cur === "off" ? "off" : (cur || "");
     const where = cur === "off" ? "עזריה עצמה, על מודל ברירת המחדל שלה" : "המודל: /" + (cur || "opus") + " (ברירת המחדל)";
     $("#model-note").textContent = where + " · כמו «הגדר מודל <שם>» בקבוצה — הדלת נגזרת ממנו";
+    drawEffort(az);
     drawProviders(az);
+  }
+  // «המאמץ של שיחה חדשה» (DGO-3976): azaria.effort, the setting «הגדר מאמץ <רמה>» writes in the group; nothing chosen is
+  // Extra. Under it, one tap gives the model and the effort set here to every session that runs now (api/apply; the
+  // relay does it one session after another, and api/status → apply says what became of it).
+  function drawEffort(az) {
+    const cur = az.effort || "xhigh";
+    $$("#effort-seg button").forEach((b) => b.classList.toggle("on", b.dataset.v === cur));
+    $("#effort-note").textContent = "כל שיחה חדשה בלשכה מתחילה בו" + (az.effort ? "" : " (ברירת המחדל)") + " · כמו «הגדר מאמץ <רמה>» בקבוצה";
+  }
+  function drawApply(st) {
+    const ask = st && st.asked, last = st && st.last, some = last && !last.error && ((last.changed || []).length || last.same || (last.failed || []).length);
+    $("#apply-btn").disabled = !!ask;
+    $("#apply-note").textContent = ask ? "מחליף אותן אחת אחרי השנייה…"
+      : last && last.error ? "הפעם האחרונה לא הצליחה: הנתב של Claude לא ענה. אפשר לנסות שוב"
+      : some ? `בשעה ${hhmm(last.at)}: ${(last.changed || []).length} הוחלפו, ${last.same || 0} כבר היו כך` + ((last.failed || []).length ? ` · לא הוחלפו: ${last.failed.join(", ")}` : "")
+      : last ? `בשעה ${hhmm(last.at)} לא רצה אף שיחה של Claude`
+      : "המודל והמאמץ שכאן, גם בשיחות של Claude שכבר רצות";
+  }
+  async function applyNow() {
+    $("#apply-btn").disabled = true;
+    try { drawApply({ asked: (await api("api/apply", {})).ask }); }
+    catch (e) { toast("לא נשלח: " + e.message); $("#apply-btn").disabled = false; return; }
+    for (let i = 0; i < 400; i++) {                       // as long as the ask is kept (efforts.APPLY_TTL_S)
+      await new Promise((r) => setTimeout(r, 4500));
+      const st = await api("api/status").then((s) => s.apply, () => null);     // a look that failed: the next one says
+      if (st) drawApply(st);
+      if (st && !st.asked) return;
+    }
   }
   // «ספק לכל מודל» (DGO-3908): azaria.providers — the provider «היי <מודל>» goes to when none is said; the same
   // setting «הגדר ספק <מודל> <ספק>» writes in the group. "" deletes one row; the server merges the rest.
@@ -499,6 +528,7 @@
     if (win) save({ updates: { window: /^\d+$/.test(win.value) ? Number(win.value) : win.value } },
       "נשמר: לכל היותר הודעה אחת כל " + win.value + " דקות");
   });
+  $("#apply-btn").addEventListener("click", applyNow);
   $("#model-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const m = $("#model-in").value.trim();
@@ -792,6 +822,7 @@
       lastFeed = fd.messages || [];
       drawStatus(st); drawSetup(st.setup); drawFeed(lastFeed); drawDesk(dk.open || []); drawPeople(lastFeed);
       lastModels = st.models || []; drawSettings();      // the «מי עונה בקבוצה» list, from the relay's own menu
+      drawApply(st.apply);
       // while a step is open the relay looks at the bot every 20 s: a group the bot was just added to shows in seconds
       clearTimeout(setupTimer);
       if (st.setup && st.setup.needed) setupTimer = setTimeout(load, 10000);

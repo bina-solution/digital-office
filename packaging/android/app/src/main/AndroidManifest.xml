@@ -94,21 +94,6 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="false" />
 
-        <!-- «היישומים» (DGO-2995): every app of the office with where it runs — here, at a linked office, or
-             at a public door — and the two the owner named on the phone: «סודות» and «הרחבת לשכה». A page of
-             the office reaches it as dgo://apps, as it reaches the status screen as dgo://status. -->
-        <activity
-            android:name=".AppsActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="dgo" android:host="apps" />
-            </intent-filter>
-        </activity>
-
         <!-- «הטלפון» (DGO-3686): what the owner gives his office of this phone — messages, calls, its operation.
              A page of the office reaches it as dgo://phone. -->
         <activity

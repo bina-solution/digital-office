@@ -40,8 +40,8 @@ the repo alone, and it catches this whole class. To verify the live half:
 Exit 0 = every profile knob is plumbed. Exit 1 = at least one cannot reach any container.
 
 NUMBERING (2026-08-06): moved off G31, which `layer0-lint.py` also declared. `layer0-lint`
-stays: it is referenced in GATES.md, scripts/ci/gates.sh and .github/workflows/ci-verify.yml
-(5 references), while this gate is referenced in NONE of them — so this was the one that
+stays: it was referenced in GATES.md, scripts/ci/gates.sh and .github/workflows/ci-verify.yml
+(5 references, before DGO-3389), while this gate was in NONE of them — so this was the one that
 could move for the cost of a single line. That it was unwired was its own finding, and it was
 closed the same way: `unwired_gates()` caught it on 2026-08-09 and it was wired into
 `scripts/refactor/run-gates.py`. What did NOT move with the declaration was the number this

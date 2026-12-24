@@ -7,7 +7,7 @@ needs a container uses it as a dependency. This is D2 of [packaging/native-plan.
 **What it provides:** `container-runtime`. **Who requires it:** every app whose manifest declares `compose`.
 No manifest says so: the compiler implies it where the resolver reads `use[]` — `uses_of()` in
 [reconcile.py](../../platform/manager/reconcile.py), `usesOf()` in its Go twin
-([resolve.go](../../packaging/dgo/internal/compiler/resolve.go)). An app that provides the runtime, or declares
+([resolve.go](../../platform/golib/compiler/resolve.go)). An app that provides the runtime, or declares
 its own use of it, is read as written. So enabling any container app pulls `containers` in, as a database
 app pulls `postgres` in.
 

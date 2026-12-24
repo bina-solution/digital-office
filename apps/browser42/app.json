@@ -30,7 +30,6 @@
       "token_readers": [
         "newsflow",
         "azaria-group",
-        "bina-ds",
         "azaria"
       ]
     }

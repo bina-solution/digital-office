@@ -56,7 +56,8 @@ import urllib.parse
 import urllib.request
 
 SERVER_NAME = "azaria-tools"
-APP_CHANGES = ("app_enable", "app_disable", "app_install")
+# `dgo` is that office's command line (claude-connect, DGO-4062) — every change at once, so it is left out the same way
+APP_CHANGES = ("app_enable", "app_disable", "app_install", "dgo")
 LINKED_REFUSAL = ("a change to another office's apps goes through that office — this session reaches {door}, "
                   "which is not this office's own door, so {tool} is not offered here")
 TOKEN_RE = re.compile(r"dgo_mcp_[A-Za-z0-9]{16,64}")

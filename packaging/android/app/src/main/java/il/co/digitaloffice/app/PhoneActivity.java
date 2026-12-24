@@ -154,7 +154,7 @@ public class PhoneActivity extends Activity {
         return row;
     }
 
-    // ── the screens' own look (AppsActivity, StatusActivity) ───────────────────────────────────────
+    // ── the screens' own look (StatusActivity) ───────────────────────────────────────
 
     private GradientDrawable round(int fill, int stroke, int radiusDp) {
         GradientDrawable d = new GradientDrawable();

@@ -4,7 +4,7 @@
 
 The compiler wrote the office's desired state with `write_text`: the file truncated first, then filled. A
 reader in between (`render`, the console, the link's catalog) saw an office with no apps, and a write that
-failed half way left the file EMPTY. Its native twin (packaging/dgo internal/compiler/writers.go) always
+failed half way left the file EMPTY. Its native twin (platform/golib/compiler/writers.go) always
 replaced the file under data/.locks/platform.state. What this holds, on synthetic files only:
   * a write replaces the file (a new inode), keeps its mode, and leaves nothing beside it;
   * a write that fails half way — a text that cannot be encoded — leaves the OLD file whole;
@@ -70,14 +70,14 @@ def test_a_write_replaces_the_file_and_keeps_its_mode():
 
 
 def test_a_new_app_with_a_long_id_is_a_row_a_yaml_reader_parses():
-    # an id of 17 characters filled the 20-column key and was written `bina-claude-willi:{ …` — the Dell's state
+    # an id of 17 characters filled the 20-column key and was written `bina-claude-third:{ …` — the Dell's state
     # stopped parsing at the first instance of a Claude Desktop for a client (2026-12-05, DGO-2868)
     import yaml
     d, state = _repo()
-    assert rc.set_disposition("bina-claude-willi", "disabled", by="cli", create=True) is True
+    assert rc.set_disposition("bina-claude-third", "disabled", by="cli", create=True) is True
     text = state.read_text(encoding="utf-8")
-    assert "  bina-claude-willi: { state: disabled, by: cli }   # added by cli\n" in text
-    assert yaml.safe_load(text)["apps"]["bina-claude-willi"] == {"state": "disabled", "by": "cli"}
+    assert "  bina-claude-third: { state: disabled, by: cli }   # added by cli\n" in text
+    assert yaml.safe_load(text)["apps"]["bina-claude-third"] == {"state": "disabled", "by": "cli"}
     assert rc.set_disposition("meet", "disabled", by="cli", create=True) is True       # a short id: its column, as ever
     assert "  meet:             { state: disabled, by: cli }   # added by cli\n" in state.read_text(encoding="utf-8")
 

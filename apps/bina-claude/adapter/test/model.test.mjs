@@ -110,7 +110,7 @@ async function adapter(extra = {}) {
   };
   const calls = () => { try { return fs.readFileSync(path.join(root, "calls.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
   const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(100); } return false; };
-  return { call, calls, until, log: () => err, stop: () => child.kill("SIGKILL") };
+  return { call, calls, until, desk, log: () => err, stop: () => child.kill("SIGKILL") };
 }
 
 test("a new session the app recorded on its model is the session asked", async (t) => {
@@ -342,4 +342,248 @@ test("a start whose message names no model goes on the office's as last read —
   assert.ok([201, 202].includes(r.status), JSON.stringify(r.json) + a.log());   // at once, or through the line
   assert.ok(await a.until(() => a.calls().some((c) => c.verb === "new")), a.log());
   assert.equal(a.calls().find((c) => c.verb === "new").asked, "claude-opus-5-5", "the office's model, though its promise had none");
+});
+
+// A MODEL THE APP MARKS DISABLED (DGO-3982, DGO-3967). Claude Code's cache lists claude-opus-5-6 while the app's own
+// ~/.claude.json says «Opus 5.6 (disabled)» — «Update to 2.1.354+ to use Opus 5.6» (the HP, 2026-12-22 20:52Z). Listed
+// all the same, «opus» resolved to it and every start cost ~18 s at the model menu and the owner's message. It is not
+// the catalog's: a family is the newest the app runs, and a caller that names it is refused at once — never started on
+// another, never the drive's to find out.
+const MARK = { value: "cc-update-required-1", label: "Opus 5.6 (disabled)", description: "Update to 2.1.354+ to use Opus 5.6", disabled: true };
+function appSays(desk, marks = [MARK]) {
+  fs.writeFileSync(path.join(desk, ".claude", "cache", "model-catalog", "x-ccd.json"), JSON.stringify({ catalog: { config: { models: [
+    { id: "claude-opus-5-6", name: "Opus 5.6", section: "main" }, { id: "claude-opus-5-5", name: "Opus 5.5", section: "main" },
+    { id: "claude-haiku-5-5", name: "Haiku 5.5", section: "main" }] } } }));
+  if (marks === null) fs.rmSync(path.join(desk, ".claude.json"), { force: true });
+  else fs.writeFileSync(path.join(desk, ".claude.json"), typeof marks === "string" ? marks : JSON.stringify({ numStartups: 7, additionalModelOptionsCache: marks }));
+}
+const listed = async (a) => (await a.call("/v1/models")).json.models.map((m) => m.id);
+
+test("a model the app marks disabled is not in the catalog, and its family is the newest the app runs", async (t) => {
+  const g = await groupAt("opus");
+  const a = await adapter({ BINA_CLAUDE_OFFICE_MODEL_URL: g.url, BINA_CLAUDE_OFFICE_MODEL_EVERY_MS: "200" });
+  t.after(() => { a.stop(); g.close(); });
+  appSays(a.desk);
+  assert.deepEqual(await listed(a), ["claude-opus-5-5", "claude-haiku-5-5"]);
+  const r = await a.call("/v1/sessions", { text: "היי" });
+  assert.equal(r.status, 201, JSON.stringify(r.json) + a.log());
+  assert.equal(a.calls()[0].asked, "claude-opus-5-5", "the group's «opus»: the newest Opus the app runs");
+  const m = await a.call("/v1/models");
+  assert.deepEqual([m.json.default.model, m.json.default.from], ["claude-opus-5-5", "the office's model «opus»"]);
+});
+
+test("a caller that names a disabled model is refused at once, in the app's own words — never started on another", async (t) => {
+  const g = await groupAt("opus");
+  const a = await adapter({ BINA_CLAUDE_OFFICE_MODEL_URL: g.url });
+  t.after(() => { a.stop(); g.close(); });
+  appSays(a.desk);
+  for (const model of ["claude-opus-5-6", "claude-opus-5-6[1m]"]) {
+    const r = await a.call("/v1/sessions", { text: "היי", model });
+    assert.deepEqual([r.status, r.json.code], [409, "not-sent"], JSON.stringify(r.json));
+    assert.equal(r.json.error, `the model ${model} is not in the app's catalog here: the Claude app marks Opus 5.6 disabled ` +
+                               "(«Update to 2.1.354+ to use Opus 5.6») — nothing was sent on another");
+    // the group reads a refusal's words for a model the picker has not (route.py NOT_OFFERED): these are such words
+    assert.match(r.json.error, /could not be set \((?:no model named|the button reads)|is not in the app's catalog/);
+  }
+  const set = await a.call(`/v1/sessions/${BUSY}/model`, { model: "claude-opus-5-6" });
+  assert.deepEqual([set.status, set.json.code], [409, "not-sent"], JSON.stringify(set.json));
+  await sleep(300);
+  assert.deepEqual(a.calls().map((c) => c.verb), [], "the drive was never called: no start, no menu");
+  const ok = await a.call("/v1/sessions", { text: "היי", model: "claude-opus-5-5" });
+  assert.equal(ok.status, 201, JSON.stringify(ok.json) + a.log());
+  assert.equal(a.calls().find((c) => c.verb === "new").asked, "claude-opus-5-5", "one the app runs, named: as asked");
+});
+
+test("the mark gone — the app updated — the model is the catalog's again at the next read", async (t) => {
+  const a = await adapter();
+  t.after(() => a.stop());
+  appSays(a.desk);
+  assert.deepEqual(await listed(a), ["claude-opus-5-5", "claude-haiku-5-5"]);
+  appSays(a.desk, []);
+  assert.deepEqual(await listed(a), ["claude-opus-5-6", "claude-opus-5-5", "claude-haiku-5-5"]);
+  const r = await a.call("/v1/sessions", { text: "היי", model: "claude-opus-5-6" });
+  assert.equal(r.status, 201, JSON.stringify(r.json) + a.log());
+  assert.equal(a.calls().find((c) => c.verb === "new").asked, "claude-opus-5-6");
+});
+
+test("only a mark that says disabled and names a listed model takes one out; a file that does not read keeps the last read", async (t) => {
+  const a = await adapter();
+  t.after(() => a.stop());
+  const all = ["claude-opus-5-6", "claude-opus-5-5", "claude-haiku-5-5"];
+  // …and a label that ends in another parenthetical names that, never the plain model (the reader): «Opus 5.6 (1M
+  // context)» disabled leaves Opus 5.6 the app's; nor is «Opus 5» the start of «Opus 5.5»
+  for (const marks of [null, [{ ...MARK, disabled: false }], [{ ...MARK, disabled: "true" }], [{ ...MARK, label: "Sonnet 5.6 (disabled)" }],
+                       [{ ...MARK, label: "Opus 5.6 (1M context)" }], [{ ...MARK, label: "Opus 5.6 (update required)" }],
+                       [{ ...MARK, label: "Opus 5 (disabled)" }], [{ ...MARK, label: "Opus 5.6 (disabled) (beta)" }],
+                       [{ disabled: true }], [null, 7, "x"], { not: "a list" }, "[]", "7", "null"]) {
+    appSays(a.desk, marks);
+    assert.deepEqual(await listed(a), all, JSON.stringify(marks));
+  }
+  for (const label of ["Opus 5.6 (disabled)", "Opus 5.6", "  opus 5.6  (DISABLED) "]) {
+    appSays(a.desk, [{ label, disabled: true }]);
+    assert.deepEqual(await listed(a), all.slice(1), label);
+  }
+  appSays(a.desk, '{"additionalModelOptionsCache": [');       // caught mid-write: what was last read stands
+  assert.deepEqual(await listed(a), all.slice(1));
+  // …and one that did not parse is read once per stamp, not at every question (14 ms each on the real file): the same
+  // stamp with other words in it — put in place whole, by a rename — is not read again
+  const f = path.join(a.desk, ".claude.json"), T = 1700000000;
+  const put = (words) => { fs.writeFileSync(`${f}.new`, words); fs.utimesSync(`${f}.new`, T, T); fs.renameSync(`${f}.new`, f); };
+  put('{"additionalModelOptionsCache": [');
+  assert.deepEqual(await listed(a), all.slice(1));
+  put("{}".padEnd(fs.statSync(f).size, " "));
+  assert.deepEqual(await listed(a), all.slice(1), "the stamp it failed on is not read again");
+  const r = await a.call("/v1/sessions", { text: "היי", model: "claude-opus-5-6" });
+  assert.equal(r.status, 409, JSON.stringify(r.json));
+  assert.match(r.json.error, /marks Opus 5\.6 disabled — nothing was sent on another$/, "a mark with no words of the app's: none quoted");
+  appSays(a.desk, null);                                      // no such file: nothing is marked
+  assert.deepEqual(await listed(a), all);
+});
+
+// THE DGO'S OWN MODEL, MARKED DISABLED (the reader). With the group on «claude/claude-opus-5-6» the office's model named
+// nothing the app runs, and a start that named no model answered 201 on whatever the New page showed — a model nobody
+// chose, said only in the adapter's log. It is refused as a start that names the model is, and /v1/models says why.
+const DGO_OFF = "the DGO's model «claude/claude-opus-5-6» is claude-opus-5-6, and the model claude-opus-5-6 is not in the app's catalog here: " +
+                "the Claude app marks Opus 5.6 disabled («Update to 2.1.354+ to use Opus 5.6») — nothing was sent on another";
+test("the DGO's own model marked disabled: a start that names none is refused in those words — never opened on the app's own", async (t) => {
+  const g = await groupAt("claude/claude-opus-5-6");
+  const a = await adapter({ BINA_CLAUDE_OFFICE_MODEL_URL: g.url, BINA_CLAUDE_OFFICE_MODEL_EVERY_MS: "200" });
+  t.after(() => { a.stop(); g.close(); });
+  appSays(a.desk);
+  const r = await a.call("/v1/sessions", { text: "היי" });
+  assert.deepEqual([r.status, r.json.code, r.json.error], [409, "not-sent", DGO_OFF], JSON.stringify(r.json) + a.log());
+  assert.match(r.json.error, /could not be set \((?:no model named|the button reads)|is not in the app's catalog/);   // route.py NOT_OFFERED
+  const p = await a.call("/v1/sessions", {});                 // a promise that names none: the same
+  assert.deepEqual([p.status, p.json.code], [409, "not-sent"], JSON.stringify(p.json));
+  await sleep(300);
+  assert.deepEqual(a.calls().map((c) => c.verb), [], "the drive was never called: nothing opened on the app's own");
+  const d = (await a.call("/v1/models")).json.default;
+  assert.deepEqual([d.model, d.from, d.disabled], ["claude-opus-5-6", "the office's model «claude/claude-opus-5-6»", "Update to 2.1.354+ to use Opus 5.6"]);
+  assert.match(a.log(), /the DGO's model is «claude\/claude-opus-5-6» → claude-opus-5-6, which the Claude app marks disabled/);
+  const ok = await a.call("/v1/sessions", { text: "היי", model: "claude-haiku-5-5" });
+  assert.equal(ok.status, 201, JSON.stringify(ok.json) + a.log());
+  assert.equal(a.calls().find((c) => c.verb === "new").asked, "claude-haiku-5-5", "one that names a model the app runs: as asked");
+});
+
+test("a promise that named no model while the group had none is not started on the app's own either — and starts once the DGO's model is one the app runs", async (t) => {
+  const g = await groupAt("off");
+  const a = await adapter({ BINA_CLAUDE_OFFICE_MODEL_URL: g.url, BINA_CLAUDE_OFFICE_MODEL_EVERY_MS: "200" });
+  t.after(() => { a.stop(); g.close(); });
+  appSays(a.desk);
+  const p = await a.call("/v1/sessions", {});                 // a promise: its settings fixed now, «off» — none
+  assert.match(p.json.id, /^pending-/, JSON.stringify(p.json));
+  g.model = "claude/claude-opus-5-6";
+  await sleep(300);
+  await a.call("/v1/models");
+  assert.ok(await a.until(async () => (await a.call("/v1/models")).json.default.disabled), a.log());
+  const r = await a.call(`/v1/sessions/${p.json.id}/messages`, { text: "היי" });
+  assert.deepEqual([r.status, r.json.code, r.json.error], [409, "not-sent", DGO_OFF], JSON.stringify(r.json) + a.log());
+  assert.deepEqual(a.calls().map((c) => c.verb), [], "nothing typed, nothing opened");
+  g.model = "opus";                                           // the DGO's word is a family now: the newest the app runs
+  await sleep(300);
+  await a.call("/v1/models");
+  assert.ok(await a.until(async () => (await a.call("/v1/models")).json.default.model === "claude-opus-5-5"), a.log());
+  const again = await a.call(`/v1/sessions/${p.json.id}/messages`, { text: "היי" });
+  assert.ok([201, 202].includes(again.status), JSON.stringify(again.json) + a.log());
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "new")), a.log());
+  assert.equal(a.calls().find((c) => c.verb === "new").asked, "claude-opus-5-5", "the promise is started as any other, on the office's");
+});
+
+test("a family whose every model the app marks disabled is refused as its newest", async (t) => {
+  const g = await groupAt("opus");
+  const a = await adapter({ BINA_CLAUDE_OFFICE_MODEL_URL: g.url, BINA_CLAUDE_OFFICE_MODEL_EVERY_MS: "200" });
+  t.after(() => { a.stop(); g.close(); });
+  appSays(a.desk, [MARK, { label: "Opus 5.5 (disabled)", disabled: true }]);
+  assert.deepEqual(await listed(a), ["claude-haiku-5-5"]);
+  const r = await a.call("/v1/sessions", { text: "היי" });
+  assert.deepEqual([r.status, r.json.code], [409, "not-sent"], JSON.stringify(r.json) + a.log());
+  assert.match(r.json.error, /^the DGO's model «opus» is claude-opus-5-6, and the model claude-opus-5-6 is not in the app's catalog here: /);
+  assert.deepEqual(a.calls().map((c) => c.verb), [], "the drive was never called");
+});
+
+test("a session the app recorded on a model it has since marked disabled keeps that model's levels", async (t) => {
+  const a = await adapter();
+  t.after(() => a.stop());
+  const levels = (...ids) => ({ effort_options: ids.map((id) => ({ id, name: id })) });
+  fs.writeFileSync(path.join(a.desk, ".claude", "cache", "model-catalog", "x-ccd.json"), JSON.stringify({ catalog: { config: { models: [
+    { id: "claude-opus-5-6", name: "Opus 5.6", section: "main", thinking: levels("low", "medium", "high") },
+    { id: "claude-haiku-5-5", name: "Haiku 5.5", section: "main", thinking: levels("low", "medium", "high", "xhigh", "max") }] } } }));
+  fs.writeFileSync(path.join(a.desk, ".claude.json"), JSON.stringify({ additionalModelOptionsCache: [MARK] }));
+  // the app's last session, recorded on Opus 5.6 before the app marked it
+  fs.writeFileSync(path.join(a.desk, ".config/Claude/claude-code-sessions/x/y", "local_old56.json"), JSON.stringify({
+    sessionId: "local_old56", cliSessionId: "cli-old56", title: "old", createdAt: Date.now(), completedTurns: 1, model: "claude-opus-5-6" }));
+  assert.deepEqual(await listed(a), ["claude-haiku-5-5"]);
+  // no model of the office's here: a level is read on the app's last model, and Opus 5.6 has no «xhigh» — the nearest
+  // below it, as before its mark; read on the catalog less the marked, the model was unknown and the level went as asked
+  const effort = async () => (await a.call("/v1/models")).json.default.effort;
+  assert.ok(await a.until(async () => (await effort()) === "high"), `default effort: ${await effort()}` + a.log());
+});
+
+// …and never learned late from the line (the reader). «not-sent» is what the line tries again, every minute for half an
+// hour, then drops as «stale» with no reason: a start refused for its model is said at once, with its words.
+test("a promise's message is refused before it is put in the line — with the hand held by another send", async (t) => {
+  const g = await groupAt("off");
+  const a = await adapter({ BINA_CLAUDE_OFFICE_MODEL_URL: g.url, BINA_CLAUDE_OFFICE_MODEL_EVERY_MS: "200", FAKE_SEND_MS: "3000" });
+  t.after(() => { a.stop(); g.close(); });
+  appSays(a.desk);
+  const p = await a.call("/v1/sessions", {});
+  assert.match(p.json.id, /^pending-/, JSON.stringify(p.json));
+  g.model = "claude/claude-opus-5-6";
+  await sleep(300);
+  await a.call("/v1/models");
+  assert.ok(await a.until(async () => (await a.call("/v1/models")).json.default.disabled), a.log());
+  const send = a.call(`/v1/sessions/${BUSY}/messages`, { text: "busy hand", queue: false });
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "send")), a.log());   // the hand is held for 3 s
+  const r = await a.call(`/v1/sessions/${p.json.id}/messages`, { text: "היי" });
+  assert.deepEqual([r.status, r.json.code, r.json.error], [409, "not-sent", DGO_OFF], JSON.stringify(r.json) + a.log());
+  assert.ok(!a.calls().some((c) => c.verb === "send-end"), "answered while the hand was still held: never queued behind it");
+  await send;
+  assert.ok(!a.calls().some((c) => c.verb === "new"), "nothing started");
+});
+
+test("a message already in the line when the DGO's model became a marked one leaves it at once, with those words — never tried again", async (t) => {
+  const g = await groupAt("off");
+  const a = await adapter({ BINA_CLAUDE_OFFICE_MODEL_URL: g.url, BINA_CLAUDE_OFFICE_MODEL_EVERY_MS: "200", FAKE_SEND_MS: "8000" });
+  t.after(() => { a.stop(); g.close(); });
+  appSays(a.desk);
+  const p = await a.call("/v1/sessions", {});
+  assert.match(p.json.id, /^pending-/, JSON.stringify(p.json));
+  const send = a.call(`/v1/sessions/${BUSY}/messages`, { text: "busy hand", queue: false });
+  // the hand is held for 8 s: the group's new word is read inside them, on a loaded machine too (the guard below says
+  // so if not — red, never green by luck)
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "send")), a.log());
+  const q = await a.call(`/v1/sessions/${p.json.id}/messages`, { text: "היי" });      // «off»: no model, nothing marked — it waits
+  assert.deepEqual([q.status, q.json.queued], [202, true], JSON.stringify(q.json) + a.log());
+  g.model = "claude/claude-opus-5-6";                                               // …and the group's word changes meanwhile
+  await sleep(300);
+  await a.call("/v1/models");
+  assert.ok(await a.until(async () => (await a.call("/v1/models")).json.default.disabled), a.log());
+  assert.ok(!a.calls().some((c) => c.verb === "send-end"), "the group was read while the hand was still held: " + a.log());
+  await send;
+  const read = async () => (await a.call(`/v1/sessions/${p.json.id}`)).json;
+  assert.ok(await a.until(async () => (await read()).failed, 15000), JSON.stringify(await read()) + a.log());
+  const end = await read();
+  assert.deepEqual([end.failed, end.maybe, end.error, end.starting], ["not-sent", false, DGO_OFF, false], JSON.stringify(end));
+  assert.ok(!a.calls().some((c) => c.verb === "new"), "nothing started");
+  assert.doesNotMatch(a.log(), /pressed nothing \(not-sent\)/, "not one try more");
+});
+
+test("a promise that named a model before the app marked it is refused at its message — and starts on it once the mark is gone", async (t) => {
+  const a = await adapter();
+  t.after(() => a.stop());
+  appSays(a.desk, []);                                        // Opus 5.6 listed, nothing marked yet
+  const p = await a.call("/v1/sessions", { model: "claude-opus-5-6" });
+  assert.match(p.json.id, /^pending-/, JSON.stringify(p.json));
+  appSays(a.desk);                                            // …and the app marks it
+  const r = await a.call(`/v1/sessions/${p.json.id}/messages`, { text: "היי" });
+  assert.deepEqual([r.status, r.json.code], [409, "not-sent"], JSON.stringify(r.json) + a.log());
+  assert.equal(r.json.error, "the model claude-opus-5-6 is not in the app's catalog here: the Claude app marks Opus 5.6 disabled " +
+                             "(«Update to 2.1.354+ to use Opus 5.6») — nothing was sent on another");
+  await sleep(300);
+  assert.deepEqual(a.calls().map((c) => c.verb), [], "the drive was never called: no seconds at its menu");
+  appSays(a.desk, []);                                        // the app updated: the promise is as startable as it was
+  const again = await a.call(`/v1/sessions/${p.json.id}/messages`, { text: "היי" });
+  assert.ok([201, 202].includes(again.status), JSON.stringify(again.json) + a.log());
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "new")), a.log());
+  assert.equal(a.calls().find((c) => c.verb === "new").asked, "claude-opus-5-6", "on the model it named");
 });

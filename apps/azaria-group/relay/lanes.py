@@ -38,6 +38,8 @@ import os
 import time
 import urllib.request
 import uuid
+
+import fits             # what one text to the door may carry (DGO-4003)
 try:
     import language    # the office's language, and the language a reply is written in (DGO-3486, msg 4834)
 except ImportError:
@@ -387,6 +389,11 @@ def age(seconds: float) -> str:
                                                            else "%dd" % (seconds // 86400))
 
 
+WORDS_HERE = "\x00his words\x00"
+SIBLINGS_SAID = 6       # the same item's other requests said with their words; the rest by their numbers
+ITEMS_SAID = 20         # a request's items said by name in the brief; the desk's record has them all
+
+
 def brief(lane: str, model: str, rec: dict, chat: str, t: float, parse_at, marker: str, others=()) -> str:
     """The worker's first message: the request whole, where it stands, the same item's other open requests (`others`,
     answered with it, once), and the rule of a lane."""
@@ -398,7 +405,7 @@ def brief(lane: str, model: str, rec: dict, chat: str, t: float, parse_at, marke
              % (lane, model or "the office's default model", marker, n, chat,
                 age(t - parse_at(rec.get("at"))), len(proms)),
              "",
-             "His words (msg %s, %s): «%s»" % (n, rec.get("at") or "?", (rec.get("text") or "").strip() or "(a file)"),
+             "His words (msg %s, %s): «%s»" % (n, rec.get("at") or "?", WORDS_HERE),
              # HIS REPORT, msg 4102 (2026-12-10): «לא אתה עובד על דברים ישנים התקדמנו מלא מאז». A request is a moment,
              # not a state: the office moves while a message waits in the desk, and a lane that answers the request as
              # it was written brings him back to a world we already left. So the brief says it, first, before any rule.
@@ -415,9 +422,11 @@ def brief(lane: str, model: str, rec: dict, chat: str, t: float, parse_at, marke
     if rec.get("items"):
         held, every = items_of(rec), sorted(every_item(rec))
         touched = [i for i in every if i not in held]
+        named = lambda refs: ", ".join(refs[:ITEMS_SAID]) + (               # noqa: E731 — the door's limit (fits.py)
+            " and %d more (`./dgo telegram desk show %s`)" % (len(refs) - ITEMS_SAID, n) if len(refs) > ITEMS_SAID else "")
         lines.append("Items: %s%s — `./dgo project-pln tasks show <REF>`; the latest comment is where it stands."
-                     % (", ".join(sorted(held)) + (" holds it" if touched else ""),
-                        "; it touched %s" % ", ".join(touched) if touched else ""))
+                     % (named(sorted(held)) + (" holds it" if touched else ""),
+                        "; it touched %s" % named(touched) if touched else ""))
     if proms:
         lines.append("The last promise made to him: «%s»" % str(proms[-1].get("what") or "")[:300])
     if others:
@@ -425,7 +434,13 @@ def brief(lane: str, model: str, rec: dict, chat: str, t: float, parse_at, marke
                   "The same item is asked in %d more open message(s) — they are yours too, and no other lane takes "
                   "them while you carry this one:" % len(others)]
         lines += ["- msg %s (%s): «%s»" % (o.get("message_id"), o.get("at") or "?",
-                                          (o.get("text") or "").strip()[:160] or "(a file)") for o in others]
+                                          fits.head(" ".join((o.get("text") or "").split()), 160) or "(a file)")
+                  for o in others[:SIBLINGS_SAID]]
+        if len(others) > SIBLINGS_SAID:
+            rest = [str(o.get("message_id")) for o in others[SIBLINGS_SAID:]]
+            lines.append("- and msg %s%s: `./dgo telegram desk show <N>`" % (
+                ", ".join(rest[:60]), " and %d more of the same item (`desk list`)" % (len(rest) - 60)
+                if len(rest) > 60 else ""))
         lines.append("Answer them ONCE, together: one reply to msg %s, then `./dgo telegram desk answer <each> <that "
                      "reply's number>`; when it is done, `desk done` each on the same proof. Never a separate answer "
                      "per message: the same status six times in two hours is what he called a loop (msg 2683)." % n)
@@ -466,7 +481,12 @@ def brief(lane: str, model: str, rec: dict, chat: str, t: float, parse_at, marke
               "left» and nothing carrying it is the half-work the owner called out (msg 3432)." % n,
               "6. The loop guard: three steps that change nothing are a loop, not progress — stop, write what is "
               "missing onto the item (`tasks comment`), say it in one line, and end."]
-    return "\n".join(lines)
+    # his words last, in the room the rest leaves: with a reply, a file, a promise and siblings the rest is 5,400
+    # characters, and a request of 3,000 was refused at the door — a lane that never opened (DGO-4003)
+    frame = "\n".join(lines)
+    return frame.replace(WORDS_HERE, fits.own_words(
+        (rec.get("text") or "").strip() or "(a file)", n, fits.DOOR_MOST - fits.units(frame) - 100,
+        fits.DOOR_LINES - len(frame.splitlines()) - 2), 1)
 
 
 class Lanes:

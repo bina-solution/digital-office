@@ -1,10 +1,11 @@
 # Operating «אוטומציות» (the `n8n` app)
 
-The office's automation engine, n8n in queue mode: `n8n` (the editor and API), `n8n-webhook` (the
-webhook receiver), a worker with its runner, and its database. Two are PARTS (app.json `parts`): a new
-office runs no `n8n-worker-2` and keeps n8n's database on the office's sql (`supabase-db`, which answers
-the name `n8n-postgres`); an office that ran them keeps them, and n8n's own Postgres runs while
-`data/n8n/db` holds a database. `PG_CONTAINER` (scripts/lib.sh) is where the database is; ask it with
+The office's automation engine. A new office runs it at its smallest: `n8n` alone (editor, API, webhooks
+and executions in one process) with its runner, its database on the office's sql (`supabase-db`, which
+answers the name `n8n-postgres`). More is a PART (app.json `parts`), switched on when there is load:
+`dgo apps enable n8n-queue` + `dgo run` (queue mode: a worker and a webhook receiver of their own), then
+`n8n-worker-2`; `dgo apps disable` takes them back. An office that ran a part keeps it until it is
+switched off, and n8n's own Postgres runs while `data/n8n/db` holds a database. `PG_CONTAINER` (scripts/lib.sh) is where the database is; ask it with
 `psql -h 127.0.0.1`. Every app's workflows
 run here. This app owns only the central ones in `blueprint/n8n/`. Each other app ships its own under
 its `blueprints.n8n` folder, as `*.workflow.ts` code. **The code is the source; live n8n is a
@@ -31,7 +32,8 @@ and the runners. Both are the owner's to ask for. Deep reference: `context/dgo/n
 
 The API is `http://n8n:5678/api/v1/…`. Use the `dgo n8n` verbs, which read its key themselves. The
 key is a full-access key to an instance whose host is on the edge, so never print it or pass it on.
-`/webhook/`, `/webhook-waiting/` and `/form/` are answered by `n8n-webhook` and are public through
+`/webhook/`, `/webhook-waiting/` and `/form/` are answered at `n8n-webhook` (n8n itself where the queue
+is off) and are public through
 the edge with no SSO, so a webhook workflow guards itself.
 
 ## Rules

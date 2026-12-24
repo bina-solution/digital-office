@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: probes [--apply] [--json] — the gates' probe work trees left behind: what would go and what is kept (a dry run), or --apply removes them:  ./dgo ci probes
+# The engine is apps/ci/probes.py (DGO-3899): clean, detached, untouched for 48 hours and used by nothing, or it stays.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+# npath: this path is handed to a NATIVE python3, so a Windows host needs its own form of it (G10)
+exec python3 "$(npath "${SCRIPT_DIR}/../probes.py")" "$@"

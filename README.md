@@ -2,11 +2,13 @@
 
 # DGO — the digital office
 
+**A self-hosted AI agent, and everything it needs to run your business: installed together, on your own computers.**
+
 [הלשכה הדיגיטלית בעברית](README.he.md)
 
 **DGO, the digital office: one operating system for people and agents, built so an agent can do a business's work
 alone and securely, on the computers you own or rent — with mail, documents and their automations, meetings,
-projects, files, chat and an AI agent. Open source and self-hosted. By BINA Solutions —
+projects, files, chat and an AI agent. Open source and self-hosted. By [BINA Solutions](https://bina-solutions.co.il) —
 [digital-office.co.il](https://digital-office.co.il).**
 
 [Live demo](https://digital-office.co.il/en/demo.html) · [Download](https://digital-office.co.il/en/download.html) · [Discussions](https://github.com/bina-solution/digital-office/discussions) · [Community chat](https://community.bina-solutions.digital-office.co.il/#/home) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · AGPL-3.0
@@ -20,6 +22,20 @@ Hebrew, left to right and right to left: a new office takes its machine's langua
 
 **Status:** 0.4 — early, and used every day by the businesses that build it and their first clients. Expect it to
 move fast. (Not related to the Israeli government service of the same Hebrew name.)
+
+## The agent, and what it works with
+
+An agent harness gives you an agent, and you connect it to your mail, your files and your projects. DGO installs both:
+Azaria, the agent, and the apps Azaria works in.
+
+| | |
+|---|---|
+| **Models** | Claude, Gemini, DeepSeek, GLM, or a local model through Ollama; each conversation can use a different one |
+| **Where you talk to it** | the console, your phone, or a Telegram group, in text or by voice |
+| **What it works with** | the mail, documents, automations, meetings, projects and files listed below, behind the same sign-in |
+| **Its own browser** | a real browser it drives on websites; you can watch it and take over |
+| **More than one computer** | linked DGOs lend each other their apps over an encrypted link |
+| **Where it runs** | Linux, macOS and Windows; one command, below |
 
 ## What you get
 

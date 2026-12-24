@@ -182,7 +182,7 @@ def test_the_dgos_language_is_read_from_the_compiled_locale_and_is_hebrew_withou
 def test_an_empty_proof_never_takes_the_next_paragraph_and_a_proof_stops_at_the_trailers():
     assert p.trailer("x\n\nProof:\n\nCloses: DGO-1\n") == ([], "")
     assert p.trailer("x\n\nProof: \n\nCloses: DGO-1\nCo-Authored-By: a <b>") == ([], "")
-    assert p.trailer("x\r\n\r\nProof: 17 tests pass\r\nCloses: DGO-1\r\nCo-Authored-By: C <person93@example.com>\r\n") == \
+    assert p.trailer("x\r\n\r\nProof: 17 tests pass\r\nCloses: DGO-1\r\nCo-Authored-By: C <person89@example.com>\r\n") == \
         (["DGO-1"], "17 tests pass"), "CRLF, and the proof written inside the trailer block"
 
 
@@ -352,6 +352,20 @@ def test_a_failed_disk_trim_is_said_and_a_good_one_is_not():
         assert said in p.line({**GOOD, "trim": said}, p.judge(GOOD, None, 19), None, dt.datetime(2026, 12, 14, 6, 30))
 
 
+def test_the_guests_own_trim_counts_over_windows_and_its_own_failure_is_said():
+    """DGO-3991: wsl.exe cannot get in when memory is short, so Windows' trim fails while the guest's own works."""
+    with tempfile.TemporaryDirectory() as d:
+        f, own, now = Path(d) / "fstrim.json", Path(d) / "guest-trim.json", int(dt.datetime.now().timestamp())
+        f.write_text(json.dumps({"exit": -1, "last_started": now - 60, "output": "A connection attempt failed"}))
+        own.write_text(json.dumps({"at": now - 4000, "why": "low", "exit": 0}))
+        assert p.trim_failed(f) == ""
+        own.write_text(json.dumps({"at": now - 4000, "why": "low", "exit": 1, "output": "fstrim: /: not permitted"}))
+        assert p.trim_failed(f).startswith("the guest's own disk trim FAILED at ") and "not permitted" in p.trim_failed(f)
+        for stale in (json.dumps({"at": now - 100000, "exit": 0}), json.dumps({"at": now + 9000, "exit": 0}), "[1]", "{not json"):      # it stopped: Windows' word again
+            own.write_text(stale)
+            assert p.trim_failed(f).startswith("the disk trim FAILED at "), stale
+
+
 def test_a_group_that_is_not_ok_is_named_and_an_ok_one_is_not():
     herd = {"offices": {
         "white-laptop": {"group": {"ok": False, "line": "GROUP DOWN       Main — the answering session\nis a promise"}},
@@ -413,6 +427,32 @@ def test_closes_holds_back_an_app_without_a_tile_proof():
         assert got["no_tile_proof"] == ["DGO-3113"] and got["to_close"] == [] and not calls, (got, calls)
     finally:
         restore()                                # puts p.subprocess.run (and the rest) back as they were
+
+
+def test_a_commit_is_read_when_it_arrived_on_the_branch_not_by_its_own_date():
+    """A Dell commit dated 5 days ago, taken by today's merge, is in the window; one this branch had 5 days ago is not."""
+    import subprocess
+    saved = p.ROOT
+    with tempfile.TemporaryDirectory() as d:
+        def git(*a, when=None):
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                   "GIT_COMMITTER_EMAIL": "t@t"}
+            if when:
+                env.update(GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+            subprocess.run(["git", "-C", d, *a], check=True, capture_output=True, env=env)
+        old = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=5)).isoformat()
+        git("init", "-q", "-b", "hp")
+        git("commit", "-q", "--allow-empty", "-m", "here before the window", when=old)
+        git("checkout", "-q", "-b", "dell")
+        git("commit", "-q", "--allow-empty", "-m", "made on the dell\n\nCloses: DGO-1\nProof: seen.", when=old)
+        git("checkout", "-q", "hp")
+        git("merge", "-q", "--no-ff", "-m", "take the dell's line", "dell")   # today: the take
+        try:
+            p.ROOT = Path(d)
+            got = [r[0] for r in p.head_log(2, "%s")]
+        finally:
+            p.ROOT = saved
+    assert got == ["made on the dell"], got
 
 
 if __name__ == "__main__":

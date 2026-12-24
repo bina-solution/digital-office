@@ -1,9 +1,11 @@
 # dgo — the office's one binary (step 1 of [the core-native plan](../../context/dgo/core-native-plan.md))
 
 ```bash
-cd packaging/dgo && go test ./... && go build -trimpath -ldflags "-s -w" .   # stdlib only, CGO_ENABLED=0
+cd packaging/dgo && go test ./... && go build -trimpath -ldflags "-s -w" .   # CGO_ENABLED=0
+                           # the compiler's tests are platform/golib's, and each app's Go has its own under <app>/core: a module
+                           # each, listed once in .github/workflows/go-test.yml (MODULES), run the same way
 ./dgo help                 # generated from the tree: the compiler's verbs, every app's hooks
-./dgo validate             # a compiler verb answered NATIVELY (internal/compiler) — byte-identical to reconcile.py, 5× faster
+./dgo validate             # a compiler verb answered NATIVELY (platform/golib/compiler) — byte-identical to reconcile.py, 5× faster
 ./dgo enabled-apps         # native too (validates the manifests first, as reconcile.py's main() does)
 ./dgo set-state --app x --state enabled   # the writers are native too — set-state, office-set, remote-set: reconcile.py's
                            # bytes, under the lock data/.locks/platform.state, the file replaced atomically
@@ -12,9 +14,9 @@ cd packaging/dgo && go test ./... && go build -trimpath -ldflags "-s -w" .   # s
 ./dgo plan                 # a compiler verb not ported yet (plan, apply, up, rollback) — delegated to reconcile.py
 DGO_COMPILER=python ./dgo validate   # the per-verb rollback: delegate a native verb to Python again
 ./dgo be-child control --listen 127.0.0.1:7071   # the control plane on loopback: app-management's routes, the
-                           # reads answered natively (internal/serve), the rest by its container; DGO_CONTROL_PLANE=container: all
+                           # reads answered natively (platform-base/app-management/core), the rest by its container; DGO_CONTROL_PLANE=container: all
 ./dgo be-child console --static platform-base/console/static --upstream <the console container's URL>
-                           # the console's server (internal/console), on 127.0.0.1:8000: the shell (one tree, read at start),
+                           # the console's server (platform-base/console/core), on 127.0.0.1:8000: the shell (one tree, read at start),
                            # /api/version and /api/modules as app.py answers them, the rest proxied to the container; needs
                            # GENERATED_REGISTRY, CONSOLE_PEERS_DIR, APP_MANAGEMENT_URL; identity believed only from --trusted-proxy;
                            # DGO_CONSOLE=container proxies everything (the rollback — it needs only --upstream). The release
@@ -38,4 +40,4 @@ forward-auth for all six targets, vetted and tested, reproducible (proven by a d
 `SHA256SUMS` and the download tree the installer verifies; `.github/workflows/release-binaries.yml`
 runs it on a `v*` tag. Details in [packaging/installer/README.md](../installer/README.md). Its dgo carries
 the console's files — platform-base/console's `static/` and `modules.yaml` as committed at HEAD — copied
-into `internal/console/snapshot/` of a copy of this module, never here (the directory stays git-ignored).
+into `platform-base/console/core/snapshot/` of a copy of the console's module, never of the checkout's (the directory stays git-ignored).

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 #: desk — every request the owner makes in the group, as a record that moves until it is done:
 #:   ./dgo telegram desk list [--all] [--json]          the open requests, oldest first
-#:   ./dgo telegram desk show <msg>                      one request, with its items, answers and promises
+#:   ./dgo telegram desk show <msg>                      one request, with its items, answers and promises — or any
+#:                                                        other message of the group, whole, as the desk keeps it
 #:   ./dgo telegram desk take <msg> <DGO-n> [<DGO-m>…]   it is worked on: DGO-n holds it (done waits for it alone),
 #:                                                        the others are items it touches                → 👨‍💻
 #:   ./dgo telegram desk promise <msg> "<what>" [--hours 24]   a promise made in an answer, to be kept
@@ -87,7 +88,7 @@ MSGS_KEEP = 3000            # the group's messages remembered by number; the old
 TEXT_KEEP = 4096            # a request's own words are kept whole: Telegram's own limit for one message (DGO-3354 —
                             # at 1200, msg 4728 reached the desk and every lane cut mid-word). What arrives is cut first
                             # by its source: the bot at botsource.TEXT_MAX (4000), the account at telegram's app.py (2000).
-                            # An answer's quote is shorter
+                            # A message someone REPLIES to is kept as whole (remember, relay_group.line_for)
 
 #: A request's states, in order, and the mark each one puts on the owner's message (the bot's reaction).
 #: The four marks are the ones the owner asked for (DGO-1316): received, working, finished, delivered and closed.
@@ -845,7 +846,7 @@ def orphans_line(orphans) -> str:
     items = sorted(by.items(), key=lambda kv: -len(kv[1]))
     shown = ", ".join("%s (%s)" % (k, len(v)) for k, v in items[:6]) + (", …" if len(items) > 6 else "")
     sessions = {str(o.get("session") or o.get("cli")) for o in rows}
-    return ("· UNCOMMITTED WORK NOBODY CARRIES: %s changed by %s that left every door — `./dgo agent orphans` names "
+    return ("· UNCOMMITTED WORK NOBODY CARRIES: %s changed by %s that left every door — `./dgo azaria orphans` names "
             "each with its session and item. Give each to its item (a note there, for whoever carries it next) or "
             "commit it on its item; never leave it, never revert it blind (DGO-3671). By item: %s"
             % (plural(len(rows), "file", "files"), plural(len(sessions), "session", "sessions"), shown))
@@ -1040,12 +1041,12 @@ def prune(r, t: float) -> int:
 
 
 def remember(r, data: dict, at: str = "") -> None:
-    """One message of the group by its number — the owner's and the bot's — so a reply can be quoted later."""
+    """One message of the group by its number — the owner's and the bot's — whole, so a reply can be quoted later."""
     if data.get("chat_id") is None or data.get("message_id") is None:
         return
     key = MSGS % int(data["chat_id"])
     r.cmd("HSET", key, str(int(data["message_id"])), json.dumps(
-        {"sender": data.get("sender") or "", "at": at or now(), "text": (data.get("text") or "").strip()[:600],
+        {"sender": data.get("sender") or "", "at": at or now(), "text": (data.get("text") or "").strip()[:TEXT_KEEP],
          "media": bool(data.get("media")),
          # who, by Telegram id: the screen offers the people who spoke for «ניהול גישה» (azg-401) — never typed by hand
          "sender_id": data.get("sender_id")}, ensure_ascii=False))
@@ -1124,7 +1125,10 @@ def _chat_of(r, msg: str, chat: str):
         return int(chat)
     if os.environ.get("DESK_CHAT_ID"):
         return int(os.environ["DESK_CHAT_ID"])
-    hits = [rec["chat_id"] for rec in all_records(r) if str(rec.get("message_id")) == str(msg)]
+    recs = all_records(r)
+    hits = [rec["chat_id"] for rec in recs if str(rec.get("message_id")) == str(msg)]
+    if not hits and str(msg).isdigit():                       # no request: the chat that keeps a message by that number
+        hits = [c for c in {rec["chat_id"] for rec in recs} if recall(r, c, msg)]
     if len(set(hits)) == 1:
         return hits[0]
     sys.exit("desk: %s — pass --chat <id>" % ("no request numbered %s" % msg if not hits
@@ -1214,6 +1218,11 @@ def main(argv) -> int:
         return 2
     chat = _chat_of(r, a.msg, a.chat)
     rec = load(r, chat, a.msg)
+    if rec is None and a.verb == "show":                      # a quote's rest is read here (relay_group.line_for)
+        kept = recall(r, chat, a.msg)
+        if kept:
+            print("msg %s · %s · %s\n%s" % (a.msg, kept.get("sender") or "?", kept.get("at") or "", kept.get("text") or ""))
+            return 0
     if rec is None:
         print("desk: no request msg %s in chat %s (only the owner's messages the relay delivered are requests)"
               % (a.msg, chat), file=sys.stderr)

@@ -14,13 +14,13 @@ services:
     restart: unless-stopped
     environment:
       - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
-      # where the checkout is on the HOST (the cycle mounts it at that same path, as bina-ds does) …
+      # where the checkout is on the HOST (the cycle mounts it at that same path, as azaria does) …
       - BBOX_REPO_HOST=${BBOX_REPO_HOST:-/workspace/office}
       # … and the engine socket's host path, for the cycle's own mount and for what its `dgo run` compiles
       - BBOX_HOST_DOCKER_SOCK=${BBOX_DOCKER_SOCK:-/var/run/docker.sock}
       # … and the host's zone: what a cycle's `dgo run` compiles into other containers (app-management's file says why)
       - BBOX_HOST_TZ=${TZ:-UTC}
-      # the cycle's writer: empty = root, as bina-ds writes the checkout on an office operated from containers
+      # the cycle's writer: empty = root, as azaria writes the checkout on an office operated from containers
       - FOLLOW_USER=${FOLLOW_USER:-}
       # a host file in git's `store` format, when the checkout's own config carries no credential (runner.sh)
       - DGO_FOLLOW_GIT_CREDENTIALS=${DGO_FOLLOW_GIT_CREDENTIALS:-}
@@ -33,7 +33,7 @@ services:
         target: ${BBOX_REPO_HOST:-/workspace/office}
         read_only: true
       # The engine socket, READ-WRITE: this service's one job is `docker run` of the cycle container, a write. A socket
-      # in a container is root on the engine — the same door bina-ds's `./dgo run` uses (gate G84, JUSTIFIED).
+      # in a container is root on the engine — the same door azaria's `./dgo run` uses (gate G84, JUSTIFIED).
       - ${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
     networks:
       - traefik-network

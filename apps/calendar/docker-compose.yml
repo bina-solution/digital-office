@@ -1,0 +1,54 @@
+# calendar — «יומן», the DGO's calendar (DGO-3104); see app.py's docstring. Its clock runs in the same process: one
+# container, one SQLite file. Everything it starts goes through a door that exists already — Azaria's (agent.v1, the
+# token from the vault), the office's board, the office's run clock.
+services:
+  calendar:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # the office's ONE door for a Python app, built into the image from the platform — never a copy of it here
+      additional_contexts:
+        dgo: ../../platform-base/forward-auth
+        dgolink: ../../platform-base/connections
+    container_name: calendar-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: calendar
+    restart: unless-stopped
+    environment:
+      - CALENDAR_DATA=/data
+      # the door knows the link's door by its container name, `dgo-net-<deployment>` (signin.Link)
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      # an app that feeds a calendar of its own writes with it; minted per office (scripts/env-secrets.py)
+      - CALENDAR_API_TOKEN=${CALENDAR_API_TOKEN:-}
+      - TZ=${CALENDAR_TZ:-Asia/Jerusalem}
+    volumes:
+      # the entries and what their wakes came to (data.on_uninstall: keep), and `shabbat-start`, which the office's run
+      # clock reads there (scripts/shabbat.py, «An app asks for a run»)
+      - ../../data/calendar/state:/data
+      # the office's one Shabbat clock and its one flow.v1 publisher, never copies of them
+      - ../../scripts/shabbat.py:/opt/dgo/shabbat.py:ro
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+      # the office's language (locale.json, compiled from platform.state.yaml `language:`)
+      - ../../.generated/registry:/registry:ro
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8968/healthz',timeout=8).status==200 else 1)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          # one SQLite file, a clock that looks every 15 seconds, and a screen a few people use
+          cpus: '0.3'
+          memory: 160M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

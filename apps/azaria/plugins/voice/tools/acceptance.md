@@ -32,10 +32,10 @@ see the words, send, watch the message arrive.
 3. `node --check` / `python -m py_compile` — cheap, immediate.
 4. **Run `tools/verify-voice.cjs` in the owner's conditions** (`MODE=short`, `ORIGIN=console`), against
    an image built from the change. Red → fix, do not proceed.
-5. **Deploy** (`./scripts/dc up -d --build <svc>`) — and for bina-ds that means the hand-off helper,
+5. **Deploy** (`./scripts/dc up -d --build <svc>`) — and for azaria that means the hand-off helper,
    which now also proves the image actually changed (`self-update.sh`: "healthy ≠ updated").
 6. **The same acceptance test runs again against the LIVE office**, automatically, and its verdict
-   arrives as an office notification (`apps/bina-ds/tools/post-update-verify.sh`). No notification
+   arrives as an office notification (`apps/azaria/tools/post-update-verify.sh`). No notification
    with a green verdict = not done.
 7. Only then say it is done — and say what was observed, not what was intended.
 

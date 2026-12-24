@@ -269,7 +269,7 @@ const ROUTER = `
     return p.endsWith("/") ? p : p.replace(/[^/]*$/, ""); } catch (e) { return "/"; } })();
   function route() {                       // this app's own route, under whatever prefix it is mounted at
     var p = location.pathname;
-    return "/" + (p.indexOf(MOUNT) === 0 ? p.slice(MOUNT.length) : p).replace(/^\/+/, "");
+    return "/" + (p.indexOf(MOUNT) === 0 ? p.slice(MOUNT.length) : p).replace(/^\\/+/, "");   // two: this is inside a template literal, which eats one
   }
   async function go(href, push) {
     var url = new URL(href, location.href);

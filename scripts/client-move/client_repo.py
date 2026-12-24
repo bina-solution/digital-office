@@ -23,8 +23,8 @@ import subprocess
 import sys
 
 OTHER = "[לקוח אחר]"
-WHO = {"GIT_AUTHOR_NAME": "DGO client-move", "GIT_AUTHOR_EMAIL": "person92@example.com",
-       "GIT_COMMITTER_NAME": "DGO client-move", "GIT_COMMITTER_EMAIL": "person92@example.com"}
+WHO = {"GIT_AUTHOR_NAME": "DGO client-move", "GIT_AUTHOR_EMAIL": "person88@example.com",
+       "GIT_COMMITTER_NAME": "DGO client-move", "GIT_COMMITTER_EMAIL": "person88@example.com"}
 
 
 def git(d, *args, data=None, env=None):

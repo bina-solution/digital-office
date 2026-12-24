@@ -715,6 +715,215 @@ function Invoke-PowerHold {
     } catch { }
 }
 
+function Sync-HostScripts {
+    # THE COPY ON C: FOLLOWS THE OFFICE'S TEXT (DGO-4072, DGO-3695). After `dgo home move` the tasks run this folder
+    # on C: on purpose (Get-OfficeRepo says why), and nothing ever copied a newer file into it: on the HP it was the
+    # text of 2026-12-02, a fix to this file ran nowhere until it was copied by hand (DGO-3687), and on 2026-12-23
+    # nine of its files were not the office's. So the health tick takes the office's scripts\windows\*.ps1 and
+    # scripts\wsl\guest-memory.sh by itself:
+    #   - only when a session got into the guest this tick (the office's folder is read through it), and LAST in the
+    #     tick, once its state is written: a read of that folder has no time of its own;
+    #   - only when this copy is not the office's own folder (an office that never moved runs its own files);
+    #   - only the office's COMMITTED text: the very bytes read are what the office's last commit holds (their git
+    #     blob id is HEAD's) - a session's edit, saved or not, or a file never committed is not taken (Test-OfficeCommitted);
+    #   - the changed files as ONE set (the keepalive and the trim load wsl-limit.ps1 beside them), and only once
+    #     every one of them has been still for ten minutes;
+    #   - a .ps1 that does not parse stops the whole set until its next text: nothing of the set is taken alone;
+    #   - each written beside and put in place with Replace, this file last, the old text kept in
+    #     $LogDir\backup-sync\ (nothing is ever deleted, and a file the office no longer has stays), one keepalive.log
+    #     line per file; a set that could not all be put in place is put back from those copies - never half of one,
+    #     and never a file gone (a Replace that failed half-way has its old text in the copy already);
+    #   - a refusal or a failure is said once, and again each day it lasts (sync.json keeps the last words), and
+    #     tried again on every tick.
+    # Cheap on a tick: one listing of each folder; a file is read only when its length or time, or its copy's here,
+    # changed since the last look (sync.json, this side's own folder) - a copy changed by hand is put right too.
+    $rec = @{}
+    $recFile = Join-Path $LogDir 'sync.json'
+    $save = { try { [System.IO.File]::WriteAllText($recFile, (ConvertTo-Json -Compress -InputObject $rec), (New-Object System.Text.UTF8Encoding($false))) } catch { } }
+    $say = {
+        param([string]$Text)
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $at = [int64]0
+        [void][int64]::TryParse([string]$rec['!said_at'], [ref]$at)
+        if ($rec['!said'] -ne $Text -or ($now - $at) -gt 86400) {
+            try { Write-Log ('WARN  sync: ' + $Text) | Out-Null } catch { }
+            $rec['!said_at'] = [string]$now
+        }
+        $rec['!said'] = $Text
+    }
+    $stamp = {
+        param($w)
+        $d = '-'
+        if (Test-Path -LiteralPath $w.dst) { $i = Get-Item -LiteralPath $w.dst -Force; $d = '{0}:{1}' -f $i.Length, $i.LastWriteTimeUtc.Ticks }
+        return ('{0}:{1}|{2}' -f $w.src.Length, $w.src.LastWriteTimeUtc.Ticks, $d)
+    }
+    try {
+        $repo = Get-OfficeRepo
+        $here = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+        if (-not $repo -or -not $here -or ($repo.TrimEnd('\') -eq $here.TrimEnd('\'))) { return }
+        try { (Get-Content -LiteralPath $recFile -Raw -ErrorAction Stop | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $rec[$_.Name] = [string]$_.Value } } catch { }
+        $want = @()
+        foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $repo 'scripts\windows') -Filter '*.ps1' -File -ErrorAction Stop)) {
+            $want += [pscustomobject]@{ src = $f; dst = (Join-Path $PSScriptRoot $f.Name); key = ('scripts\windows\' + $f.Name) }
+        }
+        $g = Join-Path $repo 'scripts\wsl\guest-memory.sh'
+        if (Test-Path -LiteralPath $g) {
+            $want += [pscustomobject]@{ src = (Get-Item -LiteralPath $g); dst = (Join-Path $here 'scripts\wsl\guest-memory.sh'); key = 'scripts\wsl\guest-memory.sh' }
+        }
+        $take = @(); $young = $false
+        foreach ($w in $want) {
+            $sig = & $stamp $w
+            if ($rec[$w.key] -eq $sig) { continue }                  # both sides as they were at the last look
+            $new = [System.IO.File]::ReadAllBytes($w.src.FullName)
+            $same = $false
+            if (Test-Path -LiteralPath $w.dst) {
+                $old = [System.IO.File]::ReadAllBytes($w.dst)
+                $same = ($old.Length -eq $new.Length) -and ([Convert]::ToBase64String($old) -eq [Convert]::ToBase64String($new))
+            }
+            if ($same) { $rec[$w.key] = $sig; continue }
+            if (((Get-Date).ToUniversalTime() - $w.src.LastWriteTimeUtc).TotalMinutes -lt 10) { $young = $true }
+            $take += [pscustomobject]@{ w = $w; bytes = $new; sig = $sig }
+        }
+        if ($take.Count -eq 0) { $rec.Remove('!said'); $rec.Remove('!said_at'); & $save; return }
+        if ($young) { & $save; return }                              # the changed ones looked at again next tick
+        # staged beside each file, every .ps1 parsed as PowerShell itself will read it, before any is put in place. A
+        # set refused is not recorded as looked at - not the file that does not parse, not the others - so it waits
+        # whole for that file's next text, and is read again each tick meanwhile (said once)
+        $bad = @()
+        foreach ($t in $take) {
+            $tmp = $t.w.dst + '.sync-tmp'
+            [System.IO.File]::WriteAllBytes($tmp, $t.bytes)
+            if ($t.w.dst -like '*.ps1') {
+                $tok = $null; $errs = $null
+                [void][System.Management.Automation.Language.Parser]::ParseFile($tmp, [ref]$tok, [ref]$errs)
+                if (@($errs).Count -gt 0) { $bad += ($t.w.key + ': ' + [string]@($errs)[0].Message) }
+            }
+        }
+        if ($bad.Count -gt 0) {
+            & $say ("the office's scripts were not taken - " + ($bad -join '; '))
+            & $save; return
+        }
+        $ids = @{}
+        foreach ($t in $take) { $t | Add-Member -NotePropertyName id -NotePropertyValue (Get-GitBlobId $t.bytes); $ids[$t.w.key] = $t.id }
+        $c = Test-OfficeCommitted -Repo $repo -Files $ids
+        if ($c -ne $true) {
+            $what = if ($null -eq $c) { 'git could not be asked in the guest' } else { 'not all of it is what the last commit holds' }
+            & $say ("waiting: {0} - {1}" -f (@($take | ForEach-Object { $_.w.key }) -join ', '), $what)
+            & $save; return
+        }
+        $bak = Join-Path $LogDir ('backup-sync\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        $put = @(); $cur = $null
+        # the file the tasks run last: a set that fails before it never touched it
+        $order = @($take | Where-Object { $_.w.key -ne 'scripts\windows\platform-keepalive.ps1' }) +
+                 @($take | Where-Object { $_.w.key -eq 'scripts\windows\platform-keepalive.ps1' })
+        try {
+            foreach ($t in $order) {
+                $tmp = $t.w.dst + '.sync-tmp'
+                if (Test-Path -LiteralPath $t.w.dst) {
+                    if (-not (Test-Path -LiteralPath $bak)) { New-Item -ItemType Directory -Path $bak -Force | Out-Null }
+                    $b = Join-Path $bak (Split-Path $t.w.dst -Leaf)
+                    $cur = [pscustomobject]@{ t = $t; bak = $b }
+                    [System.IO.File]::Replace($tmp, $t.w.dst, $b)
+                    $put += $cur; $cur = $null
+                } else {
+                    Move-Item -LiteralPath $tmp -Destination $t.w.dst
+                    $put += [pscustomobject]@{ t = $t; bak = $null }
+                }
+            }
+        } catch {
+            # NEVER HALF A SET, NEVER A FILE GONE - by renames alone, which need no free byte (a full C: is when a
+            # Replace fails). The file whose Replace failed half-way (1177, ERROR_UNABLE_TO_MOVE_REPLACEMENT_2: its
+            # old text already moved to the copy, nothing in its place) first: its old text moved back, or failing
+            # that its new one (parsed, committed) - never nothing, for this file the tasks run would never start
+            # again; with the new text there, the set put in place stays new (whole when it is the keepalive, last;
+            # else the files after it are named, still old, and taken next tick). Else what was put in place goes
+            # back to its old text, the new moved aside (.sync-new-<stamp>; a file new here stays: no old text loads
+            # it). Tried again next tick.
+            $err = "$_"
+            $lost = @(); $kept = $false
+            $aside = '.sync-new-' + (Split-Path $bak -Leaf)
+            # Each step judged by the file being there afterwards, not by whether the move threw; the file in flight
+            # tried three times a second apart (a scanner's hold on a file just written is what fails a Replace).
+            if ($cur -and -not (Test-Path -LiteralPath $cur.t.w.dst)) {
+                $dst = $cur.t.w.dst
+                foreach ($n in 1, 2, 3) {
+                    if ($n -gt 1) { Start-Sleep -Seconds 1 }
+                    try { [System.IO.File]::Move($cur.bak, $dst) } catch { }
+                    if (Test-Path -LiteralPath $dst) { break }
+                    try { [System.IO.File]::Move($dst + '.sync-tmp', $dst) } catch { }
+                    if (Test-Path -LiteralPath $dst) { $kept = $true; break }
+                }
+                if ($kept) {
+                    $old = @($order | Where-Object { $t0 = $_; $t0 -ne $cur.t -and -not @($put | Where-Object { $_.t -eq $t0 }).Count })
+                    $lost += ($cur.t.w.key + ' (the new text put there, and the set put in place left new' +
+                              $(if ($old.Count) { '; still old, taken next tick: ' + (@($old | ForEach-Object { $_.w.key }) -join ', ') } else { '' }) +
+                              '; its old text: ' + $cur.bak + ')')
+                } elseif (-not (Test-Path -LiteralPath $dst)) {
+                    $lost += ($cur.t.w.key + ' (NOTHING in its place; its new text: ' + $dst + '.sync-tmp, its old: ' + $cur.bak + ')')
+                }
+            }
+            foreach ($p in $put) {
+                if ($kept -or -not $p.bak) { continue }
+                $dst = $p.t.w.dst; $new = $dst + $aside
+                try { [System.IO.File]::Move($dst, $new) } catch { }
+                if (Test-Path -LiteralPath $dst) { $lost += ($p.t.w.key + ' (still the new text; its old text: ' + $p.bak + ')'); continue }
+                try { [System.IO.File]::Move($p.bak, $dst) } catch { }
+                if (Test-Path -LiteralPath $dst) { continue }                            # its old text back
+                try { [System.IO.File]::Move($new, $dst) } catch { }
+                if (Test-Path -LiteralPath $dst) { $lost += ($p.t.w.key + ' (still the new text; its old text: ' + $p.bak + ')') }
+                else { $lost += ($p.t.w.key + ' (NOTHING in its place; its new text: ' + $new + ', its old: ' + $p.bak + ')') }
+            }
+            if ($lost.Count -eq 0) { & $say ("the office's scripts were not put in place, and what was is back as it was - " + $err) }
+            else { try { Write-Log ('ERROR sync: not put back - ' + ($lost -join '; ') + ' - after: ' + $err) | Out-Null } catch { } }
+            & $save; return
+        }
+        foreach ($p in $put) {
+            $was = if ($p.bak) { 'the old text kept in ' + $bak } else { 'new here' }
+            Write-Log ("SYNC  took {0} from the office's commit ({1}; {2})" -f $p.t.w.key, $p.t.id.Substring(0, 12), $was) | Out-Null
+            $rec[$p.t.w.key] = & $stamp $p.t.w
+        }
+        $rec.Remove('!said'); $rec.Remove('!said_at')
+        & $save
+    } catch {
+        & $say ("$_"); & $save
+    }
+}
+
+function Get-GitBlobId {
+    # the id git gives these bytes as a file's text ("blob <length>\0" + bytes, SHA-1): what `git rev-parse
+    # HEAD:<path>` answers when the commit holds exactly them
+    param([byte[]]$Bytes)
+    $h = [Security.Cryptography.SHA1]::Create()
+    $head = [System.Text.Encoding]::ASCII.GetBytes('blob ' + $Bytes.Length + [char]0)
+    [void]$h.TransformBlock($head, 0, $head.Length, $null, 0)
+    [void]$h.TransformFinalBlock($Bytes, 0, $Bytes.Length)
+    return (-join ($h.Hash | ForEach-Object { $_.ToString('x2') }))
+}
+
+function Test-OfficeCommitted {
+    # WHETHER THESE BYTES ARE WHAT THE OFFICE'S LAST COMMIT HOLDS (DGO-4072): each key's blob in HEAD is the id of
+    # the very bytes read here (Get-GitBlobId), so what is copied is what was checked - an edit or a revert between
+    # the read and the question cannot slip through, and a file never committed has no blob. Windows has no git, so
+    # git is asked inside the guest, in one call with a time of its own (Invoke-WslBounded); `rev-parse` only reads
+    # objects - nothing in .git is written, no filter or hook of the folder's config is run. $Files: key -> blob id.
+    # $true or $false; $null when it could not be asked (no answer, or a folder that is no guest or drive path).
+    param([string]$Repo, [hashtable]$Files)
+    $d = $Distro; $p = $null
+    if ($Repo -match '^\\\\wsl(?:\.localhost|\$)\\([^\\]+)(\\.*)$') { $d = $Matches[1]; $p = $Matches[2] -replace '\\', '/' }
+    elseif ($Repo -match '^([A-Za-z]):(\\.*)?$') { $p = '/mnt/' + $Matches[1].ToLower() + ($Matches[2] -replace '\\', '/') }
+    if (-not $p -or $p -match "['""]" -or @($Files.Keys | Where-Object { $_ -match "['""]" }).Count -gt 0) { return $null }
+    # no double quote in the text: Invoke-WslBounded puts the whole of it in one pair
+    $git = "git -c safe.directory='*'"
+    $sh = "cd '$p' || exit 3; $git rev-parse -q --verify HEAD >/dev/null || exit 3"
+    foreach ($k in $Files.Keys) {
+        if ([string]$Files[$k] -notmatch '^[0-9a-f]{40}$') { return $null }
+        $sh += "; $git rev-parse -q --verify 'HEAD:" + ($k -replace '\\', '/') + "' | grep -qxF " + $Files[$k] + ' || exit 10'
+    }
+    $rc = Invoke-WslBounded -WslArgs @('-d', $d, '-e', 'sh', '-c', ($sh + '; exit 0')) -Seconds $ProbeSeconds
+    if ($rc -eq 0) { return $true }
+    if ($rc -eq 10) { return $false }       # git's own answer: another text in HEAD, or none (10: no wsl.exe code)
+    return $null                            # no answer, or not git's (no folder or no commit: 3, wsl.exe: other)
+}
+
 function Invoke-HealthCheck {
     # THE DEAD VM BEFORE ANYTHING ELSE (DGO-3687). The three calls below find the office through MOVED-TO.txt, and
     # on an office that lives in the guest that is a \\wsl.localhost path: a question to the guest with no time of
@@ -908,6 +1117,9 @@ function Invoke-HealthCheck {
         try { Set-Content -LiteralPath $kindFile -Value $(if ($deaf) { 'deaf' } else { 'asked' }) -Encoding utf8 -ErrorAction Stop } catch { }
     } finally {
         if ($sessionExit -ne 0) { & $hostSide }     # last when no session got in: what there is to say is already written
+        # the copy on C: takes the office's committed text (DGO-4072) - last, when a session got in: its reads of the
+        # office's folder have no time of their own, and the state above is written by then
+        if ($sessionExit -eq 0) { Sync-HostScripts }
     }
 }
 

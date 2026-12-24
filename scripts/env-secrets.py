@@ -79,6 +79,7 @@ TABLE = {
     "EXAMPLEM_API_TOKEN": ("hex", 32),
     "ASSETS_API_TOKEN": ("hex", 32),
     "LOANS_API_TOKEN": ("hex", 32),
+    "CALENDAR_API_TOKEN": ("hex", 32),   # calendar: an app that feeds a calendar of its own writes with it (DGO-3104)
     "ENTITIES_API_TOKEN": ("hex", 32),   # entities: the documents' ledger and a flow read parties with it (DGO-2101)
     "ACCOUNTS_API_TOKEN": ("hex", 32),   # accounts: reads the sign-in's accounts (FORWARD_AUTH_ACCOUNTS_TOKEN, DGO-2632)
     "AUTHENTIK_SECRET_KEY": ("hex", 48),
@@ -587,7 +588,7 @@ def _compose_services(text):
             continue
         if inside and re.match(r"^\S", ln):
             inside = False
-        m = inside and re.match(r"^  ([A-Za-z0-9_.-]+):\s*$", ln)
+        m = inside and re.match(r"^  ([A-Za-z0-9_.-]+):\s*(?:#.*)?$", ln)
         if m:
             svc = m.group(1)
             out.append((svc, []))

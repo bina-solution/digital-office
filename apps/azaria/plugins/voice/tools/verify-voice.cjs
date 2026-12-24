@@ -14,7 +14,7 @@
  *   docker cp this-file voice-verify:/verify-voice.cjs
  *   docker cp note16k.wav voice-verify:/tmp/note16k.wav        # 16 kHz mono PCM WAV, the "microphone"
  *   docker exec -e BASE_URL=http://bina.localhost:3080 -e ORIGIN=console \
- *     -e HOST_MAP="bina.localhost $(getent hosts bina-ds | awk '{print $1}')" \
+ *     -e HOST_MAP="bina.localhost $(getent hosts azaria | awk '{print $1}')" \
  *     voice-verify node /verify-voice.cjs
  *
  * ORIGIN=console signs the browser in the way the office's edge does — its identity header, which

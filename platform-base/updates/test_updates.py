@@ -111,12 +111,12 @@ class Versions(unittest.TestCase):
 
 
 class Split(unittest.TestCase):
-    PATHS = ["apps/bina-ds/a", "apps/bina-ds/b", "apps/mail/x", "platform-base/console/s.css", "dgo", "apps/README.md",
+    PATHS = ["apps/azaria/a", "apps/azaria/b", "apps/mail/x", "platform-base/console/s.css", "dgo", "apps/README.md",
              "platform-base/x.md", "scripts/lib.sh"]
 
     def test_folders(self):
         apps, base, core = U.split(self.PATHS)
-        self.assertEqual(apps, [("bina-ds", 2), ("mail", 1)])
+        self.assertEqual(apps, [("azaria", 2), ("mail", 1)])
         self.assertEqual(base, [("console", 1)])
         self.assertEqual(core, 4)              # dgo, a file lying in apps/, one in platform-base/, scripts/lib.sh
 

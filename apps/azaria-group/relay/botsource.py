@@ -55,7 +55,7 @@ PEEK_TOKEN_S = 60            # the setup's look (peek) asks the vault again this
 SLICE_S = 60                 # a wait is cut in slices this long, the state rewritten after each (the grader's clock)
 #: a bot token pasted into the group never reaches every agent (the telegram app's own mask, apps/telegram/app.py)
 TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_-])(\d{6,12}:[A-Za-z0-9_-]{30,})(?![A-Za-z0-9_-])")
-TEXT_MAX = 4000
+TEXT_MAX = 4096           # Telegram's own limit for one message: at 4000 its last words were lost before the desk
 #: the text's bytes as JSON writes them: an event over flowpub's DATA_MAX (16384) loses its data to a note, and the
 #: relay drops it — 4000 emoji are 16000 bytes, a newline is two (the second reader). 12000 leaves room for the rest.
 TEXT_BYTES = 12000
@@ -187,6 +187,28 @@ def event_of(msg: dict, edited: bool = False):
     line = (text.replace("\n", " ") + (" [%s]" % media["label"] if media else "")).strip()
     title = "«%s» · %s%s: %s" % (data["chat"], data["sender"], w["edited"] if edited else "", line[:160])
     return ("message.edited" if edited else "message.new"), title, data
+
+
+def keep_quoted(r, msg: dict) -> bool:
+    """The message this one replies to, kept by its number when the office has none (DGO-3857): Telegram sends it whole
+    inside the update. The owner's «מעולה תעשה את זה ותנקה הכל» (msg 6371) approved msg 6368, a post of another office's
+    bot, which a bot never hears: its session was told «not found», and nobody could say what he had approved. Its file
+    is kept with it. True when it was kept now."""
+    rep, chat = msg.get("reply_to_message") or {}, msg.get("chat") or {}
+    if not rep.get("message_id") or "forum_topic_created" in rep:
+        return False
+    import desk
+    if desk.recall(r, chat.get("id"), rep["message_id"]):
+        return False
+    whole = dict(rep, chat=chat)
+    ev = event_of(whole)                                 # its words masked, its sender named, as any message of the group
+    if not ev:
+        return False
+    # a bot is no one «ניהול גישה» may offer (desk.remember keeps ids for that list): its name alone
+    data = dict(ev[2], sender_id=None) if (rep.get("from") or {}).get("is_bot") else ev[2]
+    desk.remember(r, data, iso(rep["date"]) if rep.get("date") else "")
+    keep_file(r, whole)
+    return True
 
 
 def update_of(kind: str, body: dict) -> dict:
@@ -493,6 +515,14 @@ class BotSource:
                 return "moved" if learned else ""        # heard already, before a switch from the account
             ev = event_of(msg, edited=edited)
             if ev:
+                if not edited:
+                    # before it is on the stream: the relay may read it the next moment, and asks for the quote by number
+                    try:
+                        keep_quoted(r, msg)
+                    except Exception as e:  # noqa: BLE001 — a record that is refused never stops the message
+                        if isinstance(e, OSError) and not str(e).startswith("redis refused"):
+                            raise            # the connection is gone: nothing was published, the update is asked for again
+                        log("msg %s: the message it replies to was not kept (%s)" % (msg.get("message_id"), str(e)[:160]))
                 publish(r, *ev)
                 self.state["published"] += 1
                 try:

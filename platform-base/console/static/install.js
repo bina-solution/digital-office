@@ -44,6 +44,7 @@ const BINA_ICONS = {
   layers:    '<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
   refresh:   '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   clock:     '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  calendar:  '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
   link:      '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   plus:      '<path d="M5 12h14"/><path d="M12 5v14"/>',
   trash:     '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
@@ -143,7 +144,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 
 const API = "/a/app-management/api";
 const TERMS_VERSION = "2026-10-09.1";
-const AI_APP = "bina-ds";          // the one app checked by default: "get to work with AI very fast"
+const AI_APP = "azaria";           // the one app checked by default: "get to work with AI very fast"
 const ANIMALS = [["elephant", "פיל"], ["deer", "צבי"], ["eagle", "נשר"]];
 const HUES = [["olive", "זית"], ["lime", "ליים"], ["sky", "שמיים"], ["plum", "שזיף"], ["violet", "סגול"], ["muted", "אפור"]];
 const JOB_POLL_MS = 3000, JOB_MAX_MS = 15 * 60 * 1000;
@@ -194,7 +195,7 @@ function view(step) {
   if (step === 2) return `
 <h2>הלשכה הזאת</h2>
 <p class="sub">כשכמה לשכות מקושרות, כל יישום נושא את הסימן של הלשכה שלו — חיה וצבע — כדי שיֵדעו ממבט אחד של מי הוא.</p>
-<div class="field"><label for="oname">שם הלשכה</label><input type="text" id="oname" maxlength="60" placeholder="למשל: המשרד בחיפה" value="${esc(st.name)}"/></div>
+<div class="field"><label for="oname">שם הלשכה</label><input type="text" id="oname" maxlength="60" placeholder="למשל: דפוס כהן" value="${esc(st.name)}"/></div>
 <div class="field"><label>חיה</label><div class="picks" id="animals">${ANIMALS.map(([id, he]) =>
     `<button type="button" class="pick" data-animal="${id}" aria-pressed="${st.animal === id}">${icon(id)}<span>${he}</span></button>`).join("")}</div></div>
 <div class="field"><label>צבע</label><div class="picks" id="hues">${HUES.map(([id, he]) =>
@@ -353,4 +354,25 @@ $("#next").onclick = () => {
   if (st.step === 3 && !st.apps && !st.appsError) loadApps();
 };
 $("#back").onclick = () => { if (st.step > 0 && !st.installing) { st.step -= 1; render(); } };
-render();
+
+// ── an address that names an app ─────────────────────────────────────────────────────────────────
+// «A deep link into an app is served as asked» (app.py's spa()), and `/#/m/<id>` is one — but the part after the `#`
+// never reaches the server, so on a fresh office it met the wizard: the phone's own «הרחבת לשכה» button opened «ברוכים
+// הבאים» in place of the pairing screen, and a phone could not join the herd before it was set up as an office of its
+// own (measured 2026-12-23 on the phone's core, DGO-4040). An app this office already runs is therefore opened in the
+// shell, at a path of the shell — `/` is the wizard's. An id nobody runs, or a list that does not come, stays here.
+async function namedApp(hash) {
+  const id = (String(hash || "").match(/^#\/m\/([a-z0-9][a-z0-9.-]*)/) || [])[1];   // a linked office's app: <alias>.<office>
+  if (!id) return "";
+  const d = await fetch("/api/modules").then(r => (r.ok ? r.json() : null)).catch(() => null);
+  return ((d && d.modules) || []).some(m => m.id === id) ? "/open" + hash : "";
+}
+
+async function start() {
+  const to = await namedApp(location.hash);
+  if (to) location.replace(to); else render();
+}
+// …and an address that changes under an open wizard is a hash change, not a load: the phone's window is one, and its
+// button lands here with the wizard already drawn. An install under way is not left.
+addEventListener("hashchange", () => { if (!st.installing && !st.done) start(); });
+start();

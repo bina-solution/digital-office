@@ -422,7 +422,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     const out = document.getElementById('sync-out');
     out.innerHTML = '<div class="empty">קורא את «מסמכים»…</div>';
     try {
-      const res = await api('/api/documents/sync?limit=400' + (dry ? '&dry=1' : ''), { method: 'POST' });
+      const res = await api('/api/documents/sync' + (dry ? '?dry=1' : ''), { method: 'POST' });
       if (dry) {
         const rows = res.plans.filter((p) => !p.skip);
         out.innerHTML = rows.length
@@ -437,7 +437,10 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       } else {
         out.innerHTML = `<div class="note good">${res.posted.length === 1 ? 'נרשמה פקודה אחת' : `נרשמו ${res.posted.length} פקודות`} מתוך ${one(res.read, 'רשומה אחת שנסרקה', 'רשומות שנסרקו')}.</div>` +
           (res.posted.length ? table(['מסמך', 'פקודה'], res.posted.map((p) =>
-            `<tr><td>${esc(p.id)}</td><td class="code">${esc(p.entry)}</td></tr>`)) : '');
+            `<tr><td>${esc(p.id)}</td><td class="code">${esc(p.entry)}</td></tr>`)) : '') +
+          ((res.attention || []).length ? '<h3>לבדיקה: הפקודה בספרים אינה מה שהמסמך אומר</h3>' +
+            '<div class="note">בטלו את הפקודה ביומן. הסנכרון הבא ירשום את הנכונה לבד, אם המסמך סופי.</div>' + table(['מסמך', 'פקודה', 'למה'],
+            res.attention.map((p) => `<tr><td>${esc(p.id)}</td><td class="code">${esc(p.entry)}</td><td>${esc(p.why)}</td></tr>`)) : '');
       }
     } catch (e) {
       out.innerHTML = `<div class="note bad">${esc(e.message)}</div>`;

@@ -110,6 +110,11 @@
         <select class="field grow" id="model-in" aria-label="המודל של הקבוצה"></select>
         <button class="btn" type="submit">שמור מודל</button>
       </form>
+      <!-- azaria.effort (DGO-3976): the level every new session of the DGO starts on; nothing chosen is Extra -->
+      <div class="row"><div class="grow"><b>המאמץ של שיחה חדשה</b><div class="muted" id="effort-note"></div></div>
+        <div class="seg" data-set="azaria.effort" id="effort-seg" role="group" aria-label="המאמץ של שיחה חדשה"><button data-v="low">נמוך</button><button data-v="medium">בינוני</button><button data-v="high">גבוה</button><button data-v="xhigh">אקסטרה</button><button data-v="max">מקס</button></div></div>
+      <div class="row"><div class="grow"><b>השיחות שרצות עכשיו</b><div class="muted" id="apply-note"></div></div>
+        <button class="btn" type="button" id="apply-btn">החל על כולן</button></div>
       <div class="row"><div class="grow"><b>ספק לכל מודל</b><div class="muted">כמו «הגדר ספק &lt;מודל&gt; &lt;ספק&gt;» בקבוצה — «היי &lt;מודל&gt;» בלי ספק הולך לספק שכאן</div></div></div>
       <div id="prov-rows"></div>
       <form class="row" id="prov-form">

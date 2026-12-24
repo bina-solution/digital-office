@@ -301,7 +301,8 @@ LIVE_ARGS = {
     "stopped-app-lint": ["--live"],
 }
 
-# Extra flags a gate needs, mirroring how ci-verify.yml invokes it.
+# Extra flags a gate needs, mirroring how scripts/ci/gates.sh invokes it (its STRICT list; `gates.sh --verify-ci` holds
+# the two equal — until DGO-3389 this mirrored ci-verify.yml's steps, a workflow that ran on no live branch).
 GATE_ARGS = {
     "dock-fit-lint": ["--live", "--warn"],
     "ownership-lint": ["--strict"],
@@ -570,7 +571,7 @@ def discover_all() -> list[str]:
 
 
 def unwired_gates() -> list[str]:
-    """Gate scripts that NO runner invokes — not this harness, not ci-verify.yml.
+    """Gate scripts that NO runner invokes — not this harness, not scripts/ci/gates.sh's list, no workflow.
 
     WHY THIS EXISTS. On 2026-08-07 a reverse-check found five gates present in `GATES.md` but
     absent from every runner. It could not have found `published-drift-lint`, because that gate
@@ -596,8 +597,24 @@ def unwired_gates() -> list[str]:
             encoding="utf-8", errors="replace")
     except OSError:
         live_called = False
-    wired = set(N8N_SET) | (set(LIVE_SET) if live_called else set()) | set(GATE_ARGS)
+    wired = set(N8N_SET) | (set(LIVE_SET) if live_called else set()) | set(GATE_ARGS) | gates_sh_list()
     return [s for s in discover_all() if s not in wired and s not in ci]
+
+
+def gates_sh_list() -> set:
+    """The gates scripts/ci/gates.sh runs — THE registry, which the proof (gates-hosted.yml) runs (DGO-3389).
+
+    Until then a gate counted as wired here because ci-verify.yml named it as a step, and ci-verify.yml ran on no branch
+    anyone pushed since 2026-08-04: G140 and G144 read as wired the whole time and ran nowhere. The list is read where
+    it is held (`gates.sh --list`), never copied. A list that cannot be read wires nothing, so every gate it holds is
+    named unwired below — loud, never a silent pass.
+    """
+    try:
+        r = subprocess.run(["bash", str(REPO / "scripts" / "ci" / "gates.sh"), "--list"], capture_output=True,
+                           text=True, cwd=REPO, timeout=120, encoding="utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return set(r.stdout.split()) if r.returncode == 0 else set()
 
 
 def known_red_for(live: bool) -> set:
@@ -902,7 +919,7 @@ def main() -> int:
         for num, stems in sorted(dupes.items()):
             print(f"    {num}: " + ", ".join(f"{s}.py" for s in stems))
         print("    Pick the one that MOVES (prefer the newer / less-referenced), retag its "
-              "docstring,\n    its GATES.md row, its ci-verify.yml step and its scripts/ci/gates.sh "
+              "docstring,\n    its GATES.md row and its scripts/ci/gates.sh "
               "comment.\n    Naming the collision is the point: GATES.md's rule — 'whichever script "
               "declared it in\n    its own docstring' — cannot break a tie where both scripts do, "
               "and that is the only\n    kind of tie that has actually happened.")
@@ -913,7 +930,7 @@ def main() -> int:
             print(f"    {gate_number(s)} {s}.py")
         print("    A gate nobody runs is a check whose evidence is an absence — it passes its own\n"
               "    self-test, reads as green, and has never looked at anything. Add it to N8N_SET,\n"
-              "    to LIVE_SET if it needs a stack, to a ci-verify.yml step, or to NOT_A_GATE with\n"
+              "    to LIVE_SET if it needs a stack, to scripts/ci/gates.sh's GATES, or to NOT_A_GATE with\n"
               "    a reason. `published-drift-lint` sat in this state on the day this check was\n"
               "    written, which is why the check derives from the FILESYSTEM rather than from\n"
               "    GATES.md: a script missing from both lists is invisible to a list comparison.")

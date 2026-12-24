@@ -1,5 +1,5 @@
 /**
- * flow.js — every turn of the office agent, told on the office's event stream (flow.v1, `dgo:flow:bina-ds`; DGO-1885).
+ * flow.js — every turn of the office agent, told on the office's event stream (flow.v1, `dgo:flow:azaria`; DGO-1885).
  *
  * The owner, 2026-11-25: «תדאג שיראו שם את כל האפליקציות» — «כל מקביל»'s `flow` lane reads every `dgo:flow:*`
  * stream, and an agent or an automation that wants to know what Azaria is doing listens there instead of polling.
@@ -21,7 +21,7 @@
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 
-export const APP = process.env.DGO_APP_ID || 'bina-ds'   // the app's own id (compose sets it: azaria, DGO-3933)
+export const APP = process.env.DGO_APP_ID || 'azaria'   // the app's own id (compose sets it: azaria, DGO-3933)
 const KIND = 'turn'
 const FAILED = new Set(['error', 'crashed'])
 const sidOf = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, '-').slice(-64)

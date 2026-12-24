@@ -100,12 +100,12 @@
     card.hidden = st.hidden;
     if (reopen) reopen.hidden = !st.hidden;
     if (st.hidden) return;
-    var title = s === "on" ? tt("הטלפון הזה מקבל את התראות המשרד", "This phone gets the office's notices")
+    var title = s === "on" ? tt("הטלפון הזה מקבל את התראות הלשכה", "This phone gets the DGO's notices")
                            : tt("התראות חמורות", "Severe notices") + " " + where;
-    if (s === "on" && !phone) title = tt("המכשיר הזה מקבל את התראות המשרד", "This device gets the office's notices");
+    if (s === "on" && !phone) title = tt("המכשיר הזה מקבל את התראות הלשכה", "This device gets the DGO's notices");
     var text = "", acts = "";
     if (s === "anon") {
-      text = tt("לא זוהה משתמש מחובר — פתח את הדף דרך המשרד.", "No signed-in person — open this page through the office.");
+      text = tt("לא זוהה משתמש מחובר — פתח את הדף דרך הלשכה.", "No signed-in person — open this page through the DGO.");
     } else if (s === "ios") {
       text = tt("באייפון: פתח את הדף ב-Safari, «שתף» ← «הוסף למסך הבית», פתח אותו משם ואפשר כאן.",
                 "On an iPhone: open this page in Safari, Share → Add to Home Screen, open it from there and allow here.");
@@ -120,8 +120,8 @@
       text = tt("ההתראות חסומות לאתר הזה. לפתיחה: סמל המנעול ליד הכתובת ← «הרשאות» ← «התראות» ← «אפשר», ואז רענן את הדף.",
                 "Notices are blocked for this site. To allow: the lock by the address → Permissions → Notifications → Allow, then reload.");
     } else if (s === "off") {
-      text = tt("כשמשהו חמור קורה במשרד — שירות נפל, המעבד בקצה, גיבוי נכשל — הטלפון יצלצל, גם כשהמשרד סגור.",
-                "When something severe happens in the office — a service down, the CPU at its limit, a failed backup — your phone rings, even with the office closed.");
+      text = tt("כשמשהו חמור קורה בלשכה — שירות נפל, המעבד בקצה, גיבוי נכשל — הטלפון יצלצל, גם כשהלשכה סגורה.",
+                "When something severe happens in the DGO — a service down, the CPU at its limit, a failed backup — your phone rings, even with the DGO closed.");
       acts = btn("on", tt("אפשר", "Allow") + " " + where, "push-pri", "bell") + btn("later", tt("לא עכשיו", "Not now"), "ghost");
     } else {
       text = tt("שירות שנפל, מעבד בקצה, גיבוי שנכשל — מצלצלים כאן. כשזה חוזר לתקין, ההתראה מתעדכנת בשקט.",

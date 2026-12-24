@@ -41,6 +41,11 @@ services:
       - MCP_PLANE_ACCOUNT=${MCP_PLANE_ACCOUNT:-local}
       # "off" serves a READ-ONLY connector: every (change) tool answers with a refusal instead
       - MCP_WRITES=${MCP_WRITES:-on}
+      # «דלת לקלוד» (claude-connect, DGO-4062): the DGO's command line. The `dgo` tool is offered only while mcp can
+      # lease the connection claude-connect-token (office.lease) — it exists while claude-connect is installed. A
+      # value here pins it instead of the lease.
+      - CLAUDE_CONNECT_URL=${CLAUDE_CONNECT_URL:-http://claude-connect:8080}
+      - CLAUDE_CONNECT_TOKEN=${CLAUDE_CONNECT_TOKEN:-}
       - MCP_TOKEN_TTL=${MCP_TOKEN_TTL:-2592000}
       # who may write X-authentik-username and be believed: the office's edge, link door and console
       - MCP_TRUSTED_PROXIES=${MCP_TRUSTED_PROXIES:-traefik,console,dgo-link,traefik-${DEPLOYMENT_NAME:-bina-deployment},console-${DEPLOYMENT_NAME:-bina-deployment},dgo-link-${DEPLOYMENT_NAME:-bina-deployment}}

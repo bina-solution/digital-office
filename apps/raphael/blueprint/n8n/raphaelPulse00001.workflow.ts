@@ -161,7 +161,7 @@ if (problems.length) {
     } catch (e) { /* the finding is still returned below */ }
     // ...and ASK THE AGENT TO ACT ON IT. An outside container holds no agent token by design, so the
     // wake travels as a notice whose source_id starts with "wake"; the agent's own timer reads it,
-    // wakes the session that holds an active goal, and marks it read (apps/bina-ds/pulse.sh, the wake
+    // wakes the session that holds an active goal, and marks it read (apps/azaria/pulse.sh, the wake
     // queue). This is the last link of the owner's ask: if the automations found something weird, they
     // trigger Raphael from within the automations.
     try {

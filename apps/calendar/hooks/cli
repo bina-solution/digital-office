@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#: calendar — what happens and when, and what the DGO starts by itself at its time:  ./dgo calendar <verb> …
+#:
+#:   today · week · list [from] [to]     what happens
+#:   show <id>                           one entry, its next times, and what its wakes came to
+#:   add <title…> --at <time> …          a new entry; --azaria --brief «…» wakes her at its time
+#:   change <id> … · cancel <id>         an entry changed, or gone (one time of it: --on <occurrence>)
+#:   wake <id> · wakes [N]               wake one now; the last wakes
+#:   calendars · calendar <id> …         the calendars
+#:   feed <calendar> < file.json         an app's whole calendar
+#:   state                               the clock
+#:
+#: `./dgo calendar help` (while it runs) says every option.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+if ! running "calendar-${DN}"; then
+  # its verbs are read without it: help needs no container (scripts/test_dgo_app_help.py runs where none is)
+  case "${1:-}" in help|-h|--help) sed -n 's/^#: \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+  die "[calendar] «יומן» does not run on this DGO — \`dgo app enable calendar\`"
+fi
+dcx exec -T -e CALENDAR_BY="${CALENDAR_BY:-cli}" calendar python3 /app/cli.py "$@"

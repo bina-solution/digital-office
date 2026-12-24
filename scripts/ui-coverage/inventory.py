@@ -589,21 +589,21 @@ def x_accounts(man) -> list[dict]:
 
 
 def x_siach_demo(man) -> "list[dict] | None":
-    """siach-demo («שיח») — the list of conversations, and ONE conversation (`?s=<file>`, its own address: the page
+    """siach-demo («שיח») — the list of conversations, and ONE conversation (`?s=<key>`, its own address: the page
     pushes it and reads it back on popstate since DGO-3520). The shell frames it (DGO-3939), and it had no view here,
     so embed-coverage-lint was red. The conversation view is PARAMETERISED, filled at capture time from the app's own
-    list (`sessions/index.json`), like accounts'. None where the app is not in the checkout at all: the public copy
+    list (`/api/list`), like accounts'. The router is in static/app.js since 380aa419f. None where the app is not in the checkout at all: the public copy
     holds it back (scripts/release/public/exclude.txt § 25), and a client's `dgo ui-map` stopped on it (DGO-3520)."""
     if not (ROOT / "apps/siach-demo/app.json").exists():
         return None
-    rel = "apps/siach-demo/static/index.html"
+    rel = "apps/siach-demo/static/app.js"
     src = _read(rel)
-    if 'searchParams.get("s")' not in src or "popstate" not in src:
-        raise DriftError(f"{rel}: the conversation's own address (`?s=<file>`, read on popstate) is gone — the "
+    if 'q().get("s")' not in src or 'addEventListener("popstate",route)' not in src:
+        raise DriftError(f"{rel}: the conversation's own address (`?s=<key>`, read on popstate) is gone — the "
                          f"conversation view below is a screen this app no longer has")
     return [
         _view("siach-demo", "list", "שיח — רשימת השיחות", kind="route", url="/", source=rel),
-        _view("siach-demo", "conversation", "שיח — שיחה אחת", kind="route", url="/?s={file}", source=rel),
+        _view("siach-demo", "conversation", "שיח — שיחה אחת", kind="route", url="/?s={key}", source=rel),
     ]
 
 
@@ -705,7 +705,6 @@ def x_kolnoa(_m) -> list[dict]:
 def x_single_view(man) -> list[dict]:
     out = []
     probes = {
-        "machine": "platform-base/machine/static/index.html",
         "notifications": "platform-base/notifications/static/index.html",
         "any-concurrency": "apps/any-concurrency/static/index.html",
         "feature-validation": "development/feature-validation/api/dashboard.html",
@@ -730,7 +729,7 @@ def x_single_view(man) -> list[dict]:
         # [2026-12-18] «הטלפון» (DGO-3686): one page, no router — the device, its screen, a message, the log
         "phone": "apps/phone/static/app.js",
         # [2026-11-14] Azaria's own screen (EXU-64): one list, one conversation (`?s=` is data).
-        "bina": "apps/bina-ds/web/app.js",
+        "bina": "apps/azaria/web/app.js",
         # [2026-12-12] the local models (DGO-3266): one page — the models held, which are loaded, the memory in use;
         # its rows do not open (the smell probe over it was empty when it was declared)
         "ollama": "apps/ollama/front/index.html",
@@ -951,11 +950,6 @@ def x_reveal_states(_m) -> list[dict]:
                    "if(o)o.classList.remove('hidden'); if(m)m.classList.remove('hidden');"
                    "var t=document.getElementById('mTitle'); if(t&&!t.textContent.trim())t.textContent='תיקייה חדשה';"}])]
 
-    # machine: reveal storage section + docker storage + a cleanup action (below the fold)
-    S += [("machine", "state-storage", "מכונה · אחסון וניקוי",
-           [{"js": "['storageBars','dockerStorage','cleanupActions','storageStamp'].forEach(function(id){"
-                   "var e=document.getElementById(id); if(e){e.classList.remove('hidden');e.hidden=false;e.scrollIntoView&&e.scrollIntoView()}});"}])]
-
     # any-concurrency: expand all systems, open the span detail drawer + tip, show reset
     S += [("any-concurrency", "state-drawer", "כל מקביל · פרטי הרצה",
            [{"js": "try{for(const k in (window.S&&S.collapsed||{}))S.collapsed[k]=false;"
@@ -990,21 +984,17 @@ def x_reveal_states(_m) -> list[dict]:
            [{"js": "if(window.binaTell)binaTell('הועבר לארכיון','ok',{act:['ביטול',function(){}]});"}]),
           ("my-docs", "state-toast", "my-docs · הודעת מערכת", [{"js": "if(window.binaTell)binaTell('נשמר');"}])]
 
-    # BinaTable grid apps (machine, incoming-documents, my-docs): column picker + dialog, and what the
+    # BinaTable grid apps (incoming-documents, my-docs): column picker + dialog, and what the
     # table says after a save — through the office's notice, with its way back (it has no toast of its own)
-    for app in ("machine", "incoming-documents", "my-docs"):
+    for app in ("incoming-documents", "my-docs"):
         S += [(app, "state-grid-menu", f"{app} · עמודות וסינון",
                [{"js": "var b=document.querySelector('.bt-colpick,.bt-btn'); if(b)b.click();"
                        "document.querySelectorAll('dialog').forEach(function(d){try{if(!d.open)d.showModal()}catch(e){d.setAttribute('open','');d.style.display='block'}});"
                        "document.querySelectorAll('.bt-colpick-menu').forEach(function(m){m.classList.remove('hidden');m.style.display='block'});"
                        "if(window.binaTell)binaTell('נשמר','ok',{act:['ביטול',function(){}]});"}])]
 
-    # machine chart tooltip + any-concurrency span tooltip — dispatch a mousemove over the canvas
-    S += [("machine", "state-chart-tip",  "מכונה · טולטיפ גרף",
-           [{"js": "var c=document.getElementById('resourceChart')||document.querySelector('canvas');"
-                   "if(c){var r=c.getBoundingClientRect();c.dispatchEvent(new MouseEvent('mousemove',{clientX:r.left+r.width/2,clientY:r.top+r.height/2,bubbles:true}));}"
-                   "var tp=document.getElementById('chartTip'); if(tp){tp.classList.remove('hidden');tp.style.display='block';tp.style.opacity='1'}"}]),
-          ("any-concurrency", "state-tip", "כל מקביל · טולטיפ",
+    # any-concurrency span tooltip — dispatch a mousemove over the canvas
+    S += [("any-concurrency", "state-tip", "כל מקביל · טולטיפ",
            [{"js": "var c=document.getElementById('tl')||document.querySelector('canvas');"
                    "if(c){var r=c.getBoundingClientRect();for(var y=80;y<r.height-40;y+=26){"
                    "c.dispatchEvent(new MouseEvent('mousemove',{clientX:r.left+r.width/2,clientY:r.top+y,bubbles:true}));}}"
@@ -1324,7 +1314,7 @@ def x_newsflow(_m) -> list[dict]:
 def x_calculator(_m) -> list[dict]:
     """calculator: the pad, and ONE CALCULATION as a place — `/expr/<the sum>` (gate G83). Two screens is
     what this app has; the sum itself is the data the second one carries."""
-    rel = "apps/calculator/static/index.html"
+    rel = "apps/calculator/core/static/index.html"
     src = _read(rel)
     if "goExpr" not in src or "routeOf" not in src:
         raise DriftError(f"{rel}: the /expr/<sum> route is gone — grammar changed")
@@ -1392,11 +1382,11 @@ def _data_tab_routes(app, rel, prefix, source=None) -> list[dict]:
 
 def x_attendance(_m) -> list[dict]:
     """attendance «נוכחות» (DGO-3503): five tabs, each its own path (static/app.js go(): MOUNT + tab)."""
-    js = _read("apps/attendance/static/app.js")
+    js = _read("apps/attendance/core/static/app.js")
     m = re.search(r"const TABS\s*=\s*\[([^\]]*)\]", js)
     if not m or "history.pushState" not in js:
-        raise DriftError("apps/attendance/static/app.js: TABS or go()'s path gone — a tab may no longer have its own path")
-    views = _data_tab_routes("attendance", "apps/attendance/static/index.html", "נוכחות")
+        raise DriftError("apps/attendance/core/static/app.js: TABS or go()'s path gone — a tab may no longer have its own path")
+    views = _data_tab_routes("attendance", "apps/attendance/core/static/index.html", "נוכחות")
     routed, drawn = set(re.findall(r"[\"']([a-z0-9-]+)[\"']", m.group(1))), {v["id"] for v in views}
     if routed != drawn:     # only TABS ids are routed (parseRoute): a tab dropped or mis-read from the page is said
         raise DriftError(f"apps/attendance: the page's tabs {sorted(drawn)} are not app.js TABS {sorted(routed)}")

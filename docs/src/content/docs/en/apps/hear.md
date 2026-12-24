@@ -20,7 +20,8 @@ Transcription runs on the office's computer, with no account and no key. The fir
 | Model | When |
 |---|---|
 | `ivrit` (the default) | Hebrew: ivrit.ai's Hebrew Whisper model |
-| `whisper` | English, or when the language is not known |
+| `parakeet` | English: NVIDIA's Parakeet model. A request in English that names no model gets it |
+| `whisper` | When the language is not known, or another language |
 
 - **A short recording** (up to 120 seconds) gets its transcript in the same request, once it finishes. **A long recording** becomes a job, and the transcript arrives when it finishes.
 - **Who said what:** in a recording of two minutes or more, each segment gets a speaker label, by voice. A person gives the speakers names. A shorter recording gets no labels. The model for this is already inside the app, and needs no internet.

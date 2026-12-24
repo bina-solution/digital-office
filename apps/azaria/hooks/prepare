@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: prepare — the Claude memory Azaria reads at start: its folder named in .env (BINA_DS_AGENT_MEMORY), mounted read-only
-# Run by `dgo run` before the services start (run_app_hooks), and by hand as `./dgo bina-ds prepare`.
+# Run by `dgo run` before the services start (run_app_hooks), and by hand as `./dgo azaria prepare`.
 #
 # Claude Code starts every session with AGENTS.md and the index of its memory (MEMORY.md, a line per note); Azaria
 # started with AGENTS.md alone (DGO-3117: «Azaria, on any provider, loads at start the same entry Claude does»). The
@@ -11,7 +11,7 @@
 # see macOS's Claude: nothing is found there.) No pointer joins the two from Windows without an administrator (a
 # symbolic link needs one; a junction reaches local volumes only, not WSL's disk — DGO-3117), so the folder is found
 # here, on the host, and NAMED in .env: every caller of compose — dgo, app-management, Azaria's own
-# `dgo` — reads that one line, and bina-ds compiles one way whoever asks. (An exported variable would be empty in a
+# `dgo` — reads that one line, and azaria compiles one way whoever asks. (An exported variable would be empty in a
 # container that runs compose, which cannot see /mnt/c.) A folder whose name holds a character a .env line does not
 # carry as it is (a space, $, #, a quote) is not named, and the hook says so; nor is one the app shortened (a path
 # of about 200 characters or more gets a hashed key): both are said as «nothing found».
@@ -25,11 +25,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"   # say, read_env_value, env_set, npath
 case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+# first, an office whose agent ran as bina-ds moves to azaria (hooks/migrate, idempotent: nothing once it is done)
+moved=0; [ ! -f "${SCRIPT_DIR}/migrate" ] || bash "${SCRIPT_DIR}/migrate" || moved=1
 KEY=BINA_DS_AGENT_MEMORY
 have="$(read_env_value "${KEY}")"
 if [ -n "${have}" ] && [ -d "${have}" ]; then
-  say "[bina-ds] Azaria reads the office's memory from ${have} (${KEY})"
-  exit 0
+  say "[azaria] Azaria reads the office's memory from ${have} (${KEY})"
+  exit "${moved}"
 fi
 # The tests' own trees; the machine's otherwise. Windows drives are where WSL mounts them; the office's Windows name is
 # the one dgo.cmd runs it from (`wslpath -w`), which is what office.json records.
@@ -75,12 +77,12 @@ if home:                            # a Linux office (or a Windows one whose rec
 PY
 )"
 if [ -n "${found}" ] && [[ ! "${found}" =~ ^[A-Za-z0-9._/-]+$ ]]; then
-  say "[bina-ds] the office's memory is in a folder whose name a .env line does not carry as it is: not named (${KEY})"
+  say "[azaria] the office's memory is in a folder whose name a .env line does not carry as it is: not named (${KEY})"
 elif [ -n "${found}" ]; then
-  env_set "${KEY}" "${found}" && say "[bina-ds] Azaria reads the office's memory from ${found} (${KEY} written to .env)"
+  env_set "${KEY}" "${found}" && say "[azaria] Azaria reads the office's memory from ${found} (${KEY} written to .env)"
 elif [ -n "${have}" ]; then
-  say "[bina-ds] the memory folder ${KEY} names is not here, and no other was found: Azaria's memory row reads nothing"
+  say "[azaria] the memory folder ${KEY} names is not here, and no other was found: Azaria's memory row reads nothing"
 else
-  say "[bina-ds] no Claude memory for this office here: Azaria starts with AGENTS.md alone"
+  say "[azaria] no Claude memory for this office here: Azaria starts with AGENTS.md alone"
 fi
-exit 0
+exit "${moved}"

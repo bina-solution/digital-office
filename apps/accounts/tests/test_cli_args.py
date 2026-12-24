@@ -20,7 +20,7 @@ def check(cond, what):
         FAIL.append(what)
 
 
-def account(role="member", state="planned", email="examplen@example.org", name="דוגמה פרידברג", telegram=""):
+def account(role="member", state="planned", email="examplen@example.org", name="דוגמה ישראלי", telegram=""):
     return {"name": "examplen", "role": role, "state": state,
             "entity": {"id": "ent_ad84a28d406a", "name": name, "email": email, "telegram": telegram}}
 
@@ -28,7 +28,7 @@ def account(role="member", state="planned", email="examplen@example.org", name="
 def args(acc, what, said=None):
     cli.call = lambda method, path, body=None: acc
     if said is None:
-        said = acc["entity"]["email"] if what == "invite" else "249080408"
+        said = acc["entity"]["email"] if what == "invite" else "240000008"
     try:
         return cli.args_for("examplen", what, said)
     except SystemExit as e:
@@ -47,9 +47,9 @@ check(args(account(state="active"), "invite").startswith("refused"), "no invitat
 check(args(account(role="admin"), "invite", said="other@example.org").startswith("refused"), "a mail that is not the entity's")
 check(args(account(role="admin"), "invite", said="EXAMPLEN@example.org") == ["--admin", "examplen", "examplen@example.org", "דוגמה"],
       "the same mail in other capitals is the same recipient")
-check(args(account(state="active", telegram="249080408"), "telegram", said="111111111").startswith("refused"),
+check(args(account(state="active", telegram="240000008"), "telegram", said="111111111").startswith("refused"),
       "an id that is not the entity's")
-check(args(account(state="active", telegram="+972500000001, 249080408"), "telegram") == ["examplen", "249080408"],
+check(args(account(state="active", telegram="+972500000001, 240000008"), "telegram") == ["examplen", "240000008"],
       "the Telegram id, never the phone")
 check(args(account(state="active", telegram="+972500000001"), "telegram").startswith("refused"), "a phone alone is no id")
 cli.call = lambda method, path, body=None: account()

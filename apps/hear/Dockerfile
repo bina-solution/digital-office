@@ -40,6 +40,10 @@ RUN python -c "from huggingface_hub import snapshot_download; snapshot_download(
 # mode then fails with LocalEntryNotFoundError). A path, and the office's inference is offline.
 RUN sed -i 's#^pretrained_path: .*#pretrained_path: /opt/diarize#' /opt/diarize/hyperparams.yaml \
  && grep -q '^pretrained_path: /opt/diarize$' /opt/diarize/hyperparams.yaml
+# English's model, Parakeet (DGO-3808), runs on sherpa-onnx: one wheel with its own ONNX Runtime, no torch, no
+# NeMo. Its own layer, pinned, after the heavy ones, so adding it re-downloads no torch on an office that built
+# hear before. The weights themselves come like Whisper's: once, at a pinned revision, into /cache/models.
+RUN pip install --no-cache-dir "sherpa-onnx==2.0.4"
 
 COPY asr ./asr
 # the tile «שמע»: three files the service serves itself (asr/app.py, «the screen»)

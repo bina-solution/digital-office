@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // phone-fit — nothing on Azaria's screen sticks out, at any phone width or text size (DGO-2575).
 //
-//   node apps/bina-ds/tools/phone-fit.mjs                       every width × every text size × every state
-//   node apps/bina-ds/tools/phone-fit.mjs --widths 384 --scales 1 --shots DIR      one profile, with its pictures
-//   node apps/bina-ds/tools/phone-fit.mjs --self-test           the scan, on pages built to fail and to pass
+//   node apps/azaria/tools/phone-fit.mjs                       every width × every text size × every state
+//   node apps/azaria/tools/phone-fit.mjs --widths 384 --scales 1 --shots DIR      one profile, with its pictures
+//   node apps/azaria/tools/phone-fit.mjs --self-test           the scan, on pages built to fail and to pass
 //
 // The owner, msg 1751 (2026-11-25), on the simulation of this item: the send button ran off the composer's edge, half
 // of it outside the box — «אתה חייב שזה יהיה ברמה הכי גבוה במקור ושדברים כאלה לא יוכלו לקרות». The cause was a
 // structure, not a width: the composer's grid sized its one column to the bar's widest content (a grid item's minimum
 // is its content), so two pills that would not shrink pushed send out at the start. This check is the "cannot happen".
 //
-// WHAT IT RUNS. The REAL screen (apps/bina-ds/web, read from the checkout) in this machine's Chromium at the phone
+// WHAT IT RUNS. The REAL screen (apps/azaria/web, read from the checkout) in this machine's Chromium at the phone
 // profile (Pixel 7's Chrome-on-Android string, touch, 2× pixels), against a stand-in /ui door with the longest things
 // the screen meets: a long Hebrew title and an English one, a Claude conversation on «בלי הרשאות» with «אקסטרה», two
 // files with long names, an unbroken link in a message, a Claude conversation that is working, an Azaria conversation
@@ -68,13 +68,26 @@ const DOOR = String.raw`(() => {
     claude("local_fit2", "Fix the SMS tile link and prove it with screenshots on every phone we have", { running: true, model: { provider: "anthropic", model: "claude-sonnet-5-5" }, effort: "max", permissions: "acceptEdits", context: { used: 950000, window: 1000000 } }),
     { id: "az_fit3", engine: "azaria", title: "סיכום יומי של כל הפריטים הפתוחים בלוח המשרד, לפי אחראי", running: false, updated_at: now(), turns: 3,
       model: { provider: "ollama", model: "qwen3-coder-30b-a3b-instruct-q4_K_M" }, model_label: "qwen3-coder-30b-a3b-instruct-q4_K_M" },
+    // working, with one message going in and three that wait (DGO-3521)
+    { id: "az_fit4", engine: "azaria", title: "ארבע הודעות בתור", running: true, updated_at: now(), turns: 1, model: { provider: "ollama", model: "qwen3" }, model_label: "qwen3",
+      queue: 4, queue_items: [{ id: "q1", placement: "steering", text: "תעצור את הבנייה של וינדוס ותתחיל מאנדרואיד, זה דחוף יותר עכשיו", files: 0 },
+        { id: "q2", placement: "queued", text: "ואחרי זה תבדוק למה הקישור " + "https://examplex.digital-office.co.il/a/azaria/sessions/".repeat(2) + " לא נפתח", files: 2 },
+        { id: "q3", placement: "queued", text: "", files: 1 }, { id: "q4", placement: "queued", text: "ותעדכן אותי", files: 0 }] },
   ];
   const LINK = "https://examplex.digital-office.co.il/a/azaria/sessions/local_fit1/messages?limit=400&app=bina-claude&from=the-owners-phone";
   const events = {
     local_fit1: [{ type: "turn.start", seq: 1 }, { type: "user", seq: 2, text: "ותתקן פה ותתן לי את הקישור למשבצת הסופית שעובדת " + LINK },
                  { type: "assistant", seq: 3, text: "הקישור: " + LINK + " — והמשבצת עובדת." }, { type: "turn.end", seq: 4, reason: "done" }],
     local_fit2: [{ type: "turn.start", seq: 1 }, { type: "user", seq: 2, text: "Fix the SMS tile link" }],
-    az_fit3: [{ type: "turn.start", seq: 1 }, { type: "user", seq: 2, text: "סכם לי את היום" }, { type: "assistant", seq: 3, text: "שלושה פריטים פתוחים." }, { type: "turn.end", seq: 4, reason: "done" }],
+    az_fit4: [{ type: "turn.start", seq: 1 }, { type: "user", seq: 2, text: "תבנה את הגרסה" }],
+    az_fit3: [{ type: "turn.start", seq: 1 }, { type: "user", seq: 2, text: "סכם לי את היום" },
+              // a step of each shape, opened (DGO-4001): a long command that failed on a long line, an edit, forty lines
+              { type: "tool.call", seq: 21, id: "t1", name: "Bash", args: { command: "cd /workspace/office && ./dgo project-pln tasks list --mine --state started --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'" } },
+              { type: "tool.result", seq: 22, id: "t1", ok: false, text: "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0) " + "/workspace/office/apps/project-pln/hooks/tasks:".repeat(6) + "\nהפקודה נכשלה" },
+              { type: "tool.call", seq: 23, id: "t2", name: "Edit", args: { file_path: "/workspace/office/apps/azaria/web/a-long-folder-name/app.css", old_string: ".tools li{display:flex;gap:8px;align-items:center;color:var(--muted)}", new_string: ".tools li{display:block}" } },
+              { type: "tool.result", seq: 24, id: "t2", ok: true, text: "The file has been updated." },
+              { type: "tool.call", seq: 25, id: "t3", name: "Bash", args: { command: "seq 40" } },
+              { type: "tool.result", seq: 26, id: "t3", ok: true, text: Array.from({ length: 40 }, (_, i) => String(i + 1)).join("\n") }, { type: "assistant", seq: 3, text: "שלושה פריטים פתוחים." }, { type: "turn.end", seq: 4, reason: "done" }],
   };
   const claudes = [{ id: "bina-claude", key: "", title: null, declared: true, installed: true, signed_in: true, active: 0, catalog: null,
                      composer: { model: "claude-opus-5-5", effort: "xhigh", mode: "bypassPermissions" } }];
@@ -197,7 +210,7 @@ window.__fit = (() => {
     };
     for (const el of document.body.querySelectorAll("button,a,[role=button]")) {
       const cs = getComputedStyle(el);
-      if (cs.position !== "absolute" || !shown(el) || Number(cs.opacity) === 0 || el.closest(".scrim")) continue;
+      if (cs.position !== "absolute" || !shown(el) || Number(cs.opacity) === 0 || el.closest(".bs-scrim")) continue;
       const host = el.offsetParent, r = el.getBoundingClientRect();
       if (!host || r.width < 1 || r.height < 1) continue;
       const w = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
@@ -228,7 +241,16 @@ window.__fit = (() => {
     return { n, texts, findings: out.map((f) => ({ ...f, by: Math.round(f.by * 10) / 10 })) };
   }
   const click = (sel) => { const b = document.querySelector(sel); if (!b) throw new Error("no " + sel); b.click(); };
-  const closeSheet = async () => { const x = document.querySelector('.sheet [data-act="close"]'); if (x) x.click(); else document.querySelector(".scrim")?.click(); await until(() => !document.querySelector(".sheet"), "the sheet closed"); };
+  // the office's one bottom sheet (platform-base/bina-ui/bina-sheet.js, DGO-3875): the open one, never one sliding out;
+  // scanned at its top height, where its content scrolls — below it the body is a window the sheet is dragged by
+  const SHEET = ".bs-scrim:not(.bs-out) > .bs";
+  const closeSheet = async () => { const x = document.querySelector(SHEET + ' [data-act="close"]'); if (x) x.click(); await until(() => !document.querySelector(".bs"), "the sheet closed"); };
+  // what slides (the drawer, a sheet) is measured where it lands: on a busy machine a fixed pause caught it on its way,
+  // and called every row of it «past the screen» — another set of rows on every run
+  const settled = () => until(() => !document.getAnimations().some((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity), "everything that moves has arrived");
+  const atTop = async () => { const s = document.querySelector(SHEET); await until(() => binaSheet.state(s.parentElement), "the sheet mounted");
+    for (let i = 0; i < 3 && !s.classList.contains("bs-top"); i++) { s.querySelector(".bs-grab")?.click(); await sleep(450); }
+    if (!s.classList.contains("bs-top")) throw new Error("the sheet did not reach its top"); };
   const openRow = async (id) => {
     click('[data-act="drawer"]');
     await until(() => document.querySelector('.app.drawer [data-s="' + id + '"]'), "the list");
@@ -252,15 +274,26 @@ window.__fit = (() => {
     },
     "model menu, older open": async () => {
       click('[data-act="cmodel"]');
-      await until(() => document.querySelector(".sheet"), "the model menu");
-      document.querySelectorAll(".sheet details").forEach((d) => { d.open = true; });
-      await sleep(100);
-      return ".sheet";
+      await until(() => document.querySelector(SHEET), "the model menu");
+      document.querySelectorAll(SHEET + " details").forEach((d) => { d.open = true; });
+      await sleep(100); await atTop();
+      return SHEET;
     },
-    "mode menu": async () => { await closeSheet(); click('[data-act="cmode"]'); await until(() => document.querySelector(".sheet"), "the mode menu"); return ".sheet"; },
+    "mode menu": async () => { await closeSheet(); click('[data-act="cmode"]'); await until(() => document.querySelector(SHEET), "the mode menu"); await atTop(); return SHEET; },
     "the list": async () => { await closeSheet(); click('[data-act="drawer"]'); await until(() => document.querySelector(".app.drawer .row"), "the list"); await sleep(300); return ".app.drawer .row"; },
     "claude working": async () => { await closeSheet(); document.querySelector('[data-act="drawer-close"]')?.click(); await until(() => !document.querySelector(".app.drawer"), "the list closed"); await openRow("local_fit2"); return ".composer .send.stop"; },
     "azaria chat": async () => { await openRow("az_fit3"); return ".composer .send"; },
+    "azaria working, 4 waiting": async () => { await openRow("az_fit4"); return "#qdock .qmore"; },
+    "azaria working, all 4 shown": async () => { await openRow("az_fit4"); if (!document.querySelector("#qdock .qrow:nth-child(4)")) document.querySelector("#qdock .qmore").click(); return "#qdock .qrow:nth-child(4) .qnow"; },
+    // the way he looks: the row «מה נעשה בדרך», then each step under it (DGO-4001)
+    "azaria chat, steps opened": async () => {
+      await openRow("az_fit3");
+      const row = () => document.querySelector(".tools.work");
+      await until(row, "the work row");
+      if (!row().classList.contains("open")) row().querySelector("button").click();
+      for (let i = 0; i < 3; i++) if (row().querySelectorAll("li.st")[i].querySelector(".stbody") === null) row().querySelectorAll("li.st .stb")[i].click();
+      return ".tools.work li.st:nth-child(3) .stx .more";
+    },
     "new chat": async () => { click('.top [data-act="new"]'); await until(() => document.querySelector(".top .ttl b")?.textContent === say("שיחה חדשה", "New conversation"), "a new conversation"); await sleep(200); return ".composer .send"; },
     // a phone's way into a row's actions, since the «⋯» is drawn for the open row alone (group msg 3631)
     "the list, long press": async () => {
@@ -270,14 +303,14 @@ window.__fit = (() => {
       row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 40, clientY: 40, pointerType: "touch" }));
       await sleep(620);
       row.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 40, clientY: 40, pointerType: "touch" }));
-      const menu = '.sheet[aria-label="' + say("פעולות על השיחה", "Conversation actions") + '"]';
+      const menu = SHEET + '[aria-label="' + say("פעולות על השיחה", "Conversation actions") + '"]';
       await until(() => document.querySelector(menu), "the row's menu after a long press");
-      await sleep(200);
+      await sleep(200); await atTop();
       return menu;
     },
   };
   return { scan, STATES, until, names: Object.keys(STATES),
-    async run(state) { const must = await STATES[state](); await until(() => document.querySelector(must), must); await sleep(150); return scan(); } };
+    async run(state) { const must = await STATES[state](); await until(() => document.querySelector(must), must); await sleep(150); await settled(); return scan(); } };
 })();`;
 
 // ── a page with its font sizes multiplied: Android's large text, said in the stylesheet ──────────────────────────────
@@ -320,7 +353,7 @@ function browser() {
     let buf = ""; const t = setTimeout(() => rej(new Error("Chromium did not start in 60 s")), 60000);
     ch.stderr.on("data", (d) => { buf += d; const m = /ws:\/\/\S+/.exec(buf); if (m) { clearTimeout(t); res(m[0]); } });
   });
-  return { ready, close: () => { ch.kill(); setTimeout(() => fs.rmSync(dir, { recursive: true, force: true }), 500); } };
+  return { ready, close: () => { ch.kill(); setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* a slow browser still writing: its folder stays in the temp dir, the verdict is the scan's */ } }, 500); } };
 }
 async function cdp(wsUrl) {
   const sock = new WebSocket(wsUrl); await new Promise((r, j) => { sock.addEventListener("open", r); sock.addEventListener("error", j); });
@@ -416,7 +449,9 @@ async function main() {
         try { r = await p.evaluate(`window.__fit.run(${JSON.stringify(state)})`); }
         catch (e) { empty.push(`${state} at ${w}px ×${k}: ${e.message.split("\n")[0]}`); break; }
         scans++; elements += r.n; texts += r.texts;
-        if (r.n < 40) empty.push(`${state} at ${w}px ×${k}: ${r.n} elements`);
+        // (every state shows an element of its own before it is scanned; this is for a page with next to nothing on it. The
+        // smallest screen — one message, the composer — is 39: it read as more while files of one conversation stood in all)
+        if (r.n < 30) empty.push(`${state} at ${w}px ×${k}: ${r.n} elements`);
         for (const f of r.findings) {
           const key = `${state} · ${f.kind} · ${f.what}${f.past ? ` — past ${f.past}` : ""} (${f.side})`;
           const was = found.get(key) || { by: 0, at: new Map() };
@@ -427,7 +462,7 @@ async function main() {
       }
       await p.close();
     }
-    console.log(`phone-fit: Azaria's screen (${arg("--web", "apps/bina-ds/web")}) at the phone profile — ${WIDTHS.length} width${WIDTHS.length === 1 ? "" : "s"} × ${SCALES.length} text size${SCALES.length === 1 ? "" : "s"} × ${names.length} states = ${scans} scans, ${elements.toLocaleString("en")} elements and ${texts.toLocaleString("en")} pieces of text checked`);
+    console.log(`phone-fit: Azaria's screen (${arg("--web", "apps/azaria/web")}) at the phone profile — ${WIDTHS.length} width${WIDTHS.length === 1 ? "" : "s"} × ${SCALES.length} text size${SCALES.length === 1 ? "" : "s"} × ${names.length} states = ${scans} scans, ${elements.toLocaleString("en")} elements and ${texts.toLocaleString("en")} pieces of text checked`);
     console.log(`  widths ${WIDTHS.join(" ")} px · text ×${SCALES.join(" ×")} · states: ${names.join(" · ")}`);
     if (empty.length) { code = 1; console.log(`FAIL — ${empty.length} scan${empty.length === 1 ? "" : "s"} of nothing (a state not reached is not a pass):`); for (const e of empty) console.log(`  ${e}`); }
     if (found.size) {

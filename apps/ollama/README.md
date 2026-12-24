@@ -103,7 +103,7 @@ OLLAMA_PULL=lfm2.5:8b            # space- or comma-separated library tags
 ```
 
 Every model that can call tools is then in the office agent's model picker. That covers this
-office's Ollama and any linked office's (`apps/bina-ds/tools/llm-routes.mjs`, DGO-825).
+office's Ollama and any linked office's (`apps/azaria/tools/llm-routes.mjs`, DGO-825).
 
 By hand, for a one-off:
 ```bash

@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
 import desk          # noqa: E402
 import relay_group   # noqa: E402
+import turns         # noqa: E402
 import test_desk     # noqa: E402  (its FakeRedis, its group, its publisher)
 
 GROUP = test_desk.GROUP
@@ -41,7 +42,7 @@ class Run:
     reads. What was sent, marked and logged is kept."""
 
     def __init__(self, r, stream, door, passes=6, commands=None, ctx=None, lose_once=(), pause=0, due=False,
-                 session_file=""):
+                 session_file="", clock=None):
         self.r, self.stream, self.door, self.passes = r, stream, door, passes
         self.sent, self.marked, self.logged, self.reads = [], [], [], 0
         self.told = []                           # what tell_stuck sent to the group (DGO-3498)
@@ -50,6 +51,9 @@ class Run:
         self.pause = pause                       # Stuck's pause after a refusal, in seconds (0: the next pass offers again)
         self.due = due                           # Stuck's own «the group is due to be told now»
         self.session_file = session_file         # the answerer's SESSION_FILE: kept session, given, unproven
+        # clock={eid: s}: hours in a moment — each entry comes at its second, the loop's own pauses and Stuck's run on a
+        # clock that moves only by what the loop waits, and the run ends at clock["end"]. `at` says when each offer was
+        self.clock, self.t, self.at = clock, 0.0, []
         self.offers, self.blocks = 0, []         # how often the door was offered anything; each read's BLOCK, in ms
 
     def go(self):
@@ -68,11 +72,19 @@ class Run:
                     raise KeyboardInterrupt
                 after = a[-1]
                 page = [e for e in me.stream if after in ("0-0", "$") or relay_group._eid_key(e[0]) > relay_group._eid_key(after)]
+                if me.clock:
+                    here = [e for e in page if me.clock[e[0]] <= me.t]
+                    if not here:
+                        me.t = min([me.t + int(a[1]) / 1000.0] + [me.clock[e[0]] for e in page])
+                    if me.t > me.clock["end"]:
+                        raise KeyboardInterrupt
+                    page = here
                 return [[relay_group.STREAM, page]] if page else None
             return _orig(op, *a)
 
         def tell(session, text, token_path, group=False):   # the answerer's lane (`lane: "group"`, ccf8d0b0a)
             me.offers += 1
+            me.at.append(round(me.t))
             me.door(text)
             me.sent.append(text)
 
@@ -80,6 +92,7 @@ class Run:
                  "command_context", "notify", "tell_stuck")
         saved = {n: getattr(relay_group, n) for n in names}
         saved_sleep, saved_failed = relay_group.time.sleep, relay_group.Stuck.failed
+        saved_time, saved_init = relay_group.time.time, relay_group.Stuck.__init__.__defaults__
         saved_cmd, state = r.cmd, {"cursor": ""}
         r.cmd = cmd
         relay_group.Redis = lambda *a, **k: r
@@ -94,7 +107,13 @@ class Run:
         # the pause between two offers is Stuck's (tested in test_relay_stuck): here it is `pause` — 0, the next pass
         # offers again; an hour, and the door is not offered anything again within the test. `due` is its own
         # «the group is due to be told now» (a test of the notice sets it True)
-        relay_group.Stuck.failed = lambda self_, eid, why: (saved_failed(self_, eid, why), (me.pause, me.due))[1]
+        if me.clock:
+            me.passes, start = 10 ** 6, saved_time()
+            relay_group.time.time = lambda: start + me.t
+            relay_group.Stuck.__init__.__defaults__ = (600, relay_group.time.time)
+            relay_group.tell_stuck = lambda *a, **k: (me.told.append(round(me.t)), True)[1]
+        else:
+            relay_group.Stuck.failed = lambda self_, eid, why: (saved_failed(self_, eid, why), (me.pause, me.due))[1]
         if self.commands is not None:
             relay_group.commands = self.commands
             relay_group.command_context = lambda args, token_path, ans=None: self.ctx
@@ -112,6 +131,7 @@ class Run:
             for n, v in saved.items():
                 setattr(relay_group, n, v)
             relay_group.time.sleep, relay_group.Stuck.failed = saved_sleep, saved_failed
+            relay_group.time.time, relay_group.Stuck.__init__.__defaults__ = saved_time, saved_init
             r.cmd = saved_cmd
             if sf is None:
                 os.environ.pop("SESSION_FILE", None)
@@ -196,28 +216,127 @@ class Waiting(unittest.TestCase):
         self.assertEqual((status["refusing"]["msg"], status["refusing"]["waiting"]), (2960, 2))
         self.assertEqual(status["last_in"]["msg"], 2970, "the loop read on, past the refused one")
 
-    def test_a_head_the_door_keeps_refusing_is_set_behind_and_the_next_goes_in(self):
-        # b7f9b0b7c (msg 3321): a refused message never holds the line past SKIP_ROUNDS rounds — nothing dropped, and the
-        # status still names the OLDEST that waits (DGO-3095: the rotation and the status above, together)
+    def test_one_the_door_keeps_refusing_never_holds_the_next(self):
+        # b7f9b0b7c (msg 3321): nothing dropped, and the status still names the OLDEST that waits (DGO-3095)
         r = test_desk.FakeRedis()
         big = "לא ברור למה מחכה " * (relay_group.WAITING_MAX_CHARS // 10)   # a hand-over of its own: the batch is it alone
 
         def door(text):
             if "msg 2960" in text:
                 raise ConnectionError(EIO)
-        run = Run(r, [new("1-0", 2960, big), new("2-0", 2970, "לחיצה על הורדת pdf")], door,
-                  passes=relay_group.SKIP_ROUNDS + 4).go()
+        run = Run(r, [new("1-0", 2960, big), new("2-0", 2970, "לחיצה על הורדת pdf")], door, passes=10).go()
         self.assertEqual([("msg 2970" in s, "msg 2960" in s) for s in run.sent], [(True, False)],
                          "the one behind it went in, alone, once")
         kept = {k: json.loads(v) for k, v in r.h[relay_group.WAITING].items()}
         self.assertEqual([v["msg"] for v in kept.values()], [2960], "set behind, never dropped")
-        self.assertTrue([ln for ln in run.logged if "msg 2960 refused" in str(ln) and "set behind" in str(ln)])
+        self.assertTrue([ln for ln in run.logged if "msg 2960 stands apart" in str(ln)])
         status = json.loads(r.status)
-        self.assertEqual((status["refusing"]["msg"], status["refusing"]["waiting"]), (2960, 1))
+        self.assertEqual((status["refusing"], status["apart"]["msg"], status["apart"]["waiting"]), (None, 2960, 1),
+                         "the session refuses nobody but him")
+
+    def test_a_short_message_the_door_keeps_refusing_frees_the_ones_behind_it_too(self):
+        # it rode beside the others and had them all refused with it: only a long one, a hand-over of its own, went alone
+        r = test_desk.FakeRedis()
+
+        def door(text):
+            if "msg 2960" in text:
+                raise ConnectionError(EIO)
+        run = Run(r, [new("1-0", 2960, "א"), new("2-0", 2970, "ב"), new("3-0", 2975, "ג")], door, passes=10).go()
+        self.assertEqual([n for s in run.sent for n in (2960, 2970, 2975) if "msg %d" % n in s], [2970, 2975])
+        self.assertEqual([json.loads(v)["msg"] for v in r.h[relay_group.WAITING].values()], [2960])
+
+    def test_who_is_asked_when_the_door_refuses(self):
+        item = lambda n, **kw: dict({"eid": "%d-0" % n, "line": "x"}, **kw)     # noqa: E731
+        a, b, c = item(1), item(2), item(3)
+        turn, line, all_ = turns.Turns(), [a, b, c], relay_group.waiting_batch
+        self.assertEqual(turn.pick(line, all_), [a, b, c])
+        self.assertEqual(turn.refused(line, [a, b, c]), (True, []), "asked alone, at once")
+        self.assertEqual(turn.pick(line, all_), [a])
+        self.assertEqual(turn.refused(line, [a]), (True, []), "it, or the door? the next is asked")
+        self.assertEqual(turn.pick(line, all_), [b])
+        turn.took(line, [b])
+        self.assertEqual(turn.pick(line, all_), [a, c], "the door may just have come back: the line as it was")
+        self.assertEqual(turn.refused(line, [a, c]), (True, [a]), "it is a: the rest at once, without it")
+        self.assertEqual(turn.pick(line, all_), [c])
+        turn.took(line, [c])
+        self.assertEqual((turn.line(line), turn.pick_apart(line)), ([], [a]))
+
+    def test_nobody_is_blamed_for_a_door_that_refuses_everybody(self):
+        item = lambda n: {"eid": "%d-0" % n, "line": "x"}                       # noqa: E731
+        turn, line = turns.Turns(), [item(n) for n in range(1, 6)]
+        for _ in range(40):
+            turn.refused(line, turn.pick(line, relay_group.waiting_batch))
+        self.assertFalse(turn.apart(line))
+
+    def test_those_apart_have_their_turns_the_one_asked_longest_ago_first(self):
+        item = lambda n, **kw: dict({"eid": "%d-0" % n, "behind": True}, **kw)  # noqa: E731
+        turn, line = turns.Turns(), [item(1), item(2)]
+        asked = [turn.pick_apart(line)[0]["eid"] for _ in range(5)]
+        self.assertEqual(asked, ["1-0", "2-0", "1-0", "2-0", "1-0"])
+        line.append(item(3))
+        self.assertEqual([turn.pick_apart(line)[0]["eid"] for _ in range(4)], ["3-0", "2-0", "1-0", "3-0"])
+
+    def test_one_who_came_during_a_pause_is_asked_once_in_it(self):
+        item = lambda n: {"eid": "%d-0" % n, "line": "x"}                       # noqa: E731
+        turn, line = turns.Turns(), [item(1)]
+        self.assertEqual(turn.refused(line, turn.pick(line, relay_group.waiting_batch)), (False, []), "alone: a pause")
+        line.append(item(2))
+        self.assertTrue(turn.came(line, line[1]))
+        line.append(item(3))
+        self.assertFalse(turn.came(line, line[2]), "a refusing door is not asked again for each one who comes")
+
+    def rounds(self, refusals, n, why, passes=80):
+        """`n` messages wait while the door refuses `refusals` offers with `why`, then takes everything: what went in."""
+        r, left = test_desk.FakeRedis(), [refusals]
+
+        def door(text):
+            if left[0]:
+                left[0] -= 1
+                raise ConnectionError(why)
+        run = Run(r, [new("%d-0" % i, 2960 + i, "בקשה") for i in range(1, n + 1)], door, passes=passes).go()
+        self.assertEqual(r.h.get(relay_group.WAITING), {}, "nothing is left behind")
+        return [[i for i in range(1, n + 1) if "msg %d" % (2960 + i) in s] for s in run.sent]
+
+    def test_a_busy_session_sets_nobody_apart(self):
+        # a long turn says nothing of the messages: what came during it goes in as one, in its order (the second reader)
+        for why in ("the agent door: HTTP 409 {\"error\": \"mid-turn (busy)\"}",
+                    "the agent door: HTTP 409 {\"error\": \"another call is driving the app\"}"):
+            for refusals in (7, 20, 32):
+                self.assertEqual(self.rounds(refusals, 3, why), [[1, 2, 3]], (why, refusals))
+
+    def test_an_outage_costs_two_turns_at_most_not_one_for_each_message(self):
+        for refusals in range(5, 60):
+            got = self.rounds(refusals, 5, EIO)
+            self.assertEqual(sorted(n for s in got for n in s), [1, 2, 3, 4, 5], (refusals, got))
+            self.assertLessEqual(len(got), 2, (refusals, got))
+
+    def test_many_lines_together_never_pass_the_doors_lines(self):
+        long = {"line": "\n".join(["שורה"] * 38)}
+        items = [dict(long, eid="%d-0" % i) for i in range(6)]
+        text = relay_group.waiting_text(relay_group.waiting_batch(items))
+        self.assertLessEqual(len(text.splitlines()), 100)
+        self.assertEqual(len(relay_group.waiting_batch(items)), 2)
+
+    def test_the_one_that_stands_between_two_delivered_is_the_one_that_stays(self):
+        # 2960 stands apart between 2965 and 2980, which went in: taken off the line by their place, 2960 was dropped
+        # and 2980 delivered a second time
+        r, refusals = test_desk.FakeRedis(), []
+        stream = [new("1-0", 2960, "א"), new("2-0", 2965, "ב")]
+
+        def door(text):
+            if "msg 2960" in text:
+                refusals.append(1)
+                if len(refusals) == 6:
+                    stream.append(new("4-0", 2980, "ד"))
+                raise ConnectionError(EIO)
+        run = Run(r, stream, door, passes=18).go()
+        self.assertEqual([n for s in run.sent for n in (2960, 2965, 2980) if "msg %d" % n in s], [2965, 2980])
+        self.assertEqual([json.loads(v)["msg"] for v in r.h[relay_group.WAITING].values()], [2960])
+        self.assertGreater(len(refusals), 6, "…and it is offered again, alone")
 
     def test_the_refusal_is_counted_on_the_oldest_through_the_rotation(self):
-        # the head the rotation puts first is no new refusal: counted on it, Stuck began again every SKIP_ROUNDS rounds —
-        # its backoff from 5 s, and the ten minutes before the group is told — so with two waiting it never was
+        # who is asked now is no new refusal: counted on him, Stuck began again at each — its backoff from 5 s, and the
+        # ten minutes before the group is told — so with two waiting it never was
         r = test_desk.FakeRedis()
         counted, real = [], relay_group.Stuck.failed
 
@@ -226,10 +345,10 @@ class Waiting(unittest.TestCase):
             return real(self_, eid, why)
         relay_group.Stuck.failed = failed
         try:
-            Run(r, [new("1-0", 2960, "א"), new("2-0", 2970, "ב")], always(), passes=relay_group.SKIP_ROUNDS + 4).go()
+            Run(r, [new("1-0", 2960, "א"), new("2-0", 2970, "ב")], always(), passes=10).go()
         finally:
             relay_group.Stuck.failed = real
-        self.assertGreater(len(counted), relay_group.SKIP_ROUNDS, "the rotation ran")
+        self.assertGreater(len(counted), 6, "both were asked, more than once")
         self.assertEqual(set(counted), {"1-0"})
         self.assertEqual(json.loads(r.status)["refusing"]["msg"], 2960, "the status names the oldest, not the head")
 
@@ -251,32 +370,117 @@ class Waiting(unittest.TestCase):
         relay_group.Stuck.failed = failed
         try:
             run = Run(r, [new("1-0", 2960, big), new("2-0", 2970, "לחיצה על הורדת pdf")], door,
-                      passes=relay_group.SKIP_ROUNDS + 6).go()
+                      passes=12).go()
         finally:
             relay_group.Stuck.failed = real
         self.assertEqual([("msg 2970" in s) for s in run.sent], [True], "the one behind it went in")
-        self.assertGreater(len(rounds), relay_group.SKIP_ROUNDS + 1, "msg 2960 was refused after 2970 went in")
-        self.assertEqual(rounds, [("1-0", n) for n in range(1, len(rounds) + 1)],
-                         "one count for msg 2960, through the hand-over of msg 2970")
+        counts = [n for eid, n in rounds if eid != "1-0"]
+        self.assertGreater(len(counts), 5, "msg 2960 was refused after 2970 went in")
+        self.assertEqual(counts, list(range(1, len(counts) + 1)), "and its pauses grow: they never begin again")
 
-    def test_each_head_the_rotation_puts_first_gets_its_rounds(self):
-        # the count is the oldest's: the rotation goes every SKIP_ROUNDS of it, not each round after the first
+    def test_two_the_door_refuses_for_their_own_sake_never_hold_the_third(self):
         r = test_desk.FakeRedis()
         big = "לא ברור למה מחכה " * (relay_group.WAITING_MAX_CHARS // 10)
-        order = []
 
         def door(text):
-            for mid in (2960, 2965, 2970):
-                if "msg %d" % mid in text:
-                    order.append(mid)
-                    if mid != 2970:
-                        raise ConnectionError(EIO)
-        stream = [new("1-0", 2960, big), new("2-0", 2965, big), new("3-0", 2970, "לחיצה על הורדת pdf")]
-        run = Run(r, stream, door, passes=3 * relay_group.SKIP_ROUNDS + 6).go()
-        self.assertEqual([("msg 2970" in s) for s in run.sent], [True], "the third went in, once")
-        before = order[:order.index(2970)]
-        self.assertEqual((before.count(2960), before.count(2965)), (relay_group.SKIP_ROUNDS, relay_group.SKIP_ROUNDS),
-                         "each head had its rounds before the third was offered")
+            if "msg 2960" in text or "msg 2965" in text:
+                raise ConnectionError(EIO)
+        for words in ("קצר", big):
+            r = test_desk.FakeRedis()
+            stream = [new("1-0", 2960, words), new("2-0", 2965, words), new("3-0", 2970, "לחיצה על הורדת pdf")]
+            run = Run(r, stream, door, passes=24).go()
+            self.assertEqual([("msg 2970" in s) for s in run.sent], [True], "the third went in, once")
+            self.assertEqual(sorted(json.loads(v)["msg"] for v in r.h[relay_group.WAITING].values()), [2960, 2965])
+
+    def hours(self, door, *messages, end=7200):
+        """A run on the clock: (second, msg) each; `door(ids, second)` raises to refuse."""
+        r = test_desk.FakeRedis()
+        stream = [new("%d-0" % k, n, "x") for k, (_at, n) in enumerate(messages, 1)]
+        ids = [n for _at, n in messages]
+        run = Run(r, stream, lambda text: door([n for n in ids if "msg %d" % n in text], run.t),
+                  clock=dict({"%d-0" % k: at for k, (at, _n) in enumerate(messages, 1)}, end=end))
+        run.into = lambda n: [at for at, s in zip(run.took_at, run.sent) if "msg %d" % n in s]
+        run.took_at, real = [], run.door
+
+        def door_(text):
+            real(text)
+            run.took_at.append(round(run.t))
+        run.door = door_
+        return run.go()
+
+    def test_two_apart_are_asked_ever_more_rarely_not_every_five_seconds(self):
+        # the second reader, on a clock: each has its turn, and counted each by its own name every turn began at 5 s —
+        # 1,338 offers in two hours
+        def door(ids, t):
+            if {2960, 2961} & set(ids):
+                raise ConnectionError(EIO)
+        run = self.hours(door, (0, 2960), (0, 2961), (100, 2970))
+        self.assertEqual(run.into(2970), [100], "the good one goes in as it comes")
+        self.assertLess(run.offers, 40)
+        self.assertEqual(run.told, [], "the group is not told of an agent that takes messages")
+
+    def test_the_group_is_not_told_its_agent_is_deaf_a_second_after_it_took_a_message(self):
+        # 2960 is refused from 0, 2970 goes in at 620, and 2960's notice fell due at the refusal that set it apart
+        def door(ids, t):
+            if 2960 in ids:
+                raise ConnectionError(EIO)
+        run = self.hours(door, (0, 2960), (620, 2970), end=3000)
+        self.assertEqual((run.into(2970), run.told), ([620], []))
+
+    def test_an_outage_with_a_bad_one_in_the_line_is_said_once(self):
+        # after it, everyone but 2960 is in; one that had stood apart went in, 2960 was the line again, and the group was
+        # told a second time about the same message half an hour later
+        def door(ids, t):
+            if t < 700 or 2960 in ids:
+                raise ConnectionError(EIO)
+        run = self.hours(door, (0, 2960), (0, 2961), (0, 2962), (0, 2963), end=9000)
+        self.assertEqual(len(run.told), 1)
+        self.assertTrue(all(len(run.into(n)) == 1 and run.into(n)[0] < 1300 for n in (2961, 2962, 2963)),
+                        [run.into(n) for n in (2961, 2962, 2963)])
+
+    def test_one_apart_never_moves_the_lines_pauses(self):
+        # 2971 meets one refusal while the session's turn runs to 4900: it goes in as soon as it would with nobody apart
+        def door(ids, t):
+            if 2960 in ids or (2971 in ids and run_at.setdefault("first", t) == t):
+                raise ConnectionError(EIO)
+            if 4000 < t < 4900:
+                raise ConnectionError(BUSY)
+        line = [(4000, 2970), (4100, 2971)]
+        run_at = {}
+        alone = self.hours(door, *line).into(2971)
+        run_at = {}
+        beside = self.hours(door, (0, 2960), (1000, 2965), *line).into(2971)
+        self.assertEqual((beside, alone[0] < 4970), (alone, True))
+
+    def test_one_apart_stays_so_after_a_restart_and_leaves_when_the_desk_closes_it(self):
+        # taken for the whole line at each start, it had the group told of a deaf agent at every deploy
+        def door(ids, t):
+            if 2960 in ids:
+                raise ConnectionError(EIO)
+        first = self.hours(door, (0, 2960), (100, 2970))
+        again = Run(first.r, [], lambda text: door([2960] if "msg 2960" in text else [], 0), clock={"end": 5000}).go()
+        self.assertGreater(again.offers, 3, "asked as it was")
+        self.assertEqual((first.told, again.told), ([], []))
+        status = json.loads(first.r.status)
+        self.assertEqual((status["refusing"], status["apart"]["msg"]), (None, 2960))
+        rec = test_desk.desk.load(first.r, GROUP, 2960)
+        test_desk.desk.store(first.r, dict(rec, state="done"))
+        last = Run(first.r, [], lambda text: None, clock={"end": 5000}).go()
+        self.assertEqual((last.sent, first.r.h.get(relay_group.WAITING), json.loads(first.r.status)["apart"]),
+                         ([], {}, None))
+
+    def test_a_refusal_ends_with_the_message_it_was_of(self):
+        def door(ids, t):
+            if t > 300:
+                test_desk.desk.add_answer(run["r"], GROUP, 2960, 9100)
+            raise ConnectionError(EIO)
+        run, real = {}, test_desk.FakeRedis
+        test_desk.FakeRedis = lambda: run.setdefault("r", real())
+        try:
+            one = self.hours(door, (0, 2960))
+        finally:
+            test_desk.FakeRedis = real
+        self.assertEqual((one.r.h.get(relay_group.WAITING), json.loads(one.r.status)["refusing"]), ({}, None))
 
     def test_one_message_goes_as_the_line_it_always_was(self):
         r = test_desk.FakeRedis()
@@ -355,8 +559,9 @@ class Waiting(unittest.TestCase):
         self.assertEqual(len(relay_group.waiting_batch([{"line": "a"}] * 30)), relay_group.WAITING_MAX)
 
     def test_between_two_offers_the_loop_reads_on_and_the_door_is_left_alone(self):
-        # Stuck's real gate: an hour until the next offer. The door is offered once; his later messages are still
-        # read, kept and marked; and each read ends no later than the loop's own pace
+        # Stuck's real gate: an hour until the next offer. The door is asked once more, for the first who came during it
+        # (is it the message, or the door? turns.py) and not for the one after him; all are read, kept and marked; and
+        # each read ends no later than the loop's own pace
         r = test_desk.FakeRedis()
         stream = [new("1-0", 2960, "א")]
         run = Run(r, stream, always(), passes=4, pause=3600)
@@ -369,7 +574,7 @@ class Waiting(unittest.TestCase):
             orig_door(text)
         run.door = door
         run.go()
-        self.assertEqual(run.offers, 1, "not offered again before its time")
+        self.assertEqual(run.offers, 2, "not offered again before its time")
         self.assertEqual(run.marked, [(2960, "⚡"), (2970, "⚡"), (2972, "⚡")])
         self.assertEqual(len(r.h[relay_group.WAITING]), 3)
         self.assertTrue(all(1000 <= b <= relay_group.BLOCK_MS for b in run.blocks), run.blocks)

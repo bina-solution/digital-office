@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -147,10 +146,10 @@ func (s *signer) saveSignouts(snap map[string]int64, now time.Time) error {
 		return err
 	}
 	defer lf.Close()
-	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX); err != nil {
+	if err := lockFile(lf); err != nil {
 		return err
 	}
-	defer syscall.Flock(int(lf.Fd()), syscall.LOCK_UN) //nolint:errcheck
+	defer unlockFile(lf)
 	held, err := readSignouts(s.path)
 	if err != nil {
 		return fmt.Errorf("the file there cannot be read (%v), and is not overwritten", err)
@@ -218,13 +217,29 @@ const (
 	refusedLifetime  = "longer-than-a-session"
 )
 
-// readWhy is read, saying why a cookie was refused ("" = it was not).
+// readWhy is read, saying why a cookie was refused ("" = it was not). A browser may hold several of the name: a page
+// on a host under this one can write its own with a longer path, which is sent first, and believing only the first
+// would let that page lock its owner out (DGO-4040). The first this office signed is the session; none: the first's
+// refusal.
 func (s *signer) readWhy(r *http.Request, now time.Time, store *userStore) (*session, string) {
-	c, err := r.Cookie(cookieName)
-	if err != nil {
-		return nil, refusedNoCookie
+	first := refusedNoCookie
+	for _, c := range r.Cookies() {
+		if c.Name != cookieName {
+			continue
+		}
+		sess, why := s.readOne(c.Value, now, store)
+		if why == "" {
+			return sess, ""
+		}
+		if first == refusedNoCookie {
+			first = why
+		}
 	}
-	enc, sig, ok := strings.Cut(c.Value, ".")
+	return nil, first
+}
+
+func (s *signer) readOne(value string, now time.Time, store *userStore) (*session, string) {
+	enc, sig, ok := strings.Cut(value, ".")
 	if !ok {
 		return nil, refusedMalformed
 	}

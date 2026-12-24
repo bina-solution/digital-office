@@ -23,8 +23,8 @@
    [context/dgo/build-your-first-app.md](../context/dgo/build-your-first-app.md) ומהתקן של ה-CLI/API
    [context/dgo/app-cli-api-standard.md](../context/dgo/app-cli-api-standard.md).
 3. הוכיחו על פלט אמיתי: הריצו את הלשכה, השתמשו במסך או בפקודה ששיניתם, וכתבו ב-pull request מה הרצתם ומה חזר.
-4. הריצו את הבדיקות ליד השינוי (כל יישום שומר את הבדיקות שלו ליד הקוד; בדיקות Go תחת `packaging/dgo`:
-   `go test ./...`) ואת שערי המבנה: `python3 scripts/refactor/run-gates.py --all`, לפני השינוי ואחריו. שער שהיה
+4. הריצו את הבדיקות ליד השינוי (כל יישום שומר את הבדיקות שלו ליד הקוד; בדיקות Go: `go test ./...`
+   בכל תיקייה שיש בה `go.mod`; הרשימה היא `MODULES` ב-[go-test.yml](workflows/go-test.yml)) ואת שערי המבנה: `python3 scripts/refactor/run-gates.py --all`, לפני השינוי ואחריו. שער שהיה
    אדום לפני שהתחלתם — לא שלכם; שער שהפכתם לאדום — שלכם. מה כל שער סורק:
    [scripts/refactor/GATES.md](../scripts/refactor/GATES.md).
 5. פתחו pull request לפי התבנית. כתבו אם כלי AI עזר לכתוב אותו — זה בסדר גמור; אדם עדיין עונה על כל שורה.

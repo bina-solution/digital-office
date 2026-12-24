@@ -9,7 +9,7 @@ This file is the director. It runs on an office of the herd, the one the busines
                  this office's Computers (`dgo computers exec <id>`) and the device's own door. What a person does
                  with a finger is an `input tap` on the words `uiautomator` reads off the screen: no coordinate
                  is written in this file.
-    the office   `dgo phone …`, `dgo via <hub> link join invite …`, `dgo agent …`, typed as a person or Azaria
+    the office   `dgo phone …`, `dgo via <hub> link join invite …`, `dgo azaria …`, typed as a person or Azaria
                  types them, and timed.
 
     film.py shoot --host <computer id> --apk <file on that machine> --fresh [--name phone-emu] [--only <shot>…]
@@ -55,6 +55,7 @@ FIELDS = ("EditText", "AutoCompleteTextView")   # what a person types into, by i
 #                                              page or app drew it (a password field is one by its own attribute)
 REFUSED = "@@door-refused@@"                 # written by the device's machine when the device's door refused a line
 MARKS = dict.fromkeys(map(ord, "\u200e\u200f\u202a\u202b\u202c"))   # direction marks Android wraps a name in
+PIECE = 40                                   # letters in one `input text`: about 2 a second on the Dell's phone
 STALL = "isn't responding"                   # Android's own dialog: the device is starved, not the app's words
 
 # What runs first in every script sent to the device's machine: its folder there, the device and the studio by
@@ -138,6 +139,7 @@ class Device:
     def __init__(self, host: Host, say=lambda text: print(text, flush=True)):   # said when it happens: a log that
         #                                    held its lines back showed a stalled shot as a silent one
         self.host, self.say, self.stalls, self.again = host, say, 0, 0
+        self.held = 0                            # letters in the field that has the cursor, at the last reading
         self.refused, self.blind = 0, False      # readings the door refused; a machine that reports no pressure
         self.size = (720, 1600)                  # the screen, as `wm size` says it (shoot reads it)
         self.fields: list[tuple[int, int, int, int]] = []   # the boxes of the fields on the last screen read
@@ -225,7 +227,7 @@ class Device:
             # a reading the door refused is an empty reading, counted: `wait` says how many when its words
             # never come, so a refusal is not taken for an empty screen
             self.refused, xml = self.refused + 1, ""
-        out, self.fields, self.cursor = [], [], None
+        out, self.fields, self.cursor, self.held = [], [], None, 0
         for tag in NODE.findall(xml):
             n = dict(ATTR.findall(tag))
             at = BOX.fullmatch(n.get("bounds", ""))
@@ -237,6 +239,7 @@ class Device:
                     self.fields.append(box)
                     if n.get("focused") == "true":
                         self.cursor = box
+                        self.held = len(html.unescape(n.get("text") or ""))     # how many letters, never which
                 continue
             words = html.unescape(n.get("text") or n.get("content-desc") or "").translate(MARKS).strip()
             if words:
@@ -327,14 +330,36 @@ class Device:
         only what it made itself — a name, an address, a password, an invite."""
         if not re.fullmatch(r"[A-Za-z0-9@._:+/=-]+", text):
             raise Stop("a text the device's keyboard verb cannot type")
-        self.sh(f"input text {text}")
+        # The device's door ends a command after 60 s, and says nothing of it: of an invite's 475 letters 109 had
+        # arrived, and the page called it «not a code» (measured, 2026-12-23). So a long text goes in pieces, and
+        # each is counted in its field before the next.
+        if len(text) <= PIECE:
+            self.sh(f"input text {text}")
+            return
+        for at in range(0, len(text), PIECE):
+            piece, there = text[at:at + PIECE], at + len(text[at:at + PIECE])
+            self.sh(f"input text {piece}")
+            for _ in range(8):
+                self.look()
+                if self.held >= there:
+                    break
+                time.sleep(2)
+            if self.held != there:
+                raise Stop(f"{self.held} letters stand in the field where {there} were typed, of {len(text)}")
 
-    def focus(self, label: str) -> tuple[int, int, int, int]:
+    def down(self) -> None:
+        """The keyboard, put away: BACK closes it and nothing else while it is up, and is not sent when it is not."""
+        if "mInputShown=true" in self.sh("dumpsys input_method | grep -o 'mInputShown=[a-z]*' | head -1"):
+            self.sh("input keyevent KEYCODE_BACK")
+            time.sleep(1.5)
+
+    def focus(self, label: str, low: float = 0.58) -> tuple[int, int, int, int]:
         """Put the cursor in a field, by the words written over it; its box is the answer. The field is the first
         one that starts under those words — and where the page names no field (its label is the way in), the
         words themselves. The keyboard takes its time to attach, and letters sent before it has are lost: two of
-        five arrived when typed two seconds after the tap, all of them after five (measured on the device)."""
-        hit = self.reach(label, low=0.58)
+        five arrived when typed two seconds after the tap, all of them after five (measured on the device).
+        `low`: how far down the words may stand — a page with nothing to scroll keeps them where they are."""
+        hit = self.reach(label, low=low)
         box = next((b for b in sorted(self.fields, key=lambda b: b[1]) if b[1] >= hit[2][1]), hit[2])
         self.press(box)
         for _ in range(10):
@@ -366,7 +391,8 @@ class Device:
     def under(self, title: str, words: str, limit: int = 60, before: tuple = ()):
         """The thing those words name that stands first under a title: a card's own button, among its twins —
         and above the first of the titles in `before` that stands lower, so a row that does not have the words
-        is not answered with the next row's."""
+        is not answered with the next row's. Where a thing stands is its middle: a row's button may begin a few
+        points above the row's title (measured: 675 and 680), and still belongs to that row."""
         end = time.time() + limit
         while True:
             seen = self.look()
@@ -374,7 +400,7 @@ class Device:
             rows = [s for s in (self.pick(seen, b) for b in before) if s and top and s[2][1] > top[2][1]]
             floor = min((s[2][1] for s in rows), default=10 ** 6)
             below = sorted((s for s in seen if top and s[0] == words and s[2][3] > s[2][1]
-                            and top[2][1] <= s[2][1] < floor), key=lambda s: s[2][1])
+                            and top[2][1] <= (s[2][1] + s[2][3]) / 2 < floor), key=lambda s: s[2][1])
             if below:
                 return below[0]
             if time.time() > end:
@@ -609,10 +635,14 @@ def join(f: Film, a) -> None:
         if not invite:
             raise Stop("the hub made no invite (its answer is not printed: it may hold one)")
         try:
-            f.say("בטלפון: «הרחבת הלשכה», «צימוד לשכה», ומדביקים אותה")
+            f.say("בטלפון: «הרחבת הלשכה». סורקים קוד, או מדביקים אותו")
             f.dev.press(f.dev.under("הרחבת הלשכה", "פתח")[2])
-            f.dev.tap("צימוד לשכה", 90)
-            f.dev.focus("הקוד מהלשכה השנייה")
+            # the phone's own screen (DGO-3799): a scan, an address, or a code pasted — the camera of a test device
+            # sees no other screen, so this film pastes
+            f.dev.wait("חיבור הטלפון לעדר", 90)
+            f.dev.press(f.dev.reach("יש לי קוד להדבקה")[2])
+            f.dev.wait("חיבור", 30)              # it opened; its field has no words of its own on the screen
+            f.dev.focus("יש לי קוד להדבקה", low=0.85)
             # From here the cut covers the phone's WHOLE screen, to the end of this shot. The page moves under
             # the keyboard, under the thumb and when the join lays it out again; it prints what the invite
             # holds under the field; and it never empties the field. A box measured at one moment is not where
@@ -620,11 +650,14 @@ def join(f: Film, a) -> None:
             f.cover((0, 0) + tuple(f.dev.size))
             f.say("ההזמנה מודבקת. מכאן מסך הטלפון מכוסה: היא לא מוצגת בסרט")
             f.dev.type(invite.group(0))
-            f.dev.tap("פענוח הקוד", 30)
-            f.dev.wait("נקראה הזמנה", 60)
-            f.dev.press(f.dev.reach("הצטרפות")[2])
-            f.dev.wait("הצימוד הושלם", 180)
+            f.dev.down()                         # the keyboard lies over the page's button
+            f.dev.press(f.dev.reach("חיבור")[2])
+            f.dev.wait("להתחבר אל", 60)          # an invite of both ways is shown first: with whom, and what each sees
+            f.dev.tap("חיבור", 30)
+            f.dev.wait("הטלפון מחובר לעדר", 180)
             f.fact("הטלפון הוא לשכה בעדר. ההזמנה נוצלה: אין לה שימוש שני")
+            f.dev.tap("ליישומים", 30)            # the page's own way on: the DGO's home, where the next shot begins
+            f.dev.wait("ניהול הלשכה", 60)
             # The shot ends only once a reading of the screen shows no field on it: the next shot's first frame,
             # which no cover reaches, cannot then show the field that still holds the invite. A screen that
             # could not be read proves nothing, and is read again.
@@ -668,11 +701,13 @@ def allowed(dev: "Device", most: int = 4) -> int:
 def give(f: Film, a) -> None:
     with f.shot("give", "נותנים ללשכה את הטלפון", speed=a.setup_speed):
         f.say("היישום «הטלפון»: מה מותר במכשיר, ומי שולט בו")
-        f.dev.tap("תפריט")
-        f.dev.wait("שירותי ליבה", 40)
+        f.dev.tap("ניהול הלשכה", 40)                             # the home screen's folder
         f.dev.tap("הטלפון", 30)
         f.dev.wait("המכשיר", 90)
-        f.dev.press(f.dev.reach("מסך «הטלפון» במכשיר")[2])      # the app's own screen: Android asks there, not a page
+        link = f.dev.reach("מסך «הטלפון» במכשיר")[2]            # the app's own screen: Android asks there, not a page
+        # two lines of a sentence: the middle of its box is between them, and nobody's (measured); its last line
+        # begins at the right, as Hebrew does
+        f.dev.press((link[2] - 120, link[3] - 34, link[2] - 20, link[3] - 6))
         f.dev.wait("הודעות SMS", 60)
         f.say("אנדרואיד שואל בעצמו על כל רשות")
         asked, rows = 0, ("הודעות SMS", "שיחות", "שליטה בטלפון")
@@ -749,17 +784,18 @@ def azaria(f: Film, a) -> None:
         f.dev.sh("input keyevent KEYCODE_HOME")
         f.mark("ask", ask)
         began = time.time()
-        made = subprocess.run([DGO, "agent", "--app", "bina-claude", "--json", "new", "-t",
-                               "DGO-3686 — עזריה שולח SMS מהטלפון", "-"], input=brief, capture_output=True, text=True,
-                              timeout=300)
+        door = [DGO, "azaria"] + (["--app", a.agent_app] if a.agent_app else [])
+        made = subprocess.run([*door, "--json", "new", "-t", "DGO-3686 — עזריה שולח SMS מהטלפון",
+                               *(["--model", a.model] if a.model else []), "-"],
+                              input=brief, capture_output=True, text=True, timeout=300)
         sid = re.search(r"(local_[0-9a-f-]{36}|session-[0-9a-f-]{36})", made.stdout + made.stderr)
         if made.returncode != 0 or not sid:
             raise Stop("Azaria's door opened no session: " + (made.stdout + made.stderr).strip()[-300:])
-        waited = subprocess.run([DGO, "agent", "--app", "bina-claude", "wait", sid.group(1), "--timeout", "600"],
+        waited = subprocess.run([*door, "wait", sid.group(1), "--timeout", "600"],
                                 capture_output=True, text=True, timeout=700)
         if waited.returncode != 0:               # words said so far by a session still at work are not its answer
             raise Stop(f"Azaria's session {sid.group(1)} had not ended in 600 s")
-        log = subprocess.run([DGO, "agent", "--app", "bina-claude", "--json", "show", sid.group(1)],
+        log = subprocess.run([*door, "--json", "log", sid.group(1), "-n", "200"],
                              capture_output=True, text=True, timeout=120).stdout
         took = time.time() - began
         answer = last_words(log)
@@ -779,7 +815,8 @@ def azaria(f: Film, a) -> None:
 
 
 def last_words(shown: str) -> str:
-    """The session's last answer out of `dgo agent --json show`: its newest assistant text, whatever it nests in."""
+    """The session's last answer out of `dgo azaria --json log`: its newest assistant text, whatever it nests in (an
+    event says so by its `type`, a turn by its `role`)."""
     try:
         doc = json.loads(shown[shown.find("{"):])
     except ValueError:
@@ -788,7 +825,7 @@ def last_words(shown: str) -> str:
 
     def walk(v) -> None:
         if isinstance(v, dict):
-            if v.get("role") == "assistant" and isinstance(v.get("text"), str) and v["text"].strip():
+            if "assistant" in (v.get("role"), v.get("type")) and isinstance(v.get("text"), str) and v["text"].strip():
                 found.append(v["text"].strip())
             for x in v.values():
                 walk(x)
@@ -909,6 +946,8 @@ def main(argv=None) -> int:
     ap.add_argument("--hub", default="vps1", help="the office of the herd that invites the phone")
     ap.add_argument("--to", default="5554", help="the number called and written to (a test device's own line)")
     ap.add_argument("--open", default="com.android.settings", help="the app the office opens on the phone")
+    ap.add_argument("--agent-app", default="", help="whose session answers in the «azaria» shot (default: Azaria's own app)")
+    ap.add_argument("--model", default="", help="…and on which model (default: the office's own)")
     ap.add_argument("--wait-speed", type=float, default=6, help="how much faster a long wait plays")
     ap.add_argument("--setup-speed", type=float, default=4, help="how much faster the first-run screens play")
     ap.add_argument("--only", nargs="*", default=[], help="shoot these shots again")

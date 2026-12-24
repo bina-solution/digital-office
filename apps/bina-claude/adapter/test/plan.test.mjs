@@ -80,7 +80,9 @@ const argv = process.argv.slice(2);
 if (argv.some((a) => a.includes("memory.current"))) { process.stdout.write("2097152000\\n6442450944\\n"); process.exit(0); }
 let input = ""; process.stdin.on("data", (d) => { input += d; });
 const at = (v) => argv.indexOf(v);
+// TEST CHANGED (DGO-3976): a start always names the office's effort in its envelope — the words alone are logged
 const done = () => {
+  if (input.startsWith("\\u2063bina-envelope\\u2063")) input = input.slice(input.indexOf("\\n") + 1);
   if (process.env.FAKE_LOG) require("fs").appendFileSync(process.env.FAKE_LOG, JSON.stringify({ argv, input }) + "\\n");
   if (at("new") >= 0) {                            // a new conversation the app started and the limit refused
     process.stdout.write(JSON.stringify({ hand: "free" }) + "\\n");

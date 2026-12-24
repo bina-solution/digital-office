@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+#: edit <image> [<ref2> … up to 10] -- <instruction…> — edit an image by an instruction; the first image is the one that changes, the rest lend a face, a product or a style (writes; minutes):  ./dgo draw edit room.png -- "make the walls olive green"
+# The verb the app's manifest declares for /api/edit. The images go as base64 inside a JSON body, written to a file by
+# python (no quote of the instruction meets a shell): the DGO's reader, scripts/remote.py, reads `-d @FILE` as TEXT,
+# so a multipart body of raw image bytes never left it (the second reader of DGO-3811: «'utf-8' codec can't decode
+# byte 0x89»). JSON is the second body /api/edit takes; the screen and other HTTP callers send multipart.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"    # UTF-8 io for python, and npath: a host path a native python reads (G10)
+case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+BODY="$(mktemp)"; trap 'rm -f "${BODY}"' EXIT
+python3 - "$(npath "${BODY}")" "$@" <<'PY' || exit 2
+import base64, json, os, sys
+out, args = sys.argv[1], sys.argv[2:]
+if "--" not in args:
+    sys.exit("edit: put the instruction after --, e.g. ./dgo draw edit room.png -- \"make the walls green\"")
+cut = args.index("--")
+images, words = args[:cut], " ".join(args[cut + 1:]).strip()
+if not 1 <= len(images) <= 10:
+    sys.exit("edit: between 1 and 10 images, the first is the one that changes")
+if len(words) < 2:
+    sys.exit("edit: say what to change, after --")
+blobs = []
+for p in images:
+    if not os.path.isfile(p):
+        sys.exit(f"edit: no such file: {p}")
+    with open(p, "rb") as f:
+        blobs.append(base64.b64encode(f.read()).decode("ascii"))
+with open(out, "w", encoding="utf-8") as f:
+    json.dump({"prompt": words, "images": blobs}, f, ensure_ascii=False)
+PY
+. "${SCRIPT_DIR}/../where.sh"      # here, or the office the herd draws on (the Dell's GPU)
+python3 "$(npath "${REPO_ROOT}/scripts/remote.py")" "${DRAW_AT}" "${DRAW_ALIAS}" /api/edit -X POST -H "Content-Type: application/json" -d "@$(npath "${BODY}")" --timeout 1800

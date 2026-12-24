@@ -1,46 +1,47 @@
-"""dgo agent — the office agent from the terminal, over agent.v1 (context/dgo/agent-contract.md).
+"""dgo azaria — the office agent from the terminal, over agent.v1 (context/dgo/agent-contract.md).
+`dgo agent` is the same command under its old name (DGO-3965).
 
 Everything the office UI can do with a session is a verb here, with the same words:
 
-  dgo agent list                                 the sessions (running / idle, title, goal)
-  dgo agent new  [-t title] [-p preset] [--model provider/model[@effort]] [-f file]… [-F] <text|->
+  dgo azaria list                                the sessions (running / idle, title, goal)
+  dgo azaria new  [-t title] [-p preset] [--model provider/model[@effort]] [-f file]… [-F] <text|->
       a session, first message sent — on the office's model unless --model names another (DGO-3700)
-  dgo agent send [--steer] [-f file]… [-F] <id> <text|->            queue a message (or steer into the running turn)
-  dgo agent follow <id> [--history N] [--thinking] [-v]             live: tool calls, results, text as they happen
-  dgo agent watch                                every session live, one screen
-  dgo agent show <id> · log <id> [-n N] · wait <id> [--timeout S]
-  dgo agent cancel <id> · rename <id> <title> · fork <id> [--at-seq N]
-  dgo agent cmd <id> "/command …" · commands <id>          the harness's slash commands
-  dgo agent goal <id> [get|set <objective> [--rounds N]|pause|resume|clear|complete]
-  dgo agent model <id> [--set provider/model[@effort] [--default]] · models · presets · preset <id> <name>
+  dgo azaria send [--steer] [-f file]… [-F] <id> <text|->           queue a message (or steer into the running turn)
+  dgo azaria follow <id> [--history N] [--thinking] [-v]            live: tool calls, results, text as they happen
+  dgo azaria watch                               every session live, one screen
+  dgo azaria show <id> · log <id> [-n N] · wait <id> [--timeout S]
+  dgo azaria cancel <id> · rename <id> <title> · fork <id> [--at-seq N]
+  dgo azaria cmd <id> "/command …" · commands <id>         the harness's slash commands
+  dgo azaria goal <id> [get|set <objective> [--rounds N]|pause|resume|clear|complete]
+  dgo azaria model <id> [--set provider/model[@effort] [--default]] · models · presets · preset <id> <name>
       --set is for that session; the office's default model (new sessions) stays, unless --default
-  dgo agent upload <id> <file> · subagents <id> · search <query>
-  dgo agent orphans                              uncommitted files whose writing session left every door, with
+  dgo azaria upload <id> <file> · subagents <id> · search <query>
+  dgo azaria orphans                             uncommitted files whose writing session left every door, with
       its item — the Claude door's (`--app bina-claude` by default; DGO-3671)
-  dgo agent login [--force] · whoami · doctor    the connection, and a hop-by-hop trace with timings
+  dgo azaria login [--force] · whoami · doctor   the connection, and a hop-by-hop trace with timings
 
 A LINKED office's agent, over the link (DGO-32) — the offices are the owner's, and the agent of one
 drives the other exactly as the local one does:
-  dgo agent --office macbook list                the MacBook's sessions, reached through the tunnel
-  dgo agent --office macbook send <id> "…"       …every verb below, with the same semantics
+  dgo azaria --office macbook list               the MacBook's sessions, reached through the tunnel
+  dgo azaria --office macbook send <id> "…"      …every verb below, with the same semantics
   The office must appear in this office's `remote:`/`serve:` block (`platform.state.yaml`, written by
   dgo-extend on converge) and the credential comes from the vault; `--url`/`--token` still win.
   An office with NO link here, one of this office's computers (`dgo computers ssh list`): the same
   command runs on its machine over ssh, in its own checkout, with its own token (DGO-1684):
-  dgo agent --office exampleu --app bina-claude list   Exampleu's Claude, until its link exists
+  dgo azaria --office exampleu --app bina-claude list   Exampleu's Claude, until its link exists
 
 ANOTHER agent app of this office, by id (DGO-1074) — every verb, the same contract:
-  dgo agent --app bina-claude list               the Claude desktop app's sessions (apps/bina-claude)
-  dgo agent list --everything                    every conversation Azaria's app lists under «הכל», by engine
-  dgo agent --app bina-claude new -F "…"         a question to Claude, followed to the end of the turn
+  dgo azaria --app bina-claude list              the Claude desktop app's sessions (apps/bina-claude)
+  dgo azaria list --everything                   every conversation Azaria's app lists under «הכל», by engine
+  dgo azaria --app bina-claude new -F "…"        a question to Claude, followed to the end of the turn
 
 The agent's work items live in the office's project tool (Plane, apps/project-pln) and are his:
-  dgo agent tasks [list|show|start|done|comment|take] …   his tasks — `dgo project-pln tasks --as <agent>`, one implementation
-  dgo agent do <DGO-12> [more words] [-s <id>] [--model …] [-F]   hand him a work item: "complete task @project-pln/DGO-12" (a new session, or -s into one)
-The agent's name may come first (`dgo agent azaria tasks list`); it selects whose tasks — default: the office agent.
+  dgo azaria tasks [list|show|start|done|comment|take] …   his tasks — `dgo project-pln tasks --as <agent>`, one implementation
+  dgo azaria do <DGO-12> [more words] [-s <id>] [--model …] [-F]   hand him a work item: "complete task @project-pln/DGO-12" (a new session, or -s into one)
+An agent's name may come first (`dgo azaria <name> tasks list`); it selects whose tasks — default: the office agent.
 
 <id> may be a unique prefix (a10c). "-" reads the text from stdin so a long brief keeps its lines:
-  dgo agent new -t "vps1" -F - < brief.md
+  dgo azaria new -t "vps1" -F - < brief.md
 --json on any read verb prints the contract's JSON; piped output is plain lines; Ctrl-C detaches
 (the session keeps running) unless --cancel-on-interrupt.
 
@@ -74,10 +75,16 @@ def jout(obj) -> None:
     out(json.dumps(obj, ensure_ascii=False, indent=2))
 
 
+#: This run read its text from stdin, so the same command cannot be run a second time (main).
+piped_text_read = False
+
+
 def text_arg(words: list) -> str:
+    global piped_text_read
     t = " ".join(words) if words else ""
     if t == "-" or (not t and not sys.stdin.isatty()):
         t = sys.stdin.read()
+        piped_text_read = True
     if not t.strip():
         raise AgentError("the message text is empty (pass text, or - to read stdin)", 2)
     return t
@@ -168,7 +175,7 @@ def every_session(c: Client, a, door=None) -> tuple:
         partial = partial or bool(got.get("partial"))
     # an office whose default engine is Claude already lists that app's sessions in Azaria's door (bina-ds engine.mjs
     # list): each once, the Claude door's row first, and an archived one as the app's screen leaves it out
-    rows = [dict(s, engine=s.get("engine") or "azaria", app=s.get("app") or "bina-ds") for s in r["sessions"]
+    rows = [dict(s, engine=s.get("engine") or "azaria", app=s.get("app") or "azaria") for s in r["sessions"]
             if str(s.get("id")) not in claude and not (s.get("engine") == "claude" and s.get("archived"))]
     return rows + list(claude.values()), partial, said
 
@@ -354,7 +361,7 @@ def _through_line(c: Client, sent, sid: str, follow: bool) -> Optional[str]:
                 return None
             return sid
     except KeyboardInterrupt:
-        print(dim(f"detached — it stays in line and goes by itself (dgo agent show {sid} says where it is)"), file=sys.stderr)
+        print(dim(f"detached — it stays in line and goes by itself (dgo azaria show {sid} says where it is)"), file=sys.stderr)
         raise
 
 
@@ -385,7 +392,7 @@ def _open(c: Client, body: dict, spec) -> dict:
         harness_ids = {m.get("id") for g in doc.get("groups") or [] if isinstance(g, dict)
                        for m in g.get("models") or [] if isinstance(m, dict)} - {None}
         if (app_ids or harness_ids) and want["model"] not in app_ids | harness_ids:
-            raise AgentError(f"{want['model']!r} is not a model of this door (`dgo agent models` lists them)", 2)
+            raise AgentError(f"{want['model']!r} is not a model of this door (`dgo azaria models` lists them)", 2)
     r = c.call("POST", "/v1/sessions", body | want)
     if want and str(r.get("id") or "").startswith("pending-"):
         # a promise: the Claude app opens it at its first message, and drops a model it does not have — a harness's, on a
@@ -466,7 +473,7 @@ def _follow(c: Client, sid: str, until_idle: bool = False, history: int = 0, thi
             c.call("POST", f"/v1/sessions/{sid}/cancel", {})
             out(yellow("cancelled the running turn"))
             return 130
-        out(dim("detached — the session keeps running (dgo agent follow to re-attach; --cancel-on-interrupt to stop it)"))
+        out(dim("detached — the session keeps running (dgo azaria follow to re-attach; --cancel-on-interrupt to stop it)"))
         return 130
     finally:
         r.stop()
@@ -676,7 +683,8 @@ def cmd_model(c: Client, a) -> int:
         r = c.call("POST", f"/v1/sessions/{sid}/model", {"provider": prov, "model": model,
                                                           **({"effort": effort} if effort else {}),
                                                           **({"default": True} if a.default else {})})
-        out(f"{sid}: {r['provider']}/{r['model']}{'@' + r['effort'] if r.get('effort') else ''}")
+        # Claude's door named no provider in this answer until DGO-3976: the model was set, and this line raised over it
+        out(f"{sid}: {r.get('provider') or prov}/{r.get('model') or model}{'@' + r['effort'] if r.get('effort') else ''}")
         said, why, od = r.get("default"), r.get("why"), r.get("office_default")
         now = f"{od.get('provider')}/{od.get('model')}" if isinstance(od, dict) and od.get("provider") else _office_default(c)
         if said in ("kept", "restored") and was is not None and now is not None and now != was:
@@ -839,7 +847,7 @@ def cmd_do(c: Client, a) -> int:
         text += "\n" + " ".join(a.text)
     if a.session:
         if a.model:
-            raise AgentError("--model is for a new session (a going one: dgo agent model <id> --set …)", 2)
+            raise AgentError("--model is for a new session (a going one: dgo azaria model <id> --set …)", 2)
         sid = sid_of(c, a.session)
         sent = c.call("POST", f"/v1/sessions/{sid}/messages", {"text": text, "steer": False, "files": []})
         if not a.json:
@@ -887,7 +895,7 @@ def cmd_doctor(c: Client, a) -> int:
             out(f"  {mark} {name:<34} {dim(f'{ms:>7.0f} ms') if ms is not None else '':>12}  {note}")
 
     if not a.json:
-        out(bold("dgo agent — connection trace"))
+        out(bold("dgo azaria — connection trace"))
     t = time.time()
     try:
         prov = c.provider_cache or provider(c.office)
@@ -895,7 +903,7 @@ def cmd_doctor(c: Client, a) -> int:
             + (f" (office {c.office})" if c.office else ""))
     except AgentError as e:
         row("provider manifest", False, None, e.message); prov = None
-    row("token", bool(c.token), 0, f"source: {c.token_source}" + ("" if c.token else " — run: dgo agent login"))
+    row("token", bool(c.token), 0, f"source: {c.token_source}" + ("" if c.token else " — run: dgo azaria login"))
     host, port = c.url.split("://", 1)[1].split("/")[0].rsplit(":", 1) if ":" in c.url.split("://", 1)[1] else (c.url.split("://", 1)[1], "80")
     t = time.time()
     try:
@@ -944,7 +952,7 @@ def cmd_doctor(c: Client, a) -> int:
 
 # ── argument parsing ────────────────────────────────────────────────────────────
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="dgo agent", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="dgo azaria", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--url", help="provider URL (default: cached, else http://127.0.0.1:3081)")
     ap.add_argument("--token", help="action token (default: cached; obtained through the engine on first use)")
@@ -1033,11 +1041,21 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def old_name_notice(argv: list) -> None:
+    """One stderr line for whoever typed `agent`: that is how a session learns the name it is taught nowhere else now
+    (DGO-3965). `./dgo` says which word was typed. Never beside --json or -q, whose reader may take both streams, and
+    never on an office another one is running this on (over_computer: the person there typed the right word)."""
+    word, off = os.environ.pop("DGO_AGENT_WORD", ""), os.environ.pop("DGO_AGENT_NOTICE", "") == "off"
+    if word == "agent" and not off and not {"--json", "-q", "--quiet"} & set(argv):
+        print("dgo agent is now called dgo azaria — the same command", file=sys.stderr)
+
+
 def main(argv=None) -> int:
     ap = build_parser()
     argv = list(sys.argv[1:] if argv is None else argv)
     typed = list(argv)
-    # `dgo agent azaria tasks list`: the agent's name first selects whose tasks these are
+    old_name_notice(argv)
+    # `dgo azaria raphael tasks list`: the agent's name first selects whose tasks these are
     agent = DEFAULT_AGENT
     if argv and argv[0].lower() in AGENT_NAMES:
         agent = AGENT_NAMES[argv.pop(0).lower()]
@@ -1048,6 +1066,7 @@ def main(argv=None) -> int:
         a.agent = agent
     if not a.app and getattr(a, "door_app", None):
         a.app = a.door_app                    # a verb one door answers: `orphans` is the Claude app's (DGO-3671)
+    c = None
     try:
         # An office with NO link to this one at all (a client's server before its pair exists): the same command
         # on its own machine, through this office's Computers app (over_computer.py, DGO-1684). A linked office
@@ -1058,6 +1077,14 @@ def main(argv=None) -> int:
         c.quiet = a.quiet
         return a.fn(c, a)
     except AgentError as e:
+        # A linked office whose doors refused this caller before anything ran (401 or 405, in every linked office asked
+        # on 2026-12-22): the same command, on its own machine. Text piped in was read already and cannot be handed on,
+        # so that command keeps the refusal.
+        if a.office and c is not None and c.refused_unheard(e) and not piped_text_read:
+            try:
+                return run_there(a.office, typed, why=f"refused the call on the link ({e.http})")
+            except AgentError as there:
+                sys.stderr.write(f"agent: {there.message}\n")
         sys.stderr.write(red("agent: ") + e.message + "\n" if TTY else f"agent: {e.message}\n")
         return e.code
     except KeyboardInterrupt:

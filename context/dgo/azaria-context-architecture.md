@@ -4,6 +4,11 @@
 united pure good context … proven context architectures for making azaria best possible performance»). For
 whoever builds or runs the office's agents. Follow-ups: DGO-647, DGO-648, DGO-649.*
 
+> **Since 2026-12-22 (c9e1b1ce6, DGO-3962) Azaria loads ONE main context file per language, and nothing else is
+> injected:** [apps/azaria/context/azaria.he.md](../../apps/azaria/context/azaria.he.md) and
+> [azaria.en.md](../../apps/azaria/context/azaria.en.md), held there by gate G144. The research and measures below
+> are still why. Where a section below names the files that are injected, those two files replace that list.
+
 ## 1. The finding
 
 A model attends to every token it is given. Accuracy falls as the window fills, irrelevant text distracts it,

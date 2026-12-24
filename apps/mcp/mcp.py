@@ -16,6 +16,8 @@ office's own Hebrew names travel through untouched.
 import json
 import os
 import time
+import urllib.error
+import urllib.request
 
 import kept_language
 import office
@@ -315,6 +317,56 @@ def task_move(args: dict, ctx: dict) -> dict:
             "summary": f"task move {out['ref']} → {group}"}
 
 
+# ── the DGO's command line, through «דלת לקלוד» (apps/claude-connect, DGO-4062) ─────────────────────
+# This app holds no shell and no engine; claude-connect does, and answers only the token it shares with this app.
+# The tool is offered only while that token can be had — the connection claude-connect-token, which exists in the
+# vault exactly while claude-connect is installed (its app.json contributes it) — so installing claude-connect is
+# what gives Claude the command line, with no restart of this app.
+
+TERMINAL_URL = (os.environ.get("CLAUDE_CONNECT_URL") or "http://claude-connect:8080").rstrip("/")
+
+
+def terminal_token() -> str:
+    """The shared token: .env's when an office set one, else the vault's lease (cached by office.lease)."""
+    return (os.environ.get("CLAUDE_CONNECT_TOKEN")
+            or office.lease("claude-connect-token").get("CLAUDE_CONNECT_TOKEN") or "")
+
+
+def dgo(args: dict, ctx: dict) -> dict:
+    token = terminal_token()
+    if not token:
+        raise ToolError("this office's command line is not installed — «דלת לקלוד» (claude-connect) gives it")
+    argv = args.get("argv")
+    if not isinstance(argv, list) or not argv or not all(isinstance(w, str) for w in argv):
+        raise ToolError("argv must be a non-empty list of words, e.g. [\"apps\", \"list\"]")
+    shown = "dgo " + " ".join(argv)
+    refusal = _confirm(args, f"run `{shown[:300]}` in this office")
+    if refusal:
+        return {"content": [_text(refusal)], "isError": False, "summary": f"{shown[:120]}: unconfirmed"}
+    timeout = args.get("timeout") or 120
+    body = json.dumps({"argv": argv, "person": ctx.get("person") or "", "timeout": timeout}).encode()
+    req = urllib.request.Request(TERMINAL_URL + "/api/run", data=body, method="POST", headers={
+        "Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout + 15) as r:
+            got = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            said = json.loads(e.read() or b"{}").get("error") or ""
+        except ValueError:
+            said = ""
+        raise ToolError(f"«דלת לקלוד» refused: {said or e.reason}") from e
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise ToolError(f"«דלת לקלוד» (claude-connect) did not answer: {getattr(e, 'reason', e)} — is it "
+                        f"running? `dgo apps up claude-connect`") from e
+    data = got.get("data") or {}
+    head = f"$ {shown}\n[exit {data.get('code')}" + (", TIMED OUT" if data.get("timed_out") else "") + \
+           (", output cut at 1 MB" if data.get("truncated") else "") + f", {data.get('ms')} ms]\n"
+    return {"content": [_text(head + (data.get("out") or ""))],
+            "structuredContent": {k: data.get(k) for k in ("code", "timed_out", "truncated", "ms")},
+            "isError": not got.get("ok"), "summary": f"{shown[:120]} → {data.get('code')}"}
+
+
 # ── the registry ────────────────────────────────────────────────────────────────────────────────
 
 READ = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
@@ -423,26 +475,60 @@ TOOLS = [
      "annotations": REMOVE, "handler": task_move},
 ]
 
-BY_NAME = {t["name"]: t for t in TOOLS}
+# A tool LENT by another app — offered only while that app is installed (here: claude-connect's command line). It
+# is kept apart from TOOLS, this app's own registry: the manifest's count, and every scope's arithmetic over TOOLS,
+# stay what this app alone serves.
+LENT = [
+        {"name": "dgo", "title": "Run a DGO command (change)",
+         "description": "Run ONE command of this office's command line, `./dgo <argv>`, and read its output and "
+                        "exit code. The office is run by commands: [\"help\"] lists every verb, [\"<app>\", "
+                        "\"help\"] one app's, e.g. [\"apps\", \"list\"], [\"project-pln\", \"tasks\", \"show\", "
+                        "\"DGO-1\"]. argv is a list of words, never a shell line. It can change the office, so "
+                        "it needs \"confirm\": true. Output is cut at 1 MB; timeout is at most 600 s.",
+         "inputSchema": {"type": "object", "properties": dict(
+             {"argv": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 64,
+                       "description": "the command's words, without the leading `dgo`"},
+              "timeout": {"type": "integer", "minimum": 1, "maximum": 600,
+                          "description": "seconds, default 120"}}, **CONFIRM_SCHEMA),
+             "required": ["argv"], "additionalProperties": False},
+         "annotations": dict(REMOVE, openWorldHint=True), "handler": dgo}]
+
+BY_NAME = {t["name"]: t for t in TOOLS + LENT}
 
 # What a token's scope leaves out (store.mint(scope=…); `./dgo mcp token --no-app-changes`). `no-app-changes` is the
 # token another office's sessions use (DGO-3062): a change to THIS office's apps goes through this office, so those
-# sessions get the task tools and the reads, and never app_enable / app_disable / app_install. "" = every tool.
-SCOPES = {"": frozenset(), "no-app-changes": frozenset({"app_enable", "app_disable", "app_install"})}
+# sessions get the task tools and the reads, and never app_enable / app_disable / app_install — nor this office's
+# command line (`dgo`, DGO-4062), which is every change at once. "" = every tool.
+SCOPES = {"": frozenset(), "no-app-changes": frozenset({"app_enable", "app_disable", "app_install", "dgo"})}
 
 
 def denied(scope: str) -> frozenset:
     """The tools a scope leaves out; an unknown scope leaves out every change tool (it fails closed)."""
     if scope in SCOPES:
         return SCOPES[scope]
-    return frozenset(t["name"] for t in TOOLS if t["annotations"]["readOnlyHint"] is False)
+    return frozenset(t["name"] for t in TOOLS + LENT if t["annotations"]["readOnlyHint"] is False)
 
 
-def wire_tools(scope: str = "") -> list:
-    """The list a client receives: no handler, no python — exactly the MCP tool shape — less what its scope leaves out."""
+def lent_refusal(name: str, ctx: dict) -> str:
+    """'' when a lent tool may be called with this token, else the sentence why not. The command line is root on the
+    engine, so it is an ADMIN's (the token says whether its person was one when it was made, store.mint) — and it
+    exists only while claude-connect does."""
+    if not ctx.get("admin"):
+        return (f"{name} is given only to the DGO's admins: this token's person was not one when it was made "
+                f"(an admin connects again to get it)")
+    if not terminal_token():
+        return "this office's command line is not installed — «דלת לקלוד» (claude-connect) gives it"
+    return ""
+
+
+def wire_tools(scope: str = "", admin: bool = False) -> list:
+    """The list a client receives: no handler, no python — exactly the MCP tool shape — less what its scope leaves out,
+    and the lent tools only for an admin's token while their app is installed."""
     out = []
-    for t in TOOLS:
-        if t["name"] in denied(scope):
+    gone = set(denied(scope))
+    lent = [t for t in LENT if t["name"] not in gone and not lent_refusal(t["name"], {"admin": admin})]
+    for t in TOOLS + lent:
+        if t["name"] in gone:
             continue
         out.append({"name": t["name"], "title": t["title"], "description": t["description"],
                     "inputSchema": t["inputSchema"], "annotations": t["annotations"]})
@@ -469,6 +555,15 @@ def _validate(schema: dict, args: dict) -> str:
             return f"'{key}' must be a string"
         if kind == "boolean" and not isinstance(value, bool):
             return f"'{key}' must be true or false"
+        if kind == "array":
+            if not isinstance(value, list):
+                return f"'{key}' must be a list"
+            if spec.get("minItems") is not None and len(value) < spec["minItems"]:
+                return f"'{key}' needs at least {spec['minItems']} item(s)"
+            if spec.get("maxItems") is not None and len(value) > spec["maxItems"]:
+                return f"'{key}' takes at most {spec['maxItems']} items"
+            if (spec.get("items") or {}).get("type") == "string" and not all(isinstance(v, str) for v in value):
+                return f"every item of '{key}' must be a string"
         if kind == "integer":
             if isinstance(value, bool) or not isinstance(value, int):
                 return f"'{key}' must be an integer"
@@ -494,6 +589,9 @@ def call(name: str, args: dict, ctx: dict) -> tuple[dict, dict]:
     if name in denied(ctx.get("scope") or ""):
         note = (f"{name} is not given to this token (scope «{ctx.get('scope')}»): a change to this office's apps "
                 f"goes through this office")
+        return ({"content": [_text(note)], "isError": True}, dict(log, note=note[:200], ok=False))
+    if tool in LENT and lent_refusal(name, ctx):
+        note = lent_refusal(name, ctx)
         return ({"content": [_text(note)], "isError": True}, dict(log, note=note[:200], ok=False))
     if tool["annotations"]["readOnlyHint"] is False and not WRITES_ON:
         return ({"content": [_text("this office has writes switched off (MCP_WRITES=off): an agent "

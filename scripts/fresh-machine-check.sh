@@ -126,9 +126,9 @@ fi
 rm -rf "${_h}"
 
 step "6. invariant gates on the clone"
-# The list lives in scripts/ci/gates.sh — one enumeration shared with `dgo baseline` and checked
-# against CI by `gates.sh --verify-ci`. This lane used to keep its own copy, which had already
-# fallen 6 gates behind.
+# The list lives in scripts/ci/gates.sh — one enumeration shared with `dgo baseline` and with the
+# hosted proof (gates-hosted.yml), and `gates.sh --verify-ci` checks it against every workflow that
+# runs a gate (DGO-3389). This lane used to keep its own copy, which had already fallen 6 gates behind.
 for g in $(bash scripts/ci/gates.sh --list); do
   if out=$(python3 "scripts/refactor/${g}.py" 2>&1); then
     ok "$(printf '%s' "${out}" | tail -1 | cut -c1-68)"

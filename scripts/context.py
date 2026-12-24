@@ -46,7 +46,7 @@ def _state(rc) -> dict:
     except (OSError, yaml.YAMLError):
         return {}
     apps = st.get("apps") or {}
-    for old_id, new_id in rc.LEGACY_APP_IDS.items():   # the compiler's own reading of a renamed app (load_state)
+    for old_id, new_id in rc.renamed_app_ids():        # the compiler's own reading of a renamed app (load_state)
         if old_id in apps and new_id not in apps:
             apps[new_id] = apps.pop(old_id)
     return {**st, "apps": apps}

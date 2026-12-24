@@ -39,7 +39,9 @@ const args = process.argv.slice(2), c = args.indexOf("-c");
 const nparts = Number((/range\\((\\d+)\\)/.exec(args[c + 1] || "") || [])[1] || 0);
 const verb = args[c + 2 + nparts], sid = args[c + 3 + nparts] || null;
 const conf = (() => { try { return JSON.parse(fs.readFileSync(path.join(root, "fake.json"), "utf8")); } catch { return {}; } })();
-const text = verb === "new" || verb === "send" ? fs.readFileSync(0, "utf8").trim() : "";
+// TEST CHANGED (DGO-3976): a start always names the office's effort in its envelope — the words alone are logged
+const raw = verb === "new" || verb === "send" ? fs.readFileSync(0, "utf8").trim() : "";
+const text = raw.startsWith("\\u2063bina-envelope\\u2063") ? raw.slice(raw.indexOf("\\n") + 1) : raw;
 const say = (j) => {
   fs.appendFileSync(path.join(root, "calls.jsonl"), JSON.stringify({ verb, sid, text, ok: !!j.ok, code: j.code || null }) + "\\n");
   process.stdout.write(JSON.stringify(j) + "\\n");
@@ -62,10 +64,12 @@ setTimeout(() => {
     const dir = path.join(desk, ".config/Claude/claude-code-sessions/x/y");
     const id = "local_fake" + (fs.readdirSync(dir).filter((f) => f.startsWith("local_fake")).length + 1);
     const words = text.startsWith("\u2063bina-envelope\u2063") ? text.slice(text.indexOf("\\n") + 1) : text;
+    // "editor": the transcript holds the words as the app's editor gave a pasted text back (msg 7307)
+    const shown = conf.lateNew === "editor" ? words.replace(/@/g, "\uFF20").replace(/\u2026/g, "...").replace(/[\u200E\u200F]/g, "") : words;
     fs.mkdirSync(path.join(desk, ".claude/projects/p"), { recursive: true });
     if (conf.lateNew !== "silent") fs.writeFileSync(path.join(desk, ".claude/projects/p", "cli-" + id + ".jsonl"), JSON.stringify({ type: "user", message: { role: "user", content: [   // as the app writes it (03:20Z)
       { type: "text", text: "<system-reminder>\\nthe app's own context\\n</system-reminder>" },
-      { type: "text", text: "\\n\\n<pasted_content id=\\"1a2b\\">\\n" + words + "\\n</pasted_content id=\\"1a2b\\">" }] } }) + "\\n");
+      { type: "text", text: "\\n\\n<pasted_content id=\\"1a2b\\">\\n" + shown + "\\n</pasted_content id=\\"1a2b\\">" }] } }) + "\\n");
     fs.writeFileSync(path.join(dir, id + ".json"), JSON.stringify({ sessionId: id, cliSessionId: "cli-" + id, title: words.slice(0, 30), createdAt: Date.now() }));
     return say({ ok: false, code: "not-confirmed", error: "typed, its session not seen yet" });
   }
@@ -121,16 +125,28 @@ async function adapter({ cap, busy = 0, idle = [], root = null, env = {} }) {
     BINA_CLAUDE_ADAPTER_PORT: String(port), BINA_CLAUDE_MAX_TURNS: String(cap), BINA_CLAUDE_SIGNIN_WATCH: "off",
     BINA_CLAUDE_HOME_FOLDER: "off", BINA_CLAUDE_DESKTOP_CONTAINER: "fake-desktop", BINA_CLAUDE_LINE_EVERY_MS: "100", BINA_CLAUDE_ADOPT_EVERY_MS: "200",
     BINA_CLAUDE_MIN_MB: "0",                          // the memory floor is the tests' own to set: never this machine's
+    BINA_CLAUDE_LEFT_AGAIN_MS: "300",                 // a text typed and never sent goes again 10 s later: short here
     ...env } });
   let err = "";
   child.stderr.on("data", (d) => { err += d; });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {
+  // up to two minutes for the adapter to listen, for as long as it runs (DGO-3982: 100 tries were 5–10 s, and on the HP
+  // at load 50 an adapter was still loading then — «ECONNREFUSED; the adapter is up», its test failed at its first call)
+  for (const t0 = Date.now(); Date.now() - t0 < 120000 && child.exitCode === null && child.signalCode === null;) {
     try { await fetch(`${base}/v1/health`); break; } catch { await sleep(50); }
   }
   const call = async (method, p, body) => {
-    const r = await fetch(base + p, { method, headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
-                                      body: body ? JSON.stringify(body) : undefined });
+    let r;
+    try {
+      r = await fetch(base + p, { method, headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
+                                  body: body ? JSON.stringify(body) : undefined });
+    } catch (e) {
+      // a request that got no answer says why (DGO-3982: «fetch failed» alone cannot tell an adapter that ended from
+      // one that was slow): the cause, whether the adapter is still up, and its last words
+      const c = e.cause || {}, ended = child.exitCode !== null || child.signalCode !== null;
+      throw new Error(`${method} ${p}: ${e.message} (${c.code || c.message || "no cause given"}); the adapter ` +
+        `${ended ? `ENDED (exit ${child.exitCode}, signal ${child.signalCode})` : "is up"} — its last words:\n${err.slice(-2000)}`, { cause: e });
+    }
     return { status: r.status, json: await r.json().catch(() => null) };
   };
   const calls = () => { try { return fs.readFileSync(path.join(root, "calls.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
@@ -174,7 +190,7 @@ test("the line drains through the server: a promise becomes its session, a later
   const realOf = async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json?.id;
   assert.ok(await until(async () => String(await realOf()).startsWith("local_fake")), a.log());
   const real = await realOf();
-  assert.deepEqual(a.line().map((x) => [x.kind, x.target, x.text]), [["send", real, "second"]],
+  assert.deepEqual(a.line().map((x) => [x.kind, x.target, x.text.split("\n").pop()]), [["send", real, "second"]],   // TEST CHANGED (DGO-3976): its words
     "what waits for the promise now waits for its session — on disk");
   const s = (await a.call("GET", `/v1/sessions/${real}`)).json;
   assert.deepEqual([s.queue, s.line, s.from], [1, [later.json.qid], p.json.id]);
@@ -488,6 +504,63 @@ test("a start that ended «not-confirmed» adopts the session the app shows with
   assert.equal(a.calls().filter((c) => c.verb === "new").length, 1, "typed once, never again");
 });
 
+test("a late session is adopted by its words as the app's editor gave them back: «＠» for «@», «...» for «…», no bidi mark (msg 7307)", async (t) => {
+  // 2026-12-22 23:06Z: the app wrote the message 100 s after Send, the drive's call had ended «not-confirmed», and the
+  // session answered — its first words one «＠» and twelve «...» away from the promise's, so nothing adopted it
+  const a = await adapter({ cap: 8 });
+  t.after(a.stop);
+  a.fake({ lateNew: "editor" });
+  const text = "@claude/claude-opus-5-5 \u200Fשלום… \u200Eועוד… <chat_id>-100</chat_id>";
+  const p = await a.call("POST", "/v1/sessions", {});
+  const m = await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text });
+  assert.equal(m.json && m.json.code, "not-confirmed", a.log());
+  const line = fs.readFileSync(path.join(a.desk, ".claude/projects/p", "cli-local_fake1.jsonl"), "utf8");
+  assert.ok(line.includes("\uFF20claude") && line.includes("שלום...") && !line.includes("…") && !/[\u200E\u200F]/.test(line), "the fake wrote it as the editor does");
+  assert.ok(await until(async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json.id === "local_fake1"), a.log());
+  assert.equal(a.calls().filter((c) => c.verb === "new").length, 1, "typed once, never again");
+});
+
+test("the compatibility form adopts no other words: one letter apart, as the editor gave them back, is nobody's session (msg 7307)", async (t) => {
+  const a = await adapter({ cap: 8 });
+  t.after(a.stop);
+  a.fake({ lateNew: "silent" });
+  const ids = [];
+  for (const text of ["@opus שלום… עולם", "@opus שלום… שנית"]) {
+    const p = await a.call("POST", "/v1/sessions", {});
+    await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text });
+    ids.push(p.json.id);
+  }
+  const said = (id, words) => fs.writeFileSync(path.join(a.desk, ".claude/projects/p", `cli-${id}.jsonl`),
+                                              JSON.stringify({ type: "user", message: { content: words } }) + "\n");
+  said("local_fake1", "\uFF20opus שלום... עולמ");    // the first one's words, its last letter another
+  said("local_fake2", "\uFF20opus שלום... שנית");    // its control (the second reader): the second one's, as the editor gives them
+  assert.ok(await until(async () => (await a.call("GET", `/v1/sessions/${ids[1]}`)).json.id === "local_fake2"), a.log());
+  await sleep(600);                                 // …and looks after it: the first is still nobody's
+  const r = (await a.call("GET", `/v1/sessions/${ids[0]}`)).json;
+  assert.deepEqual([r.id, r.failed], [ids[0], "not-confirmed"], a.log());
+});
+
+test("two late promises whose words differ only as the editor rewrites them are the same words: neither adopts (msg 7307)", async (t) => {
+  // the second reader: compared as sent, the second promise's words WERE the first one's transcript — it would have
+  // adopted the other's conversation whenever its own was not shown yet
+  const a = await adapter({ cap: 8 });
+  t.after(a.stop);
+  a.fake({ lateNew: "silent" });
+  const ids = [];
+  for (const text of ["נו… @a", "נו... \uFF20a"]) {
+    const p = await a.call("POST", "/v1/sessions", {});
+    await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text });
+    ids.push(p.json.id);
+  }
+  fs.writeFileSync(path.join(a.desk, ".claude/projects/p", "cli-local_fake1.jsonl"),   // the first one's session alone
+                   JSON.stringify({ type: "user", message: { content: "נו... \uFF20a" } }) + "\n");
+  await sleep(1500);                                // seven looks
+  for (const id of ids) {
+    const r = (await a.call("GET", `/v1/sessions/${id}`)).json;
+    assert.deepEqual([r.id, r.failed], [id, "not-confirmed"], a.log());
+  }
+});
+
 test("a late session is never guessed: two promises with the same words, or other words, adopt nothing (msg 2177)", async (t) => {
   const a = await adapter({ cap: 8 });
   t.after(a.stop);
@@ -636,4 +709,284 @@ test("a new session queued at the cap is told it waits for a free slot however l
   const r = await a.call("POST", "/v1/sessions", { text: "a worker's brief" });
   assert.equal(r.status, 202, a.log());
   assert.match(r.json.note, /waits for a free slot however long/, r.json.note);
+});
+
+// TYPED ON THE NEW PAGE AND NEVER SENT (DGO-3982): «left-in-composer» was the end of a start's message — 36 of 42
+// refused starts on the HP in 18 h, under twelve different reasons. The line types the same words there again.
+const LEFT = { refuse: "not-sent", left: true, error: "nothing was sent: the model Opus 5.5 could not be set: the app's tree is not here" };
+// a session the app made, its first message `words` (as the fake's lateNew writes one)
+function appSession(desk, id, words) {
+  fs.mkdirSync(path.join(desk, ".claude/projects/p"), { recursive: true });
+  fs.writeFileSync(path.join(desk, ".claude/projects/p", `cli-${id}.jsonl`), JSON.stringify({ type: "user", message: { role: "user", content: [
+    { type: "text", text: "<system-reminder>\nthe app's own context\n</system-reminder>" },
+    { type: "text", text: `\n\n<pasted_content id="1a2b">\n${words}\n</pasted_content id="1a2b">` }] } }) + "\n");
+  fs.writeFileSync(path.join(desk, ".config/Claude/claude-code-sessions/x/y", `${id}.json`),
+    JSON.stringify({ sessionId: id, cliSessionId: `cli-${id}`, title: words.slice(0, 30), createdAt: Date.now() }));
+}
+
+test("a new conversation typed on the New page and never sent: its sender gets a promise, the line types it again, and it becomes its session (DGO-3982)", async (t) => {
+  const a = await adapter({ cap: 4 });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "W" });
+  assert.deepEqual([p.status, p.json.queued, /^pending-/.test(String(p.json.id))], [202, true, true], JSON.stringify(p.json) + a.log());
+  assert.match(p.json.note, /did not send it — the same words go there again/);
+  assert.deepEqual(a.line().map((x) => [x.kind, x.target, x.left]), [["new", p.json.id, 1]], "in the line, counted as typed once");
+  const readP = async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json;
+  assert.ok(!(await readP()).failed, "not the end of its message");
+  a.fake({});                                       // the app takes it now
+  assert.ok(await until(async () => String((await readP()).id).startsWith("local_fake"), 120000), a.log());
+  assert.deepEqual(a.calls().filter((c) => c.verb === "new").map((c) => [c.text, c.ok]), [["W", false], ["W", true]],
+    "typed twice — the same words — and sent once");
+  assert.match(a.log(), /a new conversation refused \(cold; left-in-composer\)/, "its first try said, with its reason");
+});
+
+test("a promise's first message typed and never sent stays the promise's: in the line, typed again — refused only to a sender that cannot follow a line (DGO-3982)", async (t) => {
+  const a = await adapter({ cap: 4 });
+  t.after(a.stop);
+  const p = (await a.call("POST", "/v1/sessions", {})).json.id;
+  const q = (await a.call("POST", "/v1/sessions", {})).json.id;
+  a.fake(LEFT);
+  const no = await a.call("POST", `/v1/sessions/${q}/messages`, { text: "cannot follow", queue: false });
+  assert.deepEqual([no.status, no.json.code], [409, "left-in-composer"], JSON.stringify(no.json));
+  const m = await a.call("POST", `/v1/sessions/${p}/messages`, { text: "its first" });
+  assert.deepEqual([m.status, m.json.queued, m.json.id], [202, true, p], JSON.stringify(m.json) + a.log());
+  assert.deepEqual(a.line().map((x) => [x.kind, x.target, x.left]), [["new", p, 1]], "only the one whose sender follows the line");
+  a.fake({});
+  assert.ok(await until(async () => String((await a.call("GET", `/v1/sessions/${p}`)).json.id).startsWith("local_fake"), 120000), a.log());
+  assert.deepEqual(a.sent().map((c) => [c.verb, c.text]), [["new", "its first"]], "sent once");
+});
+
+test("typed again only when the app shows no session with its words: one made meanwhile IS this start, never a second (DGO-3982)", async (t) => {
+  const a = await adapter({ cap: 4, env: { BINA_CLAUDE_LEFT_AGAIN_MS: "5000" } });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "sent from the app's own screen" });
+  assert.equal(p.status, 202, JSON.stringify(p.json));
+  appSession(a.desk, "local_byhand", "sent from the app's own screen");   // somebody pressed Send on the text left there
+  assert.ok(await until(async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json.id === "local_byhand", 120000), a.log());
+  assert.equal(a.calls().filter((c) => c.verb === "new").length, 1, "never typed a second time");
+  assert.match(a.log(), /its text was left on the New page, and the app shows its session with its words — local_byhand/);
+});
+
+test("a session with its words made BEFORE its typing began is another message's: never this start — its text is typed again", async (t) => {
+  const a = await adapter({ cap: 4 });
+  t.after(a.stop);
+  appSession(a.desk, "local_before", "said a minute ago too");
+  await sleep(2500);                                // older than the clock's margin (leftFree: 2 s)
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "said a minute ago too" });
+  assert.equal(p.status, 202, JSON.stringify(p.json));
+  a.fake({});
+  assert.ok(await until(async () => String((await a.call("GET", `/v1/sessions/${p.json.id}`)).json.id).startsWith("local_fake"), 120000), a.log());
+  assert.deepEqual(a.calls().filter((c) => c.verb === "new").map((c) => c.ok), [false, true], "typed again, and sent once");
+});
+
+test("the app shows two sessions with its words: not known which is this start — never typed again, and under a code no sender types again for (DGO-3982)", async (t) => {
+  const a = await adapter({ cap: 4, env: { BINA_CLAUDE_LEFT_AGAIN_MS: "5000" } });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "the same words" });
+  assert.equal(p.status, 202, JSON.stringify(p.json));
+  appSession(a.desk, "local_one", "the same words");
+  appSession(a.desk, "local_two", "the same words");
+  const readP = async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json;
+  assert.ok(await until(async () => !!(await readP()).failed, 120000), a.log());
+  // the group's relay opens a promise that ended «left-in-composer» once more (route.py composer_again): never this one
+  const end = await readP();
+  assert.equal(end.failed, "shown-twice");
+  assert.match(end.error, /the app now shows 2 sessions with its words/, "its read says why");
+  assert.equal(a.calls().filter((c) => c.verb === "new").length, 1, "never typed a second time");
+  assert.equal(a.line().length, 0, "left the line");
+  assert.match(a.log(), /pending-[0-9a-f-]+: its text was left on the New page, and the app now shows 2 sessions with its words \(local_(one|two), local_(one|two)\) — not typed again/);
+});
+
+test("the same start asked again while the line holds its text is that promise — one start, typed as one (the second reader)", async (t) => {
+  const a = await adapter({ cap: 4, env: { BINA_CLAUDE_LEFT_AGAIN_MS: "5000" } });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "asked twice" });
+  const again = await a.call("POST", "/v1/sessions", { text: "asked twice" });     // its answer never came back: asked again
+  assert.deepEqual([p.status, again.status, again.json.id, again.json.qid, again.json.queue], [202, 202, p.json.id, p.json.qid, 1],
+    JSON.stringify(again.json) + a.log());
+  const other = await a.call("POST", "/v1/sessions", { text: "asked twice", effort: "low" });   // not what that caller said
+  assert.notEqual(other.json.id, p.json.id, "another request: its own");
+  assert.equal(a.line().filter((x) => x.target === p.json.id).length, 1, "one item for the two askings");
+  a.fake({});
+  assert.ok(await until(async () => String((await a.call("GET", `/v1/sessions/${p.json.id}`)).json.id).startsWith("local_fake"), 120000), a.log());
+});
+
+test("a sender that cannot follow a line keeps the refusal on a new conversation too; BINA_CLAUDE_LEFT_TRIES=1 turns the typing-again off", async (t) => {
+  const a = await adapter({ cap: 4 });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const no = await a.call("POST", "/v1/sessions", { text: "cannot follow", queue: false });
+  assert.deepEqual([no.status, no.json.code, a.line().length], [409, "left-in-composer", 0], JSON.stringify(no.json));
+  const off = await adapter({ cap: 4, env: { BINA_CLAUDE_LEFT_TRIES: "1" } });
+  t.after(off.stop);
+  off.fake(LEFT);
+  const r = await off.call("POST", "/v1/sessions", { text: "as it always was" });
+  assert.deepEqual([r.status, r.json.code, off.line().length], [409, "left-in-composer", 0], JSON.stringify(r.json));
+});
+
+test("typed and never sent as often as the DGO allows: given up, said as it always was, every typing said", async (t) => {
+  const a = await adapter({ cap: 4, env: { BINA_CLAUDE_LEFT_TRIES: "3" } });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "three times" });
+  assert.equal(p.status, 202, JSON.stringify(p.json));
+  const readP = async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json;
+  assert.ok(await until(async () => (await readP()).failed === "left-in-composer", 120000), a.log());
+  assert.equal(a.calls().filter((c) => c.verb === "new").length, 3, "three typings in all, the first one its sender's own call");
+  assert.match(a.log(), /was typed and not sent \(left-in-composer\); typed 2× of 3 at most, the same words again in 0\.6 s/);
+});
+
+// a session of the app whose first message is not written yet (its record only)
+function unreadSession(desk, id, age = 0) {
+  fs.writeFileSync(path.join(desk, ".config/Claude/claude-code-sessions/x/y", `${id}.json`),
+    JSON.stringify({ sessionId: id, cliSessionId: `cli-${id}`, title: "…", createdAt: Date.now() - age }));
+}
+
+test("not typed again while the app shows a session too new to read — it may be that very text; its words written, it is this start", async (t) => {
+  const a = await adapter({ cap: 4, env: { BINA_CLAUDE_LEFT_AGAIN_MS: "3000" } });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "written late" });
+  assert.equal(p.status, 202, JSON.stringify(p.json));
+  unreadSession(a.desk, "local_young");            // made a moment ago, its first message not written yet (msg 7307: 100 s)
+  a.fake({});                                       // the app would take it now
+  await sleep(6000);                                // twice the gap: it would have been typed again by now
+  assert.deepEqual([a.calls().filter((c) => c.verb === "new").length, a.line().length], [1, 1], "held: not typed, still in the line " + a.log());
+  appSession(a.desk, "local_young", "written late");
+  assert.ok(await until(async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json.id === "local_young", 120000), a.log());
+  assert.equal(a.calls().filter((c) => c.verb === "new").length, 1, "never typed a second time");
+});
+
+test("a session that stays without a message holds a text only so long: then it is typed again", async (t) => {
+  const a = await adapter({ cap: 4, env: { BINA_CLAUDE_LEFT_AGAIN_MS: "3000", BINA_CLAUDE_LEFT_UNREAD_MS: "8000" } });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "goes again" });
+  assert.equal(p.status, 202, JSON.stringify(p.json));
+  unreadSession(a.desk, "local_empty");
+  a.fake({});
+  await sleep(5000);
+  assert.equal(a.calls().filter((c) => c.verb === "new").length, 1, "held while that session is new " + a.log());
+  assert.ok(await until(async () => String((await a.call("GET", `/v1/sessions/${p.json.id}`)).json.id).startsWith("local_fake"), 120000), a.log());
+});
+
+test("the same start asked again WHILE the line types it is that promise — never «locked», which sent its caller to ask once more after it was sent", async (t) => {
+  const a = await adapter({ cap: 4 });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const first = await a.call("POST", "/v1/sessions", { text: "asked while typed" });
+  assert.equal(first.status, 202, JSON.stringify(first.json));
+  a.fake({ slow: 5000 });                           // the line's typing takes its time, and sends
+  assert.ok(await until(() => a.line().some((x) => x.sent), 120000), a.log());
+  const again = await a.call("POST", "/v1/sessions", { text: "asked while typed" });
+  assert.deepEqual([again.status, again.json.id, again.json.queued], [202, first.json.id, true], JSON.stringify(again.json));
+  assert.ok(await until(async () => String((await a.call("GET", `/v1/sessions/${first.json.id}`)).json.id).startsWith("local_fake"), 120000), a.log());
+  assert.deepEqual(a.calls().filter((c) => c.verb === "new").map((c) => c.ok), [false, true], "typed twice, sent once: one conversation");
+});
+
+test("the same start asked again after an adapter restart is that promise still: what its caller said is on the line's item, on disk", async (t) => {
+  const env = { BINA_CLAUDE_LEFT_AGAIN_MS: "600000" };   // it waits in the line for the whole test: a restart takes its time
+  let a = await adapter({ cap: 4, env });
+  t.after(() => a.stop());
+  a.fake(LEFT);
+  const first = await a.call("POST", "/v1/sessions", { text: "asked after a restart" });
+  assert.equal(first.status, 202, JSON.stringify(first.json));
+  a.stop();
+  a = await adapter({ cap: 4, root: a.root, env });
+  a.fake({});                                       // the app would take a direct start now: a second conversation
+  const again = await a.call("POST", "/v1/sessions", { text: "asked after a restart" });
+  assert.deepEqual([again.status, again.json.id, again.json.queued], [202, first.json.id, true], JSON.stringify(again.json));
+  await sleep(1500);
+  assert.deepEqual([a.calls().filter((c) => c.verb === "new").length, a.line().length, a.line()[0].left, a.line()[0].target],
+    [1, 1, 1, first.json.id], "nothing typed beside it: the one item waits its turn");
+});
+
+test("a start that leaves the line typed and never sent gets one last look: sent from the app's own screen meanwhile, the promise IS that session — no failure for a sender to open again", async (t) => {
+  const a = await adapter({ cap: 4, env: { BINA_CLAUDE_LEFT_TRIES: "2" } });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "sent by hand at the end" });
+  assert.equal(p.status, 202, JSON.stringify(p.json));
+  a.fake({ ...LEFT, slow: 5000 });                  // its last typing: left again, after a while
+  assert.ok(await until(() => a.line().some((x) => x.sent), 120000), a.log());
+  appSession(a.desk, "local_atlast", "sent by hand at the end");   // made after the look before that typing
+  const readP = async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json;
+  assert.ok(await until(async () => (await readP()).id === "local_atlast", 120000), a.log());
+  assert.equal((await readP()).failed, undefined, "not a failure");
+  assert.equal(a.line().length, 0);
+  assert.match(a.log(), /it left the line «left-in-composer» with its text typed and never sent — and the app shows its session with its words: local_atlast/);
+});
+
+test("a promise the line gave up on «left-in-composer» is not typed again when its message comes once more: its end is said", async (t) => {
+  const a = await adapter({ cap: 4, env: { BINA_CLAUDE_LEFT_TRIES: "2" } });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "given up, then asked" });
+  assert.equal(p.status, 202, JSON.stringify(p.json));
+  const readP = async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json;
+  assert.ok(await until(async () => (await readP()).failed === "left-in-composer", 120000), a.log());
+  const typed = a.calls().filter((c) => c.verb === "new").length;
+  const again = await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text: "given up, then asked" });
+  assert.ok(again.status >= 400, JSON.stringify(again.json));
+  await sleep(1500);
+  assert.deepEqual([a.calls().filter((c) => c.verb === "new").length, a.line().length], [typed, 0], "nothing typed, nothing queued");
+});
+
+test("a session whose transcript cannot be read holds nothing and is nobody's: the line goes on, the text is typed again", async (t) => {
+  const a = await adapter({ cap: 4 });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "beside a broken transcript" });
+  assert.equal(p.status, 202, JSON.stringify(p.json));
+  appSession(a.desk, "local_broken", "beside a broken transcript");
+  fs.writeFileSync(path.join(a.desk, ".claude/projects/p", "cli-local_broken.jsonl"), "null\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":{\"no\":\"list\"}}}\n");
+  a.fake({});
+  assert.ok(await until(async () => String((await a.call("GET", `/v1/sessions/${p.json.id}`)).json.id).startsWith("local_fake"), 120000), a.log());
+  assert.doesNotMatch(a.log(), /the line's tick failed/);
+});
+
+test("no last look for a failure whose own try made a session: «not-confirmed» stays that — its session comes by the late adoption, never as «the text sent from the app's screen»", async (t) => {
+  const a = await adapter({ cap: 4 });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "made by its own try" });
+  assert.equal(p.status, 202, JSON.stringify(p.json));
+  a.fake({ lateNew: true });                        // typed again: sent, its session made, the drive's answer «not-confirmed»
+  assert.ok(await until(async () => String((await a.call("GET", `/v1/sessions/${p.json.id}`)).json.id).startsWith("local_fake"), 120000), a.log());
+  assert.equal(a.calls().filter((c) => c.verb === "new").length, 2);
+  assert.doesNotMatch(a.log(), /it left the line «/, "not taken by the last look");
+});
+
+test("past the line's age limit while the app shows a session too new to read: not known — «unknown», never a code its sender opens again — and that session once its words are written", async (t) => {
+  const a = await adapter({ cap: 4, env: { BINA_CLAUDE_LEFT_AGAIN_MS: "600000", BINA_CLAUDE_LINE_MAX_AGE_MIN: "1" } });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const p = await a.call("POST", "/v1/sessions", { text: "aged out beside a young session" });
+  assert.equal(p.status, 202, JSON.stringify(p.json));
+  await sleep(30000);
+  unreadSession(a.desk, "local_unread");            // made in the app half a minute before the limit: not read yet
+  const readP = async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json;
+  assert.ok(await until(async () => !!(await readP()).failed, 90000), a.log());
+  assert.deepEqual([(await readP()).failed, a.calls().filter((c) => c.verb === "new").length, a.line().length], ["unknown", 1, 0], a.log());
+  appSession(a.desk, "local_unread", "aged out beside a young session");
+  assert.ok(await until(async () => (await readP()).id === "local_unread", 120000), a.log());
+});
+
+test("a start that waited for room, then typed and left by the line: asked again, it is that promise too (what its caller said went with it)", async (t) => {
+  const a = await adapter({ cap: 1, busy: 1, env: { BINA_CLAUDE_LEFT_AGAIN_MS: "600000" } });
+  t.after(a.stop);
+  a.fake(LEFT);
+  const first = await a.call("POST", "/v1/sessions", { text: "waited for room, then left" });
+  assert.deepEqual([first.status, first.json.queued], [202, true], JSON.stringify(first.json) + a.log());
+  assert.deepEqual([a.line()[0].left, typeof a.line()[0].leftSaid], [undefined, "string"], "queued as any start, with what its caller said");
+  a.turnEnds("local_busy0");                        // room: the line types it, and the app leaves it on the New page
+  assert.ok(await until(() => a.line().some((x) => x.target === first.json.id && x.left === 1), 120000), a.log());
+  const again = await a.call("POST", "/v1/sessions", { text: "waited for room, then left" });
+  assert.deepEqual([again.status, again.json.id], [202, first.json.id], JSON.stringify(again.json));
+  assert.equal(a.calls().filter((c) => c.verb === "new").length, 1, "typed once, by the line");
 });

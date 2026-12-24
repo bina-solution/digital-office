@@ -40,8 +40,8 @@
 # 2026-11-05: «מה לגבי כל העבודה שביקשתי הכל מושלם ?»); a request someone carries is held out by its promise, so a
 # shorter window costs nothing when nothing is waiting.
 #
-# Environment: REDIS_HOST (redis) REDIS_PORT (6379) REDIS_PASSWORD · AGENT_URL (http://bina-ds:3081)
-#              ROUTE_AGENT_URL (a «@provider» route's door; default: bina-ds when AGENT_URL is bina-claude)
+# Environment: REDIS_HOST (redis) REDIS_PORT (6379) REDIS_PASSWORD · AGENT_URL (http://azaria:3081)
+#              ROUTE_AGENT_URL (a «@provider» route's door; default: azaria when AGENT_URL is bina-claude)
 #              AGENT_TOKEN_FILE (/run/agent-token) or DGO_AGENT_TOKEN · STATE_FILE (/state/last-id)
 #              RELAY_BOT_NAMES (extra sender names to skip, comma separated) · RELAY_RESET (1 = ignore the cursor)
 #              TELEGRAM_URL (http://telegram:8984, for a quote older than what redis remembers)
@@ -99,6 +99,9 @@ DEFAULT_BOT_NAMES = ("Azaria",)
 def log(msg: str) -> None:
     print("[relay] " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + " " + msg, flush=True)
 
+
+import fits                            # noqa: E402 — what one text to the door may carry (DGO-4003)
+import turns                           # noqa: E402 — whose turn it is when the door refuses (DGO-4003)
 
 try:                                   # the request ledger (desk.py, beside this file); without it the relay
     import desk                        # still delivers — a container started with this file alone must not die
@@ -210,7 +213,7 @@ def agent_token(path: str, service: str = "") -> str:
     (401) makes the next call ask again (forget_token). `service`: a door other than the answerer's (route_door) —
     its own token from the vault, kept apart, never the answerer's environment or file token."""
     own = (os.environ.get("RELAY_AGENT_SERVICE") or
-           (urllib.parse.urlparse(os.environ.get("AGENT_URL", "http://bina-ds:3081")).hostname or "bina-ds"))
+           (urllib.parse.urlparse(os.environ.get("AGENT_URL", "http://azaria:3081")).hostname or "azaria"))
     if service and service != own:
         cache = _TOKENS.setdefault(service, {"value": "", "at": 0.0, "missed_at": 0.0, "why": ""})
     else:
@@ -255,25 +258,25 @@ def cli_door() -> tuple:
     """(base url, service) of the door that runs the office's `./dgo` for «dgo …» in the group (DGO-2858): the Claude
     door, whose container holds the checkout and the engine (bina-claude's /v1/exec); CLI_AGENT_URL elsewhere. Its own
     token from the vault (bina-claude names azaria-group a token reader), or the answerer's when it is the same door."""
-    mine = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    mine = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     url = (os.environ.get("CLI_AGENT_URL") or "http://bina-claude:3091").strip().rstrip("/")
     return url, ("" if url == mine else (urllib.parse.urlparse(url).hostname or "bina-claude"))
 
 
 def route_door() -> tuple:
     """(base url, service) of the door a «@provider» route opens its session on: ROUTE_AGENT_URL when set; else the
-    answerer's door when it keeps a model catalog (bina-ds); else bina-ds. The Claude door (bina-claude) lists no
+    answerer's door when it keeps a model catalog (azaria); else azaria. The Claude door (bina-claude) lists no
     providers, so in an office whose group answers through Claude Desktop every «@ds» fell to the answerer — msgs 6
     and 13 in Examplen's group waited about an hour (msg 22, 2026-12-03; Examplen's office's own e108cb0, taken into the
     product with DGO-2758)."""
-    mine = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    mine = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     url = (os.environ.get("ROUTE_AGENT_URL") or "").strip().rstrip("/")
     if not url:
         url = mine
-        if (urllib.parse.urlparse(mine).hostname or "") == "bina-claude" and _resolves("bina-ds"):
-            url = "http://bina-ds:3081"            # an office with no bina-ds keeps its own door, as before
+        if (urllib.parse.urlparse(mine).hostname or "") == "bina-claude" and _resolves("azaria"):
+            url = "http://azaria:3081"            # an office with no azaria keeps its own door, as before
     # the answerer's own door is the answerer's token (its env or file), whatever its name (the second reader)
-    return url, ("" if url == mine else (urllib.parse.urlparse(url).hostname or "bina-ds"))
+    return url, ("" if url == mine else (urllib.parse.urlparse(url).hostname or "azaria"))
 
 
 _RESOLVED = {}       # host -> (answer, when): a door's name is looked up once a minute, not per call
@@ -595,7 +598,7 @@ def tell_agent(session: str, text: str, token_path: str, group: bool = False) ->
     `group`: the session is the GROUP'S OWN answerer, so the turn is the owner's (`lane: "group"`): the door never
     counts it toward its cap of running turns, and under its memory floor a worker's turn yields to it (bina-claude,
     DGO-3169, msg 4004). A desk lane's next request is a worker's: no lane."""
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     url = base + "/v1/sessions/" + session + "/messages"
     # `queue: false`: a door with a cap of running turns (bina-claude, DGO-2126) never holds this message in a line —
     # this loop takes any 202 as delivered and could never hear what a line did with it later. It goes to the app at
@@ -681,7 +684,7 @@ def agent_refused(session: str, token_path: str) -> str:
 def agent_busy(session: str, token_path: str) -> bool:
     """Is the session in a turn right now? The sweep waits for an idle session rather than queueing a nudge
     behind work in progress. A door that cannot say counts as busy: a missed sweep costs one window."""
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     try:
         req = urllib.request.Request(base + "/v1/sessions/" + session,
                                      headers={"authorization": "Bearer " + agent_token(token_path)})
@@ -733,7 +736,7 @@ def agent_cost(session: str, token_path: str):
     request spent. A door that cannot say leaves the row open (never counted as free)."""
     if not session:
         return None
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     try:
         req = urllib.request.Request(base + "/v1/sessions/" + urllib.parse.quote(session),
                                      headers={"authorization": "Bearer " + agent_token(token_path)})
@@ -788,11 +791,11 @@ def agent_held(session: str, token_path: str, fresh: bool = False) -> int:
 
     Never a session that is not one yet (the second reader): a promise (`pending-…`) or a row that is `starting`,
     `queued` or has a `line` waits for bina-claude's turn cap, and its `queue` is its place in that line. Nor a `stale`
-    row: bina-ds learns `running` from its session list, which may not have answered yet while the queue is live.
-    `fresh` asks the door to read its list first (bina-ds ?fresh=1) — a look that cannot finish in time holds nothing."""
+    row: azaria learns `running` from its session list, which may not have answered yet while the queue is live.
+    `fresh` asks the door to read its list first (azaria ?fresh=1) — a look that cannot finish in time holds nothing."""
     if session.startswith("pending-"):
         return 0
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     try:
         req = urllib.request.Request(base + "/v1/sessions/" + session + ("?fresh=1" if fresh else ""),
                                      headers={"authorization": "Bearer " + agent_token(token_path)})
@@ -814,7 +817,7 @@ def agent_waiting(session: str, token_path: str, unknown: str = "") -> str:
     """What the session waits for from a person — agent.v1's `waiting_for` («permission prompt» while an approval is open
     on its screen), "" when nothing or when the door no longer has the session, and `unknown` when the door cannot say
     ("" by default: an unanswered read never cancels a turn; the Answerer keeps a left session counted instead)."""
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     try:
         req = urllib.request.Request(base + "/v1/sessions/" + session,
                                      headers={"authorization": "Bearer " + agent_token(token_path)})
@@ -829,7 +832,7 @@ def agent_waiting(session: str, token_path: str, unknown: str = "") -> str:
 
 def agent_cancel(session: str, token_path: str) -> None:
     """agent.v1 `POST /v1/sessions/{id}/cancel` — interrupts the running turn (Esc): an open approval is NOT granted."""
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     req = urllib.request.Request(base + "/v1/sessions/" + session + "/cancel", data=b"{}", method="POST",
                                  headers={"authorization": "Bearer " + agent_token(token_path),
                                           "content-type": "application/json"})
@@ -839,7 +842,7 @@ def agent_cancel(session: str, token_path: str) -> None:
 
 def session_id_of(session: str, token_path: str) -> str:
     """What the door calls this session now — a promise (`pending-…`) answers with the session it became."""
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     try:
         req = urllib.request.Request(base + "/v1/sessions/" + session,
                                      headers={"authorization": "Bearer " + agent_token(token_path)})
@@ -853,7 +856,7 @@ def promise_lost(session: str, token_path: str) -> str:
     """Why a promise (`pending-…`) will never become a session by itself: the door's `failed` for a start that may have
     been delivered (bina-claude says it on a read of the promise) — "" while it waits, starts, became one, or the door
     cannot say. Its start may still have opened a session: session_started_since finds it by the brief's marker."""
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     try:
         req = urllib.request.Request(base + "/v1/sessions/" + session,
                                      headers={"authorization": "Bearer " + agent_token(token_path)})
@@ -871,7 +874,7 @@ def engine() -> str:
     return (os.environ.get("RELAY_ENGINE") or "").strip()
 
 
-#: the ids the Claude app gives (bina-ds adapter engine.mjs CLAUDE_ID): its sessions, and its promises until they start
+#: the ids the Claude app gives (azaria adapter engine.mjs CLAUDE_ID): its sessions, and its promises until they start
 CLAUDE_ID = re.compile(r"^(local_|pending-)[A-Za-z0-9_.-]{1,96}$")
 
 
@@ -887,7 +890,7 @@ def engine_holds(sid: str) -> bool:
 
 def engine_query() -> str:
     """`?engine=claude` for the door's list, health and models while the group's sessions run on the Claude app: the
-    door then answers for that app (bina-ds adapter engine.mjs list/turns/models), whatever its own default. Nothing
+    door then answers for that app (azaria adapter engine.mjs list/turns/models), whatever its own default. Nothing
     on the harness: the door knows only «claude» there, and answers for the harness without it."""
     return "?engine=claude" if engine() == "claude" else ""
 
@@ -900,7 +903,7 @@ GROUP_SETTINGS = None
 #: the compiler's list of this office's enabled apps (`.generated/registry`, mounted at /registry): where the office's
 #: other Claude Desktops are found — each its own account (DGO-1920) — never from a list kept here
 OFFICE_APPS_FILE = "/registry/office.apps.json"
-#: the door label of Azaria's own harness, on the office's default model (bina-ds `engine: "azaria"`)
+#: the door label of Azaria's own harness, on the office's default model (azaria `engine: "azaria"`)
 HARNESS = "azaria"
 
 
@@ -927,7 +930,7 @@ def office_claude_apps() -> list:
 
 def door_claude_app(token_path: str) -> str:
     """The Claude app a session asked with `engine: "claude"` and no app opens in: the door's default (GET /v1/engine,
-    bina-ds engine.mjs current()), else the first app. "" when neither is known."""
+    azaria engine.mjs current()), else the first app. "" when neither is known."""
     try:
         got = door_json("GET", "/v1/engine", None, token_path, timeout=15) or {}
         if got.get("engine") == "claude" and got.get("app"):
@@ -1002,7 +1005,7 @@ def start_session(text: str, token_path: str, settings: dict = None, marker: str
     `door` ({engine, app}, limit_doors): the session opens on THAT door instead of the run's (DGO-3217) — another Claude
     app, the only door limit_doors gives, keeps the group's model; a door of another engine would get none of it,
     which is why no renewal goes to one (msg 4613)."""
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     if door and door.get("engine") != engine():
         group_settings = None                 # the group's model is its engine's: never handed to another engine
     else:
@@ -1113,7 +1116,7 @@ def session_started_since(t0: float, token_path: str, tries: int = 6, every: flo
     and with workers; «the one new session» could be his). "" when none carries it within a minute; never a guess."""
     if not marker:
         return ""
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     for i in range(tries):
         if i:
             time.sleep(every)
@@ -1185,7 +1188,7 @@ class Answerer:
     a NEW --session (the old manual fix) is obeyed, the kept one is dropped."""
 
     # what the doors say when the session is beyond help: bina-claude «the composer is not empty» / «no-session» («the
-    # app has no session …»); bina-ds «no session <id>» / «session/not-found». Not a bare 404: «no-route» (a wrong
+    # app has no session …»); azaria «no session <id>» / «session/not-found». Not a bare 404: «no-route» (a wrong
     # AGENT_URL) is not cured by a new session.
     #: …and a session whose provider has run out — a time cap or an exhausted balance — is beyond help too (DGO-2937,
     #: the owner's msg 3343: «אם נגמר הטוקנים בספק… צריך שזה יהיה ברור גם לאורך כל השרשרת… ובסוף גם פה בקבוצה»). These
@@ -1538,6 +1541,7 @@ class Status:
         self.clock, self.enabled = clock, enabled
         self.doc = {"chat": chat, "chat_id": chat_id, "since": iso(clock()), "session": "", "kept": False,
                     "last_in": None, "last_delivered": None, "last_reply": None, "refusing": None,
+                    "apart": None,          # one the door refuses while it takes the others (turns.py, DGO-4003)
                     "renewals": [], "unproven": 0, "desk": None, "next_write_by": "", "awaiting": None,
                     # «account»: it hears the group through the telegram app's account stream (dgo:flow:telegram) —
                     # that account is part of the channel, and a grader asks for it; «bot»: through the office's own
@@ -1632,7 +1636,7 @@ def desk_counts(r, t: float, stale_s: float) -> dict:
 
 def door_models(token_path: str) -> list:
     """The door's model catalog (agent.v1 GET /v1/models → models), newest first — a lane's family is chosen from it."""
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     req = urllib.request.Request(base + "/v1/models" + engine_query(),
                                  headers={"authorization": "Bearer " + agent_token(token_path)})
     with urllib.request.urlopen(req, timeout=15) as resp:
@@ -1737,7 +1741,7 @@ def door_room() -> int:
     """The door's free turns with one kept for the group's answerer (agent.v1 GET /v1/health: max_turns, active — the
     bina-claude door's cap, DGO-2126); None when the door has no cap or does not say. A door whose cap counts only the
     workers' turns (`owner_outside`, DGO-3169) needs no slot kept: the answerer's turn is the owner's, never counted."""
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     try:
         with urllib.request.urlopen(base + "/v1/health" + engine_query(), timeout=15) as resp:
             h = json.loads(resp.read().decode("utf-8", "replace")) or {}
@@ -1806,7 +1810,7 @@ def door_json(method: str, path: str, body, token_path: str, timeout: float = 60
     """One call of the agent door → its JSON answer — for a «@provider» route (route.py), which opens a session of its
     own, puts it on a model and reads its turn. `door`: (base url, service), route_door()'s; the answerer's by
     default. A refusal raises ConnectionError with the door's words."""
-    base, service = door or (os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/"), "")
+    base, service = door or (os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/"), "")
     data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(base + path, data=data, method=method,
                                  headers={"content-type": "application/json; charset=utf-8",
@@ -1834,7 +1838,7 @@ def door_events(path: str, token_path: str, timeout: float = 60, door: tuple = N
     line by line — a «@provider» route shows its model's words as they are written (route.Words, DGO-2758). `timeout`
     is per read: the door pings every 15 s. `door` as door_json's: the route's session lives on the route's door.
     The caller closes it."""
-    base, service = door or (os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/"), "")
+    base, service = door or (os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/"), "")
     req = urllib.request.Request(base + path, headers={"accept": "text/event-stream",
                                                        "authorization": "Bearer " + agent_token(token_path, service)})
     try:
@@ -1847,7 +1851,7 @@ def door_events(path: str, token_path: str, timeout: float = 60, door: tuple = N
 
 def agent_sessions(token_path: str) -> list:
     """The agent door's sessions (agent.v1 GET /v1/sessions) — for the table of «מצב» and «קדימה»."""
-    base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
     req = urllib.request.Request(base + "/v1/sessions" + engine_query(),
                                  headers={"authorization": "Bearer " + agent_token(token_path)})
     with urllib.request.urlopen(req, timeout=15) as resp:
@@ -1882,7 +1886,7 @@ def command_context(args, token_path: str, ans=None):
 
 
 def busy_of(s: dict) -> bool:
-    """agent.v1 says it as `running` (a turn in progress) and `queue` (messages waiting) — both adapters, bina-ds
+    """agent.v1 says it as `running` (a turn in progress) and `queue` (messages waiting) — both adapters, azaria
     and bina-claude. A `state` word is read too, for a door that speaks one."""
     if not isinstance(s, dict):
         return True
@@ -1893,6 +1897,22 @@ def busy_of(s: dict) -> bool:
 
 _QUOTE_MISSES = set()      # (chat, msg) the history did not have: asked once, not on every reply to it
 QUOTE_STREAM_LOOK = 600    # how far back the group's own stream is read for a message the desk does not remember
+# THE MESSAGE HE REPLIES TO ARRIVES WHOLE. It was kept to 600 characters and handed over at 400: the owner answered the
+# transcript of his own voice message (1,651 characters, three requests) and the session read the first of them; the
+# other two had no item for a day (msgs 6657, 6694, 6704).
+QUOTE_MAX = desk.TEXT_KEEP if desk is not None else 4096
+KEPT_BEFORE = 600          # what a message was kept to until 2026-12-22: a record of exactly this length may be a cut one
+# …AS FAR AS THE DOOR CARRIES IT. The Claude app's door refuses a text over 8,000 characters (bina-claude's TEXT_MOST:
+# measured, the app's own reach), and a refused text is his message not answered. A route's brief is 4,470 around this
+# line and its opening up to 807 more (route.brief, OPENED, OPEN_MAX), so the line has LINE_MOST. The quote comes first
+# in it — it is what he answers — then the group's last messages, the newest of them; a longer quote says it was cut and
+# how the rest is read. test_quote holds the sum.
+LINE_MOST = 2600
+QUOTE_LEAST = 400          # a quote is never shorter than this, however long his own words are
+QUOTE_FRAME = 170          # the quote line's own words around it, the «cut» note among them
+# …AND SO ARE HIS OWN WORDS (DGO-4003, fits.own_words): the line has at most OWN_LINES lines of them too — the door
+# reads back 100, and a brief is up to 46 around these.
+OWN_LINES = 40
 
 
 def quote_from_stream(r, chat_id, ref) -> dict:
@@ -1913,7 +1933,7 @@ def quote_from_stream(r, chat_id, ref) -> dict:
             continue
         if isinstance(m, dict) and str(m.get("message_id")) == str(ref) and str(m.get("chat_id")) == str(chat_id):
             return {"message_id": ref, "sender": m.get("sender") or "", "at": fields.get("at") or "",
-                    "text": (m.get("text") or "").strip()[:600], "media": bool(m.get("media"))}
+                    "text": (m.get("text") or "").strip()[:QUOTE_MAX], "media": bool(m.get("media"))}
     return {}
 
 
@@ -1927,6 +1947,11 @@ def quote_of(r, data: dict) -> dict:
     if desk is not None:
         try:
             got = desk.recall(r, data.get("chat_id"), ref)
+            if got and len(got.get("text") or "") == KEPT_BEFORE:      # a cut one: whole in the stream, while it is there
+                whole = quote_from_stream(r, data.get("chat_id"), ref).get("text") or ""
+                if len(whole) > KEPT_BEFORE:                             # …and kept whole from now on (`desk show`)
+                    got = dict(got, text=whole)
+                    desk.remember(r, dict(got, chat_id=data.get("chat_id"), message_id=ref), got.get("at") or "")
             if got:
                 return dict(got, message_id=ref)
         except (ConnectionError, OSError, ValueError, TypeError):
@@ -1962,7 +1987,7 @@ def quote_of(r, data: dict) -> dict:
     for m in rows:
         if str(m.get("message_id")) == str(ref):
             return {"message_id": ref, "sender": m.get("sender") or "", "at": m.get("at") or "",
-                    "text": (m.get("text") or "").strip()[:600], "media": bool(m.get("media"))}
+                    "text": (m.get("text") or "").strip()[:QUOTE_MAX], "media": bool(m.get("media"))}
     _QUOTE_MISSES.add(miss)
     return {}
 
@@ -2205,9 +2230,6 @@ def still_awaited(r, doc: dict, chat_id) -> bool:
 #: is a record on the desk already, and carries its SEEN mark — the loop reads on, and all that waits goes to the answerer in
 #: ONE hand-over the moment the door takes it: five messages that came during one turn cost one turn, not five. The
 #: relay's own hash (as desk.ANSWERS is), so a restart finds what waited: the cursor is past it by then.
-#: the rounds a refused message may keep the head of the line before it is set behind the ones waiting for it
-#: (relay_group.hand_on). Six rounds are about twenty minutes of growing waits (5 s … 600 s).
-SKIP_ROUNDS = 6
 WAITING = "dgo:desk:waiting"
 WAITING_TTL = 30 * 86400            # renewed at each write, as every desk key is (desk.TTL)
 
@@ -2220,7 +2242,8 @@ def _eid_key(eid) -> tuple:
 #: one hand-over carries at most this much: a door that refuses or drops one large message must not take every message
 #: of an outage with it (the second reader) — the rest follow at the next pass, in order
 WAITING_MAX = 8
-WAITING_MAX_CHARS = 9000
+WAITING_MAX_CHARS = 7400  # under the Claude app's door (8,000, its TEXT_MOST) with the words a hand-over adds
+WAITING_MAX_LINES = 90    # …and under its 100 lines
 
 
 def waiting_load(r) -> list:
@@ -2245,7 +2268,8 @@ def waiting_keep(r, item: dict) -> bool:
     False: the caller then does not set the message aside at all — it is delivered the way it always was, the cursor
     before it — because one that waited in memory alone would be lost with the process. A lost connection is raised."""
     try:
-        r.cmd("HSET", WAITING, "%s:%s" % (item.get("chat_id"), item.get("msg")), json.dumps(item, ensure_ascii=False))
+        r.cmd("HSET", WAITING, "%s:%s" % (item.get("chat_id"), item.get("msg")),
+              json.dumps(item, ensure_ascii=False))
     except Exception as e:                       # noqa: BLE001
         if _lost_socket(e):
             raise
@@ -2299,12 +2323,33 @@ def waiting_answered(r, items: list) -> list:
             if set(waiting_answers(r, item.get("chat_id"), item.get("msg"))) - {str(a) for a in item.get("answered") or []}]
 
 
+def waiting_closed(r, items: list) -> list:
+    """Of what waits for the door, the requests the desk has CLOSED since: never handed on as new. One that stands apart
+    may wait for days (turns.py), and `desk done` is how a person settles it. A desk that cannot be read closes
+    nothing here."""
+    if desk is None:
+        return []
+    out = []
+    for item in items:
+        try:
+            rec = desk.load(r, item.get("chat_id"), item.get("msg")) if item.get("recorded") else None
+        except Exception as e:             # noqa: BLE001
+            if _lost_socket(e):
+                raise
+            continue
+        if rec and rec.get("state") and rec["state"] not in desk.OPEN:
+            out.append(item)
+    return out
+
+
 def waiting_batch(items: list) -> list:
-    """The oldest of what waits that one hand-over carries: at least one, at most WAITING_MAX and WAITING_MAX_CHARS."""
-    batch, size = [], 0
+    """The oldest of the line (turns.Turns.line) that one hand-over carries: at least one, at most WAITING_MAX,
+    WAITING_MAX_CHARS and WAITING_MAX_LINES."""
+    batch, size, rows = [], 0, 0
     for item in items[:WAITING_MAX]:
-        size += len(item.get("line") or "")
-        if batch and size > WAITING_MAX_CHARS:
+        line = item.get("line") or ""
+        size, rows = size + fits.units(line), rows + len(line.splitlines()) + 1
+        if batch and (size > WAITING_MAX_CHARS or rows > WAITING_MAX_LINES):
             break
         batch.append(item)
     return batch
@@ -2312,8 +2357,8 @@ def waiting_batch(items: list) -> list:
 
 def waiting_text(items: list) -> str:
     """What the door is offered: the one line as it always was; several under one line that says so, oldest first."""
-    if len(items) == 1:
-        return items[0]["line"]
+    if len(items) == 1:         # it fits as it was built; one kept by an older relay may not, and would never go in
+        return fits.own_words(items[0]["line"], items[0].get("msg"), fits.DOOR_MOST - 20, fits.DOOR_LINES - 1)
     return ("%d messages of the group came while this session could not take them — oldest first. Each is a request "
             "of its own: answer each as a reply to its own number.\n\n" % len(items)
             + "\n\n".join(item["line"] for item in items))
@@ -2329,12 +2374,12 @@ WEDGED_S = 900
 def door_sessions(token_path: str, stopped: dict = None):
     """Every session this office's doors hold, archived ones too (`all=1`), as lowercase ids: the answerer's door (its
     engine's) and the CLI's (the Claude app's own) — None when one could not say: it failed, it holds none (a door that
-    came up cold knows nothing yet, and that is no death), or its list is `partial` (bina-ds when the Claude app's list
+    came up cold knows nothing yet, and that is no death), or its list is `partial` (azaria when the Claude app's list
     did not come in time: its own sessions only). `stopped`, when given, takes each listed session a door says stopped
     mid-work (the Claude door's `stopped`: cut by the account's limit, or killed mid-turn — DGO-3646) → what it says."""
     ids, seen = set(), set()
     for door in (None, cli_door()):
-        base = door[0] if door else os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
+        base = door[0] if door else os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
         if base in seen:
             continue
         seen.add(base)
@@ -2553,17 +2598,29 @@ def line_for(ev: dict, quote: dict = None, ledger: bool = False, before: list = 
     head = "TG: %s %s UTC" % (data.get("sender"), stamp)
     if data.get("message_id") is not None:
         head += " msg %s" % data.get("message_id")
-    body = " ".join(x for x in (text, media_line(data)) if x) or "[הודעה בלי טקסט]"  # @i18n-ok: a brief marker
+    verbs = ("desk: ./dgo telegram desk take %s DGO-… (the item it is carried under), `desk promise` for "
+             "every promise in your answer, `desk done %s --proof …` only when he can see it live — a "
+             "reply is not progress (apps/azaria-group/relay/DESK.md)"
+             % (data.get("message_id"), data.get("message_id"))) if ledger else ""
+    media = media_line(data)
+    answers = min(QUOTE_LEAST, len((quote or {}).get("text") or "")) + QUOTE_FRAME if data.get("reply_to") else 0
+    text = fits.own_words(text, data.get("message_id"),
+                          LINE_MOST - fits.units(head) - fits.units(media or "") - len(verbs) - answers - 4, OWN_LINES)
+    body = " ".join(x for x in (text, media) if x) or "[הודעה בלי טקסט]"  # @i18n-ok: a brief marker
     lines = [head + " " + body]
+    room = LINE_MOST - fits.units(lines[0]) - len(verbs)
     if data.get("reply_to"):
         if quote:
             q_at = str(quote.get("at") or "")
             q_text = " ".join((quote.get("text") or "").split())
-            if len(q_text) > 400:
-                q_text = q_text[:399] + "…"
-            lines.append("↩ msg %s (%s, %s): «%s»%s" % (
+            most, cut = max(QUOTE_LEAST, room - QUOTE_FRAME), ""
+            if fits.units(q_text) > most:
+                cut = " [cut at %d of its %d characters; read all of it before you answer: `./dgo telegram desk show %s`]" % (
+                    most, len(q_text), data.get("reply_to"))
+                q_text = fits.head(q_text, most - 1) + "…"
+            lines.append("↩ msg %s (%s, %s): «%s»%s%s" % (
                 data.get("reply_to"), quote.get("sender") or "?", q_at[11:16] if len(q_at) >= 16 else q_at,
-                q_text or "[בלי טקסט]", " [עם קובץ]" if quote.get("media") else ""))  # @i18n-ok: brief markers
+                q_text or "[בלי טקסט]", " [עם קובץ]" if quote.get("media") else "", cut))  # @i18n-ok: brief markers
         elif os.environ.get("RELAY_SOURCE") == "bot":
             # no account behind this group: the hint below sent sessions to an account history that answers 409, and
             # from there to telling the owner to sign Telegram in (his msg 2981: «תתקן את הקונטקסט»)
@@ -2573,24 +2630,29 @@ def line_for(ev: dict, quote: dict = None, ledger: bool = False, before: list = 
         else:
             lines.append("↩ msg %s (not found: `./dgo telegram chat <group> history all` has it) — "
                          "answer THAT message's subject" % data.get("reply_to"))
+        room -= fits.units(lines[-1])
     if before:
         # WHAT HE SAID A MOMENT AGO, so a session of its own is not a stranger to it (DGO-3143, msg 4173: «המודל פשוט
         # מדבר שטויות ולא שם לב למה שאני אומר»): the group's last few messages, oldest first, cut short.
         # No message NUMBER on them: «msg N» is how the relay, the desk and the session name the message being answered,
         # and a context line carrying one was handed on as that message (test_waiting, DGO-3244).
         # @i18n-ok: «— הקשר» is the brief's marker dataset/build.py cuts a message's words by
-        lines.append("— הקשר: ההודעות האחרונות בקבוצה לפני זו, מהישן לחדש (ההודעה שלמעלה היא זו שעונים עליה):")
-        for _mid, sender, at, text in before:
+        title = "— הקשר: ההודעות האחרונות בקבוצה לפני זו, מהישן לחדש (ההודעה שלמעלה היא זו שעונים עליה):"
+        room, near = room - len(title), []
+        for _mid, sender, at, text in reversed(before):         # the newest first into the room there is (LINE_MOST)
             stamp = at[11:16] if len(at) >= 16 else at
             t = " ".join(str(text).split())
             if len(t) > 240:
                 t = t[:239] + "…"
-            lines.append("  · %s %s: %s" % (sender, stamp, t))
-    if ledger:
-        lines.append("desk: ./dgo telegram desk take %s DGO-… (the item it is carried under), `desk promise` for "
-                     "every promise in your answer, `desk done %s --proof …` only when he can see it live — a "
-                     "reply is not progress (apps/azaria-group/relay/DESK.md)"
-                     % (data.get("message_id"), data.get("message_id")))
+            near.append("  · %s %s: %s" % (sender, stamp, t))
+            room -= fits.units(near[-1]) + 1
+            if room < 0:
+                near.pop()
+                break
+        if near:
+            lines += [title] + near[::-1]
+    if verbs:
+        lines.append(verbs)
     return "\n".join(lines)
 
 
@@ -2761,6 +2823,10 @@ def main(argv) -> int:
     waiting = None                     # what the door has not taken yet, oldest first (WAITING); read at the first pass
     next_try = 0.0                     # when they are offered to the door again (Stuck's growing pause)
     undropped = []                     # delivered, and redis has not forgotten them yet (waiting_drop)
+    turn = turns.Turns()               # who is offered when the door refuses (turns.py, DGO-4003)
+    APART = "apart"                    # those it set apart have a clock of their own: their count, by one name for all…
+    aside, apart_at = Stuck(), 0.0     # …of them (each has a turn: by its own name every turn began at 5 s), and its due
+    apart_said = set()                 # …and the ones the office's board was told of
 
     def session_took() -> None:
         """The answerer took a message: its renewal failures are over, and a later episode may tell the group again
@@ -2788,7 +2854,7 @@ def main(argv) -> int:
         DGO-3217); `back`: only the chosen door is asked (from another door), and a refusal leaves the session in force
         as it is, said in this log alone."""
         nonlocal bot_tok, delivered_at, delivered_rec, replied_at, renew_failed_since, renew_failed_told, back_from
-        nonlocal bounces
+        nonlocal bounces, next_try, apart_at
         # the door may take its 240 s to start the session, the vault 20 s, and an unconfirmed start a minute more to be
         # found by its brief (session_started_since) — 270 s was short of that (the reader: an unhealthy relay that was fine)
         status.expect(r, 420)
@@ -2835,6 +2901,9 @@ def main(argv) -> int:
         log("RENEWED the group's session: %s -> %s (%s)%s" % (old, ans.session, str(why)[:200],
             "" if ans.unproven < 2 else " — the %d-th in a row whose session took nothing" % ans.unproven))
         renew_failed_since, renew_failed_told = 0.0, False
+        turn.clear()                    # another session: what the last one refused says nothing of it, and all that
+        aside.delivered(APART)          # waits is offered to it at once
+        next_try = apart_at = 0.0
         status.set(session=ans.session, kept=True, renewals=ans.renewals, refusing=None, unproven=ans.unproven,
                    awaiting=None)
         delivered_at = replied_at = 0.0
@@ -2871,7 +2940,7 @@ def main(argv) -> int:
             # «telegram»), so a second renewal in a row says one plain line IN THE GROUP too (DGO-3498)
             title, body = words()["renew_loop"]
             notify("relay-renewed", title, body % ans.unproven, level="error")
-            if ans.unproven == 2 and not waiting and not args.no_mark:
+            if ans.unproven == 2 and not turn.line(waiting or []) and not args.no_mark:
                 # once per episode (the second reader): the second renewal in a row, and only when no waiting message
                 # is the one whose Stuck notice will say the same in the group
                 try:
@@ -2926,12 +2995,14 @@ def main(argv) -> int:
                 why = why.replace(bot_tok, "***")
             log("msg %s not marked (%s)" % (message_id, why[:160]))
 
-    def hand_on(again: bool = True) -> bool:
+    def hand_on(again: bool = True, one=None, apart: bool = False) -> bool:
         """Offer the door all that waits (WAITING), as one message. True when it took them. A refusal leaves them
         waiting and sets when they are offered again; the session is renewed and the group told by the rules a single
         refused message always had (Answerer, Stuck) — counted on the oldest that waits. Only the door's refusal is
-        handled here: a lost redis is raised, and the loop reconnects with everything still waiting."""
-        nonlocal next_try, delivered_at, delivered_rec, forwarded, bot_tok, board_stuck_for, undropped
+        handled here: a lost redis is raised, and the loop reconnects with everything still waiting.
+        `one`: the message that came during the line's pause, asked alone inside it (Turns.came). `apart`: one of those
+        that stand apart, at their own clock — nothing of the line's moves by it unless the door takes it."""
+        nonlocal next_try, delivered_at, delivered_rec, forwarded, bot_tok, board_stuck_for, undropped, apart_at
         done = waiting_answered(r, waiting)
         if done:                                # answered in the group while they waited: not a second time (DGO-3159)
             for item in done:
@@ -2940,15 +3011,25 @@ def main(argv) -> int:
                     % (item["eid"], item.get("msg"), ", ".join(sorted(
                         set(waiting_answers(r, item.get("chat_id"), item.get("msg")))
                         - {str(a) for a in item.get("answered") or []}))))
+        for item in waiting_closed(r, waiting):
+            waiting.remove(item)
+            done.append(item)
+            log("%s msg %s: closed on the desk while it waited for the door — not handed on"
+                % (item["eid"], item.get("msg")))
+        if done:
             undropped = waiting_drop(r, undropped + done)
-        if not waiting:
-            return True
-        head = waiting[0]
-        # the line's refusal is counted on, and named by, the OLDEST that waits — never the head the rotation below put
-        # first: a head that changed reset Stuck (its backoff and its notice's clock) every SKIP_ROUNDS rounds, so with
-        # two waiting the group was never told, and the status named a later message than his first (test_waiting)
-        oldest = min(waiting, key=lambda w: _eid_key(w["eid"]))
-        batch = waiting_batch(waiting)          # the oldest of them: the rest follow at the next pass, in order
+            if not turn.line(waiting):
+                next_try = 0.0                  # the line's pause was theirs, and so was the refusal
+                status.set(refusing=None)
+        if not (turn.apart(waiting) if apart else turn.line(waiting)) or (one is not None and one not in waiting):
+            return not waiting
+        # the oldest of the line: the rest follow at the next pass, in order
+        batch = turn.pick_apart(waiting) if apart else [one] if one is not None else turn.pick(waiting, waiting_batch)
+        head = batch[0]
+        # the line's refusal is counted on, and named by, the OLDEST in it — never the one asked now: a name that
+        # changed reset Stuck (its backoff and its notice's clock), so with two waiting the group was never told, and
+        # the status named a later message than his first (test_waiting)
+        oldest = head if apart else min(turn.line(waiting), key=lambda w: _eid_key(w["eid"]))
         try:
             status.expect(r, DOOR_WAIT)         # the door may hold this call for minutes
             tell_agent(ans.session, waiting_text(batch), token_path, group=True)
@@ -2956,25 +3037,71 @@ def main(argv) -> int:
             if not str(e).startswith("the agent door"):
                 raise
             status.back()
-            wait, due = stuck.failed(oldest["eid"], str(e))
-            if "another call is driving" in str(e):
+            why, now = " ".join(str(e).split()), time.time()
+            wait, due = (aside if apart else stuck).failed(APART if apart else oldest["eid"], str(e))
+            driving = "another call is driving" in str(e)
+            busy = driving or any(b in str(e) for b in Stuck.BUSY)
+            if driving:
                 # the door's own hand is on the app for a moment (a lane's hand-over, the sweep): asked again within
                 # the minute, as for a session in its turn — Stuck's ten minutes are for a refusal that lasts. Measured
                 # live 2026-12-03 18:36: three messages set aside for ten more minutes by one such answer.
                 wait = min(wait, 60)
-            next_try = time.time() + wait
-            log("%s NOT delivered (%s); offered again in %ds%s"
-                % (head["eid"], e, wait, " — %d messages wait" % len(waiting) if len(waiting) > 1 else ""))
+            if apart:
+                # everyone else goes in: no session is renewed for it and the group is not told its agent is deaf —
+                # the board is, once for each, and the desk still holds the request (the sweep hands it on)
+                apart_at = now + wait
+                log("%s NOT delivered (%s); it stands apart, and is asked again in %ds" % (head["eid"], e, wait))
+                first = min(turn.apart(waiting), key=lambda w: w["behind"])
+                status.set(apart={"msg": first.get("msg"), "since": iso(first["behind"]), "why": why[:200],
+                                  "waiting": len(turn.apart(waiting))})
+                if not busy and now - head["behind"] >= aside.tell_after and head["eid"] not in apart_said:
+                    apart_said.add(head["eid"])
+                    title, body, _one = words()["stuck_note"]
+                    notify("relay-stuck", title, body % (head.get("msg"), iso(head["behind"]), 1, why[:300]))
+                return False
+            out = []
+            if one is not None:
+                # asked inside the line's pause, which goes on as it was — shorter only when the door is well after all,
+                # and just busy
+                next_try = min(next_try, now + wait) if busy else next_try
+                if not busy:
+                    turn.tried.add(one["eid"])
+                    stuck.rounds -= 1
+            else:
+                next_try = now + wait
+                if not busy:
+                    at_once, out = turn.refused(waiting, batch)
+                    if at_once:
+                        next_try = 0.0          # another is asked at the next pass: is it this one, or the door?
+                        stuck.rounds -= 1       # …and the pause grows by rounds, not by those asked in one
+            log("%s NOT delivered (%s); %s%s"
+                % (head["eid"], e, "offered again in %ds" % round(max(0, next_try - now)) if next_try
+                   else "the rest go on without it" if out else "the next is asked alone",
+                   " — %d messages wait" % len(waiting) if len(waiting) > 1 else ""))
+            if out:
+                # the door takes the others: it is not deaf, and whatever was due to be said of the line is not said
+                for item in out:
+                    item["behind"] = stuck.refused_since if item["eid"] == stuck.eid else now
+                    if board_stuck_for == item["eid"]:
+                        apart_said.add(item["eid"])
+                    log("msg %s stands apart: refused again after the door took others — asked alone, at its own pauses"
+                        % item.get("msg"))
+                if any(item["eid"] == stuck.eid for item in out):
+                    stuck.delivered(stuck.eid)
+                aside.delivered(APART)          # somebody new among them: at once, and then ever more rarely
+                apart_at = 0.0
+                status.set(refusing=None)
+                for item in out:                # kept so: after a restart it is not the line again, a session gone deaf
+                    waiting_keep(r, item)
+                return False
             status.set(refusing={"id": oldest["eid"], "msg": oldest.get("msg"), "rounds": stuck.rounds,
-                                 "since": iso(stuck.since), "why": " ".join(str(e).split())[:200],
-                                 "waiting": len(waiting)})
+                                 "since": iso(stuck.since), "why": why[:200], "waiting": len(turn.line(waiting))})
             if ans.refused(str(e)):
                 # a refusal a new session cures, for long enough: renew it, and hand them on to the new one now
                 if renew("msg %s refused for %d min: %s"
                          % (oldest.get("msg"), (time.time() - (ans.dead_since or time.time())) // 60, str(e)[:160]),
                          oldest.get("chat_id")):
                     stuck.delivered(oldest["eid"])
-                    next_try = 0.0
                     return hand_on(again=False) if again else False
             if due and board_stuck_for != oldest["eid"]:
                 # the office's board knows whatever the group could be told — with --no-mark, without a bot token, or
@@ -2983,17 +3110,6 @@ def main(argv) -> int:
                 title, body, _one = words()["stuck_note"]
                 notify("relay-stuck", title, body % (oldest.get("msg"), iso(stuck.refused_since or 0), len(waiting),
                                                      " ".join(str(e).split())[:300]))
-            # every SKIP_ROUNDS of the line's rounds, not each round after the first: the count is the oldest's now and
-            # no longer starts again with a new head, so each head still gets its SKIP_ROUNDS (the second reader)
-            if stuck.rounds % SKIP_ROUNDS == 0 and len(waiting) > 1:
-                # A refused message NEVER holds the rest of the group (msg 3321, 2026-12-05): measured on this office,
-                # one message was refused for 9 h over 49 rounds — «the app shows another page than this session;
-                # nothing was sent» — while every message behind it waited, and the group read it as «everything is
-                # stuck». The order is a fairness rule, not a lock: the head goes to the back and the next is offered.
-                # Nothing is dropped, and it comes back as the head when the ones before it are in.
-                waiting.append(waiting.pop(0))
-                log("msg %s refused — set behind the %d that wait behind it, after %d rounds of the line (%s)"
-                    % (head.get("msg"), len(waiting) - 1, stuck.rounds, " ".join(str(e).split())[:100]))
             if due and renew_failed_told:
                 # the group already read the failed renewals' one line IN THE GROUP (it names the limit too): a
                 # provider's limit with no other door is one episode, one line (DGO-3217, msg 4613)
@@ -3020,7 +3136,7 @@ def main(argv) -> int:
             return False
         status.back()
         took = list(batch)
-        del waiting[:len(took)]                 # out of memory first: nothing below may offer them a second time
+        turn.took(waiting, took)                # out of memory first: never offered a second time
         undropped = waiting_drop(r, undropped + took)
         next_try = 0.0                          # …and what still waits is offered at the next pass
         now = time.time()
@@ -3033,8 +3149,11 @@ def main(argv) -> int:
         # the count ends when the message it counts has left the line. While that one still waits — refused for its
         # own sake while the rotation let others in — its count, its backoff and its «told» go on: cleared here, the
         # group was told again about the same message each time another went in (the second reader)
-        if not any(w["eid"] == stuck.eid for w in waiting):
+        if not any(w["eid"] == stuck.eid for w in turn.line(waiting)):
             stuck.delivered(stuck.eid)
+        if apart:
+            aside.delivered(APART)              # …and the next of those apart is asked at the next pass
+            apart_at = 0.0
         ans.ok()                                # the session TOOK it: alive, and a renewal before it is proven
         session_took()
         delivered_at = now
@@ -3094,8 +3213,12 @@ def main(argv) -> int:
                         log("routes in flight taken up again: msg %s" % ", ".join(str(m) for m in again))
             if undropped:
                 undropped = waiting_drop(r, undropped)
-            if waiting and time.time() >= next_try:
+            if turn.line(waiting) and time.time() >= next_try:
                 hand_on()
+            elif turn.apart(waiting) and time.time() >= apart_at:
+                hand_on(apart=True)
+            if status.doc.get("apart") and not turn.apart(waiting):
+                status.set(apart=None)
             if args.sweep > 0 and not args.once and time.time() - last_sweep >= args.sweep:
                 last_sweep = time.time()
                 try:
@@ -3143,11 +3266,11 @@ def main(argv) -> int:
                             raise
                         log("lanes: not filled (%s)" % str(e)[:200])
                 try:
-                    if waiting:
+                    if turn.line(waiting):
                         # his own messages go first: the sweep would take the session's idle moment, and name them a
                         # second time (they are open records too)
                         said, handed = "%d message(s) wait for the door and go first — not handed over now" \
-                            % len(waiting), False
+                            % len(turn.line(waiting)), False
                     else:
                         status.expect(r, DOOR_WAIT)
                         said, handed = sweep(r, ans.session, token_path, args.stale, held)
@@ -3202,7 +3325,7 @@ def main(argv) -> int:
                 notify("relay-door", words()["back"] % door_name(chosen_door(token_path)), back_from, level="info")
                 say(last_chat_id, back_text(door_name(chosen_door(token_path))), "of the way back to the chosen door")
                 back_from, bounces = "", 0
-            if (not args.once and ans.door and not waiting and now - back_checked >= ans.gap * min(8, 2 ** bounces)
+            if (not args.once and ans.door and not turn.line(waiting) and now - back_checked >= ans.gap * min(8, 2 ** bounces)
                     and now - ans.renewed_at >= ans.gap):
                 back_checked = now
                 try:
@@ -3243,7 +3366,8 @@ def main(argv) -> int:
                 got = [[stream, r.cmd("XRANGE", stream, cursor, "+", "COUNT", 200) or []]]
             else:
                 # while something waits for the door, the read ends when its next offer is due — never later
-                block = BLOCK_MS if not waiting else int(max(1.0, min(BLOCK_MS / 1000.0, next_try - time.time())) * 1000)
+                dues = [next_try] * bool(turn.line(waiting)) + [apart_at] * bool(turn.apart(waiting))
+                block = int(max(1.0, min([BLOCK_MS / 1000.0] + [at - time.time() for at in dues])) * 1000)
                 got = r.cmd("XREAD", "BLOCK", block, "STREAMS", stream, cursor)
             if not got:
                 if args.once:
@@ -3296,7 +3420,7 @@ def main(argv) -> int:
                                 waiting.remove(held_back)
                                 undropped = waiting_drop(r, undropped + [held_back])
                                 stuck.delivered(held_back["eid"])
-                                if not waiting:             # nothing waits any more: the door refuses nothing
+                                if not turn.line(waiting):  # nobody else waits with it: the pause was his
                                     next_try = 0.0
                                     status.set(refusing=None)
                                 log("msg %s: %s, and no longer waiting for the door" % (data.get("message_id"), why))
@@ -3304,6 +3428,8 @@ def main(argv) -> int:
                                 held_back["line"] = line_for(as_new, quote_of(r, as_new["data"]),
                                                              ledger=bool(held_back.get("recorded")))
                                 held_back["text"] = data.get("text") or ""
+                                if turn.changed(held_back):
+                                    next_try = 0.0
                                 waiting_keep(r, held_back)
                                 log("msg %s: edited while it waits for the door — it goes on with its words as they "
                                     "are now" % data.get("message_id"))
@@ -3317,7 +3443,8 @@ def main(argv) -> int:
                         elif rec:
                             line = ("✏ msg %s: %s edited a request (%s) — now: «%s» · it was: «%s»"
                                     % (rec.get("message_id"), rec.get("sender") or "", rec.get("state") or "",
-                                       (rec.get("text") or "")[:400], (rec.get("was") or "")[:200]))
+                                       fits.own_words(rec.get("text") or "", rec.get("message_id"), 6000, 80),
+                                       " ".join((rec.get("was") or "").split())[:200]))
                             try:
                                 # the door may hold the loop as long as a delivery does: said beforehand, as a delivery
                                 # says it (the heartbeat would call a relay waiting on the door a stopped one — the
@@ -3425,6 +3552,8 @@ def main(argv) -> int:
                             put_mark(data.get("chat_id"), data.get("message_id"), mark)
                             if time.time() >= next_try:
                                 hand_on()
+                            elif not item.get("behind") and turn.came(waiting, item):
+                                hand_on(one=item)           # inside the line's pause (turns.py)
                             continue
                     try:
                         if delivers:

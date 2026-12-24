@@ -31,9 +31,9 @@
 # THE CONSOLE INSIDE dgo: dgo is built with -tags consoleembed, so `dgo be-child console` serves the
 # shell without a checkout. Its one source stays platform-base/console: static/ and modules.yaml exactly
 # as committed at HEAD (git archive — never an uncommitted edit, never a file git does not track) are
-# copied into snapshot/ of a THROWAWAY COPY of the module, never into the checkout, with HEAD's commit
+# copied into snapshot/ of a THROWAWAY COPY of its module, never into the checkout, with HEAD's commit
 # time; the copy is vetted and the binary's console proven against its source under the tag
-# (internal/console/embedded_test.go) before any target is built from it — skipped with --no-test only.
+# (platform-base/console/core/embedded_test.go) before any target is built from it — skipped with --no-test only.
 #
 # TRUST (packaging/trust): offline ROOT keys → keys.json (for one site; signing keys, each in
 # a window and only for the document types it names) → the manifest (dgo-core-manifest, for the same
@@ -300,9 +300,15 @@ if [ "$RUN_TESTS" = 1 ]; then
   # (argparse, textwrap, json, unicodedata: six tests on 3.14, DGO-1038). Said, not refused.
   pyv="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" || pyv="none"
   [ "$pyv" = 3.12 ] || echo "note: python3 here is $pyv — dgo's oracles answer as CPython 3.12 (go-test.yml pins it), so a parity failure below may be this interpreter's and not dgo's"
-  for m in "${MODULES[@]}" "relsign packaging/relsign no" "trust packaging/trust no"; do
+  for m in "${MODULES[@]}" "relsign packaging/relsign no" "trust packaging/trust no" \
+           "golib platform/golib no" "edge platform-base/traefik/core no" "console platform-base/console/core no" \
+           "control platform-base/app-management/core no" "phone apps/phone/core no" "dgo-extend apps/dgo-extend/core no"; do
     read -r name dir _ <<<"$m"
-    [ -z "$ONLY" ] || [ "$ONLY" = "$name" ] || [ "$name" = relsign ] || [ "$name" = trust ] || continue
+    with="$name"
+    case "$name" in golib | edge | console | control | phone | dgo-extend) with=dgo ;; esac # the apps' own Go, compiled into dgo (its go.mod, DGO-4043)
+    [ -z "$ONLY" ] || [ "$ONLY" = "$with" ] || [ "$name" = relsign ] || [ "$name" = trust ] || continue
+    # go test's own default is 10 minutes, and the compiler's tests (platform/golib) take 10–20 on the Dell
+    limit="$(bash "$REPO/scripts/ci/go-test-limit" "$dir")" || exit 1
     echo "--- $name: go vet + go test ($dir)"
     # A pass shows its last lines; a failure shows the run FROM its first failing test or panic (a
     # timeout's names the test before every goroutine's stack) and then every package's line — or the
@@ -310,7 +316,7 @@ if [ "$RUN_TESTS" = 1 ]; then
     # Not verbose: a verbose run prints a test's reasons before its FAIL line, where this cannot show
     # them. A skipped oracle is go-test.yml's to catch — it runs every push with -v and greps the skips.
     (cd "$REPO/$dir" && CGO_ENABLED=0 go vet ./... && {
-      CGO_ENABLED=0 go test ./... >"$WORK/go-test.log" 2>&1 && tail -n 3 "$WORK/go-test.log" || {
+      CGO_ENABLED=0 go test -timeout "$limit" ./... >"$WORK/go-test.log" 2>&1 && tail -n 3 "$WORK/go-test.log" || {
         first="$(awk '/^(--- FAIL|panic:)/ {p=1} p' "$WORK/go-test.log" | head -n 150)" || true
         if [ -n "$first" ]; then printf '%s\n' "$first"; grep -E '^(ok|FAIL)[[:space:]]' "$WORK/go-test.log" || true
         else tail -n 200 "$WORK/go-test.log"; fi
@@ -330,7 +336,8 @@ DGO_MODULE=""
 if [ -z "$ONLY" ] || [ "$ONLY" = dgo ] || [ "$CHECK_REPRO" = 1 ]; then
   CONSOLE_TMP="$WORK/console"; mkdir -p "$CONSOLE_TMP"
   DGO_MODULE="$CONSOLE_TMP/dgo"
-  snapshot="$DGO_MODULE/internal/console/snapshot"
+  console_module="$DGO_MODULE/../../platform-base/console/core" # the console's Go, copied beside dgo as its go.mod names it
+  snapshot="$console_module/snapshot"
   cp -R "$REPO/packaging/dgo" "$DGO_MODULE"
   # dgo's go.mod replaces the repo's other modules by RELATIVE path (`=> ../trust`, and since DGO-3686
   # `=> ../../apps/dgo-extend/carrier`, whose wire package the phone's tunnel speaks). The copy gets each one
@@ -359,8 +366,9 @@ if [ -z "$ONLY" ] || [ "$ONLY" = dgo ] || [ "$CHECK_REPRO" = 1 ]; then
     source_dir="$CONSOLE_TMP/platform-base/console"
     if command -v cygpath >/dev/null 2>&1; then source_dir="$(cygpath -m "$source_dir")"; fi # Git Bash: go wants C:/…
     echo "--- dgo: go vet + the built-in console's proof, under -tags consoleembed (in the copy)"
-    (cd "$DGO_MODULE" && CGO_ENABLED=0 go vet -tags consoleembed ./... && DGO_CONSOLE_SOURCE="$source_dir" \
-       CGO_ENABLED=0 go test -tags consoleembed -count=1 -run Embedded ./internal/console/ 2>&1 | tail -n 3)
+    (cd "$DGO_MODULE" && CGO_ENABLED=0 go vet -tags consoleembed ./...)
+    (cd "$console_module" && CGO_ENABLED=0 go vet -tags consoleembed ./... && DGO_CONSOLE_SOURCE="$source_dir" \
+       CGO_ENABLED=0 go test -tags consoleembed -count=1 -run Embedded . 2>&1 | tail -n 3)
   fi
 fi
 

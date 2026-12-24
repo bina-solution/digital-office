@@ -83,7 +83,7 @@
     },
     {
       "capability": "indox-api",
-      "strength": "requires",
+      "strength": "wants",
       "after": false,
       "dependency": "weak",
       "ops": [

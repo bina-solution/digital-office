@@ -29,7 +29,9 @@ let input = "";
 process.stdin.on("data", (d) => { input += d; });
 const i = argv.indexOf("send"), n = argv.indexOf("new");
 const HAND = Number(process.env.FAKE_HAND_MS || 300), CONFIRM = Number(process.env.FAKE_CONFIRM_MS || 800);
+// TEST CHANGED (DGO-3976): a start always names the office's effort in its envelope — the words alone are logged
 const done = () => {
+  if (input.startsWith("\\u2063bina-envelope\\u2063")) input = input.slice(input.indexOf("\\n") + 1);
   if (n >= 0) {                                   // a new conversation: its keys, then the app makes the session
     log({ verb: "new", phase: "start", input });
     return setTimeout(() => {
@@ -404,4 +406,58 @@ test("a line's message that may have gone in, its keys done, is kept beside the 
   assert.ok(await a.until(() => /a queued message to local_b2 ended «not-confirmed»/.test(a.log()), 10000), a.log());
   await sleep(1500);
   assert.equal(a.calls().filter((x) => x.input === "late-maybe" && x.phase === "start").length, 1);
+});
+
+
+
+// DGO-3982: a message sent straight in (the hand free, its session idle) that the drive refuses says one line in the
+// log — its session, its code, after how long, the drive's words — and never the message's own text. The answer its
+// sender gets is the refusal's own, as before.
+const directLines = (log) => log.split("\n").filter((l) => l.startsWith("[bina-claude] a direct message to "));
+const secondsOf = (line) => Number((/ after (\d+\.\d) s: /.exec(line) || [])[1]);
+
+test("a message sent straight in and refused says one line: its session, its code, its seconds and the drive's words — never its text", async (t) => {
+  const a = await adapter({ FAKE_HAND_MS: "100", FAKE_CONFIRM_MS: "300" });
+  t.after(a.stop);
+  const r = await a.post("local_a1", { text: "late-unsent" });
+  assert.deepEqual([r.status, r.json.code, r.json.error], [502, "not-sent", "nothing was written for 60 s"], JSON.stringify(r.json));
+  assert.ok(await a.until(() => directLines(a.log()).length > 0, 3000), a.log());
+  const lines = directLines(a.log());
+  assert.equal(lines.length, 1, a.log());
+  assert.match(lines[0], /^\[bina-claude\] a direct message to local_a1 ended «not-sent» after \d+\.\d s: nothing was written for 60 s$/);
+  assert.ok(secondsOf(lines[0]) >= 0.3 && secondsOf(lines[0]) < 60, "the time the send itself took: " + lines[0]);
+  assert.ok(!a.log().includes("late-unsent"), "the message's own text is in no line");
+});
+
+test("one that may have gone in is said by its own code, once, and answered as before", async (t) => {
+  const a = await adapter({ FAKE_HAND_MS: "100", FAKE_CONFIRM_MS: "300" });
+  t.after(a.stop);
+  const r = await a.post("local_a1", { text: "late-maybe" });
+  assert.deepEqual([r.status, r.json.code, r.json.error], [502, "not-confirmed", "Return pressed, not seen"], JSON.stringify(r.json));
+  assert.ok(await a.until(() => directLines(a.log()).length > 0, 3000), a.log());
+  assert.equal(directLines(a.log()).length, 1, a.log());
+  assert.match(directLines(a.log())[0], /^\[bina-claude\] a direct message to local_a1 ended «not-confirmed» after \d+\.\d s: Return pressed, not seen$/);
+});
+
+test("a message that went in says no such line", async (t) => {
+  const a = await adapter({ FAKE_HAND_MS: "100", FAKE_CONFIRM_MS: "300" });
+  t.after(a.stop);
+  const r = await a.post("local_a1", { text: "fine" });
+  assert.equal(r.status, 202, JSON.stringify(r.json));
+  assert.ok(await a.until(() => a.calls().some((x) => x.phase === "end")), a.log());
+  await sleep(200);
+  assert.deepEqual(directLines(a.log()), []);
+});
+
+test("a message from the line that fails is said by the line alone — never as a direct one too", async (t) => {
+  const a = await adapter({ FAKE_HAND_MS: "200", FAKE_CONFIRM_MS: "400" });
+  t.after(a.stop);
+  const A = a.post("local_a1", { text: "A" });
+  await sleep(50);
+  const q = await a.post("local_b2", { text: "late-maybe" });
+  assert.equal(q.json.queued, true, JSON.stringify(q.json));
+  await A;
+  assert.ok(await a.until(() => /a queued message to local_b2 ended «not-confirmed»/.test(a.log()), 10000), a.log());
+  await sleep(300);
+  assert.deepEqual(directLines(a.log()), [], a.log());
 });

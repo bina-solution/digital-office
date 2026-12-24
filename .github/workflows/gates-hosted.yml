@@ -184,6 +184,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .step-aside/scripts/ci/step-aside && rm -rf .step-aside
+      # …and a version's proof whose gates have not begun yields to a NEWER one that holds it (DGO-4016): candidate 7 of
+      # v0.4.5 was tested for two hours while 8, pushed before its gates began, waited for this runner. Here alone: once
+      # the gates are at work the proof runs to its end (DGO-1619, above)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dgo-stable'
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            scripts/ci/step-aside
+            scripts/ci/gates-asked
+          sparse-checkout-cone-mode: false
+          path: .newer-proof
+          persist-credentials: false
+      - name: A newer proof that holds this one goes instead (scripts/ci/step-aside --newer-proof)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dgo-stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .newer-proof/scripts/ci/step-aside --newer-proof && rm -rf .newer-proof
 
       # the workspace is the runner's, shared by every job on it: one that checked out SPARSE there (android-screens on
       # hp-dgo, non-cone) leaves core.sparseCheckout on, and the checkout below keeps it — batch 155's gates and
@@ -371,7 +390,7 @@ jobs:
       # builds its index from every app's files (ci-wheel.yaml wci-101 records the inputs from the tests' own runs and
       # holds them by a gate). A batch that changes none of them pays nothing; one that does waits for the oracles.
       # apps/dgo-extend/carrier is one of them since cd8d8205b (DGO-3686): packaging/dgo's go.mod replaces the carrier's
-      # module with that folder, and internal/tunnel and internal/link compile its wire package — a batch changing the
+      # module with that folder, and apps/dgo-extend/core's tunnel and link compile its wire package — a batch changing the
       # carrier alone ran the carrier's own tests (the carrier job) and none of dgo's (DGO-3385, found before v0.4.3).
       - id: native
         name: Does the native core or what its twins copy change since the last green? (the go job's question)
@@ -384,9 +403,9 @@ jobs:
           # shellcheck disable=SC2086  # the documents are paths without spaces, one pathspec each
           if [ -n "${green}" ] && git diff --quiet "${green}" HEAD -- packaging/trust packaging/installer packaging/relsign \
                packaging/dgo platform platform-base/console platform-base/app-management/app.py \
-               platform-base/bina-ui bbox bbox.cmd dgo dgo.cmd debian-install.sh .env.ex scripts/lib.sh scripts/ci-env.sh \
+               platform-base/app-management/core platform-base/traefik/core platform-base/bina-ui bbox bbox.cmd dgo dgo.cmd debian-install.sh .env.ex scripts/lib.sh scripts/ci-env.sh \
                packaging/macos compose.yml 'platform.state*.yaml' instances apps/dgo-extend/identity.py \
-               apps/dgo-extend/carrier \
+               apps/dgo-extend/carrier apps/dgo-extend/core apps/phone/core \
                apps/obsidian/vault.yaml apps/computers/herd.yaml apps/archify/diagrams \
                context/dgo/healthy-baseline.md context/dgo/running-on-wsl.md ${vault_docs} \
                ':(glob)apps/*/app.json' ':(glob)apps/*/docker-compose.yml' ':(glob)apps/*/AGENT.md' \
@@ -664,6 +683,13 @@ jobs:
         with:
           go-version: '1.27.5'   # a supported Go (DGO-2520)
           cache: false   # stdlib-only modules, as go-test.yml's
+      # the oracles' interpreter and packages, as go-test.yml pins them (CPython 3.12's exact answers; the console
+      # image's requirements.txt) — before the question below, which asks with the Python the tests would run with
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: needs.gates.outputs.native == 'true'
+        timeout-minutes: 5
+        with:
+          python-version: '3.12'
       # THE CHECKOUT, NOT WHAT THE LAST RUN LEFT THERE (2026-12-07, DGO-1801). The runner keeps one workspace, and
       # `.go` survives from run to run; sparse-checkout updates the paths it names and leaves anything else alone, so a
       # file a previous run touched stayed and gofmt failed on a copy of the commit instead of the commit. Measured:
@@ -680,8 +706,18 @@ jobs:
           git clean -xdfq platform-base/forward-auth scripts/ci
           echo "clean at $(git rev-parse --short HEAD)"
 
+      # ONE GO TEST PER TREE (DGO-3654): go-test.yml's test step runs these same checks — vet, gofmt and the tests of
+      # the five modules, the oracles required — and more. When they passed on this very tree with this Go and Python
+      # on this runner (scripts/tree-green's `go-tests`), the verdict is had, and the run it came from is said. Only
+      # whether the checks run changes: a miss — no record, another tree, other tools, another runner — runs them all.
+      - id: cached
+        name: Did these Go tests pass on this tree already? (scripts/ci/tree-green)
+        timeout-minutes: 2
+        run: |
+          if bash .go/scripts/ci/tree-green check go-tests -C .go; then echo "hit=true" >> "$GITHUB_OUTPUT"; fi
+
       - name: vet, gofmt and the tests of platform-base/forward-auth
-        if: needs.gates.outputs.forward_auth == 'true'
+        if: needs.gates.outputs.forward_auth == 'true' && steps.cached.outputs.hit != 'true'
         working-directory: .go/platform-base/forward-auth
         timeout-minutes: 15
         run: |
@@ -691,30 +727,21 @@ jobs:
           if [ -n "${unformatted}" ]; then echo "::error::not gofmt-formatted: ${unformatted}"; exit 1; fi
           go test -count=1 -timeout 10m ./...
 
-      # the oracles' interpreter and packages, as go-test.yml pins them (CPython 3.12's exact answers; the console
-      # image's requirements.txt)
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        if: needs.gates.outputs.native == 'true'
-        timeout-minutes: 5
-        with:
-          python-version: '3.12'
       - name: vet, gofmt and the tests of the native core (packaging/trust, installer, relsign, dgo)
-        if: needs.gates.outputs.native == 'true'
+        if: needs.gates.outputs.native == 'true' && steps.cached.outputs.hit != 'true'
         working-directory: .go
-        timeout-minutes: 60   # packaging/dgo's 45 (below), the three small modules, vet and the builds (~10 loaded)
+        timeout-minutes: 60   # platform/golib's 45, the compiler's (scripts/ci/go-test-limit), the three small modules, vet and the builds (~10 loaded)
         env:
           DGO_ORACLE_REQUIRED: "1"
         run: |
           set +e -uo pipefail
           python3 -m pip install --quiet -r platform-base/console/requirements.txt || exit 1
           red=()
-          for m in packaging/trust packaging/installer packaging/relsign packaging/dgo; do
+          for m in packaging/trust packaging/installer packaging/relsign platform/golib platform-base/traefik/core platform-base/console/core platform-base/app-management/core apps/phone/core apps/dgo-extend/core packaging/dgo; do
             echo "::group::${m}"
             log="${RUNNER_TEMP}/native-${m//\//_}.log"
-            # packaging/dgo's internal/compiler runs ~100 Python-oracle subtests one after another (each spawns
-            # reconcile.py): 10–12 min on a quiet Dell, 19–20 on a loaded one — run 50001029906 timed out at 20m with
-            # every other package green (DGO-3360's measure; its lasting fix is those subtests made parallel-safe)
-            t=20m; [ "${m}" = packaging/dgo ] && t=45m
+            # one limit for the three workflows that run these tests, and why it is what it is: scripts/ci/go-test-limit
+            t="$(bash scripts/ci/go-test-limit "${m}")" || exit 1
             # vet's and the compiler's own lines (file.go:line:col:) pass the filter: they are printed only when red
             (cd "${m}" && go vet ./... && { u="$(gofmt -l .)"; [ -z "${u}" ] || { echo "::error::not gofmt-formatted: ${u}"; false; }; } \
               && go test -p 2 -count=1 -timeout "${t}" -v ./...) 2>&1 \
@@ -736,6 +763,14 @@ jobs:
             echo "::endgroup::"
           done
           if [ "${#red[@]}" -gt 0 ]; then printf '::error::%s\n' "${red[@]}"; exit 1; fi
+
+      # both steps ran and passed — all five modules: the tree's `go-tests` verdict, for go-test on this commit after the
+      # proof (it stepped aside for it, and the re-ask asks it again) and for any later run on the same tree
+      - name: These Go tests passed on this tree (scripts/ci/tree-green record)
+        if: success() && needs.gates.outputs.forward_auth == 'true' && needs.gates.outputs.native == 'true' && steps.cached.outputs.hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: bash .go/scripts/ci/tree-green record go-tests -C .go
 
       # only when its tests passed, as decide's, the gates' and the carrier's: the branch jobs queued while it worked
       # would each take the runner before green, only to yield (27–67 s apiece — the second reader)

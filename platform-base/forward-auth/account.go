@@ -305,8 +305,8 @@ func (s *server) accountPage(sess *session, users *userStore) accountPage {
 	return p
 }
 
-// consoleURL is the office's console, where the pages' «back» goes: the return-to the office allows that starts
-// with console., else the external origin's own root.
+// consoleURL is the office's console, where the pages' «back» goes and a signed-in person is sent: the host the office
+// declares for it, else the return-to the office allows that starts with console., else the external origin's own root.
 func (s *server) consoleURL() string {
 	u, err := url.Parse(s.external)
 	if err != nil {
@@ -316,11 +316,28 @@ func (s *server) consoleURL() string {
 	if i := strings.Index(host, "."); i > 0 {
 		host = "console" + host[i:]
 	}
+	if s.consoleHost != "" { // as declared, on the port this origin is served at when it names none (the phone's edge)
+		host = s.consoleHost
+		if p := u.Port(); p != "" && !strings.Contains(host, ":") {
+			host += ":" + p
+		}
+	}
 	c := u.Scheme + "://" + host + "/"
 	if s.okReturnTo(c) {
 		return c
 	}
 	return s.external + "/"
+}
+
+// homeURL is where a signed-in person with nowhere else to go is sent: the console — or, where the office allows no
+// console host, their own account page here. Never this host's root, which leads to the sign-in page and would send
+// them round for ever (DGO-3978).
+func (s *server) homeURL() string {
+	c := s.consoleURL()
+	if u, err := url.Parse(c); err != nil || u.Hostname() == "" || s.isAuthHost(u.Hostname()) {
+		return s.external + accountPath
+	}
+	return c
 }
 
 func (s *server) account(w http.ResponseWriter, r *http.Request) {

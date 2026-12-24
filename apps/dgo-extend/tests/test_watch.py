@@ -156,16 +156,16 @@ def main() -> int:
     d, err = app.validate({"watch": None}, {**base, "watch": {"health": "daily"}})
     check(err is None and "watch" not in d, f"watch: none turns it off: {err} {d}")
     # 4e'. DGO-1508: the record names where its off-server copies go — a computer id and a directory on that store
-    d, err = app.validate({**base, "watch": {"backup": "daily"}, "offsite_to": "computer_ssh-b2eeb767",
+    d, err = app.validate({**base, "watch": {"backup": "daily"}, "offsite_to": "computer_ssh-00000009",
                            "offsite_dir": "/mnt/dgo-data/dgo/offsite/"}, None)
-    check(err is None and d.get("offsite_to") == "computer_ssh-b2eeb767" and d.get("offsite_dir") == "/mnt/dgo-data/dgo/offsite",
+    check(err is None and d.get("offsite_to") == "computer_ssh-00000009" and d.get("offsite_dir") == "/mnt/dgo-data/dgo/offsite",
           f"a record keeps its store and the store's directory: {err} {d}")
     for bad in ({"offsite_to": "x; rm -rf /"}, {"offsite_to": "../etc"}, {"offsite_dir": "relative/dir"},
                 {"offsite_dir": "/mnt/x/../etc"}, {"offsite_dir": "/mnt/x y"}, {"offsite_dir": "/mnt/$(id)"}):
         _, err = app.validate({**base, **bad}, None)
         check(err is not None, f"a store or directory that is not that shape is refused: {bad!r}")
     d, err = app.validate({"offsite_to": "", "offsite_dir": None},
-                          {**base, "offsite_to": "computer_ssh-b2eeb767", "offsite_dir": "/mnt/d"})
+                          {**base, "offsite_to": "computer_ssh-00000009", "offsite_dir": "/mnt/d"})
     check(err is None and "offsite_to" not in d and "offsite_dir" not in d, f"empty takes them off: {err} {d}")
     # 4f. the weekly report: counted from the history, in ENGLISH from the checks' facts — the rows below
     # are shaped as _watch_record writes them, Hebrew sentences and all (an IP inside a reason included)

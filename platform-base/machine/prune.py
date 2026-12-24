@@ -44,7 +44,9 @@ STOPPED = {"exited", "created", "dead"}
 #: answers «missing» (the second reader, DGO-2874). What goes is what nobody starts again: a container no compose project
 #: made (a `docker run` left behind) and a `compose run` one-off.
 COMPOSE_PROJECT, COMPOSE_ONEOFF, IDLE = "com.docker.compose.project", "com.docker.compose.oneoff", "binaos.on-demand.idle"
-#: …and a container someone declared to keep, autoheal's own word for it (a client's `docker run -d`, a CI runner)
+#: …and a container someone declared to keep, autoheal's own word for it (a client's `docker run -d`, a CI runner).
+#: An IMAGE that carries it is kept too: a tool run on demand (ui-capture) has no container between its runs, so the
+#: cleanup the disk floor starts by itself took it again and again, and the UI map's camera stood dark (DGO-3592)
 KEEP = "binaos.keep"
 
 #: An image built in the last hour may be a build's whose container is not made yet: `dgo update` builds, tags, and
@@ -204,7 +206,7 @@ def _name(c: dict) -> str:
 def plan(images: list[dict], containers: list[dict], now: float | None = None) -> tuple[list[dict], list[dict]]:
     """(remove, keep), each entry {"id", "tags", "digests", "why"}. `containers` are the ones that stay: the images
     they hold are in use. Of the images that carry a rollback tag, the newest per repository (by its Created; on a tie
-    `previous`, the office's own) is kept, and so is an image built in the last FRESH_S."""
+    `previous`, the office's own) is kept, and so is an image built in the last FRESH_S, and one labelled KEEP."""
     now = time.time() if now is None else now
     users: dict[str, list[str]] = {}
     for c in containers:
@@ -223,6 +225,10 @@ def plan(images: list[dict], containers: list[dict], now: float | None = None) -
         if im["Id"] in users:
             names = users[im["Id"]]
             keep.append({**entry, "why": "in use by " + ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")})
+        # the containers' own test (leftover), on a TAGGED image only: a rebuild leaves the old one dangling with the
+        # same label, and kept for that it would stay for good, a Chromium image a cycle (the second reader)
+        elif _refs(im) and str((im.get("Labels") or {}).get(KEEP, "")).lower() == "true":
+            keep.append({**entry, "why": f"declared kept ({KEEP}): a tool run on demand, no container between its runs"})
         elif any(newest[r][1] == im["Id"] for r, _ in rollback):
             r, t = next((r, t) for r, t in rollback if newest[r][1] == im["Id"])
             keep.append({**entry, "why": f"the newest rollback tag of {r} ({t})"})
@@ -354,6 +360,7 @@ def run(api, dry_run: bool = True, heavy: dict | None = None, path=None, caller:
         "images": {"remove": remove, "refused": refused, "untagged_only": untagged,
                    "keep_rollback": [k for k in keep if k["why"].startswith("the newest rollback")],
                    "keep_fresh": [k for k in keep if k["why"].startswith("built ")],
+                   "keep_declared": [k for k in keep if k["why"].startswith("declared kept")],
                    "keep_in_use": [k for k in keep if k["why"].startswith("in use")],
                    # the engine's own Size − SharedSize, an estimate and not a floor: on Docker 29's containerd store
                    # EXW's said 4.07 GB and its disk gained 3.30 GB (2026-12-17). The measure is the disk's free space
@@ -400,6 +407,9 @@ def text(rep: dict) -> str:
     if im["keep_fresh"]:
         out.append(f"kept as built in the last hour: {len(im['keep_fresh'])}")
         out += [f"  {name(k)}  {k['why']}" for k in im["keep_fresh"]]
+    if im.get("keep_declared"):                             # .get: a report saved before DGO-3592 has no such list
+        out.append(f"kept as declared ({KEEP}): {len(im['keep_declared'])}")
+        out += [f"  {name(k)}  {k['why']}" for k in im["keep_declared"]]
     out.append(f"kept in use: {len(im['keep_in_use'])} images a container holds")
     b = rep["build_cache"]
     out.append(f"build cache: {_gb(b.get('bytes'))} in {b['records']} records — would remove all of it" if dry

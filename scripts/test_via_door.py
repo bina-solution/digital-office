@@ -143,7 +143,8 @@ finally:
     sys.stdin = old_stdin
 sent = json.loads(s.input or "{}")
 check("--stdin: what was piped in is the exec's stdin, and the command is the verb alone",
-      rc == 0 and sent.get("stdin") == SECRET and sent.get("command") == via.WHERE + via.FAR + "status", (rc, sent))
+      rc == 0 and sent.get("stdin") == SECRET and sent.get("command") == via.pick("vps1") + via.WHERE + via.FAR + "status",
+      (rc, sent))
 found_by = re.search(r'-x "\$W/([\w.-]+)"', via.WHERE)         # the name WHERE finds the checkout by
 check("…and the verb is run there by the very name the checkout was found by",
       bool(found_by) and via.FAR.endswith("./" + found_by.group(1) + " "), (via.FAR, found_by and found_by.group(1)))
@@ -199,6 +200,39 @@ rc, out, err = run(["hp-laptop", "status"], d, s)
 check("neither a host shell nor a door: said in those words, with the door's own reason",
       rc == 255 and "has no host shell that answers, and no job door that runs this verb" in err
       and "takes no jobs from macbook" in err, (rc, err))
+
+# Two offices on one machine (DGO-4022): Examplen's server lists Exampler's `computers` first, and `via examplen` ran in its
+# checkout. The pick and WHERE run in a real shell, against a `docker` that answers as that server does.
+import subprocess, tempfile  # noqa: E402,E401
+with tempfile.TemporaryDirectory() as t:
+    for o in ("exampler", "digital-office"):
+        os.makedirs(f"{t}/{o}")
+        Path(f"{t}/{o}/dgo").write_text("#!/bin/sh\n")              # the name WHERE finds a checkout by (cli-108)
+        os.chmod(f"{t}/{o}/dgo", 0o755)
+    os.makedirs(f"{t}/bin")
+    Path(f"{t}/bin/docker").write_text(f"""#!/bin/sh
+case "$*" in
+  "ps -q --filter label=com.docker.compose.service=computers") echo c1; echo c2 ;;
+  *Config.Env*c1) echo DGO_OFFICE_ID=exampler ;;
+  *Config.Env*c2) echo DGO_OFFICE_ID=examplen ;;
+  *working_dir*c1) echo {t}/exampler ;;
+  *working_dir*c2) echo {t}/digital-office ;;
+esac
+""")
+    os.chmod(f"{t}/bin/docker", 0o755)
+    env = {**os.environ, "PATH": f"{t}/bin:" + os.environ.get("PATH", "")}
+    def far(office):
+        # Popen: run() above put a stand-in on subprocess.run (the module is via's own), and this is the real shell
+        with subprocess.Popen(["sh", "-c", via.pick(office) + via.WHERE + "pwd"], env=env, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+            out, err = p.communicate(timeout=30)
+        return out.strip(), err.strip()
+    check("two offices on a machine: `via examplen` runs in Examplen's checkout, not in the one docker lists first",
+          far("examplen") == (f"{t}/digital-office", ""), far("examplen"))
+    check("…and `via exampler` in Exampler's", far("exampler") == (f"{t}/exampler", ""), far("exampler"))
+    out, err = far("nosuch")
+    check("…a word that is neither: the first, as before, and said on stderr (the step before refusing)",
+          out == f"{t}/exampler" and "2 offices on this machine and none is nosuch" in err, (out, err))
 
 print("via door: " + ("PASS" if not fails else f"{fails} FAILED"))
 sys.exit(1 if fails else 0)

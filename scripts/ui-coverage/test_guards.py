@@ -167,10 +167,10 @@ def _():
         "a renamed opener must fail, not silently screenshot the landing state")
 
 
-@case("single-view app grows navigation (machine gains tabs)")
+@case("single-view app grows navigation (domain-internic gains tabs)")
 def _():
     return expect_drift(
-        inv.x_single_view, "platform-base/machine/static/index.html",
+        inv.x_single_view, "apps/domain-internic/static/index.html",
         lambda s: s + '\n<a data-view="containers">containers</a>\n',
         "a 'single view' app that grew tabs must force a real extractor")
 

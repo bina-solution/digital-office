@@ -5,7 +5,7 @@ description: Give the office's agent, «Bina», a task and follow it, from the s
 
 ## Why
 
-«Bina» (`bina-ds`) is the office's agent. It does not only answer: it acts in the apps that are on. Each app teaches it how to operate it, in its brief `AGENT.md`.
+«Bina» (`azaria`) is the office's agent. It does not only answer: it acts in the apps that are on. Each app teaches it how to operate it, in its brief `AGENT.md`.
 
 ## Before you start
 
@@ -18,14 +18,14 @@ description: Give the office's agent, «Bina», a task and follow it, from the s
 1. Open the «Azaria» tile in the centre, in the «Main» group.
 2. Write the request in your own words. For example: «Find me the file doc.pdf in Files».
 
-![«Bina» in the middle of a task, with the steps it takes](TODO-shot: bina-ds, a conversation with a request to find a file in «Files», demo office, desktop 1440x900, light and dark theme)
+![«Bina» in the middle of a task, with the steps it takes](TODO-shot: azaria, a conversation with a request to find a file in «Files», demo office, desktop 1440x900, light and dark theme)
 
 ## From the terminal
 
 1. **A new task, and follow it to the end:**
 
    ```bash
-   ./dgo agent new -F "Find me the file doc.pdf in Files"
+   ./dgo azaria new -F "Find me the file doc.pdf in Files"
    ```
 
    `-F` stays attached until the agent's queue is done. Ctrl-C detaches, and the task continues.
@@ -33,13 +33,13 @@ description: Give the office's agent, «Bina», a task and follow it, from the s
 2. **Every conversation:**
 
    ```bash
-   ./dgo agent list
+   ./dgo azaria list
    ```
 
 3. **Follow a conversation:**
 
    ```bash
-   ./dgo agent follow <id>
+   ./dgo azaria follow <id>
    ```
 
    `<id>` can be the start of the id, if it is unique.
@@ -47,34 +47,34 @@ description: Give the office's agent, «Bina», a task and follow it, from the s
 4. **Add a message to a conversation:**
 
    ```bash
-   ./dgo agent send <id> "The files from last month too"
+   ./dgo azaria send <id> "The files from last month too"
    ```
 
 5. **Stop:**
 
    ```bash
-   ./dgo agent cancel <id>
+   ./dgo azaria cancel <id>
    ```
 
-More: `./dgo agent --help`.
+More: `./dgo azaria --help`.
 
 ## With a file
 
 ```bash
-./dgo agent new -f ./doc.pdf -F "What does this file say?"
+./dgo azaria new -f ./doc.pdf -F "What does this file say?"
 ```
 
 ## How to check it worked
 
 ```bash
-./dgo agent doctor
+./dgo azaria doctor
 ```
 
-The command goes through every step from the terminal to the agent, with timings. When everything is healthy, `./dgo agent list` shows the conversation you opened.
+The command goes through every step from the terminal to the agent, with timings. When everything is healthy, `./dgo azaria list` shows the conversation you opened.
 
 ## When something does not work
 
-The codes `dgo agent` exits with:
+The codes `dgo azaria` exits with:
 
 | Code | Meaning |
 |---|---|

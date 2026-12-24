@@ -1430,5 +1430,37 @@ def main(argv=None) -> int:
     return check(as_json=a.json)
 
 
+def hand_back(euid=None) -> int:
+    """What a run AS ROOT left root-owned under data/.moves/ goes to the checkout's owner, as reconcile.hand_back does
+    for .generated/ (DGO-121): app-management's and the follow's containers run this as root on the office's folder.
+    On the Dell every file there was root's, so the first command of the office's own user that had something to
+    change in a wait file could not write it, and every compose command of theirs was refused (DGO-4057, 2026-12-23).
+    A no-op unless this process is root and the checkout is not; a link is never followed; it never raises. Returns
+    how many entries it handed back."""
+    if (os.geteuid() if hasattr(os, "geteuid") else -1) if euid is None else euid:
+        return 0
+    n = 0
+    try:
+        owner = os.stat(REPO)
+        if owner.st_uid == 0 or os.path.islink(LEDGER):
+            return 0
+        paths = [str(LEDGER)]
+        for top, dirs, files in os.walk(LEDGER):
+            paths += [os.path.join(top, x) for x in dirs + files]
+    except OSError:
+        return 0
+    for p in paths:
+        try:
+            if os.lstat(p).st_uid == 0:
+                os.lchown(p, owner.st_uid, owner.st_gid)
+                n += 1
+        except OSError:
+            continue
+    return n
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    finally:
+        hand_back()

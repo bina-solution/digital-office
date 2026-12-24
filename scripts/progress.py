@@ -270,11 +270,22 @@ def trailer(body: str) -> tuple:
 
 
 def head_log(days: float, fmt: str):
-    """[fields] of each commit on this office's own branch (HEAD — what runs here), newest first; None when git does
-    not answer."""
+    """[fields] of each commit that ARRIVED on this office's own branch (HEAD — what runs here) in the last `days`,
+    newest first; None when git does not answer.
+
+    Arrived, not dated: a commit made on another office reaches this branch only when this office takes the line, by
+    a merge and often days later, and a window on the commit's own date never sees it — the Dell's `Closes:` of 12-19
+    and 12-20 still wait for the HP's take, already past their two days (2026-12-23). So the window starts at the
+    newest first-parent commit older than `days` (this branch's own history: its commits and its takes); with none,
+    the whole branch."""
+    git = ["git", "-c", "safe.directory=*", "-C", str(ROOT), "--no-optional-locks"]
     try:
-        r = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(ROOT), "--no-optional-locks", "log", "HEAD",
-                            "--no-merges", f"--since={days} days ago", f"--format={fmt}%x1e"],
+        b = subprocess.run(git + ["rev-list", "--first-parent", "-1", f"--before={days} days ago", "HEAD"],
+                           capture_output=True, text=True, timeout=60)
+        if b.returncode != 0:
+            return None
+        base = b.stdout.strip()
+        r = subprocess.run(git + ["log", "--no-merges", f"--format={fmt}%x1e", f"{base}..HEAD" if base else "HEAD"],
                            capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -548,10 +559,22 @@ def correction(key: str, m: dict, prev) -> str:
 
 
 def trim_failed(path: Path = None) -> str:
-    """The Windows host's last disk trim, when it failed: platform-disk-trim.ps1 writes data/power/fstrim.json and
-    nothing else read it, so a trim failing every hour while C: sat at 97 % was said nowhere (DGO-1393, 2026-12-14)."""
+    """The host's last disk trim, when it failed: platform-disk-trim.ps1 writes data/power/fstrim.json and nothing else
+    read it, so a trim failing every hour while C: sat at 97 % was said nowhere (DGO-1393, 2026-12-14). Where the guest
+    trims itself (scripts/wsl/guest-trim.sh, DGO-3991: data/power/guest-trim.json, a day old at most) its word is the
+    one that counts: Windows' own try fails whenever wsl.exe cannot get in, and nothing is lost by it."""
+    path = path or ROOT / "data" / "power" / "fstrim.json"
     try:
-        t = json.loads((path or ROOT / "data" / "power" / "fstrim.json").read_text(encoding="utf-8"))
+        own = json.loads(path.with_name("guest-trim.json").read_text(encoding="utf-8"))
+        if -300 < dt.datetime.now().timestamp() - int(own.get("at") or 0) < 90000:       # a time ahead of the clock is no time
+            if own.get("exit") in (0, None):
+                return ""
+            return (f"the guest's own disk trim FAILED at {dt.datetime.fromtimestamp(int(own['at'])).strftime('%m-%d %H:%M')} "
+                    f"(exit {own.get('exit')}: {' '.join(str(own.get('output') or '').split())[:80]})")
+    except (OSError, ValueError, OverflowError, TypeError, AttributeError):
+        pass
+    try:
+        t = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(t, dict) or t.get("running") or t.get("exit") in (0, None):
             return ""
         at = dt.datetime.fromtimestamp(int(t.get("last_started") or 0)).strftime("%m-%d %H:%M")

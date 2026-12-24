@@ -16,7 +16,8 @@
 // by itself, so such a start is never dropped for that — only by the line's age limit (DEFAULT_MAX_AGE_MIN), as anything
 // that waited too long, unless its sender asked to keep it. One refused for the owner's own work in the app (a draft in that box,
 // another page up) is given up after OWNER_TRIES, reported «not sent»: trying it again pulls his screen. A start that
-// may have been delivered leaves the line and is reported to its sender, never sent twice. What the line does not do:
+// may have been delivered leaves the line and is reported to its sender, never sent twice — but one whose text the app
+// took and never sent (`resumes`, below) stays, and the same words are typed again a few times. What the line does not do:
 // stop a turn that runs, or hold a turn started on the app's own screen (the owner's typing, a session's own side
 // sessions) — those are counted, never queued.
 //
@@ -85,7 +86,8 @@ export function maxAgeOf(raw, log = () => {}) {
 
 // The line. `start(item)` starts one turn (it throws what the driver threw); `retryable(error)` says a failure pressed
 // nothing (the item stays, backed off — unless `owners(error)`: the owner's own work refused it, given up after
-// OWNER_TRIES); any other failure may have been delivered, so the item leaves the line — never sent twice — and
+// OWNER_TRIES); one that `resumes(error, item)` names stays too (below); any other failure may have been delivered, so
+// the item leaves the line — never sent twice — and
 // `failed(item, error)` records it for its sender. `active()` counts the turns that run now, `ready(item)` says
 // whether this one can start now (a message to a session still in its own turn cannot), and `blocked()` is told when
 // turns wait at the cap, or none of them can start. The first item that is ready and not backed off goes — never ahead
@@ -99,9 +101,26 @@ export function maxAgeOf(raw, log = () => {}) {
 // `starts(item)`: whether a `new` item still starts a session — only then is its wait for room not counted (DGO-3670).
 // A later word of a promise whose start the account's limit refused goes into the session that start made (server.mjs
 // refusedTo): a message to a session, under the short limit (the second reader).
+// `resumes(error, item)`: the failure typed the item's text into a box of the app and never sent it, and the same item
+// may go into that same box again (server.mjs `resumes`, leftOnNewPage, says which): it stays in line, backed off
+// (leftBackoff), up to LEFT_TRIES typings in all — and is then given up as any failure that is not retried. Counted
+// apart (`left`; `leftAt`: when its text was first left; `leftSince`: when that typing began), so its starter can look
+// for what became of that text before it types again. On the HP, 2026-12-22 16:41Z – 12-23 11:11Z: 42 starts refused,
+// 36 of them with the text typed and one of twelve different steps after it not done in the drive's time — each the
+// end of its message (DGO-3982).
+// Each such try drives the app's screen for a whole call (up to 200 s) and holds the hand from every other sender, so
+// they are few, and further apart than a try that pressed nothing: 10 s, doubling, at most two minutes — six typings
+// reach across the stalls measured (tens of seconds to minutes), inside the line's age limit while the hand is free for
+// each (the second reader: twelve a start, 3 s apart at first, was the hand for 30 of 38 minutes).
+// BINA_CLAUDE_LEFT_TRIES: «1» types nothing again.
+// One that waits past the age limit is given back as what it is — typed and never sent — never «stale: nothing sent».
+export const LEFT_TRIES = ((n) => (n > 0 ? Math.floor(n) : 6))(Number(process.env.BINA_CLAUDE_LEFT_TRIES));
+// BINA_CLAUDE_LEFT_AGAIN_MS: the first gap (10 s; tests: short) — each next one twice the last, at most twelve of it
+const LEFT_AGAIN_MS = ((n) => (n > 0 ? n : 10000))(Number(process.env.BINA_CLAUDE_LEFT_AGAIN_MS));
+export const leftBackoff = (tries) => Math.min(12 * LEFT_AGAIN_MS, LEFT_AGAIN_MS * 2 ** Math.max(0, tries - 1));
 export function createTurnQueue({ file, cap, active, start, retryable = () => false, owners = () => false, held = () => false,
                                   failed = () => {}, ready = () => true, blocked = () => {}, room = () => true,
-                                  starts = () => true,
+                                  starts = () => true, resumes = () => false,
                                   log = console.error, every = 3000, now = () => Date.now(), maxAge = 0 }) {
   let items = null;            // read from disk on first use
   let kept = {};               // promise (pending id) → { id: the session the line started it as, at }
@@ -169,13 +188,21 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   // waits only for the hand or its own session.
   // → { place, qid }
   // `keep`: its sender says it waits as long as it takes (a wake): the age limit passes it by (dropStale).
-  function enqueue(kind, target, text, owner = false, keep = false) {
+  // `left`: its text was already typed into the app and left there by a start made outside the line, which hands it
+  // over (server.mjs): counted as the line's own first such try, and tried again after the first back-off. `{ since,
+  // said }`: when that start began (`leftSince`: what the app made before it is never this start's), and what its
+  // caller said (`leftSaid`, on disk: the same start asked again is found by it after a restart too — leftOf).
+  // `{ said, typed: false }`: nothing typed yet — only what its caller said, for the day the line types and leaves it
+  function enqueue(kind, target, text, owner = false, keep = false, left = false) {
     load();
     const t = now();
     let i = items.findIndex((x) => x.kind === kind && x.target === target && x.text === text);
     if (i < 0) {
       const next = [...items, { qid: crypto.randomUUID(), kind, target, text, at: t, ...(owner ? { owner: true } : {}),
-                                ...(keep ? { keep: true } : {}) }];
+                                ...(keep ? { keep: true } : {}),
+                                ...(left && left.typed !== false
+                                  ? { left: 1, leftAt: t, leftSince: Number(left.since) || t, after: t + leftBackoff(1) } : {}),
+                                ...(left && typeof left.said === "string" ? { leftSaid: left.said } : {}) }];
       save(next);
       items = next;
       i = items.length - 1;
@@ -187,12 +214,21 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   const count = (target) => load().filter((x) => x.target === target).length;
   const qids = (target) => load().filter((x) => x.target === target).map((x) => x.qid);
   const placeOf = (qid) => { const i = load().findIndex((x) => x.qid === qid); return i < 0 ? 0 : i + 1; };
+  // the promise of a start whose text was typed and left, by what its caller said — waiting, or being typed right now
+  const leftOf = (said) => {
+    const x = typeof said === "string" ? load().find((i) => i.kind === "new" && i.left && i.leftSaid === said) : null;
+    return x ? x.target : null;
+  };
   // A promise the line kept: the session it became is kept for a day, and what still waits for it goes to that
   // session from now on — on disk, in one write, so a restart never starts a second session from it.
   function keep(promise, session) {
     load();
     kept[promise] = { id: session, at: now() };
-    for (const x of items) if (x.target === promise) { x.kind = "send"; x.target = session; }
+    for (const x of items) {
+      if (x.target !== promise) continue;
+      x.kind = "send"; x.target = session;
+      delete x.left; delete x.leftAt; delete x.leftSince; delete x.leftSaid;   // a message to a session was typed nowhere
+    }
     trySave();
   }
   const keptOf = (promise) => { load(); const k = kept[promise]; return k && now() - k.at < DAY ? k.id : null; };
@@ -264,7 +300,8 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   }
 
   // What waited past the line's limit leaves it, never driven, and its sender is told «stale» (DEFAULT_MAX_AGE_MIN says
-  // why). One being started now (`sent`) is the start's own, never touched here, and one its sender asked to `keep`
+  // why) — a start whose text was typed and left (`left`) was driven, and is told that. One being started now (`sent`)
+  // is the start's own, never touched here, and one its sender asked to `keep`
   // (a wake) waits as long as it takes. Age counts from enqueue, less what a worker's start waited only for room
   // (`capped`, DGO-3670): a message held behind its own session's long turn goes stale — its sender is told, and sends
   // it again if it still holds — and a start, only once it could have gone for the whole limit and did not.
@@ -277,6 +314,11 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
     const lim = Math.round(maxAge / 60000);
     for (const x of old) {
       const min = Math.round((t - x.at) / 60000), held = Math.round((x.capped || 0) / 60000);
+      if (x.left && x.kind === "new") {                // typed and never sent (`resumes`): said as that
+        log(`[bina-claude] ${x.kind} ${x.target} was typed ${x.left}× and never sent, and waited ${min} min in the line, past its ${lim}-min limit: given back to its sender`);
+        report(x, "left-in-composer", `typed ${x.left}× on the app's New page and never sent: it waited ${min} min in the line (the limit is ${lim}) — its text may rest in that box`);
+        continue;
+      }
       log(`[bina-claude] ${x.kind} ${x.target} waited ${min} min in the line${held ? ` (${held} of them for room)` : ""}, past its ${lim}-min limit: given back to its sender, nothing sent`);
       report(x, "stale", x.kind === "new"
         ? `never started: it waited ${min} min in the line, ${held} of them for a free slot — ${min - held} min it could have started and did not (the limit is ${lim})`
@@ -332,6 +374,14 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
           if (head.tries === 1 || head.tries % 10 === 0) {
             log(`[bina-claude] ${head.kind} ${head.target} pressed nothing (${e.code}); tried ${head.tries}×, again in ${backoff(head.tries) / 1000} s`);
           }
+        } else if (resumes(e, head) && (head.left || 0) + 1 < LEFT_TRIES) {
+          // typed and never sent: the same words go into that same box again (`resumes`) — every such try is said, it
+          // drove the app's screen for its whole call
+          delete head.sent;
+          head.left = (head.left || 0) + 1;
+          if (!head.leftAt) { head.leftAt = now(); head.leftSince = t; }   // …and when that first typing began
+          head.after = now() + leftBackoff(head.left);
+          log(`[bina-claude] ${head.kind} ${head.target} was typed and not sent (${e.code}); typed ${head.left}× of ${LEFT_TRIES} at most, the same words again in ${leftBackoff(head.left) / 1000} s`);
         } else {
           items = items.filter((x) => x.qid !== head.qid);
           log(`[bina-claude] a turn from the line failed (${e.code || e.message}) and left it — never sent twice: ${head.kind} ${head.target}`);
@@ -344,7 +394,7 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   }
 
   return {
-    enqueue, place, placeOf, count, qids, keep, keptOf, promises, promiseOf, noteFailed, failedFor, typedFor, allows, tick, own, owned,
+    enqueue, place, placeOf, leftOf, count, qids, keep, keptOf, promises, promiseOf, noteFailed, failedFor, typedFor, allows, tick, own, owned,
     length: () => load().length,
     // always, even with no cap: a line kept on disk under an earlier cap still starts
     start() {

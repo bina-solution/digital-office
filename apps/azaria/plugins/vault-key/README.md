@@ -15,7 +15,7 @@ refs:
 
 For such a reference the value is fetched from the office's credential plane (`connections`) at the
 moment it is used, through the **broker** (`POST /api/broker/lease`), in this container's own name —
-the broker grants only what `apps/bina-ds/app.json` declares (`deepseek-key`, `openai-key`,
+the broker grants only what `apps/azaria/app.json` declares (`deepseek-key`, `openai-key`,
 `anthropic-key`) and audits every grant. Nothing is written back: the key lives in the vault, in this
 process's short cache (`cacheSeconds`), and nowhere else. It never lands in `.credentials.yaml`, in
 the harness volume, in this browser, or in a log line.
@@ -55,7 +55,7 @@ after a reload and after another tab changed it.
 Which reference a card owns is the table at the top of `lib/client.js` (`OFFERS`), spelled the way
 the page derives it (`<ROUTE>_API_KEY`). A provider route that is not in that table renders nothing —
 a button that wrote to a reference nobody reads would be worse than no button. Adding a provider's
-key is one entry there, plus the connection in `apps/bina-ds/app.json`.
+key is one entry there, plus the connection in `apps/azaria/app.json`.
 
 ## Failure behaviour
 
@@ -65,17 +65,17 @@ key is one entry there, plus the connection in `apps/bina-ds/app.json`.
 - The connection holds nothing (a placeholder, or nobody filled it in) → the credential reads as
   **unconfigured**, and `describe()` logs the connection name.
 
-## Configuration (`apps/bina-ds/harness/profile/cordis.patch.yml`)
+## Configuration (`apps/azaria/harness/profile/cordis.patch.yml`)
 
 | key | default | what it is |
 |---|---|---|
 | `vaultUrl` | `http://connections:8990` | the credential plane on the office network |
-| `service` | `bina-ds` | this app's compose service — the broker's cross-check |
+| `service` | `azaria` | this app's compose service — the broker's cross-check |
 | `cacheSeconds` | `30` | how long one connection's lease is reused; one that was read is renewed in the background at half its life, one nobody read is not (at rest the vault is not asked, DGO-3549) |
 | `timeoutMs` | `4000` | one lease's whole timeout |
 
 ## Tests
 
 ```bash
-node --test apps/bina-ds/plugins/vault-key/test/
+node --test apps/azaria/plugins/vault-key/test/
 ```

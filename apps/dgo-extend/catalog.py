@@ -210,6 +210,9 @@ def build(registry: dict, office: str, label=None, commit: str = "", exclude=(),
         # host is not its name.
         if row.get("host"):
             entry["host"] = str(row["host"])
+        # a door without a tile (DGO-890): the office that is given it reads it, and draws nothing for it (DGO-4097)
+        if row.get("tile") is False:
+            entry["tile"] = False
         # The name to CONNECT to on the serving office's network (DGO-38): the compose service, which
         # is not the app id for every app (`indox` → `incoming-documents`, `mail` → `mailview`).
         # Additive on purpose — a peer that predates it falls back to the app id and keeps working.
@@ -662,8 +665,10 @@ def shared_for(serve_map) -> set:
         serve: {"*": {}, "shared": ["hp-laptop"]}        # what those offices gave it
 
     Absent — the default — re-shares nothing: handing on what another office gave is a decision,
-    never a side effect of `"*"`. Narrower than an origin is `serve.only[<office>]` by
-    `<alias>.<origin>`, and this office's own "hide it here".
+    never a side effect of `"*"`. The herd file makes it once for every office of the herd
+    (`hand_on: herd`, give.handed_on, DGO-4050): the herd's other offices are handed on beside this
+    map where it is read (app._reshared), never written into home.json. Narrower than an origin is
+    `serve.only[<office>]` by `<alias>.<origin>`, and this office's own "hide it here".
 
     Two forms, and only these two: an office that drives this one's far plan and predates `shared`
     reads it as an app (`linkproxy.ports_of`) — a string or a list has no second port and passes, a
@@ -691,7 +696,7 @@ def shared_host(alias: str, origin: str) -> str:
 
 
 def reshare(serve_map, office: str, home_id: str, fetched: dict, doors: dict,
-            hidden: dict | None = None, withheld=frozenset()) -> list[dict]:
+            hidden: dict | None = None, withheld=frozenset(), tileless=None) -> list[dict]:
     """The `shared` sections this office publishes to `office`. Pure.
 
     `fetched` — `{origin: catalog}` as this office pulled them (what each origin GAVE it); `doors` —
@@ -705,6 +710,10 @@ def reshare(serve_map, office: str, home_id: str, fetched: dict, doors: dict,
     origin's own pair carries one), never its `identity` (who the request becomes there is the
     ORIGIN's mapping of this office, written by the origin's door), and `serve.only[office]` narrows
     it by `<alias>.<origin>`.
+
+    `tileless` — given for a PHONE alone: the apps to leave out because their screen lives in another app (`machine`'s
+    in computers). A phone draws every row it is given and reads none, so there such a row is a tile that repeats
+    another (DGO-4097). An origin whose catalog predates the flag is judged by this office's own registry.
 
     Only an app that names its AUTHORITY is handed on. `host: ""` says the app trusts the consuming
     office's own authority and wants the browser's Host passed through (`converge._serve_block`) —
@@ -742,6 +751,8 @@ def reshare(serve_map, office: str, home_id: str, fetched: dict, doors: dict,
                 continue
             if alias in hide.get(oid, set()):
                 continue
+            if tileless is not None and (app.get("tile") is False or aid in tileless):
+                continue
             origin_host = str(app.get("host") or "").strip().lower()
             if not AUTHORITY_RE.match(origin_host):
                 continue
@@ -751,7 +762,7 @@ def reshare(serve_map, office: str, home_id: str, fetched: dict, doors: dict,
             if only is None and given_by_name({alias, aid}, None, withheld):
                 continue             # another office's admin surface: handed on only by name (DGO-1360)
             row = {k: app[k] for k in ("app", "title", "icon", "group", "desc", "order", "module",
-                                       "health") if k in app}
+                                       "health", "tile") if k in app}
             row.update({"alias": alias, "port": port, "host": host,
                         # WHAT the door here connects to: its own name for that app — the alias this
                         # office's edge already routes by, on the link proxy that holds the door to
@@ -766,6 +777,8 @@ def reshare(serve_map, office: str, home_id: str, fetched: dict, doors: dict,
                         "commit": str(doc.get("commit") or ""),
                         "generated_at": _stamp(doc.get("generated_at")),
                         **({"mark": doc["mark"]} if doc.get("mark") else {}),
+                        # whose office it is, as it says itself: a phone has no herd file to read it from (DGO-4040)
+                        **({"herd": doc["herd"]} if isinstance(doc.get("herd"), str) and doc["herd"] else {}),
                         "apps": rows})
     return out
 
@@ -1475,6 +1488,8 @@ def selftest() -> list[str]:
     if [s["office"] for s in got] != ["hp-laptop"]:
         problems.append(f"`shared: *` hands on what the origin gave, and ONE HOP only — never what the "
                         f"origin itself re-shared, got {[s['office'] for s in got]}")
+    if "herd" in got[0] or [s.get("herd") for s in reshare(every, "claude-cloud", "vps1", {"hp-laptop": dict(hp, herd="Bina")}, doors)] != ["Bina"]:
+        problems.append("an office handed on says whose it is as it says it itself, and nothing when it says nothing")
     rows = {a["alias"]: a for s in got for a in s["apps"]}
     if sorted(rows) != ["browser42", "plane"]:
         problems.append(f"every app of the origin that names its authority, except this app itself, "

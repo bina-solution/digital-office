@@ -17,9 +17,9 @@ Owner's request, 2026-10-12: *"במקום 1.9 מיליון טוקנים אני �
 | `lib/client.js` | the composer pill, its breakdown panel, the settings card, and the one CSS rule that hides the token pill. |
 | `test/pricing.test.mjs` | 13 tests over hand-built durable events (`node --test test/pricing.test.mjs`). |
 
-Mounted by two declarations in `apps/bina-ds/harness/profile/`: a `file:` dependency in
+Mounted by two declarations in `apps/azaria/harness/profile/`: a `file:` dependency in
 `package.json`, and one row in `cordis.patch.yml` whose `config` is the **composition layer** of the
-settings section. Nothing else in the office had to change, and nothing outside `apps/bina-ds/` did.
+settings section. Nothing else in the office had to change, and nothing outside `apps/azaria/` did.
 
 ## The numbers, and where they come from
 

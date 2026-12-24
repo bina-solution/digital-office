@@ -101,7 +101,7 @@
 
 # ── the office timeline ───────────────────────────────────────────────────────────────────────
 # Every session event of this harness, projected into spans and kept in $DSH_HOME/timeline, which
-# the adapter serves as the lane apps/bina-ds/app.json declares (SPAN_SOURCE_BINA -> any-concurrency,
+# the adapter serves as the lane apps/azaria/app.json declares (SPAN_SOURCE_BINA -> any-concurrency,
 # "כל מקביל"). The plugin needs nothing but the sessions store the harness already runs; it writes
 # asynchronously and never blocks a turn (plugins/timeline-lanes/lib/index.js).
 - insert:

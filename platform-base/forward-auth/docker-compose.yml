@@ -47,6 +47,9 @@ services:
       # authentik's while both exist), with the edge's port where the edge has one: scripts/ci-env.sh
       # writes FORWARD_AUTH_BASE_URL=signin.localhost:8080 on the phone and the Mac (DGO-1090).
       - FORWARD_AUTH_EXTERNAL_URL=${FORWARD_AUTH_EXTERNAL_URL:-${AUTH_PROTOCOL:-http}://${FORWARD_AUTH_BASE_URL:-signin.${DEPLOYMENT_DOMAIN:-localhost}}}
+      # The console as the edge serves it, where a signed-in person with nowhere else to go is sent (DGO-3978): the
+      # same value the console's own routers carry, never a guess from this service's name.
+      - FORWARD_AUTH_CONSOLE_HOST=${CONSOLE_BASE_URL:-console.${DEPLOYMENT_DOMAIN:-localhost}}
       # Which hosts this office serves: the bound on every return-to URL. `.localhost` = every host
       # under it; the domain itself is added separately when the edge carries one.
       - FORWARD_AUTH_ALLOWED_HOSTS=${FORWARD_AUTH_ALLOWED_HOSTS:-.${DEPLOYMENT_DOMAIN:-localhost}}

@@ -187,7 +187,7 @@ lib="${here}/app/src/main/jniLibs/${abi}"
 goarch=arm64; goos=android
 [ "${abi}" = x86_64 ] && { goarch=amd64; goos=linux; }
 say "dgo and forward-auth for ${abi} (console embedded)"
-snapshot="${repo}/packaging/dgo/internal/console/snapshot"
+snapshot="${repo}/platform-base/console/core/snapshot"
 rm -rf "${snapshot}" && mkdir -p "${snapshot}" "${lib}"
 cp -R "${repo}/platform-base/console/static" "${repo}/platform-base/console/modules.yaml" "${snapshot}/"
 git -C "${repo}" show -s --format=%ct HEAD > "${snapshot}/commit-time"

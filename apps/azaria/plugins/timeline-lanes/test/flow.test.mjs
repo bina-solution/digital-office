@@ -1,5 +1,5 @@
-// flow.test.mjs — every turn of the office agent is one bar on dgo:flow:bina-ds, through flowpub's command line (DGO-1885).
-//   node --test apps/bina-ds/plugins/timeline-lanes/test/flow.test.mjs
+// flow.test.mjs — every turn of the office agent is one bar on dgo:flow:azaria, through flowpub's command line (DGO-1885).
+//   node --test apps/azaria/plugins/timeline-lanes/test/flow.test.mjs
 // What is asked, on rows the plugin's own projection makes: a turn that opens is a `start` whose span is the turn's
 // own id; its end is an `end` with that span and the turn's own start as t0, failed only for an error; an update of a running turn is
 // not a second start; a close while the start is on its way ends once it answers; a close with no open turn (a
@@ -8,7 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createTrack, project, sessionInfo, closeAll } from '../lib/mapping.js'
-import { createFlow, APP } from '../lib/flow.js'   // the app's own id (DGO_APP_ID, else bina-ds): the stream it tells
+import { createFlow, APP } from '../lib/flow.js'   // the app's own id (DGO_APP_ID, else azaria): the stream it tells
 
 function harness ({ mounted = true, defer = false } = {}) {
   const calls = []

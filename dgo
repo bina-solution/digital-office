@@ -64,7 +64,7 @@ if [ "$(uname -s 2>/dev/null)" = Darwin ] && [ -z "${DGO_IN_GUEST:-${BBOX_IN_GUE
     # provider on 127.0.0.1 (Lima forwards the guest's loopback port), so there is nothing to hand
     # across. Measured 2026-09-30: through the guest, a call cost a hand-off, two bash start-ups and
     # four docker round trips before the first byte — minutes under load; natively it is one socket.
-    agent)   shift; exec python3 "$(npath "${REPO_ROOT}/scripts")/agent.py" "$@" ;;
+    azaria|agent) export DGO_AGENT_WORD="$1"; shift; exec python3 "$(npath "${REPO_ROOT}/scripts")/agent.py" "$@" ;;
     # PLANE, ONE CALL AT A TIME FROM THIS MAC (DGO-1148). Every session on the Mac reads and writes work items
     # through here, and each call is a hand-off into the guest (an ssh session, a sudo, a bash that sources
     # lib.sh) plus a Plane request behind the link. Alone it costs seconds — measured 2026-11-10 17:45 guest
@@ -788,7 +788,8 @@ usage() {
 # The heredoc below is UNQUOTED (${c1}/${c0}/${DN} must expand), so a literal backtick must be escaped — a bare one RUNS a command (G88, issues/a-help-text-heredoc-runs-its-own-backticks.yaml).
 usage_text() {
   cat <<EOF
-${c1}dgo${c0} — the digital office: one operating system for people and agents, on hardware you own or rent  (DEPLOYMENT_NAME=${DN})
+${c1}dgo${c0} — the digital office: one operating system for people and agents, built so an agent can do a business's work
+alone and securely, on the computers you own or rent  (DEPLOYMENT_NAME=${DN})
 
 ${c1}Lifecycle${c0}
   dgo run [svc...]        bring the stack up (docker compose up -d; ensures traefik-network); exits 3 «NOT up» when a
@@ -1136,6 +1137,26 @@ $(printf '%s\n' "${held}" | sed 's/^/    /')
       ccr_build_serial || { say "${cy}some first-party builds failed — see above; continuing to up${c0}"
                             run_problem fatal "some first-party builds failed (above)"; }
     fi
+    # A small machine builds its images one at a time, before `up` touches a container (lib.sh build_in_turn, DGO-4086).
+    # Out of room, the run ENDS here with its own exit, DGO_RUN_FATAL_EXIT or not: the containers of before still run,
+    # healthy, and a caller that judges the office by them (follow's take) would record a version that is not running.
+    # Not after the host-network build above: compose's own build cannot reach the network there.
+    if [ -z "${DGO_PREBUILT:-}" ] && ! ccr_have_proxy_ca && ! dgo_container_dns_broken; then
+      _turn_why="$(build_turn_why)"
+      if [ -n "${_turn_why}" ]; then
+        _turn_rc=0; build_in_turn "${_turn_why}" "$@" || _turn_rc=$?
+        [ "${_turn_rc}" != 28 ] || exit 28
+        if [ "${_turn_rc}" != 0 ]; then
+          run_problem fatal "some first-party builds failed (above)"
+          # going back, a name whose build failed is still on the version that is being left: `up` runs it, and that
+          # is no way back. The caller hears it even where it asked for the old ending (follow's «healthy again»)
+          [ "${DGO_ALLOW_ROLLBACK:-}" != 1 ] || DGO_RUN_FATAL_EXIT=3
+        fi
+        DGO_PREBUILT=1       # even after a failed build: `up --build` would start the bake this replaces…
+        _turn_words=(); for _w in "$@"; do [ "${_w}" = --build ] || _turn_words+=("${_w}"); done
+        set -- ${_turn_words[@]+"${_turn_words[@]}"}     # …and so would a --build of the caller's own (ci-verify)
+      fi
+    fi
     # The authentik-first HEAD START used to sit here: four of one app's services started by name,
     # then a 15s sleep, because its first-boot migrations and serial blueprint application are
     # CPU-heavy and racing the whole stack stretched init from a few minutes to ~20. It is now
@@ -1277,7 +1298,8 @@ $(printf '%s\n' "${held}" | sed 's/^/    /')
     # hook is responsible for being safe to call unconditionally (a no-op once its own app is already
     # onboarded). `$?` is run_app_hooks' count: failed or not run.
     # the count first: `$(run_whole_kind)` is a command, and it would replace `$?` before the text reads it
-    run_app_hooks onboard || { _n=$?; run_problem "$(run_whole_kind)" "${_n} onboard hook(s) failed or did not run (named above)"; }
+    # what this run was asked for, for a hook that must know it is not the whole office (apps/azaria/hooks/onboard)
+    DGO_RUN_ONLY="$*" run_app_hooks onboard || { _n=$?; run_problem "$(run_whole_kind)" "${_n} onboard hook(s) failed or did not run (named above)"; }
     # Last, so it is the last thing on the screen: are the hosts sign-in is DECLARED on hosts the
     # edge routes (gate G70)? The one failure here that comes up green — every container healthy,
     # a bare 404 at the first login. Said, not fatal: the office is up either way. Whole-stack
@@ -1342,7 +1364,9 @@ for s in (d.get("services") or {}).values():
   agent|azaria)   # «azaria» is the owner's own name for the same verb (msg 4263): one CLI, two words
     # the office agent, through the agent.v1 contract (context/dgo/agent-contract.md) — provider-agnostic.
     # No docker probe: the CLI speaks HTTP to the provider on the host's loopback; only `login` (once)
-    # reaches into the engine, and does so by itself.
+    # reaches into the engine, and does so by itself. The word typed goes with it: the former one is told its name
+    # (DGO-3965).
+    export DGO_AGENT_WORD="${cmd}"
     exec python3 "$(npath "${REPO_ROOT}/scripts/agent.py")" "$@" ;;
   remote)
     # the apps of a LINKED office, and one authenticated call through the link (DGO-32/37; the
@@ -1933,18 +1957,37 @@ for s in (d.get("services") or {}).values():
         # for — apps/<id>/app.json is on disk and platform.state.yaml has no entry for it yet.
         # Without the flag set-state refuses with "not found in platform.state.yaml (use --create
         # to add it)", which is advice this wrapper had no way to act on.
+        _wrote=()
         for app in "$@"; do
-          ( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py set-state --app "${app}" --state "${_dispo}" --by cli --create ) \
+          _line="$( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py set-state --app "${app}" --state "${_dispo}" --by cli --create )" \
             || die "could not set '${app}' to ${_dispo}"
+          printf '%s\n' "${_line}"; case "${_line}" in *" -> "*) _wrote+=("${app}") ;; esac
         done
-        ( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py render )
+        # A choice of PARTS the compile refuses (a second n8n worker without the queue it works from, DGO-4038) is taken
+        # back: kept, it refused every later compile too — `dgo run`, and the apps screen for any other app. Only this
+        # refusal, which is about the choice itself, and through the state's one writer (G33).
+        _said="$(mktemp)"
+        if ! { ( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py render ) 2>&1 >&3 | tee "${_said}" >&2; } 3>&1; then
+          if grep -q '^PARTS REFUSED' "${_said}" && [ ${#_wrote[@]} -gt 0 ]; then
+            _back=disabled; [ "${sub}" = disable ] && _back=enabled
+            for app in "${_wrote[@]}"; do
+              ( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py set-state --app "${app}" --state "${_back}" --by cli ) || true
+            done
+            rm -f "${_said}"
+            die "$* not ${_dispo}: these parts do not go together (above), so the choice was taken back. Name what they need too, in one command."
+          fi
+          rm -f "${_said}"; exit 1
+        fi
+        rm -f "${_said}"
         if [ "${sub}" = disable ]; then
           # Switched off is stopped (DGO-995; `dgo status` has always said «'bbox apps disable <app>' stops it»):
           # this project's containers of the app's services, unless an enabled app requires them (lib.sh
           # stop_off_apps). Without a docker engine here only the state is written, and said so.
-          if docker info >/dev/null 2>&1; then stop_off_apps "$@" || say "${cy}some containers did not stop (above) — 'dgo status' names what still runs${c0}"
+          _rc=0
+          if docker info >/dev/null 2>&1; then stop_off_apps "$@" || { _rc=1; say "${cy}not all of it was switched over (above) — the same command again finishes it; 'dgo status' names what still runs${c0}"; }
           else say "${cy}state written; no docker engine answers here, so nothing was stopped — 'dgo apps disable' where the office runs, or its apps screen, stops it${c0}"; fi
           say "${cy}n8n blueprints are not converged by this command — 'dgo run', or the apps screen, does the whole lifecycle.${c0}"
+          [ "${_rc}" = 0 ] || exit 1
         else
           say "${cy}state written. Containers and n8n blueprints are NOT converged by this command —${c0}"
           say "${cy}  'dgo apps up $*' is the one step (up, live, on the main console); 'dgo run' converges everything.${c0}"

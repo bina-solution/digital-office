@@ -60,6 +60,15 @@ b, strong { font-weight: 700; }
 .mark svg.mk, .mark img { width: 100%; height: 100%; display: block; }
 .mark.own { border-radius: 0; }
 .mark.own img, .mark.own svg { object-fit: contain; }
+/* a logo that reads only on a dark ground (white, as Exampleu's) lies on the dark ground «זהות» measured it against
+   (digital-assets files.ground, the identity page, the group's picture: #0F1613; DGO-3977) — a plate as wide as the
+   mark and as tall as the logo, so the masthead keeps its place; the cover is dark already and keeps its own ground */
+.mark.own.on-dark { height: auto; padding: 1.4mm; border-radius: 2.2mm; background: var(--ground-dark); }
+.mark.own.on-dark img { height: auto; max-height: 12.2mm; }          /* a tall logo: the plate stays the mark */
+.runhead .mark.own.on-dark { padding: .6mm; border-radius: 1mm; }
+.runhead .mark.own.on-dark img { max-height: 5mm; }
+.cover .brand .mark.own.on-dark { height: 14mm; padding: 0; background: none; }
+.cover .brand .mark.own.on-dark img { height: 100%; max-height: none; }
 .mark.mono { background: var(--mark-tile); display: flex; align-items: center; justify-content: center; }
 .mark.mono span { font-family: var(--display); font-weight: 700; font-size: 22pt; color: var(--mark-glyph);
                   line-height: 1; }

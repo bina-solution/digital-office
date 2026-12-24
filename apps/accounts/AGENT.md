@@ -20,7 +20,7 @@ roles in force and the ways in are the office's sign-in's (forward-auth), read l
 ./dgo accounts link examplen ent_ad84a28d406a --role admin    # the account is that person; a new name → planned
 ./dgo accounts unlink examplen              # the link only
 ./dgo accounts invite examplen person6@example.com   # → dgo forward-auth invite [--admin] examplen <mail> <first name>
-./dgo accounts telegram akadmin 249080408           # → dgo forward-auth telegram akadmin <id>
+./dgo accounts telegram akadmin 240000008           # → dgo forward-auth telegram akadmin <id>
 ```
 API: `GET /api/accounts` (`accounts`, `apart`, `roads`, `signin.ok`), `GET|PUT|DELETE /api/accounts/{name}`
 (`{"entity": "ent_…", "role": "admin|member"}`), `GET /api/people?q=`, `GET /api/events`.

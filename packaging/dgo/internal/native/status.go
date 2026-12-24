@@ -5,12 +5,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/compiler"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/serve"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/yamlish"
+	serve "github.com/bina-solution/digital-office/platform-base/app-management/core"
+	"github.com/bina-solution/digital-office/platform/golib/compiler"
+	"github.com/bina-solution/digital-office/platform/golib/yamlish"
 )
 
 // StatusFile is the one place this phone's app reads what its office is doing (DGO-1723, the owner: «שקוף בדיוק
@@ -81,7 +80,7 @@ func readStatus(root, dir string, m coreMachine, now time.Time, c *appsCache) St
 	default:
 		s.Containers.State = "off"
 	}
-	s.Apps = c.get(root)
+	s.Apps = c.get(root, m.has)
 	return s
 }
 
@@ -100,17 +99,14 @@ type appsCache struct {
 
 // get is the apps that run beyond the core's own parts: every app the state has on that runs in containers
 // («מכולות» itself, the core's own apps and the ones that run nothing — a library, a blueprint — are not listed).
-func (c *appsCache) get(root string) []App {
-	stamp := ""
-	if st, err := os.Stat(filepath.Join(root, "platform.state.yaml")); err == nil {
-		stamp = strconv.FormatInt(st.Size(), 10) + " " + st.ModTime().String()
-	}
+func (c *appsCache) get(root string, has func(string) bool) []App {
+	stamp := stateStamp(root)
 	if c != nil && stamp != "" && stamp == c.stamp {
 		return c.apps
 	}
 	apps := []App{}
 	inMachine := map[string]bool{}
-	for _, aid := range machineApps(root) {
+	for _, aid := range machineApps(root, has) {
 		inMachine[aid] = true
 	}
 	for _, aid := range enabledApps(root) {

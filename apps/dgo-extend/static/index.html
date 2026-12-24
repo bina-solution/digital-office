@@ -666,7 +666,10 @@ button.pg-live{cursor:pointer}
 .step.running{border-color:var(--blue)}.step.failed{border-color:var(--red);background:var(--danger-soft)}
 .step.ok{border-inline-start:4px solid var(--accent)}.step.warn{border-inline-start:4px solid var(--amber)}
 .apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:10px}
-.apps label{display:flex;gap:6px;align-items:center;font-size:12.5px}
+.apps label{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:400;color:var(--ink);margin:0;min-width:0}
+.apps .wide{grid-column:1/-1;padding-top:8px;border-top:1px solid var(--line)}
+.apps input[type=checkbox]{width:16px;height:16px;flex:none;margin:0;padding:0}   /* a field's inputs are as wide as the field, and these are ticks */
+@media (max-width:620px){#giveDlg .apps,#inviteDlg .apps{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));max-height:52vh}#giveDlg .apps label,#inviteDlg .apps label{min-height:44px;font-size:14px}#giveDlg .apps input[type=checkbox],#inviteDlg .apps input[type=checkbox]{width:18px;height:18px}}
 .apps label.core{color:var(--muted)}
 .apps label.place{display:inline-flex;gap:4px;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:1px 6px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -681,6 +684,24 @@ button.pg-live{cursor:pointer}
    nothing derives a pair from its name — never blank, and never the same colour as another office
    (identity.py, 2026-10-11) — so there is no unmarked card here to explain away. */
 .ocard[data-office-hue]{border-inline-start:4px solid var(--office-hue)}
+/* WHAT PASSES (DGO-4050): one line a side — the word, the apps by name, the button that changes it. On a phone the
+   word stands over the names and the button beside it. */
+.share{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:4px 12px;align-items:start;padding:11px 0;border-top:1px solid var(--line)}
+.ocard .top+.share,.ocard .callout+.share{margin-top:12px}
+.share-k{font-size:13px;font-weight:700;color:var(--ink);line-height:28px}
+.share-v{min-width:0;font-size:13px;line-height:20px;align-self:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font:inherit;font-size:12.5px;line-height:20px;background:var(--surface-2);color:var(--ink);max-width:100%;overflow-wrap:anywhere}
+.chip.act{cursor:pointer;color:var(--sky-d);font-weight:700;background:none}
+.chips:not(.all) .chip.more{display:none}
+.chips.all .chip.act{display:none}
+.chips.off{opacity:.55}
+#giveCell .share{border-top:0;padding-top:0;grid-template-columns:auto minmax(0,1fr)}
+.linkd{border-top:1px solid var(--line);margin-top:0}
+.linkd>summary{cursor:pointer;color:var(--muted);font-size:13px;line-height:20px;padding:11px 0 0}
+.linkd>.meta{margin-top:10px}
+@media (max-width:620px){.share{grid-template-columns:minmax(0,1fr) auto}.share-v{grid-column:1/-1;grid-row:2}.share-a{grid-column:2;grid-row:1}
+  #giveCell .share{grid-template-columns:minmax(0,1fr)}.linkd>summary{min-height:44px;padding-top:12px}.chip{padding:5px 11px}.chip.act{min-width:44px;min-height:32px}}
 .ocard h4 .office-animal{display:inline-flex;align-items:center;vertical-align:-3px;margin-inline-end:7px}
 .ocard h4 .office-animal svg{width:17px;height:17px;display:block}
 /* THE HERDS (DGO-1003): the offices grouped by the company they belong to — this office's own herd
@@ -733,23 +754,27 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
 <div class="pg">
   <header class="pg-head">
     <div>
-      <h1 data-lang-he="לשכות מחוברות" data-lang-en="Linked offices">לשכות מחוברות</h1>
-      <div class="pg-sub"><span data-lang-he="שתי דרכים לחבר לשכה:" data-lang-en="Two ways to link an office:">שתי דרכים לחבר לשכה:</span> <b data-lang-he="צימוד" data-lang-en="pairing">צימוד</b> <span data-lang-he="— לשכה שכבר מותקנת מציגה קוד והשנייה קוראת אותו; או" data-lang-en="— an office already installed shows a code and the other one reads it; or">— לשכה שכבר מותקנת מציגה קוד והשנייה קוראת אותו; או</span> <b data-lang-he="התקנה" data-lang-en="installing">התקנה</b> <span data-lang-he="— על מחשב שמחובר ביישום מחשבים, מוצהרת ומופעלת מכאן." data-lang-en="— on a computer linked in the Computers app, declared and started from here.">— על מחשב שמחובר ביישום מחשבים, מוצהרת ומופעלת מכאן.</span></div>
+      <h1 data-lang-he="מי מחובר ללשכה" data-lang-en="Who is connected">מי מחובר ללשכה</h1>
+      <div class="pg-sub" data-lang-he="מה כל לשכה וכל טלפון מקבלים מכאן, ומה מגיע מהם לכאן." data-lang-en="What every DGO and every phone gets from here, and what comes from them.">מה כל לשכה וכל טלפון מקבלים מכאן, ומה מגיע מהם לכאן.</div>
     </div>
     <div class="pg-actions">
+      <!-- a phone joins the herd the way a messenger links its web client: this DGO shows a QR, the phone's app scans
+           it (DGO-3799, connect.js enterHub; a query, not a path: every lowercase path is an office's own page) -->
+      <a class="btn sm" id="btnPhone" href="connect?phone=1" title="מציג קוד שהטלפון סורק ביישום DGO, והוא מצטרף לעדר" data-lang-attr="title" data-lang-he="מציג קוד שהטלפון סורק ביישום DGO, והוא מצטרף לעדר" data-lang-en="Shows a code the phone scans in the DGO app, and it joins the herd"><span data-lang-he="חיבור טלפון" data-lang-en="Connect a phone">חיבור טלפון</span></a>
       <!-- The pairing screens (DGO-34). The joiner normally opens /connect on the machine being
            joined, but the host has to be able to start it from here too — a screen reachable only
            by typing its URL is a screen nobody uses. -->
-      <a class="btn sm" id="btnConnect" href="connect" title="פותח את מסך הצימוד: הצגת קוד, סריקה או הדבקה" data-lang-attr="title" data-lang-he="פותח את מסך הצימוד: הצגת קוד, סריקה או הדבקה" data-lang-en="Opens the pairing screen: show a code, scan it or paste it"><span data-lang-he="צימוד לשכה" data-lang-en="Pair an office">צימוד לשכה</span></a>
-      <!-- a phone joins the herd the way a messenger links its web client: this DGO shows a QR, the phone's app scans
-           it (DGO-3799, connect.js enterHub; a query, not a path: every lowercase path is an office's own page) -->
-      <a class="btn ghost sm" id="btnPhone" href="connect?phone=1" title="מציג קוד שהטלפון סורק ביישום DGO, והוא מצטרף לעדר" data-lang-attr="title" data-lang-he="מציג קוד שהטלפון סורק ביישום DGO, והוא מצטרף לעדר" data-lang-en="Shows a code the phone scans in the DGO app, and it joins the herd"><span data-lang-he="חיבור טלפון" data-lang-en="Connect a phone">חיבור טלפון</span></a>
+      <a class="btn ghost sm" id="btnConnect" href="connect" title="פותח את מסך הצימוד: הצגת קוד, סריקה או הדבקה" data-lang-attr="title" data-lang-he="פותח את מסך הצימוד: הצגת קוד, סריקה או הדבקה" data-lang-en="Opens the pairing screen: show a code, scan it or paste it"><span data-lang-he="צימוד לשכה" data-lang-en="Pair an office">צימוד לשכה</span></a>
       <button class="btn ghost sm" id="btnMap" type="button" title="מפת ה-DGOs: העדרים, הלשכות בכל עדר, הקישורים ומה כל לשכה נותנת" data-lang-attr="title" data-lang-he="מפת ה-DGOs: העדרים, הלשכות בכל עדר, הקישורים ומה כל לשכה נותנת" data-lang-en="The DGOs map: the herds, the offices of each herd, the links and what each office gives"><span data-lang-he="מפת ה-DGOs" data-lang-en="DGOs map">מפת ה-DGOs</span></button>
       <button class="btn ghost sm" id="btnRefresh" type="button" title="קריאה מחודשת של מצב הלשכות עכשיו" data-lang-attr="title" data-lang-he="קריאה מחודשת של מצב הלשכות עכשיו" data-lang-en="Read the offices' state again now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v4h-4"/></svg><span data-lang-he="רענון" data-lang-en="Refresh">רענון</span></button>
       <button class="btn ghost sm" id="btnAdd" type="button" title="מצהיר על לשכה חדשה על מחשב שמחובר ביישום מחשבים" data-lang-attr="title" data-lang-he="מצהיר על לשכה חדשה על מחשב שמחובר ביישום מחשבים" data-lang-en="Declares a new office on a computer linked in the Computers app"><span data-lang-he="התקנת לשכה על מחשב" data-lang-en="Install an office on a computer">התקנת לשכה על מחשב</span></button>
     </div>
   </header>
   <div id="alerts"></div>
+  <div class="card listview">
+    <h3><span data-lang-he="מחוברים" data-lang-en="Connected">מחוברים</span></h3>
+    <div id="list"><div class="spin" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div>
+  </div>
   <!-- WHO THIS OFFICE IS to another office: its name, its id, the fingerprint the other operator
        compares, where its tunnel is dialed. All of it is this app's own record, so it is drawn even
        on an office that cannot read its own machine. The version sits under it, when it is known. -->
@@ -757,7 +782,7 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
     <h3><span data-lang-he="הלשכה הזאת" data-lang-en="This office">הלשכה הזאת</span>
       <span class="cardacts">
         <button class="btn ghost sm" id="btnRename" type="button" title="קובע את השם שבו הלשכה הזאת מופיעה בלשכות שמחוברות אליה" data-lang-attr="title" data-lang-he="קובע את השם שבו הלשכה הזאת מופיעה בלשכות שמחוברות אליה" data-lang-en="Sets the name this office appears under in the offices linked to it"><span data-lang-he="שינוי שם" data-lang-en="Rename">שינוי שם</span></button>
-        <button class="btn ghost sm hidden" id="btnGive" type="button" title="בוחר אילו יישומים של הלשכה הזאת רואות ופותחות הלשכות שמחוברות אליה" data-lang-attr="title" data-lang-he="בוחר אילו יישומים של הלשכה הזאת רואות ופותחות הלשכות שמחוברות אליה" data-lang-en="Chooses which of this office's apps the offices linked to it see and open"><span data-lang-he="מה היא נותנת" data-lang-en="What it gives">מה היא נותנת</span></button>
+        <button class="btn ghost sm hidden" id="btnGive" type="button" title="בוחר אילו יישומים של הלשכה הזאת רואות ופותחות הלשכות שמחוברות אליה" data-lang-attr="title" data-lang-he="בוחר אילו יישומים של הלשכה הזאת רואות ופותחות הלשכות שמחוברות אליה" data-lang-en="Chooses which of this office's apps the offices linked to it see and open"><span data-lang-he="מה היא נותנת לכולם" data-lang-en="What it gives everyone">מה היא נותנת לכולם</span></button>
       </span></h3>
     <div id="self"><div class="small muted" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div>
     <div id="home"></div>
@@ -766,15 +791,11 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
        link door — with an invite, or by asking and waiting for the approval given here — and an office
        that declared DGO_JOIN says here how its own join stands. Hidden where neither applies. -->
   <div class="card hidden" id="joinCard">
-    <h3><span data-lang-he="הצטרפות לפי הצהרה" data-lang-en="Joining by declaration">הצטרפות לפי הצהרה</span>
+    <h3><span data-lang-he="הזמנות ובקשות הצטרפות" data-lang-en="Invites and requests to join">הזמנות ובקשות הצטרפות</span>
       <span class="cardacts">
         <button class="btn ghost sm hidden" id="btnInvite" type="button" title="יוצר קוד הזמנה: לשכה שמצהירה עליו מצטרפת לכאן בעצמה, בלי אף מסך" data-lang-attr="title" data-lang-he="יוצר קוד הזמנה: לשכה שמצהירה עליו מצטרפת לכאן בעצמה, בלי אף מסך" data-lang-en="Creates an invite code: an office that declares it joins here by itself, with no screen at all"><span data-lang-he="הזמנת לשכה" data-lang-en="Invite an office">הזמנת לשכה</span></button>
       </span></h3>
     <div id="join"></div>
-  </div>
-  <div class="card listview">
-    <h3><span data-lang-he="הלשכות" data-lang-en="The offices">הלשכות</span></h3>
-    <div id="list"><div class="spin" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div>
   </div>
   <!-- THE DGO MAP (DGO-1006): every herd, the offices of each, the links and their direction, where each
        office runs and what it gives — at the path map/<office>/<app>, an address that survives a reload. -->
@@ -839,10 +860,11 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
      own card and every link in which the office gives follows it. -->
 <div class="modal-ov hidden" id="giveDlg">
   <div class="modal">
-    <div class="modal-h"><h3 data-lang-he="מה הלשכה הזאת נותנת" data-lang-en="What this office gives">מה הלשכה הזאת נותנת</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
-    <div class="pg-note" data-lang-he="לשכה שמחוברת בקישור שבו הלשכה הזאת נותנת רואה את היישומים האלה אצלה כאריחים, ופותחת אותם דרך המנהרה. ההצהרה אחת — לכל הלשכות המחוברות." data-lang-en="An office linked by a link in which this office gives sees these apps as tiles of its own, and opens them through the tunnel. There is one declaration — for every linked office.">לשכה שמחוברת בקישור שבו הלשכה הזאת נותנת רואה את היישומים האלה אצלה כאריחים, ופותחת אותם דרך המנהרה. ההצהרה אחת — לכל הלשכות המחוברות.</div>
+    <div class="modal-h"><h3 id="giveTitle"></h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
+    <div class="pg-note" id="giveNote" data-lang-he="לשכה שמחוברת בקישור שבו הלשכה הזאת נותנת רואה את היישומים האלה אצלה כאריחים, ופותחת אותם דרך המנהרה. ההצהרה אחת — לכל הלשכות המחוברות." data-lang-en="An office linked by a link in which this office gives sees these apps as tiles of its own, and opens them through the tunnel. There is one declaration — for every linked office.">לשכה שמחוברת בקישור שבו הלשכה הזאת נותנת רואה את היישומים האלה אצלה כאריחים, ופותחת אותם דרך המנהרה. ההצהרה אחת — לכל הלשכות המחוברות.</div>
     <div class="field"><label for="giveMode" data-lang-he="היקף" data-lang-en="Scope">היקף</label>
       <select id="giveMode">
+        <option value="same" data-lang-he="כמו כל מי שמחובר" data-lang-en="Like everyone connected">כמו כל מי שמחובר</option>
         <option value="all" data-lang-he="כל היישומים — גם אלה שיותקנו בעתיד" data-lang-en="All apps — including ones installed later">כל היישומים — גם אלה שיותקנו בעתיד</option>
         <option value="some" data-lang-he="רק היישומים המסומנים" data-lang-en="Only the ticked apps">רק היישומים המסומנים</option>
         <option value="none" data-lang-he="לא לתת דבר" data-lang-en="Give nothing">לא לתת דבר</option>
@@ -881,6 +903,12 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
           <option value="use" data-lang-he="הלשכה הזאת רואה את שלה" data-lang-en="This office sees its apps">הלשכה הזאת רואה את שלה</option>
           <option value="serve" data-lang-he="היא רואה את הלשכה הזאת" data-lang-en="It sees this office">היא רואה את הלשכה הזאת</option>
         </select></div>
+      <div class="field" id="iGiveBox"><label for="iGive" data-lang-he="מה היא תקבל מכאן" data-lang-en="What it will get from here">מה היא תקבל מכאן</label>
+        <select id="iGive">
+          <option value="same" data-lang-he="מה שמקבלים כולם" data-lang-en="What everyone gets">מה שמקבלים כולם</option>
+          <option value="some" data-lang-he="רק היישומים המסומנים" data-lang-en="Only the ticked apps">רק היישומים המסומנים</option>
+        </select>
+        <div class="apps hidden" id="iApps"></div></div>
       <div class="field"><label for="iTtl" data-lang-he="תוקף" data-lang-en="Valid for">תוקף</label>
         <select id="iTtl">
           <option value="86400" data-lang-he="יום" data-lang-en="A day">יום</option>

@@ -15,6 +15,7 @@ import os
 import urllib.error
 import urllib.request
 
+import books
 import israel
 
 DOCUMENTS = os.environ.get("DOCUMENTS_URL", "http://documents:8080").rstrip("/")
@@ -42,14 +43,28 @@ def health():
         return {"ok": False, "endpoint": DOCUMENTS, "error": str(e)}
 
 
-def rows(limit=500, direction=None, date_from=None, date_to=None):
-    q = "/api/documents?limit=%d" % int(limit)
-    if direction:
-        q += "&direction=" + direction
-    got = _get(q)
-    if not got.get("ok"):
-        raise Unavailable("documents answered %r" % (got,))
-    out = got.get("data", {}).get("rows", [])
+PAGE = 500
+
+
+def rows(limit=None, direction=None, date_from=None, date_to=None):
+    """The documents, newest first: every one, or the newest `limit`. Read page by page until an EMPTY page — the list
+    is by date, so a document entered late sits deep in it and a first page alone never reaches it (DGO-2929)."""
+    out, seen = [], set()
+    while limit is None or len(out) < limit:
+        q = "/api/documents?limit=%d&offset=%d" % (PAGE if limit is None else min(PAGE, limit - len(out)), len(out))
+        if direction:
+            q += "&direction=" + direction
+        got = _get(q)
+        if not got.get("ok"):
+            raise Unavailable("documents answered %r" % (got,))
+        page = got.get("data", {}).get("rows", [])
+        if not page:
+            break
+        ids = {r.get("id") for r in page}
+        if ids <= seen:
+            raise Unavailable("documents answered the same page twice")
+        seen |= ids
+        out += page
     if date_from:
         out = [r for r in out if str(r.get("date") or "") >= date_from]
     if date_to:
@@ -71,6 +86,25 @@ def rule_for(row):
             continue
         return rule
     return None
+
+
+#: The states in which a document IS an event: the ledger's own (a draft is not a document yet) and INDOX's, whose
+#: COMPLETED is the only one a person or the machine is done with. A state not listed here is not posted, and is named.
+FINAL = ("issued", "sent", "paid", "completed")
+STATE_HE = {"draft": "טיוטה — עוד לא מסמך", "cancelled": "בוטל", "": "בלי מצב"}
+
+
+def standing(row):
+    """Why this document is not posted now, or "" when it may be. A cancelled document that ANOTHER document cancels
+    (a tax invoice by its credit note, an imported receipt by a negative one) stood until then: both are posted and they
+    come to zero. Leaving the first out would post the reversal of a sale the books never had."""
+    state = str(row.get("state") or "").strip().lower()
+    if state not in FINAL and not (state == "cancelled" and row.get("cancelled_by")):
+        return "%s — לא נרשם" % STATE_HE.get(state, "עוד בטיפול (%s)" % (row.get("state") or ""))
+    cur = str(row.get("currency") or "ILS").strip().upper()
+    if cur not in ("ILS", "NIS", "₪"):
+        return "מטבע זר (%s): הספרים בשקלים, ונדרש שער — לא נרשם" % cur
+    return ""
 
 
 def amounts(row):
@@ -103,6 +137,9 @@ def classify(row):
     if not rule["lines"]:
         return {"id": row.get("id"), "type": name, "rule": rule["id"],
                 "skip": rule["he"]}
+    held = standing(row)
+    if held:
+        return {"id": row.get("id"), "type": name, "rule": rule["id"], "skip": held}
     am = amounts(row)
     if not am:
         return {"id": row.get("id"), "type": name, "rule": rule["id"],
@@ -112,9 +149,10 @@ def classify(row):
         amt = {"total": am["total"], "net": am["net"], "vat": am["vat"]}[ln["amount"]]
         if amt == 0:
             continue
-        acct = None
-        lines.append({"account": ln["account"], "side": ln["side"],
-                      "amount": round(amt / 100.0, 2)})
+        side = ln["side"]
+        if amt < 0 and row.get("type") != "CREDIT_NOTE":     # a negative receipt is money back: the other side of the
+            side = "credit" if side == "debit" else "debit"  # books. A credit note's own rule is written reversed already
+        lines.append({"account": ln["account"], "side": side, "amount": round(abs(amt) / 100.0, 2)})
     return {"id": row.get("id"), "date": row.get("date"), "type": name,
             "party": row.get("party"), "number": row.get("number"),
             "rule": rule["id"], "why": rule["he"], "lines": lines,
@@ -124,8 +162,9 @@ def classify(row):
                                  and (am["net"] / 100.0) >= israel.allocation_threshold(row.get("date") or ""))}
 
 
-def post(book, row, actor="documents-sync"):
-    """Post one document. Returns what happened, always with a reason."""
+def post(book, row, actor="documents-sync", replace=False):
+    """Post one document (`replace`: in the place of its flagged, reversed entry). Returns what happened, always with a
+    reason."""
     plan = classify(row)
     if plan.get("skip"):
         return {"id": plan["id"], "posted": False, "skip": plan["skip"]}
@@ -133,9 +172,54 @@ def post(book, row, actor="documents-sync"):
               "amount_agorot": int(round(l["amount"] * 100))} for l in plan["lines"]]
     if not lines:
         return {"id": plan["id"], "posted": False, "skip": "אין שורות"}
-    res = book.post({
+    res = (book.replace if replace else book.post)({
         "date": plan["date"], "memo": "%s %s %s" % (plan["type"], plan["number"] or "", plan["party"] or ""),
         "source": "documents", "source_ref": plan["id"], "document": plan["id"],
         "lines": lines,
     }, actor=actor)
     return {"id": plan["id"], **res, "plan": plan}
+
+
+#: agorot a line may differ by and still say the same: a VAT once derived and a VAT read off the document round apart
+ROUNDING = 2
+
+
+def same(plan, entry):
+    """Does the entry the books hold say what the document says now?"""
+    if plan["date"] and str(plan["date"])[:10] != entry["date"]:       # with no date of its own it was posted on its day
+        return False
+    now = {(l["account"], l["side"]): int(round(l["amount"] * 100)) for l in plan["lines"]}
+    held = {(l["account"], l["side"]): l["amount"] for l in entry["lines"]}
+    return all(abs(now.get(k, 0) - held.get(k, 0)) <= ROUNDING for k in now.keys() | held.keys())
+
+
+def run(book, limit=None, actor="documents-sync"):
+    """One pass over the documents: {read, posted, skipped, attention}. A document the books refuse (a closed period,
+    a line of zero) is skipped with the books' own words and never stops the pass.
+
+    `attention` — an entry the books hold that is not what its document says: a draft an older version posted, a document
+    cancelled since, a negative receipt that was posted as money in. It is flagged, and a person reverses it; the sync
+    does not. Once it is reversed, the sync posts the document right when it stands. An entry a person reversed without
+    being asked stays reversed: that was their decision."""
+    got = rows(limit)
+    posted, skipped, attention = [], [], []
+    for row in got:
+        plan, held = classify(row), book.entry_of("documents", row.get("id"))
+        asked = bool(held and held.get("reversed_by") and held.get("flagged"))
+        if held and not held.get("reversed_by"):
+            off = bool(plan.get("skip")) or not same(plan, held)
+            book.flag(held["id"], off)
+            if off:
+                why = plan.get("skip") or "הפקודה בספרים אינה מה שכתוב במסמך עכשיו"
+                attention.append({"id": row.get("id"), "entry": held["id"], "why": why})
+        try:
+            res = post(book, row, actor=actor, replace=asked)
+        except books.Refused as e:
+            res = {"id": row.get("id"), "posted": False, "skip": e.detail}
+            if asked:                                      # reversed as asked, and its right entry did not get in yet
+                attention.append({"id": row.get("id"), "entry": held["id"], "why": "הפקודה בוטלה, והנכונה לא נרשמה: " + e.detail})
+        if res.get("posted"):
+            posted.append({"id": res["id"], "entry": res.get("entry", {}).get("id") or "", "why": ""})
+        else:
+            skipped.append({"id": res.get("id"), "entry": "", "why": res.get("skip") or res.get("reason") or ""})
+    return {"read": len(got), "posted": posted, "skipped": skipped, "attention": attention}

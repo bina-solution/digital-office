@@ -12,8 +12,9 @@ sources (a push to that repository); this is the same edit on the BUILT bundle, 
 WHAT IT DOES. Appends `mobile.css` (beside this file) to the stylesheet index.html links as `globals-*.css`
 — Tailwind v4's output, where every utility lives in `@layer utilities`. The appended rules are UNLAYERED,
 and unlayered CSS beats every layer whatever the specificity, so no `!important` is needed; every rule but
-one is inside `@media (width < 48rem)`, Tailwind's `md` boundary, so a computer is untouched — the one is
-Hebrew's (`[dir="rtl"]`): an empty state upstream wrote `text-left`, wrong at every width. Nothing is added to
+the first three is inside `@media (width < 48rem)`, Tailwind's `md` boundary, so a computer is untouched — those
+are wrong at every width: Hebrew's (`[dir="rtl"]`: an empty state upstream wrote `text-left`, the activity's line
+at `left`), and the blank lines of a comment that is read. Nothing is added to
 the HTML: the SPA hydrates its <head> and an extra tag there is React's to remove; a stylesheet's bytes are
 not. Runs BEFORE bundle-version.py, so the changed file is part of the hash and a phone that holds the old
 stylesheet is sent the new address.
@@ -38,7 +39,8 @@ MARK = "/* office: mobile-fit"
 ANCHORS = [r".z-\[27\]{", r".min-h-10{", r".shrink-0{", r".w-\[364px\]{", r".w-\[554px\]{", r".w-\[574px\]{",
            r".justify-end{", r".max-w-\[25rem\]{", r".text-left{", r".my-auto{", r".text-11{", r".text-placeholder{",
            r".vertical-scrollbar{", r".z-\[21\]{", r".p-\[8px\]{", r".pb-2{", r".box-border{",
-           r":where(.group\/sticky)"]
+           r":where(.group\/sticky)", r".left-\[13px\]{", r"p.editor-paragraph-block", r".px-9{", r".py-5{",
+           r".sticky{", r".bottom-0{", r".z-\[4\]{"]
 
 
 def main() -> int:

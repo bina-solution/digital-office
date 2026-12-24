@@ -15,8 +15,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/compiler"
 	"github.com/bina-solution/digital-office/packaging/trust"
+	"github.com/bina-solution/digital-office/platform/golib/compiler"
 )
 
 // indexDoc is the part of index.json the reading side uses.

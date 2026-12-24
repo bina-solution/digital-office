@@ -383,6 +383,291 @@ class Overlay(unittest.TestCase):
         app = App()
         self.assertEqual([tree_on(app).close_menu(), app.presses], [{"ok": True, "closed": None}, []])
 
+    # A menu up that no button says it opened is one on its way out (msg 7307, 2026-12-22 23:02:16Z: refused 0.6 s into
+    # the question; 14 s later nothing was up): watched for as long as its caller listens, nothing pressed (DGO-3982).
+    def test_a_menu_nobody_owns_that_goes_by_itself_is_closed_and_nothing_pressed(self):
+        app = App(menu=True)
+        app.owner_gone = True
+        app.close_at = tree_mod.time.monotonic() + 14.0
+        t = tree_on(app)
+        t._until = tree_mod.time.time() + 30.0     # the drive's close_menu: up to 26 s and 4 s more
+        self.assertEqual([t.close_menu(), app.presses], [{"ok": True, "closed": None}, []])
+        self.assertGreaterEqual(tree_mod.time.monotonic(), 14.0)
+        self.assertLess(tree_mod.time.time(), t._until, "answered while its caller listens")
+
+    def test_a_menu_nobody_owns_to_the_end_is_the_same_refusal_while_its_caller_still_listens(self):
+        app = App(menu=True)
+        app.owner_gone = True
+        t = tree_on(app)
+        t._until = tree_mod.time.time() + 8.0
+        a = t.close_menu()
+        self.assertEqual([a, app.presses], [{"ok": False, "why": "a menu is up and 0 button(s) say they opened it"}, []])
+        self.assertGreater(tree_mod.time.monotonic(), 5.0, "not at once")
+        self.assertLess(tree_mod.time.time(), t._until, "and before its caller gives up")
+
+    def test_a_menu_whose_button_says_it_opened_it_a_moment_later_is_pressed_once(self):
+        app = App(menu=True)
+        app.owner_gone = True
+        t = tree_on(app)
+        read = t._showing
+
+        def later(roles, root):                    # 3 s in, the button reads EXPANDED again: the menu is its own
+            if tree_mod.time.monotonic() >= 3.0:
+                app.owner_gone = False
+            return read(roles, root)
+        t._showing = later
+        t._until = tree_mod.time.time() + 30.0
+        self.assertEqual(t.close_menu(), {"ok": True, "closed": "Model: Opus 5.5 Extra"})
+        self.assertEqual(app.presses, ["Model: Opus 5.5 Extra"])
+
+    def test_with_no_deadline_a_menu_nobody_owns_is_watched_the_two_seconds_a_press_has(self):
+        app = App(menu=True)
+        app.owner_gone = True
+        self.assertFalse(tree_on(app).close_menu()["ok"])
+        self.assertTrue(1.9 <= tree_mod.time.monotonic() < 2.5, tree_mod.time.monotonic())
+
+    def test_two_buttons_that_say_they_opened_it_are_refused_at_once_and_never_guessed(self):
+        app = App(menu=True)
+        t = tree_on(app)
+        read = t._showing
+        t._showing = lambda roles, root: read(roles, root) + (
+            [Node(app, ROLE.PUSH_BUTTON, "Another", "button", {STATE.EXPANDED, STATE.HAS_POPUP})]
+            if ROLE.PUSH_BUTTON in roles else [])
+        t._until = tree_mod.time.time() + 30.0
+        a = t.close_menu()
+        self.assertEqual([a, app.presses], [{"ok": False, "why": "a menu is up and 2 button(s) say they opened it"}, []])
+        self.assertEqual(tree_mod.time.monotonic(), 0.0, "at once")
+
+    def owners_at(self, t, app, when, extra=0):
+        """From `when` on the button reads EXPANDED again (the menu is its own), with `extra` more buttons saying so."""
+        read = t._showing
+
+        def later(roles, root):
+            if tree_mod.time.monotonic() >= when:
+                app.owner_gone = False
+            more = ([Node(app, ROLE.PUSH_BUTTON, "Another %d" % i, "button", {STATE.EXPANDED, STATE.HAS_POPUP})
+                     for i in range(extra)] if not app.owner_gone and ROLE.PUSH_BUTTON in roles else [])
+            return read(roles, root) + more
+        t._showing = later
+
+    def test_two_buttons_that_say_so_while_it_is_watched_are_refused_and_none_pressed(self):
+        app = App(menu=True)
+        app.owner_gone = True
+        t = tree_on(app)
+        self.owners_at(t, app, 3.0, extra=1)
+        t._until = tree_mod.time.time() + 30.0
+        a = t.close_menu()
+        self.assertEqual([a, app.presses], [{"ok": False, "why": "a menu is up and 2 button(s) say they opened it"}, []])
+        self.assertTrue(3.0 <= tree_mod.time.monotonic() < 4.0, "when they said so, not at its caller's end")
+
+    def test_a_button_that_says_so_too_late_for_its_close_to_be_read_is_not_pressed(self):
+        # the reader: pressed in the watch's last look, its close read by nobody — and answered after its caller left.
+        # Reads of 2 s, a caller that waits 15 (the question's end: 14): looks end at 4.0, 8.2 and 12.4; the button
+        # says so from 10.0, seen in the third — and one more read (2 s) would end at 14.4
+        app = App(menu=True)
+        app.owner_gone = True
+        t = tree_on(app)
+        self.slow_reads(t, 2.0)
+        self.owners_at(t, app, 10.0)
+        t._until = tree_mod.time.time() + 15.0
+        a = t.close_menu()
+        self.assertEqual([a["ok"], app.presses], [False, []], a)
+        self.assertIn("too late", a["why"])
+        self.assertLess(tree_mod.time.time(), t._until - 1.0 + 1e-9)
+
+    def test_a_button_that_says_so_while_its_close_can_still_be_read_is_pressed(self):
+        app = App(menu=True)                       # the same looks, a caller that waits 2 s longer: 12.4 + 2 < 16
+        app.owner_gone = True
+        t = tree_on(app)
+        self.slow_reads(t, 2.0)
+        self.owners_at(t, app, 10.0)
+        t._until = tree_mod.time.time() + 17.0
+        self.assertEqual(t.close_menu(), {"ok": True, "closed": "Model: Opus 5.5 Extra"})
+        self.assertEqual(app.presses, ["Model: Opus 5.5 Extra"])
+        self.assertLess(tree_mod.time.time(), t._until - 1.0 + 1e-9)
+
+    def test_a_watch_and_the_wait_after_its_press_share_one_end(self):
+        # the reader: a far `until` gave the watch 30 s and the wait after the press 30 s more — this server held 60 s
+        app = App(menu=True)
+        app.owner_gone = True
+        t = tree_on(app)
+        self.owners_at(t, app, 20.0)
+        t._do = lambda node: app.presses.append(node.name)       # pressed, and the menu stays up
+        t._until = tree_mod.time.time() + 600.0
+        a = t.close_menu()
+        self.assertEqual([a["ok"], app.presses], [False, ["Model: Opus 5.5 Extra"]])
+        self.assertLessEqual(tree_mod.time.monotonic(), 30.5, "at most 30 s for the whole question")
+
+    def test_a_deadline_that_is_no_number_watches_the_two_seconds_of_none(self):
+        for bad in (float("nan"), True, "soon"):
+            with self.subTest(until=bad):
+                tree_mod.time = Clock()
+                app = App(menu=True)
+                app.owner_gone = True
+                t = tree_on(app)
+                t._until = bad
+                self.assertFalse(t.close_menu()["ok"])
+                self.assertTrue(1.9 <= tree_mod.time.monotonic() < 2.5, tree_mod.time.monotonic())
+
+    def test_a_look_is_not_begun_when_its_own_wait_would_carry_it_past_the_end(self):
+        # the reader: the 0.2 s before a look is part of what the look costs. Reads of 2 s — a look is 4 s, the first
+        # done at 4.0 — and a caller that waits 9.1 (the question's end: 8.1): the next look would end at 8.2
+        app = App(menu=True)
+        app.owner_gone = True
+        t = tree_on(app)
+        self.slow_reads(t, 2.0)
+        t._until = tree_mod.time.time() + 9.1
+        a = t.close_menu()
+        self.assertEqual([a["ok"], app.presses], [False, []])
+        self.assertLess(tree_mod.time.monotonic(), 4.5, "no second look")
+
+    def test_with_no_deadline_a_press_after_the_watch_has_the_two_seconds_a_press_always_had(self):
+        app = App(menu=True)
+        app.owner_gone = True
+        t = tree_on(app)
+        self.owners_at(t, app, 1.0)                # the button says so a second into the watch's two
+
+        def slow(node):                            # pressed, and the app closes the menu 1.5 s later
+            app.presses.append(node.name)
+            app.close_at = tree_mod.time.monotonic() + 1.5
+        t._do = slow
+        self.assertEqual(t.close_menu(), {"ok": True, "closed": "Model: Opus 5.5 Extra"})
+        self.assertEqual(app.presses, ["Model: Opus 5.5 Extra"])
+        self.assertLess(tree_mod.time.monotonic(), 3.5)
+
+    def test_once_looks_turned_slow_the_next_one_is_sized_by_the_last_ones_own_time(self):
+        # …which is all a look can know: one that turns slow only at the very end still overruns (the reader)
+        app = App(menu=True)
+        app.owner_gone = True
+        t = tree_on(app)
+        read, n = t._showing, [0]
+
+        def slower(roles, root):                   # the first look is quick; every read after it takes 2 s
+            n[0] += 1
+            if n[0] > 2:
+                tree_mod.time.sleep(2.0)
+            return read(roles, root)
+        t._showing = slower
+        t._until = tree_mod.time.time() + 12.0
+        a = t.close_menu()
+        self.assertEqual([a["ok"], app.presses], [False, []])
+        self.assertLess(tree_mod.time.time(), t._until - 1.0 + 1e-9, "the next look is sized by the last one's own time")
+
+    def test_a_look_at_a_menu_nobody_owns_is_not_begun_when_it_cannot_end_before_its_caller_leaves(self):
+        app = App(menu=True)
+        app.owner_gone = True
+        t = tree_on(app)
+        self.slow_reads(t, 2.0)                    # a look is two reads of the whole app: 4 s
+        t._until = tree_mod.time.time() + 12.0
+        a = t.close_menu()
+        self.assertEqual([a["ok"], app.presses], [False, []])
+        self.assertLess(tree_mod.time.time(), t._until - 1.0 + 1e-9, "its answer leaves a second before its caller does")
+
+    def test_a_menu_that_closes_late_is_waited_for_as_long_as_its_caller_listens(self):
+        # DGO-3979: the wait was a fixed 2.0 s; the model menu closed later than that and the owner read «לא הגיע לספק»
+        app = App(menu=True)
+        t = tree_on(app)
+
+        def slow(node):                            # the press is taken, and the app closes the menu 5 s later
+            app.presses.append(node.name)
+            app.close_at = tree_mod.time.monotonic() + 5.0
+        t._do = slow
+        t._until = tree_mod.time.time() + 8.0      # the drive's close_menu: its `timeout` of 4 s and 4 s more
+        self.assertEqual(t.close_menu(), {"ok": True, "closed": "Model: Opus 5.5 Extra"})
+        self.assertEqual(app.presses, ["Model: Opus 5.5 Extra"], "pressed once, never again while it waits")
+
+    def test_a_menu_that_never_closes_is_refused_while_its_caller_still_listens(self):
+        app = App(menu=True)
+        t = tree_on(app)
+        t._do = lambda node: app.presses.append(node.name)       # pressed, and the menu stays up
+        t._until = tree_mod.time.time() + 8.0
+        a = t.close_menu()
+        self.assertEqual([a["ok"], a["why"], app.presses],
+                         [False, "the menu of 'Model: Opus 5.5 Extra' did not close", ["Model: Opus 5.5 Extra"]])
+        self.assertLess(tree_mod.time.time(), t._until, "answered before its caller gives up")
+        self.assertGreater(tree_mod.time.monotonic(), 5.0, "and not after the old 2 s")
+
+    def test_with_no_deadline_the_wait_is_the_two_seconds_it_always_was(self):
+        app = App(menu=True)
+        t = tree_on(app)
+        t._do = lambda node: app.presses.append(node.name)
+        self.assertFalse(t.close_menu()["ok"])
+        self.assertLess(tree_mod.time.monotonic(), 2.5)
+
+    def slow_reads(self, t, seconds):
+        """Every read of the whole app takes this long, as it does on a busy machine."""
+        read = t._showing
+
+        def showing(roles, app):
+            tree_mod.time.sleep(seconds)
+            return read(roles, app)
+        t._showing = showing
+
+    def test_slow_reads_never_carry_the_answer_past_its_caller(self):
+        # the second reader: the loop looked at the clock only BEFORE a read, so a 3 s read begun 0.1 s before the end
+        # answered after the caller's socket had left — «busy», the same refusal, though the menu had closed
+        for each in (0.5, 2.0, 3.0):
+            with self.subTest(read_takes=each):
+                tree_mod.time = Clock()
+                app = App(menu=True)
+                t = tree_on(app)
+                t._do = lambda node, app=app: app.presses.append(node.name)   # pressed, and the menu stays up
+                self.slow_reads(t, each)
+                t._until = tree_mod.time.time() + 8.0    # the drive's real wait (timeout 4 + 4): the reads before the press spend it too
+                a = t.close_menu()
+                self.assertEqual([a["ok"], app.presses], [False, ["Model: Opus 5.5 Extra"]])
+                self.assertLess(tree_mod.time.time(), t._until - 0.9, "answered while its caller still listens")
+
+    def test_a_menu_that_closes_just_before_its_callers_end_is_read_closed_not_refused_early(self):
+        # the second reader (N8): the look that fits is made — reads of 1.2 s, a menu closed 1.5 s after the press, a
+        # caller that listens 3.4 s more: the second look ends at 2.5 s and answers «closed», as the old loop did
+        app = App(menu=True)
+        t = tree_on(app)
+
+        def press(node):
+            app.presses.append(node.name)
+            app.close_at = tree_mod.time.monotonic() + 1.5
+            t._until = tree_mod.time.time() + 3.6
+        t._do = press
+        self.slow_reads(t, 1.2)
+        t._until = tree_mod.time.time() + 60.0
+        self.assertEqual(t.close_menu(), {"ok": True, "closed": "Model: Opus 5.5 Extra"})
+
+    def test_a_press_no_read_can_follow_in_time_says_so(self):
+        app = App(menu=True)
+        t = tree_on(app)
+        t._do = lambda node: app.presses.append(node.name)
+        self.slow_reads(t, 3.0)
+        t._until = tree_mod.time.time() + 8.0             # two reads of 3 s, the press at 6 s: no third read ends by 7 s
+        a = t.close_menu()
+        self.assertEqual([a["ok"], app.presses], [False, ["Model: Opus 5.5 Extra"]])
+        self.assertIn("was pressed, and its close was not read", a["why"])
+        self.assertLess(tree_mod.time.time(), t._until - 0.9)
+
+    def test_a_menu_that_closes_late_under_slow_reads_is_still_read_closed(self):
+        app = App(menu=True)
+        t = tree_on(app)
+
+        def slow(node):
+            app.presses.append(node.name)
+            app.close_at = tree_mod.time.monotonic() + 3.0
+        t._do = slow
+        self.slow_reads(t, 1.0)
+        t._until = tree_mod.time.time() + 10.0
+        self.assertEqual(t.close_menu(), {"ok": True, "closed": "Model: Opus 5.5 Extra"})
+        self.assertEqual(app.presses, ["Model: Opus 5.5 Extra"])
+
+    def test_a_deadline_that_is_no_number_or_far_away_holds_the_server_no_longer_than_30_s(self):
+        for until in (float("nan"), float("inf"), "soon", 1_000_000.0 + 3600.0):
+            with self.subTest(until=until):
+                tree_mod.time = Clock()
+                app = App(menu=True)
+                t = tree_on(app)
+                t._do = lambda node, app=app: app.presses.append(node.name)
+                t._until = until
+                self.assertFalse(t.close_menu()["ok"])
+                self.assertLess(tree_mod.time.monotonic(), 30.5)
+
 
 class Client(unittest.TestCase):
     def test_set_model_sent_and_not_answered_is_unknown_and_never_asked_again(self):

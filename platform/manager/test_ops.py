@@ -3,7 +3,7 @@ ops_registry() compiles .generated/registry/ops.json.
 
     python3 platform/manager/test_ops.py      (or: python -m pytest platform/manager/test_ops.py -q)
 
-The native twin (packaging/dgo internal/compiler ops.go) says the same lines and writes the same file
+The native twin (platform/golib/compiler ops.go) says the same lines and writes the same file
 (ops_test.go holds the same cases and the same expected JSON). On the code before DGO-1244 every case here fails:
 `ops` is an unknown field, and there is no ops_registry.
 """

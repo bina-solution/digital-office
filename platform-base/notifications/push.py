@@ -308,10 +308,10 @@ def api_test():
         if not rows:
             return jsonify(error="no_device", message="אין מכשיר רשום — אפשר קודם"), 404
         if office_lang() == "en":
-            msg = message("Test — the office's notices", "This is how a severe notice from the office looks on this phone.",
+            msg = message("Test — the DGO's notices", "This is how a severe notice from the DGO looks on this phone.",
                           "", "office-test", "error", lang="en")
         else:
-            msg = message("בדיקה — התראות המשרד", "כך תיראה התראה חמורה מהמשרד בטלפון הזה.", "", "office-test", "error")
+            msg = message("בדיקה — התראות הלשכה", "כך תיראה התראה חמורה מהלשכה בטלפון הזה.", "", "office-test", "error")
         res = [send(c, r, msg, "office-test", urgency="normal") for r in rows]
     return jsonify(sent=res.count("ok"), gone=res.count("gone"), failed=len(res) - res.count("ok") - res.count("gone"))
 
@@ -436,7 +436,7 @@ def in_language(title, body, meta, lang):
 def message(title, body, url, tag, level, nid=None, quiet=False, lang="he"):
     """Declarative Web Push form ({web_push: 8030, notification: {…}}): an iPhone on iOS 18.4+ shows it by
     itself; sw.js shows the same fields everywhere else. Encrypted end to end, under the 4 KB limit."""
-    fallback = "A notice from the office" if lang == "en" else "התראה מהמשרד"
+    fallback = "A notice from the DGO" if lang == "en" else "התראה מהלשכה"
     d = {"web_push": 8030,
          "notification": {"title": (title or fallback)[:120], "body": (body or "")[:300], "navigate": url or "",
                           "tag": tag, "silent": bool(quiet), "lang": "en" if lang == "en" else "he", "dir": "auto"},

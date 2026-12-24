@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { capOf, mayStart, createTurnQueue, DEFAULT_CAP, OWNER_TRIES, backoff } from "../turn-queue.mjs";
+import { capOf, mayStart, createTurnQueue, DEFAULT_CAP, OWNER_TRIES, LEFT_TRIES, leftBackoff, backoff } from "../turn-queue.mjs";
 
 const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "turn-queue-")), "turn-queue.json");
 const quiet = () => {};
@@ -578,4 +578,122 @@ test("a later message of a promise keeps the cap's wait when its start makes it 
   await q.tick();
   assert.deepEqual(failed, [], "the second word waited for the cap too — never stale the moment its session is made");
   assert.deepEqual(started, [["new", "pending-p", "the brief"], ["send", "local_made", "a second word for it"]]);
+});
+
+// TYPED AND NOT SENT (DGO-3982): a start whose text the app took and never sent was the end of its message — 36 of 42
+// refused starts on the HP, 2026-12-22 16:41Z – 12-23 11:11Z. What `resumes` names stays in line and is typed again.
+test("a start typed and not sent stays in line and is typed again, backed off — sent once when the app takes it (DGO-3982)", async () => {
+  const file = tmpFile();
+  const failed = [], tried = [], said = [];
+  let clock = 1000, code = "left-in-composer";
+  const q = createTurnQueue({ file, cap: 2, active: () => 0, log: (m) => said.push(m), now: () => clock,
+                              retryable: (e) => e.code === "no-app", resumes: (e, it) => e.code === "left-in-composer" && it.kind === "new",
+                              failed: (it, e) => failed.push([it.target, e.code]),
+                              start: async (it) => { tried.push({ ...it }); if (code) refuse(code); return "local_made"; } });
+  q.enqueue("new", "pending-p", "the brief");
+  await q.tick();
+  assert.deepEqual([q.length(), failed], [1, []], "kept: not the end of its message");
+  const [it] = onDisk(file);
+  assert.deepEqual([it.left, it.leftAt, it.leftSince, it.after, it.sent], [1, 1000, 1000, 1000 + leftBackoff(1), undefined], "counted, stamped (and when that typing began), backed off — on disk");
+  assert.equal(await q.tick(), null, "backed off: not typed again at once");
+  assert.equal(tried.length, 1);
+  clock += leftBackoff(1) + 1;
+  await q.tick();                                  // typed again: left again
+  assert.deepEqual([onDisk(file)[0].left, onDisk(file)[0].leftAt], [2, 1000], "the second such try; the first one's time kept");
+  assert.deepEqual([tried[1].left, tried[1].leftAt], [1, 1000], "its starter is told it was left before, and since when");
+  clock += leftBackoff(2) + 1;
+  code = null;
+  assert.equal(await q.tick(), "local_made");
+  assert.deepEqual([q.length(), failed, tried.length], [0, [], 3], "sent once, at its third try");
+  assert.equal(said.filter((m) => /was typed and not sent \(left-in-composer\); typed \d× of \d+ at most, the same words again in \d+ s/.test(m)).length, 2, "every such try is said");
+});
+
+test("typed and not sent LEFT_TRIES times: given up and reported as it always was — never typed for ever", async () => {
+  const file = tmpFile();
+  const failed = [];
+  let clock = 0, tries = 0;
+  const q = createTurnQueue({ file, cap: 2, active: () => 0, log: quiet, now: () => clock,
+                              resumes: () => true, failed: (it, e) => failed.push([it.target, e.code]),
+                              start: async () => { tries++; refuse("left-in-composer"); } });
+  q.enqueue("new", "pending-p", "the brief");
+  for (let i = 0; i < LEFT_TRIES + 5 && q.length(); i++) { await q.tick(); clock += 120001; }
+  assert.deepEqual([tries, q.length(), failed], [LEFT_TRIES, 0, [["pending-p", "left-in-composer"]]]);
+  assert.deepEqual([LEFT_TRIES, [1, 2, 3, 4, 5, 6, 7].map(leftBackoff)], [6, [10000, 20000, 40000, 80000, 120000, 120000, 120000]],
+                   "six typings at most, 10 s apart at first and two minutes at most: each one drives the app's screen for a whole call");
+});
+
+test("only what `resumes` names is typed again: with none named, typed-and-not-sent leaves the line at once, as before", async () => {
+  const file = tmpFile();
+  const failed = [];
+  let tries = 0;
+  const q = createTurnQueue({ file, cap: 2, active: () => 0, log: quiet, failed: (it, e) => failed.push([it.kind, e.code]),
+                              resumes: (e, it) => it.kind === "new",
+                              start: async () => { tries++; refuse("left-in-composer"); } });
+  q.enqueue("send", "local_s", "a message to a session");
+  await q.tick();
+  assert.deepEqual([tries, q.length(), failed], [1, 0, [["send", "left-in-composer"]]], "a message to a session: its box is its person's");
+});
+
+test("a start handed to the line already typed and left (`left`) is its first such try: backed off, then typed again", async () => {
+  const file = tmpFile();
+  const tried = [];
+  let clock = 5000;
+  const q = createTurnQueue({ file, cap: 2, active: () => 0, log: quiet, now: () => clock, resumes: () => true,
+                              start: async (it) => { tried.push({ ...it }); return "local_made"; } });
+  q.enqueue("new", "pending-p", "the brief", false, false, { since: 4000, said: "what its caller said" });   // its own start began at 4000 and left its text
+  assert.deepEqual([onDisk(file)[0].left, onDisk(file)[0].leftAt, onDisk(file)[0].leftSince, onDisk(file)[0].after], [1, 5000, 4000, 5000 + leftBackoff(1)]);
+  q.enqueue("new", "pending-q", "another", false, false, true);     // handed over with no time: since now
+  assert.deepEqual([onDisk(file)[1].leftSince, onDisk(file)[1].leftSaid], [5000, undefined]);
+  assert.deepEqual([onDisk(file)[0].leftSaid, q.leftOf("what its caller said"), q.leftOf("another"), q.leftOf(undefined)], ["what its caller said", "pending-p", null, null],
+                   "found by what its caller said — from the line itself, so after a restart too");
+  assert.equal(await q.tick(), null, "not at once: the app just refused it");
+  clock += leftBackoff(1) + 1;
+  assert.equal(await q.tick(), "local_made");
+  assert.deepEqual([tried.length, tried[0].left, tried[0].leftAt, tried[0].leftSince], [1, 1, 5000, 4000]);
+});
+
+test("typed, never sent, and past the line's age limit: given back as typed and never sent — never «stale: nothing sent»", async () => {
+  const file = tmpFile();
+  const failed = [], said = [];
+  let clock = 0;
+  const q = createTurnQueue({ file, cap: 2, active: () => 0, log: (m) => said.push(m), now: () => clock, maxAge: 30 * 60000,
+                              resumes: () => true, failed: (it, e) => failed.push([it.target, e.code, e.message]),
+                              start: async () => refuse("left-in-composer") });
+  q.enqueue("new", "pending-p", "the brief");
+  await q.tick();                                  // typed and left: it waits its back-off
+  clock += 30 * 60000 + 1;
+  await q.tick();
+  assert.deepEqual([q.length(), failed.map((f) => f.slice(0, 2))], [0, [["pending-p", "left-in-composer"]]]);
+  assert.match(failed[0][2], /^typed 1× on the app's New page and never sent: it waited 30 min in the line \(the limit is 30\) — its text may rest in that box$/);
+  assert.ok(!said.some((m) => /nothing sent/.test(m)), "its text was typed: never said «nothing sent»");
+});
+
+test("the same start is found by what its caller said after a restart, and while it is being typed; a kept promise's later word is no «left» item", async () => {
+  const file = tmpFile();
+  let t = 1000, during = "never asked";
+  const mk = () => { const q = createTurnQueue({ file, cap: 2, active: () => 0, log: quiet, now: () => t, resumes: () => true,
+    start: async () => { during = q.leftOf("S"); q.keep("pending-p", "local_made"); return "local_made"; } }); return q; };
+  mk().enqueue("new", "pending-p", "the brief", false, false, { since: 1, said: "S" });
+  const q = mk();                                   // a new adapter: the line as it is on disk
+  assert.equal(q.leftOf("S"), "pending-p", "after a restart");
+  q.enqueue("new", "pending-p", "a later word", false, false, true);
+  t += leftBackoff(1) + 1;
+  await q.tick();
+  assert.equal(during, "pending-p", "while the line types it");
+  assert.deepEqual(onDisk(file).map((x) => [x.kind, x.target, x.left, x.leftSince, x.leftSaid]), [["send", "local_made", undefined, undefined, undefined]],
+    "its later word is a message to the session now: typed nowhere");
+  assert.equal(q.leftOf("S"), null, "sent: no longer in the line");
+});
+
+test("a start queued with only what its caller said is no «left» item — until the line types it and leaves it: then it is found by those words", async () => {
+  const file = tmpFile();
+  let t = 1000;
+  const q = createTurnQueue({ file, cap: 2, active: () => 0, log: quiet, now: () => t, resumes: () => true,
+    start: async () => { throw Object.assign(new Error("left"), { code: "left-in-composer" }); } });
+  q.enqueue("new", "pending-p", "the brief", false, false, { said: "S", typed: false });
+  const it = () => onDisk(file)[0];
+  assert.deepEqual([it().left, it().leftAt, it().after, it().leftSaid, q.leftOf("S")], [undefined, undefined, undefined, "S", null],
+    "queued as any start: goes at once, and is not «typed and left»");
+  await q.tick();
+  assert.deepEqual([it().left, it().leftSince, it().leftSaid, q.leftOf("S")], [1, 1000, "S", "pending-p"]);
 });

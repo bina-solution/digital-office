@@ -1,0 +1,257 @@
+#!/bin/bash
+# driver-inbox-core — the driver's inside route (DGO-3982): a Claude Desktop session takes its own messages, and the
+# app's screen — one window, one focus, one composer, shared by every caller and by the owner — is not used.
+# Reached through its two fronts, never registered itself: `driver-inbox` (the driver's calls and the background hook)
+# and `driver-inbox-hook` (the Stop hook's hot path). Both parse this file before they run it.
+#
+# WHY. Of the 102 faults reported on «Azaria with Claude Desktop as the provider» until 2026-12-22, 53 are the screen's
+# own: the hand (36), its line (13) and its cold start (4). The app closes its strong outside doors on purpose
+# (DevTools, its typed IPC, a changed app.asar: apps/bina-claude/REVERSE-MAP.md) and nothing here goes around them.
+# What it leaves open is Claude Code's own hooks, which run inside every session:
+#
+#   the session is          the message enters by
+#   at the end of a turn    the Stop hook (`take`): the message on stderr, exit 2 continues the session
+#   idle                    the Stop hook's background twin (`rewake`, registered `asyncRewake`): it waits on the
+#                           inbox, and its exit 2 wakes the session with the message — Claude Code 2.1.352's own words:
+#                           «hook runs in background and wakes the model on exit code 2»
+#
+#   open     <session>                       give a session an inbox (the driver decides who has one)
+#   put      <session> <id> <bytes> <file|-> one message, whole: «put <name>», or «have <state>» for an id seen before
+#   withdraw <session> <id>                  take a message back: withdrawn | taken | void | gone
+#   state    <session> <id>                  flying | new | taken | withdrawn (with the file's name) | void | gone | none
+#   waiting  <session>                       the ids that wait in the inbox, one a line, oldest first
+#   status   <session>                       waiter=<pid|none> alive=<0|1> waiting=<n> stop=<epoch|0> fifo=<0|1>
+#   rewake   <session>                       the background hook: waits; a message → stderr, exit 2
+#   take     <session>                       the Stop hook's hit: the message on stderr, exit 2
+#
+# A MESSAGE IS ALWAYS IN ONE PLACE, and every move between places is one rename(), which is atomic:
+#
+#   tmp/<name>  ──put──▶  new/<name>  ──a hook──▶  taken/<name>   handed: the one hook that renamed it prints it whole
+#       └────── withdraw ──────┴──▶  withdrawn/<name>             taken back: never handed, the screen may carry it
+#
+#   The message's id is claimed once, whole: a folder that already holds the message's file name (or `void`) is renamed
+#   into ids/<id>. So there is no claimed id without its answer, and no state a dead process can leave unsettled (the
+#   second reader: a put killed between its claim and its landing was «flying» for good). `withdraw` settles any id:
+#   an id nobody put becomes «void» for good; a message still in tmp/ or new/ is taken back; one a hook has is «taken».
+#   So a put the driver lost sight of (its call timed out) is settled by `withdraw`, never by typing a second copy.
+# EXIT 2 MEANS ONE THING: a message was printed whole on stderr. Any other end that would be 2 — the shell's own code
+#   for a mistake — leaves as 70, and the fronts refuse to run a file that does not parse. A hook that ends 2 for any
+#   other reason would continue or wake a session with nothing to say, at every stop. A file with no words in it is
+#   never handed (it goes to withdrawn/).
+# A WAITER IS ALIVE only while its own process AND the process that started it are the ones recorded (pid + start
+#   time): a pid alone is another process after a restart, and a waiter whose session is gone has nobody to wake.
+#   The one that started it must be Claude Code itself, so the registered command ENDS in `exec` (see driver-inbox):
+#   under a wrapper shell that stays, the wrapper lives exactly as long as the waiter and proves nothing.
+#   A message it could not print (its reader is gone, or the hook was ended while it held it) goes back to new/.
+# NO LOST WAKE: a waiter opens the FIFO read-write BEFORE it looks at the folder, so a poke written between its look
+#   and its read stays in the pipe; it also looks again every 30 s with the shell's own `read -t` (no process started).
+# NEWEST WAITER WINS: every stop starts one; an older one that reads another pid in `waiter` passes the poke on and
+#   leaves quietly (exit 0: no wake). With no FIFO (a volume that refuses one) there is no waiter at all.
+# ORDER: names are <seconds><nanoseconds>-<id>.msg, taken in name order. OPT-IN: no inbox folder, nothing happens.
+set -u
+umask 077
+BOX="${DRIVER_INBOX:-${HOME:-}/.local/state/dgo-driver/inbox}"
+verb="${1:-}"; sid="${2:-}"
+handed=0; holding=""; took=""; late=0
+trap 'rc=$?; if [ "$rc" = 2 ] && [ "$handed" != 1 ]; then exit 70; fi' EXIT
+
+# AN END BY SIGNAL (the hook's time is up: Claude Code ends it, alone or with its whole group) never leaves a message
+# in taken/ that nobody printed. Three rules keep that (the reader of 33271f861, M1 and S4):
+#   · a rename a taker depends on is made by `move`: the `mv` itself is deaf to the end, so its answer is the truth —
+#     a plain `mv` ended with the group AFTER its rename answered «failed», and the message stayed taken, handed to
+#     nobody (11 of 30 ends of the group, measured);
+#   · between a rename and the line that records it (`holding=`), the end is put off, never dropped: `late`;
+#   · a message printed whole is handed, whatever ends the hook after it: `back` ends 2 then, as `hand` would have.
+move() { ( trap '' TERM INT HUP; exec mv "$1" "$2" ) 2>/dev/null; }
+
+back() {                                      # ended while it held a message: the message waits again, nobody is woken
+  trap '' TERM INT HUP                        # one end is enough: a second one here would move the message twice
+  [ "$handed" = 1 ] && exit 2
+  if [ -n "$holding" ]; then move "$holding" "$dir/new/${holding##*/}"; holding=""; fi
+  exit 0
+}
+trap back TERM INT HUP
+
+valid()    { case "$1" in ''|*[!A-Za-z0-9_-]*) return 1 ;; esac; [ "${#1}" -le 80 ]; }
+valid_id() { case "$1" in ''|.*|*[!A-Za-z0-9_.-]*) return 1 ;; esac; [ "${#1}" -le 80 ]; }
+
+born() {                                      # a process's start time (clock ticks since boot), or fails: it is gone
+  local s=""
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  { IFS= read -r s < "/proc/$1/stat"; } 2>/dev/null || return 1
+  s="${s##*) }"                               # past «pid (name) »: the name may hold spaces
+  # shellcheck disable=SC2086
+  set -- $s
+  [ -n "${20:-}" ] || return 1
+  printf '%s' "${20}"
+}
+
+take_one() {                                  # $took: the path of the message it took (now in taken/), or fails
+  local f t
+  took=""
+  for f in "$dir/new/"*.msg; do
+    [ -e "$f" ] || continue                   # nothing waits — or this one was withdrawn since the list was read: the
+    t="$dir/taken/${f##*/}"                   # next (it was `return 1`, which left the ones after it waiting a stop more)
+    [ -e "$t" ] && continue                   # a name already taken is never taken again
+    late=0; trap 'late=1' TERM INT HUP        # the rename and «this hook holds it» are one step to an end by signal
+    if move "$f" "$t"; then holding="$t"; took="$t"; fi
+    trap back TERM INT HUP
+    [ "$late" = 1 ] && back                   # the end that came meanwhile, now: what it holds goes back
+    [ -n "$took" ] && return 0                # else another taker, or a withdraw, won this one: the next
+  done
+  return 1
+}
+
+hand() {                                      # the one way a message leaves: whole, on stderr, exit 2 — or it goes back
+  if [ ! -s "$1" ]; then                      # no words in it: nobody is continued or woken with nothing to say
+    trap 'late=1' TERM INT HUP                # (nothing below waits on anyone: an end changes nothing any more)
+    move "$1" "$dir/withdrawn/${1##*/}"; holding=""; exit 0
+  fi
+  # The print is NOT kept from an end: a reader that stopped reading would hold a deaf hook for good. An end during
+  # it ends `cat`, and the message goes back; printed whole, `handed` is written FIRST, so no end finds a message
+  # that is neither held nor handed (it was `holding=""; handed=1` — between the two it was lost, and the hook ended 0).
+  if cat "$1" >&2 2>/dev/null; then handed=1; holding=""; exit 2; fi
+  trap 'late=1' TERM INT HUP
+  move "$1" "$dir/new/${1##*/}"; holding=""
+  exit 0
+}
+
+state_of() {                                  # where a message id stands; looked for along the way a message moves,
+  local name="" pass                          # twice: one that moved meanwhile is met at its next place
+  [ -d "$dir/ids/$1" ] || { printf 'none'; return; }
+  [ -e "$dir/ids/$1/void" ] && { printf 'void'; return; }
+  { read -r name < "$dir/ids/$1/name"; } 2>/dev/null || true
+  if [ -n "$name" ]; then
+    for pass in 1 2; do
+      [ -e "$dir/tmp/$name" ] && { printf 'flying %s' "$name"; return; }
+      [ -e "$dir/new/$name" ] && { printf 'new %s' "$name"; return; }
+      [ -e "$dir/taken/$name" ] && { printf 'taken %s' "$name"; return; }
+      [ -e "$dir/withdrawn/$name" ] && { printf 'withdrawn %s' "$name"; return; }
+    done
+  fi
+  printf 'gone'                               # claimed, and its words are nowhere: swept, or removed by hand
+}
+
+claim() {                                     # claim <id> <file> <words>: the id's one claim, whole at once → 0, or 1
+  local c="$dir/tmp/claim.$$.$1"              # when the id is claimed already (the folder left behind is removed)
+  mkdir "$c" 2>/dev/null && printf '%s\n' "$3" > "$c/$2" 2>/dev/null && mv -T "$c" "$dir/ids/$1" 2>/dev/null && return 0
+  rm -f -- "$c/$2" 2>/dev/null; rmdir "$c" 2>/dev/null
+  return 1
+}
+
+valid "$sid" || { [ "$verb" = "rewake" ] || [ "$verb" = "take" ] || echo "driver-inbox: a session id, please (letters, digits, - and _)" >&2
+                  [ "$verb" = "rewake" ] || [ "$verb" = "take" ] && exit 0; exit 64; }
+dir="$BOX/$sid"
+
+case "$verb" in
+  rewake)
+    [ -d "$dir/new" ] || exit 0               # no inbox: this hook is not here
+    [ -p "$dir/poke" ] || exit 0              # no FIFO: no waiter (opening a plain file here would spin)
+    exec 3<>"$dir/poke" || exit 0             # open BEFORE the first look: no lost wake
+    me="$(born "$$")" || exit 0
+    parent="$PPID"; pborn="$(born "$parent")" || exit 0
+    printf '%s %s %s %s\n' "$$" "$me" "$parent" "$pborn" > "$dir/tmp/waiter.$$" && mv -f "$dir/tmp/waiter.$$" "$dir/waiter" || exit 0
+    printf '\n' >&3                           # the waiter of an earlier stop wakes, reads another pid and leaves
+    while :; do
+      owner=""; { read -r owner _ < "$dir/waiter"; } 2>/dev/null || true
+      [ "$owner" = "$$" ] || { printf '\n' >&3; exit 0; }       # a poke it may have eaten goes on to the newer one
+      [ "$(born "$parent" || true)" = "$pborn" ] || exit 0      # the session that started this hook is gone
+      if take_one; then hand "$took"; fi
+      read -r -t 30 -u 3 _ || true
+    done
+    ;;
+  take)
+    [ -d "$dir/new" ] || exit 0
+    if take_one; then hand "$took"; fi
+    exit 0
+    ;;
+  open)
+    mkdir -p "$dir/new" "$dir/taken" "$dir/withdrawn" "$dir/tmp" "$dir/ids" 2>/dev/null
+    [ -d "$dir/new" ] && [ -d "$dir/ids" ] || { echo "driver-inbox: could not make $dir" >&2; exit 73; }
+    [ -p "$dir/poke" ] || mkfifo "$dir/poke" 2>/dev/null || true
+    # What was settled more than a week ago goes, the id together with its words: a person's words do not stay here
+    # for good. A message that still WAITS is never swept, and neither is its id (the second reader: an id swept alone
+    # left its message both «void» and handed). Then what a dead put left in tmp/.
+    find "$dir/ids" -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null | while IFS= read -r d; do
+      name=""; { read -r name < "$d/name"; } 2>/dev/null || true
+      if [ -n "$name" ]; then
+        [ -e "$dir/new/$name" ] && continue
+        rm -f -- "$dir/taken/$name" "$dir/withdrawn/$name" "$dir/tmp/$name" 2>/dev/null
+      fi
+      rm -f -- "$d/name" "$d/void" 2>/dev/null; rmdir -- "$d" 2>/dev/null
+    done
+    find "$dir/tmp" -mindepth 1 -mtime +7 -delete 2>/dev/null || true
+    echo "open $sid"
+    ;;
+  put)
+    id="${3:-}"; bytes="${4:-}"; src="${5:-}"
+    valid_id "$id" || { echo "driver-inbox: a message id, please (letters, digits, . - and _)" >&2; exit 64; }
+    case "$bytes" in ''|*[!0-9]*) echo "driver-inbox put <session> <id> <bytes> <file|->: the bytes, please" >&2; exit 64 ;; esac
+    [ -n "$src" ] || { echo "driver-inbox put <session> <id> <bytes> <file|->" >&2; exit 64; }
+    [ -d "$dir/new" ] && [ -d "$dir/ids" ] || { echo "driver-inbox: this session has no inbox — nothing put" >&2; exit 66; }
+    if [ -d "$dir/ids/$id" ]; then echo "have $(state_of "$id")"; exit 0; fi   # seen before: nothing is written
+    name="$(date +%s%N)-$id.msg"
+    if [ "$src" = "-" ]; then cat > "$dir/tmp/$name"; else cp -- "$src" "$dir/tmp/$name" 2>/dev/null; fi
+    size="$(stat -c %s "$dir/tmp/$name" 2>/dev/null || echo none)"
+    if [ "$size" != "$bytes" ] || [ "$size" = 0 ]; then       # cut on its way (its sender died mid-stream), or empty:
+      rm -f -- "$dir/tmp/$name"                               # nothing is claimed, so nothing is left to settle
+      echo "driver-inbox: the message came as $size bytes, not the $bytes it was sent as — nothing put" >&2; exit 75
+    fi
+    if ! claim "$id" name "$name"; then                       # the words are whole in tmp/: now the id, once
+      rm -f -- "$dir/tmp/$name"
+      [ -d "$dir/ids/$id" ] || { echo "driver-inbox: could not write in $dir/ids — nothing put" >&2; exit 74; }
+      echo "have $(state_of "$id")"; exit 0                   # claimed meanwhile: another put of it, or a withdraw
+    fi
+    # the landing is one rename, tmp/ → new/, against a withdraw's tmp/ → withdrawn/: one of the two wins
+    if ! mv "$dir/tmp/$name" "$dir/new/$name" 2>/dev/null; then echo "have $(state_of "$id")"; exit 0; fi
+    # the poke: a FIFO opened read-write never blocks; with no waiter holding it the byte goes with this process
+    if [ -p "$dir/poke" ]; then { exec 4<>"$dir/poke" && printf '\n' >&4; exec 4>&-; } 2>/dev/null; fi
+    echo "put $name"
+    ;;
+  withdraw)
+    id="${3:-}"
+    valid_id "$id" || { echo "driver-inbox: a message id, please (letters, digits, . - and _)" >&2; exit 64; }
+    [ -d "$dir/ids" ] && [ -d "$dir/tmp" ] || { echo "void"; exit 0; }       # no inbox: nothing was put, and a put would be refused
+    if [ ! -d "$dir/ids/$id" ]; then                          # never put: the id is claimed void, so it never will be
+      if claim "$id" void 1; then echo "void"; exit 0; fi
+      [ -d "$dir/ids/$id" ] || { echo "driver-inbox: could not write in $dir — not settled" >&2; exit 74; }
+    fi                                                        # …a put claimed it in that moment: settled below
+    [ -e "$dir/ids/$id/void" ] && { echo "void"; exit 0; }
+    name=""; { read -r name < "$dir/ids/$id/name"; } 2>/dev/null || true
+    [ -n "$name" ] || { echo "gone"; exit 0; }
+    n=0
+    while [ "$n" -lt 3 ]; do                                  # along the way it moves; thrice, for one that moved meanwhile
+      if mv "$dir/tmp/$name" "$dir/withdrawn/$name" 2>/dev/null; then echo "withdrawn $name"; exit 0; fi
+      if mv "$dir/new/$name" "$dir/withdrawn/$name" 2>/dev/null; then echo "withdrawn $name"; exit 0; fi
+      [ -e "$dir/taken/$name" ] && { echo "taken $name"; exit 0; }
+      [ -e "$dir/withdrawn/$name" ] && { echo "withdrawn $name"; exit 0; }
+      n=$(( n + 1 ))
+    done
+    echo "gone"
+    ;;
+  state)
+    id="${3:-}"
+    valid_id "$id" || { echo "driver-inbox: a message id, please (letters, digits, . - and _)" >&2; exit 64; }
+    state_of "$id"; echo
+    ;;
+  waiting)
+    for f in "$dir/new/"*.msg; do
+      [ -e "$f" ] || continue
+      n="${f##*/}"; n="${n%.msg}"; echo "${n#*-}"
+    done
+    ;;
+  status)
+    pid=none; alive=0; b=""; pp=""; pb=""
+    if [ -r "$dir/waiter" ]; then { read -r pid b pp pb < "$dir/waiter"; } 2>/dev/null || true; fi
+    case "$pid" in
+      ''|*[!0-9]*) pid=none ;;
+      *) if [ -n "$b" ] && [ -n "$pb" ] && [ "$(born "$pid" || true)" = "$b" ] && [ "$(born "$pp" || true)" = "$pb" ]; then alive=1; fi ;;
+    esac
+    n=0; for f in "$dir/new/"*.msg; do [ -e "$f" ] && n=$(( n + 1 )); done
+    stop=0; [ -e "$dir/stop" ] && stop="$(stat -c %Y "$dir/stop" 2>/dev/null || echo 0)"
+    fifo=0; [ -p "$dir/poke" ] && fifo=1
+    echo "waiter=$pid alive=$alive waiting=$n stop=$stop fifo=$fifo"
+    ;;
+  *) echo "driver-inbox open|put|withdraw|state|waiting|status|rewake|take <session> …" >&2; exit 64 ;;
+esac
+exit 0

@@ -359,13 +359,19 @@ class Matching(unittest.TestCase):
         self.assertFalse(ops.wary("שלח מייל ל dana@example.com"))
 
     def test_a_huge_paste_is_measured_in_linear_time(self):
-        # about 1 s on an idle HP (0.94 s, 2026-10-22); inside gates.sh, under load 5 on 6 cores, it passed
-        # 3 s once. A quadratic matcher would take minutes on these 60,000 words, so 10 s still tells.
+        # The matcher's own CPU on a paste of ~340 KB, all distinct words, against half of it: about 2 for a linear
+        # matcher, about 4 for a quadratic one, whatever the machine is doing and however many operatives there are. A
+        # clock was asked before («under 10 s»), and it told the machine's load: 27 s on the HP at load 38 (2026-12-18),
+        # 20 s on the Dell's runner (2026-12-22, DGO-3520), for about a second of CPU.
         import time
-        text = " ".join(f"מילה{i} word{i}" for i in range(30000))           # ~340 KB, all distinct
-        t = time.time()
-        ops.find(text, self.ops)
-        self.assertLess(time.time() - t, 10.0)
+
+        def cpu(words):
+            text = " ".join(f"מילה{i} word{i}" for i in range(words))
+            t = time.process_time()
+            ops.find(text, self.ops)
+            return time.process_time() - t
+        cpu(1000)                                                          # what is built once is built here
+        self.assertLess(min(cpu(30000) for _ in range(2)), 3 * min(cpu(15000) for _ in range(2)))
 
     def test_match_many_in_one_call(self):
         got = ops.match_many(["יש מיילים חדשים?", "תן לי 1000 מילים על אהבה"], self.ops,

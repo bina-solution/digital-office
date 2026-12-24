@@ -38,6 +38,8 @@ class FakeRedis:
                 out.append([(v or {}).get(f) for f in c[2:]])
             elif op == "XREVRANGE":
                 out.append(v or [])
+            elif op == "LINDEX":
+                out.append(v[int(c[2])] if v else None)
             else:
                 raise AssertionError(op)
         return out

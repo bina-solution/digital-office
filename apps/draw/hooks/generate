@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#: generate <prompt…> — draw one 512×512 image from the words (writes; minutes — about 6 on the Dell's GPU, cold):  ./dgo draw generate חתול על גג
+# The verb the app's manifest declares for this op (app.json ops → verb): `./dgo draw api` listed it and nothing
+# answered it («unknown: dgo draw generate», examplen 2026-12-18). It is the same request, made inside the office's network.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"    # UTF-8 io for python (it prints the Hebrew prompt back), and npath (G10)
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+[ $# -ge 1 ] || { sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 2; }
+# the words go through python as one JSON string: no quote in them meets a shell
+BODY="$(python3 -c 'import json,sys; print(json.dumps({"prompt": " ".join(sys.argv[1:])}, ensure_ascii=False))' "$@")"
+. "${SCRIPT_DIR}/../where.sh"      # here, or the office the herd draws on (the Dell's GPU)
+exec python3 "$(npath "${REPO_ROOT}/scripts/remote.py")" "${DRAW_AT}" "${DRAW_ALIAS}" /api/generate -X POST -H "Content-Type: application/json" --data-raw "${BODY}" --timeout 1800

@@ -69,7 +69,13 @@ def _state() -> dict:
         return {}
 
 
+#: an app's former id → the app it became. A linked office that has not taken the change still serves it under the old
+#: id, and this checkout has the new one's manifest alone (DGO-3933, DGO-4081).
+FORMER_IDS = {"bina-ds": "azaria"}
+
+
 def _manifest(app_id: str) -> dict:
+    app_id = FORMER_IDS.get(app_id, app_id)
     for base in ("apps", "platform-base", "instances"):   # instances/: an app's further copies (DGO-1920)
         p = REPO / base / app_id / "app.json"
         try:
@@ -79,9 +85,13 @@ def _manifest(app_id: str) -> dict:
     return {}
 
 
+#: The capability an office's own agent answers by.
+OFFICE_AGENT = "office-agent"
+
+
 def _agent_port(manifest: dict) -> int:
     for c in manifest.get("capabilities") or []:
-        if c.get("name") == "office-agent" and c.get("interface") == "agent.v1":
+        if c.get("name") == OFFICE_AGENT and c.get("interface") == "agent.v1":
             m = re.match(r"https?://[^:/]+:(\d+)", str(c.get("endpoint") or ""))
             if m:
                 return int(m.group(1))
@@ -91,6 +101,10 @@ def _agent_port(manifest: dict) -> int:
 def _local_provider() -> Optional[dict]:
     """The enabled app of THIS office providing office-agent/agent.v1: {app, service, port}."""
     state = (REPO / "platform.state.yaml").read_text(encoding="utf-8")
+    # the agent ran as bina-ds; a state that still says so is azaria's, as the compiler reads it (reconcile.py
+    # LEGACY_APP_IDS) — hooks/migrate rewrites the line once azaria is up (DGO-4070)
+    if (REPO / "apps/azaria/app.json").exists() and not re.search(r"^\s+azaria:", state, re.M):
+        state = re.sub(r"^(\s+)bina-ds:", r"\1azaria:", state, flags=re.M)
     for manifest in sorted(list(REPO.glob("apps/*/app.json")) + list(REPO.glob("platform-base/*/app.json"))):
         j = json.loads(manifest.read_text(encoding="utf-8"))
         for c in j.get("capabilities") or []:
@@ -140,7 +154,8 @@ def _registry_blocks() -> list[dict]:
             "apps": []})
         entry["apps"].append({"app": d.get("app"), "alias": d.get("alias"),
                               "agent_api_port": d.get("agent_api_port"), "port": d.get("port"),
-                              "link_port": d.get("link_port"), "host": d.get("host")})
+                              "link_port": d.get("link_port"),
+                              "host": d.get("host") or (d.get("door") or {}).get("host")})
     return list(offices.values())
 
 
@@ -450,7 +465,7 @@ def _vault_provider(office: str = "") -> Optional[dict]:
         if not (addr and port):
             continue
         alias = str(sec.get("alias") or appid or "bina")
-        return {"app": appid or "bina-ds", "alias": alias,
+        return {"app": appid or "azaria", "alias": alias,
                 "port": port, "service": f"dgo-serve-{sec.get('office')}-{appid}",
                 # never through `_relay`: this port is the PEER's published one, and on this office's link
                 # proxy that number may be another peer's listener (`apply_plan` moves ours) — only the
@@ -502,9 +517,13 @@ def remote_provider(office: str = "", app: str = "") -> Optional[dict]:
             return bool(m) and not any(c.get("interface") == "agent.v1" for c in m.get("capabilities") or [])
         apps = [a for a in (entry.get("apps") or []) if isinstance(a, dict)
                 and (str(a.get("app") or "").strip() == want_app if want_app else not _not_agent(a))]
-        apps.sort(key=lambda a: 0 if any(c.get("name") == "office-agent" and c.get("interface") == "agent.v1"
-                                         for c in _manifest(str(a.get("app") or "")).get("capabilities") or [])
-                  else 2 if not _manifest(str(a.get("app") or "")) else 1)
+        # An office that has not taken the azaria app yet serves its Azaria as bina-ds (FORMER_IDS): it is that office's
+        # agent, before any other agent app.
+        def _rank(a) -> int:
+            m = _manifest(str(a.get("app") or ""))
+            names = {c.get("name") for c in m.get("capabilities") or [] if c.get("interface") == "agent.v1"}
+            return 0 if OFFICE_AGENT in names else 1 if m else 2
+        apps.sort(key=_rank)
         for app in apps:
             aid = str(app.get("app") or "").strip()
             alias = str(app.get("alias") or aid).strip()
@@ -512,6 +531,7 @@ def remote_provider(office: str = "", app: str = "") -> Optional[dict]:
             if not port:
                 api = app.get("api") or {}
                 port = int(api.get("port") or 0) if isinstance(api, dict) else 0
+            named = bool(port)
             port = port or _agent_port(_manifest(aid))
             if not (off and addr and aid and port):
                 continue
@@ -523,10 +543,15 @@ def remote_provider(office: str = "", app: str = "") -> Optional[dict]:
             link_port = int(app.get("link_port") or entry.get("link_port") or 0)
             rpc = {"office": off, "alias": alias, "address": addr, "port": link_port,
                    "host": str(app.get("host") or f"{alias}.localhost")} if link_port else None
+            if rpc and not named and not want:
+                continue        # with no office named the caller dials a port (_served_provider), and this one has none
             return {"app": aid, "alias": alias, "port": port,
                     "service": f"dgo-serve-{off}-{alias}", "url": _link_url(alias, off, addr, port),
                     "served_by": off, "instances": cands, "instance": cands[0], "from": "state",
-                    **({"rpc": rpc} if rpc else {})}
+                    # On a link with one door, a row that names no agent port has no listener for it here, and the
+                    # manifest's port on this side of the link is whichever pair took it first: on 2026-12-22
+                    # bina.exampleu:3081 led to the MacBook. Such an agent is never dialled by port (Client._doorless).
+                    **({"rpc": rpc, **({} if named else {"doorless": True})} if rpc else {})}
     # The state block is the primary answer; the credential plane is the fallback that works on a
     # machine whose compiler has not caught up (see _vault_provider) — for the office agent only.
     return None if want_app else _vault_provider(office)
@@ -806,7 +831,7 @@ def _turns_of(v: dict):
 
 
 def harness_summary(s: dict) -> dict:
-    """One harness session as agent.v1's row — the adapter's `summary()` (apps/bina-ds/adapter/server.mjs)."""
+    """One harness session as agent.v1's row — the adapter's `summary()` (apps/azaria/adapter/server.mjs)."""
     v = ((s.get("projections") or {}).get("values")) or {}
     goal = (v.get("goal") or {}).get("goal")
     inbox = v.get("inbox") or {}
@@ -913,7 +938,7 @@ class HarnessFallback:
     this office's network (the relay the client already uses when this process is not on it).
 
     WHAT. The verbs that operate an office: list, show, new, send, log, wait, rename, cancel, and follow — each
-    translated as the adapter translates it (apps/bina-ds/adapter/server.mjs), so the CLI renders the same thing.
+    translated as the adapter translates it (apps/azaria/adapter/server.mjs), so the CLI renders the same thing.
     Reading the log is `session/page` against the newest sequence number, found by probing (the page refuses a
     sequence the log does not hold, and -1 is the empty cut); following is that read, repeated, because live tokens
     need the harness's websocket, which an HTTP door does not carry. Files, models, goals and the rest answer that
@@ -930,6 +955,8 @@ class HarnessFallback:
         self.base, self.host, self.office, self.why, self.timeout = base.rstrip("/"), host, office, why, timeout
         self._items: Optional[list] = None
         self._listed_at = 0.0
+        #: the harness answered at least one call of this run
+        self.answered = False
         #: per session, the newest sequence BEFORE this run prompted it: a follow that opens right after a send starts
         #: there, so the turn the send began is seen from its start (it may have started before the follow looked)
         self._marks: dict = {}
@@ -944,6 +971,7 @@ class HarnessFallback:
                                               "Origin": f"http://{self.host}"})
         try:
             with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
+                self.answered = True
                 return (json.loads(r.read() or b"{}") or {}).get("result") or {}
         except urllib.error.HTTPError as e:
             raise AgentError(f"{self.office}'s harness answered HTTP {e.code} to {method} through its app door "
@@ -1194,6 +1222,49 @@ class HarnessFallback:
                 yield {"event": e["type"], "data": e, "id": str(ev.get("seq"))}
 
 
+#: how long a door may take to accept a connection. The kernel accepts it, not the agent, so a busy agent is not cut
+#: short; only an address that is gone takes this long. The answer itself gets the run's whole timeout.
+#: 35, not 30: the kernel's own retries go out after about 1, 3, 7, 16 and 32 s.
+CONNECT_S = 35.0
+
+
+class NeverOpened(TimeoutError):
+    """The connection itself was never accepted (no answer, no route), so nothing was sent. urllib reports a send that
+    timed out the same way as a connection that did."""
+
+
+class _Connection(http.client.HTTPConnection):
+    def connect(self) -> None:
+        whole, self.timeout = self.timeout, min(self.timeout or CONNECT_S, CONNECT_S)
+        try:
+            super().connect()
+        except (ConnectionRefusedError, socket.gaierror):
+            raise                                        # they say it themselves
+        except (socket.timeout, TimeoutError) as e:      # two names until python 3.10: the Mac's own is 3.9
+            raise NeverOpened(f"no connection within {self.timeout:.0f}s") from e
+        except OSError as e:
+            raise NeverOpened(str(e)) from e
+        finally:
+            self.timeout = whole
+        self.sock.settimeout(whole)
+
+
+class _Http(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_Connection, req)
+
+
+class _ReadsFollow(urllib.request.HTTPRedirectHandler):
+    """Only a read follows a redirect. A message was taken by whoever redirected it: were the next address dead, it would
+    look as if nothing had been sent."""
+
+    def redirect_request(self, req, *a):
+        return super().redirect_request(req, *a) if req.get_method() in ("GET", "HEAD") else None
+
+
+_OPENER = urllib.request.build_opener(_Http, _ReadsFollow)
+
+
 class Client:
     """One office agent provider, reached over agent.v1.
 
@@ -1242,6 +1313,9 @@ class Client:
         self.explicit_token = bool(token or env_token)
         self.token_source = "flag/env" if self.explicit_token else ("cache" if entry.get("token") else "none")
         self.fallback: Optional[HarnessFallback] = None
+        #: a call of this run reached the agent's own door, or may have (refused_unheard): anything but a door the link
+        #: says is not there, a token refused, and a connection that never opened
+        self.reached = False
 
     # ── a linked office whose agent door is not served (r030-204)
     def _fall_back(self, why: str) -> bool:
@@ -1258,12 +1332,33 @@ class Client:
                          f"through the link's app door ({HARNESS_VERBS})\n")
         return True
 
+    def _doorless(self, health: bool = False) -> bool:
+        """The office's row names no agent port (remote_provider's `doorless`): its harness answers from the first call,
+        and nothing is dialled at the manifest's port, which on this side may be another office's. True once the
+        harness is the one to ask; `health` is about the agent's own door, and it has none."""
+        if not (self.office and not self.explicit_url and (self.provider_cache or {}).get("doorless")):
+            return False
+        why = "its line on this link names no agent port"
+        if not health and self._fall_back(why):
+            return True
+        raise AgentError(f"{self.office}'s agent has no door here: {why}", 3)
+
+    def refused_unheard(self, e: AgentError) -> bool:
+        """The linked office's app door does not know this caller (401) or does not take the call (405), and no call of
+        this run can have reached its agent, through either door: nothing ran there, so the same command may be run
+        another way (cli.main). A `send -F` whose message the agent's own door took and whose follow was then refused
+        is NOT that: run again, it would send twice. A 403 is that office's «no», and it is kept."""
+        return bool(self.fallback and not self.explicit_url and not self.reached and not self.fallback.answered
+                    and e.http in (401, 405))
+
     @staticmethod
     def _door_unserved(e: urllib.error.HTTPError) -> bool:
-        """The LINK answered for the agent's door: the office is there, the door is not (`X-Dgo-Door: app-down`,
-        apps/dgo-extend/link-proxy.py). An answer from the agent itself — whatever its status — never is: a
-        message it took must not be sent twice."""
-        return e.code == 502 and str((e.headers or {}).get("X-Dgo-Door") or "") == "app-down"
+        """The LINK answered for the agent's door, and nothing reached the agent (`X-Dgo-Door`,
+        apps/dgo-extend/link-proxy.py): `app-down` — the office is there, the app is not; `unreachable` — its
+        connection to the door never opened, which is what an office that serves its agent's screen and no agent port
+        answers. An answer from the agent itself — whatever its status — never is: a message it took must not be sent
+        twice."""
+        return e.code == 502 and str((e.headers or {}).get("X-Dgo-Door") or "") in ("app-down", "unreachable")
 
     def _via_fallback(self, method: str, path: str, body=None, raw: Optional[bytes] = None):
         if raw is not None:
@@ -1307,11 +1402,13 @@ class Client:
         if stream:
             headers["accept"] = "text/event-stream"
         req = urllib.request.Request(self.url + path, data=data, method=method, headers=headers)
-        return urllib.request.urlopen(req, timeout=timeout or self.timeout)
+        return _OPENER.open(req, timeout=timeout or self.timeout)
 
     def call(self, method: str, path: str, body=None, raw: Optional[bytes] = None, content_type: Optional[str] = None,
              timeout: Optional[float] = None, _retry: bool = True):
         if self.fallback and path.split("?")[0] != "/v1/health":
+            return self._via_fallback(method, path, body, raw)
+        if self._doorless(health=path.split("?")[0] == "/v1/health"):
             return self._via_fallback(method, path, body, raw)
         if path != "/v1/health":
             try:
@@ -1323,12 +1420,14 @@ class Client:
                 raise
         try:
             with self._request(method, path, body, raw, content_type, timeout) as r:
+                self.reached = self.reached or path.split("?")[0] != "/v1/health"
                 text = r.read()
                 return json.loads(text or b"{}")
         except urllib.error.HTTPError as e:
             # `health` asks about the AGENT door itself: it is answered by that door (or its absence), never elsewhere
             usable = path.split("?")[0] != "/v1/health"
-            if usable and self._door_unserved(e) and self._fall_back(f"the link answered {e.code} app-down for it"):
+            self.reached = self.reached or (usable and e.code != 401 and not self._door_unserved(e))
+            if usable and self._door_unserved(e) and self._fall_back(f"the link answered {e.code} {e.headers.get('X-Dgo-Door')} for it"):
                 return self._via_fallback(method, path, body, raw)
             try:
                 err = json.loads(e.read())
@@ -1354,8 +1453,10 @@ class Client:
             raise AgentError(f"{err.get('error') or e.reason}", code, http=e.code, detail=err.get("code"))
         except urllib.error.URLError as e:
             # Never connected — nothing reached the agent. urllib also wraps an error raised while SENDING in URLError,
-            # so a write goes the other way only on a connection that never opened (refused, or a name that did not resolve).
-            never = isinstance(e.reason, (ConnectionRefusedError, socket.gaierror))
+            # so a write goes the other way only on a connection that never opened (refused, no answer to the connection
+            # itself, or a name that did not resolve).
+            never = isinstance(e.reason, (ConnectionRefusedError, socket.gaierror, NeverOpened))
+            self.reached = self.reached or not never
             # THE CACHED DOOR MOVED (DGO-3933): the cache keeps the URL the office's agent had at the last login, and only
             # a 401 refreshed it — so when `office-agent` passed from bina-ds to azaria, a shell whose cache said
             # http://bina-ds:3081 kept asking a name that no longer resolves (the cut-over's own check read «0 sessions»
@@ -1373,22 +1474,23 @@ class Client:
                     return self.call(method, path, body, raw, content_type, timeout, _retry=False)
             if path.split("?")[0] != "/v1/health" and (method == "GET" or never) and self._fall_back(f"{self.url} unreachable ({e.reason})"):
                 return self._via_fallback(method, path, body, raw)
-            raise AgentError(f"provider unreachable at {self.url} ({e.reason}) — is the office up? try: dgo agent doctor", 3)
+            raise AgentError(f"provider unreachable at {self.url} ({e.reason}) — is the office up? try: dgo azaria doctor", 3)
         except (socket.timeout, TimeoutError):
             raise AgentError(f"no answer from {self.url}{path} within {timeout or self.timeout:.0f}s — the engine is overloaded "
                              "or the harness is busy; retry, or raise --timeout", 3)
         except (http.client.HTTPException, ConnectionError, OSError) as e:
             # a port that accepts and then drops (a forwarder whose far end is gone) shows up here. A READ may go to the
             # harness instead; a write may already have reached the agent, so it is not sent a second way.
+            self.reached = True
             if method == "GET" and path.split("?")[0] != "/v1/health" and self._fall_back(f"{self.url} dropped the connection ({type(e).__name__})"):
                 return self._via_fallback(method, path, body, raw)
             raise AgentError(f"the connection to {self.url} dropped before an answer ({type(e).__name__}) — "
-                             "the provider's port is not being served on this host; try: dgo agent doctor", 3)
+                             "the provider's port is not being served on this host; try: dgo azaria doctor", 3)
 
     # ── server-sent events
     def events(self, path: str) -> Iterator[dict]:
         """Yield {'event','data','id'} per SSE message, until the server ends the stream."""
-        if self.fallback:
+        if self.fallback or self._doorless():
             yield from self.fallback.events(path)
             return
         try:
@@ -1401,7 +1503,7 @@ class Client:
         try:
             resp = self._request("GET", path, timeout=None, stream=True)
         except urllib.error.HTTPError as e:
-            if self._door_unserved(e) and self._fall_back(f"the link answered {e.code} app-down for it"):
+            if self._door_unserved(e) and self._fall_back(f"the link answered {e.code} {e.headers.get('X-Dgo-Door')} for it"):
                 yield from self.fallback.events(path)
                 return
             resp = None
@@ -1417,7 +1519,7 @@ class Client:
                     raise AgentError(f"the connection to {self.url} failed after a fresh token ({type(gone).__name__})", 3)
             if resp is None:
                 if ((e.code == 401 and self._fall_back("its agent door refused this office's token (401)"))
-                        or (self._door_unserved(e) and self._fall_back(f"the link answered {e.code} app-down for it"))):
+                        or (self._door_unserved(e) and self._fall_back(f"the link answered {e.code} {e.headers.get('X-Dgo-Door')} for it"))):
                     yield from self.fallback.events(path)
                     return
                 raise AgentError(f"{e.reason}", {404: 4, 401: 5}.get(e.code, 1), http=e.code)
@@ -1430,8 +1532,9 @@ class Client:
             if self._fall_back(f"{self.url} dropped the connection ({type(e).__name__})"):
                 yield from self.fallback.events(path)
                 return
-            raise AgentError(f"the connection to {self.url} dropped before the stream opened ({type(e).__name__}); try: dgo agent doctor", 3)
+            raise AgentError(f"the connection to {self.url} dropped before the stream opened ({type(e).__name__}); try: dgo azaria doctor", 3)
         ev, data, eid = None, [], None
+        self.reached = True
         with resp:
             for line in resp:
                 line = line.decode("utf-8", "replace").rstrip("\r\n")

@@ -210,14 +210,13 @@ svg.i.sm{width:16px;height:16px}
 .row .t .pinmark{color:var(--olive-d);margin-inline-end:4px;vertical-align:-2px}
 /* a conversation's «⋯» menu sits at the end of its TITLE's line: on hover or on the open one at a desk, always on a
    phone. It sat at the bottom corner, where the engine line is short and it stood alone — a line of its own that read as
-   stray dots on every row (group msg 3631, the owner's photo). */
+   stray dots on every row (group msg 3631, the owner's photo). Its middle is the title's middle at every text size: the
+   row's padding and half a line of the title's own size, less half the button. */
 .rowwrap{position:relative}
-.rmenu{position:absolute;inset-inline-end:4px;top:5px;width:30px;height:30px;color:var(--muted);opacity:0}
+.rmenu{position:absolute;inset-inline-end:4px;font-size:14px;top:calc(9px + .75em - 15px);width:30px;height:30px;color:var(--muted);opacity:0}
 .rowwrap:hover .rmenu,.rmenu:focus-visible,.rowwrap:has(.row[aria-current="true"]) .rmenu{opacity:1}
 /* no `@media (hover:none){opacity:1}`: that drew the dots on every row of a phone, and they read as stray punctuation
    (group msg 3631). A phone opens the same menu with a long press on the row (app.js). */
-.sheet.small{width:min(380px,100%)}
-.sheet h3 .ttl1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 /* back to the end of the conversation, floating over its bottom edge (no layout shift: its margins net to zero) */
 .tobottom{align-self:center;position:relative;z-index:6;width:36px;height:36px;margin-block:-50px 14px;border-radius:50%;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);display:inline-flex;align-items:center;justify-content:center;color:var(--ink)}
 .tobottom[hidden]{display:none}
@@ -329,6 +328,34 @@ svg.i.sm{width:16px;height:16px}
 /* the work between two texts: one folded row (Claude Code's), its thinking and calls inside */
 .tools.work>button .wl{color:var(--muted)}
 .tools.work.live>button .wl{color:var(--ink)}
+/* a step, opened (DGO-4001): the row is a button; under it the whole of what was asked and of what came back. Long lines
+   wrap — a phone has no room to scroll two ways — and each line of a result takes its own direction, as its words do */
+.tools li.st{display:block}
+.tools li .stb{display:flex;align-items:center;gap:8px;width:100%;min-width:0;min-height:30px;padding:0;color:inherit;text-align:start}
+.tools li .stb .step{flex:1 1 auto}
+.tools li .stb .chev{flex:none;transition:transform .15s}
+.tools li.open .stb .chev{transform:rotate(-90deg)}
+[dir="ltr"] .tools li.st:not(.open) .stb .chev{transform:scaleX(-1)}
+.stbody{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:4px 0 10px}
+.stn{margin:0;display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}
+.stn.file{display:block;font-family:var(--mono);overflow-wrap:anywhere;text-align:left}
+.stx{border:1px solid var(--line);border-radius:var(--r-ctl);overflow:hidden;background:var(--surface)}
+.stx.bad{border-color:var(--plum-line)}
+.stbar{display:flex;align-items:center;justify-content:space-between;padding-inline:12px 4px;background:var(--surface-2);border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--muted)}
+.stx.bad .stbar{color:var(--danger)}
+/* a low bar, and a button the thumb still finds: what it takes is taller than what is drawn */
+.stbar .icbtn{position:relative;width:44px;height:30px;color:var(--muted)}
+.stbar .icbtn::after{content:"";position:absolute;inset:-7px 0}
+.stx pre{margin:0;padding:8px 12px;font:12.5px/1.55 var(--mono);color:var(--ink);white-space:break-spaces;overflow-wrap:anywhere;direction:ltr;text-align:left}
+.stx pre span{display:block}
+.stx.out pre span{unicode-bidi:plaintext;text-align:start}
+.stx.diff pre{padding-inline:0}
+.stx.diff pre span{padding-inline:12px}
+.stx .add{background:var(--ok-soft)}
+.stx .del{background:var(--red-soft)}
+.stx .gap{height:9px;border-block:1px solid var(--line)}
+.stx .more{display:block;width:100%;min-height:36px;border-top:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--info)}
+@media (pointer:coarse){.tools ol{gap:0}.tools li .stb,.stx .more{min-height:44px}}
 .tools li.think{align-items:flex-start}
 .tools li.think .md{font-size:13px;line-height:1.6;color:var(--muted);max-height:260px;overflow:auto}
 .tools .badge{font-size:11px;font-weight:600;color:var(--danger);border:1px solid var(--plum-line);border-radius:999px;padding:0 6px;flex:none}
@@ -367,6 +394,31 @@ svg.i.sm{width:16px;height:16px}
 .note.ask{border:1.5px solid var(--violet)}
 .note.ask b{color:var(--violet)}
 .typing{display:inline-flex;gap:8px;align-items:center;color:var(--muted);font-size:13.5px}
+/* Azaria at work: his line man in the dot's place (DGO-4096; web/lineman.js draws him, app.js seats him). The box is
+   square so his arms have room; its side margins keep the words their distance from the LINE. Empty — a second
+   working row on the screen, or the instant before he is seated — it is the mark itself, standing: 1 × 6 of the
+   engine's 7.5 × 7.5 box, ends 0.27.
+   THE WORDS STAND ON HIS FLOOR (the owner, msg 7707: «מוצמד ללמטה, כאילו על הרצפה שעזריה עומד עליה», not at his
+   middle). He and the words are aligned by the baseline — the last one, so he stands by the last line of words that
+   wrap — and his feet are on it: a flex item with no text has its baseline at its bottom edge, and his floor is 4%
+   above the box's (the mark ends at 6 of the box's -1.2…6.3), so he comes down by that. A row with the dot (Claude's)
+   is not touched.
+   `--font` is the device's own face, and how much of a line is over the baseline differs from face to face. In a
+   status row he asks for 17px over the baseline and the rest of him stands over the row, so such a row is as tall as
+   the face makes it (23.6 to 26.6px in the twelve faces measured) — nothing stands beside it to be compared with.
+   A WORK HEADER does have its like, the finished one, and no distance that is right in one face may place anything
+   in it: it is the same row live and finished, in any face. Only he and the label leave the row's centre for the
+   baseline, and the label is given the header's
+   whole height (its min-height less its padding) with its words centred in it — exactly where a finished header
+   has them. The «+N» and the chevron are not touched at all. He takes 10px of the header, so the label alone decides
+   its height: 30px with him and without. */
+.typing:has(>.lm),.thinking .wl:has(>.lm){align-items:baseline;align-items:last baseline}
+.tools>button>.lm,.tools>button>.lm+.wl{align-self:baseline;align-self:last baseline}
+.tools>button>.lm+.wl{display:inline-flex;align-items:center;min-height:26px}
+.tools>button>.lm{margin-block-start:-18px}
+.lm{display:inline-block;width:28px;height:28px;flex:none;margin-block:-11px -4px;margin-inline:-8px;color:var(--olive-d);transform:translateY(4%)}
+.lm svg{display:block;width:100%;height:100%;overflow:visible}
+.lm:empty::before{content:"";display:block;width:13.33%;height:80%;margin:16% auto 0;border-radius:27%/4.5%;background:currentColor}
 /* the answer went on without a message of the person's (a Stop hook sent it back): one quiet line where it did */
 .cont{align-self:center;font-size:12px;color:var(--muted);border:1px dashed var(--line);border-radius:999px;padding:2px 12px}
 /* the way to the conversation's beginning: a quiet chip above its first loaded message */
@@ -423,7 +475,7 @@ a.place{color:var(--ink);text-decoration:none}
 .cwrap{flex:none;padding:8px 16px calc(8px + env(safe-area-inset-bottom,0px));background:var(--surface)}
 .cwrap .col{padding:0;gap:6px}
 /* ONE column that the composer's own width sets — never its content's: a grid's column grows to its widest item, and
-   two pills that would not shrink pushed send out of the box (the owner's phone, msg 1751; apps/bina-ds/tools/phone-fit.mjs) */
+   two pills that would not shrink pushed send out of the box (the owner's phone, msg 1751; apps/azaria/tools/phone-fit.mjs) */
 .composer{border:1px solid var(--line);border-radius:24px;background:var(--surface);box-shadow:var(--shadow);padding:10px 10px 8px;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
 .composer:focus-within{border-color:var(--olive-line)}
 .composer textarea{border:0;outline:0;resize:none;background:none;font:inherit;color:var(--ink);min-height:46px;max-height:200px;padding:4px 8px;width:100%}
@@ -467,23 +519,18 @@ a.place{color:var(--ink);text-decoration:none}
 .send[disabled]{background:var(--olive-soft);color:var(--olive-line);cursor:default}
 .send.stop{background:var(--ink);color:var(--surface)}
 .send.stop[disabled]{opacity:.45;cursor:default}
-/* the queue of a working conversation (DGO-3502): each message waiting in Azaria's harness, with «עכשיו» (a steer into
-   the running turn) and «הסרה». Above the composer, one line each; words are cut only when the line cannot hold them */
-.qdock[hidden]{display:none}
-.qdock-in{border:1px solid var(--line);border-radius:16px;background:var(--surface-2);padding:6px 10px;display:grid;gap:5px}
-.qdock-in .qhd{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
-.qdock-in .qrow{display:flex;align-items:center;gap:6px;min-width:0}
-.qdock-in .qtext{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--ink)}
-.qdock-in .qnow{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--olive-line);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;flex:none;white-space:nowrap}
-.qdock-in .qnow:hover{border-color:var(--accent)}
-.qdock-in .qdel{width:28px;height:28px;color:var(--muted)}
-.qdock-in .qnow-mark{font-size:12px;color:var(--muted);white-space:nowrap;flex:none}
-/* the stop circle and the steer pill beside send (DGO-3502): «הפרעה» shows while words are typed into a working
-   Azaria conversation — the message goes into the running turn now, instead of waiting in the queue */
-.send[hidden],.steerbtn[hidden]{display:none}
-.steerbtn{display:inline-flex;align-items:center;gap:4px;height:38px;padding:0 12px;border-radius:999px;border:1px solid var(--olive-line);background:var(--olive-soft);color:var(--ink);font:inherit;font-size:13px;font-weight:600;white-space:nowrap;flex:none}
-.steerbtn:hover{border-color:var(--accent)}
-.steerbtn[disabled]{opacity:.55;cursor:default}
+/* the messages that wait for Azaria (DGO-3502, DGO-3521): one strip above the composer, a row for each — its state over
+   its words, then «עכשיו» and the pencil. Words are cut only when the line cannot hold them */
+.qdock[hidden],.send[hidden]{display:none}
+.qdock-in{border:1px solid var(--line);border-radius:16px;background:var(--surface-2);padding-inline:14px 6px;display:grid;max-height:34vh;overflow-y:auto}
+.qrow{display:flex;align-items:center;gap:4px;min-width:0;min-height:48px}
+.qrow+.qrow{border-top:1px solid var(--line)}
+.qwords{flex:1 1 0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);padding-block:5px}
+.qwords small{display:flex;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere;align-items:center;gap:6px;font-size:11.5px;line-height:1.4;color:var(--muted)}
+.qtext{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;line-height:1.5;color:var(--ink)}
+.qnow{flex:none;min-height:44px;padding:0 10px;font-size:13px;font-weight:600;color:var(--info);white-space:nowrap}
+.qback{width:44px;height:44px;color:var(--muted)}
+.qmore{min-height:40px;border-top:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--muted);text-align:start}
 .pill{display:inline-flex;align-items:center;gap:6px;min-height:36px;line-height:1.3;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2);font-size:13px;font-weight:600;max-width:70%;min-width:0}
 .pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pill.static{cursor:default}
@@ -493,14 +540,10 @@ a.place{color:var(--ink);text-decoration:none}
    nothing the screen does not */
 
 /* ── sheets ──────────────────────────────────────────────────────────────────────────────────── */
-.scrim{position:absolute;inset:0;background:var(--scrim);z-index:20;display:flex;align-items:center;justify-content:center;padding:16px}
-/* ONE track that may shrink below its content, the same root as .msg-a: an option's long line is a grid item's min-content,
-   and with the default auto track it drew the sheet's words past the sheet's own box on a phone (found by phone-fit's
-   long-press state, group msg 3631) */
-.sheet{background:var(--surface);border-radius:var(--r-card);box-shadow:var(--shadow-lg);width:min(480px,100%);max-height:86%;overflow:auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-.sheet>*{min-width:0}
-.sheet h3{margin:0;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px}
-.sheet h3 .sp{flex:1}
+/* The sheet itself — its dim, grabber, heights, head and body — is the office's one bottom sheet (bina-sheet.js, the
+   block at the top of app.js, DGO-3875); what is here is only what this screen puts IN it. Its layer stays under the
+   toast (30), as this screen's own sheet was. */
+.app{--bs-z:20}
 .opt{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:center;text-align:start;padding:10px;border-radius:var(--r-ctl);border:1px solid transparent;width:100%}
 .opt:hover{background:var(--surface-2)}
 .opt[aria-checked="true"]{border-color:var(--olive-line);background:var(--olive-soft)}
@@ -529,8 +572,11 @@ details.more summary::-webkit-details-marker{display:none}
 details.more[open] summary .i{transform:rotate(180deg)}
 /* the model sheet (DGO-3871, msg 6480 «מפוזרת»): one fold a connected provider and its models one line each — they
    replace the flat list of two-line options under small «.ogrp» headings; a gateway's companies are folds inside its
-   own («.co»). A row hidden by the search must stay hidden: «.opt» sets its own display */
-.sheet .search{margin:0}
+   own («.co»). A row hidden by the search must stay hidden: «.opt» sets its own display.
+   The search stays at the top of the list while it scrolls (DGO-3875), on a ground of the sheet's own: a spread shadow
+   painted under it, 12px up and 6px around, so rows pass under it and never show in the band above it or at its
+   corners (a ::before would paint over its own border) */
+.bs-body>.search{margin:0;position:sticky;top:0;z-index:1;box-shadow:0 -6px 0 6px var(--surface)}
 .provs{display:grid;gap:8px;min-width:0}
 .provs [hidden]{display:none}
 details.prov{border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface)}
@@ -545,7 +591,16 @@ details.prov .note{font-size:12px;font-weight:500;color:var(--muted)}
 details.prov[open]>summary>.chev,details.co[open]>summary>.chev{transform:rotate(180deg)}
 details.prov>.in{display:grid;gap:2px;padding:0 6px 6px;min-width:0}
 details.co>.in{display:grid;gap:2px;padding-inline-start:8px;min-width:0}
-.provs .opt.c{grid-template-columns:minmax(0,1fr) auto;min-height:40px;padding:6px 10px}
+.provs .opt.c{grid-template-columns:minmax(0,1fr) auto auto;min-height:40px;padding:6px 10px}
+.provs .opt.c>.ck{grid-column:3}
+.provs .opt.c .nm.two{display:grid;gap:1px;white-space:normal;line-height:1.3}
+.provs .opt.c .nm.two>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.provs .opt.c .nm.two b{font-weight:500}
+.provs .opt.c .nm.two small{margin:0;color:var(--muted);font-size:12.5px;font-weight:400}
+.provs .pn small{color:var(--muted);font-weight:400}
+.provs .lvl:not([hidden]){display:grid;gap:4px;padding:2px 10px 10px;min-width:0}
+.provs .lvl-n{font-size:12.5px;color:var(--muted)}
+.provs .opt.c .sc{min-width:26px;text-align:center;font-size:12.5px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
 .provs .opt.c .nm{font-weight:500;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (pointer:coarse){.provs .opt.c,details.co>summary{min-height:44px}}   /* a thumb's 44 (G132); a mouse keeps the denser 40/36 */
 .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r-ctl);overflow:hidden}
@@ -553,6 +608,40 @@ details.co>.in{display:grid;gap:2px;padding-inline-start:8px;min-width:0}
 .facts small{font-size:11px;color:var(--muted)}
 .facts span{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
 .why{font-size:13px;color:var(--muted);margin:0}
+/* עזריה לייב (DGO-4099): the switch, the slot now, the hundred slots */
+.live-switch{display:flex;align-items:center;gap:12px;width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);color:inherit;font:inherit;text-align:start;cursor:pointer;min-height:56px}
+.live-switch:hover{background:var(--olive-soft)}
+.live-switch[disabled]{opacity:.6;cursor:progress}
+.live-switch .who{flex:1;min-width:0;display:grid;gap:2px;line-height:1.3}
+.live-switch .who b{font-size:15px}
+.live-switch .who small{font-size:12px;color:var(--muted)}
+.live-mark{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;background:var(--surface-2);color:var(--muted);flex:none}
+.live-mark .i{width:26px;height:26px}
+.live-switch[aria-checked="true"] .live-mark{background:var(--olive-soft);color:var(--olive-d)}
+.live-switch .knob{position:relative;width:42px;height:24px;border-radius:999px;background:var(--line);flex:none;transition:background .2s}
+.live-switch .knob::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:18px;height:18px;border-radius:50%;background:var(--surface);box-shadow:var(--shadow);transition:inset-inline-start .2s}
+.live-switch[aria-checked="true"] .knob{background:var(--accent)}
+.live-switch[aria-checked="true"] .knob::after{inset-inline-start:21px}
+.live-now{display:grid;gap:6px;padding:12px;border-radius:var(--r-card);background:var(--surface-2)}
+.live-slot{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.live-slot b{font-size:16px}
+.live-slot span,.live-lens{font-size:13px;color:var(--muted)}
+.live-q{margin:2px 0;font-size:14px;line-height:1.45}
+.live-facts{display:grid;gap:4px}
+.live-facts>span{font-size:13px;display:flex;align-items:center;gap:6px;min-width:0}
+/* a row a phase, a column a lens; the first slot where the page's reading starts (the right, in Hebrew). The states are
+   s-* — a bare `.empty` is the list's «no conversation» line, and its padding stretched every empty slot */
+.live-grid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
+.live-grid i,.live-key i{display:block;box-sizing:border-box;aspect-ratio:1;border-radius:3px;background:var(--surface-2);border:1px solid var(--line)}
+.live-grid i.s-worked,.live-key i.s-worked{background:var(--ok);border-color:var(--ok)}
+.live-grid i.s-thin,.live-key i.s-thin{background:var(--lime-soft);border-color:var(--warn)}
+.live-grid i.s-empty,.live-key i.s-empty{background:var(--red-soft);border-color:var(--danger)}
+.live-grid i.s-now,.live-key i.s-now{background:var(--accent);border-color:var(--accent);animation:pulse 1.4s ease-in-out infinite}
+.live-key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
+.live-key span{display:inline-flex;align-items:center;gap:5px}
+.live-key i{width:12px;height:12px}
+.live-log{margin:0;padding:8px 10px;border-radius:var(--r-ctl);background:var(--surface-2);font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;max-height:12em;overflow:auto}
+@media (prefers-reduced-motion:reduce){.live-grid i.s-now,.live-key i.s-now{animation:none}.live-switch .knob,.live-switch .knob::after{transition:none}}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
 .field{height:42px;padding-inline:12px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface);color:var(--ink);font:inherit;font-size:15px;width:100%}
 .btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:var(--r-ctl);background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:13.5px;text-decoration:none}
@@ -589,8 +678,6 @@ details.co>.in{display:grid;gap:2px;padding-inline-start:8px;min-width:0}
      22 and its gap would wrap the bar.) */
   .cbar .pill.withctx > .i.sm:first-child{display:none}
   .cctx,.cctx svg{width:15px;height:15px}
-  .scrim{align-items:flex-end;padding:0}
-  .sheet{width:100%;border-radius:22px 22px 0 0;max-height:84%;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
   .col{padding-inline:14px}
   .cwrap{padding-inline:10px}
   .hero h2{font-size:23px}

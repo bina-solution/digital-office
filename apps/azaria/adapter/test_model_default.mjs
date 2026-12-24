@@ -11,13 +11,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { startLevel } from "./model-facts.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(path.join(here, "server.mjs"), "utf8");
 const fn = (name) => new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`).exec(src)?.[0];
 const line = (name) => new RegExp(`(?:const|let) ${name} = [^\\n]*\\n`).exec(src)?.[0];
 const cls = (name) => new RegExp(`class ${name} [\\s\\S]*?\\n}\\n`).exec(src)?.[0];
 const FNS = ["lockHolderGone", "takeOverGoneLock", "takeHarnessLock", "releaseHarnessLock", "harnessDefault",
-  "putDefaultBack", "guardDefault", "selectSessionModel", "selectSessionModelSoon", "selectOne"];
+  "putDefaultBack", "guardDefault", "selectSessionModel", "selectSessionModelSoon", "selectOne", "levelOfDefault", "levelAtStart"];
 const LINES = ["OFFICE", "sleep", "HARNESS_LOCK", "MODEL_HOLD_MS", "LOCK_WAIT_MS", "LATE_SAVE_MS", "ASKED_SAVE_MS", "GUARD_MS",
   "modelTurn", "turnsOf"];
 for (const n of FNS) if (!fn(n)) { console.error(`FAIL could not find ${n} in server.mjs`); process.exit(1); }
@@ -38,11 +39,11 @@ const HOLD = 400, WAIT = 300, LATE = 300, ASKED = 600, GUARD = 1200, HARNESS_WAI
 const SCALE = { MODEL_HOLD_MS: HOLD, LOCK_WAIT_MS: WAIT, LATE_SAVE_MS: LATE, ASKED_SAVE_MS: ASKED, GUARD_MS: GUARD };
 const scaled = LINES.map((n) => (n in SCALE ? `const ${n} = ${SCALE[n]};\n` : line(n))).join("");
 // eslint-disable-next-line no-new-func
-const { selectSessionModel, selectSessionModelSoon, turnsOf, HARNESS_LOCK, idle } = new Function(
-  "readFileSync", "writeFileSync", "rmSync", "process", "createHash",
+const { selectSessionModel, selectSessionModelSoon, turnsOf, HARNESS_LOCK, idle, levelOfDefault, levelAtStart } = new Function(
+  "readFileSync", "writeFileSync", "rmSync", "process", "createHash", "startLevel",
   `${cls("Fail")}${scaled}${FNS.map(fn).join("\n")}
-return { selectSessionModel, selectSessionModelSoon, turnsOf, HARNESS_LOCK, idle: () => modelTurn };`,
-)(readFileSync, writeFileSync, rmSync, process, createHash);
+return { selectSessionModel, selectSessionModelSoon, turnsOf, HARNESS_LOCK, idle: () => modelTurn, levelOfDefault, levelAtStart };`,
+)(readFileSync, writeFileSync, rmSync, process, createHash, startLevel);
 
 // live processes that are not this one, as in the container: the harness (its lock carries its pid) and another writer
 const alive = () => spawn("sleep", ["120"], { stdio: "ignore" });
@@ -78,7 +79,7 @@ function harnessTakeOver(lock) {
     return true;
   } finally { rmSync(claim, { force: true }); }
 }
-function fakeHarness({ def = DS, startMs = 0, backMs = 0, fail = "", catalog = true, createFails = 0 } = {}) {
+function fakeHarness({ def = DS, startMs = 0, backMs = 0, fail = "", catalog = true, createFails = 0, groups = [] } = {}) {
   const h = { def: { ...def }, selected: [], at: [], saved: [], refused: [], saving: [], catalog, created: [], archived: [], ms: {}, creates: 0 };
   async function withLock(op) {
     const lock = HARNESS_LOCK();
@@ -94,7 +95,7 @@ function fakeHarness({ def = DS, startMs = 0, backMs = 0, fail = "", catalog = t
     (h.ms[method] ||= []).push(ms);
     if (method === "session/modelCatalog") {
       if (!h.catalog) throw new Error("the catalog is not answering");
-      return { default: { ...h.def }, groups: [] };
+      return { default: { ...h.def }, groups };
     }
     if (method === "session/create") {
       if (h.creates++ < createFails) throw new Error("the harness opened no session");
@@ -146,6 +147,28 @@ try {
   check(existsSync(lock), false, "…and the lock is given back");
   check([h.ms["session/selectModel"], [...new Set(h.ms["session/modelCatalog"])]], [[20000], [10000]],
     "…and its calls under the lock end soon (the select 20 s, a catalog read 10 s), never the RPC's 120 s");
+
+  // THE DEFAULT'S OWN LEVEL (DGO-3921): none named → the DGO's, once, on the default itself; one a person chose stays
+  const rated = [{ id: DS.provider, models: [{ id: DS.model, reasoning: { efforts: ["low", "high", "xhigh"].map((id) => ({ id })) } }] }];
+  h = fakeHarness({ groups: rated });
+  check([await levelOfDefault(h.call), h.def, h.archived], ["xhigh", { ...DS, reasoningEffort: "xhigh" }, ["session-back-1"]], "a default with no level gets «xhigh», and the session it was set on is archived");
+  check([await levelOfDefault(h.call), h.created.length], ["", 1], "…once: the next start opens nothing");
+  h = fakeHarness({ def: { ...DS, reasoningEffort: "low" }, groups: rated });
+  check([await levelOfDefault(h.call), h.def.reasoningEffort, h.created.length], ["", "low", 0], "a level somebody chose stays");
+  h = fakeHarness({ groups: [{ id: DS.provider, models: [{ id: DS.model }] }] }); check([await levelOfDefault(h.call), h.created.length], ["", 0], "a model that lists no level: nothing");
+  h = fakeHarness({ groups: rated }); const moved = levelOfDefault((m, a, t) => h.call(m, a, t).then((v) => { if (m === "session/modelCatalog") h.def = { ...GLM }; return v; }));
+  check([await moved, h.created.length], ["", 0], "a default that moved while it waited its turn is left as it is");
+  h = fakeHarness({ groups: rated, catalog: false }); setTimeout(() => { h.catalog = true; }, 60);
+  check([await levelAtStart(h.call, 20, 20), h.def.reasoningEffort], ["xhigh", "xhigh"], "an engine that comes up after the door is asked again");
+  h = fakeHarness({ groups: rated, catalog: false }); check([await levelAtStart(h.call, 3, 5), h.ms["session/modelCatalog"].length], ["", 3], "…and not for ever");
+  h = fakeHarness({ groups: rated, createFails: 9 }); check([await levelAtStart(h.call, 20, 5), h.creates, h.def.reasoningEffort], ["", 3, undefined], "no session to set it on: tried three times, said, nothing changed");
+  h = fakeHarness({ groups: rated, createFails: 1 }); check([await levelAtStart(h.call, 20, 5), h.def.reasoningEffort], ["xhigh", "xhigh"], "…and one that opened the second time sets it");
+  h = fakeHarness({ groups: rated }); let reads = 0;
+  check([await levelAtStart((m, a, t) => (m === "session/modelCatalog" && ++reads === 2 ? Promise.reject(new Error("too slow")) : h.call(m, a, t)), 20, 5), h.def.reasoningEffort], ["xhigh", "xhigh"], "a second read that fails is asked again");
+  h = fakeHarness({ groups: rated }); reads = 0;
+  check([await levelAtStart((m, a, t) => (m === "session/modelCatalog" && ++reads === 1 ? Promise.resolve({ default: { ...DS }, groups: [] }) : h.call(m, a, t)), 20, 5), h.def.reasoningEffort], ["xhigh", "xhigh"], "a catalog that is not whole yet is asked again");
+  h = fakeHarness({ groups: rated });
+  check([await levelAtStart((m, a, t) => h.call(m, a, t).then((v) => { if (m === "session/create") h.def = { ...GLM, reasoningEffort: "low" }; return v; }), 20, 5), h.def.provider, h.def.reasoningEffort, h.archived.length], ["", GLM.provider, "low", 1], "somebody chose while the session opened: his choice stays");
 
   // `default: true`: the owner's explicit act — the harness saves it, said as asked
   h = fakeHarness();
@@ -359,7 +382,7 @@ check(/catch \(e\) \{ await rpc\("workspace\/archiveSession", \{ request: \{ ses
   "a new conversation whose selection is refused is archived again, never left blank in the list");
 const boot = readFileSync(path.join(here, "..", "harness", "entrypoint.sh"), "utf8");
 const rmAt = boot.indexOf('rm -f "${PROFILE_DIR}/package.json.lock" "${PROFILE_DIR}"/package.json.lock.takeover-*');
-check([rmAt > 0, rmAt < boot.indexOf("node /opt/bina/adapter/server.mjs &"), rmAt < boot.indexOf("set -- node_modules/.bin/dsh")], [true, true, true],
+check([rmAt > 0, rmAt < boot.indexOf("node /opt/bina/adapter/server.mjs"), rmAt < boot.indexOf("set -- node_modules/.bin/dsh")], [true, true, true],
   "the container's start drops a lock and claims an earlier life left, before the door and the harness start");
 
 if (failed) { console.error(`${failed} check(s) failed`); process.exit(1); }

@@ -3,7 +3,7 @@
 **What it is.** `apps/raphael` is an automation-only app (`kind: blueprint`, no container). It ships
 the hard-coded n8n workflows that scan the running DGO on a schedule and, on an anomaly, post a
 notice (source `raphael`) and open/append a Raphael agent session. **Raphael the agent** is a
-separate thing: a preset in the bina-ds harness (`apps/bina-ds/harness/profile/agent-presets/raphael/`),
+separate thing: a preset in the bina-ds harness (`apps/azaria/harness/profile/agent-presets/raphael/`),
 with his scan skills. This app is only his hands — the scheduled scans; the preset is his mind.
 
 **Operate it.**
@@ -30,7 +30,7 @@ armed: Raphael may measure how hard this office's OWN deployment is — and only
 offices, never anything outside them. The command is
 
 ```
-python3 apps/bina-ds/harness/profile/agent-presets/raphael/skills/pentest/pentest.py --armed --root .
+python3 apps/azaria/harness/profile/agent-presets/raphael/skills/pentest/pentest.py --armed --root .
 ```
 
 It reconnoitres and reports (published host ports and which container publishes them, the edge's TLS

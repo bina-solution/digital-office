@@ -9,7 +9,7 @@
 # session, preset `azaria-king`) is the hand that clicks. They are deliberately separate: this script
 # holds no model and makes no decisions, and the agent never has to be awake to notice.
 #
-# It is called by pulse.sh on its own tick (apps/bina-ds/pulse.sh). It only LOOKS: `inspect` and
+# It is called by pulse.sh on its own tick (apps/azaria/pulse.sh). It only LOOKS: `inspect` and
 # `status` through browser42's own task client. Clicking and typing belong to the agent, which is
 # woken by the notice this script posts into the office's notice centre (source_id `wake …`, the
 # queue pulse.sh already drains — no token crosses a container boundary).

@@ -1192,6 +1192,10 @@ services:
     depends_on:
       n8n:
         condition: service_healthy
+      # a second worker is one more on the QUEUE, which is a part (app.json n8n-queue, DGO-4038): with the queue off
+      # n8n hands no job to a worker, so the compile refuses this one alone and says what to switch on
+      n8n-worker-1:
+        condition: service_started
     restart: unless-stopped
     labels:
       # Opt in to autoheal -- see n8n-worker-1 for the full argument. Both workers are equally

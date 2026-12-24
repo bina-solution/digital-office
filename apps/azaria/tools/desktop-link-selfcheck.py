@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """desktop-link-selfcheck — does a link/address to the office move the desktop the person is in?
 
-    python3 apps/bina-ds/tools/desktop-link-selfcheck.py [<console url>]
+    python3 apps/azaria/tools/desktop-link-selfcheck.py [<console url>]
 
 The claim under test is the owner's own (work item ui2-060): «המצב בדסקטוף, החלון המוצג והמידע בחלון
 תמיד מוכוון קישור … הכל באותו דסקטוף כשרק הקישור משתנה בלי שנוצר דף חדש בכרום». Its sibling here,

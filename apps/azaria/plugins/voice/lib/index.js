@@ -7,7 +7,7 @@
  * and the harness has a
  * supported way to do that: `ctx.connection.fetch.register()` claims an EXACT path below `/api`,
  * served by the same handler the browser is already authenticated against, next to the `/api`
- * prefix bina-ds already root-mounts on the console host. That is the whole reason this plugin is
+ * prefix azaria already root-mounts on the console host. That is the whole reason this plugin is
  * server-side: one hop of relay, no new route, no new credential, no CORS.
  *
  * WHAT THE CLIENT OWNS: where an utterance ends. The browser cuts ~30 s segments and posts them;

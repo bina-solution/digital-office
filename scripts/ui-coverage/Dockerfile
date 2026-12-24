@@ -8,6 +8,10 @@
 # made browser42's captures render near-empty. Identical image is used locally and in CI.
 FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 
+# A tool run on demand: no container holds this image between captures, so the declared disk cleanup took it each time
+# the disk floor ran it, and the UI map's camera stood dark from 2026-12-17 (DGO-3592). The label is its declaration.
+LABEL binaos.keep="true"
+
 # Chromium + the fonts the Hebrew RTL UI needs to render legibly, plus the shared libs a
 # headless Chromium links against. chromium's apt deps pull most of them; the explicit list is
 # belt-and-braces so the binary never fails to start on a slim base.

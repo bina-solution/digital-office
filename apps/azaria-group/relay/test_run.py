@@ -41,7 +41,7 @@ class RunTests(unittest.TestCase):
         env = run.env_for(run.choices())
         self.assertEqual(env["RELAY_ENGINE"], "azaria", "the harness, named: never the app's default-engine.json")
         self.assertEqual((env["AGENT_URL"], env["RELAY_AGENT_SERVICE"], env["RELAY_MODE"]),
-                         ("http://bina-ds:3081", "bina-ds", "addressed"))
+                         ("http://azaria:3081", "azaria", "addressed"))
         self.assertEqual(env["RELAY_SETTINGS_FROM"], "azaria-group", "the screen then says the switches are obeyed")
         self.assertEqual(env["AGENT_TOKEN_FILE"], "", "the token comes from the vault, never another app's volume")
         self.assertTrue(env["SESSION_FILE"].endswith(os.path.join("relay", "session.ds")), "the door's own (DGO-3159)")
@@ -55,7 +55,7 @@ class RunTests(unittest.TestCase):
         self.assertGreater(float(env["RELAY_ROTATE_SECONDS"]), 1e9)
         # the office's Claude by default — as an engine through Azaria's app, the one door (DGO-3143, msg 3844)
         self.assertEqual((env["AGENT_URL"], env["RELAY_AGENT_SERVICE"], env["RELAY_ENGINE"]),
-                         ("http://bina-ds:3081", "bina-ds", "claude"))
+                         ("http://azaria:3081", "azaria", "claude"))
 
     def test_a_group_heard_through_the_bot_is_read_off_the_apps_own_stream(self):
         write({"group": {"chat_id": "-100123", "source": "bot"}})
@@ -90,6 +90,8 @@ class RunTests(unittest.TestCase):
         same = json.loads(json.dumps(first))
         same["azaria"]["model"] = "sonnet"
         self.assertEqual(run.run_view(first), run.run_view(same), "a model on the same door: read at each message")
+        same["azaria"]["effort"] = "max"
+        self.assertEqual(run.run_view(first), run.run_view(same), "the effort: read at each start, never a restart (DGO-3976)")
         other = json.loads(json.dumps(first))
         other["azaria"]["model"] = "deepseek"
         self.assertNotEqual(run.run_view(first), run.run_view(other), "another door: the run starts again")

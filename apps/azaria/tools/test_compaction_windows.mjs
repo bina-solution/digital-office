@@ -17,7 +17,7 @@
 // The functions are read out of the plugin's bundle in the harness's image (resolveConfig … resolveCompactSpec, as
 // one span), the way test_preset_pairing.mjs reads llm-routes.mjs. Where the harness is not installed the test
 // ends the way G72 reads as NOT RUN («No module named …», exit 1) — never as a pass of what it did not run.
-// Run: node test_compaction_windows.mjs   (exit 1 on a failed check; G72 runs it in the bina-ds image).
+// Run: node test_compaction_windows.mjs   (exit 1 on a failed check; G72 runs it in the azaria image).
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -47,7 +47,7 @@ const absent = [[yamlDir, "yaml"], [compactionDir, "@deepseek-ai/dsh-compaction-
   [deepseekDir, "@deepseek-ai/dsh-llm-deepseek"], [valuesDir, "@deepseek-ai/dsh-util-values"]].find(([d]) => !d);
 if (absent) {
   // G72's word for a test that needs what only its image has: NOT RUN, never a pass
-  console.error(`No module named '${absent[1]}' — the harness is not installed here; this test runs in the bina-ds image`);
+  console.error(`No module named '${absent[1]}' — the harness is not installed here; this test runs in the azaria image`);
   process.exit(1);
 }
 const YAML = createRequire(import.meta.url)(yamlDir);

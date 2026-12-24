@@ -105,7 +105,7 @@ echo "### ui-map — capture: image=${IMAGE} net=${NET} console=${CIP}:${CPORT:-
 
 # ── the edge's routing, for a capture that never visits the edge ────────────────────────────────
 # A capture reaches the console by its container address, so it skips Traefik — and Traefik is where
-# the office's ROOT paths live: `apps/bina-ds` declares `/api`, `/plugins` and `/assets` mounted at
+# the office's ROOT paths live: `apps/azaria` declares `/api`, `/plugins` and `/assets` mounted at
 # the CONSOLE host's root (its app.json `passthrough`, mount: root), because the agent's page is
 # framed at the console's origin and addresses those paths there. Without them every client bundle
 # import fails and the agent renders "Failed to load plugins": measured 2026-10-09, the `bina` view

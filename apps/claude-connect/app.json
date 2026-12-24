@@ -1,0 +1,118 @@
+{
+  "id": "claude-connect",
+  "title": {
+    "he": "דלת לקלוד",
+    "en": "Claude Connect"
+  },
+  "layer": 3,
+  "kind": "service",
+  "version": "0.1.0",
+  "people": "admins",
+  "summary": {
+    "he": "החיבור הרשמי בין Claude ללשכה: מתקינים כאן, מתקינים את הפלאגין ב-Claude, ותוך שתי דקות Claude מריץ את הפקודות של הלשכה — כל פקודה נרשמת בשם האדם.",
+    "en": "The official connection between Claude and the DGO: install it here, install the plugin in Claude, and in two minutes Claude runs the DGO's commands — every command recorded under a person's name."
+  },
+  "capabilities": [
+    {
+      "name": "dgo-terminal",
+      "type": "service",
+      "interface": "dgo-terminal.v1",
+      "endpoint": "http://claude-connect:8080",
+      "contract": "platform-service.v1",
+      "required_ops": [
+        "run"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "identity",
+      "strength": "requires",
+      "after": true
+    },
+    {
+      "capability": "mcp",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [
+    {
+      "id": "claude-connect-token",
+      "required": false
+    }
+  ],
+  "contributes": {
+    "connection_providers": [
+      {
+        "id": "claude-connect-token",
+        "automint": {
+          "type": "hex",
+          "bytes": 32
+        },
+        "title": "Claude Connect — the token mcp runs DGO commands with",
+        "title_he": "דלת לקלוד — הטוקן שבו mcp מריץ פקודות של הלשכה",
+        "kind": "token",
+        "env": "CLAUDE_CONNECT_TOKEN",
+        "group": "AI",
+        "now": "Leased at the call (POST /api/broker/lease) by claude-connect (what POST /api/run checks) and by mcp (what its `dgo` tool sends as `Authorization: Bearer`) — both declare it, nothing is injected at boot. mcp offers the `dgo` tool only while it can lease this row, and the row exists while claude-connect is installed: installing it is what gives Claude the DGO's command line, with no restart. Auto-minted once; a rotation reaches both within 60 s (their lease cache). An office may pin it in .env as CLAUDE_CONNECT_TOKEN instead.",
+        "probe": {
+          "type": "present"
+        },
+        "wizard": "auto-mint (the owner never types it)"
+      }
+    ]
+  },
+  "compose": "docker-compose.yml",
+  "routing": [
+    {
+      "host": "claude-connect",
+      "port": 8080,
+      "auth": "sso",
+      "module": {
+        "group": "ניהול הלשכה",
+        "icon": "link",
+        "embed": true,
+        "alias": "claude-connect",
+        "id": "claude-connect",
+        "name": "דלת לקלוד",
+        "desc": "חיבור Claude ללשכה בשתי דקות — פלאגין, כתובת, וכל פקודה שקלוד מריץ נרשמת",
+        "order": 13,
+        "service": "claude-connect",
+        "url_env": "CLAUDE_CONNECT_BASE_URL",
+        "url": "http://claude-connect:8080"
+      },
+      "sso": {
+        "slug": "claude-connect",
+        "display_name": "Claude Connect",
+        "default_host": "claude-connect.localhost",
+        "base_url_env": "CLAUDE_CONNECT_BASE_URL",
+        "local_twin": true
+      },
+      "service": "claude-connect"
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://claude-connect:8080/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/claude-connect/state"
+    ],
+    "on_uninstall": "keep"
+  },
+  "resources": {
+    "cpus": "1.0",
+    "memory": "768M"
+  },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 25
+  }
+}

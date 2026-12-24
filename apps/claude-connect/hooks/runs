@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+#: the last commands Claude ran through the door — when, who, the exit code, the command
+#
+#   ./dgo claude-connect runs [N]      # default 30; --json for the raw lines
+#
+# The log is the app's own state file (data/claude-connect/state/runs.jsonl); this reads it from the checkout.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+LOG="${REPO_ROOT}/data/claude-connect/state/runs.jsonl"
+N=30; JSON=0
+for a in "$@"; do
+  case "$a" in
+    --json) JSON=1 ;;
+    ''|*[!0-9]*) echo "usage: ./dgo claude-connect runs [N] [--json]" >&2; exit 64 ;;
+    *) N="$a" ;;
+  esac
+done
+[ -s "${LOG}" ] || { echo "no command has been run through the door yet"; exit 0; }
+if [ "${JSON}" = 1 ]; then tail -n "${N}" "${LOG}"; exit 0; fi
+tail -n "${N}" "${LOG}" | python3 -c "$(cat <<'PY'
+import json, sys
+for line in sys.stdin:
+    try:
+        r = json.loads(line)
+    except ValueError:
+        continue
+    phase = r.get("phase") or "ended"
+    if phase == "started":
+        said = "started"
+    elif phase == "refused":
+        said = "refused"
+    else:
+        said = "timed out" if r.get("timed_out") else "exit %s" % r.get("code")
+    who = r.get("person") or "-"
+    print("%-19s  %-14s %-9s %6s ms  dgo %s" % (r.get("at", "")[:19], who, said, r.get("ms", 0),
+                                               " ".join(r.get("argv") or [])))
+PY
+)"

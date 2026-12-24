@@ -53,6 +53,11 @@
       "id": "mcp-token-portable-ubuntu",
       "required": false,
       "note": "The Dell's token for this door (DGO-3062): minted HERE by `./dgo mcp token «the Dell» --no-app-changes --ttl 0 --row mcp-token-portable-ubuntu` (kept in the vault, never printed), given to the Dell by DGO_SERVE_SECRETS=portable-ubuntu=row:mcp-token-portable-ubuntu. mcp never reads it back — it keeps the token's hash — so no broker block, nothing injected"
+    },
+    {
+      "id": "claude-connect-token",
+      "required": false,
+      "note": "«דלת לקלוד» (claude-connect, DGO-4062): what the `dgo` tool sends to claude-connect's /api/run. Absent = no `dgo` tool"
     }
   ],
   "compose": "docker-compose.yml",

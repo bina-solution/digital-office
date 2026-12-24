@@ -223,9 +223,10 @@ class LedgerProvider:
         return {"id": f"local:{r['id']}", "provider": "local", "direction": "out",
                 "type": r.get("doc_type") or "", "number": str(r.get("doc_number") or ""),
                 "date": first_date(r.get("doc_date"), r.get("issued_at"), r.get("created_at")),
-                "party": r.get("customer_name") or "", "total": _num(r.get("total")),
+                "party": r.get("customer_name") or "", "total": _num(r.get("total")), "vat": _num(r.get("vat")),
                 "currency": r.get("currency") or "ILS", "allocation_number": r.get("allocation_number") or "",
-                "state": r.get("status") or "", "needs": "", "ref": {"id": str(r["id"])}}
+                "state": r.get("status") or "", "needs": "", "cancelled_by": str(r.get("cancelled_by") or "") or None,
+                "ref": {"id": str(r["id"])}}
 
     def event_kind(self, row: dict) -> str | None:
         return "document.issued" if row.get("state") in self.ANNOUNCED_STATES else None
@@ -337,6 +338,7 @@ class IndoxProvider:
                 "date": first_date(r.get("DOC_DATE"), r.get("TIMESTAMP")),
                 "party": r.get("COMPANY_NAME") or r.get("NAME") or "",
                 "total": _num(r.get("DOC_TOTAL_AMOUNT") if r.get("DOC_TOTAL_AMOUNT") not in (None, "") else r.get("TOTAL_AMOUNT")),
+                "vat": None,                               # INDOX reads the total alone: «not known», never 0
                 "currency": "ILS", "allocation_number": "", "state": r.get("STATUS") or "",
                 "needs": r.get("REQUIRED_ACTION") or "",
                 "ref": {"instance": inst, "repo": self.repo, "doc_id": str(r["ID"])}}
@@ -436,7 +438,7 @@ class DriveProvider:
         return {"id": f"drive:{f.get('id') or folder + '/' + name}", "provider": "drive", "direction": "file",
                 "type": self.kind(name), "number": name,
                 "date": first_date(self.utc(f.get("created")), self.utc(f.get("modified")), self.utc(f.get("updated"))),
-                "party": party, "total": None, "currency": "", "allocation_number": "", "state": folder,
+                "party": party, "total": None, "vat": None, "currency": "", "allocation_number": "", "state": folder,
                 "needs": "", "ref": {"path": folder.rstrip("/") + "/" + name, "id": str(f.get("id") or "")}}
 
     def pages(self):
@@ -516,15 +518,15 @@ def resolve(provider_id: str | None = None, env=os.environ) -> list:
 
 
 # ── the index ─────────────────────────────────────────────────────────────────────────────────────────────────────
-CONTENT = ("direction", "type", "number", "date", "party", "total", "currency", "allocation_number", "state", "needs",
-           "ref")
+CONTENT = ("direction", "type", "number", "date", "party", "total", "vat", "currency", "allocation_number", "state", "needs",
+           "cancelled_by", "ref")
 ROW = ("id", "provider") + CONTENT
 COLS = ROW + ("synced_at",)
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS documents (
   id TEXT PRIMARY KEY, provider TEXT NOT NULL, direction TEXT NOT NULL, type TEXT, number TEXT, date TEXT,
   party TEXT, total REAL, currency TEXT, allocation_number TEXT, state TEXT, needs TEXT, ref TEXT NOT NULL,
-  synced_at REAL NOT NULL, folded TEXT);
+  synced_at REAL NOT NULL, folded TEXT, vat REAL, cancelled_by TEXT);
 CREATE INDEX IF NOT EXISTS documents_by_date ON documents (direction, date);
 CREATE INDEX IF NOT EXISTS documents_by_provider ON documents (provider);
 CREATE TABLE IF NOT EXISTS syncs (
@@ -533,7 +535,7 @@ CREATE TABLE IF NOT EXISTS syncs (
 CREATE TABLE IF NOT EXISTS stage (
   id TEXT PRIMARY KEY, provider TEXT NOT NULL, direction TEXT NOT NULL, type TEXT, number TEXT, date TEXT,
   party TEXT, total REAL, currency TEXT, allocation_number TEXT, state TEXT, needs TEXT, ref TEXT NOT NULL,
-  mark TEXT);
+  mark TEXT, vat REAL, cancelled_by TEXT);
 CREATE INDEX IF NOT EXISTS stage_by_provider ON stage (provider, mark);
 -- what was already told on the flow, once per document and kind: survives a row that drops out and comes back,
 -- and a rebuild, so nothing is announced twice
@@ -608,10 +610,14 @@ class Index:
         self.lock = threading.Lock()
         with self.lock, self.db:
             self.db.executescript(SCHEMA)
-            try:                                           # an index from before the folded words (DGO-2029)
-                self.db.execute("ALTER TABLE documents ADD COLUMN folded TEXT")
-            except sqlite3.OperationalError:
-                pass                                       # it has them
+            for table, col in (("documents", "folded TEXT"),    # an index from before the folded words (DGO-2029)
+                               ("documents", "vat REAL"), ("stage", "vat REAL"),    # …and before the VAT, and before
+                               ("documents", "cancelled_by TEXT"), ("stage", "cancelled_by TEXT")):  # the document that
+                                                                                    # cancels it (DGO-2929)
+                try:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
+                except sqlite3.OperationalError:
+                    pass                                   # it has them
             if self.db.execute("PRAGMA user_version").fetchone()[0] < FOLD_VERSION:
                 self.db.execute("UPDATE documents SET folded=heb_fold(party, number, type, state)")
                 self.db.execute(f"PRAGMA user_version={FOLD_VERSION}")
@@ -625,7 +631,9 @@ class Index:
             self.db.execute("DELETE FROM stage WHERE provider=?", (provider_id,))
 
     def stage_add(self, provider_id: str, rows: list):
-        recs = [tuple(json.dumps(r["ref"], ensure_ascii=False, sort_keys=True) if k == "ref" else r[k] for k in ROW)
+        # `vat` and `cancelled_by` may be missing: a provider that does not know them says nothing — «not known», never 0
+        recs = [tuple(json.dumps(r["ref"], ensure_ascii=False, sort_keys=True) if k == "ref"
+                      else r.get(k) if k in ("vat", "cancelled_by") else r[k] for k in ROW)
                 for r in rows if r["provider"] == provider_id]
         with self.lock, self.db:
             self.db.executemany(f"INSERT OR REPLACE INTO stage ({','.join(ROW)}) VALUES ({','.join('?' * len(ROW))})",

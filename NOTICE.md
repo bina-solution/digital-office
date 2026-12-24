@@ -17,12 +17,12 @@ These parts are not Bina Solutions' work. Each keeps its own license, and its no
 | qrcode | `platform-base/bina-ui/qrcode/`, stamped into `apps/dgo-extend/static/vendor/qrcode/` and `apps/dashboard/static/vendor/qrcode/` | MIT (see the note kept beside each) | © 2009 Kazuhiko Arase |
 | RevoGrid | `apps/my-docs/static/vendor/revo-grid/` | MIT (text below) | © Revolist OU |
 | any-concurrency | `apps/any-concurrency/` | MIT (its `LICENSE` is kept beside it) | © 2024 any-concurrency contributors |
-| Agent presets derived from `@deepseek-ai/dsh-agent-presets` | `apps/bina-ds/harness/profile/agent-presets/` | MIT (text below) | © 2026 DeepSeek |
-| Heebo font | `apps/apitools/src/doc_gen/fonts/Heebo.ttf` | SIL Open Font License 1.1 ([LICENSES/OFL-1.1-Heebo.txt](LICENSES/OFL-1.1-Heebo.txt)) | © 2014 The Heebo Project Authors |
+| Agent presets derived from `@deepseek-ai/dsh-agent-presets` | `apps/azaria/harness/profile/agent-presets/` | MIT (text below) | © 2026 DeepSeek |
+| Heebo font | `apps/apitools/src/doc_gen/fonts/Heebo.ttf`, `apps/siach-demo/static/fonts/Heebo.ttf` | SIL Open Font License 1.1 ([LICENSES/OFL-1.1-Heebo.txt](LICENSES/OFL-1.1-Heebo.txt)) | © 2014 The Heebo Project Authors |
 | Rubik font | `apps/apitools/src/doc_gen/fonts/Rubik.ttf` | SIL Open Font License 1.1 ([LICENSES/OFL-1.1-Rubik.txt](LICENSES/OFL-1.1-Rubik.txt)) | © 2015 The Rubik Project Authors |
 | Tesseract trained data (`eng`, `heb`) | `apps/apitools/src/ocr_core/tessdata/` | Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)) | © Google and the tesseract-ocr contributors |
 
-The packages under `apps/bina-ds/plugins/` are Bina Solutions' own work. Their `package.json` files declare the MIT
+The packages under `apps/azaria/plugins/` are Bina Solutions' own work. Their `package.json` files declare the MIT
 license, and that grant stands for those packages.
 
 Container images that the stack pulls at run time (n8n, authentik, traefik, postgres, redis, Plane and others) are not

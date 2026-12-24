@@ -6,7 +6,7 @@ operatives/chat.accounts.md's two reads (GET /api/accounts, GET /api/readyz) car
 (src/api/middleware/edge_caller.js) would refuse them under CHAT_CALLER_MODE=enforce. CHAT_READ_TOKEN (f74e1a7b7)
 opens exactly those two. The agent's shell never sees a *TOKEN* variable — the harness scrubs those names from every
 model shell call (@deepseek-ai/dsh-subprocess) — so the token reaches the curl as DSH_CHAT_READ_TOKEN, a declared
-fact of the office's own shell-env contributor (apps/bina-ds/plugins/office-shell-env). What holds:
+fact of the office's own shell-env contributor (apps/azaria/plugins/office-shell-env). What holds:
   a. bina-ds's container is handed CHAT_READ_TOKEN and NOT CHAT_API_TOKEN;
   b. the contributor forwards exactly CHAT_READ_TOKEN → DSH_CHAT_READ_TOKEN (and computers' token), never chat's
      full token, and the profile loads it;
@@ -22,14 +22,14 @@ import unittest
 
 ROOT = pathlib.Path(os.environ.get("AGENT_READ_ROOT") or pathlib.Path(__file__).resolve().parents[3])
 OPERATIVE = ROOT / "apps/chat/operatives/chat.accounts.md"
-PLUGIN = ROOT / "apps/bina-ds/plugins/office-shell-env/lib/index.js"
+PLUGIN = ROOT / "apps/azaria/plugins/office-shell-env/lib/index.js"
 CALL = re.compile(r"`(curl [^`]*http://chat:3000(/[^'` ?]*)[^`]*)`")
 SCRUBBED = re.compile(r"\$\{?(?!DSH_)[A-Z0-9_]*(KEY|PASSWORD|SECRET|TOKEN)[A-Z0-9_]*")   # what the harness drops
 
 
 class AgentReadsWithTheReadToken(unittest.TestCase):
     def test_bina_ds_is_handed_the_read_token_and_not_the_office_token(self):
-        compose = (ROOT / "apps/bina-ds/docker-compose.yml").read_text(encoding="utf-8")
+        compose = (ROOT / "apps/azaria/docker-compose.yml").read_text(encoding="utf-8")
         self.assertRegex(compose, r"(?m)^\s+- CHAT_READ_TOKEN=\$\{CHAT_READ_TOKEN:-\}$")
         self.assertNotIn("CHAT_API_TOKEN", compose)
 
@@ -38,9 +38,9 @@ class AgentReadsWithTheReadToken(unittest.TestCase):
         self.assertRegex(js, r"DSH_CHAT_READ_TOKEN: Object\.freeze\(\{\s*from: 'CHAT_READ_TOKEN',")
         self.assertRegex(js, r"DSH_COMPUTERS_EXEC_TOKEN: Object\.freeze\(\{\s*from: 'COMPUTERS_EXEC_TOKEN',")
         self.assertNotIn("from: 'CHAT_API_TOKEN'", js)
-        patch = (ROOT / "apps/bina-ds/harness/profile/cordis.patch.yml").read_text(encoding="utf-8")
+        patch = (ROOT / "apps/azaria/harness/profile/cordis.patch.yml").read_text(encoding="utf-8")
         self.assertRegex(patch, r"- id: office-shell-env\n\s+name: '@bina/dsh-office-shell-env'")
-        pkg = (ROOT / "apps/bina-ds/harness/profile/package.json").read_text(encoding="utf-8")
+        pkg = (ROOT / "apps/azaria/harness/profile/package.json").read_text(encoding="utf-8")
         self.assertIn('"@bina/dsh-office-shell-env": "file:../../plugins/office-shell-env"', pkg)
 
     def test_every_call_to_chat_sends_the_read_token_to_a_route_it_opens(self):

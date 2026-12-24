@@ -129,6 +129,8 @@ async function checkIndoxApiStorage() {
     }
     return { status: 'WARN', detail: `HTTP ${res.status}` };
   } catch (e) {
+    // INDOX is a want, not a need (DGO-4067): an office without it has no such name, and that is not a failure
+    if (e.code === 'ENOTFOUND') return { status: 'WARN', detail: 'INDOX is not on this office: documents are not filed' };
     return { status: 'FAIL', detail: e.message };
   }
 }

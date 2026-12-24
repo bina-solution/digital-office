@@ -310,7 +310,7 @@ refuses the whole catalog.
 
 ## Further reading
 
-[context/private/docs/dgo-extend-plan.md](../../context/private/docs/dgo-extend-plan.md) — the design and its decisions ·
+[context/dgo/dgo-extend-plan.md](../../context/dgo/dgo-extend-plan.md) — the design and its decisions ·
 [dgo-pairing-contract.md](../../context/dgo/dgo-pairing-contract.md) — what the two sides of a pairing
 exchange · [dgo-remote-apps.md](../../context/private/docs/dgo-remote-apps.md) — the model of an app that runs
 elsewhere and the whole data path.

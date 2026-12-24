@@ -7,7 +7,7 @@
  * apps/chat/operatives/chat.accounts.md). But the harness spawns every model shell call from
  * `scrubbedParentEnv()` (@deepseek-ai/dsh-subprocess), which drops every name matching
  * /KEY|PASSWORD|SECRET|TOKEN/i — on purpose: no credential reaches a child implicitly. So `$COMPUTERS_EXEC_TOKEN`
- * was always empty in the agent's curl (measured in bina-ds-staging, 2026-11-11).
+ * was always empty in the agent's curl (measured in azaria-staging, 2026-11-11).
  *
  * The harness's own way through is explicit: a plugin registers a `dsh-shell-env` contributor that declares
  * every DSH_* key it returns, and those merge AFTER the scrub. This is that contributor, and it is the one

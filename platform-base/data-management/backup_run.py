@@ -53,6 +53,10 @@ THE NIGHTLY RUN
     starts it. A night the service was down is caught up when it is back. A target never run waits for the first
     such time after this service first saw it scheduled (`first_seen`): never the moment it is written.
 
+    NOTHING AT ALL while the office's backups are off (`backups_on`, DGO-4083): only DGO_BACKUPS=on in its .env
+    turns them on, and a fresh office has no such line. A target in the file waits; a run a person starts (the
+    API, the screen's «back up now») is asked for, and runs.
+
     A target that may delete then forgets by KEEP and prunes on PRUNE_DAY, or on any night once its last prune is
     PRUNE_OVERDUE old (`retention`) — and never while another office is pulling it: the store marks the target for
     the helper's whole run (restic_store.Runs.begin_delete), a pull asked for meanwhile is answered 503, and a
@@ -140,6 +144,15 @@ PRUNE_LATE = 14 * 86400
 # Offices whose nights all say 03:00 do not all reach one store at 03:00: each target starts at its slot plus a
 # spread of up to NIGHTLY_SPREAD seconds, the same every night for one office and target (DGO-1517, «+ פיזור»)
 NIGHTLY_SPREAD = int(os.environ.get("DATA_NIGHTLY_SPREAD") or 3600)
+#: the words of DGO_BACKUPS that turn the office's own backups on; any other, or none, is off (DGO-4083)
+BACKUPS_ON_WORDS = ("on", "1", "true", "yes")
+
+
+def backups_on() -> bool:
+    """Does this office back up by itself? DGO_BACKUPS (its .env, handed in by the compose file), read at each call:
+    on only when it says so. Off is the product's default (the owner, msg 7485: a new office makes no backup nobody
+    asked for) — scripts/pre-update-backup.py reads the same line for the copy before an update."""
+    return (os.environ.get("DGO_BACKUPS") or "").strip().lower() in BACKUPS_ON_WORDS
 # What restic may send, in KiB/s (`--limit-upload`), for a target that names no `limit_upload_kib` of its own
 # (restic_store.check_target: a whole number, LIMIT_UPLOAD_MIN_KIB to _MAX_KIB). Uncapped, a backup runs at the path's
 # full rate through the same uplink that serves the office's public door: on 2026-11-28 (13:58–14:09 IST) vps1's

@@ -33,6 +33,9 @@ os.environ["HOME"] = tempfile.mkdtemp()
 _loader = importlib.machinery.SourceFileLoader("drive", str(Path(__file__).with_name("drive")))
 drive = importlib.util.module_from_spec(importlib.util.spec_from_loader("drive", _loader))
 _loader.exec_module(drive)
+_tl = importlib.machinery.SourceFileLoader("tree", str(Path(__file__).with_name("tree")))   # its waits (focus_named)
+tree_mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("tree", _tl))
+_tl.exec_module(tree_mod)
 ORIGINAL = {k: getattr(drive, k) for k in ("records", "delivered_link", "fill", "tree", "enter", "take_back",
                                              "shown_session", "said", "transcript", "time", "CATALOGS",
                                              "click_composer", "run", "window", "left", "records", "not_idle",
@@ -182,6 +185,96 @@ class NewOnItsModel(unittest.TestCase):
         j = self.start(None)
         self.assertNotIn("enter", self.ops_said())
         self.assertIn("could not be focused again by name", j["error"])
+
+    def test_a_start_says_it_fills_a_composer_before_its_link_is_handed(self):
+        # late_page waits for a page the app shows late only in a call that fills a composer after its link (DGO-3982)
+        fills = []
+        drive._filling = False
+        drive.delivered_link = lambda url, want=None: fills.append(drive._filling) or True
+        try:
+            self.start(None)
+        finally:
+            drive._filling = False
+        self.assertEqual(fills, [True])
+
+    def busy_then(self, busy, then):
+        """The tree's `focus`: «busy» `busy` times (its server took the question and was still on an earlier one when the
+        client's wait ended), then `then`."""
+        said = [{"ok": False, "why": "busy"}] * busy
+        self.ops["focus"] = lambda: said.pop(0) if said else then
+
+    def focus_asks(self):
+        return self.ops_said().count("focus")
+
+    def test_a_focus_its_server_was_too_busy_to_answer_is_asked_again_and_the_start_goes_on(self):
+        # 2026-12-22 16:47Z, msg 7223 (DGO-3982): «the model Opus 5.5 was set, but the box could not be focused by name
+        # (busy)» ended the owner's message at once, with most of its call unused, and the start after it failed too
+        self.busy_then(2, {"ok": True, "focused": True})
+        j = self.start("claude-haiku-5-5")
+        self.assertEqual(self.ops_said(), ["set_folder", "state", "set_model"] + ["focus"] * 3 + ["overlay", "enter"],
+                         "asked until it answered, then Send — nothing else pressed for it")
+        self.assertTrue(j["ok"])
+
+    def test_after_a_closed_menu_too_a_busy_focus_is_asked_again(self):
+        self.ops["overlay"] = {"ok": True, "menu": 6, "dialog": []}
+        self.ops["close_menu"] = {"ok": True, "closed": "Model: Opus 5.5 Extra"}
+        self.busy_then(1, {"ok": True, "focused": True})
+        j = self.start(None)
+        self.assertEqual(self.ops_said(), ["set_folder", "overlay", "close_menu", "focus", "focus", "enter"])
+        self.assertTrue(j["ok"])
+
+    def test_a_server_busy_to_the_end_is_asked_only_while_the_ask_itself_leaves_what_the_call_keeps(self):
+        # a «busy» costs its client FOCUS_ASK_S (24 s). The gate is read BEFORE the next ask, so it counts that ask too
+        # (the reader: read without it, a refusal's own steps ran past the 200 s the adapter gives the call, the call
+        # was ended there, and what the New page showed before was lost with its answer)
+        for spent, asks in ((40, 2), (33, 2), (12, 3), (80, 1)):
+            with self.subTest(spent=spent):
+                self.events.clear()
+                self.reads = 0
+                self.busy_then(9, {"ok": True, "focused": True})
+                drive.left = lambda: drive.DEADLINE - spent - drive.FOCUS_ASK_S * self.focus_asks()
+                j = self.start("claude-haiku-5-5")
+                self.assertEqual(self.focus_asks(), asks)
+                if asks > 1:
+                    self.assertGreaterEqual(drive.left(), drive.FOCUS_KEEPS, "what every ask asked AGAIN left behind it")
+                self.assertNotIn("enter", self.ops_said(), "nothing sent")
+                self.assertIn("could not be focused by name (busy)", j["error"])
+
+    def test_what_a_busy_focus_keeps_covers_the_refusals_own_steps_inside_the_adapters_time(self):
+        grace = tree_mod.READ_GRACE
+        self.assertEqual(drive.FOCUS_ASK_S, 2 * grace, "a read is waited for READ_GRACE and asked once more (tree.ask)")
+        # the refusal after it reads no clock: the model put back (set_model: its wait and a press's 4 s), nothing up
+        # over the app (covered_by: its 6 s and a read's grace), the text taken out (a focus, then covered_by again)
+        refusal = (drive.SET_MODEL_S + 4) + (6 + grace) + drive.FOCUS_ASK_S + (6 + grace)
+        self.assertEqual(refusal, 84)
+        ends = drive.DEADLINE - drive.FOCUS_KEEPS + refusal
+        self.assertLessEqual(ends + 15, 200, "the adapter ends a call at 200 s (server.mjs `kill`): 15 s of margin")
+
+    def test_a_server_busy_every_time_is_asked_five_times_at_most(self):
+        self.busy_then(9, {"ok": True, "focused": True})
+        j = self.start("claude-haiku-5-5")
+        self.assertEqual(self.focus_asks(), 5, "as a box that reads «not focused»: five, whatever the time left")
+        self.assertNotIn("enter", self.ops_said())
+        self.assertIn("(busy)", j["error"])
+
+    def test_a_busy_answer_and_then_a_box_not_focused_yet_are_one_five(self):
+        said = [{"ok": False, "why": "busy"}, {"ok": True, "focused": False}, {"ok": True, "focused": False}]
+        self.ops["focus"] = lambda: said.pop(0) if said else {"ok": True, "focused": True}
+        j = self.start("claude-haiku-5-5")
+        self.assertEqual(self.focus_asks(), 4)
+        self.assertTrue(j["ok"])
+
+    def test_what_did_not_change_every_other_answer_is_said_at_once(self):
+        # a guard of what stays, not a test of the change: it passes on the drive as it was
+        for answer_, said in (({"ok": False, "why": "no composer"}, "(no composer)"), ({"ok": False, "why": "page"}, "(page)"),
+                              ({"ok": False, "why": "late"}, "(late)"), (None, "(not focused)"), ({}, "(not focused)")):
+            with self.subTest(answer=answer_):
+                self.events.clear()
+                self.reads = 0
+                self.ops["focus"] = answer_
+                j = self.start("claude-haiku-5-5")
+                self.assertEqual(self.focus_asks(), 1)
+                self.assertIn(said, j["error"])
 
     def test_a_refused_start_after_its_model_changed_puts_it_back_where_it_stands(self):
         self.replies = [dict(SET_FROM_OPUS), {"ok": True, "pressed": "Opus 5.5"}]
@@ -422,6 +515,7 @@ class GoingSession(unittest.TestCase):
         drive.MODE_SETTABLE = True
         self.events, self.tree_here = [], True
         self.set_reply = {"ok": True, "pressed": "Haiku 5.5"}
+        self.effort_reply = {"ok": True, "pressed": "High"}
         rec = {"sessionId": SID, "model": "claude-haiku-5-5", "effort": "high", "permissionMode": "default"}
         drive.records = lambda: {SID: rec}
         drive.not_idle = lambda sid, **k: None
@@ -438,7 +532,8 @@ class GoingSession(unittest.TestCase):
             self.events.append((op, kw))
             if not self.tree_here:
                 return None
-            return {"focus": {"ok": True, "focused": True}, "set_model": self.set_reply}.get(op, {"ok": True})
+            return {"focus": {"ok": True, "focused": True}, "set_model": self.set_reply,
+                    "set_effort": self.effort_reply}.get(op, {"ok": True})
         drive.tree = tree
         drive.time = Clock()
 
@@ -466,25 +561,60 @@ class GoingSession(unittest.TestCase):
         self.assertEqual(j["code"], "not-sent")
         self.assertNotIn("keys", [e[0] for e in self.events], "no End: in a menu it lights its last item (the fifth reader)")
 
-    def test_an_effort_alone_its_keys_from_the_box_focused_by_name(self):
-        answer(lambda: drive.settings(SID, {"effort": "high"}))
-        said = [e[0] for e in self.events]
-        self.assertLess(said.index("focus"), said.index("menu_keys"))
+    # TEST CHANGED (DGO-3976): the effort is chosen by name (set_effort), never by keys counted from the box; the three
+    # tests of the counted keys are these now
+    def test_an_effort_alone_by_name_on_its_own_page(self):
+        j = answer(lambda: drive.settings(SID, {"effort": "high"}))
+        self.assertTrue(j["ok"], j)
+        self.assertEqual([e[1] for e in self.events if e[0] == "set_effort"],
+                         [{"name": "High", "page": SID, "timeout": drive.SET_MODEL_S}])
+        self.assertEqual([e for e in self.events if e[0] in ("click", "keys", "menu_keys", "set_model")], [])
 
-    def test_a_dialog_its_keys_raised_is_cancelled_and_said(self):
-        def raised(want):
-            raise drive.Covered("the app asked «Switch model?» — cancelled by its own «Cancel»: nothing changed")
-        drive.menu_keys = raised
+    def test_an_effort_the_app_did_not_take_is_said_nothing_keyed(self):
+        self.effort_reply = {"ok": False, "why": "no effort named 'High' in its menu"}
         j = answer(lambda: drive.settings(SID, {"effort": "high"}))
         self.assertEqual(j["code"], "not-sent")
-        self.assertIn("«Switch model?» — cancelled", j["error"])
+        self.assertIn("the effort High could not be set (no effort named 'High' in its menu)", j["error"])
+        self.assertEqual([e for e in self.events if e[0] in ("click", "keys", "menu_keys")], [])
 
-    def test_a_model_and_an_effort_the_effort_by_keys_from_the_box_focused_by_name(self):
-        answer(lambda: drive.settings(SID, {"model": "claude-haiku-5-5", "effort": "high"}))
+    def test_an_effort_asked_and_not_answered_in_time_is_what_the_record_says(self):
+        # local_fa707bf0, 2026-12-22 17:41Z: Max was set, and the answer said «not changed: could not be set (unknown)»
+        class Runs(Clock):                        # the record is read for a while: a clock that goes on
+            now = 0.0
+
+            def sleep(self, s):
+                self.now += s
+
+            def monotonic(self):
+                return self.now
+        drive.time = Runs()
+        self.effort_reply = {"ok": False, "why": "unknown"}
+        j = answer(lambda: drive.settings(SID, {"effort": "high"}))
+        self.assertEqual([j["ok"], j.get("effort")], [True, "high"])
+        j = answer(lambda: drive.settings(SID, {"effort": "max"}))
+        self.assertEqual([j["ok"], j["code"]], [False, "not-confirmed"])
+        self.assertIn("the app's record says", j["error"])
+
+    def test_a_model_then_its_effort(self):
+        j = answer(lambda: drive.settings(SID, {"model": "claude-haiku-5-5", "effort": "high"}))
+        self.assertTrue(j["ok"], j)
         said = [e[0] for e in self.events]
-        self.assertLess(said.index("set_model"), said.index("focus"))
-        self.assertLess(said.index("focus"), said.index("menu_keys"))
-        self.assertEqual([e[1] for e in self.events if e[0] == "menu_keys"], [{"effort": "high"}])
+        self.assertLess(said.index("set_model"), said.index("set_effort"))
+        self.effort_reply = {"ok": False, "why": "page"}
+        j = answer(lambda: drive.settings(SID, {"model": "claude-haiku-5-5", "effort": "high"}))
+        self.assertEqual(j["code"], "not-confirmed", "its model is set already")
+
+    def test_a_session_in_a_turn_is_changed_one_that_waits_on_its_person_never(self):
+        drive.not_idle = ORIGINAL["not_idle"]
+        kept, drive.status = drive.status, lambda sid: ("busy", None)
+        try:
+            self.assertTrue(answer(lambda: drive.settings(SID, {"effort": "high"}))["ok"])
+            del self.events[:]
+            drive.status = lambda sid: ("waiting", "a question")
+            self.assertEqual(answer(lambda: drive.settings(SID, {"effort": "high"}))["code"], "waiting")
+            self.assertEqual(self.events, [])
+        finally:
+            drive.status = kept
 
 
 class NoClickOverAMenuOrADialog(unittest.TestCase):
@@ -532,6 +662,25 @@ class NoClickOverAMenuOrADialog(unittest.TestCase):
         drive.click_composer()
         self.assertEqual(self.asked, ["overlay", "close_menu"])
         self.assertEqual(len(self.clicks), 1)
+
+    def test_a_menus_close_is_given_the_time_the_call_has_and_asked_once(self):
+        """DGO-3979, the reader of 05958dcfe: asked with a fixed 4 s the tree had no time for one look after reads of
+        2.4 s, and a menu that closed was refused. The wait follows the call's own time: 26 s with the call ahead of
+        it, what is left less the 40 s the rest needs, and never under the 4 s it always had."""
+        self.answers = {"overlay": {"ok": True, "menu": 7, "dialog": []},
+                        "close_menu": {"ok": True, "closed": "Model: Opus 5.5 Extra"}}
+        waits, kept = [], drive.tree
+
+        def tree(op, **kw):
+            if op == "close_menu":
+                waits.append(kw.get("timeout"))
+            return kept(op, **kw)
+        drive.tree = tree
+        for has in (150.0, 60.0, 30.0, -5.0):
+            drive.left = lambda has=has: has
+            drive.click_composer()
+        self.assertEqual(waits, [26.0, 20.0, 4.0, 4.0])
+        self.assertEqual(self.asked.count("close_menu"), 4, "one ask for each click: a menu is never pressed twice")
 
     def test_a_menu_that_does_not_close_refuses_the_click(self):
         self.answers = {"overlay": {"ok": True, "menu": 7, "dialog": []},

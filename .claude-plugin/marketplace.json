@@ -8,6 +8,13 @@
       "name": "digital-office",
       "source": "./packaging/claude",
       "description": "הלשכה הדיגיטלית DGO: «תתקין לי לשכה דיגיטלית» — install the open-source business operating system on your own computer."
+    },
+    {
+      "name": "dgo",
+      "source": "./apps/claude-connect/plugin",
+      "description": "Your DGO in Claude: its command line, apps, work items and files — one connector to your DGO's MCP door («דלת לקלוד», DGO-4062).",
+      "version": "1.1.0",
+      "category": "productivity"
     }
   ]
 }

@@ -36,6 +36,11 @@ services:
     # huggingface.co/api/models/deepdml/faster-whisper-large-v3-turbo-ct2 -> sha
     - SPEECH_WHISPER_MODEL_REPO=${SPEECH_WHISPER_MODEL_REPO:-deepdml/faster-whisper-large-v3-turbo-ct2}
     - SPEECH_WHISPER_MODEL_REVISION=${SPEECH_WHISPER_MODEL_REVISION:-4df90f75321148c3a29a9e2351b7ddf8f5b115a8}
+    # …and English has its own (DGO-3808): NVIDIA's Parakeet TDT 0.6B v2 as sherpa-onnx int8 (630 MB), the
+    # best-measured open English recogniser that runs on a CPU. A request in English with no model goes to it.
+    # Pinned 2026-12-20: huggingface.co/api/models/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8 -> sha
+    - SPEECH_PARAKEET_MODEL_REPO=${SPEECH_PARAKEET_MODEL_REPO:-csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8}
+    - SPEECH_PARAKEET_MODEL_REVISION=${SPEECH_PARAKEET_MODEL_REVISION:-84b478d541cdbf0c296a7ab5f1e20a6f8f998114}
     # the models' cache: the volume the office ran them from as apitools-asr (its `models/` folder), so moving the
     # engine here re-downloads nothing anywhere (3.2 GB per office)
     - SPEECH_MODEL_DIR=${SPEECH_MODEL_DIR:-/cache/models}
@@ -97,8 +102,9 @@ services:
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
       start_period: 20s
-    # 2, the least Docker takes (cgroup weight 1, against 100 for a container that declares none):
-    # the transcriber runs on CPU nobody else wants, and so NEVER while a meeting is being recorded.
+    # 2, the least Docker takes, is the weight it is CREATED with; after every `up` the office sets the one of its tier
+    # (platform/profiles/priority.yml, DGO-3975): `user` where no recorder runs, and `background`, the last of all, on a
+    # machine that runs one (`yields_to`). Why a recorder comes first:
     # examplef, 2026-10-26: exf103's two passes started the second exf104 began and ran under the
     # whole 48-minute call, on a 2-vCPU box whose recorder was already throttled (apps/meet). A
     # transcript can wait; a recording cannot be made again.
@@ -130,7 +136,7 @@ services:
         reservations:
           # A whole core, held by the CPU budget (G65 keeps a declared floor at its value): at the
           # 0.32 vCPU the scale handed it on examplef, one pass over a 48-minute meeting took 95
-          # minutes. At weight 1 (cpu_shares above) the core costs nobody anything they want.
+          # minutes. Where a recorder runs, its weight still comes first (cpu_shares above).
           cpus: '1.0'
           memory: 64M
     logging:

@@ -5,10 +5,10 @@ system. Vocabulary: a **workspace** holds **projects**; a project holds **work i
 for issues) grouped by **states**, **labels**, **cycles**, **modules**. One container serves the
 **SPA**, the **API** and **MinIO** attachments.
 
-## Bringing it up — there is no wizard, and that is the point
+## Bringing it up — no wizard, by design
 
 Plane ships no bootstrap: a fresh instance refuses **every** sign-in until a human fills in
-`/god-mode/` (`is_setup_done` gates every auth view), then creates a workspace and a project
+`/god-mode/`, then creates a workspace and a project
 by hand. Here that is declared:
 
 - `bootstrap.yaml` — the starting state (workspace, project, states, labels, first work items);
@@ -27,8 +27,9 @@ what the next bring-up applies. Hand over with
 
 ## What you can do from here
 
-`./dgo project-pln verify` — bootstrapped, not merely healthy. `./scripts/dc exec` takes the SERVICE
-(`project-pln`), not a container's.
+Work items: `./dgo project-pln tasks` — `list`, `show DGO-12`, `start|done|comment DGO-12 [--comment @<file>]`,
+`attach`, `new DGO "name"`, `rm DGO-12 --comment "why"` (cancels); its header has every form. `report` files a
+bug as an item at once. `restore` is the archiver's, never by hand. `./scripts/dc exec` takes the SERVICE.
 
 ## Traps
 
@@ -36,8 +37,7 @@ what the next bring-up applies. Hand over with
   `302 … INSTANCE_NOT_CONFIGURED`; true but empty → a login into a workspace with no project. `verify`
   tells them apart, `onboard` fixes both, and it is the only writer of that flag.
 - **The API can die while the container stays "healthy".** A gunicorn master whose only worker dies
-  keeps sitting in `do_select` with no child: nothing binds the port and Caddy waits its timeout on
-  each request. `GUNICORN_WORKERS=2`; the healthcheck asks the API, not Caddy.
+  binds nothing, and Caddy waits its timeout on each request. `GUNICORN_WORKERS=2`; the healthcheck asks the API, not Caddy.
 - **The office's sign-in IS Plane's sign-in** (DGO-371): `office_identity.py` asks the office's
   identity service who the browser is — its OWN cookie, never `X-authentik-*` on the request (any
   container can write it) — and signs that person in by the `sso:` map of `bootstrap.yaml` →
@@ -53,8 +53,7 @@ what the next bring-up applies. Hand over with
   that host's sign-in, so the shell signs it in via `/.dgo/enter`.
   `/a/plane/*` (the `passthrough` rule) reaches the API with the prefix stripped, not the SPA.
   `module.url` is the INTERNAL base (`http://project-pln:80`), never handed to a browser.
-- **Self-registration is OFF** (`ENABLE_SIGNUP=0`): an open registration form
-  is an account-creating machine.
+- **Self-registration is OFF** (`ENABLE_SIGNUP=0`): an open form creates accounts.
 - **Four containers, not five: the Celery broker is REDIS.** RabbitMQ is gone;
   `patches/redis-broker.py` adds the line upstream lacks (`CELERY_BROKER_URL = REDIS_URL`).
   Also off: `space`/`live` (`/spaces/*`, `/live/*` 502). `beat` is no process: the one worker
@@ -75,6 +74,6 @@ what the next bring-up applies. Hand over with
   `PLANE_HE_WEB_SHA256`; both empty means upstream's English bundle. What upstream HARDCODES is translated by `patches/hebrew-strings.py` + `.tsv` (a stale entry FAILS the build), drawn English by `hebrew-screen.*`, the seeded states by `patches/hebrew-states.py`, and
   `patches/bundle-version.py` renames the patched bundle to `assets-<hash of its bytes>` so no browser
   keeps the English copy.
-- **Telemetry is off by enforcement, not default**: `patches/no-phone-home.py` flips the model and
-  god-mode defaults and gates both call sites on `PLANE_TELEMETRY=1`.
+- **Telemetry is off by enforcement, not default**: `patches/no-phone-home.py` gates both call
+  sites on `PLANE_TELEMETRY=1`.
 - **The cloud import is two tokens and plan-first** (`import-cloud`, dry run then `--apply`).

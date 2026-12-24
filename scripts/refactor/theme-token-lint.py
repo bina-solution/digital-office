@@ -68,10 +68,12 @@ TARGETS = [
     "apps/community/web/office/office.css",
     # [2026-11-15] DGO Cloud's screen (DGO-1893): the offer, sign-up, «my DGO», billing, the admin
     "apps/dgo-cloud/static/app.css",
+    # [2026-12-23] «דלת לקלוד» (DGO-4062): the two-minute connection of Claude to the DGO, and its command log
+    "apps/claude-connect/static/index.html",
     # [2026-11-10] hp-dgo's calculator and news screens (DGO-969): they named a palette of their own (G82)
-    "apps/calculator/static/index.html",
+    "apps/calculator/core/static/index.html",
     # [2026-12-15] «נוכחות»'s screen (DGO-3503, msg 4979): the office's time clock
-    "apps/attendance/static/app.css",
+    "apps/attendance/core/static/app.css",
     # [2026-12-03] «מצלמות» (DGO-2812): live view, the shutter and the exposure of the office's Canon EOS 77D
     "apps/cameras/static/app.css",
     "apps/newsflow/static/index.html",
@@ -96,12 +98,12 @@ TARGETS = [
     "apps/entities/static/app.css",       # [2026-11-19] «ישויות», everyone the business works with (DGO-2101)
     "apps/accounts/static/app.css",       # [2026-12-10] «חשבונות», the office's accounts, each linked to its entity (DGO-2632)
     "apps/hear/static/app.css",           # [2026-12-20] «שמע», speech to text for every app of the office (DGO-3808)
+    "apps/draw/static/app.css",           # [2026-12-23] «ציור», images drawn and edited on the DGO's own GPU (DGO-3811)
+    "apps/calendar/static/app.css",       # [2026-12-23] «יומן», the DGO's calendar (DGO-3104)
     "apps/azaria-group/static/app.css",   # [2026-11-25] «עזריה בקבוצה», the office's group, Azaria in it (DGO-2504)
     "apps/git/static/index.html",
     "apps/sites/static/index.html",
     # [2026-11-14] Azaria's own screen (EXU-64): one list of Azaria's and Claude's conversations.
-    "apps/bina-ds/web/app.css",
-    # [2026-12-21] DGO-3933: Azaria's screen in its own app since the cut-over (bina-ds kept until it leaves the tree)
     "apps/azaria/web/app.css",
     "apps/domains/static/index.html",
     # [2026-11-08] the InterNIC provider app's screen (DGO-1473): the session, the domains, a zone
@@ -169,7 +171,6 @@ TARGETS = [
     "apps/any-concurrency/static/index.html",
     "platform-base/app-management/static/index.html",
     "platform-base/connections/ui.html",
-    "platform-base/machine/static/index.html",
     "platform-base/notifications/static/index.html",
     # [2026-10-21] the security app (DGO-890): the office's main place for who reaches it and what it calls
     "platform-base/security/static/index.html",
@@ -222,7 +223,6 @@ BLOCK_RE = re.compile(re.escape(START) + ".*?" + re.escape(END), re.S)
 FONT_TARGETS = [
     "platform-base/console/static/style.css",
     "platform-base/bina-ui/bina-ui.css",
-    "platform-base/machine/static/index.html",
     "platform-base/data-management/static/index.html",
     "platform-base/notifications/static/index.html",
     "apps/any-concurrency/static/index.html",
@@ -296,7 +296,6 @@ PAGE_TARGETS: list[str] = [
     "apps/sites/static/index.html",
     "apps/social-list/static/index.html",
     "apps/dgo-extend/static/connect.html",
-    "platform-base/machine/static/index.html",
     "platform-base/notifications/static/index.html",
     "apps/any-concurrency/static/index.html",
     "platform-base/data-management/static/index.html",
@@ -310,6 +309,7 @@ PAGE_TARGETS: list[str] = [
     "apps/entities/static/app.css",      # [2026-11-19] one page: the list, and each entity's card over it (DGO-2101)
     "apps/accounts/static/app.css",      # [2026-12-10] one page: the accounts, and each one's card over it (DGO-2632)
     "apps/hear/static/app.css",          # [2026-12-20] one page: the queue, the models, and each transcription over it (DGO-3808)
+    "apps/calendar/static/app.css",      # [2026-12-23] one page: the month, its days, and each entry over them (DGO-3104)
 ]
 
 NAV_TARGETS: list[str] = [
@@ -339,13 +339,13 @@ NAV_TARGETS: list[str] = [
 #: whole-file copy from its static root and loads it by name; every other page inlines the region.
 LANG_TARGETS: list[str] = [
     "apps/drive/static/bina-lang.js",
+    # [2026-12-23] DGO-3104, the calendar
+    "apps/calendar/static/index.html",
     # [2026-12-13] DGO-3313, EXW's apps in the item's order
     "apps/computers/static/index.html", "apps/computers/static/terminal/index.html",
     "apps/mail/mailview/static/index.html",
     "apps/digital-assets/static/index.html",
     # [2026-12-13] DGO-3321, Azaria's screen (msg 4675)
-    "apps/bina-ds/web/index.html",
-    # [2026-12-21] DGO-3933: the same screen in the azaria app
     "apps/azaria/web/index.html",
     # [2026-12-14] DGO-3313, the Dell's line carried onto hp-dgo (its digital-assets row is the one above)
     "apps/dgo-extend/static/index.html", "apps/dgo-extend/static/connect.html",
@@ -404,7 +404,7 @@ BLOCKS = [
      "start": "/* @bina-ask:start */", "end": "/* @bina-ask:end */",
      "targets": ["apps/computers/static/app.js", "apps/domains/static/app.js", "apps/sites/static/app.js",
                  "apps/git/static/app.js", "apps/my-docs/static/app.js", "apps/drive/static/app.js",
-                 "platform-base/console/static/app.js", "platform-base/machine/static/index.html",
+                 "platform-base/console/static/app.js",
                  "platform-base/notifications/static/index.html", "apps/social-list/static/app.js",
                  "apps/digital-assets/static/app.js", "platform-base/connections/ui.html",
                  "apps/office-routes/static/app.js",
@@ -425,7 +425,9 @@ BLOCKS = [
                  # [2026-11-18] «קבוצת בינה סולושנס» (DGO-1974) says what its «רענון» did in the page.
                  "apps/bs-group/static/app.js",
                  # [2026-11-24] «019sms» asks before a real SMS leaves and says what 019 answered, in the page.
-                 "apps/sms-019/static/app.js"]},
+                 "apps/sms-019/static/app.js",
+                 # [2026-12-23] «יומן» (DGO-3104) asks before an entry goes, and says in the page what it did.
+                 "apps/calendar/static/app.js"]},
     # The office's ONE mark, drawn inline so its three parts wear the palette's tokens (the image
     # files beside the source carry the values, for a favicon and the site). Two screens drew their
     # own copies of it before (the shell, the first-run wizard); the simulator embeds the shell, and
@@ -489,14 +491,24 @@ BLOCKS = [
                  # [2026-12-10] «חשבונות» (DGO-2632), the same
                  "apps/accounts/static/app.js",
                  # [2026-12-17] «נוכחות» (DGO-3503): its failed request was «HTTP <status>» (G77, the line's gates)
-                 "apps/attendance/static/app.js",
+                 "apps/attendance/core/static/app.js",
                  # [2026-12-20] «שמע» (DGO-3808): a failed upload or cancel is said in the office's words
                  "apps/hear/static/app.js",
+                 # [2026-12-23] «יומן» (DGO-3104): a refused change is said in the office's words
+                 "apps/calendar/static/app.js",
                  # [2026-12-05] accounting (hp-dgo, the HP's settling merge, DGO-1801): a status code was its words
                  "apps/accounting/static/app.js",
                  # [2026-12-09] the console's shell and «קדימה» (DGO-3095): a failed request is said in words, so
                  # both carry the block — a copy is a row here, never a silent one
                  "platform-base/console/static/app.js", "apps/kadima/static/kadima.js"]},
+    # THE SHEET THAT RISES FROM THE BOTTOM (DGO-3875, the owner's msg 6485: «כמו בגוגל מפס … בכל מקום שמציגים ווילון
+    # כזה»). More than ten screens drew a sheet of their own, none with a grabber, each opening, scrolling and closing
+    # differently. One block now — the grabber, three heights, the content's scroll handed back to the sheet at its
+    # top — and a screen that shows a sheet carries it.
+    {"name": "the bottom sheet", "source": "platform-base/bina-ui/bina-sheet.js",
+     "start": "/* @bina-sheet:start */", "end": "/* @bina-sheet:end */",
+     # [2026-12-23] «יומן» (DGO-3104): an entry opens in it
+     "targets": ["apps/azaria/web/app.js", "apps/calendar/static/app.js"]},
     # There WAS a "the screen in the address bar" block here (`platform-base/bina-ui/bina-route.js`),
     # stamped into each app so it could speak to the console about its route. It is gone: the shell
     # reads the frame's own URL instead (platform-base/console/static/app.js `watchFrameRoute`), so

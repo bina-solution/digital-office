@@ -116,16 +116,16 @@ ALLOWED = [
     (r"^apps/mail/mailview/static/app\.js$", r"<style>body\{font:14px|\.h\{color:#444", "the printed page: ink on paper"),
     (r"^apps/digital-assets/static/app\.js$", r"<input type=\"color\"",
      "a colour FIELD's starting value is data: the control takes a literal and nothing else"),
-    (r"^apps/(bina-ds|azaria)/plugins/brand-bina/lib/client\.js$", r"--dsw-specific-sidebar-fill:|^\s*const MARK = ",
+    (r"^apps/azaria/plugins/brand-bina/lib/client\.js$", r"--dsw-specific-sidebar-fill:|^\s*const MARK = ",
      "written INTO another product's page (the agent harness): it carries no token block, and its dark ground is its own switch"),
     # The same page, and the two values of ours that no token of it can name (2026-10-13). Every other
     # colour these plugins draw is one of the harness's own alias tokens; these two are the material of
     # a floating layer ON that page — a shadow, which the harness declares no token for at all (searched
     # its bundled theme), and the dim behind our menu sheet, drawn over ITS screen, where the office's
     # --scrim cannot be named because that page carries no block of ours.
-    (r"^apps/(bina-ds|azaria)/plugins/cost-meter/lib/client\.js$", r"box-shadow:var\(--dsw-shadow-lg",
+    (r"^apps/azaria/plugins/cost-meter/lib/client\.js$", r"box-shadow:var\(--dsw-shadow-lg",
      "a floating panel's shadow on another product's page (the agent harness), which declares no shadow token to name"),
-    (r"^apps/(bina-ds|azaria)/plugins/nav-collapse/lib/client\.js$", r"\.bina-menu-scrim\{",
+    (r"^apps/azaria/plugins/nav-collapse/lib/client\.js$", r"\.bina-menu-scrim\{",
      "the dim behind our menu sheet, over another product's page (the agent harness), which carries no block of ours"),
     (r"^apps/project-pln/(bootstrap\.(py|yaml)|plan\.py)$", None,
      "written INTO another product (Plane): the colours of its states and labels are its fields, and its own legend (ui2-040)"),
@@ -309,9 +309,9 @@ def self_test() -> int:
         ("a favicon's inline image", "apps/x/static/index.html", "<link rel=\"icon\" href=\"data:image/svg+xml,%3Csvg fill='%2356693f'/%3E\">", 0),
         ("a QR code's white ground", "platform-base/console/static/style.css", ".qrwrap{display:flex;background:#fff}", 0),
         ("…and nothing else may borrow that reason", "platform-base/console/static/style.css", ".card{display:flex;background:#fff}", 1),
-        ("the office's values inside another product's page", "apps/bina-ds/plugins/brand-bina/lib/client.js",
+        ("the office's values inside another product's page", "apps/azaria/plugins/brand-bina/lib/client.js",
          "body{--dsw-specific-sidebar-fill:#f9fafb;--dsw-specific-sidebar-nav-item-hover:#eceeed}\n\t\tconst MARK = { background: \"#56693f\", color: \"#f3f5f7\" };", 0),
-        ("…and the rest of that plugin still names none", "apps/bina-ds/plugins/brand-bina/lib/client.js", "tag.style.color = \"#fff\";", 1),
+        ("…and the rest of that plugin still names none", "apps/azaria/plugins/brand-bina/lib/client.js", "tag.style.color = \"#fff\";", 1),
         ("another product's own colours, quoted from its bundle to find the words beside them", "apps/project-pln/patches/hebrew-strings.py",
          "P = [(\"{backlog:{key:`backlog`,label:`Backlog`,defaultStateName:`Backlog`,color:`#d9d9d9`}\",\n"
          "      \"{backlog:{key:`backlog`,label:`מלאי`,defaultStateName:`מלאי`,color:`#d9d9d9`}\", 1)]", 0),

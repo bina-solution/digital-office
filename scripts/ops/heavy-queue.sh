@@ -23,6 +23,12 @@
 # beat does (heavy.first's rule, lib.sh); a namespace, not a hostname, because a host-network container shares the
 # hostname but not the pids. A dead ticket is removed by whoever reads it; one nobody beat for ten windows, too.
 #
+# HEAVY_QUEUE_FIRST=1 in the caller's environment: the ticket's arrival is written a day earlier, so it stands ahead of
+# every ordinary waiter and behind an earlier one of its own kind. Readers need to know nothing of it. It is for the one
+# job a whole line of work waits for — the CI runner's proof of a version (DGO-4016: on 2026-12-22 a candidate's proof
+# lost the slot to a disk cleanup, and stood 43 minutes behind another item's tests). It never takes the slot from a
+# job that holds it.
+#
 # The directory is made world-writable, as the lock and the holder line are (heavy-hold.sh): a root container that made
 # it 0755 would leave the office's own user no place in line. No line can be kept (a read-only directory): the caller
 # waits as it did before there was one. Generic: it names no app (G31). Linux and macOS (no /proc: the beat alone).
@@ -50,6 +56,7 @@ heavy_queue_join() {
   [ -d "${q}" ] || ( umask 000; mkdir -p "${q}" ) 2>/dev/null || return 1
   a="$(date +%s%N 2>/dev/null)"
   case "${a}" in '' | *[!0-9]*) a="$(date +%s)000000000" ;; esac     # no %N (macOS): the second, then the pid
+  [ "${HEAVY_QUEUE_FIRST:-}" != 1 ] || a=$(( a - 86400000000000 ))
   t="${q}/${a}.${2:-}"
   heavy_queue_beat "${t}" "${2:-}" "${3:-}" || return 1
   printf '%s\n' "${t}"

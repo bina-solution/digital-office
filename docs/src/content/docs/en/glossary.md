@@ -24,7 +24,7 @@ description: Every word of the digital office, defined once.
 | connection | חיבור | A key or a sign-in for an outside service, kept in «Connections». |
 | App Management | ניהול יישומים | The screen that turns apps on and off. |
 | enable, disable | להדליק, לכבות | `dgo apps enable` and `dgo apps disable`. The data is always kept. |
-| agent | סוכן | The office's agent, «Bina» (`bina-ds`). |
+| agent | סוכן | The office's agent, «Azaria» (`azaria`). |
 | brief | תדריך | An app's `AGENT.md`: what the agent learns about it. |
 | instance | מופע | One office serves several instances. |
 | herd | עדר | Several linked offices working as one business. |

@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# tree-green — a check that passed on a tree is not run again on the same tree (DGO-3654, the owner's msg 5814: do not
+# run the same gates again and again on code that did not change).
+#
+#   tree-green check  <name> [-C <dir>]   exit 0 and say which run it came from, when <name> passed on HEAD's tree with
+#                                         this runner's tools; exit 1 and say why not, otherwise
+#   tree-green record <name> [-C <dir>]   this run passed <name> on HEAD's tree: write it down
+#
+# WHAT IT ENDS, measured (2026-12-12…18, the Dell runner's jobs.jsonl and GitHub's runs of those jobs): every version's
+# proof ran the native core's Go tests in its `go` job, then go-test on the same dgo-stable commit — which had stepped
+# aside for the proof and was asked again by its re-ask — ran them once more: 6 times in 7 days, 111 runner-minutes, the
+# same five modules on the same tree with the same Go and Python. A green on byte-identical inputs is that verdict.
+#
+# THE KEY IS THE WHOLE TREE, `git rev-parse HEAD^{tree}`: every byte of the commit, the workflow that runs the check
+# included (a changed step is a changed tree), with nothing to argue about what a test reads. Plus the tools a verdict
+# is had with — Go, Python, git, bash, the machine — as go-test's own record of what each package read has them
+# (go-test.yml, ci_env): a record made with others proves nothing here. The tree of a dirty worktree is NOT what ran,
+# so a check run in a checkout with tracked changes answers no, and a record is refused there.
+#
+# NAMES. One name is one set of checks, run the same way wherever it is recorded:
+#   go-tests   vet, gofmt and `go test -count=1` of packaging/trust, packaging/installer, packaging/relsign,
+#              platform-base/forward-auth, platform/golib, platform-base/{traefik,console,app-management}/core, apps/phone/core,
+#              apps/dgo-extend/core and packaging/dgo, the oracles required (DGO_ORACLE_REQUIRED=1), in the default oracle mode — go-test.yml's test step (every package run, none selected) and gates-hosted.yml's
+#              `go` job (both its steps run). govulncheck is not in it: its answer moves with Go's advisory database,
+#              not with the tree, so go-test runs it every time.
+#
+# WHERE: the runner's tool cache, beside go-test's records (`dgo-ci/`), one file per name, tree and tools; one not
+# written for 14 days is removed. A runner with no record runs the check — the HP's, a fresh volume: a miss is a run,
+# never a green. Trust is the runner's, as for go-test's records: a job on this runner can already write its tool
+# cache, and its workspace.
+set -uo pipefail
+
+usage() { echo "usage: tree-green check|record <name> [-C <dir>]" >&2; exit 2; }
+[ $# -ge 2 ] || usage
+verb="$1" name="$2"; shift 2
+dir="."
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
+    *) usage ;;
+  esac
+done
+case "${verb}" in check|record) ;; *) usage ;; esac
+[[ "${name}" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || { echo "tree-green: «${name}» is not a name" >&2; exit 2; }
+
+store="${DGO_TREE_GREEN_DIR:-${RUNNER_TOOL_CACHE:-${HOME}/.cache}/dgo-ci/tree-green}"
+
+# git with no hook of the checkout's: a workspace an earlier job left may carry core.hooksPath (go-test.yml's fetch)
+g() { git -c core.hooksPath=/dev/null -C "${dir}" "$@"; }
+
+tree="$(g rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null)" || tree=""
+sha="$(g rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || sha=""
+if ! [[ "${tree}" =~ ^[0-9a-f]{40}$ ]] || ! [[ "${sha}" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "tree-green: git names no HEAD in ${dir}: ${name} runs"
+  exit 1
+fi
+# what runs is the working tree: with a tracked file changed, HEAD's tree is not it
+if ! g diff --quiet HEAD -- 2>/dev/null; then
+  echo "tree-green: ${dir} differs from HEAD (${sha:0:9}): ${name} runs, and nothing is recorded"
+  exit 1
+fi
+
+# the tools a verdict is had with, one line; a tool missing is said as missing, and is part of the key all the same
+tool() { "$@" 2>&1 | head -n 1 | tr -d '\r' || true; }
+tools="$(tool go version) | $(python3 -VV 2>&1 | tr '\n' ' ' | sed 's/ *$//') | $(tool git --version) | $(tool bash --version) | $(uname -sm)"
+tools_id="$(printf '%s' "${tools}" | sha256sum | cut -c1-16)"
+file="${store}/${name}/${tree}-${tools_id}"
+
+if [ "${verb}" = check ]; then
+  find "${store}" -type f -mtime +14 -delete 2>/dev/null || true
+  if [ ! -f "${file}" ]; then
+    echo "tree-green: ${name} has not passed on tree ${tree:0:12} (${sha:0:9}) with these tools here: it runs"
+    echo "tree-green: the tools — ${tools}"
+    exit 1
+  fi
+  # the record's own fields, each by its shape: a file in a shared cache is data, and a line of it printed as it is
+  # could be a workflow command («::…») in this job's log
+  field() { sed -n "s/^$1=//p" "${file}" | head -n 1; }
+  r_tree="$(field tree)"; r_sha="$(field sha)"; r_run="$(field run)"; r_url="$(field url)"; r_job="$(field job)"
+  r_ref="$(field ref)"; r_at="$(field at)"
+  if [ "${r_tree}" != "${tree}" ] || ! [[ "${r_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "tree-green: the record for ${name} at tree ${tree:0:12} does not name this tree: ${name} runs"
+    exit 1
+  fi
+  [[ "${r_run}" =~ ^[0-9]{1,20}$ ]] || r_run="?"
+  [[ "${r_url}" =~ ^https://[A-Za-z0-9./_-]+$ ]] || r_url=""
+  [[ "${r_job}" =~ ^[A-Za-z0-9._/-]{1,80}$ ]] || r_job="?"
+  [[ "${r_ref}" =~ ^[A-Za-z0-9._/-]{1,120}$ ]] || r_ref="?"
+  [[ "${r_at}" =~ ^[0-9TZ:-]{10,25}$ ]] || r_at="?"
+  echo "tree-green: ${name} passed on this tree (${tree:0:12}) with these tools in run ${r_run} (${r_job}, ${r_ref} ${r_sha:0:9}, ${r_at})${r_url:+ — ${r_url}}: not run again"
+  exit 0
+fi
+
+# record: only in a job, and only of a tree that is what ran (above)
+mkdir -p "${store}/${name}" || { echo "tree-green: ${store}/${name} cannot be made: nothing recorded"; exit 0; }
+tmp="$(mktemp "${store}/${name}/.rec.XXXXXX")" || { echo "tree-green: nothing recorded (no temp file)"; exit 0; }
+run="${GITHUB_RUN_ID:-}"
+url=""
+[ -n "${run}" ] && url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/actions/runs/${run}"
+{
+  echo "name=${name}"
+  echo "tree=${tree}"
+  echo "sha=${sha}"
+  echo "run=${run}"
+  echo "url=${url}"
+  echo "job=${GITHUB_WORKFLOW:-}/${GITHUB_JOB:-}"
+  echo "ref=${GITHUB_REF_NAME:-}"
+  echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "tools=${tools}"
+} > "${tmp}" && mv -f "${tmp}" "${file}" \
+  && echo "tree-green: ${name} recorded as passed on tree ${tree:0:12} (${sha:0:9}) with these tools" \
+  || { rm -f "${tmp}"; echo "tree-green: nothing recorded (the write failed)"; }
+exit 0

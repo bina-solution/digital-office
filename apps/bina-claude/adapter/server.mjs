@@ -29,7 +29,7 @@ import { createFlowTell } from "./flowtell.mjs";
 import { createWatch, desktopSignIn, desktopToken, logMark, startRefused } from "./signin-watch.mjs";
 import { APP_ID, TILE, desktopContainer } from "./identity.mjs";
 import { createHomeFolder, recordsOf } from "./home-folder.mjs";
-import { capOf, createTurnQueue, maxAgeOf } from "./turn-queue.mjs";
+import { capOf, createTurnQueue, maxAgeOf, LEFT_TRIES } from "./turn-queue.mjs";
 import { createWrites, changedOf, everyRecord, orphansOf, DEFAULT_DAYS as DEFAULT_WRITE_DAYS } from "./writes.mjs";
 import { bounded, contextStep, shrink, textOf, windowOf } from "./records.mjs";
 import { BRIEF, createPool, isBrief, setOf, targetOf, wordsOf } from "./pool.mjs";
@@ -163,12 +163,14 @@ function summary(rec, state) {
     waiting_since: (state && state.status === "waiting" && iso(Number(state.statusUpdatedAt) || 0)) || null,
     // opened in another permission mode than its start asked: {asked, got} (modeOff, DGO-3863)
     ...(modeOffOf.has(sid) ? { mode_mismatch: modeOffOf.get(sid) } : {}),
+    ...(effortOffOf.has(sid) ? { effort_mismatch: effortOffOf.get(sid) } : {}),
     ...(waitOf(sid, state) && waitOf(sid, state).question ? { question: waitOf(sid, state).question } : {}),
     created_at: iso(rec.createdAt), updated_at: iso(rec.lastActivityAt || rec.createdAt), preset: "claude-desktop",
     permissions: rec.permissionMode || null, model: rec.model ? { provider: "anthropic", model: rec.model } : null,
     effort: rec.effort || null, context: contextOf(rec),
     goal: null, todos: [], turns: rec.completedTurns || 0, tokens: {}, cwd: rec.cwd || null,
-    claude_session: rec.cliSessionId || null, archived: !!rec.isArchived,
+    // `live`: its process is up, in a turn or resting between his messages — «all the running sessions» to him (DGO-3976)
+    claude_session: rec.cliSessionId || null, archived: !!rec.isArchived, live: !!state && !deadFile(state),
     // the line (turn-queue.mjs, DGO-2126): what waits for this session (`line`, the ids its senders were given, in
     // order; `line_places`, each one's place in the whole line; `line_place`, the first's) and what the line gave up
     // on (`line_failed`, a day); the promise it was started from (a day too)
@@ -192,13 +194,13 @@ const CURRENT = 10000;
 function contextOf(rec) {
   const p = parsers.get(rec.sessionId);
   if (!p || typeof p.context !== "number" || Date.now() - p.used > CURRENT) return null;
-  const window = windowOf(rec.model, catalog());
+  const window = windowOf(rec.model, catalogListed());   // a model marked disabled since is still its session's
   return window ? { used: p.context, window } : null;
 }
 
 // A session a caller created before its first message (`dgo agent new` posts the session, then the
 // text): the app has no blank session, so it is a promise of one until the text starts it.
-const pending = new Map();   // pending id → {at, start: the in-flight start, id once started}
+const pending = new Map();   // pending id → {at, start: the in-flight start, id once started, began: when it began}
 const delivered = new Map(); // app id → {at, seq}: when this adapter delivered, and the events it had then
 
 setInterval(() => {            // a promise nobody kept: forgotten after a day
@@ -225,8 +227,32 @@ const modeOffOf = new Map();
 const UNSENT = new Set(["no-text", "not-sent", "dropped", "stale", "locked", "busy", "waiting", "no-window", "no-app", "no-app-session", "not-focused", "no-session", "no-exec", "view-crashed", "mode-unconfirmed", "account-refused"]);
 // what the line tries again (pressed nothing) — and logs itself, its first try and every tenth (turn-queue.mjs): never
 // a session that is gone, nor one the app holds for its person's yes, nor one its account was refused for (each try
-// types it into the app again, to the same refusal); also what saidRefused leaves to the line
-const lineRetries = (e) => UNSENT.has(e.code) && !["no-session", "mode-unconfirmed", "account-refused"].includes(e.code);
+// types it into the app again, to the same refusal); also what saidRefused leaves to the line. Nor a start whose
+// model the app marks disabled (`modelOff`): nothing a minute changes — said at once, with its words, never tried for
+// half an hour and dropped as «stale» (the reader)
+const lineRetries = (e) => UNSENT.has(e.code) && !e.modelOff && !["no-session", "mode-unconfirmed", "account-refused"].includes(e.code);
+// What the line TYPES AGAIN (DGO-3982): a start whose text was typed on the New page and never sent — «left-in-composer»,
+// the drive's `left`: one of the steps after the text (the folder, the model, the focus, the read of the box) was not
+// done in the drive's time. It was the end of its message: on the HP, 2026-12-22 16:41Z – 12-23 11:11Z, 36 of 42 refused
+// starts, under twelve different reasons. The next try carries the very same text into the same box, which then holds
+// ONE copy whichever way it is filled — the app's link writes only into an empty box, and a paste replaces what an
+// earlier call noted it left there (drive fill: resting_text, ours_here); the group's relay has tried such a start once
+// more on that ground since DGO-3538 (route.py once_more, composer_again). Never a text left in a warm-pool session's
+// box (`touched`: the app's sidebar shows it there, and a person may send it), never a message to a session (its box is
+// where its person types), never a start the app already shows more than once («shown-twice», leftBecame: a code of its
+// own, so no sender takes it for a text that may be typed again — the group's relay opens «left-in-composer» once more).
+// THE SAME BOX means the New page's: such a try never takes a warm-pool session (startSession `cold`) — delivered
+// there, its text would rest unsent on the New page with nobody watching it (the second reader).
+// BINA_CLAUDE_LEFT_TRIES=1 turns all of it off: the refusal goes to its sender as it always did.
+const leftOnNewPage = (e) => !!e && e.code === "left-in-composer" && !e.touched && LEFT_TRIES > 1;
+const leftNote = (place) => `#${place} in line: the app took its text on the New page and did not send it — the same ` +
+  "words go there again by themselves, and it becomes its session then";
+// The same start asked again while the line still holds its text (a caller whose answer never came back, asking after
+// the call it gave up on ended): its promise, never a second start beside the one the line types (the second reader).
+// By what its caller itself said (`said`, as startsSaid), kept on the line's item — on disk, so after a restart too —
+// and for as long as the item is in the line: waiting, or being typed this very moment (the second reader: answered
+// «locked» while the line typed it, its caller asked once more after it was sent, and made a second conversation).
+const leftWaiting = (said) => turns.leftOf(said);
 const MAX_TURNS = capOf(process.env.BINA_CLAUDE_MAX_TURNS, (m) => console.error(m));
 const midTurn = (st, id) => { const s = st.get(id); return !!s && MID_TURN.has(s.status); };
 function turnsNow() {
@@ -664,12 +690,29 @@ const turns = createTurnQueue({
     const sid = sessionOf(it), s = sid && live().get(sid);
     // …nor about to be: a message of ours to it still in flight — its keys done, its line not yet seen (DGO-3303)
     if (sid && inFlightTo(sid)) return false;
+    // …nor a start typed again (`left`) while what became of its text cannot be told yet (leftHeld) — the others pass
+    // meanwhile. A look that fails holds this item and no other: never typed blind, and the line never stops for it
+    // (the readers)
+    if (!sid && it.kind === "new" && it.left) {
+      try { if (leftHeld(it)) return false; }
+      catch (e) {
+        if (Date.now() - leftLookSaid > 60000) {      // said once a minute at most: `ready` is asked at every tick
+          leftLookSaid = Date.now();
+          console.error(`[bina-claude] ${it.target}: what became of its text could not be looked at (${e.message}) — not typed until it can`);
+        }
+        return false;
+      }
+    }
     return !s || !MID_TURN.has(s.status) || deadFile(s);
   },
   // pressed nothing — but a session that is gone does not come back: that one leaves the line at once
   // …nor one the app holds for its person's yes (`mode-unconfirmed`): said at once as not sent, never retried for half
   // an hour behind a «starting» its sender reads (the reader)
   retryable: lineRetries,
+  // typed on the New page and never sent: the same start goes there again (leftOnNewPage) — only one that still STARTS
+  // its session: a later message of a promise already kept, or of one whose refused start made a session, is a message
+  // to that session
+  resumes: (e, it) => { const pd = pending.get(it.target); return leftOnNewPage(e) && it.kind === "new" && !(pd && (pd.id || pd.session)); },
   held: (e) => !!e.held,                              // another drive of this adapter: it goes the moment that ends
   // refused for the owner's own work in the app — another page up, or a draft in that box (the driver's own words) —
   // given up soon (OWNER_TRIES); a machine that struggles (a key that did not land, the driver's own failure) is not
@@ -697,7 +740,14 @@ const turns = createTurnQueue({
       }
       if (!pd.id && !refusedTo) {                       // its first message starts it
         pd.text = it.text;                              // …and only a retry of it gets its start's answer (DGO-2613)
-        try { pd.id = await startSession(it.text, !!it.owner, { fromLine: true }); }
+        // typed again after its text was left on the New page (`left`, the line's resume): a session that shows those
+        // very words since then IS this start — sent from the app's own screen meanwhile — never a second one
+        const became = it.left ? leftBecame(it) : null;   // (throws «shown-twice» only: a look that fails finds none)
+        if (became) {
+          console.error(`[bina-claude] ${it.target}: its text was left on the New page, and the app shows its session with its words — ${became}`);
+          if (it.owner) turns.own(became, true);        // the owner's start, found late: his turn (DGO-3169)
+        }
+        try { pd.id = became || await startSession(it.text, !!it.owner, { fromLine: true, cold: !!it.left }); }
         catch (e) {                                   // started, then refused for the limit: its session is real (DGO-3091)
           // never its `id` (find() would type a retry of THIS message into it), never turns.keep (it retargets every item
           // waiting for the promise, a retry of these words in another envelope too, and this item mid-start). The line
@@ -729,8 +779,9 @@ const turns = createTurnQueue({
     }
     return it.target;
   },
-  // only what may have been delivered, whose text was left in the app's composer, or whose session is gone leaves the
-  // line: it is kept a day beside the line, where its sender finds it by its qid
+  // only what may have been delivered, whose text was left in a session's composer (or on the New page LEFT_TRIES
+  // times: `resumes`), or whose session is gone leaves the line: it is kept a day beside the line, where its sender
+  // finds it by its qid
   failed: (it, e) => lineFailed(it, e),
 });
 // A line's message that failed AFTER its keys were done (DGO-3303: the line had gone on) is recorded as the line's own
@@ -758,9 +809,105 @@ const confirming = (() => {
     },
   };
 })();
+// A start the line types again (leftOnNewPage) looks first for what became of the text it left: the sessions the app
+// made since its first try began, claimed by nothing else (leftFree), whose first message is those very words (as
+// adoptLate compares them). One → it is this start. More than one → which is not known, and it is never typed again:
+// it leaves the line «shown-twice» — a code of its own, which no sender reads as «typed, may go again».
+// (After an adapter restart `delivered` is empty: a session another caller's direct start made in those minutes with
+// the same words reads as free — adoptLate's own blind spot; the start then becomes that session and is not typed.)
+function leftFree(it) {
+  const claimed = new Set([...pending.values()].flatMap((p) => [p.id, p.session]).filter(Boolean));
+  // since its first typing began (`leftSince`, the line's own mark; 2 s for a clock read apart) — a session made
+  // before that with the same words is another message's, never this start. An item from before that mark was kept:
+  // a drive lasts 200 s at most, so its first try began after this
+  const since = Number(it.leftSince) ? Number(it.leftSince) - 2000 : (Number(it.leftAt) || Number(it.at) || 0) - 210000;
+  return [...records().values()].filter((r) => (Number(r.createdAt) || 0) >= since && !claimed.has(r.sessionId) &&
+    !delivered.has(r.sessionId) && !refusedMade.has(r.sessionId) && !turns.promiseOf(r.sessionId));
+}
+// A session a start MADE and then refused — the app recorded another model, or a wider mode — is that refusal's own:
+// never «the text a left start typed, sent from the app's screen» (the fourth reader). In memory, as `delivered`.
+const refusedMade = new Set();
+// A transcript that cannot be read is neither «not written yet» nor anybody's words: such a session holds nothing and
+// is never taken for this start.
+const leftWords = (r) => { try { return firstWords(r); } catch { return undefined; } };
+let leftLookSaid = 0;
+// …and it is not typed while what became of its text cannot be told (`ready` passes the item by, and looks again):
+// - one of those sessions is too new to read: the app wrote a message 100 s after its Send (msg 7307), so a session
+//   made in the last LEFT_UNREAD_MS with no first message yet may be this very text;
+// - another start is typing these very words right now (startsTyped): the session the app is making is THAT start's,
+//   claimed only when its call returns — taken here, two requests would share one conversation (the second reader);
+// - a start that ended «not-confirmed»/«unknown» with these words may still adopt its session (adoptLate: one made up
+//   to two minutes after its end, read LEFT_UNREAD_MS later at most): never guessed apart from this one meanwhile.
+const LEFT_UNREAD_MS = ((n) => (n > 0 ? n : 180000))(Number(process.env.BINA_CLAUDE_LEFT_UNREAD_MS));   // tests: short
+const startsTyped = new Map();                     // the words each start under way types → how many such starts
+// → why it is held («typing», «late», «unread»), or null
+function leftHeld(it) {
+  const said = flatWords(typedOf(it.text));
+  if (startsTyped.get(said)) return "typing";
+  for (const [pid, pd] of pending) {
+    if (pid === it.target || pd.id || !LATE.has(pd.failed) || !pd.text || flatWords(typedOf(pd.text)) !== said) continue;
+    const end = (turns.failedFor(pid).find((x) => x.maybe) || {}).at;   // its end, as adoptLate reads it (the reader)
+    if (end && Date.now() - end < 120000 + LEFT_UNREAD_MS) return "late";
+  }
+  return leftFree(it).some((r) => Date.now() - Number(r.createdAt) < LEFT_UNREAD_MS && leftWords(r) === null) ? "unread" : null;
+}
+function leftBecame(it) {
+  const said = flatWords(typedOf(it.text));
+  if (!said) return null;
+  let hits = [];
+  try { hits = leftFree(it).filter((r) => leftWords(r) === said); }
+  catch (e) { console.error(`[bina-claude] ${it.target}: what became of its text could not be looked at (${e.message})`); }
+  if (hits.length > 1) {
+    const twice = new Fail(409, "shown-twice", `its text was left on the New page, and the app now shows ${hits.length} ` +
+      `sessions with its words (${hits.map((r) => r.sessionId).join(", ")}) — not typed again: look at the app`);
+    console.error(`[bina-claude] ${it.target}: ${twice.message}`);   // the line says its code only
+    throw twice;
+  }
+  return hits.length ? hits[0].sessionId : null;
+}
+// A START WHOSE TEXT WAS TYPED AND LEFT LEAVES THE LINE WITH ONE LAST LOOK (the readers). Its last look was before its
+// last typing began — minutes ago by now — and its sender may open it once more on reading «left-in-composer» (the
+// group's relay does, looking at nothing). So when it leaves on a failure that ITSELF sent nothing — its typings used
+// up, its age, a refusal that pressed nothing — the app is asked once more what became of its text:
+// - one free session with its words → the promise IS that session, not a failure;
+// - more than one → «shown-twice»;
+// - a session too new to read (or a look that failed) → not known: «left-in-composer» becomes «unknown», which no
+//   sender types again, and which becomes that session once its words are written (adoptLate);
+// - another start typing these words now, or one that may still adopt its late session → that session is THEIRS:
+//   nothing is taken, the failure stands.
+// Never for a failure whose own try may have made a session (another model, a wider mode, the limit, not confirmed):
+// that session is the failure's, as its code says — never «the text, sent from the app's screen» (the third reader).
+// → { became: the session, or null; e: the failure as it now stands }
+function leftLastLook(it, e) {
+  if (it.kind !== "new" || !it.left || !(e.code === "left-in-composer" || UNSENT.has(e.code))) return { became: null, e };
+  let held;
+  try { held = leftHeld(it); } catch { held = "unread"; }
+  if (held === "typing" || held === "late") return { became: null, e };
+  if (held === "unread") {                           // (a verdict of its own — the account's, the mode's — stands)
+    return { became: null, e: e.code !== "left-in-composer" ? e : new Fail(504, "unknown", "its text was typed on the New page " +
+      "and never sent, and the app shows a session too new to read — it may be that text, sent from the app's own " +
+      `screen: look at the app (it left the line: ${e.message})`) };
+  }
+  try { return { became: leftBecame(it), e }; }
+  catch (twice) { return { became: null, e: twice.code === "shown-twice" ? twice : e }; }
+}
 function lineFailed(it, e) {
-  const code = e.code || "unknown", maybe = !UNSENT.has(code);
   const sid = sessionOf(it);
+  const last = sid ? { became: null, e } : leftLastLook(it, e);
+  e = last.e;
+  const code = e.code || "unknown", maybe = !UNSENT.has(code);
+  if (last.became) {                                  // typed, left — and sent from the app's own screen since
+    const pd = revived(it.target) || { at: Date.now(), start: null, id: null };
+    pending.set(it.target, pd);
+    pd.id = last.became;
+    delete pd.failed; delete pd.unsent;
+    pd.start = Promise.resolve(last.became);
+    turns.keep(it.target, last.became);               // on disk: a restart reads the promise as this session
+    if (it.owner) turns.own(last.became, true);
+    if (!pd.text) pd.text = it.text;
+    console.error(`[bina-claude] ${it.target}: it left the line «${code}» with its text typed and never sent — and the app shows its session with its words: ${last.became}`);
+    return;
+  }
   if (sid) {                                          // a message to a session (or to a promise already kept)
     turns.noteFailed(sid, it.qid, code, maybe);
     console.error(`[bina-claude] a queued message to ${sid} ended «${code}»: ${e.message}`);
@@ -777,7 +924,9 @@ function lineFailed(it, e) {
   const session = e.session || pd.session, resets = e.resets_ms || pd.resets_ms;
   // …and the code Anthropic refused the account with (DGO-3572), read from those words: its promise's read says it
   if (code === "account-refused") pd.refused = e.refused || (/a token \(([a-z_]+)\)/.exec(e.message || "") || [])[1] || null;
-  endPromise(pd, code, maybe, e.message, { ...(resets ? { resets_ms: resets } : {}), ...(session ? { session } : {}) });
+  // (a start typed and left that ends on a refusal that sent nothing: its earlier text may still rest on the New page)
+  const why = it.left && !maybe ? `${e.message} (its text was typed ${it.left}× before that, and may rest on the app's New page)` : e.message;
+  endPromise(pd, code, maybe, why, { ...(resets ? { resets_ms: resets } : {}), ...(session ? { session } : {}) });
   // never turns.keep here (DGO-3091, the fifth reader): what waits for the promise stays under it, and the line sends
   // each to the session only when its words are not the start's (refusedTo) — a retry in another envelope never typed
 }
@@ -789,7 +938,7 @@ const queuedNote = (place, inTurn = false, start = false) => (driving
     // a new session's start is never dropped for that wait (DGO-3670): only for time it could have gone and did not
     (start && LINE_MAX_AGE ? `. A new session waits for a free slot however long; dropped only after ` +
       `${LINE_MAX_AGE / 60000} min it could have started and did not (BINA_CLAUDE_LINE_MAX_AGE_MIN) — ` +
-      "`dgo agent show <its id>` says where it stands" : ""));
+      "`dgo azaria show <its id>` says where it stands" : ""));
 // A message to an app session (its route, and a promise's message whose session the line started while the message
 // was read). It waits in the line when a message to this session already waits there (it goes after it), when the
 // session is in its own turn (it goes when that turn ends — the owner's «שבת שלום» to «שישי» came back to his
@@ -873,7 +1022,15 @@ async function takeMessage(rec, b) {
     const { place, qid } = turns.enqueue("send", id, payload, ownerOf(b), keepOf(b));
     return [202, { accepted: true, queued: true, queue: place, qid, note: queuedNote(place, inTurn || sameSession) }];
   }
-  await sendTo(rec, payload, ownerOf(b));
+  const t0 = performance.now();
+  try { await sendTo(rec, payload, ownerOf(b)); }
+  catch (e) {
+    try {                                             // a line for the log: never another answer than the refusal's own
+      const line = directEndLine(id, e, performance.now() - t0);
+      if (line) console.error(line);
+    } catch { /* an error that cannot be put in words is answered as it is */ }
+    throw e;
+  }
   return [202, { accepted: true, queue: 0 }];
 }
 
@@ -891,9 +1048,67 @@ const UPLOADS = ".claude/uploads/bina-door";          // under the app's HOME, w
 const RECEIPT = /^\.claude\/uploads\/bina-door\/[A-Za-z0-9_-]{1,80}\/[0-9a-f]{8}-[^/\0]{1,180}$/;
 const MODES = [{ id: "auto", name: "Auto" }, { id: "default", name: "Manual" }, { id: "acceptEdits", name: "Accept edits" },
                { id: "plan", name: "Plan" }, { id: "bypassPermissions", name: "Bypass permissions" }];
-const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
-// The model picker's list, as the app itself holds it: its live catalog (Claude Code's cache, surface `ccd`), newest first.
+const EFFORT_ORDER = ["max", "xhigh", "high", "medium", "low"];
+const EFFORTS = new Set(EFFORT_ORDER);
+// The model picker's list, as the app itself holds it: its live catalog (Claude Code's cache, surface `ccd`), newest first
+// — less the models the app says it cannot run here (disabledModels).
 function catalog() {
+  const off = disabledModels(), listed = catalogListed();
+  return off.size ? listed.filter((m) => !off.has(nameKey(m))) : listed;
+}
+// A model the app marks disabled is not one its picker sets (DGO-3982, DGO-3967). Claude Code's cache lists a model before
+// this app's build can run it, and the app says so in its own ~/.claude.json — measured on the HP 2026-12-22 20:52Z:
+// additionalModelOptionsCache [{label: "Opus 5.6 (disabled)", description: "Update to 2.1.354+ to use Opus 5.6",
+// disabled: true}, {… "Sonnet 5.6 (disabled)" …}]. Listed all the same, «opus» and «sonnet» resolved to them: each start
+// cost ~18 s at the model menu («the button reads 'Model: Opus 5.5 Extra', not 'Model: Opus 5.6'», the tree's log,
+// 23:14Z) and the owner's message, and only the group's count of refusals knew (route.py NOT_OFFERED: two strikes, six
+// hours, then two more messages). Here such a model leaves the catalog — a family is the newest the app runs — and a
+// caller that names it is told so at once, never started on another (disabledWhy).
+// → Map(the model's name, lower case → the app's own words for it). The name is the label less a trailing «(disabled)»
+// and nothing else: a label that ends in another parenthetical («Opus 5.6 (1M context)») names that, never the plain
+// model (the reader) — one missed fails at the menu as before, one wrongly marked would lower a family in silence.
+// Read once per stamp of the file: one that does not parse (mid-write) keeps what was last read and is not parsed
+// again at every question (14 ms each on its 300 KB, the reader's measure) — a read the system refused is asked
+// again at the next; no such file: nothing is marked.
+function disabledModels() {
+  // what was last read is kept on the function itself — no binding of the module a first call could come before
+  const read = disabledModels.read || (disabledModels.read = { stamp: "", marked: new Map() });
+  let stamp = "";
+  try {
+    const f = path.join(DESK, ".claude.json"), st = fs.statSync(f);
+    stamp = `${st.mtimeMs}:${st.size}`;
+    if (stamp !== read.stamp) {
+      const opts = JSON.parse(fs.readFileSync(f, "utf8")).additionalModelOptionsCache, marked = new Map();
+      for (const o of Array.isArray(opts) ? opts : []) {
+        if (!o || o.disabled !== true || typeof o.label !== "string") continue;
+        const name = o.label.replace(/\s*\(disabled\)\s*$/i, "").trim().toLowerCase();   // «Opus 5.6 (disabled)» → opus 5.6
+        if (name) marked.set(name, typeof o.description === "string" ? o.description.replace(/\s+/g, " ").trim().slice(0, 120) : "");
+      }
+      disabledModels.read = { stamp, marked };
+    }
+  } catch (e) {
+    if (e && e.code === "ENOENT") disabledModels.read = { stamp: "", marked: new Map() };
+    else if (stamp && !e.code) disabledModels.read = { stamp, marked: read.marked };   // its words, not a read the system refused
+  }
+  return disabledModels.read.marked;
+}
+function nameKey(m) { return String((m && m.name) || "").trim().toLowerCase(); }
+// a model the cache lists and the app marks disabled, by its id (`[1m]` or not): {name, said} — null for any other
+function disabledWhy(id) {
+  const off = disabledModels();
+  if (!off.size || typeof id !== "string") return null;
+  const m = catalogListed().find((x) => x.id === id.replace(/\[1m\]$/i, ""));
+  return m && off.has(nameKey(m)) ? { name: m.name, said: off.get(nameKey(m)) } : null;
+}
+// …refused in the drive's own words for a model the picker has not (route.py NOT_OFFERED reads them), before any hand.
+// `modelOff`: no passing refusal — the line gives such an item up at once, with these words (lineRetries)
+function modelOff(words) { return Object.assign(new Fail(409, "not-sent", words), { modelOff: true }); }
+function refuseDisabled(b) {
+  const d = b ? disabledWhy(b.model) : null;
+  if (d) throw modelOff(`the model ${b.model} is not in the app's catalog here: the Claude app marks ${d.name} disabled${d.said ? ` («${d.said}»)` : ""} — nothing was sent on another`);
+}
+// every model Claude Code's cache lists for this app, the disabled ones too
+function catalogListed() {
   const files = fs.globSync(path.join(DESK, ".claude/cache/model-catalog/*-ccd.json"))
     .map((f) => { try { return [f, fs.statSync(f).mtimeMs]; } catch { return [f, 0]; } }).sort((a, b) => b[1] - a[1]);
   for (const [f] of files) {
@@ -953,21 +1168,70 @@ export function modelNamed(word, models) {
     return false; };
   return models.filter((m) => String(m.id).toLowerCase().split("-").includes(w)).reduce((a, m) => (!a || newer(m, a) ? m : a), null);
 }
-let officeRead = { at: 0, word: null, said: undefined };   // the group's word as last read (a read that failed keeps it)
+// THE OFFICE'S EFFORT (DGO-3976, msg 7139: «חייב שברמת המוצר ברירת מחדל מתחיל אקסטרה ואפשר לנהל הכל מעזריה»): a session
+// opened with no effort named opens on the group's `azaria.effort`, beside its model; empty, or the group not here:
+// xhigh («Extra»), the product's own. Measured 2026-12-22: the app keeps the level per ACCOUNT, and a new account's is the
+// model's recommended one — from the sign-in of 02:47 every session opened on medium, and nothing said so. A level the
+// model has not is the nearest below it; a model with none is asked none.
+const DEFAULT_EFFORT = "xhigh";
+export function effortFor(word, model) {
+  const have = new Set(((model && model.efforts) || []).map((e) => e.id));
+  return EFFORT_ORDER.slice(EFFORT_ORDER.indexOf(EFFORTS.has(word) ? word : DEFAULT_EFFORT)).find((e) => have.has(e))
+      || EFFORT_ORDER.findLast((e) => have.has(e)) || null;      // none that low: its lowest
+}
+// …on the model `id` of the app's catalog. One that does not hold it (mid-write), or lists no level for any model (another
+// shape): the level itself — the drive finds it in the app's own menu, or says so; never the account's own, unsaid
+function effortOn(word, id, models = catalogListed()) {   // a model's levels are its own, marked disabled or not
+  const m = models.some((x) => x.efforts.length) ? models.find((x) => x.id === String(id || "").replace(/\[1m\]$/i, "")) : null;
+  return m ? effortFor(word, m) : EFFORTS.has(word) ? word : DEFAULT_EFFORT;
+}
+let officeRead = { at: 0, word: null, effort: null, said: undefined };   // the group's word as last read (a read that failed keeps it)
 const officeNow = () => (officeRead.word ? modelNamed(officeRead.word, catalog()) : null);
-// a message's payload with `model` in its envelope's `set`, its other settings and files as they were
-function withModel(payload, model) {
+// The group's word when it names nothing the app runs and a model the app marks disabled — its exact id, or a family
+// whose every model is marked: {id, name, said}. A start that names no model is then refused, in the same words as one
+// that names it — never opened on the app's own instead, a model nobody chose (the reader: with the group on
+// «claude/claude-opus-5-6» such a start answered 201 on whatever the page showed).
+function officeDisabled() {
+  if (!officeRead.word || officeNow()) return null;
+  const m = modelNamed(officeRead.word, catalogListed()), d = m ? disabledWhy(m.id) : null;
+  return d ? { id: m.id, ...d } : null;
+}
+// What a start names, checked where it is started or put in the line: a model named before the app marked it (a
+// promise's, a line's item kept from before), or none and the DGO's own a marked one
+function refuseModelOff(set) {
+  refuseDisabled(set);
+  if (!(set && set.model)) refuseOfficeDisabled();
+}
+function refuseOfficeDisabled() {
+  const d = officeDisabled();
+  if (d) throw modelOff(`the DGO's model «${officeRead.word}» is ${d.id}, and the model ${d.id} is not in the app's catalog here: the Claude app marks ${d.name} disabled${d.said ? ` («${d.said}»)` : ""} — nothing was sent on another`);
+}
+// a start's settings with what it left out as the office has it — its model (DGO-3700), its effort (DGO-3976); as last
+// read, never waited for here
+function officeSet(set = {}) {
+  const om = officeNow(), models = catalogListed(), model = set.model || (om && om.id) || null;
+  // no model named and none of the office's: the app's own, as its last session was recorded
+  const effort = effortOn(set.effort || officeRead.effort, model || (composerNow() || {}).model, models);
+  const { effort: _e, ...rest } = set;
+  return { ...rest, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+}
+// a message's payload with `set` in its envelope, its files as they were
+function withSet(payload, set) {
   const s = String(payload);
-  if (!s.startsWith(ENVELOPE)) return wrap(s, { set: { model } });
+  if (!s.startsWith(ENVELOPE)) return wrap(s, { set });
   const nl = s.indexOf("\n"), meta = JSON.parse(s.slice(ENVELOPE.length, nl));
-  return `${ENVELOPE}${JSON.stringify({ ...meta, set: { ...(meta.set || {}), model } })}\n${s.slice(nl + 1)}`;
+  return `${ENVELOPE}${JSON.stringify({ ...meta, set })}\n${s.slice(nl + 1)}`;
 }
 // One read at a time, its callers meanwhile waiting for it. Measured on the HP 2026-12-18 18:17Z at a load of 35: the
 // group answered in 0.7–2.1 s, and a 2 s limit lost the read after a restart — so 5 s, and a read that failed is asked
 // again in 10 s, not a minute later (its last word kept meanwhile)
 const OFFICE_MODEL_AGAIN_MS = Math.min(10000, OFFICE_MODEL_EVERY_MS);
-async function officeModel() {
-  if (OFFICE_MODEL_URL && OFFICE_MODEL_URL !== "off" && !officeRead.reading && Date.now() - officeRead.at > OFFICE_MODEL_EVERY_MS) {
+// …and a start asks for one of these last seconds (DGO-3976): a level or a model he has just set is the next session's,
+// not the one's after a minute — unless the last read failed, then as above
+const OFFICE_START_MS = Math.min(5000, OFFICE_MODEL_EVERY_MS);
+async function officeModel(within = OFFICE_MODEL_EVERY_MS) {
+  if (OFFICE_MODEL_URL && OFFICE_MODEL_URL !== "off" && !officeRead.reading
+      && Date.now() - officeRead.at > (officeRead.failed ? OFFICE_MODEL_EVERY_MS : within)) {
     officeRead.at = Date.now();
     officeRead.reading = (async () => {
       try {
@@ -975,14 +1239,20 @@ async function officeModel() {
         const a = r.ok ? ((await r.json()) || {}).azaria : null;
         if (!a || typeof a !== "object") throw new Error(`no settings (HTTP ${r.status})`);
         officeRead.word = String(a.model || "").trim() || "opus";
-      } catch { officeRead.at = Date.now() - OFFICE_MODEL_EVERY_MS + OFFICE_MODEL_AGAIN_MS; }   // the last word kept
+        officeRead.effort = String(a.effort || "").trim() || null;
+        officeRead.failed = false;
+      } catch { officeRead.failed = true; officeRead.at = Date.now() - OFFICE_MODEL_EVERY_MS + OFFICE_MODEL_AGAIN_MS; }   // the last word kept
     })().finally(() => { officeRead.reading = null; });
   }
   if (officeRead.reading) await officeRead.reading;
-  const m = officeNow(), said = m ? m.id : null;
+  const m = officeNow(), off = m ? null : officeDisabled(), effort = officeSet({}).effort;
+  const said = `${m ? m.id : off ? `${off.id} disabled` : null} ${effort}`;
   if (said !== officeRead.said) {
     officeRead.said = said;
+    console.error(`[bina-claude] a new session that names no effort starts on ${effort || "none: its model has none"}` +
+                  (!effort ? "" : officeRead.effort ? ` (the office's «${officeRead.effort}»)` : " (the default)"));
     console.error(m ? `[bina-claude] the office's model is «${officeRead.word}» → ${m.id} (${m.name}): a new session that names none starts on it, and the New page is put back on it`
+                  : off ? `[bina-claude] the DGO's model is «${officeRead.word}» → ${off.id}, which the Claude app marks disabled${off.said ? ` («${off.said}»)` : ""}: a new session that names none is refused until the app runs it or the DGO's model changes`
                     : `[bina-claude] the office's model is ${officeRead.word ? `«${officeRead.word}», not a model of this app` : "not read"}: a new session that names none starts on the app's own`);
   }
   return m;
@@ -1020,14 +1290,25 @@ async function takeFile(req, url, owner) {
   const receipt = `${UPLOADS}/${path.basename(dir)}/${file}`;
   return [201, { receipt, attachment: receipt, name }];
 }
-// A going session's model + effort (`model`) or run mode (`mode`), set in its composer's menus while it is idle; the
-// answer is what the app's record says after.
+// A going session's model + effort (`model`), or its run mode (`mode`) while it is idle, set in its composer's menus; the
+// answer is what the app's record says after. It waits for the app's one hand this long, not refused «locked» at once —
+// with the drive's own 150 s inside the 210 s Azaria's door waits for this one.
+const SET_WAIT_MS = 45000;
 async function setComposer(rec, verb, b) {
+  if (verb !== "mode") refuseDisabled(b);          // a model the app marks disabled: said at once, the session as it was
   const want = settingsOf(b, verb === "mode" ? ["mode"] : ["model", "effort"]);
+  if (want.effort) {                                // a level its model has not: the nearest below it (DGO-3976)
+    want.effort = effortOn(want.effort, want.model || rec.model);
+    if (!want.effort) delete want.effort;
+    // …and a model with none has nothing to set: said as it is, no refusal (the third reader)
+    if (!Object.keys(want).length) return { id: rec.sessionId, provider: "anthropic", model: rec.model || null, effort: rec.effort || null, mode: rec.permissionMode || null };
+  }
   if (!Object.keys(want).length) throw new Fail(400, "bad-setting", `nothing the app's ${verb} menu offers was asked for`);
-  if (midTurn(live(), rec.sessionId)) throw new Fail(409, "busy", "the session is in a turn: its menus are changed once it ends");
-  const j = await drive([verb, rec.sessionId], JSON.stringify(want));
-  return { id: rec.sessionId, model: j.model || null, effort: j.effort || null, mode: j.mode || null };
+  // its model and effort are chosen by name, nothing typed: in a turn too, and they hold from its next one (DGO-3976)
+  if (verb === "mode" && midTurn(live(), rec.sessionId)) throw new Fail(409, "busy", "the session is in a turn: its menus are changed once it ends");
+  const j = await drive([verb, rec.sessionId], JSON.stringify(want), { ms: SET_WAIT_MS });
+  if (want.effort) effortOffOf.delete(rec.sessionId);
+  return { id: rec.sessionId, provider: "anthropic", model: j.model || null, effort: j.effort || null, mode: j.mode || null };
 }
 
 // How a promise's start that the line gave up on ends it. One that may have been delivered keeps that answer for good
@@ -1054,11 +1335,21 @@ function endPromise(pd, code, maybe, why, extra = {}, at = Date.now()) {
 // nothing else — and only when exactly one session matches and no other such promise has the same words: two «היי»s
 // at once are never guessed apart. Then it reads as that session, and its sender (Azaria's screen) moves to it.
 const LATE = new Set(["not-confirmed", "unknown"]);
-const flatWords = (s) => String(s || "").replace(/\s+/g, " ").trim();
+// The words as the app's editor gives them back: Unicode's compatibility form, without the bidi marks — the drive's own
+// words(), which is how the drive itself confirms a start. This compared them with only their spaces made one, and the
+// app gives a pasted text back rewritten: «@» comes back «＠» and «…» comes back «...». Msg 7307, 2026-12-22 23:06Z: Send
+// was pressed, the app wrote the message 100 s later — 3 s before the drive's call ended «not-confirmed» — and
+// local_c5cd4218 answered it; its first words were the promise's own, one «＠» and twelve «...» apart, so no promise
+// ever adopted it and the owner read «השיחה החדשה להודעה הזאת לא נפתחה» over a conversation that had answered
+// (DGO-3982). For every comparison with what a TRANSCRIPT shows; two messages of a sender are compared as they were
+// sent (sameSaid). Normalised, then the marks taken out — the drive's order, kept the same on purpose.
+const BIDI_MARKS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const flatWords = (s) => String(s || "").normalize("NFKC").replace(BIDI_MARKS, "").replace(/\s+/g, " ").trim();
+const sentWords = (s) => String(s || "").replace(/\s+/g, " ").trim();
 const typedOf = (payload) => (String(payload).startsWith(ENVELOPE) ? String(payload).slice(String(payload).indexOf("\n") + 1) : String(payload));
 // the same words, whatever envelope carries them (files sent again have new receipts): a retry, never a later message —
 // after a start the account's limit refused, the one test between its retry and a second copy in its session (DGO-3091)
-const sameSaid = (a, b) => flatWords(typedOf(a)) === flatWords(typedOf(b));
+const sameSaid = (a, b) => sentWords(typedOf(a)) === sentWords(typedOf(b));
 const firstSaid = new Map();   // app id → the words of its first message (read once, from the head of its transcript)
 // the words of each message typed into a session, from the head of its transcript ([] while it has none)
 function typedIn(rec) {
@@ -1123,7 +1414,24 @@ function adoptLate() {
     console.error(`[bina-claude] ${l.pid}: its start ended «${was}», and the app shows its session with its words — ${id}`);
   }
 }
-setInterval(() => { try { adoptLate(); } catch (e) { console.error(`[bina-claude] adopting a late session failed: ${e.message}`); } },
+// …and the level that start asked is held against the session the app made of it (DGO-3976): nothing had read its record, so
+// a level that could not be set went unsaid — local_fa707bf0, 2026-12-22 17:09Z, on Medium where the default is Extra. For
+// a promise and for a direct start alike; exactly one session with its words, as above, or none is touched.
+const effortLate = [], EFFORT_LATE_MS = 150000;           // {said, asked, why, at: the start's end}
+function settleLateEffort() {
+  for (let i = effortLate.length - 1; i >= 0; i--) if (Date.now() - effortLate[i].at > EFFORT_LATE_MS) effortLate.splice(i, 1);
+  if (!effortLate.length) return;
+  const free = [...records().values()].filter((r) => !delivered.has(r.sessionId));
+  for (const l of [...effortLate]) {
+    if (!l.said || effortLate.some((o) => o !== l && o.said === l.said)) continue;
+    const hits = free.filter((r) => { const c = Number(r.createdAt) || 0; return c >= l.at - 210000 && c <= l.at + 120000 && firstWords(r) === l.said; });
+    if (hits.length !== 1 || !hits[0].effort) continue;   // not shown yet, or not told apart: looked at again
+    effortLate.splice(effortLate.indexOf(l), 1);
+    if (hits[0].effort !== l.asked) effortOff({ id: hits[0].sessionId, effort_mismatch: { asked: l.asked, got: hits[0].effort, ...(l.why ? { why: l.why } : {}) } });
+  }
+}
+setInterval(() => { try { adoptLate(); } catch (e) { console.error(`[bina-claude] adopting a late session failed: ${e.message}`); }
+                    try { settleLateEffort(); } catch (e) { console.error(`[bina-claude] a late session's effort was not read: ${e.message}`); } },
             Number(process.env.BINA_CLAUDE_ADOPT_EVERY_MS) || 5000).unref();   // tests: short
 
 // A promise of the line outlives an adapter restart (`pending` is in memory; the line and its outcomes are on disk):
@@ -1243,7 +1551,8 @@ function parse(p, r) {
   if (r.type === "user" && r.message) {
     const c = r.message.content;
     if (Array.isArray(c) && c.some((x) => x && x.type === "tool_result")) {
-      for (const x of c) if (x.type === "tool_result") out.push(ev("tool.result", { id: x.tool_use_id, ok: !x.is_error, text: flat(x.content).slice(0, 8000) }));
+      // a result past 8,000 characters goes cut, and says so: the screen shows it as a beginning, not as the whole (DGO-4001)
+      for (const x of c) if (x.type === "tool_result") { const t = flat(x.content); out.push(ev("tool.result", { id: x.tool_use_id, ok: !x.is_error, text: t.slice(0, 8000), ...(t.length > 8000 ? { cut: true } : {}) })); }
       return out;
     }
     const text = userText(c);
@@ -1385,6 +1694,7 @@ let driving = false;
 const inFlight = new Set();
 const isTheDrive = (verb, target, text) =>
   [...inFlight].some((d) => d.verb === verb && d.target === (target || null) && d.text === text);
+const startsSaid = new Set();                      // …the new conversations asked for right now, as their callers said them
 const inFlightTo = (target, phase = null) => [...inFlight].some((d) => d.target === target && (!phase || d.phase === phase));
 // who waits for the hand — a stop (CANCEL_WAIT_MS) before all, then a steer (STEER_WAIT_MS): the owner's first, then in
 // the order they came. Each gets it the moment it frees, before anything else can take it (handFreed starts its drive
@@ -1481,8 +1791,8 @@ function run(what, args, text) {
       // a start that changed the New page's model says so on every answer, failed ones too (DGO-3491): kept on its Fail
       // …and a send the account's limit refused, when its window resets (DGO-3091)
       // (and its session's id: the app took the message there — never «session: null» for it, the second reader)
-      const was = (f) => Object.assign(f, j && j.was ? { was: j.was } : {}, j && j.resets_ms ? { resets_ms: j.resets_ms } : {},
-                                       j && j.code === "usage-limit" && j.id ? { session: j.id } : {});
+      const was = (f) => Object.assign(f, j && j.was ? { was: j.was } : {}, j && j.was_effort ? { was_effort: j.was_effort } : {}, j && j.resets_ms ? { resets_ms: j.resets_ms } : {},
+                                       j && j.code === "usage-limit" && j.id ? { session: j.id } : {}, j && j.effort_not_set ? { effort_not_set: j.effort_not_set } : {});
       if (j && j.ok) resolve(j);
       else if (late) reject(new Fail(504, "unknown", "the driver did not answer in 200 s: the message may or may not have been delivered — look at the app before sending it again"));
       // docker exec's own failures: the driver never ran. 126/127 is the command; the engine and the
@@ -1490,7 +1800,8 @@ function run(what, args, text) {
       else if (!j && !out.trim() && ([125, 126, 127].includes(code) ||
                /^(Error response from daemon|Cannot connect to the Docker daemon|Error: No such container)/m.test(err))) reject(new Fail(502, "no-exec", `the driver did not run (docker exec ${code}): ${err.trim() || "no reason given"} — nothing was sent`));
       // a refusal after the text went into the app's composer (pasted, or a link filled it) leaves it there, unsent:
-      // the owner may still send it from the app, so it is «not known», never tried again blind (DGO-2126)
+      // the owner may still send it from the app, so it is «not known», never tried again blind (DGO-2126) — a start's,
+      // on the New page, is typed again by the line after a look at what became of it (leftOnNewPage, DGO-3982)
       // (the drive's own code kept, `drove`: a warm start tells a session that became somebody's from one that did not)
       else if (j && j.left) reject(was(Object.assign(new Fail(409, "left-in-composer", `${j.error || j.code} — the text may wait in the app's composer, unsent: look at the app before sending it again`), { drove: j.code || null })));
       // the account's limit is 402, never 429: the app TOOK that message (its line is in the session), and the group's
@@ -1523,8 +1834,9 @@ const pool = POOL_MOST ? createPool({ statePath: path.join(STATE, "pool.json"), 
 // `priming`: a session asked for and not yet shown by the app — {said, at}; `primeBack`: no priming before then (a failed
 // one backs off); `warmText`: the request being sent into a warm session, so its retry is refused «locked», never queued
 let rounding = false, priming = null, primeBack = 0, warmText = null, poolMem = null;
+let primeOff = 0;                                 // primings in a row the app recorded on another model or effort than asked
 let poolHome = null;                              // the office's model the pool's last round saw (DGO-3700)
-const PRIME_SHOW_MS = 180000, PRIME_BACK_MS = 600000;
+const PRIME_SHOW_MS = 180000, PRIME_BACK_MS = Number(process.env.BINA_CLAUDE_PRIME_BACK_MS) || 600000;
 // the app's container's memory (its cgroup) — the real limit, never the VM's /proc/meminfo
 // …counted as the machine counts what is available: memory.current charges the container its file cache too, which the
 // kernel takes back the moment a process needs it. Measured on the Dell 2026-12-14 10:0xZ, the first round of this
@@ -1536,18 +1848,34 @@ const PRIME_SHOW_MS = 180000, PRIME_BACK_MS = 600000;
 export function memOf(text) {
   const lines = String(text || "").trim().split("\n");
   const cur = Number(lines[0]) / 1048576, max = Number(lines[1]) / 1048576;
-  if (!(cur >= 0 && max > 0)) return null;
+  // no limit of its own is not measured: version 2 says «max» (no number), version 1 the counter's top (2^63 less a
+  // page, 2^43 MB) — never 8 billion MB of room
+  if (!(cur >= 0 && max > 0) || max >= NO_LIMIT_MB) return null;
   const stat = {};
   for (const l of lines.slice(2)) { const [k, v] = l.trim().split(/\s+/); if (k && /^\d+$/.test(v || "")) stat[k] = Number(v) / 1048576; }
   const back = Math.min(cur, (stat.inactive_file || 0) + (stat.slab_reclaimable || 0));
   return { current: Math.round(cur - back), max: Math.round(max), charged: Math.round(cur), reclaimable: Math.round(back),
            swap: Math.round(stat.swap_current || 0) };
 }
-function desktopMemory() {
+const NO_LIMIT_MB = 2 ** 33;                       // 8 PiB: over any machine's memory, under version 1's «no limit»
+// The read itself, on either version of the engine's cgroups. It asked for version 2's files alone, and on the HP
+// (`docker info`: «Cgroup Version: 1») there is no memory.current under /sys/fs/cgroup: the read gave nothing, «not
+// measured: no pool» (targetOf) kept the pool at 0, and no line said so — every new conversation there a cold one (82 s
+// to its id, 2026-12-23, DGO-3982). Version 1 keeps the same numbers under memory/, by other names and in the same
+// order: what is charged, the limit, memory.stat (its inactive_file; no slab line — none taken off), and the swap in
+// the stat's own `swap` (measured there: 1,348 of 5,120 MB charged, inactive_file 62, swap 705).
+// `v1: false` is the read as it was, version 2's files alone: the sessions' own windows keep it (windowRound).
+export const memRead = (root = "/sys/fs/cgroup", { v1 = true } = {}) => {
+  const v2 = "cat memory.current memory.max memory.stat " +
+             "&& echo \"swap_current $(cat memory.swap.current 2>/dev/null || echo 0)\"";
+  return v1 ? `cd '${root}' && if [ -r memory.current ]; then ${v2}; ` +
+              "else cd memory && cat memory.usage_in_bytes memory.limit_in_bytes memory.stat " +
+              "&& echo \"swap_current $(sed -n 's/^swap //p' memory.stat)\"; fi"
+            : `cd '${root}' && ${v2}`;
+};
+function desktopMemory(v1 = true) {
   return new Promise((resolve) => {
-    const p = spawn("docker", ["exec", DESKTOP, "sh", "-c", "cd /sys/fs/cgroup && cat memory.current memory.max memory.stat " +
-                               "&& echo \"swap_current $(cat memory.swap.current 2>/dev/null || echo 0)\""],
-                    { stdio: ["ignore", "pipe", "ignore"] });
+    const p = spawn("docker", ["exec", DESKTOP, "sh", "-c", memRead(undefined, { v1 })], { stdio: ["ignore", "pipe", "ignore"] });
     let out = "";
     const kill = setTimeout(() => p.kill("SIGKILL"), 10000);
     p.stdout.on("data", (d) => { out += d; });
@@ -1586,6 +1914,28 @@ export function poolTarget(mem, { most = POOL_MOST, floor = MIN_MB, tightMb = BO
   if (!box.tight) return full;
   if (box.critical || !(box.room >= tightMb + POOL_PER_MB)) return 0;
   return Math.min(1, full);
+}
+// …and never past the MACHINE's own room, where that is the smaller: the container's limit says nothing of it (the HP,
+// 2026-12-23: 3,834 MB of room under the container's 5,120, and 1,398 MB available in a machine of 7,946). The same
+// sum as targetOf's, on /proc/meminfo's MemAvailable — a priming never takes the machine under the floor at which a
+// worker's turn yields to the owner's (MIN_MB). Not read: the container's count stands, as before.
+// Its SWAP is no reason for none: a machine short by the reaper's own measure (`tight`, by its swap or by what is
+// available — the HP always is, its swap 6,0xx of 6,144 MB) that has the room in MemAvailable keeps its ONE, never
+// more — as a container tight by its swap alone does (poolTarget: «nothing» there kept the Dell's pool at 0 all
+// night, every new conversation a cold one).
+export function machineTarget(vm, { most = POOL_MOST, floor = MIN_MB, per = POOL_PER_MB } = {}) {
+  if (!vm || !Number.isFinite(vm.avail)) return most;
+  const fits = Math.max(0, Math.floor((vm.avail - floor) / per));
+  return Math.min(most, vm.tight ? Math.min(1, fits) : fits);
+}
+// A pool that primes none says why — never at 0 with no line, as the HP's stood (DGO-3982): once for as long as that
+// reason stands, with the numbers of its first round; said again after another reason, or a priming, came between.
+// That a new conversation is a cold one is said only while none is primed (a pool of two may hold one).
+let poolOff = null;
+function poolSays(kind, words) {
+  if (kind && kind !== poolOff) console.error(`[bina-claude] pool: no priming — ${words}` +
+                                              (pool.primed().length ? "" : "; a new conversation is a cold one meanwhile"));
+  poolOff = kind;
 }
 // One round: retire what left (pool.mjs), find the session a priming asked for, then ask for one more when wanted —
 // only while the hand is free and nothing waits in the line, so no message ever waits behind a priming it found there.
@@ -1637,15 +1987,21 @@ async function poolRound() {
     // POOL's last round saw (poolHome — never another reader's read, which a «/model» change reaches first: the
     // reader), its priming asked for it: the app recorded another — primed again only after PRIME_BACK_MS, never a
     // cold session a round (the reader)
-    const home = await officeModel(), app = !!home && poolHome === home.id;
-    poolHome = home ? home.id : null;
-    for (const id of home ? pool.primed() : []) {
+    // …and on another effort the same way (DGO-3976). One after another so, where the app never takes it (no tree of it
+    // here): twice as long each time, up to 64 × — never a session opened every 10 min for nobody (the second reader)
+    const home = await officeModel(), want = officeSet({}), key = `${home ? home.id : ""} ${want.effort || ""}`, app = poolHome === key;
+    poolHome = key;
+    if (!app) primeOff = 0;
+    for (const id of pool.primed()) {
       const r = recs.get(id);
-      if (!r || !r.model || r.model === home.id) continue;
+      if (!r || !r.model) continue;
+      if ((!home || r.model === home.id) && (!want.effort || !r.effort || r.effort === want.effort)) { primeOff = 0; continue; }
       pool.spend(id);
-      if (app) primeBack = Date.now() + PRIME_BACK_MS;
-      console.error(`[bina-claude] pool: ${id} was primed on ${r.model}, not on the office's ${home.id} — spent, shown to nobody` +
-                    (app ? `; the app recorded it so: next priming in ${PRIME_BACK_MS / 60000} min` : ""));
+      const back = PRIME_BACK_MS * 2 ** Math.min(primeOff, 6);
+      if (app) { primeBack = Date.now() + back; primeOff++; }
+      const off = home && r.model !== home.id;      // else it is the effort
+      console.error(`[bina-claude] pool: ${id} was primed on ${off ? r.model : r.effort}, not on the office's ${off ? home.id : want.effort} — spent, shown to nobody` +
+                    (app ? `; the app recorded it so: next priming in ${back / 60000} min` : ""));
     }
     for (const r of recs.values()) {
       if (primedBy(r) || !strayBrief(r)) continue;
@@ -1681,14 +2037,18 @@ async function poolRound() {
     poolMem = await desktopMemory();
     // asked again after that look (a docker exec, up to 10 s): his message may have come meanwhile (the reader)
     if (driving || heldByOwner()) { poolAgain(); return; }
-    const target = poolTarget(poolMem);
+    const box = poolTarget(poolMem), vm = memoryNow(), target = Math.min(box, machineTarget(vm));
+    if (target) poolSays(null);                   // one is asked for below: no reason stands, the next is said anew
+    else if (!poolMem) poolSays("unread", `the memory of the app's container (${DESKTOP}) was not read, or it has no limit of its own`);
+    else if (!box) poolSays("box", `the app's container has ${poolMem.max - poolMem.current} MB of room` + (poolMem.swap ? ` and ${poolMem.swap} MB in swap` : ""));
+    else poolSays("machine", `the machine has ${vm.avail} MB available, under its floor's ${MIN_MB} and one session's ${POOL_PER_MB}`);
     if (!pool.wanted(target)) return;
     // a mark after the brief: this priming's session is told apart from any other the app shows
     const words = `${BRIEF} (${crypto.randomUUID().slice(0, 8)})`;
     priming = { said: flatWords(words), at: Date.now() };
     try {
-      // primed on the office's model, as every start that names none (DGO-3700)
-      const j = await drive(["new"], wrap(words, { nowait: true, ...(home ? { set: { model: home.id } } : {}) }));
+      // primed on the office's model and effort, as every start that names none (DGO-3700, DGO-3976)
+      const j = await drive(["new"], wrap(words, { nowait: true, ...(Object.keys(want).length ? { set: want } : {}) }));
       if (j.id) { pool.add(j.id); priming = null; }           // a driver that waited for it
       else soon(20000);
     } catch (e) {
@@ -1718,6 +2078,23 @@ function saidRefused(how, e, fromLine = false) {
   const line = refusalLine(how, e, fromLine);
   if (line) console.error(line);
 }
+// A message sent STRAIGHT IN says how it ended here too (DGO-3982), as a new conversation, a steer and the line's own
+// do: its refusal went into the HTTP answer alone. 2026-12-23, two messages to an idle session: refused at 04:24Z after
+// 76.6 s («the app shows another page than this session») and at 04:28Z after 26.6 s («the text is not in the
+// composer») — and this log held no line of either: what failed, and after how long, stood only on the sender's screen.
+// The code is said as it is, as the line's own end is (lineFailed): whether the text went in is the code's to say
+// («usage-limit» did, «left-in-composer» did not — the reader). Not said: the hand busy at that moment («locked» in
+// under a second: nothing was tried, the two «locked» before the drive say none either, and a sender that cannot follow
+// a line asks again — a line each time would be a busy night's flood, as a start's was). The words are the drive's,
+// which leaves a message's own text out of its refusals; a file's own name is cut out of them (a receipt's path ends
+// with it), with what follows it.
+export function directEndLine(id, e, ms) {
+  const code = (e && e.code) || "error";
+  if (code === "locked" && ms < 1000) return null;
+  const words = String((e && e.message) || e || "").replace(/\s+/g, " ")
+    .replace(/(\.claude\/uploads\/bina-door\/[A-Za-z0-9_-]{1,80}\/[0-9a-f]{8}-).*/, "$1…").slice(0, 400);
+  return `[bina-claude] a direct message to ${id} ended «${code}» after ${(ms / 1000).toFixed(1)} s: ${words}`;
+}
 
 // The most a text typed into the app may be, in characters (94ba0a314). The drive presses Send only on a box whose words
 // its accessibility read gives back as the message (the tree's press), and that read does not reach a long text. Measured
@@ -1743,15 +2120,24 @@ function tooLong(words) {
                  "file the session reads");
 }
 
-async function startSession(text, owner = false, { fromLine = false } = {}) {
-  // a start whose message names no model opens on the office's (DGO-3700) — one the line kept from before this door
-  // knew it too (a promise made while the group was not read, a restart's line): as last read, never waited for here
-  const om = setOf(text).model ? null : officeNow();
-  if (om) text = withModel(text, om.id);
+// `cold`: never a warm-pool session — a start whose text already rests on the New page goes there again (leftOnNewPage)
+async function startSession(text, owner = false, opts = {}) {
+  // the words this start types, for as long as it runs (startsTyped): the session the app makes of them is its own
+  const typing = flatWords(typedOf(text));
+  startsTyped.set(typing, (startsTyped.get(typing) || 0) + 1);
+  try { return await startSessionNow(text, owner, opts); }
+  finally { const n = (startsTyped.get(typing) || 1) - 1; if (n > 0) startsTyped.set(typing, n); else startsTyped.delete(typing); }
+}
+async function startSessionNow(text, owner = false, { fromLine = false, cold = false } = {}) {
+  // a start whose message names no model or no effort opens on the office's (DGO-3700, DGO-3976) — one the line kept from
+  // before this door knew them too (a promise made while the group was not read, a restart's line): as last read
+  const said = setOf(text), full = officeSet(said);
+  refuseModelOff(said);                          // …never on the app's own instead, a model nobody chose (the reader)
+  if (full.model !== said.model || full.effort !== said.effort) text = withSet(text, full);
   // the warm pool first: a primed session whose process is up and idle, in the settings asked — only while the hand is
   // free: behind another drive its send is refused «locked», the cold start after it too, and the session was spent
   // one read of the records for the take and the send: a second could miss the record mid-write (the second reader)
-  const recs = pool && !driving ? records() : null;
+  const recs = pool && !driving && !cold ? records() : null;
   let warm = recs ? pool.take(recs, live(), deadFile, setOf(text)) : null;
   // its transcript holds the brief and nothing else — somebody may have typed in it from the app's sidebar a moment
   // ago, before its record counted the turn: then it is theirs (taken, unnamed: shown as the app names it)
@@ -1820,9 +2206,10 @@ async function startSession(text, owner = false, { fromLine = false } = {}) {
     const r = err.code === "locked" ? null : startRefused(DESK, mark);
     const e = !r ? err : Object.assign(new Fail(409, "account-refused", `nothing was sent: Anthropic refused the app's ` +
       `signed-in account a token (${r.code}), so the app could not start ${r.session} — ${refusalHint(r.code)}`),
-      { refused: r.code, ...(err.was ? { was: err.was } : {}) });
+      { refused: r.code, ...(err.was ? { was: err.was } : {}), ...(err.was_effort ? { was_effort: err.was_effort } : {}) });
     saidRefused("cold", e, fromLine);
-    if (e.was) putBack(e.was, overlapped);
+    if (LATE.has(e.code) && full.effort) effortLate.push({ said: flatWords(typedOf(text)), asked: full.effort, why: e.effort_not_set || null, at: Date.now() });
+    if (pageMoved(e, full)) putBack(e.was, overlapped);
     if (e.code === "mode-unconfirmed" && askedMode) {
       modeHeld = { mode: askedMode, at: Date.now(), why: String(e.message || "").replace(/^nothing was sent: /, "") };
       console.error(`[bina-claude] a cold start in «${askedMode}» refused (${modeHeld.why.slice(0, 200)}) — such starts refused at once for ${MODE_HOLD_MS / 60000} min`);
@@ -1833,19 +2220,22 @@ async function startSession(text, owner = false, { fromLine = false } = {}) {
   if (askedMode && modeHeld && modeHeld.mode === askedMode) modeHeld = null;   // it went through: the yes is there
   if (j.mismatch) {                                   // the stop first: it waits for the hand ahead of the put-back
     const refused = otherModel(j);
+    if (j.id) refusedMade.add(j.id);
     saidRefused("cold, the app recorded another model", refused, fromLine);
-    if (j.was) putBack(j.was, overlapped);
+    if (pageMoved(j, full)) putBack(j.was, overlapped);
     throw refused;
   }
   if (askedMode && j.mode_mismatch) {                // said, or — a wider mode than asked — refused and stopped (DGO-3863)
     const refused = modeOff(j);
     if (refused) {
+      if (j.id) refusedMade.add(j.id);
       saidRefused("cold, the app recorded a wider mode", refused, fromLine);
-      if (j.was) putBack(j.was, overlapped);
+      if (pageMoved(j, full)) putBack(j.was, overlapped);
       throw refused;
     }
   }
-  if (j.was) putBack(j.was, overlapped);
+  if (j.effort_mismatch) effortOff(j);
+  if (pageMoved(j, full)) putBack(j.was, overlapped);
   turns.own(j.id, owner);
   delivered.set(j.id, { at: Date.now(), seq: 0 });
   if (owner) yieldForOwner(j.id);
@@ -2035,16 +2425,20 @@ let homeModel = null, startsOpen = 0, restoring = 0;
 // apart; HOME is forgotten only once it is put back with no start open — and while one is owed the warm pool primes
 // nothing (the fifth reader: a failed one was never tried again, and the pool primed on the asked model).
 const PUT_BACK_TRIES = 3, PUT_BACK_AGAIN_MS = Number(process.env.BINA_CLAUDE_PUT_BACK_AGAIN_MS || 60000);
+// Its effort with it (DGO-3976): the app carries the level chosen for a new session to the next one too, so after a «max»
+// the page goes back to the office's. A start that only moved the page ONTO the office's own level owes nothing.
+const pageMoved = (j, set) => !!(j && (j.was || (j.was_effort && set.effort !== officeSet({}).effort)));
 function putBack(was, overlapped, tries = 1) {
-  if (!overlapped && homeModel === null) homeModel = was;
+  if (!overlapped && homeModel === null) homeModel = was || null;
   const office = officeNow();
-  const name = (office && office.name) || homeModel || (overlapped ? null : was);
-  if (!name) return;
+  const name = (office && office.name) || homeModel || (overlapped ? null : was) || "";
+  const m = name ? catalog().find((x) => x.name === name) : null, effort = m ? effortOn(officeRead.effort, m.id) : officeSet({}).effort;
+  if (!name && !effort) return;
   restoring++;
   const done = () => { if (!startsOpen && restoring === 1) homeModel = null; };
-  drive(["restore", name], "", { ms: STOP_WAIT_MS }).then(
+  drive(["restore", name, ...(effort ? [effort] : [])], "", { ms: STOP_WAIT_MS }).then(
     (r) => {
-      console.error(`[bina-claude] the New page put back on ${name} (${(r.restored && r.restored.reads) || "read back"})`);
+      console.error(`[bina-claude] the New page put back on ${name || effort} (${(r.restored && r.restored.reads) || "read back"})`);
       done();
     },
     (e) => {
@@ -2060,6 +2454,21 @@ function putBack(was, overlapped, tries = 1) {
       }
     })
     .finally(() => { restoring--; });
+}
+// A new session the app recorded on another effort than the one asked (DGO-3976): said — here and on the session
+// (`effort_mismatch` in its summary) — and asked once more on its own page, where it holds from its next turn: then there
+// is none, else it carries `tried` and the group is told (azaria-group relay/route.py). Never a reason to refuse the message.
+const effortOffOf = new Map();
+function effortOff(j) {
+  const { asked, got, why } = j.effort_mismatch, said = `${j.id}: the app opened it on ${got || "no effort"}, not on ${asked}${why ? ` (${why})` : ""}`;
+  effortOffOf.set(j.id, { asked, got: got || null });
+  if (effortOffOf.size > 400) effortOffOf.delete(effortOffOf.keys().next().value);
+  drive(["model", j.id], JSON.stringify({ effort: asked }), { ms: STOP_WAIT_MS }).then(
+    () => { effortOffOf.delete(j.id); console.error(`[bina-claude] ${said} — set on its own page: ${asked} from its next turn`); },
+    (e) => {
+      if (effortOffOf.has(j.id)) effortOffOf.set(j.id, { asked, got: got || null, tried: true });
+      console.error(`[bina-claude] ${said} — and it could not be set on its own page (${e.code || "error"}: ${String(e.message || "").slice(0, 200)})`);
+    });
 }
 function otherModel(j) {
   const { asked, got } = j.mismatch, said = `${j.id}: the app opened it on ${got}, not on ${asked}`;
@@ -2166,7 +2575,10 @@ async function windowRound() {
         console.error(`[bina-claude] windows: ${sid}'s own window ${j.closed ? "closed" : "was gone already"} (no message for ${Math.round((now - last) / 60000)} min)`);
       } catch (e) { console.error(`[bina-claude] windows: ${sid}'s window not closed (${e.code || e.message})`); }
     }
-    windowMem = (await desktopMemory()) || windowMem;
+    // version 2's read alone, as it was (DGO-3982): on an engine of version 1 this round has read nothing since it
+    // was written, so no session there ever had a window of its own — and the HP's screen maximises every window
+    // (openbox). A first window there is a step of its own, proven on that screen; the pool's fix does not open one
+    windowMem = (await desktopMemory(false)) || windowMem;
     const cap = windowCap(windowMem);
     for (const [sid, ts] of sentTimes) {
       const open = windowsOpen();
@@ -2707,9 +3119,14 @@ async function route(req, res, url) {
     // the office's default: its chosen model on this app when there is one (DGO-3700), else the app's own choice — as
     // last read, never waiting for the group (bina-ds reads this list within 5 s): the read refreshed behind the answer
     officeModel().catch(() => {});
-    const om = officeNow();
-    return { default: { provider: "anthropic", model: om ? om.id : "the app's choice", ...(om ? { from: `the office's model «${officeRead.word}»` } : {}) },
-             groups: [], models: catalog(), modes: MODES, composer: composerNow() };
+    const om = officeNow(), off = om ? null : officeDisabled();
+    // `composer`: what a new session starts on — the office's model and effort, else the app's last (its screen shows it)
+    // …and the DGO's model when the app marks it disabled is said as that (`disabled`: the app's words) — a start that
+    // names none is refused then, so «the app's choice» would be untrue
+    return { default: { provider: "anthropic", model: om ? om.id : off ? off.id : "the app's choice", effort: officeSet({}).effort || null,
+                        ...(om || off ? { from: `the office's model «${officeRead.word}»` } : {}),
+                        ...(off ? { disabled: off.said || `the Claude app marks ${off.name} disabled` } : {}) },
+             groups: [], models: catalog(), modes: MODES, composer: { model: null, effort: null, mode: null, ...composerNow(), ...officeSet({}) } };
   }
   if (p === "/v1/presets") return { presets: [{ id: "claude-desktop", name: "the Claude desktop app", isDefault: true, description: "sessions of the official app, on its screen" }] };
   // WHAT THIS DOOR OPENS (DGO-2905). The relay asks every door this question before it offers «@<model>»'s first words
@@ -2733,9 +3150,11 @@ async function route(req, res, url) {
   if (p === "/v1/sessions" && req.method === "POST") {
     const b = await json(req);
     // the model, effort and mode chosen for the new session: its composer is set to them before its first Return — the
-    // office's model when its caller names none (DGO-3700)
-    const set = settingsOf(b, ["model", "effort", "mode"]), om = await officeModel();   // read for its put-back too
-    if (!set.model && om) set.model = om.id;
+    // office's model and effort where its caller names none (DGO-3700, DGO-3976)
+    refuseDisabled(b);                            // …and one named that the app marks disabled is never the office's instead
+    await officeModel(OFFICE_START_MS);           // read for its put-back too
+    const named = settingsOf(b, ["model", "effort", "mode"]), set = officeSet(named);
+    if (!set.model) refuseOfficeDisabled();       // none named, and the DGO's own is one the app marks disabled
     if (typeof b.text === "string" && b.text.trim()) {
       const payload = wrap(b.text.trim(), Object.keys(set).length ? { set } : {});
       tooLong(b.text.trim());                       // before any session is taken, or a place in the line (94ba0a314)
@@ -2744,15 +3163,41 @@ async function route(req, res, url) {
       // would send it again — it gets the driver's «locked», as before the cap. Sent into a warm session, the drive is
       // a `send`: the same words being sent there (warmText) are that retry too (DGO-3349, the second reader). Its keys
       // done, the hand may already be free while the app makes the session (DGO-3303): a retry is refused all the same
-      if (isTheDrive("new", null, payload) || warmText === payload) throw lockedFail();
+      // …and by what its caller itself said: the office's level or model changed between the two would hide it in `payload`
+      const said = `${JSON.stringify(named)}\n${b.text.trim()}`;
+      // Already in the line with its text left on the New page (leftWaiting): that promise, its place as it stands —
+      // asked first: the drive under way may be the line typing this very start again. (A sender that cannot follow a
+      // line is not given one: its start is its own, beside it — two requests, two conversations.)
+      const waits = b.queue === false ? null : leftWaiting(said);
+      if (waits) {
+        const place = turns.place(waits);
+        return [202, { id: waits, preset: "claude-desktop", queued: true, queue: place, qid: turns.qids(waits)[0], note: leftNote(place) }];
+      }
+      if (isTheDrive("new", null, payload) || warmText === payload || startsSaid.has(said)) throw lockedFail();
       if (driving || !turns.allows(ownerOf(b))) {
         const id = `pending-${crypto.randomUUID()}`;
         pending.set(id, { at: Date.now(), start: null, id: null, set, text: payload });
-        const { place, qid } = turns.enqueue("new", id, payload, ownerOf(b));
+        // (what its caller said goes with it: should the line type it and leave it, the same start asked again is found)
+        const { place, qid } = turns.enqueue("new", id, payload, ownerOf(b), false, { said, typed: false });
         return [202, { id, preset: "claude-desktop", queued: true, queue: place, qid, note: queuedNote(place, false, true) }];
       }
-      const sid = await startSession(payload, ownerOf(b));
-      return [201, { id: sid, preset: "claude-desktop", ...(modeOffOf.has(sid) ? { mode_mismatch: modeOffOf.get(sid) } : {}) }];
+      startsSaid.add(said);
+      const began = Date.now();
+      let sid;
+      try { sid = await startSession(payload, ownerOf(b)); }
+      catch (e) {
+        // typed on the New page and never sent: the line types the same words there again (leftOnNewPage) — its sender
+        // gets the promise of its session, as at the cap, never the end of its message. A sender that says it cannot
+        // follow a line (`queue: false`) keeps this refusal, as on a promise's route (behind a drive or at the cap this
+        // route queues it as it always did)
+        if (!leftOnNewPage(e) || b.queue === false) throw e;
+        const id = `pending-${crypto.randomUUID()}`;
+        pending.set(id, { at: Date.now(), start: null, id: null, set, text: payload });
+        const { place, qid } = turns.enqueue("new", id, payload, ownerOf(b), false, { since: began, said });   // `left`
+        return [202, { id, preset: "claude-desktop", queued: true, queue: place, qid, note: leftNote(place) }];
+      } finally { startsSaid.delete(said); }
+      return [201, { id: sid, preset: "claude-desktop", ...(modeOffOf.has(sid) ? { mode_mismatch: modeOffOf.get(sid) } : {}),
+                     ...(effortOffOf.has(sid) ? { effort_mismatch: effortOffOf.get(sid) } : {}) }];
     }
     const id = `pending-${crypto.randomUUID()}`;
     pending.set(id, { at: Date.now(), start: null, id: null, set });
@@ -2816,6 +3261,10 @@ async function route(req, res, url) {
         throw new Fail(409, "no-session", `${given}'s start ended «${pd.failed}» and may have been delivered, so this ` +
                        "later message was not sent — find the session it may have become, or start a new one");
       }
+      // a model the app marks disabled — the promise's own, named before the mark, or none named and the DGO's own:
+      // said now, with the hand busy or at the cap too — never «queued» first and learned from the line (the reader).
+      // Before the promise's earlier end is forgotten: this answer is its sender's, and the read keeps what it said
+      if (!pd.start) refuseModelOff(setOf(text));
       delete pd.unsent; delete pd.endedAt;              // an earlier start that sent nothing is not this message's answer
       // at the cap, or a message of it already waits (it goes after it; a retry of the same keeps its place and id).
       // A start that may have been delivered keeps its answer in pd.start: a later message gets that answer. A sender
@@ -2834,14 +3283,25 @@ async function route(req, res, url) {
       // session it became, or — a start that may have been delivered — as that, never started a second time
       if (!pd.start) pd.text = text;
       if (!pd.start && ownerOf(pb)) pd.owner = true;    // a late session adopted for it is his too (adoptLate)
+      // typed on the New page and never sent (leftOnNewPage): the promise stays unstarted and its message goes into the
+      // line, which types the same words there again — never for a sender that cannot follow a line (`queue: false`)
+      const again = (e) => leftOnNewPage(e) && pb.queue !== false;
+      if (!pd.start) pd.began = Date.now();
       if (!pd.start) pd.start = startSession(text, ownerOf(pb)).then((id) => { pd.id = id; turns.keep(given, id); return id; }, (e) => {
-        if (UNSENT.has(e.code)) pd.start = null;
+        if (UNSENT.has(e.code) || again(e)) pd.start = null;
         else { pd.failed = e.code || "unknown"; pd.why = e.message; pd.endedAt = Date.now(); turns.noteFailed(given, "direct", pd.failed, true, text); }
         // refused for the limit: its session is real (DGO-3091) — never its `id`, never turns.keep (the route above says why)
         if (e.session) { pd.session = e.session; if (e.resets_ms) pd.resets_ms = e.resets_ms; }
         throw e;
       });
-      return [202, { accepted: true, queue: 0, id: await pd.start }];
+      try { return [202, { accepted: true, queue: 0, id: await pd.start }]; }
+      catch (e) {
+        if (!again(e) || pd.failed) throw e;
+        if (!turns.place(given)) pd.text = text;        // the message that will start it (a later one waits behind)
+        // (`left` only for the words that start typed: another message that awaited the same start was typed nowhere)
+        const { place, qid } = turns.enqueue("new", given, text, ownerOf(pb), false, sameSaid(pd.text, text) && { since: pd.began });
+        return [202, { accepted: true, queued: true, queue: place, qid, id: given, note: leftNote(place) }];
+      }
     }
     // read before it started: whether its start is under way, or why a start that may have sent ended (a caller that
     // lost its own record of it — Azaria's door after a restart — learns here what became of its message, DGO-2044)

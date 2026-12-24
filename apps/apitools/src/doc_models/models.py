@@ -49,6 +49,7 @@ class Party:
     website: str = ''
     mark: str = ''                  # 'i0' — the office's own mark — when the business has no logo of its own
     logo: str = ''                  # an SVG text or a data: URI
+    logo_ground: str = ''           # 'dark' when the logo reads only on a dark ground («זהות» says it, DGO-3977)
     signatory: str = ''             # who signs for the business, and as what
     signatory_title: str = ''
     contact_person: str = ''        # on the customer side: «לידי …»

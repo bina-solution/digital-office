@@ -35,7 +35,7 @@ self.addEventListener("push", (e) => {
   };
   // a push with no title of its own is named in the message's language (a service worker has no page to ask:
   // the message says its `lang`, push.py) — Hebrew where it says none (DGO-3313)
-  const fallback = String(n.lang || "he").slice(0, 2) === "en" ? "A notice from the office" : "התראה מהמשרד";
+  const fallback = String(n.lang || "he").slice(0, 2) === "en" ? "A notice from the DGO" : "התראה מהלשכה";
   e.waitUntil(self.registration.showNotification(n.title || fallback, options));
 });
 

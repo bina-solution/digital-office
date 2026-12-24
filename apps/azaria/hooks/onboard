@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: onboard — a run of chosen services that moved the office from bina-ds to azaria writes it down in the same run (DGO-4070)
+# A whole take is judged by its whole diff, which says bina-ds retired (its compose keys); hooks/migrate then writes the
+# state on a later bring-up, so a take that is rolled back still finds the line its version knows. A take of CHOSEN apps
+# is judged by the core's diff alone (scripts/follow.sh, the stages of a take): the old containers would count as lost.
+# There the state is written now, once azaria is up: an app the checkout declares off is not the take's to answer for.
+set -uo pipefail
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+[ -n "${DGO_RUN_ONLY:-}" ] || exit 0
+exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/migrate"

@@ -42,26 +42,24 @@ STATIC_DIR = {          # repo dir holding the served static assets
     "my-docs":            "apps/my-docs/static",
     "drive":         "apps/drive/static",
     "mailview":           "apps/mail/mailview/static",
-    "machine":            "platform-base/machine/static",
     "notifications":      "platform-base/notifications/static",
     "any-concurrency":    "apps/any-concurrency/static",
 }
 HOST_APP = {            # standalone hostname prefix -> app
     "console": "console", "my-docs": "my-docs", "drive": "drive",
-    "mail": "mailview", "machine": "machine", "alerts-svc": "notifications",
+    "mail": "mailview", "alerts-svc": "notifications",
     "any-concurrency": "any-concurrency",
     "connections": "connections",
 }
 PROXY_APP = {           # console /a/<name>/ -> app  (see console/app.py APP_BASES)
     "my-docs": "my-docs", "drive": "drive", "mailview": "mailview",
-    "machine": "machine", "alerts": "notifications", "any-concurrency": "any-concurrency",
+    "alerts": "notifications", "any-concurrency": "any-concurrency",
     "connections": "connections", "incoming": "incoming-documents", "chat": "chat",
 }
 # apps whose UI lives in one HTML file (inline <script>): the document URL IS the source
 INLINE_DOC = {
     "connections": "platform-base/connections/ui.html",
     "notifications": "platform-base/notifications/static/index.html",
-    "machine": "platform-base/machine/static/index.html",
     "any-concurrency": "apps/any-concurrency/static/index.html",
 }
 

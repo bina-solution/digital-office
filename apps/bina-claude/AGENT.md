@@ -40,7 +40,7 @@ timeline's lane `bina_claude` (flow). Its sessions are office data on one volume
   read off its page and shown in the console with its options, answered there (`POST /v1/sessions/<id>/answer
   {option}`, `GET …/question`); at `BINA_CLAUDE_WAIT_MIN` (10) the adapter answers its first option, or cancels it when
   it has none. An approval (any other `waiting_for`) is never pressed, answered or Esc'd by a script: past 10 min it is
-  a warning notice on the board. `dgo agent list` says `waiting <how long>  for: <what>`.
+  a warning notice on the board. `dgo azaria list` says `waiting <how long>  for: <what>`.
 - **A session the account's usage limit cut goes on by itself** (DGO-2887): every 5 minutes the adapter runs
   `wake-cut.py`, which sends each cut («You've hit your session limit · resets …») one message a minute after its
   reset, once, at most 3 in 10 minutes — never a stopped, archived or scheduled-task session, never a cut left over

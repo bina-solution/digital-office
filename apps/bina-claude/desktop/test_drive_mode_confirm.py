@@ -304,9 +304,12 @@ class NoModeKeyOnThisScreen(unittest.TestCase):
 
     def test_the_mode_key_itself_is_never_pressed_while_unknown(self):
         drive.menu_keys = ORIGINAL["menu_keys"]
-        for want in ({"mode": "bypassPermissions"}, {"effort": "high"}, {"model": "claude-haiku-5-5"}):
-            with self.assertRaises(drive.Covered):
-                drive.menu_keys(want)
+        # TEST CHANGED (DGO-3976): the model and the effort left menu_keys — chosen by name, so asked here they press
+        # nothing at all; the mode is refused as before
+        with self.assertRaises(drive.Covered):
+            drive.menu_keys({"mode": "bypassPermissions"})
+        for want in ({"effort": "high"}, {"model": "claude-haiku-5-5"}):
+            drive.menu_keys(want)
         self.assertEqual(self.keys, [], "no key — not even Tab ×3 counted on the earlier screen")
 
     def test_drive_mode_on_a_going_session_is_refused_too(self):

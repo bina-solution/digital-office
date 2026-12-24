@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # accept.sh — one command that answers "does the microphone actually work for the owner?".
 #
-#   apps/bina-ds/plugins/voice/tools/accept.sh            # against a throwaway harness built from this tree
+#   apps/azaria/plugins/voice/tools/accept.sh            # against a throwaway harness built from this tree
 #   BASE_URL=… TOKEN=… accept.sh                          # against a running office (the post-update case)
 #
 # An office's harness no longer prints its launch token into its log (cordis.patch.yml, DGO-3095): only
@@ -19,14 +19,14 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
-TOOLS="${REPO}/apps/bina-ds/plugins/voice/tools"
+TOOLS="${REPO}/apps/azaria/plugins/voice/tools"
 # the office's shared network by its docker name — its own where it names one (DGO-2368)
 OFFICE_NET="$(bash "${REPO}/scripts/shared-network" "${REPO}")" || exit 2
 HARNESS="${ACCEPT_HARNESS:-bina-accept}"
 RUNNER="${ACCEPT_RUNNER:-accept-runner}"
-IMAGE="${ACCEPT_IMAGE:-ghcr.io/bina-solution/digital-office/bina-ds:latest}"
+IMAGE="${ACCEPT_IMAGE:-ghcr.io/bina-solution/digital-office/azaria:latest}"
 PLAYWRIGHT_IMAGE="${PLAYWRIGHT_IMAGE:-mcr.microsoft.com/playwright:v1.49.1-noble}"
-WAV="${ACCEPT_WAV:-${REPO}/data/bina-ds/note16k.wav}"
+WAV="${ACCEPT_WAV:-${REPO}/data/azaria/note16k.wav}"
 SHORT_MS="${SHORT_MS:-8000}"
 MODE="${MODE:-short}"
 
@@ -48,7 +48,7 @@ if [ -n "${BASE_URL:-}" ] && [ -n "${TOKEN:-}" ]; then
 else
   echo "accept: building ${IMAGE} from this tree…"
   floor="${DGO_HEAVY_MIN_MB:-${BBOX_HEAVY_MIN_MB:-700}}"   # a caller's former name is still its choice, until cli-108
-  ( cd "${REPO}" && DGO_HEAVY_MIN_MB="${floor}" ./scripts/dc build bina-ds ) >/tmp/accept-build.log 2>&1 \
+  ( cd "${REPO}" && DGO_HEAVY_MIN_MB="${floor}" ./scripts/dc build azaria ) >/tmp/accept-build.log 2>&1 \
     || { echo "accept: build failed — see /tmp/accept-build.log" >&2; tail -5 /tmp/accept-build.log >&2; exit 2; }
   docker rm -f "${HARNESS}" >/dev/null 2>&1 || true
   # DSH_PRINT_URL=1: the throwaway prints its launch token into its own log, read just below

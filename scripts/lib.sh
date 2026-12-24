@@ -647,6 +647,9 @@ compose_args() {
       a="${a} -f data/.moves/REFUSED-${aid}-see-dgo-data-plan.yml"
     done
   elif [ -n "${moving}" ] && [ "${wrc}" -ne 0 ]; then
+    # its own last words first: the lines below name apps, and on the Dell the fault was a folder it could not write,
+    # said as «data-management cannot say where its state is» about an app that was off (DGO-4057)
+    [ -z "${wsaid}" ] || echo "[$(cli_name)] the data move stopped on: ${wsaid##*$'\n'}" >&2
     # one path a line: a checkout under a folder with a space («Portable DGO», the Dell) split each path in two, and the
     # refusal below named «Desktop:» instead of the app (the C5 drill, 2026-11-28)
     while IFS= read -r m; do
@@ -1118,7 +1121,9 @@ for aid in sorted(cat):
     if dispo == 'enabled':
         continue
     for svc in R.compose_services(cat[aid]):
-        if svc not in must:
+        # …an app switched off and still required keeps its off parts' services under the PART's id (below), whose
+        # going may ask more than a stop (stop_off_one)
+        if svc not in must and svc not in offmap.get(aid, ()):
             print(f"{svc}\t{aid}\t{dispo}")
 # a part this office does not run (DGO-2542): its services under the part's own id, so `dgo apps disable
 # n8n-worker-2` stops the worker and its runner
@@ -1147,12 +1152,95 @@ asleep_containers() {
     | awk '{ sub(/^\//, "", $1) } ($2 == 0 || $2 == 137 || $2 == 143) && $3 == "false" { print $1 }'
 }
 
+# part_answerer <part> — where an off part's work is done by the app's own service (app.json parts[].when_off.answers,
+# DGO-4038: n8n's, with its queue off), two lines: «<service> <the app's folder>», and every service of the app's off
+# parts. Nothing for any other part, and nothing when the compiler does not answer.
+part_answerer() {
+  local off; off="$(cat "${REPO_ROOT}/.generated/parts.off" 2>/dev/null)" || return 0
+  _is_line "$1" "${off}" || return 0
+  ( cd "${REPO_ROOT}" && python3 - "$1" "${off}" <<'PY' 2>/dev/null
+import sys
+sys.path.insert(0, 'platform/manager')
+import reconcile as R
+part, off = sys.argv[1], set(sys.argv[2].split())
+for a in R.load_catalog().values():
+    for p in R.app_parts(a):
+        when = p.get("when_off")
+        ans = when.get("answers") if isinstance(when, dict) else None
+        if p["id"] == part and isinstance(ans, dict):
+            print(ans["service"], a["_dir"])
+            print(*[s for q in R.app_parts(a) if q["id"] in off for s in R.part_services(q)])
+PY
+  )
+}
+
+# off_running <project> <service>… — the running containers of these services, one id a line.
+off_running() {
+  local project="$1" svc; shift
+  for svc in "$@"; do
+    docker ps -q --filter "label=com.docker.compose.project=${project}" \
+                 --filter "label=com.docker.compose.service=${svc}" || return 1
+  done
+}
+
+# stop_off_services <id> <project> <service>… — for stop_off_apps: stops what runs of these services, adds each to its
+# `stopped` (and the containers to `stopped_ids`), and says one that did not stop.
+stop_off_services() {
+  local id="$1" project="$2" svc ids rc=0; shift 2
+  for svc in "$@"; do
+    ids="$(off_running "${project}" "${svc}")" || { rc=1; continue; }
+    [ -n "${ids}" ] || continue
+    # shellcheck disable=SC2086
+    if docker stop -t 20 ${ids} >/dev/null; then stopped="${stopped:+${stopped} }${svc}"; stopped_ids="${stopped_ids} ${ids}"
+    else rc=1; say "${cr}${id}: could not stop ${svc}${c0}"; fi
+  done
+  return "${rc}"
+}
+
+# stop_off_one <id> <project> <service>… — an app's or a part's services stopped. Where the app's own service does the
+# part's work from now on (part_answerer), that service is moved to its new mode here too: left as it was, n8n would go
+# on handing every automation to a queue nobody reads. First EVERY off part of the app stops, a second worker with the
+# first, so no job is run by a worker and by n8n; then the service starts again and is waited for; then the app's
+# `part-off` hook clears what the part left. A service that was not replaced gives the part back (exit 2: it still runs).
+# The engine's turn (heavy_admit) is taken before anything stops: waited for after, behind another session's `up`, n8n
+# stood 20 minutes with no worker and no webhook receiver (hp-laptop, 2026-12-23).
+stop_off_one() {
+  local id="$1" project="$2" ans="" keeps="" dir="" all="" before="" rc=0; shift 2
+  # not told who takes the work over: the part stays, for stopping it could leave its work to nobody
+  ans="$(part_answerer "${id}")" || { say "${cr}${id}: the compiler did not say what does its work from now on — it keeps running, try again${c0}"; return 2; }
+  { read -r keeps dir; read -r all; } <<<"${ans}" || true
+  if [ -z "${keeps}" ]; then stop_off_services "${id}" "${project}" "$@"; return; fi
+  before="$(off_running "${project}" "${keeps}")" || return 1
+  # (a turn that never comes ends the command here, with nothing stopped: heavy_admit dies)
+  [ -z "${before}" ] || heavy_admit "${id}: ${keeps} takes over its work" "${DGO_RECREATE_MIN_MB:-400}" recreate
+  # shellcheck disable=SC2086
+  stop_off_services "${id}" "${project}" ${all} || rc=1
+  if [ "${rc}" = 0 ] && [ -n "${before}" ]; then
+    say "${id}: ${keeps} starts again, to do its work itself — what calls it waits until it answers"
+    # HELD: admitted above, beside a gate run too, whose slot this is not — asked again here, a build that took the slot
+    # meanwhile would keep n8n waiting behind it with its workers already stopped
+    DGO_HEAVY_HELD=1 dcx up -d --no-deps --no-build --wait --wait-timeout 600 "${keeps}" || rc=1
+    heavy_release
+    if [ "${rc}" != 0 ] && [ "$(off_running "${project}" "${keeps}")" != "${before}" ]; then
+      say "${cr}${id}: ${keeps} was started in its new mode and does not answer yet — \`$(cli_name) logs ${keeps}\` says why, and the same command again finishes it${c0}"
+      return 1
+    fi
+  fi
+  if [ "${rc}" != 0 ]; then
+    # shellcheck disable=SC2086
+    [ -z "${stopped_ids}" ] || docker start ${stopped_ids} >/dev/null || true
+    heavy_release; stopped=""; say "${cr}${id}: not switched over (above) — it keeps running${c0}"
+    return 2
+  fi
+  [ ! -x "${dir}/hooks/part-off" ] || "${dir}/hooks/part-off" "${id}"
+}
+
 # stop_off_apps <app>… — an app switched off stops (DGO-995): its running containers in THIS compose project,
 # for the services off_services names — so never one an enabled app still requires (the apps screen's rule:
 # switched off is not stopped while another app needs it). Stopped, not removed: its volumes and its container
 # stay, and `dgo apps enable` + `dgo run` bring it back. Prints one line per app; non-zero when a stop failed.
 stop_off_apps() {
-  local off app svcs svc ids stopped failed=0 project
+  local off app svcs stopped stopped_ids rc failed=0 project
   # The project's name as compose itself resolves it (what `dgo status` prints): lib.sh exports COMPOSE_PROJECT_NAME
   # only when .env pins it or the folder gives compose no name — on a Latin-named checkout (vps1's
   # digital-office) it is empty, and an empty label filter matches no container (the second reader).
@@ -1166,14 +1254,9 @@ stop_off_apps() {
       say "${app}: switched off — its containers stay up while an enabled app requires it (or it has none)"
       continue
     fi
-    stopped=""
-    for svc in ${svcs}; do
-      ids="$(docker ps -q --filter "label=com.docker.compose.project=${project}" \
-                          --filter "label=com.docker.compose.service=${svc}")" || { failed=1; continue; }
-      [ -n "${ids}" ] || continue
-      # shellcheck disable=SC2086
-      if docker stop -t 20 ${ids} >/dev/null; then stopped="${stopped:+${stopped} }${svc}"; else failed=1; say "${cr}${app}: could not stop ${svc}${c0}"; fi
-    done
+    stopped=""; stopped_ids=""
+    # shellcheck disable=SC2086
+    stop_off_one "${app}" "${project}" ${svcs} || { rc=$?; failed=1; [ "${rc}" != 2 ] || continue; }
     if [ -n "${stopped}" ]; then say "${app}: switched off — stopped: ${stopped} (volumes kept)"
     else say "${app}: switched off — nothing of it was running"; fi
   done
@@ -1183,14 +1266,12 @@ stop_off_apps() {
   local part
   for part in $(cat "${REPO_ROOT}/.generated/parts.off" 2>/dev/null); do
     case " $* " in *" ${part} "*) continue ;; esac
-    stopped=""
-    for svc in $(printf '%s\n' "${off}" | awk -F'\t' -v a="${part}" '$2 == a { print $1 }'); do
-      ids="$(docker ps -q --filter "label=com.docker.compose.project=${project}" \
-                          --filter "label=com.docker.compose.service=${svc}")" || { failed=1; continue; }
-      [ -n "${ids}" ] || continue
-      # shellcheck disable=SC2086
-      if docker stop -t 20 ${ids} >/dev/null; then stopped="${stopped:+${stopped} }${svc}"; else failed=1; say "${cr}${part}: could not stop ${svc}${c0}"; fi
-    done
+    stopped=""; stopped_ids=""
+    svcs="$(printf '%s\n' "${off}" | awk -F'\t' -v a="${part}" '$2 == a { print $1 }')"
+    # shellcheck disable=SC2086
+    [ -n "$(off_running "${project}" ${svcs})" ] || continue
+    # shellcheck disable=SC2086
+    stop_off_one "${part}" "${project}" ${svcs} || failed=1
     [ -z "${stopped}" ] || say "${part}: off with it — stopped: ${stopped} (volumes kept)"
   done
   return "${failed}"
@@ -1847,7 +1928,8 @@ disk_free_gb() {
   elif [ -f /.dockerenv ]; then b="$(df -Pk / 2>/dev/null | awk 'NR == 2 {print int($4 / 1048576)}')"; fi
   # …and under WSL, the Windows drive the distro's own disk is a FILE on (ext4.vhdx): once the office's folder lives on
   # that disk (`dgo home move`, DGO-2019) nothing above reads C:, while every byte written still grows C:
-  if [ -d /mnt/c ] && on_wsl; then
+  # (`--engine`: without that drive — build_in_turn's stop; the drive is disk_admit's to ask about)
+  if [ "${1:-}" != --engine ] && [ -d /mnt/c ] && on_wsl; then
     local c; c="$(df -Pk /mnt/c 2>/dev/null | awk 'NR == 2 {print int($4 / 1048576)}')"
     if [ -n "${c}" ]; then
       if [ -z "${a}" ] || [ "${c}" -lt "${a}" ]; then a="${c}"; fi
@@ -3563,6 +3645,174 @@ EOF
   return "$rc"
 }
 
+# ── ONE IMAGE AT A TIME, ON A MACHINE WITHOUT THE ROOM FOR ALL OF THEM (DGO-4086) ───────────────────
+# `up --build` hands every image to ONE parallel bake. A version that changes every app is then ~30 builds at once: on
+# 2026-12-23 EXW (2 cores, 8 GB, three client sites beside the office) went to load 497, the kernel killed what it could
+# and the server answered nobody for ten minutes, twice; Examplef's 16 GB free went to 0 under three databases. The bake
+# cannot be stopped between two images, so a small machine builds them here, before `up` touches a container.
+#
+# build_turn_why → why THIS engine builds in turn, or nothing where it has the room for a bake. Asked of the ENGINE, not
+# of the host: the MacBook has ten cores and its engine four. DGO_BUILD_TURNS=1|0 chooses for one command.
+build_turn_why() {
+  case "${DGO_BUILD_TURNS:-}" in 0) return 0 ;; 1) echo "DGO_BUILD_TURNS=1"; return 0 ;; esac
+  local cores="" mem="" free vol
+  read -r cores mem <<<"$(docker info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null)" || true
+  case "${cores}" in ''|*[!0-9]*) ;; *) [ "${cores}" -gt 4 ] || { echo "${cores} cores"; return 0; } ;; esac
+  case "${mem}" in ''|*[!0-9]*) ;; *) [ "${mem}" -ge 12000000000 ] || { echo "$(( mem / 1048576 )) MB of memory"; return 0; } ;; esac
+  free="$(disk_free_gb --engine)"
+  [ -z "${free}" ] || [ "${free}" -ge 30 ] || { echo "${free} GiB free"; return 0; }
+  vol="$(wsl_volume)"; free="$(wsl_volume_gib "${vol}")"      # under WSL, the drive that disk is a file on (build_turn_short)
+  [ -z "${free}" ] || [ "${free}" -ge 30 ] || echo "${free} GiB free on ${vol%% *}:"
+  return 0
+}
+
+# build_turn_specs [service…] → per image `up --build` would build, tab-separated: a service, the image's name, the sum
+# of its build definition (with a «+» when it takes args), and what it is built from (context, Dockerfile, second
+# contexts). Every service with a `build:`, or the named ones and what they depend on; one line for services that build
+# one image from one definition.
+build_turn_specs() {
+  _dcx_run config --format json 2>/dev/null | python3 -c '
+import hashlib, json, os, sys
+d = json.load(sys.stdin); svcs = d.get("services") or {}
+want, todo = set(), sys.argv[1:] or list(svcs)
+while todo:
+    s = todo.pop()
+    if s in want or s not in svcs: continue
+    want.add(s); todo += list(svcs[s].get("depends_on") or {})
+seen = set()
+for s in sorted(want):
+    b = svcs[s].get("build")
+    if not b: continue
+    img = svcs[s].get("image") or "%s-%s" % (d.get("name") or "", s)
+    key = (img, json.dumps(b, sort_keys=True))
+    if key in seen: continue
+    seen.add(key)
+    ctx = b.get("context") or "."
+    more = [c for c in (b.get("additional_contexts") or {}).values() if ":" not in c]
+    print("\t".join([s, img, hashlib.sha256(key[1].encode()).hexdigest()[:16] + ("+" if b.get("args") else ""), ctx,
+                     os.path.join(ctx, b.get("dockerfile") or "Dockerfile")] + more))
+' "$@"
+}
+
+# build_turn_short → the disk that has no room for one more image, in words; nothing where both have it. Two disks: the
+# engine's own (DGO_BUILD_ROOM_GB, 4), and under WSL the Windows drive that disk is a file on, which the engine cannot see
+# fill (the HP, 2026-12-23: 808 GB free inside while C: went from 20 to 9). More is asked of the drive
+# (DGO_BUILD_ROOM_HOST_GB, 8): from a container its reading is minutes old, and Windows itself stops on a full C:.
+build_turn_short() {
+  local need="${DGO_BUILD_ROOM_GB:-4}" host="${DGO_BUILD_ROOM_HOST_GB:-8}" free vol
+  free="$(disk_free_gb --engine)"
+  if [ -n "${free}" ] && [ "${free}" -lt "${need}" ]; then echo "${free} GiB free, ${need} wanted"; return 0; fi
+  vol="$(wsl_volume)"; free="$(wsl_volume_gib "${vol}")"
+  if [ -n "${free}" ] && [ "${free}" -lt "${host}" ]; then
+    echo "${vol%% *}: has ${free} GiB free, ${host} wanted — the Windows drive that holds this distro's disk"
+  fi
+}
+
+# build_turn_low → 0 while one of them is short, even after the build cache went back (`short`, the caller's, says which).
+# What goes back to a Windows drive may be read only minutes later: it is still short then, and the run stops, the safe way.
+build_turn_low() {
+  short="$(build_turn_short)"; [ -n "${short}" ] || return 1
+  DGO_BUILD_CACHE_GB=2 disk_reclaim --cache
+  short="$(build_turn_short)"; [ -n "${short}" ]
+}
+
+# build_turn_keep <service> <image> <sum> <paths, tab-separated> → 0: the name is on an image that was built from exactly
+# what the checkout holds now, by the builds' own proof (scripts/version.py made); 1: none here is known to be. Never
+# stale_images' answer: it reads running containers and some suffixes only, so a changed requirements.txt is «current».
+build_turn_keep() {
+  local -a path=(); local made was
+  IFS=$'\t' read -ra path <<<"$4"
+  made="$( cd "${REPO_ROOT}" && python3 "$(npath "${REPO_ROOT}/scripts/version.py")" made --service "$1" --image "$2" \
+             --sum "$3" -- "${path[@]}" 2>/dev/null )" || made=""
+  [ -n "${made}" ] || return 1
+  was="$(docker image inspect -f '{{.Id}}' "$2" 2>/dev/null)" || was=""
+  [ "${made}" != "${was}" ] || return 0
+  docker tag "${made}" "$2" >/dev/null 2>&1 || return 1
+  [ -z "${was}" ] || back="${back}$2 ${was}"$'\n'
+}
+
+# build_turn_clean <commit> <paths, tab-separated> → 0 while these paths hold exactly what the commit holds
+build_turn_clean() {
+  local -a path=(); IFS=$'\t' read -ra path <<<"$2"
+  git -C "${REPO_ROOT}" diff --quiet "$1" -- "${path[@]}" 2>/dev/null || return 1
+  [ -z "$(git -C "${REPO_ROOT}" ls-files --others --exclude-standard -- "${path[@]}" 2>/dev/null || echo unread)" ]
+}
+
+# build_in_turn <why> [the run's words…] → 0: every image was built from this checkout, and `up` needs no --build;
+# 1: a build failed, the others were made; 28 (ENOSPC): the room ran out, the names went back to the images of before,
+# and the caller must END there: its `up` would recreate the office half on the new code.
+# With no room, an image proven to be this code's is used as it is, so an office with a full disk can still be brought
+# up. A ROLLBACK (DGO_ALLOW_ROLLBACK) takes every proven image FIRST: the earlier ones are dangling by then, and giving
+# room back deletes them. It never stops for room, as disk_admit: going back is how the office stays what it was.
+build_in_turn() {
+  local why="$1" specs s img sum paths was clean out st rc=0 n=0 kept=0 total t0 h0 t1 left="" back="" short="" back_to="${DGO_ALLOW_ROLLBACK:-}"
+  local -a named=() imgs=() proof=(); shift
+  while [ $# -gt 0 ]; do          # the services among the words, read as image_refresh reads them
+    case "$1" in
+      -t|--timeout|--wait-timeout|--scale|--pull|--exit-code-from|--attach|--no-attach) shift; [ $# -gt 0 ] && shift ;;
+      -*) shift ;;
+      *) named+=("$1"); shift ;;
+    esac
+  done
+  deploy_ledger_gate build || return 1       # it builds without dcx, so it asks the ledger itself (G90)
+  compose_admit build || return 28
+  specs="$(build_turn_specs ${named[@]+"${named[@]}"} 2>/dev/null)" \
+    || { bad "the compiled services could not be read — nothing was built"; return 1; }
+  [ -n "${specs}" ] || return 0
+  if [ "${back_to}" = 1 ]; then
+    total="$(grep -c . <<<"${specs}")"
+    while IFS=$'\t' read -r s img sum paths <&3; do
+      if build_turn_keep "${s}" "${img}" "${sum}" "${paths}"; then kept=$(( kept + 1 ))
+      else left="${left}${s}"$'\t'"${img}"$'\t'"${sum}"$'\t'"${paths}"$'\n'; fi
+    done 3<<<"${specs}"
+    [ "${kept}" = 0 ] || say "going back: ${kept} of ${total} images are the ones built from this code, still here"
+    specs="${left%$'\n'}"; kept=0
+    [ -n "${specs}" ] || return 0
+  fi
+  total="$(grep -c . <<<"${specs}")"; t0="$(date +%s)"; h0="$(build_head)"
+  # what a build says is read for «no space left»: kept in memory where it can be, off the disk that may be the full one
+  out="$(mktemp -p /dev/shm 2>/dev/null || mktemp 2>/dev/null)" || out=/dev/null
+  say "this machine builds its images one at a time (${why}): ${total} to check, what runs keeps running meanwhile"
+  while IFS=$'\t' read -r s img sum paths <&3; do
+    n=$(( n + 1 ))
+    if build_turn_low && [ "${back_to}" != 1 ]; then
+      if build_turn_keep "${s}" "${img}" "${sum}" "${paths}"; then kept=$(( kept + 1 )); continue; fi
+      build_turn_stop; return 28
+    fi
+    was="$(docker image inspect -f '{{.Id}}' "${img}" 2>/dev/null)" || was=""
+    clean=""; ! build_turn_clean "${h0}" "${paths}" || clean=1
+    t1="$(date +%s)"
+    _dcx_run build "${s}" </dev/null 2>&1 | tee "${out}"; st="${PIPESTATUS[0]}"
+    if [ "${st}" = 0 ]; then
+      say "image ${n}/${total}: ${s} — $(( $(date +%s) - t1 ))s"
+      # the proof a later run asks for (build_turn_keep): the same commit's content before the build and after it
+      [ -z "${clean}" ] || build_turn_clean "${h0}" "${paths}" || clean=""
+      imgs+=("${img}"); proof+=(--proof "${img}=${clean:+${sum}}")
+      [ -z "${was}" ] || back="${back}${img} ${was}"$'\n'
+    else
+      bad "build failed: ${s}"; rc=1
+      # a build that filled the disk itself: by its own words, or by what is free before anything is given back
+      if [ "${back_to}" != 1 ]; then
+        short="$(build_turn_short)"
+        if [ -n "${short}" ] || grep -qi 'no space left on device' "${out}"; then build_turn_stop; return 28; fi
+      fi
+    fi
+  done 3<<<"${specs}"
+  [ "${out}" = /dev/null ] || rm -f "${out}"
+  [ "${kept}" = 0 ] || say "${kept} of ${total} images were already built from this code and were not built again"
+  [ "${#imgs[@]}" = 0 ] || images_record "${t0}" "${h0}" "${proof[@]}" "${imgs[@]}"
+  return "${rc}"
+}
+build_turn_stop() {   # build_in_turn's own ending (it reads its s, n, total, out, short and back): the names go back, and it is said
+  local name id lost=""
+  [ "${out}" = /dev/null ] || rm -f "${out}"
+  while read -r name id; do
+    [ -z "${name}" ] || docker tag "${id}" "${name}" >/dev/null 2>&1 || lost="${lost} ${name}"
+  done <<<"${back}"
+  bad "no room to build ${s} (image ${n} of ${total}): ${short:-the build itself said the disk was full}. The office was NOT brought up on the new images: free space (\`./$(cli_name) machine storage\`), then run it again"
+  [ -z "${lost}" ] || bad "these names stay on the image built now, their earlier one is gone:${lost}"
+}
+
 # stale_images — the RUNNING containers whose image is OLDER than the files it was built from, one
 # "service (age)" per line. The sibling of stale_containers above, and the answer to a different
 # question: a bring-up WITHOUT --build re-creates a container and runs the OLD code, so nothing in
@@ -3620,6 +3870,10 @@ for svc, ctx in sorted(ctx_by_svc.items()):
         continue
     newest = 0.0
     for root, dirs, files in os.walk(ctx):
+        # a Go module of its own inside the app's folder (its core/, DGO-4043) is compiled into dgo: no image copies it
+        if 'go.mod' in files and pathlib.Path(root) != ctx:
+            dirs[:] = []
+            continue
         dirs[:] = [d for d in dirs if d not in ('node_modules', '.git', '__pycache__', 'dist', 'build', 'vendor')]
         for f in files:
             if f.endswith(SUF) or f == 'Dockerfile':

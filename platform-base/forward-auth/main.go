@@ -164,8 +164,10 @@ func main() {
 		limit:        newLimiter(),
 		sign:         &signer{key: []byte(cfg.secret), ttl: cfg.sessionTTL, path: env("FORWARD_AUTH_SIGNOUT_FILE", defaultSignoutFile)},
 		external:     cfg.external,
+		consoleHost:  cfg.consoleHost,
 		secureCookie: strings.HasPrefix(cfg.external, "https://"),
 		cookieDomain: cfg.cookieDomain,
+		underDomain:  cfg.underDomain,
 		suffixes:     cfg.suffixes,
 		legacy:       cfg.legacySessions,
 		legacyKey:    legacySigningKey(cfg.legacySecretKey),
@@ -332,7 +334,9 @@ func listen(addr string) (net.Listener, error) {
 type config struct {
 	listen       string
 	external     string
+	consoleHost  string // FORWARD_AUTH_CONSOLE_HOST: the console as the edge serves it (account.go consoleURL)
 	cookieDomain string
+	underDomain  string
 	secret       string
 	usersFile    string
 	setupFile    string
@@ -365,7 +369,9 @@ func configFromEnv() (*config, error) {
 	c := &config{
 		listen:       env("FORWARD_AUTH_LISTEN", defaultListen),
 		external:     strings.TrimRight(env("FORWARD_AUTH_EXTERNAL_URL", ""), "/"),
+		consoleHost:  strings.TrimSpace(env("FORWARD_AUTH_CONSOLE_HOST", "")),
 		cookieDomain: env("FORWARD_AUTH_COOKIE_DOMAIN", ""),
+		underDomain:  env("FORWARD_AUTH_SESSION_UNDER", ""),
 		secret:       env("FORWARD_AUTH_SECRET", ""),
 		usersFile:    env("FORWARD_AUTH_USERS_FILE", defaultUsersFile),
 		setupFile:    env("FORWARD_AUTH_SETUP_FILE", defaultSetupFile),

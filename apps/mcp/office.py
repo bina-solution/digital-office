@@ -63,6 +63,50 @@ def _request(method: str, url: str, body=None, headers=None, timeout: float = TI
         raise OfficeError(f"{urllib.parse.urlsplit(url).path} answered something that is not JSON")
 
 
+# ── the credential plane: a connection this app declares, leased at the moment it is needed ───────
+# The broker grants a service only the connections its app.json names, after it identified the container (its
+# address and its own container id, platform-base/connections/identity.py). Leasing at the call — as sms-019 and
+# browser42 do — rather than through a boot-time injector keeps this app's start independent of the vault: a DGO
+# whose credential plane is restarting still serves every other tool.
+
+_LEASES: dict = {}
+LEASE_TTL = 60.0
+
+
+def _self_container_id() -> str:
+    """Our own container id, the broker's second factor, read out of mountinfo (cgroup as the fallback)."""
+    for path, marker in (("/proc/self/mountinfo", "/containers/"), ("/proc/self/cgroup", "/docker/")):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    i = line.find(marker)
+                    while i != -1:
+                        c = line[i + len(marker):i + len(marker) + 64]
+                        if len(c) == 64 and all(ch in "0123456789abcdef" for ch in c):
+                            return c
+                        i = line.find(marker, i + 1)
+        except OSError:
+            continue
+    return ""
+
+
+def lease(connection: str) -> dict:
+    """{ENV: value} of one declared connection, or {} when the plane does not grant it (not installed, refused,
+    not answering). Kept LEASE_TTL seconds, so a tools/list does not ask the vault each time."""
+    got = _LEASES.get(connection)
+    if got and time.time() - got[0] < LEASE_TTL:
+        return got[1]
+    headers = {"X-Conn-Container": _self_container_id()} if _self_container_id() else {}
+    try:
+        doc = _request("POST", f"{CONNECTIONS}/api/broker/lease",
+                       {"service": "mcp", "connections": [connection]}, headers=headers, timeout=5)
+        env = doc.get("env") or {}
+    except OfficeError:
+        env = {}
+    _LEASES[connection] = (time.time(), env)
+    return env
+
+
 # ── the control plane: what is installed, and what is running ───────────────────────────────────
 
 _APPS = {"at": 0.0, "rows": []}

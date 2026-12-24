@@ -64,6 +64,11 @@ class Engine:
             sha("r"): {"RepoTags": ["client/app:1"], "Created": 60 * DAY},                     # a kept client container's
             sha("s"): {"RepoTags": ["pulled/a:1"], "Created": 4 * DAY,                          # its tag takes pulled/a@…,
                        "RepoDigests": ["pulled/a@sha256:" + "4" * 64, "mirror/a@sha256:" + "5" * 64]},  # mirror/a@… stays
+            sha("t"): {"RepoTags": ["ui-capture:latest"], "Created": 30 * DAY,                 # a tool run on demand,
+                       "Labels": {"binaos.keep": "true"}},                                      # declared kept (DGO-3592)
+            sha("u"): {"RepoTags": ["tool/off:1"], "Created": 30 * DAY, "Labels": {"binaos.keep": "false"}},
+            sha("v"): {"RepoTags": ["<none>:<none>"], "Created": 31 * DAY,                     # the one a rebuild left
+                       "Labels": {"binaos.keep": "true"}},                                      # dangling: no tag, goes
         }
         self.ctrs = [
             {"Id": "c1", "Names": ["/drive"], "ImageID": sha("a"), "State": "running", "Labels": COMPOSE},
@@ -172,8 +177,16 @@ check(not e.calls, "a dry run asks the engine for no write")
 im = rep["images"]
 want_remove = {"ghcr.io/x/drive:rollback-20261014T043214Z", "ghcr.io/x/computers:latest", sha("e"), "jitsi/web:old",
                "jitsi/web:stable-11248", sha("h"), "busy:latest", "one/p@sha256:" + "1" * 64,
-               "two/p@sha256:" + "2" * 64, "tie:rollback-a", "sticky:old", "sticky:older", "pulled/a:1"}
+               "two/p@sha256:" + "2" * 64, "tie:rollback-a", "sticky:old", "sticky:older", "pulled/a:1", "tool/off:1",
+               sha("v")}
 check(names_of(im["remove"]) == want_remove, f"what it would remove: {sorted(names_of(im['remove']))}")
+check(names_of(im["keep_declared"]) == {"ui-capture:latest"} and "declared kept (binaos.keep)" in im["keep_declared"][0]["why"],
+      "an image labelled binaos.keep=true is kept though no container holds it — a tool run on demand (DGO-3592); "
+      "binaos.keep=false is no declaration")
+check(sha("v") in names_of(im["remove"]),
+      "…but the old one a rebuild left dangling goes, though it carries the same label: no tag, no declaration")
+check("kept as declared (binaos.keep): 1" in prune.text(rep) and "ui-capture:latest" in prune.text(rep),
+      "…and the dry run says it")
 check(names_of(im["keep_rollback"]) == {"ghcr.io/x/drive:previous", "fence:pre-dgo2994", "fence:latest-old",
                                         "reg.local:5000/app:previous", "tie:previous"},
       "each repository's newest rollback tag is kept; an upstream `stable-…` is not one")
@@ -317,7 +330,7 @@ check(all(c[2] is False for c in e.calls if c[0] in ("remove_image", "remove_con
 left = {t for d in e.imgs.values() for t in d["RepoTags"] + d.get("RepoDigests", [])}
 check(left == {"ghcr.io/x/drive:latest", "ghcr.io/x/drive:previous", "fence:pre-dgo2994", "fence:latest-old",
                "reg.local:5000/app:previous", "busy:latest", "archify:latest", "mailserver:15", "ghcr.io/x/drive:latest-new",
-               "tie:previous", "client/app:1"}, f"what is left on the engine: {sorted(left)}")
+               "tie:previous", "client/app:1", "ui-capture:latest"}, f"what is left on the engine: {sorted(left)}")
 check(sha("g") not in e.imgs and ("remove_image", "jitsi/web@sha256:" + "3" * 64, False) not in e.calls,
       "a pulled image goes with its last tag, and its digest is not named after it is gone")
 check(sha("s") not in e.imgs and ("remove_image", "pulled/a@sha256:" + "4" * 64, False) in e.calls

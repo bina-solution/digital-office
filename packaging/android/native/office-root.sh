@@ -88,6 +88,10 @@ for d in platform-base/notifications/static platform-base/app-management/static 
   cp -R "${d}" "${root}/${d}"
 done
 
+# …and the vocabulary of the offices' marks (a colour and an animal): the compiler draws a linked office's tiles with
+# one where dgo-extend is installed, which it knows by this file (serve.go officeMark, DGO-4040). Read by nobody here.
+cp apps/dgo-extend/identity.py "${root}/apps/dgo-extend/identity.py"
+
 manifests="$(find "${root}" -name app.json | wc -l | tr -d ' ')"
 if [ "${apps}" = core ]; then
   # exactly the core's apps: one more is an app the phone cannot run. `|| true`: grep answers 1 when it counts

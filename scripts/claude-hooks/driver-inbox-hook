@@ -1,0 +1,42 @@
+#!/bin/bash
+# driver-inbox-hook — the hot path of the driver's inside route (DGO-3982), run by every session's Stop hook.
+#
+# The driver (apps/bina-claude) hands a message to a Claude Desktop session without the app's screen: it puts the
+# message in that session's inbox, and the session's own hooks take it. This one runs at the end of every turn.
+#
+#   no inbox for this session   exit 0, silent — the driver never gave it one: this hook is not here
+#   an inbox, nothing waiting   exit 0, silent — and the stop is stamped (`stop`): the driver reads «its hooks are live»
+#   a message waiting           handed to the core's `take`: the message on stderr, exit 2 — the way the office's
+#                               own Stop hook (work-left.py) continues a session
+#
+# HOW IT IS REGISTERED (not registered anywhere yet). The command line parses this file before it runs it, and ends in
+# `exec`, so a file that does not parse is skipped instead of ending 2 with the shell's own «syntax error»:
+#     f="$CLAUDE_PROJECT_DIR/scripts/claude-hooks/driver-inbox-hook"; bash -n "$f" 2>/dev/null || exit 0; exec bash "$f"
+#
+# NOT ONE PROCESS on the first two paths: a bounded read, a test, a redirect and a glob, all the shell's own.
+# A BOUNDED READ. The session is named in the hook's payload on stdin («session_id»), and the payload also carries
+# the session's last message, of any length. Only its first 2048 bytes are read, once, with the shell's own `read -N`:
+# reading it line by line cost 5.6 s for a 200 KB payload and 20 s when the id stood after a long field (the second
+# reader, measured) — for every stop of every session, inbox or not. An id that is not in the head is no id: exit 0.
+# A mention of «session_id» inside a message's text cannot be taken for the key: in JSON its quotes are escaped.
+# EXIT 2 ONLY WITH A MESSAGE: nothing here may end 2 by accident — it would hold a session's stop with nothing to say,
+# at every stop. The stamp is written by `echo` with `|| true`, and the core runs only after it parses.
+BOX="${DRIVER_INBOX:-${HOME:-}/.local/state/dgo-driver/inbox}"
+sid="${1:-}"
+if [ -z "$sid" ]; then
+  head=""
+  LC_ALL=C IFS= read -r -N 2048 -t 5 head 2>/dev/null || true
+  case "$head" in
+    *'"session_id":"'*)  rest=${head#*\"session_id\":\"};  sid=${rest%%\"*} ;;
+    *'"session_id": "'*) rest=${head#*\"session_id\": \"}; sid=${rest%%\"*} ;;
+  esac
+fi
+case "$sid" in ''|*[!A-Za-z0-9_-]*) exit 0 ;; esac   # no id, or one that is not an id: nothing is read
+[ "${#sid}" -le 80 ] || exit 0
+[ -d "$BOX/$sid" ] || exit 0
+echo 1 2>/dev/null > "$BOX/$sid/stop" || true
+set -- "$BOX/$sid/new/"*.msg
+[ -e "$1" ] || exit 0                        # the hot path ends here
+case "$0" in */*) here="${0%/*}" ;; *) here="." ;; esac
+bash -n "$here/driver-inbox-core" 2>/dev/null || exit 0
+exec bash "$here/driver-inbox-core" take "$sid"

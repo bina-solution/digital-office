@@ -344,6 +344,48 @@
       ],
       "description": "Path to this app's docker-compose.yml, relative to the app dir. null for kind=blueprint|library (owns no container)."
     },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine"
+      ],
+      "description": "How this app starts where nothing runs containers (context/dgo/app-folder-standard.md, DGO-4049): the engine the core ships runs it as a plain process, on a phone too. The app names an engine and an entry, never a process. Beside `compose` while the app moves; an office that runs containers keeps `compose`.",
+      "properties": {
+        "engine": {
+          "type": "string",
+          "enum": [
+            "go",
+            "static",
+            "python",
+            "js"
+          ],
+          "description": "go: compiled into the core. static: the core serves the entry's folder itself. python, js: the core starts the entry with its engine at the first request and stops it when nobody uses it."
+        },
+        "entry": {
+          "type": "string",
+          "description": "Inside the app's folder: the folder served (static), or the file started (python, js). None for go."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "python, js: the port the entry listens on, the same as in its container. Here that listener is a private Unix socket: any app on a phone may open a loopback port."
+        },
+        "env": {
+          "type": "object",
+          "description": "The entry's own settings. `{data}` is the app's data folder."
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^/[A-Za-z0-9._~/-]+/$"
+          },
+          "description": "static: addresses under these are the page's own (`/expr/`), answered by its index.html."
+        }
+      }
+    },
     "broker": {
       "type": "object",
       "description": "Opt this app OUT of standing plaintext credentials. Declaring this makes the compiler wrap the app's command in the connections injector and blank the named env vars, so the secrets exist only for the life of the process and only after the broker has identified the container and checked this manifest's connections[]. An app WITHOUT this block keeps reading .env exactly as before — the migration is per-app and reversible.",
@@ -945,7 +987,7 @@
     "agent": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The app's own brief for the office agent (עזריה) — how to OPERATE it. This is the fixed pattern by which every app manages its agent context: the app owns one Markdown file and points at it here; `reconcile` renders every ENABLED app's brief into .generated/registry/agent-context.md, and the agent (apps/bina-ds) loads that file into every session. The point is that the agent's prompt never names an app: install an app and the agent learns it exists and how to drive it on the next turn; uninstall it and the brief leaves with it. The heading, capability, endpoint and ops are compiled from the manifest — write only what a caller cannot read off the manifest (what the app is FOR, its vocabulary, its traps).",
+      "description": "The app's own brief for the office agent (עזריה) — how to OPERATE it. This is the fixed pattern by which every app manages its agent context: the app owns one Markdown file and points at it here; `reconcile` renders every ENABLED app's brief into .generated/registry/agent-context.md, and the agent (apps/azaria) loads that file into every session. The point is that the agent's prompt never names an app: install an app and the agent learns it exists and how to drive it on the next turn; uninstall it and the brief leaves with it. The heading, capability, endpoint and ops are compiled from the manifest — write only what a caller cannot read off the manifest (what the app is FOR, its vocabulary, its traps).",
       "required": [
         "context"
       ],
@@ -1110,9 +1152,19 @@
                   "host": {"type": "string", "description": "The part's own name on the shared network."},
                   "capability": {"type": "string", "description": "A capability the app requires: where the part is off, the provider's service that answers the capability's endpoint answers this name too (an overlay alias)."}
                 }
+              },
+              "answers": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["service", "for"],
+                "properties": {
+                  "service": {"type": "string", "description": "A service of the app that is in no part: it does the part's work where the part is off."},
+                  "for": {"type": "string", "description": "The part's service it answers for: it takes that name on the shared network and that service's own traefik.http.* labels, so every caller, inside and outside, keeps its address."},
+                  "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "What tells it to: the variables it runs with only where the part is off."}
+                }
               }
             },
-            "description": "What the app keeps when the part is off. `alias`: n8n's own Postgres off, its name `n8n-postgres` is answered by the office's sql provider."
+            "description": "What the app keeps when the part is off. `alias`: n8n's own Postgres off, its name `n8n-postgres` is answered by the office's sql provider. `answers` (DGO-4038): n8n's queue off, n8n runs the executions itself and answers its webhooks."
           }
         }
       }

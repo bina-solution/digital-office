@@ -57,8 +57,9 @@ if hasattr(sys.stdout, "reconfigure"):   # its words quote the owner in Hebrew: 
 KEEP_FILES = 60                           # ledgers kept: one per tree and tools, ~100 KB each
 #: the selector's own code (the second reader of DGO-3654): a record that holds a test from before a change to one of
 #: these holds nothing, or a slip here would hold its own test and, from then on, everything. dgo's G72Always is the
-#: same for the gate, the tracer and the workflow.
-SELF = ("scripts/ci/held.py", "packaging/dgo/internal/ci")
+#: same for the gate, the tracer and the workflow; the exit guard judges what a test left (test_guard.py), so a test
+#: held from before a change to it would never meet the new rule.
+SELF = ("scripts/ci/held.py", "packaging/dgo/internal/ci", "scripts/ci/test_guard.py")
 _TOOLS: dict = {}
 
 

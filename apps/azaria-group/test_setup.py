@@ -45,7 +45,7 @@ class FakeRedis:
     def cmds(self, *commands):
         out = []
         for c in commands:
-            if c[0] != "GET":
+            if c[0] not in ("GET", "LINDEX"):   # LINDEX: the last ask of the effort list (server.effort's, DGO-3976)
                 raise AssertionError(c)
             out.append(self.kv.get(c[1]))
         return out
@@ -313,7 +313,8 @@ class TokenDoorTests(unittest.TestCase):
                 rounds.append(len(commands))
                 return super().cmds(*commands)
         st = server.status(Counting({server.IDLE_KEY: json.dumps(idle())}), ask_account=False)
-        self.assertEqual(rounds, [6], "one round trip, its keys the item updates' state and the model choices among them")
+        self.assertEqual(rounds, [8], "one round trip, its keys the item updates' state, the model choices and what "
+                                      "«החל על כולן» asked and did (DGO-3976) among them")
         self.assertEqual(st["models"], [], "no list written yet: empty, the screen shows the value alone")
         self.assertIn("עוד לא נבחרה קבוצה", "\n".join(p["he"] for p in st["problems"]))
 

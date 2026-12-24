@@ -65,7 +65,7 @@ class ListEverything(unittest.TestCase):
     def test_both_doors_one_list_marked_by_engine(self):
         rows = json.loads(run(Door(CLAUDE))[0])
         self.assertEqual({(r["id"], r["engine"], r["app"]) for r in rows},
-                         {("session-a1", "azaria", "bina-ds"), ("local_c1", "claude", "bina-claude")})
+                         {("session-a1", "azaria", "azaria"), ("local_c1", "claude", "bina-claude")})
 
     def test_a_claude_app_that_does_not_answer_is_said_and_the_list_goes_on(self):
         out, err = run(Door(fails="HTTP 502 from the door"))

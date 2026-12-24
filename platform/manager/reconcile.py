@@ -99,7 +99,7 @@ MAX_BRIEF_BYTES = 6000
 #     -> COMPANY_SLUG          example
 #        -> DEPLOYMENT_NAME    example                        -> n8n-example, mailserver-example, …
 #        -> DEPLOYMENT_DOMAIN  example.digital-office.co.il   -> console.example…, n8n.example…, …
-#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person91@example.com
+#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person87@example.com
 #        -> MAIL_DKIM_SELECTOR example
 #        -> GLITCHTIP_ORG_SLUG example
 #
@@ -503,8 +503,8 @@ def linked_from(entry) -> str:
 
 
 # ── how platform.state.yaml is written (DGO-616) ──────────────────────────────────────────────
-# The office's writers of this file are this compiler and its native twin (packaging/dgo
-# internal/compiler/writers.go). The twin always held the advisory lock data/.locks/platform.state from
+# The office's writers of this file are this compiler and its native twin
+# (platform/golib/compiler/writers.go). The twin always held the advisory lock data/.locks/platform.state from
 # its read to its replace and REPLACED the file (written beside it, renamed over it); this side wrote in
 # place with no lock, so a reader could catch the file truncated — `render` then sees no apps and plans
 # an office with nothing in it — and a writer killed half way left it empty. Both now write one way.
@@ -727,6 +727,19 @@ def set_disposition(aid, dispo, by="user", create=False, target_has=()):
             _write_state(new)
             return True
         return False
+    # The state may name this app by the id it HAD (LEGACY_APP_IDS): load_state reads that line as this app, so a
+    # switch that appended a second line left both named, and both on (DGO-4070). One write: the app under its own id,
+    # the entry's other keys with it, and the old id off.
+    for old in (o for o, now in LEGACY_APP_IDS.items() if now == aid):
+        m = re.search(rf"^(\s+){re.escape(old)}:\s*\{{([^}}]*)\}}", txt, flags=re.M)
+        if not m and re.search(rf"^[ \t]+{re.escape(old)}:", txt, flags=re.M) and not re.search(rf"^[ \t]+{re.escape(aid)}:", txt, flags=re.M):
+            raise ValueError(f"platform.state.yaml names {aid} by its old id {old}, not as `{old}: {{ … }}` — nothing written")
+        if m:
+            at, end = m.start() + len(m.group(1)), (txt.find("\n", m.end()) + 1 or len(txt) + 1) - 1
+            entry = re.sub(r"^(\s*)\{([^}]*)\}", keep, "{" + m.group(2) + "}")
+            _write_state(txt[:at] + f"{aid}: ".ljust(18) + entry + txt[m.end():end] + "\n"
+                         + txt[txt.rfind("\n", 0, at) + 1:at] + f"{old}: ".ljust(18) + f"{{ state: disabled, by: {by} }}   # {aid} now" + txt[end:])
+            return True
     if not create:
         return False
     # Append inside the apps: block, after the last app entry.
@@ -744,7 +757,7 @@ def set_disposition(aid, dispo, by="user", create=False, target_has=()):
     if last is None:
         raise ValueError("platform.state.yaml has no apps: block to extend")
     # the space after the colon is part of the key, not of the padding: an id of 17 characters or more filled the
-    # column and was written `bina-claude-willi:{ …`, which no YAML reader parses (the Dell, 2026-12-05, DGO-2868)
+    # column and was written `bina-claude-third:{ …`, which no YAML reader parses (the Dell, 2026-12-05, DGO-2868)
     lines.insert(last + 1, f"  {aid}: ".ljust(20) + repl + f"   # added by {by}")
     _write_state("\n".join(lines) + "\n")
     return True
@@ -1040,8 +1053,18 @@ def load_catalog():
 #: — and because `run_app_hooks` only visits ENABLED apps, the rename's own migration hook could
 #: never run to fix it. The read is normalized here; the new app's hooks/migrate (its prepare runs it) rewrites
 #: the file. `openmontage` → `kolnoa` (2026-12-05, DGO-2629): the video studio folded into «קולנוע»; the public
-#: 0.3.x shipped `openmontage`, so an office may have it enabled.
-LEGACY_APP_IDS = {"offices": "dgo-extend", "openmontage": "kolnoa"}
+#: 0.3.x shipped `openmontage`, so an office may have it enabled. `bina-ds` → `azaria` (2026-12-23, DGO-4070): the
+#: agent's names moved to its clone on 12-21 and v0.4.5 carried that to offices whose state says `bina-ds: enabled`, so
+#: both came up on one host port and the one every address led to was the one that did not. bina-ds left the tree on
+#: 12-23 (DGO-4081).
+LEGACY_APP_IDS = {"offices": "dgo-extend", "openmontage": "kolnoa", "bina-ds": "azaria"}
+
+def renamed_app_ids():
+    """The renames that hold in THIS checkout: [(old id, new id)]. One whose new app is not here while the old one is
+    waits: a take of chosen apps lands the core first and each app after it, and in between the office runs the old."""
+    here = lambda aid: any((root / aid / "app.json").exists() for root in CATALOG_ROOTS)   # noqa: E731
+    return [(old, now) for old, now in LEGACY_APP_IDS.items() if here(now) or not here(old)]
+
 
 #: PARTS that became APPS of their own: {old part id: (the app it was a part of, the app it is now)}. `apitools-asr`
 #: → `hear` (2026-12-20, DGO-3808, the owner's msg 6179): the transcriber that ran as apitools' part is «שמע». A part
@@ -1162,7 +1185,7 @@ def load_state():
     if apps and _canonical_apps(apps) is not None and _default_apps() == _canonical_apps(apps):
         print(f"  info  {STATE.name}: its apps block is byte-identical to {DEFAULT_STATE.name}'s — this is "
               f"the PRODUCT's app set, not this office's own", file=sys.stderr)
-    for old_id, new_id in LEGACY_APP_IDS.items():
+    for old_id, new_id in renamed_app_ids():
         if old_id in apps and new_id not in apps:
             apps[new_id] = apps.pop(old_id)
             print(f"  info  platform.state.yaml: legacy app id '{old_id}' is '{new_id}' now — "
@@ -1217,6 +1240,27 @@ def default_bindings():
 
 
 # ── validate ──────────────────────────────────────────────────────────────────
+def runtime_errors(aid, a):
+    """What the schema cannot say of a `runtime` (app.json: how the app starts where nothing runs containers,
+    DGO-4049): its entry is in the app's own folder, and an engine that runs a program is told the port that
+    program listens on. A wrong type or an engine nobody has is the type check's to say."""
+    rt = a.get("runtime")
+    if not isinstance(rt, dict) or rt.get("engine") == "go":
+        return []
+    errs, entry = [], rt.get("entry")
+    if not isinstance(entry, str) or not entry or entry.startswith("/") or ".." in entry.split("/"):
+        errs.append(f"{aid}: runtime.entry must be a path INSIDE the app's folder, got {entry!r}")
+    elif not (a["_dir"] / entry).exists():
+        errs.append(f"{aid}: runtime.entry '{entry}' not found")
+    if rt.get("engine") != "static" and not rt.get("port"):
+        errs.append(f"{aid}: runtime.port must say which port the entry listens on")
+    env = rt.get("env")
+    for k, v in (env.items() if isinstance(env, dict) else ()):
+        if not isinstance(v, str):
+            errs.append(f"{aid}: runtime.env.{k} must be text, got {v!r}")
+    return errs
+
+
 def _check_enums(aid, val, spec, path, errs):
     """Recursively enforce every `enum` the schema declares — including inside array items.
 
@@ -1402,6 +1446,21 @@ def _check_parts(aid, a, spec, errs):
             cap = alias.get("capability")
             if not (isinstance(cap, str) and cap in requires):
                 errs.append(f"{aid}: parts[{i}] when_off.alias leaves its name to {cap!r}, which {aid} does not require")
+    for i, p in enumerate(parts):                       # after every part has said its services: `owner` is whole
+        off = p.get("when_off") if isinstance(p, dict) else None
+        ans = off.get("answers") if isinstance(off, dict) else None
+        if not isinstance(ans, dict):
+            continue
+        svcs = p.get("services") if isinstance(p.get("services"), list) else []
+        keeps, gone = ans.get("service"), ans.get("for")
+        if not (isinstance(keeps, str) and keeps in declared and keeps not in owner):
+            errs.append(f"{aid}: parts[{i}] when_off.answers names {keeps!r} — not a service {aid} runs whatever its parts are")
+        if not (isinstance(gone, str) and gone in svcs):
+            errs.append(f"{aid}: parts[{i}] when_off.answers is for {gone!r}, which is not a service of the part")
+        env = ans.get("env")
+        for k in sorted(env) if isinstance(env, dict) else []:
+            if not isinstance(env[k], str):
+                errs.append(f"{aid}: parts[{i}] when_off.answers env {k} is not text")
 
 
 def validate(cat):
@@ -1520,6 +1579,7 @@ def validate(cat):
             errs.append(f"{aid}: compose '{comp}' not found")
         if a.get("kind") in ("blueprint", "library") and comp:
             errs.append(f"{aid}: kind={a['kind']} must not declare compose")
+        errs += runtime_errors(aid, a)
     for host, owners in sorted(claimed_hosts.items()):
         if len(owners) > 1:
             errs.append(f"route conflict: host '{host}' claimed by {', '.join(sorted(owners))} "
@@ -1682,7 +1742,7 @@ def resolve(cat, state, roots=None):
     # way it pulls a capability's provider in, and `HTTPS_REDIRECT=off` in `.env` stays the owner's
     # deliberate closing (an office whose ACME cannot issue, or a name in front of something else).
     # NOT for a `roots` lane: `--for indox` is a question about the graph, and a lane brings up what
-    # the graph says, not the edge's own answer. The Go twin is packaging/dgo resolve.go, in the same
+    # the graph says, not the edge's own answer. The Go twin is platform/golib/compiler/resolve.go, in the same
     # words. This block was lost once, in a take of 2026-11-11 (cb33a827e), and Examplex's and Exampleu's
     # offices, installed by `dgo run`, answered port 80 with no redirect; test_resolve.py now holds
     # it (DGO-1984).
@@ -2532,13 +2592,16 @@ def lane_services(cat, order, exclude=(), off=()):
 #      against the product default's `{ enabled: false }`, which reaches it when its state is made again from
 #      that file (dgo-extend's converge does so on every run of an office whose state git does not track);
 #   5. else as the state names it;
-#   6. on, when the state does not name it — an office from before the part keeps what it ran.
+#   6. as the product default names it, when the state does not and the previous compile did not run it: an app added
+#      to an office, or back after it was switched off as a whole, starts at its smallest, as on a new office (n8n:
+#      one process, DGO-4038; its push hands over what the queue left); and on, when there is no previous compile to
+#      ask — an office from before the part keeps what it ran.
 # The product's state files name every part off, so a new office starts without them. A part is not an app: no
 # folder, no manifest, no data and no hooks of its own. Its services stay in the app's compose file, where every
 # gate keeps judging them; an app with a part off is compiled from a COPY of that file without the part's
 # services (cut_services, written under .generated/parts/), and an app with every part on is included as it
 # always was — so a running office's compiled files stay byte-identical. `dgo apps enable <part>` takes one
-# back. The Go twin (packaging/dgo/internal/compiler/parts.go) says all of this in the same words.
+# back. The Go twin (platform/golib/compiler/parts.go) says all of this in the same words.
 #: under GEN, named here and joined at each use (GEN is a test's to move): the copies of the apps compiled without a
 #: part, the names an off part leaves to another app, the parts this office does not run, one id a line — what a
 #: shell asks (scripts/lib.sh and scripts/n8n_db.py: where n8n's database is) — and the parts it runs only because
@@ -2688,6 +2751,16 @@ def waits_on_volume(aid, services):
     return bool(names & set(services))
 
 
+def _default_off():
+    """The ids the product default switches off (platform.state.default.yaml), or none when it cannot be read."""
+    try:
+        doc = yaml.safe_load(DEFAULT_STATE.read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return set()
+    apps = doc.get("apps") if isinstance(doc, dict) else None
+    return {k for k, v in apps.items() if disposition(v) != "enabled"} if isinstance(apps, dict) else set()
+
+
 def running_parts(cat, state, order):
     """(running, off, served): the parts of the apps in `order` that this office runs, those it does not, and those of
     the running ones it runs only because an app the plan runs uses what they serve — in the order of `order` and of
@@ -2696,6 +2769,7 @@ def running_parts(cat, state, order):
     used = {u.get("capability") for aid in order for u in uses_of(cat[aid])
             if u.get("strength", "requires") != "conflicts" and isinstance(u.get("capability"), str)}
     ran_apps, ran_off, ran_served = previous_compile()
+    fresh_off = _default_off() if ran_apps is not None else set()
     running, off, served = [], [], []
     for aid in order:
         for p in app_parts(cat[aid]):
@@ -2706,7 +2780,7 @@ def running_parts(cat, state, order):
                                       or waits_on_volume(aid, part_services(p)))
             entry = named.get(pid) if pid in named else None
             chosen = pid in named and isinstance(entry, dict) and ("state" in entry or "by" in entry)
-            said = disposition(entry) == "enabled" if pid in named else True
+            said = disposition(entry) == "enabled" if pid in named else pid not in fresh_off
             ran = (ran_apps is not None and aid in ran_apps and pid not in ran_off and pid not in ran_served)
             own = said if (chosen or not ran) else True
             if own or holds:
@@ -2820,18 +2894,40 @@ def _endpoint_host(endpoint):
     return m.group(1) if m else ""
 
 
+def _edge_labels(svc):
+    """{label: value} of a compose service's own traefik routes (`traefik.http.*`), written as a list or a map."""
+    labels = svc.get("labels") if isinstance(svc, dict) else None
+    pairs = [x.partition("=")[::2] for x in labels if isinstance(x, str)] if isinstance(labels, list) \
+        else [(k, v) for k, v in labels.items() if isinstance(k, str) and isinstance(v, str)] if isinstance(labels, dict) else []
+    return {k: v for k, v in pairs if k.startswith("traefik.http.")}
+
+
 def parts_overlay(cat, order, off):
-    """(text, errors): the names an off part leaves to another app — its `when_off.alias`.
+    """(text, errors): the names an off part leaves to another service — its `when_off.alias` (another app's) and its
+    `when_off.answers` (the app's own).
 
     n8n's own Postgres is a part; where it is off, n8n's database is on the office's sql provider, and the name
     `n8n-postgres` is answered there: n8n itself, its workflows' Postgres credentials, INDOX's pipeline and
     apitools all reach n8n's database by that name, and keep reaching it. One overlay, written only when such a
-    part is off, so every other office keeps a byte-identical -f list."""
+    part is off, so every other office keeps a byte-identical -f list.
+
+    `answers` (DGO-4038): n8n's queue — its webhook receiver, its worker and the worker's runner — is a part. Where it
+    is off, n8n itself does their work: the kept service takes the env that says so (EXECUTIONS_MODE=regular), the
+    receiver's name, which INDOX, Meet and mail call, and the receiver's own routes, so a webhook from outside is
+    answered at the same address."""
     off = set(off)
-    svcs, errs = {}, []
+    svcs, own, errs = {}, {}, []
     for aid in order:
         for p in app_parts(cat[aid]):
-            alias = (p.get("when_off") or {}).get("alias") if isinstance(p.get("when_off"), dict) else None
+            when = p.get("when_off") if isinstance(p.get("when_off"), dict) else {}
+            alias, ans = when.get("alias"), when.get("answers")
+            if p["id"] in off and isinstance(ans, dict):
+                doc = yaml.safe_load((cat[aid]["_dir"] / cat[aid]["compose"]).read_text(encoding="utf-8")) or {}
+                gone = (doc.get("services") or {}).get(ans["for"])
+                add = own.setdefault(ans["service"], {"environment": {}, "labels": {}})
+                add["environment"].update(ans.get("env") or {})
+                add["labels"].update(_edge_labels(gone))
+                svcs.setdefault(ans["service"], set()).add(ans["for"])
             if p["id"] not in off or not isinstance(alias, dict):
                 continue
             host, cap = alias.get("host"), alias.get("capability")
@@ -2867,12 +2963,14 @@ def parts_overlay(cat, order, off):
             names.add(host)
     if errs or not svcs:
         return "", errs
-    body = yaml.safe_dump({"services": {n: {"networks": {"traefik-network": {"aliases": sorted(a)}}}
+    body = yaml.safe_dump({"services": {n: {"networks": {"traefik-network": {"aliases": sorted(a)}},
+                                            **{k: v for k, v in own.get(n, {}).items() if v}}
                                         for n, a in svcs.items()}},
                           sort_keys=True, allow_unicode=True, default_flow_style=False)
     return ("# GENERATED by platform/manager/reconcile.py — DO NOT EDIT.\n"
-            "# The names a part this office does not run leaves to another app (app.json parts[].when_off.alias,\n"
-            "# DGO-2542): n8n's own Postgres is off, so the office's sql provider answers its name.\n" + body), []
+            "# What a part this office does not run leaves to another service (app.json parts[].when_off): `alias`, the name\n"
+            "# another app's provider answers (DGO-2542); `answers`, the work the app's own service does instead (DGO-4038).\n"
+            + body), []
 
 
 # ── routing -> traefik/homepage labels ────────────────────────────────────────
@@ -4409,6 +4507,8 @@ def _office_apps(cat, order) -> dict:
                 # not). The link's door resolves a NAME, so the name has to cross the link.
                 "service": str(r.get("service") or aid),
             }
+            if m.get("tile") is False:
+                row["tile"] = False     # its screen lives in another app (machine's in computers, DGO-890): a door, never a tile
             agent_port = _agent_door(man, port)
             if agent_port:
                 row["agent_api_port"] = agent_port

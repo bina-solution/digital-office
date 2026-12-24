@@ -174,27 +174,31 @@ def op_terms(body):
 
 
 def op_sync(q):
-    """Read the documents index and post what is an accounting event. Idempotent by design."""
-    limit = int(q.get("limit", ["400"])[0])
+    """Read the documents index and post what is an accounting event. Idempotent by design; every document unless
+    `limit` is asked."""
+    try:
+        limit = int(q["limit"][0]) if q.get("limit") else None
+    except ValueError:
+        return fail("limit הוא מספר", 400)
     dry = q.get("dry", ["0"])[0] in ("1", "true", "yes")
     try:
-        rows = sync.rows(limit=limit)
+        if dry:
+            got = sync.rows(limit=limit)
+            return ok("documents.sync", {"read": len(got), "posted": [], "skipped": [], "attention": [],
+                                         "plans": [sync.classify(r) for r in got], "dry": True})
+        res = sync.run(BOOK, limit)
     except sync.Unavailable as e:
         SYNC_STATE["error"] = str(e)
         return fail("«מסמכים» אינו זמין: %s" % e, 503)
-    plans, posted, skipped = [], [], []
-    for r in rows:
-        if dry:
-            plans.append(sync.classify(r))
-            continue
-        res = sync.post(BOOK, r)
-        (posted if res.get("posted") else skipped).append(
-            {"id": res.get("id"), "entry": res.get("entry", {}).get("id") if res.get("posted") else "",
-             "why": res.get("skip") or res.get("reason") or ""})
+    _synced(res)
+    return ok("documents.sync", {**res, "plans": [], "dry": False})
+
+
+def _synced(res):
     import time as _t
-    SYNC_STATE.update({"last": int(_t.time()), "error": "", "result": {"posted": len(posted)}})
-    return ok("documents.sync", {"read": len(rows), "posted": posted, "skipped": skipped,
-                                 "plans": plans, "dry": dry})
+    SYNC_STATE.update({"last": int(_t.time()), "error": "",
+                       "result": {"read": res["read"], "posted": len(res["posted"])},
+                       "attention": res["attention"][:50]})
 
 
 def op_classify(q):
@@ -327,10 +331,7 @@ def _loop():
     while True:
         _t.sleep(SYNC_INTERVAL)
         try:
-            rows = sync.rows(limit=400)
-            for r in rows:
-                sync.post(BOOK, r)
-            SYNC_STATE.update({"last": int(_t.time()), "error": ""})
+            _synced(sync.run(BOOK))
         except Exception as e:                       # a failing neighbour must not stop the books
             SYNC_STATE["error"] = str(e)
 

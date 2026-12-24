@@ -92,6 +92,12 @@ class TheHerdsSecondEyes(unittest.TestCase):
         self.assertEqual(v["when"], "עכשיו")
         self.assertNotIn("when_ts", v)
 
+    def test_a_phone_is_no_computer_of_the_herd(self):
+        """The owner's phone, paired with the main office: asleep it read «הקישור לא עונה … צריך יד ליד המחשב»."""
+        rows = world([UP, {"office": "phone-0a0b0c", "device": "phone", "state": "away", "transport": "tcp",
+                           "handshake_age_s": 9000}])
+        self.assertNotIn("phone-0a0b0c", rows)
+
     def test_an_office_nobody_reaches_stays_down_since_its_recorded_fall(self):
         rows = world([UP, VPS1], history=[{"kind": "change", "office": "vps1", "ok": False, "at": 1793722620}])
         v = rows["vps1"]

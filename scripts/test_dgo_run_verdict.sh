@@ -58,8 +58,8 @@ TARGETED=1 case_ "…and a targeted run's own build failing is fatal" 3 "NOT up:
 pin() { if grep -qE -- "$2" "${BBOX}"; then echo "PASS  $1"; else echo "FAIL  $1 — no line in dgo matches: $2"; bad=1; fi; }
 untyped="$(grep -nE 'run_problem +"[^$]' "${BBOX}" || true)"
 [ -z "${untyped}" ] && echo "PASS  every run_problem names its kind" || { echo "FAIL  run_problem without a kind:"; echo "${untyped}"; bad=1; }
-[ "$(grep -cE 'run_problem fatal "some first-party builds failed' "${BBOX}")" = 2 ] && echo "PASS  a failed build is fatal (both build paths)" \
-  || { echo "FAIL  a failed build is not fatal on both build paths"; bad=1; }
+[ "$(grep -cE 'run_problem fatal "some first-party builds failed' "${BBOX}")" = 3 ] && echo "PASS  a failed build is fatal (all three build paths)" \
+  || { echo "FAIL  a failed build is not fatal on all three build paths"; bad=1; }
 pin "unhealthy services are fatal" 'run_problem fatal "not all services healthy'
 pin "a convergence that finished with errors is fatal on a whole-stack run" 'run_problem "\$\(run_whole_kind\)" "convergence finished with errors'
 pin "a convergence check that failed is fatal on a whole-stack run" 'run_problem "\$\(run_whole_kind\)" "the convergence check failed'

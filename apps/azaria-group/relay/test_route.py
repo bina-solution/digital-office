@@ -13,6 +13,7 @@ select included (DGO-1731) — and when it may have been, the board says so."""
 import itertools
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -66,7 +67,7 @@ QWEN = "qwen3:4b-instruct-2507-q4_K_M"
 #: the catalog as the HP's door answered it on 2026-11-30 (`./dgo agent models --json`), its models trimmed
 CATALOG = {"default": {"provider": DELL, "model": QWEN},
            "routableProviders": ["deepseek-official", DELL, "dgo-ollama-exampleu"],
-           "groups": [{"id": "deepseek-official", "name": "DeepSeek",
+           "groups": [{"id": "deepseek-official", "name": "DeepSeek", "he": "דיפסיק",
                        "models": [{"id": "deepseek-flash"}, {"id": "deepseek-v4-pro"}]},
                       {"id": DELL, "name": "מודל מקומי · portable-ubuntu",
                        "models": [{"id": QWEN}, {"id": "qwen3:1.7b"}, {"id": "gemma4:e4b"}, {"id": "qwen3.5:2b"}]},
@@ -95,7 +96,7 @@ def answered(*texts):
 
 
 class Door:
-    """The agent door (bina-ds agent.v1) in memory. `saves`: a select also saves the default, as the harness did through
+    """The agent door (azaria agent.v1) in memory. `saves`: a select also saves the default, as the harness did through
     the door before DGO-3645 (DGO-1731); without it only a select that asks (`default: true`) saves it, as the door
     does since; `events`: what a session's turn shows, by the model it runs on; `presets`: the door's presets."""
 
@@ -123,7 +124,7 @@ class Door:
         if (method, path) == ("POST", "/v1/sessions"):
             sid = "session-%d" % (len(self.sessions) + 1)
             d = self.catalog.get("default") or {}
-            # `engine: claude` is the Claude app's session, on the model it is given (bina-ds adapter `create`)
+            # `engine: claude` is the Claude app's session, on the model it is given (azaria adapter `create`)
             model = ("claude", body.get("model")) if body.get("engine") == "claude" else (d.get("provider"), d.get("model"))
             self.sessions[sid] = {"body": body, "model": model, "archived": False}
             return {"id": sid, "preset": body.get("preset") or "azaria"}
@@ -166,7 +167,7 @@ class Ctx(commands.Context):
 
 
 class Live(Door):
-    """The door while a turn runs, as bina-ds is (DGO-2778): a message posted into a session that still answers waits in
+    """The door while a turn runs, as azaria is (DGO-2778): a message posted into a session that still answers waits in
     its queue for the next turn; a turn's words reach its live events as they are written (`write`) and end when the test
     says (`end`) — a later turn ends by itself, with the next of `then`, as soon as it starts. Every route's thread asks
     it at once."""
@@ -916,9 +917,9 @@ class GroupModel(unittest.TestCase):
         route.set_group_model(route.OFF_KEPT)
         lines = self.model(3300, "/model").splitlines()
         self.assertEqual(lines[0], "המודל של הקבוצה: עזריה")
-        # DGO-3908: every model by its provider, with the short names each provider is the default of
-        self.assertEqual(lines[1:4], ["", "• DeepSeek · %s — %s" % (route.ltr("deepseek-official"), route.ltr("ds, dsp")),
-                                      "   " + route.ltr("deepseek-flash · deepseek-v4-pro")])
+        # msg 6690 (DGO-3916): each provider by the name he says, its models newest first, and what goes to it unsaid
+        self.assertEqual(lines[1:6], ["המאמץ של שיחה חדשה: אקסטרה", "", "• דיפסיק · %s" % route.ltr("DeepSeek"),
+                                      "   " + route.ltr("deepseek-v4-pro · deepseek-flash"), "   ברירת המחדל של: דיפסיק"])
         at = next(i for i, ln in enumerate(lines) if "dgo-ollama-exampleu" in ln)
         self.assertIn("qwen3.5:4b", lines[at + 1])
         self.assertFalse(any("/dgo" in ln for ln in lines[1:-2]), "the group's own words are not models")
@@ -926,12 +927,12 @@ class GroupModel(unittest.TestCase):
         self.assertEqual(desk.load(self.r, GROUP, 3300)["state"], "dropped")
         self.model(3301, "/model dsp")
         self.assertEqual(self.model(3302, "/model").splitlines()[0],
-                         "המודל של הקבוצה: %s · DeepSeek · deepseek-v4-pro" % route.ltr("/dsp"))
+                         "המודל של הקבוצה: דיפסיק · %s" % route.ltr("deepseek-v4-pro"))
 
     def test_a_chosen_model_takes_every_plain_message(self):
         self.assertEqual(self.model(3310, "/model ds"),                       # from the default, Opus: another door
-                         "המודל של הקבוצה: %s · DeepSeek · deepseek-flash\n%s" % (
-                             route.ltr("/ds"), commands.DOOR_MOVES % "יישום עזריה"))
+                         "המודל של הקבוצה: דיפסיק · %s\n%s" % (
+                             route.ltr("deepseek-flash"), commands.DOOR_MOVES % "יישום עזריה"))
         self.assertEqual(self.kept(), "ds")                                    # the one setting
         self.assertEqual([k for k in self.r.h.get("__keys__", {}) if "route-model" in k], [],
                          "never in redis again (DGO-3338)")
@@ -945,12 +946,19 @@ class GroupModel(unittest.TestCase):
 
     def test_set_model_in_his_words_moves_the_setting(self):                  # DGO-3338, msg 4718
         self.assertEqual(self.model(3315, "הגדר מודל dsp"),
-                         "המודל של הקבוצה: %s · DeepSeek · deepseek-v4-pro\n%s" % (
-                             route.ltr("/dsp"), commands.DOOR_MOVES % "יישום עזריה"))
+                         "המודל של הקבוצה: דיפסיק · %s\n%s" % (
+                             route.ltr("deepseek-v4-pro"), commands.DOOR_MOVES % "יישום עזריה"))
         self.assertEqual(self.kept(), "dsp")
         self.assertEqual(self.model(3316, "הגדר מודל דיפסיק"),                 # the same door: nothing to say of it
-                         "המודל של הקבוצה: %s · DeepSeek · deepseek-flash" % route.ltr("/ds"))
+                         "המודל של הקבוצה: דיפסיק · %s" % route.ltr("deepseek-flash"))
         self.assertEqual(self.kept(), "ds", "a Hebrew name is kept as the name it means")
+
+    def test_who_has_a_model_is_answered_and_sets_nothing(self):              # msg 6690: «ספקים אופוס»
+        self.model(3350, "/model ds")
+        self.assertEqual(self.model(3351, "ספקים דיפסיק"), "הספקים של דיפסיק:\n• דיפסיק · %s · %s" % (
+            route.ltr("DeepSeek"), route.ltr("deepseek-flash")))
+        self.assertEqual(self.kept(), "ds")
+        self.assertEqual(self.ctx.delivered, [])                              # the relay's answer, not the answerer's
 
     def test_a_model_named_for_one_message_is_that_messages_only(self):
         # §4.3 (DGO-3338): «@exampleu …» routes that message; the setting moves only by «הגדר מודל», «/model», the screen
@@ -1269,7 +1277,7 @@ class Follow(unittest.TestCase):
                                       pause=lambda s: None)[0], "answer", "a session's own row: as before")
 
     def test_a_turn_that_failed_while_the_session_still_runs_is_not_its_answer(self):
-        """The door takes up a turn that failed on a passing error by itself 4 s later (bina-ds goOnAfterFailure): while
+        """The door takes up a turn that failed on a passing error by itself 4 s later (azaria goOnAfterFailure): while
         the session runs, that end is not the answer; once it stops, the refusal is said (the second reader)."""
         t = {"now": 0.0}
         self.assertEqual(route.follow(self.door(REFUSED), "s", 5, clock=lambda: t["now"],
@@ -1518,7 +1526,7 @@ class Resolve(unittest.TestCase):
             self.assertEqual(route.resolve(name, CATALOG)["provider"], pid)
 
 
-#: the HP's door on 2026-12-20 (`./dgo agent --app bina-ds models --json`), trimmed — GLM's own route and its Coding Plan
+#: the HP's door on 2026-12-20 (`./dgo agent --app azaria models --json`), trimmed — GLM's own route and its Coding Plan
 #: list the same models — and OpenRouter beside it as its live catalog lists those ids (GET /api/v1/models, DGO-3871)
 DIRECT = {"default": {"provider": "glm", "model": "glm-5.4"},
           "routableProviders": ["deepseek-official", "glm", "glm-coding", "google-gemini", DELL, "anthropic"],
@@ -1715,9 +1723,9 @@ class Preset(unittest.TestCase):
     def test_the_pairing_is_bina_ds_own(self):
         """LOCAL_ROUTES and LOCAL_PRESET are copies of llm-routes.mjs's PREFIX and LOCAL_PRESET (the relay's container
         has its own folder alone): held equal here, so the copy cannot stay on words the office left."""
-        src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "bina-ds", "tools", "llm-routes.mjs")
+        src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "azaria", "tools", "llm-routes.mjs")
         if not os.path.exists(src):
-            self.skipTest("bina-ds is not beside this folder")
+            self.skipTest("azaria is not beside this folder")
         with open(src, encoding="utf-8") as fh:
             text = fh.read()
         self.assertIn('const PREFIX = "%s";' % route.LOCAL_ROUTES, text)
@@ -1780,6 +1788,25 @@ class Outcome(unittest.TestCase):
         line = route.error_line(glm, route.inner({"message": "401: refused at http://10.0.0.5:8080", "code": "AUTH"}))
         self.assertIn("401", line)
         self.assertNotIn("10.0.0.5", line)
+
+    def test_a_block_under_the_providers_terms_says_so_never_the_harness_code(self):
+        """DGO-3945: the words came with a link, so all of them were dropped and he read «PI_AI_ERROR» four times."""
+        opus = {"provider": "anthropic", "model": "claude-opus-5-5"}
+        words = ("This request was blocked as it seems to violate Anthropic's Terms of Service restrictions on something. "
+                 "To learn more, visit https://www.anthropic.com/legal/commercial-terms. API integrators: see "
+                 "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback")
+        line = route.error_line(opus, route.inner({"message": words, "code": "PI_AI_ERROR"}))
+        self.assertIn(route.dgo_words()["terms"], line)
+        self.assertNotIn("PI_AI_ERROR", line)
+        self.assertNotIn("://", line)
+        # any other sentence with an address goes alone, and what is left is the reason
+        line = route.error_line(opus, route.inner({"message": "The file is too large. See http://10.0.0.5:8080/x for more.",
+                                                   "code": "PI_AI_ERROR"}))
+        self.assertIn("The file is too large.", line)
+        self.assertNotIn("10.0.0.5", line)
+        line = route.error_line(opus, route.inner({"message": "at http://10.0.0.5:8080", "code": "PI_AI_ERROR"}))
+        self.assertNotIn("PI_AI_ERROR", line)
+        self.assertIn(route.dgo_words()["error"], line)
 
 
 class Default(unittest.TestCase):
@@ -1851,7 +1878,7 @@ class Default(unittest.TestCase):
         self.assertEqual(route.keep_default(flaky, dict(CATALOG["default"]), self.PICK, pause=lambda s: None), "lost")
 
     def test_a_late_save_is_put_back_on_a_door_that_saves_only_when_asked(self):
-        # bina-ds since DGO-3645 saves a select as the default only when asked: the put-back asks
+        # azaria since DGO-3645 saves a select as the default only when asked: the put-back asks
         door = Door(saves=False)
         door.catalog["default"] = dict(self.PICK)                              # a save that landed late all the same
         self.assertEqual(route.keep_default(door, dict(CATALOG["default"]), self.PICK, pause=lambda s: None), "restored")
@@ -2055,14 +2082,14 @@ class Route(unittest.TestCase):
 
         def broken(method, path, body=None):
             if method == "POST" and path.endswith("/messages"):
-                raise ConnectionError("the agent door: HTTP 502 http://bina-ds:3081 nothing was sent")
+                raise ConnectionError("the agent door: HTTP 502 http://azaria:3081 nothing was sent")
             return door(method, path, body)
         ctx = Ctx(self.r, broken, bot)
         take(self.r, record(self.r, 2568, "@exampleu שלום"), ctx)
         (msg, said), = bot.said
         self.assertIn(route.NO_SWITCH.strip(), said)
         self.assertEqual(ctx.delivered, [])                                   # never the answerer's
-        self.assertNotIn("bina-ds", said)                                     # the door's words stay in the log
+        self.assertNotIn("azaria", said)                                     # the door's words stay in the log
         self.assertNotIn("502", said)
         rec = desk.load(self.r, GROUP, 2568)
         now = desk.parse_at(desk.now())
@@ -2265,6 +2292,25 @@ class Route(unittest.TestCase):
         take(self.r, record(self.r, 2603, "@deepseek תסביר", reply_to=answer), ctx)
         self.assertEqual(self.created(door), opened)
         self.assertIn("msg 2603", door.sent[mine[0]])
+
+    def test_a_conversation_the_provider_blocked_is_not_sent_to_it_again(self):
+        """Msg 7424, on 6930-6934: each reply went into the blocked conversation, with all that was blocked in it, and
+        was blocked again. A reply to any of its messages opens a conversation of its own; an ordinary refusal does not."""
+        blocked = ("This request was blocked as it seems to violate Anthropic's Terms of Service restrictions on something. "
+                   "To learn more, visit https://www.anthropic.com/legal/commercial-terms.")
+        for words, closes in ((blocked, True), ("Overloaded", False)):
+            self.r = Redis()
+            end = {"type": "turn.end", "turn": 1, "reason": {"kind": "error", "error": {
+                "message": words, "code": "PI_AI_ERROR"}}}
+            door, bot = Door(events={"deepseek-official": REFUSED[:3] + [end]}), Bot()
+            ctx = Ctx(self.r, door, bot)
+            take(self.r, record(self.r, 2620, "@deepseek פתח את העבודה"), ctx)
+            mine = route.session_of(ctx, GROUP, 2620)
+            self.assertEqual(route.dgo_words()["terms_next"] in bot.said[-1][1], closes, bot.said[-1])
+            for n, to in enumerate((2620, bot.said[-1][0])):          # his own message, and the line he was told
+                take(self.r, record(self.r, 2621 + n, "@deepseek ומה עם זה", reply_to=to), ctx)
+                self.assertEqual("msg %d" % (2621 + n) in door.sent[mine[0]], not closes)
+                self.assertEqual(route.session_of(ctx, GROUP, 2621 + n) == mine, not closes)
 
     def test_a_reply_naming_another_model_is_a_session_of_its_own(self):
         door, bot = Door(), Bot()
@@ -2504,6 +2550,135 @@ class Route(unittest.TestCase):
         self.assertNotIn("s-x", route._ALONE)
 
 
+class Unreached(unittest.TestCase):
+    """DGO-4017: the Examplef office's answer to msg 283 met «Connection reset by peer» at 16:37Z on 2026-12-22; Telegram
+    was reached again at 17:21Z and the answer never went out. What surely never left goes out when it can — once."""
+
+    def setUp(self):
+        import urllib.error
+        self.r = Redis()
+        fresh()
+        self.saved = (commands.http_json, commands.Bot.AGAIN_S, commands.log, route.log)
+        commands.Bot.AGAIN_S = 0
+        self.lines, self.sent, self.outcomes, self.pauses, self.now, self.began = [], [], [], [], 0.0, []
+        commands.log = route.log = self.lines.append
+        self.down = urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+        self.http = lambda code: urllib.error.HTTPError("u", code, "said", {}, None)
+
+        def http_json(url, body=None, *a, **k):
+            e = self.outcomes.pop(0) if self.outcomes else None
+            if e is not None:
+                raise e
+            self.sent.append(body["text"])
+            return {"result": {"message_id": 9000 + len(self.sent)}}
+        commands.http_json = http_json
+        self.bot = commands.Bot(lambda: "tok")
+        self.bot.mark = lambda *a: None
+
+    def tearDown(self):
+        commands.http_json, commands.Bot.AGAIN_S, commands.log, route.log = self.saved
+
+    def pause(self, s):
+        self.pauses.append(s)
+        self.now += s
+
+    def once_back(self, *outcomes):
+        self.outcomes = list(outcomes)
+        ctx, data = Ctx(self.r, Door(), self.bot), {"chat_id": GROUP, "message_id": 283}
+        first = self.bot.reply(GROUP, 283, "התשובה")
+        return first or route.once_back(ctx, data, self.bot.reply, "התשובה", lambda: self.began.append(self.now),
+                                        clock=lambda: self.now, pause=self.pause)
+
+    def test_one_reset_is_tried_again_at_once(self):
+        self.assertEqual(self.once_back(self.down), 9001)
+        self.assertEqual((len(self.sent), self.pauses), (1, []))
+
+    def test_an_outage_is_waited_out_and_the_answer_goes_once(self):
+        self.assertEqual(self.once_back(*[self.down] * 80), 9001)
+        self.assertEqual(len(self.sent), 1)
+        self.assertGreater(self.now, 30 * 60)
+        self.assertTrue(any("the answer went out" in x for x in self.lines), self.lines[-3:])
+        self.assertEqual(self.began, [0.0], "the holds are made once, when the wait begins")
+
+    def test_one_that_may_have_gone_is_never_sent_again(self):
+        for e in (TimeoutError("timed out"), self.http(502), self.http(400)):
+            self.assertIsNone(self.once_back(e))
+            self.assertIsNone(self.once_back(self.down, self.down, e), "nor after an outage")
+        self.assertEqual(self.sent, [])
+
+    def test_flood_control_waits(self):
+        self.assertEqual(self.once_back(self.http(429), self.http(429)), 9001)
+        self.assertEqual(self.pauses, [15, 30])
+
+    def test_it_ends(self):
+        self.assertIsNone(self.once_back(*[self.down] * 5000))
+        self.assertLess(self.now, route.OUT_WAIT_S + 61)
+
+    def test_only_the_routes_end_waits(self):
+        """`post` on the reader's loop, or a step's words, never stands and waits: a second copy would follow it."""
+        ctx = Ctx(self.r, Door(), self.bot)
+        e = record(self.r, 283, "@opus")
+        saved, asked = route.once_back, []
+        route.once_back = lambda ctx, data, way, body, wait: asked.append(body) or way(GROUP, 283, body)
+        try:
+            self.outcomes = [self.down, self.down]
+            self.assertEqual(route.post(ctx, e["data"], "צעד"), [])
+            self.assertEqual(asked, [])
+            self.outcomes = [self.down, self.down]
+            self.assertEqual(route.say(ctx, e["data"], "התשובה המלאה.", "answered", wait=lambda: None), 9001)
+            self.assertEqual(len(asked), 1)
+        finally:
+            route.once_back = saved
+
+    def test_a_restart_during_the_wait_sends_only_the_rest(self):
+        """The second reader: the first of two pieces went out, the second waited, the relay restarted — and the first
+        went out again, for the ledger was written only once both were out."""
+        ctx, e = Ctx(self.r, Door(), self.bot), record(self.r, 283, "@opus")
+        text = "\n\n".join("פסקה %d. %s" % (i, "מילים " * 200) for i in range(5))
+        first, rest = route.pieces(text)[0], route.pieces(text)[1:]
+        self.assertTrue(rest)
+
+        class Restart(Exception):
+            pass
+
+        def stop():
+            raise Restart()
+        self.outcomes = [None, self.down, self.down]
+        with self.assertRaises(Restart):
+            route.say(ctx, e["data"], text, "answered", wait=stop)
+        self.assertEqual([t for _, t in route.said_of(ctx, e["data"])], [first])
+        route.say(ctx, e["data"], text, "answered", wait=lambda: None)
+        self.assertEqual(len(self.sent), 1 + len(rest), "each piece once")
+
+    def test_the_wait_leaves_the_sessions_line_and_holds_the_request(self):
+        ctx, e = Ctx(self.r, Door(), self.bot), record(self.r, 283, "@opus")
+        a, b = route.line_up("s-wait", 283), route.line_up("s-wait", 284)
+        try:
+            route.hold(ctx, e["data"], "anthropic/x", time.time() + 60)
+            route.aside(ctx, e["data"], "anthropic/x", "s-wait")
+            self.assertTrue(route.its_turn("s-wait", b), "the reply behind it goes in now")
+        finally:
+            route.leave("s-wait", a)
+            route.leave("s-wait", b)
+        rec = desk.load(self.r, GROUP, 283)
+        soonest = time.time() + route.OUT_WAIT_S
+        self.assertFalse(desk.overdue(rec, soonest), "the sweep does not take it for as long as it may wait")
+        self.assertGreater(json.loads(self.r.cmd("HGET", route.lanes.REST, "%s:283" % GROUP))["until"], soonest - 60)
+
+    def test_a_request_closed_meanwhile_is_not_answered_again(self):
+        record(self.r, 283, "@opus")
+
+        def closed(s):
+            self.now += s
+            desk.store(self.r, desk.drop(desk.load(self.r, GROUP, 283), "answered by another", by="desk"))
+        self.outcomes = [self.down] * 3
+        ctx, data = Ctx(self.r, Door(), self.bot), {"chat_id": GROUP, "message_id": 283}
+        self.assertIsNone(self.bot.reply(GROUP, 283, "התשובה"))
+        self.assertIsNone(route.once_back(ctx, data, self.bot.reply, "התשובה", lambda: None,
+                                          clock=lambda: self.now, pause=closed))
+        self.assertEqual(self.sent, [])
+
+
 class PictureClaim(unittest.TestCase):
     """DGO-3215, the owner's msg 4092 «משהו פה משובש»: 4090 opened «הנה התמונה» and no picture came with it. The claim is
     corrected where it is made, and nothing else in the answer changes."""
@@ -2598,7 +2773,8 @@ class ModelProvider(unittest.TestCase):
 
     def test_a_word_of_his_sentence_is_no_provider(self):           # the second reader of DGO-3908
         self.assertEqual(route.with_provider("opus", "platform לא עובד", self.DOC), ("opus", "platform לא עובד"))
-        self.assertEqual(route.with_provider("opus", "דסקטופ קרס", self.DOC), ("opus", "דסקטופ קרס"))
+        # msg 6690, the owner's own form, «היי אופוס דסקטופ»: the short word chooses the app too, and stays in his words
+        self.assertEqual(route.with_provider("opus", "דסקטופ קרס", self.DOC), ("claude/opus", "דסקטופ קרס"))
 
     def test_a_hebrew_name_finds_its_kept_provider(self):
         route._KEPT["map"] = {"opus": "claude-platform"}
@@ -2648,3 +2824,192 @@ class EffortWords(unittest.TestCase):
         self.assertEqual(route.effort_for("", glm), "high")
         self.assertEqual(route.effort_for("medium", glm), "high")
         self.assertEqual(route.effort_for("max", route.efforts_of(self.DOC, "glm", "plain")), "")
+
+
+class HisWordsForModels(unittest.TestCase):
+    """DGO-3916 (msg 6676, 6690): a provider is said and shown in Hebrew, «ספקים אופוס» says who has a model, and the list
+    puts the newest first — by letters it hid Opus 5.5 behind «+8»."""
+
+    OLD = ["claude-fable-5", "claude-fable-5-2", "claude-haiku-4-5", "claude-haiku-4-5-20251001", "claude-haiku-5-5",
+           "claude-opus-4-5", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5",
+           "claude-sonnet-5-5"]
+    DOC = {"default": {"provider": "anthropic", "model": "claude-opus-5-5"},
+           "models": [{"id": "claude-opus-5-5"}, {"id": "claude-sonnet-5-5"}],
+           "groups": [{"id": "deepseek-official", "name": "DeepSeek", "he": "דיפסיק", "models": [{"id": "deepseek-flash"}]},
+                      {"id": "glm", "name": "GLM · Z.ai", "he": "גלם", "models": [{"id": "glm-5.4"}, {"id": "glm-5-turbo"}]},
+                      {"id": "glm-coding", "name": "GLM · Z.ai · Coding Plan", "he": "קודינג", "models": [{"id": "glm-5.4"}]},
+                      {"id": "anthropic", "name": "Anthropic · Claude", "he": "אנטרופיק", "models": [{"id": i} for i in OLD]},
+                      {"id": "dgo-ollama-examplen", "name": "מודל מקומי · examplen", "models": [{"id": "qwen3.5:4b"}]},
+                      {"id": "openrouter", "name": "OpenRouter", "he": "אופן ראוטר", "models": [{"id": i} for i in (
+                          ["anthropic/claude-opus-5.5", "z-ai/glm-5.4", "deepseek/deepseek-v4.1-flash", "mistralai/mixtral-8x22b"] + ["other/model-%d" % n for n in range(1, 30)])]}]}
+
+    def setUp(self):
+        route._KEPT.update(at=time.time() + 3600, map={})
+        self.addCleanup(route._KEPT.update, at=0.0, map={})
+        for p in (unittest.mock.patch.dict(route._CACHE, doc=self.DOC),
+                  unittest.mock.patch.object(route, "kept_effort", lambda: "")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_provider_is_said_in_hebrew_after_the_model(self):
+        for text, provider, rest in (
+                ("היי אופוס אנטרופיק מה קורה", "anthropic", "מה קורה"),
+                ("היי אופוס אופן ראוטר נפל, תבדוק למה", "openrouter", "אופן ראוטר נפל, תבדוק למה"),
+                ("היי אופוס דסקטופ מה קורה", "claude", "דסקטופ מה קורה"),
+                ("היי גלם קודינג מה קורה", "glm-coding", "קודינג מה קורה"),
+                ("היי דיפסיק אופן-ראוטר מה קורה", "openrouter", "אופן-ראוטר מה קורה"),
+                ("היי גלם מה קורה", "glm", "מה קורה")):
+            name, words = route.parse(text)
+            self.assertEqual((route.resolve(name, self.DOC).get("provider"), words), (provider, rest), text)
+        for text in ("היי אופוס אנטרופיק מקס תחקור", "היי אופוס אופן ראוטר מקס תחקור", "היי אופוס דסקטופ מקס תחקור"):
+            self.assertEqual(route.effort_said(text), "max", text)            # msg 6712
+
+    def test_the_desktops_short_name_wins_over_the_kept_provider(self):
+        route._KEPT["map"] = {"opus": "anthropic"}
+        self.assertEqual(route.resolve(route.parse("היי אופוס מה קורה")[0], self.DOC)["provider"], "anthropic")
+        self.assertEqual(route.resolve(route.parse("היי אופוס דסקטופ מה קורה")[0], self.DOC)["provider"], "claude")
+
+    def test_every_name_a_list_shows_is_heard(self):
+        for pid in ["claude"] + [p[0] for p in route.providers(self.DOC)]:
+            said = route.provider_name(pid, self.DOC)
+            if route.hebrew(said):
+                self.assertEqual(route.short_provider(said, self.DOC), pid, said)
+
+    def test_who_has_a_model(self):
+        self.assertEqual([p["provider"] for p in route.providers_of("אופוס", self.DOC)], ["claude", "anthropic", "openrouter"])
+        self.assertEqual([p["provider"] for p in route.providers_of("גלם", self.DOC)], ["glm", "glm-coding", "openrouter"])
+        self.assertEqual([p["provider"] for p in route.providers_of("דיפסיק", self.DOC)], ["deepseek-official", "openrouter"])
+        self.assertEqual(route.providers_list("אופוס", self.DOC).splitlines(), [
+            "הספקים של אופוס:",
+            "• דסקטופ · %s · %s ← ברירת המחדל" % (route.ltr("Claude Desktop"), route.ltr("claude-opus-5-5")),
+            "• אנטרופיק · %s · %s" % (route.ltr("Anthropic · Claude"), route.ltr("claude-opus-5-5")),
+            "• אופן ראוטר · %s · %s" % (route.ltr("OpenRouter"), route.ltr("anthropic/claude-opus-5.5")), "",
+            "להודעה אחת: היי אופוס אנטרופיק … · לכל הקבוצה: הגדר אופוס אנטרופיק"])
+        self.assertEqual(len(route.providers_list("sonnet", self.DOC).splitlines()), 5)
+        self.assertEqual(route.providers_list("היי", self.DOC), route.names_line("היי", self.DOC), "a word that is no model")
+        # the app lists no Haiku here, so its name alone goes nowhere: the one provider, and the words that reach it
+        self.assertEqual([ln[:9] for ln in route.providers_list("הייקו", self.DOC).splitlines()], ["הספקים של", "• אנטרופי", "", "להודעה אח"])
+        route._KEPT["map"] = {"opus": "anthropic"}                         # the default he set is the first
+        self.assertEqual(route.providers_of("אופוס", self.DOC)[0]["provider"], "anthropic")
+
+    def test_the_list_is_the_newest_first_and_whole(self):
+        lines = route.models_list("anthropic/opus", self.DOC).splitlines()
+        self.assertEqual(lines[0], "המודל של הקבוצה: אופוס · אנטרופיק · %s" % route.ltr("claude-opus-5-5"))
+        row = lines[lines.index("• אנטרופיק · %s" % route.ltr("Anthropic · Claude")) + 1]
+        ids = row.strip().strip(route.LRI + route.PDI).split(" · ")
+        self.assertEqual(ids[:5], ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-fable-5"])
+        self.assertEqual(set(ids), set(self.OLD) - {"claude-haiku-4-5-20251001"}, "every model, a dated twin once")
+        self.assertIn("• מודל מקומי · examplen · %s" % route.ltr("dgo-ollama-examplen"), lines)
+        self.assertTrue(any(ln.endswith("ועוד 21") for ln in lines), "a gateway's first ones, and how many more")
+
+    def test_an_english_dgo_reads_no_hebrew(self):
+        with unittest.mock.patch.object(route, "dgo_words", lambda code="": route.WORDS["en"]):
+            for text in (route.models_list("anthropic/opus", self.DOC), route.providers_list("opus", self.DOC)):
+                # the greeting is Hebrew in every DGO (route.GREETING); no other word, and no mark in a name to copy
+                self.assertFalse(route.hebrew(text.replace("מודל מקומי", "").replace("היי", "")), text)
+                self.assertIn("set opus anthropic", text)
+            self.assertEqual(route.resolve(route.parse("היי אופוס אנטרופיק מה קורה")[0], self.DOC)["provider"], "anthropic")
+
+    def test_every_phrase_a_list_prints_works(self):                    # the second reader: «היי דיפסיק אופן ראוטר»
+        for name in ("אופוס", "סונט", "גלם", "דיפסיק"):
+            line = route.providers_list(name, self.DOC).splitlines()[-1]
+            hi, bare = re.match(r"להודעה אחת: (היי .+?) … · לכל הקבוצה: (הגדר .+)$", line).groups()
+            second = route.providers_of(name, self.DOC)[1]
+            self.assertEqual(route.resolve(route.parse(hi + " מה קורה")[0], self.DOC), second, hi)
+            self.assertTrue(commands.bare_model(bare.split(None, 1)[1]), bare)
+            model, pid = route.split_pick(bare.split(None, 1)[1], self.DOC)
+            self.assertEqual(route.resolve("%s/%s" % (pid, model), self.DOC), second, bare)
+
+    def test_the_examples_are_of_what_is_connected(self):
+        only = dict(self.DOC, models=[{"id": "claude-opus-5-5"}], groups=[g for g in self.DOC["groups"] if g["id"] == "glm"])
+        with unittest.mock.patch.dict(route._CACHE, doc=only):
+            text = route.models_list("opus", only)
+        self.assertNotIn("אנטרופיק", text)
+        self.assertIn("הגדר מודל אופוס", text)
+
+    def test_the_best_rated_first_and_said(self):                       # DGO-3889, msg 6530
+        doc = dict(self.DOC, groups=[dict(g, models=[dict(m, score=62) if m["id"] == "claude-fable-5-2" else m for m in g["models"]])
+                                     for g in self.DOC["groups"]])
+        text = route.models_list("opus", doc)
+        self.assertIn(route.LRI + "claude-fable-5-2 (62) · claude-opus-5-5 · ", text)
+        self.assertIn("הציון המשוקלל של Artificial Analysis", text)
+        self.assertNotIn("Artificial Analysis", route.models_list("opus", self.DOC), "nothing rated: nothing said of it")
+
+    def test_the_models_by_their_hebrew_names(self):                   # msg 6690: «לא טוב באנגלית חייב לעבוד בעברית»
+        he = {"claude-opus-5-5": "קלוד אופוס 5.5", "claude-fable-5-2": "קלוד פייבל 5.2"}
+        doc = dict(self.DOC, groups=[dict(g, models=[dict(m, **({"he": he[m["id"]]} if m["id"] in he else {}), **({"score": 62} if m["id"] == "claude-fable-5-2" else {}))
+                                                     for m in g["models"]]) if g["id"] == "anthropic" else g for g in self.DOC["groups"]])
+        rows = lambda text, pid="anthropic": text.split("• %s · " % route.provider_name(pid, doc))[1].split("\n•")[0].split("\n\n")[0].splitlines()[1:]
+        text = route.models_list("opus", doc)
+        got = rows(text)
+        self.assertEqual(got[:3], ["   קלוד פייבל 5.2 (62)", "   קלוד אופוס 5.5", "   " + route.ltr("claude-sonnet-5-5")], "a line each, the best rated first; one with no Hebrew name by its id")
+        more = len(set(self.OLD) - {"claude-haiku-4-5-20251001"}) - route.NAMED_MOST
+        self.assertIn("   ועוד %d: מודלים אנטרופיק" % more, got)
+        with unittest.mock.patch.dict(route._CACHE, doc=doc):
+            for said, pid in (("מודלים אנטרופיק", "anthropic"), ("מודלים של גלם?", "glm"), ("models glm-coding", "glm-coding"), ("מודלים דסקטופ", "claude")):
+                verb, name = commands.parse({"text": said, "out": True})
+                self.assertEqual((verb, route.provider_called(name, doc)), ("models_of", pid), said)
+            for said in ("מודלים חדשים יצאו היום", "מודלים של הלקוח", "models of thinking", "מודלים אנטרופיק נפלו"):
+                self.assertNotEqual((commands.parse({"text": said, "out": True}) or ("",))[0], "models_of", said)
+        google = dict(doc, groups=doc["groups"] + [{"id": "google-gemini", "name": "Google Gemini", "models": [{"id": "gemini-3.8-flash"}]}])
+        with unittest.mock.patch.dict(route._CACHE, doc=google):
+            for said in ("מודלים גמיני", "מודלים ג׳מיני", "מודלים ג’מיני", "מודלים ג'מיני", "models gemini", "models google"):
+                verb, name = commands.parse({"text": said, "out": True}) or ("", "")
+                self.assertEqual((verb, route.provider_called(name, google)), ("models_of", "google-gemini"), said)
+            self.assertEqual(commands.refused({"text": "מודלים אנטרופיק", "sender_id": "555000111"}), "models_of", "one who may not command is told so")
+        whole = route.models_list("opus", doc, "anthropic")
+        self.assertEqual(whole.count("• "), 1, "one provider alone")
+        self.assertIn("   קלוד אופוס 5.5 · " + route.ltr("claude-opus-5-5"), whole, "…with the id «/model» takes")
+        self.assertEqual(len([r for r in rows(whole) if "claude-" in r]), more + route.NAMED_MOST, "…and every model of it")
+        many = dict(doc, groups=[dict(g, models=[{"id": "m-%d" % i, "he": "דגם %d" % i} for i in range(330)]) if g["id"] == "anthropic" else g for g in doc["groups"]])
+        text = route.models_list("opus", many, "anthropic")
+        self.assertRegex(text, r"\n   ועוד \d+\n", "a list over the limit says how many more")
+        self.assertNotIn("מודלים אנטרופיק", text, "…and never to ask for what he just asked for")
+        with unittest.mock.patch.object(route, "dgo_words", lambda code="": route.WORDS["en"]):
+            self.assertFalse(route.hebrew(route.models_list("opus", doc).replace("מודל מקומי", "").replace("היי", "")), "an English DGO reads none of them")
+
+    def test_a_size_is_no_version(self):
+        self.assertEqual(route.in_order(["m/mixtral-8x22b", "m/large-5.5"]), ["m/large-5.5", "m/mixtral-8x22b"])
+
+    def test_a_long_catalog_still_fits_one_message(self):
+        doc = dict(self.DOC, groups=self.DOC["groups"] + [{"id": "p%d" % n, "name": "Provider %d" % n, "models": [
+            {"id": "a-rather-long-model-name-%d-%d" % (n, i)} for i in range(40)]} for n in range(6)])
+        text = route.models_list("opus", doc)
+        self.assertLessEqual(len(text), 4000)                           # Bot.reply cuts there, and the end is how to choose
+        self.assertIn("ספקים", text.splitlines()[-1])
+
+    def test_a_provider_said_first_is_the_provider(self):               # the second reader: it set GLM itself
+        for said, want in (("openrouter glm", "openrouter"), ("glm openrouter", "openrouter"), ("אופן ראוטר גלם", "openrouter"),
+                           ("קודינג גלם", "glm-coding"), ("אופן ראוטר דיפסיק", "openrouter")):
+            with unittest.mock.patch.dict(route._CACHE, doc=self.DOC):
+                self.assertEqual(route.split_pick(said, self.DOC)[1], want, said)
+
+    def test_a_word_of_two_sounds_is_no_provider(self):                 # «פנה», «אופן» are p-n, as «openai» is
+        doc = dict(self.DOC, groups=self.DOC["groups"] + [{"id": "openai", "name": "OpenAI", "he": "ג'יפיטי", "models": [{"id": "gpt-5.6"}]}])
+        doc["groups"] = [dict(g, models=g["models"] + [{"id": "openai/gpt-5.6"}]) if g["id"] == "openrouter" else g for g in doc["groups"]]
+        with unittest.mock.patch.dict(route._CACHE, doc=doc):
+            for t, pid, rest in (("היי ג'יפיטי פנה ללקוח ותבקש חשבונית", "openai", "פנה ללקוח ותבקש חשבונית"),
+                                 ("היי ג'יפיטי אופן ראוטר מה קורה", "openrouter", "אופן ראוטר מה קורה")):
+                name, words = route.parse(t)
+                self.assertEqual((route.resolve(name, doc)["provider"], words), (pid, rest), t)
+            self.assertEqual([p["model"] for p in route.providers_of("ג'יפיטי", doc)], ["gpt-5.6", "openai/gpt-5.6"])
+            self.assertEqual((route.said_model("gpt", doc), route.said_model("openai", doc)), (True, False))
+
+    def test_a_line_copied_with_its_direction_marks_works(self):
+        name, rest = route.parse("היי אופוס %s מה קורה" % route.ltr("anthropic"))
+        self.assertEqual((route.resolve(name, self.DOC)["provider"], rest), ("anthropic", "מה קורה"))
+
+    def test_only_a_models_own_name_is_said(self):                      # «ספקים google», «ספקים Amazon» are suppliers
+        for name, want in (("glm", True), ("deepseek", True), ("אופוס", True), ("opus", True), ("google", False), ("anthropic", False),
+                           ("openrouter", False), ("glm-5.4", False), ("mistralai", False), ("פז", False)):
+            with unittest.mock.patch.dict(route._CACHE, doc=self.DOC):
+                self.assertEqual(route.said_model(name, self.DOC), want, name)
+
+    def test_an_azaria_that_sends_no_hebrew_names(self):                # not yet rebuilt: the names he had still work
+        old = dict(self.DOC, groups=[{k: v for k, v in g.items() if k != "he"} for g in self.DOC["groups"]])
+        with unittest.mock.patch.dict(route._CACHE, doc=old):
+            for t, pid in (("היי אופוס anthropic מה קורה", "anthropic"), ("היי אופוס אנטרופיק מה קורה", "anthropic"),
+                           ("היי אופוס דסקטופ מה קורה", "claude")):
+                self.assertEqual(route.resolve(route.parse(t)[0], old)["provider"], pid, t)
+            self.assertEqual(route.split_pick("גלם קודינג", old)[1], "", "never GLM itself in the plan's place")
+            route.models_list("opus", old), route.providers_list("אופוס", old)

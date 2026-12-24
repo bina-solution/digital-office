@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+#: part-off — hands over and clears what a part of n8n that was switched off left behind: <part> (`dgo apps disable` and the push run it)
+set -euo pipefail
+# The queue (n8n-queue, DGO-4038): with it off, n8n runs every execution itself — but not the ones that were still
+# waiting in it. n8n 2.17's start in this mode takes each `new` execution up and refuses it itself (active-executions.js
+# add() asks for the status `waiting`: «already being resumed by another process»), so 34 of 34 stayed `new` for good
+# (hp-laptop, 2026-12-23). So:
+#   1. the ones from before this n8n started, and any the queue still names (a receiver left in its old mode beside
+#      an n8n already in its new one adds them after that start), are given the status it takes up by itself (its wait tracker, within a
+#      minute; measured: 7 s of run, 30 s after the hand-over);
+#   2. the ones a worker was in the middle of when it stopped — the queue's `active` list names them — are closed as
+#      `crashed`, as n8n's own queue recovery does; left, they say «running» for good;
+#   3. the jobs are cleared from redis: a worker that comes back later runs a waiting job whatever became of its
+#      execution (job-processor.js skips only a `crashed` one), and each would run a second time.
+[ "${1:-}" = n8n-queue ] || exit 0
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # read_env, DN, N8N_CONTAINER, PG_CONTAINER
+fail() { echo "[n8n/part-off] $* — the queue's leftovers are as they were; \`$(cli_name) apps disable n8n-queue\` again finishes it" >&2; exit 1; }
+
+# never under a queue somebody reads: the jobs there are work, not leftovers
+if ! grep -qxF n8n-queue "${REPO_ROOT}/.generated/parts.off" 2>/dev/null \
+   || docker ps --format '{{.Names}}' | grep -qE "^n8n-worker-[0-9]+-${DN}$"; then
+  fail "the queue is on here, or a worker still runs"
+fi
+REDISCLI_AUTH="$(read_env REDIS_PASSWORD)"; export REDISCLI_AUTH
+redis() { docker exec -e REDISCLI_AUTH "redis-${DN}" "$@"; }
+[ "$(redis redis-cli ping 2>&1)" = PONG ] || fail "redis did not answer"
+# …and only to an n8n that runs executions itself, now: a stopped one's start is its last one, so everything queued since
+# would be neither handed over nor kept
+read -r up since < <(docker inspect -f '{{.State.Running}} {{.State.StartedAt}}' "${N8N_CONTAINER}" 2>/dev/null) || true
+[ "${up:-}" = true ] || fail "n8n does not run, so nothing would take them"
+env_="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${N8N_CONTAINER}")"
+grep -qx 'EXECUTIONS_MODE=regular' <<<"${env_}" || fail "n8n still works from the queue"
+# ids <redis-cli command>… — the executions of the jobs these name, «1,2,3»; nothing for none
+ids() {
+  redis sh -c 'for q; do redis-cli $q; done | sort -u | while read -r j; do [ -z "$j" ] || redis-cli hget "bull:jobs:$j" data; done' _ "$@" \
+    | { grep -oE '"executionId":"[0-9]+"' || true; } | { grep -oE '[0-9]+' || true; } | paste -sd, -
+}
+cut="$(ids 'lrange bull:jobs:active 0 -1')" || fail "the queue could not be read"
+queued="$(ids 'lrange bull:jobs:wait 0 -1' 'lrange bull:jobs:paused 0 -1' 'zrange bull:jobs:delayed 0 -1' 'lrange bull:jobs:active 0 -1')" \
+  || fail "the queue could not be read"
+PGPASSWORD="$(read_env POSTGRES_PASSWORD)"; export PGPASSWORD
+sql() { docker exec -e PGPASSWORD "${PG_CONTAINER}" psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" \
+          -v ON_ERROR_STOP=1 -qtAc "$1"; }
+# an execution made after this n8n started is its own: `new` there is one waiting for a free slot
+over="$(sql "WITH o AS (UPDATE execution_entity SET status = 'waiting', \"waitTill\" = now()
+    WHERE status = 'new' AND (\"createdAt\" < '${since}' OR id IN (${queued:-0})) RETURNING 1) SELECT count(*) FROM o;")" || fail "n8n's database did not answer"
+closed="$(sql "WITH c AS (UPDATE execution_entity SET status = 'crashed', \"stoppedAt\" = now()
+    WHERE status = 'running' AND id IN (${cut:-0}) RETURNING 1) SELECT count(*) FROM c;")" || fail "n8n's database did not answer"
+n="$(redis sh -c 'redis-cli --scan --pattern "bull:jobs:*" | xargs -r -n 100 redis-cli unlink | awk "{ n += \$NF } END { print n + 0 }"')"
+echo "[n8n/part-off] ${over} waiting execution(s) handed to n8n, ${closed} cut in the middle closed; the queue's leftovers cleared (${n} redis keys)"

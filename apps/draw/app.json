@@ -1,0 +1,138 @@
+{
+  "id": "draw",
+  "title": {
+    "he": "ציור",
+    "en": "Draw"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "summary": {
+    "he": "ציור ועריכה של תמונות על המחשב של הלשכה, על כרטיס המסך שלו כשיש לו: תמונה מטקסט, ועריכה בהוראה מתוך עד עשר תמונות רפרנס — בלי API חיצוני",
+    "en": "Images drawn and edited on the DGO's own machine, on its GPU when it has one: an image from words, and an edit by an instruction from up to ten reference images — with no external API"
+  },
+  "capabilities": [
+    {
+      "name": "image",
+      "type": "protocol",
+      "interface": "image.v1",
+      "endpoint": "http://draw:8080",
+      "required_ops": [
+        "generate"
+      ],
+      "optional_ops": [
+        "edit",
+        "images",
+        "status"
+      ]
+    }
+  ],
+  "ops": [
+    {
+      "id": "generate",
+      "method": "POST",
+      "path": "/api/generate",
+      "access": "write",
+      "verb": "generate",
+      "summary": {
+        "he": "לצייר תמונה מהטקסט (256–1024, ארבעה שלבים)",
+        "en": "draw an image from a prompt (256–1024, four steps)"
+      }
+    },
+    {
+      "id": "edit",
+      "method": "POST",
+      "path": "/api/edit",
+      "access": "write",
+      "verb": "edit",
+      "summary": {
+        "he": "לערוך תמונה בהוראה, מתוך 1–10 תמונות רפרנס (הראשונה היא זו שמשתנה)",
+        "en": "edit an image by an instruction, from 1–10 reference images (the first is the one that changes)"
+      }
+    },
+    {
+      "id": "images",
+      "method": "GET",
+      "path": "/api/images",
+      "access": "read",
+      "verb": "images",
+      "summary": {
+        "he": "התמונות שכבר צוירו בלשכה, החדשה ראשונה",
+        "en": "the images already drawn here, newest first"
+      }
+    },
+    {
+      "id": "status",
+      "method": "GET",
+      "path": "/api/status",
+      "access": "read",
+      "verb": "status",
+      "summary": {
+        "he": "האם המשקולות כאן, מה רץ עכשיו, כמה לקחה התמונה האחרונה",
+        "en": "weights present, what is running now, how long the last image took"
+      }
+    }
+  ],
+  "use": [
+    {
+      "capability": "drive",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 43
+  },
+  "routing": [
+    {
+      "host": "draw",
+      "port": 8080,
+      "auth": "sso",
+      "emit_labels": true,
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "palette",
+        "embed": true,
+        "alias": "draw",
+        "id": "draw",
+        "name": "ציור",
+        "desc": "ציור ועריכה של תמונות על המחשב של הלשכה — FLUX.3 Image Klein על כרטיס המסך, בלי API",
+        "order": 33,
+        "url": "http://draw:8080",
+        "url_env": "DRAW_URL"
+      },
+      "sso": {
+        "slug": "draw",
+        "display_name": "Draw",
+        "default_host": "draw.localhost",
+        "base_url_env": "DRAW_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://draw:8080/healthz",
+      "interval": "60s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/draw"
+    ],
+    "on_uninstall": "prompt",
+    "note": "The weights (FLUX.3 Image Klein Q4_K 3.3GB, the Qwen3-VL-4B encoder 2.3GB, the FLUX.2 VAE 320MB — downloaded once by fetch_models.py from the URLs in models.yaml) and every image drawn here. A weight file is not business data — it is fetched again, not backed up; the images are the office's and are kept."
+  },
+  "resources": {
+    "cpus": "3.0",
+    "memory": "6g",
+    "note": "Sized for the machine the herd gives it, the Dell (apps/computers/herd.yaml): the diffusion model (3.3GB) goes from the file into the GPU's own 4GB, so the RAM holds the text encoder (2.4GB) and the work — the container peaked at 4.49GiB drawing 512×512 there and 5.31GiB editing from one reference (2026-12-23, DGO-3811; a 5.0GiB cap killed the edit). On a machine with no GPU every weight is in RAM, ~6.5GB: examplen ran its CPU-only copy at 10g. Three of the Dell's four threads, for the text encoder; the GPU does the drawing."
+  }
+}

@@ -82,8 +82,9 @@ def lifted(path: Path, pattern: str) -> str:
     return m.group(0) if m else ""
 
 
-def dgo_enable(root: Path, office_raw: str, *argv: str, herd_raw: str = "") -> tuple[int, str]:
-    """dgo's `enable|disable)` block, lifted as it is, with set-state stubbed to log what it would write. `.env`'s
+def dgo_enable(root: Path, office_raw: str, *argv: str, herd_raw: str = "", engine: bool = True) -> tuple[int, str]:
+    """dgo's `enable|disable)` block, lifted as it is, with set-state stubbed to log what it would write, and docker
+    and lib.sh's stop_off_apps to log what it would stop (no engine of this machine is asked). `.env`'s
     raw values come through read_env; lib.sh's own read_env_value (lifted too) takes their quotes and comments off."""
     block = lifted(REPO / "dgo", r"^      enable\|disable\)\n.*?;;\n")
     value = lifted(REPO / "scripts" / "lib.sh", r"^read_env_value\(\) \{\n.*?^\}\n")
@@ -99,6 +100,8 @@ python3() {{
   case "$*" in *reconcile.py*set-state*) echo "WRITE $*" >> "$LOG"; return 0 ;; *reconcile.py*render*) return 0 ;; esac
   command '{sys.executable}' "$@"
 }}
+docker() {{ [ "$1" = info ] && {"true" if engine else "false"}; }}
+stop_off_apps() {{ echo "STOP $*" >> "$LOG"; }}
 run_apps() {{
   sub="$1"; shift
   case "$sub" in
@@ -183,7 +186,11 @@ def main() -> int:
         rc, log = dgo_enable(root, "hp-laptop", "enable", "browser42", "computers")
         check("on its home office: both written", rc == 0 and log.count("WRITE") == 2, f"rc={rc} {log!r}")
         rc, log = dgo_enable(root, "vps1", "disable", "browser42")
-        check("disable is never the guard's business", rc == 0 and "--state disabled" in log, f"rc={rc} {log!r}")
+        check("disable is never the guard's business, and what is switched off is stopped",
+              rc == 0 and "--state disabled" in log and "STOP browser42" in log, f"rc={rc} {log!r}")
+        rc, log = dgo_enable(root, "vps1", "disable", "browser42", engine=False)
+        check("…and where no docker engine answers the state alone is written",
+              rc == 0 and "--state disabled" in log and "STOP" not in log, f"rc={rc} {log!r}")
         rc, log = dgo_enable(root, "vps1", "enable", "--foo", "x")
         check("an unknown option is refused in dgo's words", rc != 0 and "DIE dgo apps enable: unknown option --foo" in log,
               f"rc={rc} {log!r}")

@@ -20,7 +20,10 @@
   var base = document.baseURI || location.href;
   var u;
   try { u = new URL(base, location.href); } catch (e) { u = null; }
-  var mount = (u && u.origin === location.origin && u.pathname && u.pathname !== "/")
+  // A mount is always a door of a console, `/a/<alias>/`. Any other path is this shell's own: both servers answer an
+  // address they do not know with the shell (`/open#/m/<id>`), where baseURI is the page's own address — read as a
+  // mount, it sent every /api call to `/open/api/…` and the shell drew no app (DGO-4040).
+  var mount = (u && u.origin === location.origin && u.pathname && u.pathname.indexOf("/a/") === 0)
     ? u.pathname.replace(/\/+$/, "")
     : "";
   window.DGO_MOUNT = mount;

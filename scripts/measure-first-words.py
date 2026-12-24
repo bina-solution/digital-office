@@ -38,18 +38,18 @@ import urllib.request
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-API = "http://bina-ds:3081"
+API = "http://azaria:3081"
 RELAY = "azaria-group-relay-hp"
 RUNS = 3
 
 
 def _tok() -> str:
-    out = subprocess.run(["docker", "exec", "bina-ds-hp", "sh", "-c",
+    out = subprocess.run(["docker", "exec", "azaria-hp", "sh", "-c",
                           'for f in /data/api-token /state/api-token $AGENT_TOKEN_FILE; do [ -r "$f" ] && cat "$f" && break; done'],
                          capture_output=True, text=True, timeout=30)
     t = out.stdout.strip()
     if not t:
-        raise SystemExit("measure-first-words: no action token in bina-ds-hp (is the app up?)")
+        raise SystemExit("measure-first-words: no action token in azaria-hp (is the app up?)")
     return t
 
 

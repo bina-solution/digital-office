@@ -26,6 +26,8 @@ public final class CameraOriginsTest {
         expect("a localhost name at another port is not the core", CameraOrigins.ours("http", "x.localhost", 9999, "http", "console.localhost"), false);
         expect("a name that only ends in localhost", CameraOrigins.ours("http", "evil-localhost", 8080, "http", "console.localhost"), false);
         expect("a name ending .localhost.evil.com", CameraOrigins.ours("http", "a.localhost.evil.com", 8080, "http", "console.localhost"), false);
+        expect("an app of an office the phone is linked to", CameraOrigins.ours("http", "drive.vps1.console.localhost", 8080, "http", "console.localhost"), false);
+        expect("…whatever the case of its name", CameraOrigins.ours("http", "Drive.vps1.Console.localhost", 8080, "http", "console.localhost"), false);
         // the office it was opened on, over https
         expect("the opened host", CameraOrigins.ours("https", hub, -1, "https", hub), true);
         expect("an app of the same office", CameraOrigins.ours("https", "dgo-extend.bina-solutions.digital-office.co.il", -1, "https", hub), true);

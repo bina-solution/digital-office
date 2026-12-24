@@ -1211,9 +1211,18 @@ function spIdentity() {
     const conn = n.key && n.pages ? `<div class="pg-hint">${L(`עמודים ב${esc(spLang(n.lang))} שקוראים אותו מ«זהות»: ${num(n.mapped)} מתוך ${num(n.pages)}`,
       `${esc(spLang(n.lang))} pages that read it from «Identity»: ${num(n.mapped)} of ${num(n.pages)}`)}
       ${n.mapped < n.pages && !d.built ? ` <button type="button" class="sp-reset" data-sp-connect="${esc(n.lang)}" title="${esc(L('כל עמוד בשפה הזו יקרא את שם האתר מ«זהות» — שינוי שם יגיע לכל כרטיס שיתוף', 'Every page in this language reads the site name from «Identity» — a new name reaches every share card'))}">${L('חבר את כולם', 'Connect them all')}</button>` : ''}</div>` : '';
+    // a site's name is one per language: the pages that SAY another, and WebSite nodes that name the domain
+    // otherwise (DGO-3973) — never a call for one name in all languages
+    const other = n.other ? `<div class="finding warn sp-gap"><div class="ft">${L(
+      `${one(n.other, 'עמוד אחד', 'עמודים')} ב${esc(spLang(n.lang))} ${n.other === 1 ? 'אומר' : 'אומרים'} בכרטיס השיתוף שם אחר: «${esc(n.other_name)}»`,
+      `${n.other === 1 ? 'One' : num(n.other)} ${esc(spLang(n.lang))} ${n.other === 1 ? 'page says' : 'pages say'} another name on the share card: «${esc(n.other_name)}»`)}</div></div>` : '';
+    const ws = n.website || {};
+    const node = i === 0 && ws.other ? `<div class="finding warn sp-gap"><div class="ft">${L(
+      `${one(ws.other, 'עמוד אחד', 'עמודים')} ${ws.other === 1 ? 'קורא' : 'קוראים'} לאתר בנתונים המובנים (WebSite) «${esc(ws.other_name)}» — האתר כולו נקרא «${esc(ws.name)}»`,
+      `${ws.other === 1 ? 'One page names' : num(ws.other) + ' pages name'} the site «${esc(ws.other_name)}» in their structured data (WebSite) — the whole site is «${esc(ws.name)}»`)}</div></div>` : '';
     return `<div class="sp-field"><label for="sp-name-${esc(n.lang)}">${i === 0 ? L('שם האתר', 'Site name') : L(`שם האתר בעמודים ב${esc(spLang(n.lang))}`, `Site name on ${esc(spLang(n.lang))} pages`)} <span class="src">${src}</span></label>
       <input class="sp-in" id="sp-name-${esc(n.lang)}" data-sp-name="${esc(n.lang)}" dir="${n.lang === 'he' || n.lang === 'ar' ? 'rtl' : 'ltr'}" value="${esc(SP.ident.names[n.lang] || '')}">
-      ${i === 0 ? `<div class="pg-hint">${L('גוגל מציג אותו מעל הכתובת בכל תוצאה, ווואטסאפ וטלגרם מעל כרטיס הקישור. נקרא מדף הבית.', 'Google shows it above the address of every result, and WhatsApp and Telegram above the link card. Read from the home page.')}</div>` : ''}${conn}</div>`;
+      ${i === 0 ? `<div class="pg-hint">${L('גוגל מציג אותו מעל הכתובת בכל תוצאה, ווואטסאפ וטלגרם מעל כרטיס הקישור. נקרא מדף הבית.', 'Google shows it above the address of every result, and WhatsApp and Telegram above the link card. Read from the home page.')}</div>` : ''}${conn}${other}${node}</div>`;
   }).join('');
   const alt = id.alternate || {};
   const alts = `<div class="sp-field"><label>${L('שמות נוספים שאנשים מחפשים', 'Other names people search for')} ${ch.alt ? `<span class="src"><span class="sp-src edited">${L('נערך — יעלה בשמירה', 'Edited — goes up on save')}</span></span>` : ''}</label>
@@ -1483,11 +1492,16 @@ async function spSaveIdentity() {
   const btn = $('sp-save-id'); if (btn) { btn.disabled = true; btn.textContent = L('שומר…', 'Saving…'); }
   const r = await api(spApi(), { method: 'POST', body: JSON.stringify(body) });
   if (!r.ok) { binaTell(r.body.error || binaSaid(r.status), 'bad'); spDraw(); return; }
-  binaTell(r.body.live === 'now' ? L('נשמר ב«זהות» — האתר מגיש את השם החדש', 'Saved in «Identity» — the site serves the new name')
+  // the language's other pages are written in the background (DGO-3973): said with their number, then followed
+  const pages = r.body.pages ? ' · ' + L(`${one(r.body.pages, 'עמוד אחד נוסף', 'עמודים נוספים')} ${r.body.pages === 1 ? 'מקבל' : 'מקבלים'} את השם עכשיו, ברקע`,
+    `${r.body.pages === 1 ? 'one more page gets' : num(r.body.pages) + ' more pages get'} the name now, in the background`) : '';
+  binaTell((r.body.live === 'now' ? L('נשמר ב«זהות» — האתר מגיש את השם החדש', 'Saved in «Identity» — the site serves the new name')
     : r.body.live === 'sync' ? L('נשמר ב«זהות» ונכתב בעמוד הבית — השם עולה לאתר אחרי הסנכרון', 'Saved in «Identity» and written into the home page — the name goes up after the sync')
-      : L('נשמר ב«זהות» — השם יעלה לאתר בפרסום הבא של «זהות»', 'Saved in «Identity» — the name goes up at the next «Identity» publish'), 'ok');
+      : L('נשמר ב«זהות» — השם יעלה לאתר בפרסום הבא של «זהות»', 'Saved in «Identity» — the name goes up at the next «Identity» publish')) + pages, 'ok');
   const job = await spSettle();
+  if (job.done === false) { binaTell(L('הכתיבה בעמודים ממשיכה ברקע — רעננו את המסך כדי לראות כמה נכתבו', 'Writing the pages goes on in the background — refresh the screen to see how many are written'), 'ok'); return; }
   if (job.error) binaTell(L('הסנכרון אחרי השמירה נכשל: ', 'The sync after saving failed: ') + job.error, 'bad');
+  else if ((job.failed || []).length) binaTell(L(`${one(job.failed.length, 'עמוד אחד לא נכתב', 'עמודים לא נכתבו')}: ${job.failed[0].page} — ${job.failed[0].why}`, `${job.failed.length === 1 ? 'One page was' : num(job.failed.length) + ' pages were'} not written: ${job.failed[0].page} — ${job.failed[0].why}`), 'warn');
   else if (spEngines(job)) binaTell(spEngines(job), job.indexnow ? 'ok' : 'warn');
 }
 async function spConnect(lang) {

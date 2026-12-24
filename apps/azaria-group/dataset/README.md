@@ -33,7 +33,7 @@ python3 apps/azaria-group/dataset/build.py merge --work $W        # → $W/reque
 ```
 
 It reads the desk (`./dgo telegram desk list --all --json`), redis (`dgo:desk:msgs:<chat>`, `dgo:desk:route-*`), the
-bina-ds session logs (streamed from `bina-ds-hp`) and the Claude Desktop transcripts (`~/.claude/projects`). It writes
+azaria session logs (streamed from `azaria-hp`) and the Claude Desktop transcripts (`~/.claude/projects`). It writes
 nothing but `--work` (or `--out`). Re-running on an unchanged log reads it from the index in `--work`.
 
 ## A row

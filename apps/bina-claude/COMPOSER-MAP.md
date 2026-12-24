@@ -29,8 +29,19 @@ session (`local_*.json`: `model`, `effort`, `permissionMode`, `fastMode`), never
 | Context used | ring beside the mode | no | a ring beside the run mode (the app's own rule: the last answer's input + cache read + cache write; a compaction or «Prompt is too long» → unknown), over the catalog's runtime.max_input_tokens (Opus/Sonnet 4.6 at Claude Code's own 200K: their 1M is opt-in, `[1m]`); nothing when unknown, as in the app; its words «חלון ההקשר: 412K מתוך 1M (41%)»; on a phone it takes the mode's shield's room, so the bar keeps its one line | the door's transcript parser, one number, no new read: `context` {used, window} in a session's summary and on every read of its messages — a number only while someone reads or follows it (another caller's list says null) |
 
 A NEW conversation: its run mode is set on the app's New page before the first Return (Ctrl+Shift+M works on any
-page). Its model and effort are the app's own until the New page's Tab order is measured (it may hold the folder and
-environment chips, where Tab ×3 would land elsewhere); Azaria shows them and switches them from the first message on.
+page), and its model (DGO-3491) and effort (DGO-3976) are chosen there by name, through the app's accessibility tree,
+and read back from the button. The app itself keeps the effort **per signed-in account** and starts a new account on
+the model's recommended level, Medium (measured 2026-12-22: the DGO changed account at 02:47 and every session after it
+opened on Medium), so the door never leaves it to the app: README, «A new session's model and effort».
+
+Measured 2026-12-22 on the HP: the button reads «Model: Opus 5.5 Medium»; its menu has one item «Effort
+Medium»; under it the radio items «Low», «Medium Recommended», «High», «Extra», «Max 3.5× or more usage», and
+«Ultracode …», never touched. The menu is drawn ~1.7 s after the press, and more than 6 s after it on a loaded machine.
+
+Which models stand in the menu itself and which under «More models» changes with no new version of the app: its catalog
+(`~/.claude/cache/model-catalog/*-ccd.json`) was read anew at 16:24Z that day, and the menu became «Opus 5.6» (greyed),
+«Fable 5.2», «Sonnet 5.6» (greyed), «Haiku 5.5», with «Opus 5.5» and «Sonnet 5.5» no longer in it, while the catalog's `section`
+still said `main` for both. So the list is asked, never the catalog (`desktop/tree` `_model_item`), and no key 1–4 is used.
 
 ## The conversation
 
@@ -46,9 +57,9 @@ environment chips, where Tab ×3 would land elsewhere); Azaria shows them and sw
 
 ## Where it lives
 
-- The screen: `apps/bina-ds/web/app.js` (`renderTop`, `renderComposer`, the `cmodel` and `cmode` sheets, the ring's
+- The screen: `apps/azaria/web/app.js` (`renderTop`, `renderComposer`, the `cmodel` and `cmode` sheets, the ring's
   `paintContext`), `app.css`.
-- Azaria's door: `apps/bina-ds/adapter/ui.mjs` passes a Claude conversation's `model`, `mode` and files to the
+- Azaria's door: `apps/azaria/adapter/ui.mjs` passes a Claude conversation's `model`, `mode` and files to the
   Claude door of the app that runs it, and its `context` back to the screen.
 - The Claude door: `apps/bina-claude/adapter/server.mjs` — `GET /v1/models` (the app's live catalog, each model's
   `window`), `GET /v1/permissions` (the five modes), `effort`, `permissions` and `context` in a session's summary

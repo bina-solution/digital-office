@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import net from "node:net";
 import http from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { BRIEF, createPool, isBrief, modeOf, setOf, targetOf, wordsOf } from "../pool.mjs";
 import { officeEnv } from "./office.mjs";
@@ -151,7 +151,16 @@ const FAKE_DOCKER = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
 const argv = process.argv.slice(2), root = process.env.FAKE_ROOT, desk = process.env.FAKE_DESK;
 const log = (o) => fs.appendFileSync(path.join(root, "calls.jsonl"), JSON.stringify(o) + "\\n");
-if (argv.some((a) => a.includes("memory.current"))) { process.stdout.write(process.env.FAKE_MEM + "\\n"); process.exit(0); }
+if (argv.some((a) => a.includes("memory.current"))) {
+  // HARNESS CHANGED (DGO-3982): with FAKE_CGROUP the read the door handed is RUN as it is, on that folder in place of
+  // the engine's — and noted («v1»: it asks version 1's files too); without it, MEM is answered whatever was asked
+  if (process.env.FAKE_CGROUP) {
+    const sh = argv[argv.length - 1];
+    log({ verb: "mem", v1: sh.includes("memory.usage_in_bytes") });
+    process.stdout.write(require("child_process").spawnSync("sh", ["-c", sh.split("/sys/fs/cgroup").join(process.env.FAKE_CGROUP)], { encoding: "utf8" }).stdout);
+  } else process.stdout.write(process.env.FAKE_MEM + "\\n");
+  process.exit(0);
+}
 const ENV = "\\u2063bina-envelope\\u2063";
 const unwrap = (s) => (s.startsWith(ENV) ? [JSON.parse(s.slice(ENV.length).split("\\n", 1)[0]), s.slice(s.indexOf("\\n") + 1)] : [{}, s]);
 const tx = (id) => path.join(desk, ".claude", "projects", "p", "cli-" + id + ".jsonl");
@@ -162,6 +171,12 @@ const turn = (id, said, answer) => fs.appendFileSync(tx(id), [
 let input = "";
 process.stdin.on("data", (d) => { input += d; });
 const done = () => {
+  // FAKE_NEW_LEFT_ONCE: «left» the first time a text with these words comes — taken the next time
+  if (argv.includes("new") && process.env.FAKE_NEW_LEFT_ONCE && input.includes(process.env.FAKE_NEW_LEFT_ONCE) && !fs.existsSync(path.join(root, "left-once"))) {
+    fs.writeFileSync(path.join(root, "left-once"), "");
+    log({ verb: "new", refused: true });
+    return process.stdout.write(JSON.stringify({ ok: false, code: "not-sent", left: true, error: "nothing was sent: the model could not be set" }) + "\\n");
+  }
   if (argv.includes("new") && process.env.FAKE_NEW_LEFT) {   // refused once the text was in the box: «left»
     log({ verb: "new", refused: true });
     return process.stdout.write(JSON.stringify({ ok: false, code: "not-sent", left: true, error: process.env.FAKE_NEW_LEFT }) + "\\n");
@@ -172,7 +187,9 @@ const done = () => {
     fs.writeFileSync(path.join(desk, ".config/Claude/claude-code-sessions/x/y", id + ".json"),
       JSON.stringify({ sessionId: id, cliSessionId: "cli-" + id, title: text.slice(0, 30), createdAt: Date.now(), permissionMode: "bypassPermissions", completedTurns: 1,
                        // the model set for it, else the app's own (FAKE_APP_MODEL; none recorded without it) — FAKE_RECORDED whatever was set
-                       model: process.env.FAKE_RECORDED || (meta.set || {}).model || process.env.FAKE_APP_MODEL || undefined }));
+                       model: process.env.FAKE_RECORDED || (meta.set || {}).model || process.env.FAKE_APP_MODEL || undefined,
+                       // …and its effort, as the app records it (DGO-3976): the one set, else the account's own
+                       effort: process.env.FAKE_RECORDED_EFFORT || (meta.set || {}).effort || "medium" }));
     fs.writeFileSync(path.join(desk, ".claude", "sessions", id + ".json"), JSON.stringify({ hostSessionId: id, status: "idle", startedAt: Date.now() }));
     turn(id, text, text.includes("opened in advance") ? "ready" : "an answer");
     log({ verb: "new", id, input, nowait: !!meta.nowait });
@@ -181,6 +198,10 @@ const done = () => {
   const i = argv.indexOf("send");
   if (i >= 0) {
     const sid = argv[i + 1], [, text] = unwrap(input), maybe = process.env.FAKE_MAYBE && text.includes(process.env.FAKE_MAYBE);
+    if (process.env.FAKE_SEND_UNSENT && text.includes(process.env.FAKE_SEND_UNSENT)) {   // nothing typed, nothing pressed
+      log({ verb: "send", sid, input, unsent: true });
+      return process.stdout.write(JSON.stringify({ ok: false, code: "not-sent", id: sid, error: "nothing was sent: the session's box could not be focused" }) + "\\n");
+    }
     if (process.env.FAKE_SEND_LEFT && text.includes(process.env.FAKE_SEND_LEFT)) {   // typed, Send refused: «left»
       log({ verb: "send", sid, input, left: true });
       return process.stdout.write(JSON.stringify({ ok: false, code: process.env.FAKE_SEND_LEFT_CODE || "not-focused", id: sid, left: true, error: "the composer does not hold this message as it was typed; nothing was sent — try again" }) + "\\n");
@@ -199,6 +220,12 @@ const done = () => {
 if (argv.includes("new") || argv.includes("send")) process.stdin.on("end", done); else done();
 `;
 
+// a machine's /proc/meminfo with `mb` MB available and no swap
+const machineOf = (mb) => `MemTotal:       ${16000 * 1024} kB\nMemAvailable:   ${mb * 1024} kB\nSwapTotal:      0 kB\nSwapFree:       0 kB\n`;
+// …put whole (written aside, then renamed): an adapter that reads it meanwhile never finds it empty («not read: the
+// container's count stands» would prime one a test says is not primed)
+const machineIs = (file, mb) => { fs.writeFileSync(file + ".new", machineOf(mb)); fs.renameSync(file + ".new", file); };
+
 function freePort() {
   return new Promise((resolve) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); }); });
 }
@@ -210,9 +237,13 @@ async function adapter(mem, extra = {}, pre = null) {
   if (pre) pre(desk);
   fs.writeFileSync(path.join(state, "api-token"), TOKEN);
   fs.writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
+  // HARNESS CHANGED (DGO-3982): the machine's memory is a file of this adapter's own, a roomy one, unless its test
+  // gives another — the pool now reads the machine too, and no test here is about the machine the tests run on
+  fs.writeFileSync(path.join(root, "meminfo"), machineOf(8000));
   const port = await freePort();
   const child = spawn(process.execPath, [SERVER], { stdio: ["ignore", "ignore", "pipe"], env: {
     ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_ROOT: root, FAKE_DESK: desk, FAKE_MEM: mem, ...officeEnv(REPO),
+    BINA_CLAUDE_MEMINFO: path.join(root, "meminfo"),
     BINA_CLAUDE_STATE: state, AGENT_TOKEN_FILE: path.join(state, "api-token"), BINA_CLAUDE_DESKTOP_HOME: desk,
     BINA_CLAUDE_ADAPTER_PORT: String(port), BINA_CLAUDE_SIGNIN_WATCH: "off", BINA_CLAUDE_HOME_FOLDER: "off",
     BINA_CLAUDE_MAX_SESSIONS: "0", BINA_CLAUDE_DESKTOP_CONTAINER: "fake-desktop", BINA_CLAUDE_POOL: "1",
@@ -248,7 +279,7 @@ test("the door primes one, hides it, gives it to the next new conversation under
   const made = await a.call("/v1/sessions", { text: "hello from the owner" });
   assert.equal(made.status, 201, JSON.stringify(made.json) + a.log());
   assert.equal(made.json.id, primed.id, "the new conversation is the primed session");
-  assert.deepEqual(a.calls().filter((c) => c.verb === "send").map((c) => [c.sid, c.input]), [[primed.id, "hello from the owner"]]);
+  assert.deepEqual(a.calls().filter((c) => c.verb === "send").map((c) => [c.sid, wordsOf(c.input)]), [[primed.id, "hello from the owner"]]);   // TEST CHANGED (DGO-3976): the words, whatever its envelope
   const listed = (await a.call("/v1/sessions")).json.sessions.find((s) => s.id === primed.id);
   assert.equal(listed && listed.title, "hello from the owner", "named by its request, never the brief");
   const said = (await a.call(`/v1/sessions/${primed.id}/messages`)).json.events.filter((e) => e.text).map((e) => e.text);
@@ -386,7 +417,7 @@ test("a brief session no priming here waits for (the door restarted mid-priming)
   const a = await adapter(`${1200 * 1048576}\n${4096 * 1048576}`, {}, (desk) => {
     const id = "local_stray";
     fs.writeFileSync(path.join(desk, ".config/Claude/claude-code-sessions/x/y", id + ".json"),
-                     JSON.stringify({ sessionId: id, cliSessionId: "cli-" + id, title: "A session the office", createdAt: Date.now() - 60000, completedTurns: 1 }));
+                     JSON.stringify({ sessionId: id, cliSessionId: "cli-" + id, title: "A session the office", createdAt: Date.now() - 60000, completedTurns: 1, effort: "xhigh" }));
     fs.writeFileSync(path.join(desk, ".claude", "sessions", id + ".json"), JSON.stringify({ hostSessionId: id, status: "idle", startedAt: Date.now() }));
     // as the app may write it: the direction mark dropped, the priming's mark after it
     fs.writeFileSync(path.join(desk, ".claude", "projects", "p", "cli-" + id + ".jsonl"),
@@ -413,7 +444,7 @@ test("a retry of a request being sent into a warm session is refused «locked» 
   assert.equal(retry.json.code, "locked");
   assert.equal((await first).status, 201);
   await sleep(2500);
-  const of = (w) => a.calls().filter((c) => (c.verb === "send" || c.verb === "new") && c.input === w);
+  const of = (w) => a.calls().filter((c) => (c.verb === "send" || c.verb === "new") && wordsOf(c.input) === w);   // TEST CHANGED (DGO-3976): the words, whatever its envelope
   assert.equal(of("one").length, 1, "sent once: " + JSON.stringify(a.calls()));
 });
 
@@ -428,9 +459,9 @@ test("a warm start that may have gone in is adopted when its transcript shows th
   assert.equal(queued.status, 202, JSON.stringify(queued.json));
   assert.equal((await first).status, 201);
   assert.ok(await a.until(() => /its start ended «not-confirmed», and the app shows its session with its words/.test(a.log()), 15000), a.log());
-  const into = a.calls().find((c) => c.verb === "send" && c.input === "maybe words");
+  const into = a.calls().find((c) => c.verb === "send" && wordsOf(c.input) === "maybe words");
   assert.ok(into && new RegExp(`${queued.json.id}: .*— ${into.sid}`).test(a.log()), "adopted as the warm session it went into");
-  assert.equal(a.calls().filter((c) => c.verb === "new" && c.input === "maybe words").length, 0, "never a second copy");
+  assert.equal(a.calls().filter((c) => c.verb === "new" && wordsOf(c.input) === "maybe words").length, 0, "never a second copy");
 });
 
 // the Dell's container as measured 2026-12-14 10:0xZ: charged 3,893 of 4,096 MB, of which inactive file cache 962 and
@@ -480,7 +511,8 @@ test("no room in the app's container: no pool, and a new conversation opens as b
   assert.equal(a.calls().filter((c) => c.verb === "new").length, 0, "nothing primed at 99%");
   const made = await a.call("/v1/sessions", { text: "a cold one" });
   assert.equal(made.status, 201, JSON.stringify(made.json));
-  assert.deepEqual(a.calls().filter((c) => c.verb === "new").map((c) => c.input), ["a cold one"]);
+  // TEST CHANGED (DGO-3976): a start that names no effort carries the office's own in its envelope — xhigh
+  assert.deepEqual(a.calls().filter((c) => c.verb === "new").map((c) => [setOf(c.input), wordsOf(c.input)]), [[{ effort: "xhigh" }, "a cold one"]]);
 });
 
 test("the cap of live sessions reads the app's container: full, it keeps two; with room, all eight", async (t) => {
@@ -543,6 +575,32 @@ test("a refused start's line: never for the door's own hand, nor for what the li
   assert.match(refusalLine("cold", fail("left-in-composer"), true), /left-in-composer/, "not one the line retries");
 });
 
+test("a direct message's line: its code as it is, one line whatever the drive's words hold, no file's name, none for a hand busy that moment", async () => {
+  const { directEndLine } = await import("../server.mjs");
+  assert.equal(directEndLine("local_x", { code: "left-in-composer", message: "the app kept\n dropping   the link" }, 26649),
+               "[bina-claude] a direct message to local_x ended «left-in-composer» after 26.6 s: the app kept dropping the link");
+  assert.equal(directEndLine("local_x", { code: "usage-limit", message: "the plan's limit" }, 4040),
+               "[bina-claude] a direct message to local_x ended «usage-limit» after 4.0 s: the plan's limit", "the code says whether it went in");
+  const long = directEndLine("local_x", { code: "unknown", message: "w ".repeat(450) }, 200000);
+  assert.ok(long.startsWith("[bina-claude] a direct message to local_x ended «unknown» after 200.0 s: w w"));
+  assert.equal(long.split(" s: ").pop().length, 400, "cut at 400 after its spaces were made one");
+  assert.equal(directEndLine("local_x", { code: "unknown", message: "a\n\n\n b" + " ".repeat(500) + "c" }, 1).split(" s: ").pop(), "a b c",
+               "made one line before the cut, never after");
+  // nothing was tried: the hand was busy that moment — a sender that cannot follow a line asks again, and again
+  assert.equal(directEndLine("local_x", { code: "locked", message: "the hand is busy" }, 0), null);
+  assert.equal(directEndLine("local_x", { code: "locked", message: "the hand is busy" }, 999), null);
+  assert.match(directEndLine("local_x", { code: "locked", message: "another call holds the screen" }, 61200), /ended «locked» after 61\.2 s: another call holds the screen$/,
+               "a hand that kept it waiting is said");
+  // a receipt's path ends with the file's own name — a person's words: cut, with what follows it
+  assert.equal(directEndLine("local_x", { code: "not-sent", message: "the file .claude/uploads/bina-door/local_x/0a1b2c3d-my private plan.pdf is not one the door took" }, 1500),
+               "[bina-claude] a direct message to local_x ended «not-sent» after 1.5 s: the file .claude/uploads/bina-door/local_x/0a1b2c3d-…");
+  assert.equal(directEndLine("local_x", { code: "not-sent", message: "the file chooser did not take /config/x/.claude/uploads/bina-door/d-1/ffffffff-סוד.pdf" }, 1500).split(" s: ").pop(),
+               "the file chooser did not take /config/x/.claude/uploads/bina-door/d-1/ffffffff-…");
+  // whatever was thrown is put in words, and nothing here throws
+  for (const [e, words] of [[new Error("no docker"), "no docker"], ["plain", "plain"], [undefined, ""], [null, ""], [0, ""], [{}, "[object Object]"]])
+    assert.equal(directEndLine("local_x", e, 12), `[bina-claude] a direct message to local_x ended «error» after 0.0 s: ${words}`);
+});
+
 test("the door primes on the Dell's container of the night — tight by its swap alone", async (t) => {
   const a = await adapter(LIVE);
   t.after(a.stop);
@@ -555,8 +613,26 @@ test("a new conversation the drive refused says its code and the drive's own wor
     FAKE_NEW_LEFT: "nothing was sent: the composer the link filled did not give the text back" });
   t.after(a.stop);
   const made = await a.call("/v1/sessions", { text: "היי אופוס" });
-  assert.equal(made.status, 409, JSON.stringify(made.json));
+  // TEST CHANGED (DGO-3982): 409 before — such a start was the end of its message; now its sender gets the promise of
+  // its session and the line types the same words again (turn-queue-http.test.mjs says the rest)
+  assert.deepEqual([made.status, made.json.queued], [202, true], JSON.stringify(made.json));
   assert.ok(await a.until(() => /a new conversation refused \(cold; left-in-composer\): nothing was sent: the composer the link filled did not give the text back/.test(a.log())), a.log());
+});
+
+test("a start typed again after its text was left on the New page never takes a warm session: the same box, no copy left behind (DGO-3982)", async (t) => {
+  // the second reader: the warm session takes nothing and goes back to the pool, the cold start leaves its text on the
+  // New page — and the line's next try, given the warm session, would deliver there and leave that text resting unsent
+  const a = await adapter(`${1200 * MB}\n${4096 * MB}`, { FAKE_SEND_UNSENT: "left once", FAKE_NEW_LEFT_ONCE: "left once",
+                                                          BINA_CLAUDE_LEFT_AGAIN_MS: "300", BINA_CLAUDE_LINE_EVERY_MS: "100" });
+  t.after(a.stop);
+  assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1, 120000), a.log());
+  const primed = a.calls().find((c) => c.verb === "new");
+  const made = await a.call("/v1/sessions", { text: "left once" });
+  assert.deepEqual([made.status, made.json.queued], [202, true], JSON.stringify(made.json) + a.log());
+  assert.ok(await a.until(async () => String((await a.call(`/v1/sessions/${made.json.id}`)).json.id).startsWith("local_p"), 120000), a.log());
+  assert.notEqual((await a.call(`/v1/sessions/${made.json.id}`)).json.id, primed.id, "a new conversation of its own, not the warm session");
+  assert.deepEqual(a.calls().filter((c) => c.verb === "send").map((c) => [c.sid, !!c.unsent]), [[primed.id, true]],
+    "the warm session was asked once, by the start's own call — never by the line's");
 });
 
 // THE OFFICE'S MODEL (DGO-3700): every start that names no model asks for it, so a session primed on another — the app's
@@ -578,14 +654,15 @@ test("on the office's model: one primed on another is spent, the next primed on 
   const news = () => a.calls().filter((c) => c.verb === "new");
   assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1), "primed on the app's own: " + a.log());
   const first = news()[0];
-  assert.deepEqual(setOf(first.input), {}, "no office model yet: primed as the page is");
+  // TEST CHANGED (DGO-3976): it names the office's effort, xhigh with nothing set, and no model
+  assert.deepEqual(setOf(first.input), { effort: "xhigh" }, "no office model yet: primed on the page's, on the office's effort");
   g.model = "opus";                                           // the group's model read: Opus
   // …by another reader first, as bina-ds's poll of the model list may (the reader): still no back-off — a change
   for (let i = 0; i < 5; i++) { await a.call("/v1/models"); await sleep(60); }
   assert.ok(await a.until(() => news().length === 2), "primed again: " + a.log());
   assert.doesNotMatch(a.log(), /next priming in/, "a change of the office's model is no app's doing");
   assert.match(a.log(), new RegExp(`${first.id} was primed on claude-fable-5-2, not on the office's claude-opus-5-5 — spent`));
-  assert.deepEqual(setOf(news()[1].input), { model: "claude-opus-5-5" }, "the next one on the office's model");
+  assert.deepEqual(setOf(news()[1].input), { model: "claude-opus-5-5", effort: "xhigh" }, "the next one on the office's model and effort");
   assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1), a.log());
   const made = await a.call("/v1/sessions", { text: "hello from the owner" });
   assert.equal(made.status, 201, JSON.stringify(made.json) + a.log());
@@ -605,7 +682,174 @@ test("a priming the app recorded on another model than the office's it asked: sp
   t.after(() => { a.stop(); srv.close(); });
   const news = () => a.calls().filter((c) => c.verb === "new");
   assert.ok(await a.until(() => /was primed on claude-fable-5-2, not on the office's claude-opus-5-5 — spent, shown to nobody; the app recorded it so: next priming in 10 min/.test(a.log())), a.log());
-  assert.deepEqual(setOf(news()[0].input), { model: "claude-opus-5-5" }, "it asked for the office's model");
+  assert.deepEqual(setOf(news()[0].input), { model: "claude-opus-5-5", effort: "xhigh" }, "it asked for the office's model");
   await sleep(2000);                                         // rounds every 300 ms: none primes meanwhile
   assert.equal(news().length, 1, "never a cold session a round: " + a.log());
+});
+
+test("an app that never takes the model or the effort asked: each priming waits twice as long as the one before (DGO-3976)", async (t) => {
+  const a = await adapter(`${1200 * 1048576}\n${4096 * 1048576}`, {
+    BINA_CLAUDE_OFFICE_MODEL_URL: "off", FAKE_APP_MODEL: "claude-opus-5-5", FAKE_RECORDED_EFFORT: "medium", BINA_CLAUDE_PRIME_BACK_MS: "600" });
+  t.after(() => a.stop());
+  const waits = () => [...a.log().matchAll(/was primed on medium, not on the office's xhigh — spent, shown to nobody; the app recorded it so: next priming in ([\d.]+) min/g)].map((m) => Number(m[1]));
+  assert.ok(await a.until(() => waits().length >= 3, 30000), a.log());
+  assert.deepEqual(waits().slice(0, 3), [0.01, 0.02, 0.04]);
+});
+
+// ── the pool on an engine whose cgroups are version 1, and a pool at 0 that says why (DGO-3982) ──────────────────
+// The HP, 2026-12-23: `docker info` says «Cgroup Version: 1», so /sys/fs/cgroup has no memory.current; the read gave
+// nothing, «a container not read is no room», and the pool stood at 0 with no line — every new conversation a cold
+// one, 82 s to its id. Its numbers as measured there: 1,348 of 5,120 MB charged, inactive_file 62, swap 705.
+const HP_STAT = [`cache ${292 * MB}`, `rss ${987 * MB}`, `swap ${705 * MB}`, `inactive_file ${62 * MB}`, `active_file ${212 * MB}`,
+                 `hierarchical_memory_limit ${5120 * MB}`, `total_cache ${292 * MB}`, `total_inactive_file ${62 * MB}`,
+                 `total_swap ${705 * MB}`].join("\n") + "\n";
+
+test("the container's memory is read on cgroups version 1 as on version 2 — the HP's read gave nothing, and its pool stood at 0", async () => {
+  const { memRead, memOf, poolTarget } = await import("../server.mjs");
+  const d = tmp(), v2 = path.join(d, "v2"), v1 = path.join(d, "v1"), none = path.join(d, "none");
+  for (const x of [v2, path.join(v1, "memory"), none]) fs.mkdirSync(x, { recursive: true });
+  const put = (dir, files) => { for (const [n, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, n), text); };
+  const read = (root) => memOf(spawnSync("sh", ["-c", memRead(root)], { encoding: "utf8" }).stdout);
+  assert.match(memRead(), /^cd '\/sys\/fs\/cgroup' && /, "the engine's own folder, unless a test names one");
+  // version 2's files alone, the read as it was: nothing on a version 1 engine (the sessions' windows keep it)
+  const old = (root) => memOf(spawnSync("sh", ["-c", memRead(root, { v1: false })], { encoding: "utf8" }).stdout);
+  // version 2: the Dell's numbers, with 300 MB in swap
+  put(v2, { "memory.current": `${3893 * MB}\n`, "memory.max": `${4096 * MB}\n`, "memory.swap.current": `${300 * MB}\n`,
+            "memory.stat": DELL.split("\n").slice(2).join("\n") + "\n" });
+  assert.deepEqual(read(v2), { current: 2770, max: 4096, charged: 3893, reclaimable: 1123, swap: 300 }, "as before");
+  // version 1: the HP's
+  put(path.join(v1, "memory"), { "memory.usage_in_bytes": `${1348 * MB}\n`, "memory.limit_in_bytes": `${5120 * MB}\n`, "memory.stat": HP_STAT });
+  const hp = read(v1);
+  assert.deepEqual(hp, { current: 1286, max: 5120, charged: 1348, reclaimable: 62, swap: 705 });
+  assert.equal(poolTarget(hp, { most: 1 }), 1, "3,834 MB of room, swap under a quarter of its limit: one primed");
+  assert.deepEqual([old(v1), old(v2)], [null, { current: 2770, max: 4096, charged: 3893, reclaimable: 1123, swap: 300 }]);
+  // …with no swap accounting its stat has no `swap` line: none said, never a failed read
+  put(path.join(v1, "memory"), { "memory.stat": HP_STAT.split("\n").filter((l) => !/^(total_)?swap /.test(l)).join("\n") });
+  assert.deepEqual(read(v1), { current: 1286, max: 5120, charged: 1348, reclaimable: 62, swap: 0 });
+  // a container with no limit of its own is not measured, on either version: «max», or version 1's top of the counter
+  put(path.join(v1, "memory"), { "memory.limit_in_bytes": "9223372036854771712\n" });
+  assert.equal(read(v1), null, "version 1's «no limit»: null, never 8 billion MB of room");
+  put(v2, { "memory.max": "max\n" });
+  assert.equal(read(v2), null, "version 2's «max»");
+  assert.equal(read(none), null, "neither: nothing read");
+  assert.deepEqual(memOf(`${1000 * MB}\n${8191 * 1024 * MB}`), { current: 1000, max: 8191 * 1024, charged: 1000, reclaimable: 0, swap: 0 },
+                   "8 TiB is a limit");
+});
+
+test("the pool's size is never past the machine's own room — the same sum as the container's", async () => {
+  const { machineTarget } = await import("../server.mjs");
+  const at = (avail, most = 1) => machineTarget({ avail }, { most, floor: 500, per: 350 });
+  assert.equal(at(1398), 1, "the HP, 2026-12-23 02:5xZ");
+  assert.deepEqual([at(850), at(849), at(0)], [1, 0, 0], "under the floor and one session's: none");
+  assert.deepEqual([at(7500, 2), at(1300, 3), at(1199, 3)], [2, 2, 1], "the Dell: its most; else what fits");
+  assert.deepEqual([machineTarget({ tight: false }, { most: 2 }), machineTarget(null, { most: 2 })], [2, 2], "not read: the container's count stands");
+  // short by the reaper's own measure (its swap full, as the HP's always is): the room in MemAvailable keeps ONE
+  const tight = (avail, most) => machineTarget({ avail, tight: true, critical: true }, { most, floor: 500, per: 350 });
+  assert.deepEqual([tight(1398, 1), tight(7500, 3), tight(849, 3)], [1, 1, 0], "one, never more — and none under the floor");
+});
+
+const noPriming = (a) => a.log().split("\n").filter((l) => l.includes("pool: no priming"));
+
+test("a pool that primes none says why, once — a container not read, and one with no room", async (t) => {
+  const unread = await adapter("");                                    // the read gave nothing, as the HP's did
+  t.after(unread.stop);
+  const full = await adapter(`${3800 * MB}\n${4096 * MB}`);
+  t.after(full.stop);
+  for (const a of [unread, full]) assert.ok(await a.until(() => noPriming(a).length), "said: " + a.log());
+  await sleep(1800);                                                   // six rounds more
+  for (const a of [unread, full]) assert.ok(!a.calls().some((c) => c.verb === "new"), "none primed");
+  assert.deepEqual(noPriming(unread), ["[bina-claude] pool: no priming — the memory of the app's container (fake-desktop) was not read, " +
+                                       "or it has no limit of its own; a new conversation is a cold one meanwhile"]);
+  assert.deepEqual(noPriming(full), ["[bina-claude] pool: no priming — the app's container has 296 MB of room; a new conversation is a cold one meanwhile"]);
+});
+
+test("the machine under its floor primes none, said once — and one is primed when it has the room again", async (t) => {
+  const mi = path.join(tmp(), "meminfo");
+  machineIs(mi, 700);
+  const a = await adapter(`${1286 * MB}\n${5120 * MB}`, { BINA_CLAUDE_MEMINFO: mi });   // the container has the room
+  t.after(a.stop);
+  assert.ok(await a.until(() => noPriming(a).length), "said: " + a.log());
+  await sleep(1500);
+  assert.ok(!a.calls().some((c) => c.verb === "new"), "none primed under the machine's floor");
+  assert.deepEqual(noPriming(a), ["[bina-claude] pool: no priming — the machine has 700 MB available, under its floor's 500 and one session's 350; " +
+                                  "a new conversation is a cold one meanwhile"]);
+  machineIs(mi, 1398);                                                 // the HP's, 2026-12-23
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "new" && c.nowait)), "primed once it has the room: " + a.log());
+  assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1), a.log());
+  assert.equal(noPriming(a).length, 1, "nothing more said");
+});
+
+// The door's own read, end to end (the reader: with the old read put back in the door every test above still passed —
+// the fake answered MEM whatever it was asked). Here the fake RUNS what it is handed, on a folder laid out as the HP's.
+// Each file is put whole (written aside, then renamed): a round that reads while a test rewrites one never finds it
+// empty — «not read» would land between two reasons a test expects (the reader).
+const cgroupV1 = (dir, usedMb, swapMb = 705) => {
+  fs.mkdirSync(path.join(dir, "memory"), { recursive: true });
+  const put = (name, text) => { const f = path.join(dir, "memory", name); fs.writeFileSync(f + ".new", text); fs.renameSync(f + ".new", f); };
+  put("memory.usage_in_bytes", `${usedMb * MB}\n`);
+  put("memory.limit_in_bytes", `${5120 * MB}\n`);
+  put("memory.stat", `swap ${swapMb * MB}\ninactive_file ${62 * MB}\ntotal_swap ${swapMb * MB}\n`);
+};
+
+test("on an engine of version 1 the door reads the app's container and primes its one — and opens no window of a session's own there", async (t) => {
+  const hp = tmp(), dell = tmp();
+  cgroupV1(hp, 1348);
+  for (const [n, text] of Object.entries({ "memory.current": `${1348 * MB}\n`, "memory.max": `${5120 * MB}\n`, "memory.stat": `inactive_file ${62 * MB}\n` })) fs.writeFileSync(path.join(dell, n), text);
+  const a = await adapter("never asked", { FAKE_CGROUP: hp, BINA_CLAUDE_WINDOW_ROUND_MS: "300" });
+  t.after(a.stop);
+  const v2 = await adapter("never asked", { FAKE_CGROUP: dell, BINA_CLAUDE_WINDOW_ROUND_MS: "300", BINA_CLAUDE_POOL: "0" });
+  t.after(v2.stop);
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "new" && c.nowait)), "one primed on version 1: " + a.log());
+  assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1), a.log());
+  assert.deepEqual((await a.call("/v1/health")).json.pool.memory_mb, { current: 1286, max: 5120, charged: 1348, reclaimable: 62, swap: 705 });
+  assert.equal(noPriming(a).length, 0, a.log());
+  // the windows' round asks version 2's files alone, as it always did: a cap where they are, none on version 1
+  const cap = async (x) => ((await x.call("/v1/health")).json.windows || {}).cap;
+  assert.ok(await v2.until(async () => (await cap(v2)) === 4), "version 2: the windows' cap as before: " + v2.log());
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "mem" && !c.v1)), "the windows' round read, the old way");
+  assert.ok(a.calls().some((c) => c.verb === "mem" && c.v1), "the pool's round read, version 1 too");
+  await sleep(700);                                                    // two rounds more of the windows'
+  assert.equal(await cap(a), 0, "no window of a session's own on version 1: not turned on by this");
+  assert.ok(v2.calls().every((c) => c.verb !== "mem" || !c.v1), "…and with the pool off there, nothing asks the new way");
+});
+
+test("the reason is said anew when it changes, and after a priming came between — the container first, with its swap", async (t) => {
+  const cg = tmp(), mi = path.join(tmp(), "meminfo");
+  cgroupV1(cg, 4824);                                                  // 296 MB of room under its 5,120 (less 62 of cache)
+  machineIs(mi, 700);                                                  // …and the machine under its floor too
+  const a = await adapter("never asked", { FAKE_CGROUP: cg, BINA_CLAUDE_MEMINFO: mi });
+  t.after(a.stop);
+  const lines = () => noPriming(a).map((l) => l.replace("[bina-claude] pool: no priming — ", ""));
+  const COLD = "; a new conversation is a cold one meanwhile";
+  const BOX = "the app's container has 358 MB of room and 705 MB in swap" + COLD;
+  const MACHINE = "the machine has 700 MB available, under its floor's 500 and one session's 350" + COLD;
+  assert.ok(await a.until(() => lines().length === 1), a.log());
+  assert.deepEqual(lines(), [BOX], "both short: the container is said, the nearer one");
+  cgroupV1(cg, 1348);                                                  // the container has the room; the machine not yet
+  assert.ok(await a.until(() => lines().length === 2), "another reason is said: " + a.log());
+  assert.deepEqual(lines(), [BOX, MACHINE]);
+  await sleep(1200);
+  assert.ok(!a.calls().some((c) => c.verb === "new"), "none primed meanwhile");
+  machineIs(mi, 1398);                                                 // the machine has the room: one is primed
+  assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1), a.log());
+  assert.equal(lines().length, 2, "nothing more was said on the way to the priming: " + a.log());
+  machineIs(mi, 700);                                                  // …short again, and the primed one is taken
+  const made = await a.call("/v1/sessions", { text: "hello from the owner" });
+  assert.equal(made.status, 201, JSON.stringify(made.json) + a.log());
+  assert.ok(await a.until(() => lines().length === 3, 15000), "said again, after the priming: " + a.log());
+  assert.deepEqual(lines(), [BOX, MACHINE, MACHINE]);
+  assert.equal(a.calls().filter((c) => c.verb === "new").length, 1, "and none primed under the floor");
+});
+
+test("with one primed of a pool of two, the reason is said without «a cold one meanwhile»", async (t) => {
+  const mi = path.join(tmp(), "meminfo");
+  machineIs(mi, 1199);                                                 // the machine fits one: 699 MB over its floor
+  const a = await adapter(`${1286 * MB}\n${5120 * MB}`, { BINA_CLAUDE_POOL: "2", BINA_CLAUDE_MEMINFO: mi });
+  t.after(a.stop);
+  assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1), a.log());
+  await sleep(1200);
+  assert.deepEqual([a.calls().filter((c) => c.verb === "new").length, noPriming(a).length], [1, 0], "one fits, one primed, nothing to say");
+  machineIs(mi, 700);                                                  // …and now not even one more
+  assert.ok(await a.until(() => noPriming(a).length), a.log());
+  assert.deepEqual(noPriming(a), ["[bina-claude] pool: no priming — the machine has 700 MB available, under its floor's 500 and one session's 350"]);
 });

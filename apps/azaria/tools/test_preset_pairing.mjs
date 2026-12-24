@@ -2,7 +2,7 @@
 // written only where the harness's `agent-presets` section is absent, and taken back only if this writer wrote
 // it. Part 1 reads `presetPairing` out of llm-routes.mjs itself (the file runs a pass on import) and checks the
 // decision. Part 2 runs `llm-routes.mjs --once` on throwaway settings documents, where the harness's YAML
-// library can be loaded (the bina-ds image). Where it cannot, part 1 still runs, and the test then ends the
+// library can be loaded (the azaria image). Where it cannot, part 1 still runs, and the test then ends the
 // way G72 reads as NOT RUN («No module named 'yaml'», exit 1) — never as a pass of a writer it did not run.
 // Run: node test_preset_pairing.mjs   (exit 1 on a failed check; G72 runs it).
 import fs from "node:fs";
@@ -35,7 +35,7 @@ const check = (got, want, what) => {
 };
 
 // ── part 1: the decision ─────────────────────────────────────────────────────────────────────────
-check(LOCAL_PRESET, "azaria-local", "the local preset is the one apps/bina-ds/presets/ ships");
+check(LOCAL_PRESET, "azaria-local", "the local preset is the one apps/azaria/presets/ ships");
 check(fs.existsSync(path.join(HERE, "..", "presets", LOCAL_PRESET, "agent.cordis.yml")), true, "…and it is there");
 check(presetPairing("dgo-ollama-local", undefined, false, true), "set", "Exampleu: local default, no preset chosen → set");
 check(presetPairing("dgo-ollama-dell", undefined, false, true), "set", "a linked office's Ollama is local too");
@@ -68,7 +68,7 @@ function yamlReachable() {
 }
 const writerRuns = yamlReachable();
 if (!writerRuns) {
-  console.log("part 2 not run here: the harness's YAML library is not on this machine (the bina-ds image has it)");
+  console.log("part 2 not run here: the harness's YAML library is not on this machine (the azaria image has it)");
 } else {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "pairing-"));
   const office = fs.mkdtempSync(path.join(os.tmpdir(), "pairing-office-"));
@@ -137,7 +137,7 @@ if (!writerRuns) {
 if (failed) { console.error(`${failed} check(s) failed`); process.exit(1); }
 if (!writerRuns) {
   // G72's word for a test that needs what only its image has: NOT RUN, never a pass
-  console.error("No module named 'yaml' — part 1 passed; part 2 (the writer) runs in the bina-ds image");
+  console.error("No module named 'yaml' — part 1 passed; part 2 (the writer) runs in the azaria image");
   process.exit(1);
 }
 console.log("all checks passed");

@@ -3,6 +3,7 @@
 
     dgo version [--json]                    → scripts/version.py show --project <compose project> [--json]
     scripts/version.py record --since <epoch> --project <p> [--head <sha>] [<image ref>…]   (lib.sh, after a build)
+    scripts/version.py made --service <s> --image <ref> --sum <sum> -- <path>…   (lib.sh build_turn_keep, DGO-4086)
 
 THE THREE LAYERS, in the order they are asked:
   1. the public release, the one a stranger installs: the newest v* tag of the `public` remote (best effort, 5 s);
@@ -344,7 +345,35 @@ def put_text(p: Path, text: str) -> bool:
     return True
 
 
-def record(repo: Path, since: float, project: str, refs: list[str], head: str = "") -> int:
+def made(repo: Path, service: str, image: str, total: str, paths: list[str]) -> str:
+    """The id of an image on this engine built from exactly what the checkout holds now under `paths`, or «» when none
+    is KNOWN to be. An entry's `proofs` (record, below) say from which commit's content and by which build definition;
+    an entry from before the proofs stands in only when the whole checkout was clean and the definition takes no args
+    (`total` ends in «+» when it does). The image the name is on comes first, then the newest."""
+    def holds(proof: dict) -> bool:
+        commit = str(proof.get("commit") or "")
+        return proof.get("build") == total and bool(re.fullmatch(r"[0-9a-f]{40}", commit)) \
+            and run(["git", "-C", str(repo), "diff", "--quiet", commit, "--", *paths])[0] == 0
+
+    fresh = run(["git", "-C", str(repo), "ls-files", "--others", "--exclude-standard", "--", *paths]) if paths else (1, "")
+    if fresh[0] != 0 or fresh[1].strip():
+        return ""
+
+    def bare(ref: str) -> str:
+        return ref[:-len(":latest")] if ref.endswith(":latest") else ref
+    rec, now = load_record(repo), docker("image", "inspect", "-f", "{{.Id}}", image)
+    mine = {i: e for i, e in rec.items() if isinstance(e, dict) and
+            (bare(str(e.get("image") or "")) == bare(image) if e.get("image") else e.get("service") == service)}
+    for iid in sorted(mine, key=lambda i: (now[0] == 0 and i == now[1].strip(), str(mine[i].get("built"))), reverse=True):
+        e = mine[iid]
+        old = [{"commit": e.get("commit"), "build": total}] if e.get("dirty") is False and not total.endswith("+") else []
+        if any(holds(p) for p in e.get("proofs", old) if isinstance(p, dict)) \
+                and docker("image", "inspect", "-f", "{{.Id}}", iid)[0] == 0:
+            return iid
+    return ""
+
+
+def record(repo: Path, since: float, project: str, refs: list[str], head: str = "", proofs: dict | None = None) -> int:
     rc, out = docker("image", "ls", "-q", "--no-trunc", "--filter", f"label=com.docker.compose.project={project}")
     if rc != 0:
         raise RuntimeError("the engine did not list the images")
@@ -355,18 +384,22 @@ def record(repo: Path, since: float, project: str, refs: list[str], head: str = 
     if not objs:
         raise RuntimeError(f"the engine described none of the {len(cand)} image(s) it listed")
     rec = load_record(repo)
+    # the proof of a name just built (lib.sh build_in_turn): the commit whose content its files held before the build
+    # and after it, and the sum of its build definition; None when they held edits
+    said = {str(o.get("Id")): {"commit": head, "build": v} if v and head else None
+            for o in objs for r, v in (proofs or {}).items() if {r, r + ":latest"} & set(o.get("RepoTags") or [])}
     new = {}
     for o in objs:
         iid, tags = str(o.get("Id") or ""), o.get("RepoTags") or []
         if not iid or iid in rec or iid in new:
             continue
         when = created_epoch(str(o.get("Created") or ""))
-        if when is None or when < since - SLACK_S:
-            continue                                   # a cache hit, or an image from before this build
+        if when is None or (when < since - SLACK_S and not said.get(iid)):
+            continue                                   # a cache hit, or an image from before this build — unless proven
         new[iid] = {"built": dt.datetime.fromtimestamp(when, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     "service": str(labels(o).get("com.docker.compose.service") or ""),
                     "image": str(tags[0]) if isinstance(tags, list) and tags else ""}
-    if not new:
+    if not new and all(p is None or p in rec.get(i, {}).get("proofs", []) for i, p in said.items()):
         return 0
     off = office(repo)
     if head and off["commit"] != head:
@@ -379,6 +412,9 @@ def record(repo: Path, since: float, project: str, refs: list[str], head: str = 
     alive = set(out.split()) if rc == 0 else set()
     rec = load_record(repo)                            # read again, just before the write: what another build added
     rec.update({i: e for i, e in new.items() if i not in rec})
+    for i, p in said.items():                          # one image may be the build of several commits: the last few stay
+        if i in rec and (p or i in new):               # a cache hit over edits takes no earlier proof away
+            rec[i]["proofs"] = ([q for q in rec[i].get("proofs", []) if q != p] + ([p] if p else []))[-5:]
     if alive:                                          # an image the engine no longer has keeps no entry
         rec = {i: e for i, e in rec.items() if i in alive or i in new}
     p, data = record_path(repo), repo / "data"
@@ -392,8 +428,9 @@ def record(repo: Path, since: float, project: str, refs: list[str], head: str = 
                       indent=1, sort_keys=True, ensure_ascii=False) + "\n"
     put_text(p, text)
     _chown_like(p, data)
-    print(f"[dgo] version record: {len(new)} image(s) built at {off['version']} (data/versions/images.json)",
-          file=sys.stderr)
+    if new:
+        print(f"[dgo] version record: {len(new)} image(s) built at {off['version']} (data/versions/images.json)",
+              file=sys.stderr)
     return 0
 
 
@@ -469,12 +506,22 @@ def main(argv: list[str]) -> int:
     r.add_argument("--project", required=True)
     r.add_argument("--head", default="", help="the commit HEAD was at when the build began")
     r.add_argument("--repo", default=str(REPO), help=argparse.SUPPRESS)
+    r.add_argument("--proof", action="append", default=[], metavar="REF=SUM", help="the sum of its build definition; empty: edited")
     r.add_argument("images", nargs="*")
+    m = sub.add_parser("made")
+    m.add_argument("--service", required=True)
+    m.add_argument("--image", required=True)
+    m.add_argument("--sum", required=True)
+    m.add_argument("--repo", default=str(REPO), help=argparse.SUPPRESS)
+    m.add_argument("paths", nargs="+")
     a = ap.parse_args(argv)
     repo = Path(a.repo)
+    if a.cmd == "made":
+        print(made(repo, a.service, a.image, a.sum, a.paths))
+        return 0
     if a.cmd == "record":
         try:
-            return record(repo, a.since, a.project, a.images, a.head)
+            return record(repo, a.since, a.project, a.images, a.head, dict(x.rsplit("=", 1) for x in a.proof if "=" in x))
         except Exception as e:                         # noqa: BLE001 — a record never fails the build that made it
             print(f"[dgo] version record not written: {e} — the build stands", file=sys.stderr)
             return 0

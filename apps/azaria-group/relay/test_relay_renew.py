@@ -299,7 +299,7 @@ class AnswererTests(unittest.TestCase):
         self.assertFalse(a.refused(why), "…under the same gap as every renewal")
 
     def test_a_message_the_door_queues_into_a_wedged_session_does_not_put_its_cure_off(self):
-        # a wedged bina-ds session still «takes» a prompt (202, queued) and ok() clears the Answerer's clock: the
+        # a wedged azaria session still «takes» a prompt (202, queued) and ok() clears the Answerer's clock: the
         # owner writing every few minutes must not keep it wedged for ever (the second reader)
         why = 'the agent door: the session runs no turn and holds 3 queued message(s), since 12:02 UTC at least ' \
               '"code":"wedged"'
@@ -464,7 +464,7 @@ class AnswererTests(unittest.TestCase):
         bina_ds = 'the agent door did not take the message: HTTP 404 {"error":"no session s-1","code":"session"}'
         a.refused(bina_ds)
         self.clock.t += 600
-        self.assertTrue(a.refused(bina_ds), "bina-ds's own «no session <id>» is")
+        self.assertTrue(a.refused(bina_ds), "azaria's own «no session <id>» is")
 
     def test_renewals_that_take_nothing_double_the_gap(self):
         a = self.make()
@@ -1141,20 +1141,20 @@ class StageTwoTests(unittest.TestCase):
 
     def test_a_route_opens_its_session_on_the_door_that_keeps_a_catalog(self):
         """Examplen's office, msg 22 (2026-12-03): its group answers through Claude Desktop, whose door lists no providers,
-        so every «@ds» fell to the answerer and waited about an hour — a route goes to bina-ds there."""
+        so every «@ds» fell to the answerer and waited about an hour — a route goes to azaria there."""
         env = {k: os.environ.get(k) for k in ("AGENT_URL", "ROUTE_AGENT_URL")}
         saved = relay_group._resolves
         try:
             os.environ.pop("ROUTE_AGENT_URL", None)
             relay_group._resolves = lambda host: True
             os.environ["AGENT_URL"] = "http://bina-claude:3082"
-            self.assertEqual(relay_group.route_door(), ("http://bina-ds:3081", "bina-ds"))
-            relay_group._resolves = lambda host: False                       # an office that runs no bina-ds
+            self.assertEqual(relay_group.route_door(), ("http://azaria:3081", "azaria"))
+            relay_group._resolves = lambda host: False                       # an office that runs no azaria
             self.assertEqual(relay_group.route_door(), ("http://bina-claude:3082", ""), "its own door, as before")
-            os.environ["AGENT_URL"] = "http://bina-ds:3081/"
-            self.assertEqual(relay_group.route_door(), ("http://bina-ds:3081", ""), "the answerer's own token")
-            os.environ["ROUTE_AGENT_URL"] = "http://bina-ds-2:3081/"
-            self.assertEqual(relay_group.route_door(), ("http://bina-ds-2:3081", "bina-ds-2"))
+            os.environ["AGENT_URL"] = "http://azaria:3081/"
+            self.assertEqual(relay_group.route_door(), ("http://azaria:3081", ""), "the answerer's own token")
+            os.environ["ROUTE_AGENT_URL"] = "http://azaria-2:3081/"
+            self.assertEqual(relay_group.route_door(), ("http://azaria-2:3081", "azaria-2"))
         finally:
             relay_group._resolves = saved
             for k, v in env.items():
@@ -1181,13 +1181,13 @@ class StageTwoTests(unittest.TestCase):
         try:
             os.environ["RELAY_AGENT_SERVICE"] = "bina-claude"
             os.environ["DGO_AGENT_TOKEN"] = "THE-ANSWERERS"
-            self.assertEqual(relay_group.agent_token("", "bina-ds"), "DS-T0K")
-            self.assertTrue(asked[0].endswith("/api/agent-token/bina-ds"))
+            self.assertEqual(relay_group.agent_token("", "azaria"), "DS-T0K")
+            self.assertTrue(asked[0].endswith("/api/agent-token/azaria"))
             self.assertEqual(relay_group.agent_token(""), "THE-ANSWERERS", "the answerer's own stays its own")
-            relay_group.agent_token("", "bina-ds")
+            relay_group.agent_token("", "azaria")
             self.assertEqual(len(asked), 1, "kept five minutes in memory, apart from the answerer's")
-            relay_group.forget_token("bina-ds")
-            relay_group.agent_token("", "bina-ds")
+            relay_group.forget_token("azaria")
+            relay_group.agent_token("", "azaria")
             self.assertEqual(len(asked), 2, "a door that refused it (401) is asked again")
         finally:
             relay_group.urllib.request.urlopen, relay_group.own_container_id = saved, saved_cid

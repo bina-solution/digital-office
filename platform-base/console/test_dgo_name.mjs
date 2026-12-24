@@ -80,6 +80,20 @@ check("no «זהות» on this DGO: the record's name", r.line, "הלשכה הד
 r = await boot({});
 check("neither: the bare product name, in Hebrew and in English", [r.line, r.other], ["הלשכה הדיגיטלית", "Digital Office"]);
 
+// the wizard's name field left empty: the record holds the product's name, which is nobody's (a phone, DGO-3605)
+r = await boot({ office: { name: "הלשכה הדיגיטלית" } });
+check("the product's own name in the record is no name", [r.first, r.line, r.other],
+  ["הלשכה הדיגיטלית", "הלשכה הדיגיטלית", "Digital Office"]);
+r = await boot({ office: { name: "The Digital Office" }, en: true });
+check("…nor in English", r.line, "Digital Office");
+r = await boot({ office: { name: "הלשכה הדיגיטלית" }, brand: { name: "דוגמה" } });
+check("…and it does not hide the business «זהות» holds", r.line, "הלשכה הדיגיטלית של דוגמה");
+r = await boot({ office: { name: "הלשכה הדיגיטלית של דני" }, stored: JSON.stringify({ mine: "הלשכה הדיגיטלית" }) });
+check("…a kept one is drawn bare too, and a name that is already the whole line is the line", [r.first, r.line],
+  ["הלשכה הדיגיטלית", "הלשכה הדיגיטלית של דני"]);
+r = await boot({ office: { name: "Willi's Digital Office" }, en: true });
+check("…in English too", r.line, "Willi's Digital Office");
+
 // «זהות» asked and silent (null), the console's server down, or its answer not JSON
 r = await boot({ office: { name: "דוגמה" }, brand: null });
 check("«זהות» silent: the record's name still stands", r.line, "הלשכה הדיגיטלית של דוגמה");

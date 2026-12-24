@@ -31,15 +31,15 @@ import (
 
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/adb"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/ci"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/compiler"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/console"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/edge"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/engine"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/machine"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/native"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/serve"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/store"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/versions"
+	serve "github.com/bina-solution/digital-office/platform-base/app-management/core"
+	console "github.com/bina-solution/digital-office/platform-base/console/core"
+	edge "github.com/bina-solution/digital-office/platform-base/traefik/core"
+	"github.com/bina-solution/digital-office/platform/golib/compiler"
 )
 
 var version = "dev" // -ldflags "-X main.version=…"
@@ -59,7 +59,7 @@ type invocation struct {
 	why    string
 }
 
-// nativeVerbs are the compiler verbs answered in-process (packaging/dgo/internal/compiler), each
+// nativeVerbs are the compiler verbs answered in-process (platform/golib/compiler), each
 // diff-tested against reconcile.py, each given the arguments after its name to read as reconcile.py
 // reads them. DGO_COMPILER=python delegates them to Python again — the plan's per-verb rollback, so
 // a wrong answer is one environment variable away from the old one.

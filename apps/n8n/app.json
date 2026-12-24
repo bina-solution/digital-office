@@ -116,19 +116,45 @@
       "services": ["n8n-postgres"],
       "title": {"he": "בסיס נתונים נפרד לאוטומציות", "en": "n8n's own Postgres"},
       "summary": {
-        "he": "משרד חדש שומר את בסיס הנתונים של n8n בבסיס הנתונים של הפלטפורמה — מסד ומשתמש משלו, שרת אחד וגיבוי אחד. משרד שכבר מריץ אותו שומר עליו, וכל עוד data/n8n/db מחזיק את בסיס הנתונים הוא רץ, מה שלא ייכתב במצב — עד שהעברה (dump/restore) תיכתב ותוכח.",
-        "en": "A new office keeps n8n's database on the platform's sql provider — a database and a role of its own, one server and one backup. An office that runs this part keeps it, and while data/n8n/db holds the database it runs whatever the state says — until a dump/restore step is written and proven."
+        "he": "לשכה חדשה שומרת את בסיס הנתונים של n8n בבסיס הנתונים של הפלטפורמה — מסד ומשתמש משלו, שרת אחד וגיבוי אחד. לשכה שכבר מריצה אותו שומרת עליו, וכל עוד data/n8n/db מחזיק את בסיס הנתונים הוא רץ, מה שלא ייכתב במצב — עד שהעברה (dump/restore) תיכתב ותוכח.",
+        "en": "A new DGO keeps n8n's database on the platform's sql provider — a database and a role of its own, one server and one backup. A DGO that runs this part keeps it, and while data/n8n/db holds the database it runs whatever the state says — until a dump/restore step is written and proven."
       },
       "stores": ["data/n8n/db"],
       "when_off": {"alias": {"host": "n8n-postgres", "capability": "sql"}}
+    },
+    {
+      "id": "n8n-queue",
+      "services": [
+        "n8n-webhook",
+        "n8n-worker-1",
+        "n8n-worker-1-runners"
+      ],
+      "title": {
+        "he": "תור אוטומציות: עובד ומקבל webhooks נפרדים",
+        "en": "n8n's queue: a worker and a webhook receiver of their own"
+      },
+      "summary": {
+        "he": "לשכה חדשה מריצה את n8n כתהליך אחד עם הרץ שלו: הוא מריץ את האוטומציות וגם עונה ל-webhooks, וזה מספיק למאות הרצות ביום. כשיש עומס, מדליקים את התור: dgo apps enable n8n-queue, ואחריו, אם צריך, עובד שני.",
+        "en": "A new office runs n8n as one process with its runner: it runs the automations and answers the webhooks itself, which carries hundreds of executions a day. Under load the queue is a setting: dgo apps enable n8n-queue, and after it, when needed, the second worker."
+      },
+      "when_off": {
+        "answers": {
+          "service": "n8n",
+          "for": "n8n-webhook",
+          "env": {
+            "EXECUTIONS_MODE": "regular",
+            "N8N_CONCURRENCY_PRODUCTION_LIMIT": "${N8N_WORKER_CONCURRENCY:-8}"
+          }
+        }
+      }
     },
     {
       "id": "n8n-worker-2",
       "services": ["n8n-worker-2", "n8n-worker-2-runners"],
       "title": {"he": "עובד אוטומציות שני", "en": "n8n's second worker"},
       "summary": {
-        "he": "משרד חדש מריץ עובד אחד ואת הרץ שלו — אין לו תור. עובד שני הוא הגדרה: dgo apps enable n8n-worker-2.",
-        "en": "A new office runs one worker and its runner — it has no backlog. A second worker is a setting: dgo apps enable n8n-worker-2."
+        "he": "עוד עובד ורץ על אותו תור, ללשכה שהעובד הראשון שלה לא מספיק. צריך את התור דלוק: dgo apps enable n8n-queue n8n-worker-2.",
+        "en": "One more worker and runner on the same queue, for an office whose first worker does not keep up. It needs the queue on: dgo apps enable n8n-queue n8n-worker-2."
       }
     }
   ],

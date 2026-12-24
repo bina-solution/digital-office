@@ -39,6 +39,7 @@ const BINA_ICONS = {
   layers:    '<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
   refresh:   '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   clock:     '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  calendar:  '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
   link:      '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   plus:      '<path d="M5 12h14"/><path d="M12 5v14"/>',
   trash:     '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
@@ -1420,12 +1421,16 @@ function dgoNames() {
   });
   return _dgoNamesP;
 }
+// The wizard writes the product's own name when its name field is left empty (install.js), and the line would then say
+// «הלשכה הדיגיטלית של הלשכה הדיגיטלית» — read off a phone's first start (DGO-3605). That name is nobody's.
+const DGO_BARE = /^\s*(הלשכה הדיגיטלית|(the )?digital office|dgo)\s*$/i;
 function dgoName(n) {
-  const str = (v) => (typeof v === "string" ? v : "");
+  const str = (v) => (typeof v === "string" && !DGO_BARE.test(v) ? v : "");
   return str(n.mine) || (SHELL_LANG.en() ? str(n.en) || str(n.he) : str(n.he) || str(n.en));
 }
 function dgoLine(name) {
   if (!name) return t("הלשכה הדיגיטלית", "Digital Office");
+  if (/^\s*הלשכה הדיגיטלית\s|\sdigital office\s*$/i.test(name)) return name;   // already the whole line
   return t(`הלשכה הדיגיטלית של ${name}`, `${name}${/s$/i.test(name) ? "'" : "'s"} digital office`);
 }
 // On a phone the line over it is the day, as the simulation's At a Glance (style.css shows `.vt-date` there only).
@@ -1454,6 +1459,12 @@ function homeTitle() {
 // too since 454095d14 (apps/drive/static/js/recorder.js, the camera the person faces, saved to «קבצים» as a sound
 // is) and answers `/video` as it answers `/go`. A recorder of an office that has not followed yet opens on its list.
 const HOME_BAR_AGENT = "bina";
+// THE RECORDER, by its kind too (msg 7651: «למה לא מופיע כמו בלשכה של השרת ?»): `tab` is read from THIS office's copy
+// of the app's manifest, and a phone carries the manifests of what it runs only — the recorder it is given by another DGO
+// came with no `tab`, stood in the dock below, and the bar over it had no mic and no camera. The app that asks for the
+// centre comes first; with none, the recorder the dock already shows.
+const HOME_BAR_RECORDER = "recorder";
+const recorderOf = (tiles) => tiles.find((m) => m.tab === "center") || tiles.find((m) => kindOf(m) === HOME_BAR_RECORDER) || null;
 // AZARIA'S OWN MARK leads the bar that talks to him (DGO-2994, msg 3966: «בעצם למעלה זה מושלם ולמטה זה צריך להיות
 // הסמל של עזריה»): his standing line, digital-office/brand/logo-2026-12/svg/azaria-official-inline.svg. The office's mark
 // stays beside its name at the top. In the bar it has no ground and is the size of the bar's icons (style.css .hb-mark).
@@ -1462,7 +1473,7 @@ const AZARIA_MARK = '<svg viewBox="215 215 570 570" aria-hidden="true" focusable
 function homeBar(kinds) {
   const agent = (kinds.find((e) => kindOf(e.tile) === HOME_BAR_AGENT) || {}).tile;
   if (!agent) return "";
-  const rec = kinds.map((e) => e.tile).find((m) => m.tab === "center");
+  const rec = recorderOf(kinds.map((e) => e.tile));
   const who = esc(modName(agent)), recName = rec ? esc(modName(rec)) : "";
   const voice = t(`הקלטה קולית ל${who}`, `Voice message to ${who}`), video = t(`סרטון ל${who}`, `Video to ${who}`);
   return `<div class="hbar"><div class="hb-pill" role="group" aria-label="${t(`${who} מהמסך הראשי`, `${who} from the home screen`)}">` +
@@ -1619,7 +1630,7 @@ const themeDark = () => {
   return t ? t === "midnight" : matchMedia("(prefers-color-scheme: dark)").matches;
 };
 function shadeTiles() {
-  const tiles = homeTiles(), az = tiles.find((m) => kindOf(m) === "bina"), go = tiles.find((m) => m.tab === "center");
+  const tiles = homeTiles(), az = tiles.find((m) => kindOf(m) === "bina"), go = recorderOf(tiles);
   return [
     { k: "theme", icon: "palette", name: t("עיצוב כהה", "Dark theme"), on: themeDark() },
     { k: "focus", icon: "monitor", name: t("מסך מלא", "Full screen"), on: focusOn() },
@@ -2574,13 +2585,13 @@ function frameAllowInto(f, url) {
 // converted in SOURCE too; a build of them older than that would simply not report its route, and any
 // `dgo run`/`dgo update` rebuilds them from source.
 
-// Reachable only when /api/modules answered with nothing — a shell whose registry is empty or whose
-// backend is still starting. Better an honest empty state than a blank content pane.
+// Nothing to draw: the home's own card — which says whether the list did not arrive, and why, or the office has no app —
+// with its «נסה שוב». A second card stood here that said «empty» of a failed read too, and gave no way on (DGO-4040).
 function renderNoModules() {
   setActive(null); setViewTitle(null);
   showContent();
-  $("#content").innerHTML = `<div class="wcard"><h3>אין מסכים זמינים</h3>` +
-    `<div class="sub">רשימת היישומים חזרה ריקה. ודאו שהשירותים פועלים, ורעננו את הדף.</div></div>`;
+  $("#content").innerHTML = emptyRegistryCard();
+  wireRegistryAgain();
 }
 
 /* The address asks for a screen this office does not have — an app it does not run, or an id from

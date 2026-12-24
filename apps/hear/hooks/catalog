@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: catalog [--lang he|en] [--json] — every speech model researched for Hebrew and English: size, WER, speed, whether it
+#: runs here, its state, and the model chosen for each role (DGO-4034):  ./dgo hear catalog --lang he
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh"
+hear_cli catalog "$@"

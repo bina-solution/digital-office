@@ -70,6 +70,10 @@
           </button>
           <span class="foot-note" id="limits"></span>
         </div>
+        <div class="draft" id="draft" hidden aria-live="polite">
+          <div class="draft-h"><span class="draft-dot" aria-hidden="true"></span><span id="draft-t">טיוטה חיה</span><span class="mono" id="draft-m"></span></div>
+          <div class="draft-x" id="draft-x"></div>
+        </div>
       </form>
     </section>
 
@@ -79,6 +83,22 @@
       <p class="pg-hint">מודל נטען לזיכרון כשמגיעה עבודה, ומשתחרר אחרי כמה דקות בלי עבודה. רק אחד עובד בכל רגע; השאר מחכים בתור.</p>
     </section>
   </div>
+
+  <section class="pg-card" aria-labelledby="cat-h" id="catalog">
+    <div class="pg-cardhead"><h2 id="cat-h">מאגר המודלים</h2><span class="cat-upd" id="cat-upd"></span></div>
+    <p class="cat-sub">כל מודלי התמלול הפתוחים לעברית ולאנגלית, עם גודל, דיוק ומהירות. «בחר» מוריד את המודל ומעביר אליו את
+      השפה; הגדולים נשארים. מודל זורם כותב את המילים בזמן ההקלטה, והמודל המדויק כותב את הנוסח הסופי אחריו.</p>
+    <div class="chosen" id="chosen" aria-live="polite"></div>
+    <div class="cat-filter" role="tablist" aria-label="סינון המאגר" id="cat-filter">
+      <button type="button" role="tab" data-f="he" aria-selected="true">עברית</button>
+      <button type="button" role="tab" data-f="en" aria-selected="false">אנגלית</button>
+      <button type="button" role="tab" data-f="live" aria-selected="false">זמן אמת</button>
+      <button type="button" role="tab" data-f="all" aria-selected="false">הכול</button>
+    </div>
+    <div class="cat" id="cat" role="list" aria-live="polite"></div>
+    <p class="pg-hint">אחוז שגיאות במילים (WER) — כמה מהמילים יצאו שגויות, פחות זה טוב. «פודקאסט» ו«הודעות קוליות» הם
+      מערכי הבדיקה של ivrit.ai; מהירות «נמדד אצלנו» היא על ליבה אחת של המחשב שמתמלל.</p>
+  </section>
 
   <section class="pg-card" aria-labelledby="jobs-h">
     <div class="pg-cardhead"><h2 id="jobs-h">תמלולים אחרונים</h2></div>

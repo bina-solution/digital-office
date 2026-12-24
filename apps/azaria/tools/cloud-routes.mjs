@@ -10,7 +10,7 @@
 // any of them, so a provider nobody had typed in did not exist.
 //
 // WHAT. The harness's pi-ai adapter ships pi-ai's catalog (`providers/data/<provider>.json` in the
-// adapter's own @earendil-works/pi-ai): measured 2026-12-20 on bina-ds-hp, 18 Anthropic models (claude-
+// adapter's own @earendil-works/pi-ai): measured 2026-12-20 on azaria-hp, 18 Anthropic models (claude-
 // opus-5-5, claude-fable-5-2, claude-sonnet-5-5, claude-haiku-5-5 …), 23 Google, 44 OpenAI. A harness
 // update brings the newer catalog. Each row of CLOUD below is one route, filled on every pass of
 // tools/llm-routes.mjs:

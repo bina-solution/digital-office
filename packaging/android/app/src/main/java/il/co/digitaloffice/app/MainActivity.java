@@ -44,7 +44,11 @@ import java.net.URL;
  */
 public class MainActivity extends Activity {
 
-    static final String CONSOLE = "http://console.localhost:8080";
+    /** This phone's edge, as the app itself reaches it: the phone's resolver knows localhost, not console.localhost. */
+    private static final String EDGE = "http://127.0.0.1:8080";
+    private static final String CONSOLE_HOST = "console.localhost:8080";
+    /** The console as the WebView opens it (it resolves *.localhost itself). */
+    static final String CONSOLE = "http://" + CONSOLE_HOST;
 
     private static volatile boolean unpacking;   // one unpack, whichever screen started it
     private static volatile int percent = -1;
@@ -157,9 +161,7 @@ public class MainActivity extends Activity {
                 // prepare hook prints a one-time link on the console. Once the owner exists the same link
                 // leads on to the console, so an old line costs one redirect and nothing else.
                 String setup = firstRunLink(tail(EngineService.console(MainActivity.this), 4 << 20));
-                startActivity(new Intent(MainActivity.this, OfficeActivity.class)
-                        .putExtra(OfficeActivity.URL, setup != null ? setup : CONSOLE)
-                        .putExtra(OfficeActivity.NAME, getString(R.string.app_name)));
+                OfficeActivity.show(MainActivity.this, setup != null ? setup : CONSOLE);
                 finish();   // the app is the office: back from it leaves the app, the engine keeps running
                 return;
             }
@@ -235,8 +237,7 @@ public class MainActivity extends Activity {
      */
     private void core() {
         if (ready) {
-            startActivity(new Intent(this, OfficeActivity.class).putExtra(OfficeActivity.URL, coreLink())
-                    .putExtra(OfficeActivity.NAME, getString(R.string.app_name)));
+            OfficeActivity.show(this, coreLink());
             finish();   // the app is the office: back from it leaves the app, the core keeps running
             return;
         }
@@ -320,8 +321,8 @@ public class MainActivity extends Activity {
     static boolean signInAnswers() {
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL("http://127.0.0.1:8080/").openConnection(Proxy.NO_PROXY);
-            c.setRequestProperty("Host", "console.localhost:8080");
+            c = (HttpURLConnection) new URL(EDGE + "/").openConnection(Proxy.NO_PROXY);
+            c.setRequestProperty("Host", CONSOLE_HOST);
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(3000);
             c.setReadTimeout(5000);
@@ -339,8 +340,8 @@ public class MainActivity extends Activity {
         try {
             // the phone's resolver knows localhost, not console.localhost: the address, and the office's host
             // NO_PROXY: a Wi-Fi proxy would take 127.0.0.1 elsewhere
-            c = (HttpURLConnection) new URL("http://127.0.0.1:8080/").openConnection(Proxy.NO_PROXY);
-            c.setRequestProperty("Host", "console.localhost:8080");
+            c = (HttpURLConnection) new URL(EDGE + "/").openConnection(Proxy.NO_PROXY);
+            c.setRequestProperty("Host", CONSOLE_HOST);
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(3000);
             c.setReadTimeout(5000);

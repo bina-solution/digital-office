@@ -1190,6 +1190,13 @@ button.pg-live{cursor:pointer}
 .jn-qrwrap canvas{width:min(320px,72vw)!important;height:auto!important;border-radius:10px;border:1px solid var(--line);transition:opacity .4s}
 .jn-ok{position:absolute;inset:0;display:grid;place-items:center;color:var(--ok)}
 .jn-pc .jn-steps{justify-self:stretch;max-width:440px;width:100%;margin-inline:auto}
+.jn-gives{justify-self:stretch;max-width:440px;width:100%;margin-inline:auto;border-top:1px solid var(--line);padding-top:6px;box-sizing:border-box}
+.jn-give{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:44px;font-size:14px;line-height:20px}
+.jn-apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:2px 10px;padding:4px 0 10px}
+#phoneGives{grid-template-columns:minmax(0,1fr);width:max-content;max-width:100%;margin:6px auto}
+.jn-apps .jn-held{grid-column:1/-1;color:var(--muted);font-size:12.5px;padding-top:8px;border-top:1px solid var(--line)}
+.jn-apps label{display:flex;gap:8px;align-items:center;min-height:40px;font-size:14px;text-align:start}
+.jn-apps input{width:18px;height:18px;flex:none}
 .jn-state{font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:8px;text-align:center}
 .jn-state[data-ok="1"]{color:var(--ink)}
 .jn-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--sky);animation:jn-beat 1.4s infinite}
@@ -1310,13 +1317,21 @@ button.pg-live{cursor:pointer}
       <li><span data-lang-he="מכוונים את המצלמה לקוד שכאן." data-lang-en="Point the camera at the code here.">מכוונים את המצלמה לקוד שכאן.</span></li>
     </ol>
     <div class="jn-state" id="hubState" aria-live="polite"></div>
+    <!-- what the code opens, said and chosen before it is scanned (DGO-4050) -->
+    <div class="jn-gives" id="hubGives">
+      <div class="jn-give"><b data-lang-he="הטלפון יקבל" data-lang-en="The phone gets">הטלפון יקבל</b><span id="hubGets"></span>
+        <button class="btn ghost sm" id="btnHubChoose" type="button" data-lang-he="בחירה" data-lang-en="Choose">בחירה</button></div>
+      <div class="jn-apps hidden" id="hubApps"></div>
+      <div class="jn-give"><b data-lang-he="הלשכה תקבל" data-lang-en="The DGO gets">הלשכה תקבל</b>
+        <span data-lang-he="את מה שתאשרו בטלפון, אחרי הסריקה." data-lang-en="What you allow on the phone, after the scan.">את מה שתאשרו בטלפון, אחרי הסריקה.</span></div>
+    </div>
     <div class="pg-note jn-alt" id="hubAlt"></div>
   </section>
   <!-- connect?phone=1&from=phone: the phone came here through the DGO's own sign-in (the second way); one press mints its
        invite and hands it back to the phone's own console, on the phone itself — never to another host. hubAsk. -->
   <section class="pg-card jn-ask hidden" id="hubAsk">
     <h2 id="hubAskTitle"></h2>
-    <div class="jn-who" id="hubAskWho" data-lang-he="הטלפון ישתמש ביישומים של העדר. אפשר לנתק אותו כאן, במסך «הרחבת הלשכה»." data-lang-en="The phone will use the herd's apps. It can be disconnected here, on the DGO Extend screen.">הטלפון ישתמש ביישומים של העדר. אפשר לנתק אותו כאן, במסך «הרחבת הלשכה».</div>
+    <div class="jn-who" id="hubAskWho" data-lang-he="הטלפון יקבל את היישומים שהלשכה הזאת נותנת. משנים או מנתקים כאן, ב«הרחבת הלשכה»." data-lang-en="The phone gets the apps this DGO gives. It can be disconnected here, on the DGO Extend screen.">הטלפון יקבל את היישומים שהלשכה הזאת נותנת. משנים או מנתקים כאן, ב«הרחבת הלשכה».</div>
     <button class="btn jn-go" id="btnHubYes" type="button" data-lang-he="חיבור" data-lang-en="Connect">חיבור</button>
     <div class="jn-row"><button class="btn ghost" id="btnHubNo" type="button" data-lang-he="לא עכשיו" data-lang-en="Not now">לא עכשיו</button></div>
     <div class="jn-say" id="hubAskSay" aria-live="polite"></div>

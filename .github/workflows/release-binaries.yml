@@ -11,7 +11,9 @@
 # Three triggers, two meanings:
 #   * a version tag (v1.4.0) is the release button the office presses when scripts/release/pre-tag.sh passes:
 #     the binaries are attached to a DRAFT release of that tag, which is published once the release page
-#     (r030-108) is checked — never by this job;
+#     (r030-108) is checked — never by this job. In the public copy the office publishes the release within seconds of
+#     its tag (scripts/release/publish-approved.py), so there the release is published already when this runs: it gains
+#     the files it lacks and nothing it has is replaced, desktop-app.yml's rule (DGO-4106);
 #   * a push to mac-dgo whose head commit says "[release-binaries]", or workflow_dispatch, is a dry run:
 #     the same build, attached to a draft `binaries-dev-<run>` (not a workflow artifact: the account's
 #     Actions storage is what its due payment holds back, DGO-1116).
@@ -26,9 +28,11 @@
 # installer refuses both (fail-closed), and the summary says so. No key ever lives in the repo; this lane
 # holds the online key for the seconds of one job and deletes it after.
 #
-# On the Dell's runner: cross-compiling three stdlib-only Go modules needs no docker and about two
-# minutes, and GitHub's hosted runners start nothing while the account's payment is due (DGO-1116; v0.3.0,
-# r030-102). Go and Python are pinned by setup-go/setup-python, not taken from the machine.
+# On the Dell's runner in the private repository: cross-compiling three stdlib-only Go modules needs no docker and
+# about two minutes, and GitHub's hosted runners start nothing there while the account's payment is due (DGO-1116;
+# v0.3.0, r030-102). In the public copy on GitHub's own machine, as desktop-app.yml: none of ours is given to a public
+# repository, and v0.3.6…v0.4.5 went out without these files because the job waited a day for one (DGO-4106). Go and
+# Python are pinned by setup-go/setup-python, not taken from the machine.
 name: release-binaries
 
 on:
@@ -53,8 +57,12 @@ jobs:
     concurrency:
       group: release-binaries-${{ github.ref }}
       cancel-in-progress: false   # a build cancelled mid-upload would leave a half-filled draft
-    runs-on: [self-hosted, portable, ssd]
-    timeout-minutes: 80   # 15 for the four modules' tests, 20 for the build, up to 45 that apps/ci-runner/prejob.sh may hold it
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "portable", "ssd"]') || 'ubuntu-24.04' }}
+    # the four modules' tests twice (this lane's step, then build-binaries.sh's: 10–20 minutes each for packaging/dgo, whose
+    # own limit is scripts/ci/go-test-limit's), 45 for the builds (eight targets of dgo, 4.5–5 minutes each cold since it
+    # carries wireguard-go and gVisor), up to 45 that apps/ci-runner/prejob.sh may hold it — and never more than the 150
+    # its slot is held for (HEAVY_HOLD_MAX_S there)
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -130,15 +138,19 @@ jobs:
       # go-test steps aside for every next proof and green never waits for it, so packaging/*'s verdict is the
       # release's: until here a release ran only installer's TestReleaseTree and no vet, and built what compiled.
       # packaging/dgo could join once it was green (the serve route table, the engine's quotations).
+      # In the public copy an oracle that needs the office's own state skips instead of failing: that tree has no
+      # platform.state.yaml (the export holds it back) nor every app the oracles switch on, so there is nothing to ask.
+      # They ran on dgo-stable, whole, before the version was cut (go-test.yml); every other test must pass here.
       - name: vet + test — what a release ships (packaging/trust, installer, relsign, dgo)
         env:
-          DGO_ORACLE_REQUIRED: "1"
+          DGO_ORACLE_REQUIRED: ${{ github.event.repository.private && '1' || '' }}
         run: |
           set -uo pipefail
           red=()
-          for m in packaging/trust packaging/installer packaging/relsign packaging/dgo; do
+          for m in packaging/trust packaging/installer packaging/relsign platform/golib platform-base/traefik/core platform-base/console/core platform-base/app-management/core apps/phone/core apps/dgo-extend/core packaging/dgo; do
             echo "::group::${m}"
-            (cd "${m}" && go vet ./... && go test -p 2 -count=1 -timeout 20m ./...) || red+=("${m}")
+            t="$(bash scripts/ci/go-test-limit "${m}")" || exit 1   # one limit for the three workflows that run these
+            (cd "${m}" && go vet ./... && go test -p 2 -count=1 -timeout "${t}" ./...) || red+=("${m}")
             echo "::endgroup::"
           done
           if [ "${#red[@]}" -gt 0 ]; then echo "::error::red before the build: ${red[*]}"; exit 1; fi
@@ -148,8 +160,8 @@ jobs:
           # An oracle whose Python or packages are missing fails the build instead of skipping, as in
           # go-test.yml — each oracle that reads the variable; the few that skip by themselves run here
           # because the step above installs what they need, and go-test.yml's skip grep catches them
-          # on every push. A release is not built on a test that proved nothing.
-          DGO_ORACLE_REQUIRED: "1"
+          # on every push. A release is not built on a test that proved nothing. (The public copy: the step above.)
+          DGO_ORACLE_REQUIRED: ${{ github.event.repository.private && '1' || '' }}
         run: |
           set -euo pipefail
           bash packaging/build-binaries.sh --selftest
@@ -195,9 +207,11 @@ jobs:
           echo "${d}/bin" >> "${GITHUB_PATH}"
           "${d}/bin/gh" --version | head -1
 
-      # The release button is a tag; a dry run gets a draft of its own. Either way a DRAFT: the office publishes
-      # the release once its page is checked (r030-108), so nothing half-proven ever shows.
-      - name: Attached to a draft release
+      # The release button is a tag; a dry run gets a draft of its own. A release this job makes is a DRAFT: the office
+      # publishes it once its page is checked (r030-108), so nothing half-proven ever shows. One published already (the
+      # public copy's, DGO-4106) only gains what it lacks: the build is reproducible from the tag, so a file added by a
+      # second run is the file SHA256SUMS already names.
+      - name: Attached to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -226,9 +240,25 @@ jobs:
             files+=("${dl}")
           fi
           if seen="$(gh release view "${t}" -R "${GITHUB_REPOSITORY}" 2>&1)"; then
-            # a release already published is the owner's: this job fills drafts and never touches one
-            [ "$(gh release view "${t}" -R "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft)" = true ] \
-              || { echo "::error::release ${t} is published already — this job only fills drafts"; exit 1; }
+            draft="$(gh release view "${t}" -R "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft)"
+            if [ "${draft}" != true ]; then
+              # a release already published is the owner's: its notes and every file it has stay as they are. An upload
+              # cut short leaves its file in the `starter` state, which is not there for a link (desktop-app.yml)
+              have="$(gh release view "${t}" -R "${GITHUB_REPOSITORY}" --json assets \
+                --jq '.assets[] | select(.state == "uploaded") | .name')"
+              add=()
+              for f in "${files[@]}"; do grep -qxF "$(basename "${f}")" <<<"${have}" || add+=("${f}"); done
+              if [ "${#add[@]}" -eq 0 ]; then echo "${t} has these files already" | tee -a "${GITHUB_STEP_SUMMARY}"; exit 0; fi
+              # the checksums it has must be this build's, or a file added now is one they do not name (a build signed since)
+              if grep -qxF SHA256SUMS <<<"${have}"; then
+                was="$(mktemp -d)"
+                gh release download "${t}" -R "${GITHUB_REPOSITORY}" -p SHA256SUMS -D "${was}"
+                cmp -s "${was}/SHA256SUMS" dist/bin/SHA256SUMS \
+                  || { echo "::error::${t} has a SHA256SUMS of another build: nothing was added"; exit 1; }
+              fi
+              gh release upload "${t}" "${add[@]}" -R "${GITHUB_REPOSITORY}" --clobber
+              echo "added to the published ${t}: ${#add[@]} file(s)" | tee -a "${GITHUB_STEP_SUMMARY}"; exit 0
+            fi
             gh release upload "${t}" "${files[@]}" -R "${GITHUB_REPOSITORY}" --clobber
           elif ! printf '%s' "${seen}" | grep -qi "not found"; then
             echo "::error::could not tell whether release ${t} exists: ${seen}"; exit 1

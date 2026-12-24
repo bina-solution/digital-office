@@ -39,7 +39,7 @@ description: Every app of the office, by layer, with its id and what is on in a 
 
 | Name | Id | On in a new install | Administrators only |
 |---|---|---|---|
-| Bina | `bina-ds` | yes | yes |
+| Azaria | `azaria` | yes | yes |
 | Files | `drive` | yes | |
 | Mail | `mail` | yes | |
 | INDOX | `indox` | yes | |
@@ -62,6 +62,7 @@ description: Every app of the office, by layer, with its id and what is on in a 
 | Social networks | `social-list` | no | yes |
 | Identity | `digital-assets` | yes | yes |
 | Entities | `entities` | yes | yes |
+| Calendar | `calendar` | no | yes |
 | Sites | `sites` | no | yes |
 | Domains | `domains` | no | yes |
 | InterNIC | `domain-internic` | no | yes |

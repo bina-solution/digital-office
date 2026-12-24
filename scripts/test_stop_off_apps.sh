@@ -4,8 +4,12 @@
 #     bash scripts/test_stop_off_apps.sh
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-fn="$(awk '/^stop_off_apps\(\) \{/,/^\}/' "${HERE}/scripts/lib.sh")"
-[ -n "${fn}" ] || { echo "FAIL  lib.sh no longer defines stop_off_apps"; exit 1; }
+fn=""
+for f in off_running stop_off_services stop_off_one stop_off_apps; do
+  one="$(awk -v f="${f}" 'index($0, f "() {") == 1 {on=1} on {print} on && /^}/ {exit}' "${HERE}/scripts/lib.sh")"
+  [ -n "${one}" ] || { echo "FAIL  lib.sh no longer defines ${f}"; exit 1; }
+  fn="${fn}${one}"$'\n'
+done
 bad=0
 # run <off_services answer|FAIL> <running "svc=id …"> <stop rc> <apps…> — prints the function's lines, then the
 # docker calls it made (one per line, "docker …"), then "[rc] N"
@@ -14,7 +18,14 @@ run() {
   OFF="${off}" RUNNING="${running}" STOPRC="${stoprc}" PN="${PROJECT-proj}" CFG="${CONFIG_NAME-}" bash -c '
     say() { printf "%s\n" "$*"; }; cy=""; cr=""; c0=""; COMPOSE_PROJECT_NAME="${PN}"
     # compose'"'"'s own name for the project, as `dcx config --format json` answers it
-    dcx() { [ -n "${CFG}" ] && printf "{\"name\": \"%s\"}\n" "${CFG}"; return 0; }
+    # UPNEW: the up replaced the container of n8n
+    dcx() { if [ "$1" = up ]; then echo "dcx $* [held ${DGO_HEAVY_HELD:-0}]" >> /tmp/stopoff.calls.$$; [ -z "${UPNEW}" ] || RUNNING="${RUNNING/n8n=m/n8n=new}"; return "${UPRC:-0}"; fi
+            [ -n "${CFG}" ] && printf "{\"name\": \"%s\"}\n" "${CFG}"; return 0; }
+    cli_name() { echo dgo; }; REPO_ROOT=/nonexistent
+    # BUSY: a turn that never comes, as the real one ends it — die, so the command stops there
+    heavy_admit() { echo "turn taken" >> /tmp/stopoff.calls.$$; [ -z "${BUSY:-}" ] || { cat /tmp/stopoff.calls.$$; rm -f /tmp/stopoff.calls.$$; echo "[rc] 1"; exit 1; }; }; heavy_release() { echo "turn given back" >> /tmp/stopoff.calls.$$; }
+    # who does an off part'"'"'s work, as the compiler answers it (part_answerer): "<part>=<service> <dir>;<every off service>"
+    part_answerer() { [ "${ANSWERS}" != FAIL ] || return 1; [ "${ANSWERS%%=*}" = "$1" ] && printf "%s\n" "${ANSWERS#*=}" | tr ";" "\n"; return 0; }
     off_services() { [ "${OFF}" = FAIL ] && return 1; printf "%b\n" "${OFF}"; }
     docker() { echo "docker $*" >> /tmp/stopoff.calls.$$
       case "$1" in
@@ -63,4 +74,50 @@ o="$(PROJECT= CONFIG_NAME= run 'forge\tgit\tdisabled' 'forge=c1' 0 git)"
 check "no name at all: refused, said" "could not tell this office's compose project — nothing stopped" "$o"
 nope  "…no docker call" "docker " "$o"
 check "…non-zero" "[rc] 1" "$o"
+
+# a part whose work the app's own service does from now on (DGO-4038, n8n's queue): every worker stops, the second
+# part's too, and only then n8n starts in its new mode; what the part left behind is the app's hook's
+export UPRC ANSWERS UPNEW=
+tmp="$(mktemp -d)"; trap 'rm -rf "${tmp}"' EXIT; mkdir "${tmp}/hooks"
+printf '#!/bin/sh\necho "part-off hook $*"\n' > "${tmp}/hooks/part-off"; chmod +x "${tmp}/hooks/part-off"
+q='hook\tn8n-queue\tdisabled\nw1\tn8n-queue\tdisabled\nw2\tn8n-worker-2\tdisabled'
+UPRC=0 ANSWERS="n8n-queue=n8n ${tmp};hook w1 w2"
+o="$(run "${q}" 'n8n=m hook=h w1=w w2=x' 0 n8n-queue n8n-worker-2)"
+seq="$(grep -E '^(docker stop|dcx up|turn)' <<<"${o}" | sed 's/ -d .* \([^ ]*\) \[held.*/ … \1/' | awk '!seen[$0]++' | tr '\n' '|')"
+if [ "${seq}" = "turn taken|docker stop -t 20 h|docker stop -t 20 w|docker stop -t 20 x|dcx up … n8n|turn given back|" ]; then echo "PASS  the turn first; every worker stops, the second part's too; then n8n starts in its new mode"
+else echo "FAIL  the order was «${seq}»"; bad=1; fi
+check "…n8n waited for until it answers" "dcx up -d --no-deps --no-build --wait" "$o"
+check "…on the turn it already has: it never queues again with the workers down" "[held 1]" "$o"
+check "…all said as stopped" "n8n-queue: switched off — stopped: hook w1 w2 (volumes kept)" "$o"
+check "…and the hook told which part" "part-off hook n8n-queue" "$o"
+o="$(run "${q}" 'n8n=m' 0 n8n-queue)"
+check "the part's containers already down: n8n is still moved to its new mode" "dcx up" "$o"
+check "…and what was left is cleared" "part-off hook n8n-queue" "$o"
+o="$(BUSY=1 run "${q}" 'n8n=m hook=h w1=w' 0 n8n-queue)"
+nope  "no turn on this engine: nothing stops" "docker stop" "$o"
+check "…non-zero" "[rc] 1" "$o"
+keep="${ANSWERS}"; ANSWERS=FAIL
+o="$(run "${q}" 'n8n=m hook=h w1=w' 0 n8n-queue)"
+nope  "who takes the work over is not known: nothing stops" "docker stop" "$o"
+check "…said" "the compiler did not say what does its work from now on" "$o"
+check "…non-zero" "[rc] 1" "$o"
+ANSWERS="${keep}"
+UPRC=1
+o="$(run "${q}" 'n8n=m hook=h w1=w' 0 n8n-queue)"
+check "n8n not replaced: the part is given back" "docker start h w" "$o"
+nope  "…no hook" "part-off hook" "$o"
+nope  "…and never said as switched off" "switched off" "$o"
+check "…non-zero" "[rc] 1" "$o"
+UPNEW=1
+o="$(run "${q}" 'n8n=m hook=h w1=w' 0 n8n-queue)"
+nope  "n8n replaced and not answering yet: no worker beside it" "docker start" "$o"
+check "…said, with how to finish" "the same command again finishes it" "$o"
+nope  "…no hook yet" "part-off hook" "$o"
+UPRC=0 UPNEW=
+o="$(run "${q}" 'n8n=m hook=h w1=w' 1 n8n-queue)"
+nope  "a worker that does not stop: n8n is left as it is" "dcx up" "$o"
+nope  "…and the queue is not cleared under it" "part-off hook" "$o"
+o="$(run "${q}" 'hook=h w1=w' 0 n8n-queue)"
+check "n8n itself not running: the part stops" "n8n-queue: switched off — stopped: hook w1 (volumes kept)" "$o"
+nope  "…and nothing is started" "dcx up" "$o"
 exit ${bad}

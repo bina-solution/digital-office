@@ -29,7 +29,7 @@ The `--force` flag is accepted by every command, and skips the confirmation ques
 | `dgo logs [svc] [-f]` | The logs of every service or of one. `-f` keeps following. |
 | `dgo update <app…>` | Deploys a rebuilt app, waits for it to be healthy, and goes back if not. |
 | `dgo follow [--dry-run\|heal\|status\|install]` | The office updates itself from the branch in `DGO_FOLLOW`. |
-| `dgo agent <verb>` | The office's agent from the terminal. `dgo agent --help` shows everything. |
+| `dgo azaria <verb>` | The office's agent from the terminal. `dgo azaria --help` shows everything. |
 | `dgo remote [office [alias [path]]]` | The apps of a linked office. |
 | `dgo via <office> <dgo args…>` | Runs a `dgo` command on a linked office. |
 | `dgo dialable [-Check\|-Undo]` | Whether another office can call this office. |

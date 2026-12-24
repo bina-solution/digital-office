@@ -6,7 +6,7 @@
 The Android emulator maps /dev/kvm (package 11 of the Dell's design). app.json says so (`requires_host.devices`),
 and set_disposition() — the ONE writer of the desired state, behind set-state, app-management and the installer —
 refuses to enable it on a machine without it, with the reason, before the state file is touched. The Go twin is
-held to the same answers by TestSetStateMatchesPython (packaging/dgo/internal/compiler/writers_test.go).
+held to the same answers by TestSetStateMatchesPython (platform/golib/compiler/writers_test.go).
 """
 import importlib.util
 import json

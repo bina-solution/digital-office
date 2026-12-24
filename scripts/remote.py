@@ -542,10 +542,28 @@ def local_off(app: str) -> str:
     if not isinstance(row, dict) or not (row.get("enabled") is False or row.get("state") == "disabled"):
         return ""
     linked = str(row.get("linked") or "")
-    return (f"«{app}» is off on this office (platform.state.yaml: "
-            f"{', '.join(f'{k}: {str(v).lower() if isinstance(v, bool) else v}' for k, v in row.items())}) — "
-            f"`dgo apps enable {app}` turns it on"
-            + (f"; this office uses {linked}'s" if linked else ""))
+    said = (f"«{app}» is off on this office (platform.state.yaml: "
+            f"{', '.join(f'{k}: {str(v).lower() if isinstance(v, bool) else v}' for k, v in row.items())}) — ")
+    # An app the herd runs elsewhere is reached THERE, through the link: the hint named only `apps enable`, which
+    # starts a second copy here (the daily run 2026-12-23, 8.9: `dgo hear api …` on the HP, hear the Dell's).
+    if linked:
+        return (said + f"this office uses {linked}'s: `dgo remote {linked} {linked_alias(linked, app)} <path>` "
+                f"reaches it there (`dgo apps enable {app}` would start a second copy here)")
+    return said + f"`dgo apps enable {app}` turns it on"
+
+
+def linked_alias(office: str, app: str) -> str:
+    """The alias `office` publishes `app` under, from the compiler's own records of it
+    (`.generated/registry/remote.<office>.<alias>.json`, whose `app` names the app), or the app's id when there
+    is none. The two often differ (a second reader, 2026-12-23: in 46 of this office's 158 records)."""
+    try:
+        for path in sorted((REPO / ".generated/registry").glob(f"remote.{office}.*.json")):
+            rec = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(rec, dict) and rec.get("app") == app:
+                return str(rec.get("alias") or path.name[len(f"remote.{office}."):-len(".json")])
+    except (OSError, ValueError):
+        pass
+    return app
 
 
 def local_doors(m: dict) -> list:

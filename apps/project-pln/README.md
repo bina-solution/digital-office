@@ -237,7 +237,7 @@ What upstream still DRAWS in English, after `hebrew-strings`, is translated by `
 ## Working the items from the CLI — `dgo project-pln tasks`  (DGO-8)
 
 `plan` writes a plan INTO Plane; `tasks` reads and moves the result. It is the one implementation:
-the owner's `dgo agent tasks` and this agent's `plane-tasks` skill call the same verb, so "my tasks"
+the owner's `dgo azaria tasks` and this agent's `plane-tasks` skill call the same verb, so "my tasks"
 means the same thing in both places.
 
 ```bash

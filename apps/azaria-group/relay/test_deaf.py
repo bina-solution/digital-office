@@ -121,8 +121,8 @@ TABLE = [
     # a new session cures it
     ("the composer holds text", door(409, "composer", "the composer is not empty"), ROTATE),
     ("bina-claude: no such session", door(404, "no-session"), ROTATE),
-    ("bina-ds: no session", 'the agent door: HTTP 404 {"error":"no session session-1"}', ROTATE),
-    ("bina-ds: session/not-found", door(404, "session/not-found"), ROTATE),
+    ("azaria: no session", 'the agent door: HTTP 404 {"error":"no session session-1"}', ROTATE),
+    ("azaria: session/not-found", door(404, "session/not-found"), ROTATE),
     ("a provider's spent balance", door(402, "no-text", "Insufficient Balance"), ROTATE),
     ("a provider's quota", door(429, "no-text", "You exceeded your current quota"), ROTATE),
     ("stopped at a person's prompt", door(409, "waiting", "the session waits on the owner"), ROTATE),
@@ -142,14 +142,14 @@ TABLE = [
     ("DNS, glibc", "<urlopen error [Errno -3] Temporary failure in name resolution>", NEVER),
     ("DNS, musl (this relay, 12-08/09)", "<urlopen error [Errno -3] Try again>", NEVER),
     ("DNS, musl, no such name", "<urlopen error [Errno -2] Name does not resolve>", NEVER),
-    # bina-ds's engine.mjs: the Claude app's name does not resolve — the door is as down as «Connection refused»
-    ("DNS, node (bina-ds → the Claude app)", door(502, "no-app", "the Claude app (bina-claude-hp) did not answer "
+    # azaria's engine.mjs: the Claude app's name does not resolve — the door is as down as «Connection refused»
+    ("DNS, node (azaria → the Claude app)", door(502, "no-app", "the Claude app (bina-claude-hp) did not answer "
                                                   "(EAI_AGAIN); nothing was sent"), NEVER),
     ("DNS, node, no such name", door(502, "no-app", "the Claude app (bina-claude-hp) did not answer (ENOTFOUND); "
                                                      "nothing was sent"), NEVER),
     ("no route", "<urlopen error [Errno 113] No route to host>", NEVER),
     ("the door's token refused", "the agent door: HTTP 401 unauthorized", NEVER),
-    ("the vault refused the token (12-07, 1,740×)", "the vault did not give bina-ds's token (HTTP 403 only this "
+    ("the vault refused the token (12-07, 1,740×)", "the vault did not give azaria's token (HTTP 403 only this "
      "office's dgo-extend or a reader the compiler names may read it)", NEVER),
 ]
 

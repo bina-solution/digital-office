@@ -220,6 +220,19 @@ const Host = (() => {
     <div class="card"><h3><span>${L("שירותים פעילים", "Running services")}</span><span class="small muted" id="hSvcHint"></span></h3><div id="hSvc"></div></div>`;
   }
 
+  // swap, and whether somebody sits at the computer (heavy work waits while they do): from «מכונה»'s own screen, which
+  // is here now (DGO-4097)
+  function swapTxt(m) {
+    if (!m || m.swap_total == null) return UNMEASURED;
+    if (!m.swap_total) return L("אין — מחסור בזיכרון יקפיא את המחשב", "none — short memory will freeze the computer");
+    return `${N(fmtBytes(m.swap_used))} ${L("מתוך", "of")} ${N(fmtBytes(m.swap_total))}`;
+  }
+  function deskTxt(d) {
+    if (!d || d.in_use == null) return d && d.why ? `<span title="${esc(d.why)}">${UNMEASURED}</span>` : UNMEASURED;
+    const at = d.idle_s == null ? "" : ` · ${L("קלט אחרון", "last input")} ${esc(ago(d.idle_s))}`;
+    return (d.in_use ? L("יושבים מול המחשב", "somebody is at it") : L("אין אף אחד", "nobody")) + at;
+  }
+
   // the heavy-work slot (scripts/lib.sh heavy_admit), whose holder line is «<label> | pid N on <host> | since <UTC>»:
   // the label raw and LTR (it is the job's own words — «ci go-test · <commit> · run <n>»), the time in local hours
   function heavyTxt(hv) {
@@ -357,6 +370,8 @@ const Host = (() => {
       [L("מעבד", "CPU"), `${N(d.cpu.cores)} ${L("ליבות", "cores")} · ${N(d.cpu.model || "—")}`],
       [L("עומס", "Load"), N(`${d.cpu.load1} / ${d.cpu.load5} / ${d.cpu.load15}`)], [L("זמן פעילות", "Uptime"), upTxt],
       [L("לשכה", "Office"), c.local ? L("הלשכה הזאת", "This office") : esc(herdName(c) || where)],
+      [L("זיכרון החלפה (swap)", "Swap"), swapTxt(d.memory)],
+      [L("ליד המחשב", "At the computer"), deskTxt(pw.desk)],
       [L("עבודה כבדה", "Heavy work"), heavyTxt(pw.heavy)],
       [L("המספרים מאת", "The numbers from"), h.src === "security" ? L("יישום האבטחה של המחשב", "the computer's security app") : L("שירות המכונה של המחשב", "the computer's machine service")],
     ].map(([k, v]) => `<div class="k">${k}</div><div class="v">${v || "—"}</div>`).join("");

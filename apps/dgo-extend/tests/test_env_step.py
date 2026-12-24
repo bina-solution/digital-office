@@ -176,15 +176,15 @@ def main() -> int:
     # The herd's owner (DGO-3869): the converging office's owner ids are written into the office it sets up, so its
     # group hears him with no line typed there (Examplex: nobody could command, 2026-12-20) — every line of the key gets
     # them, said once, again only when they change; none given, or anything but Telegram ids, writes nothing
-    facts, env, _ = run(converge.ENV_MERGE, generated, mint="0", herd="249080408")
-    check(re.search(r"^GROUP_HERD_OWNER_IDS=249080408$", env, re.M) and facts.get("HERD_OWNER") == "249080408",
+    facts, env, _ = run(converge.ENV_MERGE, generated, mint="0", herd="240000008")
+    check(re.search(r"^GROUP_HERD_OWNER_IDS=240000008$", env, re.M) and facts.get("HERD_OWNER") == "240000008",
           f"the herd's owner is written into an office that had none: {facts.get('HERD_OWNER')!r}")
-    facts, again, _ = run(converge.ENV_MERGE, env, mint="0", herd="249080408")
+    facts, again, _ = run(converge.ENV_MERGE, env, mint="0", herd="240000008")
     check(again == env and facts.get("HERD_OWNER") == "", "the same owner again: nothing changes, nothing said")
     facts, env, _ = run(converge.ENV_MERGE, generated + "GROUP_HERD_OWNER_IDS=\nX=1\nGROUP_HERD_OWNER_IDS=111\n",
-                        mint="0", herd="249080408, 555")
-    check(env.count("GROUP_HERD_OWNER_IDS=249080408,555\n") == 2 and "=111" not in env
-          and facts.get("HERD_OWNER") == "249080408,555", f"every line of the key gets the owner: {env!r}")
+                        mint="0", herd="240000008, 555")
+    check(env.count("GROUP_HERD_OWNER_IDS=240000008,555\n") == 2 and "=111" not in env
+          and facts.get("HERD_OWNER") == "240000008,555", f"every line of the key gets the owner: {env!r}")
     facts, env, _ = run(converge.ENV_MERGE, generated + "GROUP_HERD_OWNER_IDS=111\n", mint="0")
     check("GROUP_HERD_OWNER_IDS=111" in env and facts.get("HERD_OWNER") == "",
           "a converge from before this sends nothing: the line stays")
@@ -193,8 +193,8 @@ def main() -> int:
           f"the converging office names nobody now: the owner it named is emptied, said (the reader): {env!r}")
     facts, env, _ = run(converge.ENV_MERGE, generated, mint="0", herd="")
     check("GROUP_HERD_OWNER_IDS" not in env and facts.get("HERD_OWNER") == "", "nobody, and no key: nothing written")
-    facts, env, _ = run(converge.ENV_MERGE, generated, mint="0", herd="249080408,-1001234567890, 12")
-    check(re.search(r"^GROUP_HERD_OWNER_IDS=249080408$", env, re.M), f"only the Telegram ids of a list: {env!r}")
+    facts, env, _ = run(converge.ENV_MERGE, generated, mint="0", herd="240000008,-1001234567890, 12")
+    check(re.search(r"^GROUP_HERD_OWNER_IDS=240000008$", env, re.M), f"only the Telegram ids of a list: {env!r}")
     facts, env, _ = run(converge.ENV_MERGE, generated, mint="0", herd="111\n,222\n333")
     check(re.search(r"^GROUP_HERD_OWNER_IDS=111$", env, re.M) and not re.search(r"^,|^333|^222", env, re.M),
           f"a newline never reaches the file: an id with one inside is dropped (the reader): {env!r}")
@@ -410,10 +410,10 @@ def main() -> int:
         # the converging office's own owner goes with it (DGO_HERD_OWNER_IDS, its GROUP_OWNER_IDS — DGO-3869)
         saved_owner = os.environ.get("DGO_HERD_OWNER_IDS")
         try:
-            os.environ["DGO_HERD_OWNER_IDS"] = "249080408"
+            os.environ["DGO_HERD_OWNER_IDS"] = "240000008"
             sent.clear()
             converge.step_env(office, {}, lambda *_: None)
-            check("DGO_HERD_OWNER_IDS=249080408 " in sent[-1], f"the herd's owner is sent: {sent[-1][-120:]}")
+            check("DGO_HERD_OWNER_IDS=240000008 " in sent[-1], f"the herd's owner is sent: {sent[-1][-120:]}")
             os.environ["DGO_HERD_OWNER_IDS"] = ""
             sent.clear()
             converge.step_env(office, {}, lambda *_: None)

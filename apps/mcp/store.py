@@ -124,12 +124,15 @@ def take_code(code: str):
 # ── tokens ──────────────────────────────────────────────────────────────────────────────────────
 
 def mint(person: str, label: str, client_id: str = "", kind: str = "access",
-         ttl: int = ACCESS_TTL, with_refresh: bool = False, scope: str = "") -> dict:
+         ttl: int = ACCESS_TTL, with_refresh: bool = False, scope: str = "", admin: bool = False) -> dict:
     """One token, printed to the caller ONCE: the answer carries `token`, the store carries its hash.
-    `ttl` 0 = until revoked. `scope` narrows what the token may call (mcp.SCOPES; "" = every tool)."""
+    `ttl` 0 = until revoked. `scope` narrows what the token may call (mcp.SCOPES; "" = every tool). `admin` says
+    the person was one of the DGO's admins when the token was made — the one thing that admits a tool another app
+    lends (mcp.LENT: the command line is root on the engine, DGO-4062); a token made before it existed has none."""
     token = new_id(TOKEN_PREFIX)
     rec = {"person": person or "", "label": label or "", "client_id": client_id or "",
-           "created_at": time.time(), "last_used": 0, "calls": 0, "revoked": False, "scope": scope or ""}
+           "created_at": time.time(), "last_used": 0, "calls": 0, "revoked": False, "scope": scope or "",
+           "admin": bool(admin)}
     rec["expires_at"] = time.time() + ttl if ttl else 0
     rec["hash"] = sha(token)
     rec["id"] = rec["hash"][:12]
@@ -143,6 +146,8 @@ def mint(person: str, label: str, client_id: str = "", kind: str = "access",
                 "person": rec["person"], "label": rec["label"], "client_id": rec["client_id"],
                 "created_at": time.time(), "last_used": 0, "calls": 0, "revoked": False,
                 "kind": "refresh", "expires_at": time.time() + REFRESH_TTL,
+                # what the refreshed token is minted with again — never wider than the token it renews
+                "scope": rec["scope"], "admin": rec["admin"],
                 "hash": sha(refresh), "id": sha(refresh)[:12], "refresh_for": rec["hash"]}
         _save(st)
     out = {"token": token, "record": rec}

@@ -58,15 +58,33 @@ MAX_PIPED = 900 << 10
 
 # Where the office's checkout is: the working directory of the compose project its own `computers`
 # service was started from. One docker query on that machine; no path is written down per office.
-# THAT office runs its own release: `bbox` is in every one (the command before 0.4, its alias since), `dgo` only from
-# 0.4 — so the checkout is found, and the verb run, by the old name until cli-107 has every office on dgo (DGO-2484).
+# THAT office runs its own release, and every one has `dgo` now: the checkout was found, and the verb run, by the old
+# name `bbox` until every office was on 0.4 (cli-107, DGO-2484). Measured 2026-12-23 through each office's own
+# computers container: all ten checkouts (the HP, the Dell, vps1, Examplen, Exampler, Examplex, Exampleu, EXF, EXW, Examplek)
+# carry an executable `dgo`, and `bbox` is only its alias there (cli-108).
 WHERE = ("W=$(docker inspect --format '{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}' "
-         "$(docker ps -q --filter label=com.docker.compose.service=computers | head -1) 2>/dev/null); "
-         "[ -n \"$W\" ] && [ -x \"$W/bbox\" ] || { echo 'via: no bbox checkout found on this office' >&2; exit 97; }; "  # until cli-108
+         "\"$C\" 2>/dev/null); "                                                                   # $C: pick() below
+         "[ -n \"$W\" ] && [ -x \"$W/dgo\" ] || { echo 'via: no dgo checkout found on this office' >&2; exit 97; }; "
          "cd \"$W\" && ")
-# …and the verb is run there by that same old name, for the same reason. Written once: what asks «which command was
-# sent» (test_via_door.py) reads it here, and never spells the name a second time.
-FAR = "BBOX_VIA=1 ./bbox "  # until cli-108 (WHERE)
+# …and the verb is run there by that same name. Written once: what asks «which command was sent» (test_via_door.py)
+# reads it here, and never spells the name a second time. The hop is marked by its one name: DGO_VIA is what
+# apps/project-pln/where.sh reads, in 0.4.4 as here, and lib.sh hands it on under the old name to what still reads that.
+FAR = "DGO_VIA=1 ./dgo "
+
+
+def pick(office: str) -> str:
+    """Which `computers` container is THIS office's, as $C for WHERE. A machine may carry two offices (Examplen's server
+    carries Exampler's beside it), and the first one docker listed was taken for every office there: `dgo via examplen`
+    ran in Exampler's checkout, its sign-in link on Exampler's door (DGO-4022). The one whose DGO_OFFICE_ID is the
+    office asked for; on a machine with one office, that one, as before. Two and none of them it: still the first, and
+    said on stderr — the step before refusing (AGENTS rule 8), while no list says which word names which id."""
+    return ("O=" + shlex.quote(office) + "; C=; F=; n=0; "
+            "for c in $(docker ps -q --filter label=com.docker.compose.service=computers); do n=$((n+1)); "
+            "[ -n \"$F\" ] || F=$c; "
+            "if docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \"$c\" 2>/dev/null"
+            " | grep -qxF \"DGO_OFFICE_ID=$O\"; then C=$c; fi; done; "
+            "if [ -z \"$C\" ]; then C=$F; if [ \"$n\" -gt 1 ]; then echo \"via: $n offices on this machine and none"
+            " is $O by its DGO_OFFICE_ID: ran in the first one's checkout (DGO-4022)\" >&2; fi; fi; ")
 
 
 DOOR_APP = "ci-runner"          # the app whose job door runs a named job (apps/ci-runner/door.py)
@@ -217,7 +235,7 @@ def main(argv: list) -> int:
         there[f] = dst
     rest = [there[a] if a in there else "@" + there[a[1:]] if a[:1] == "@" and a[1:] in there else a
             for a in rest]
-    command = WHERE + "".join(s + " && " for s in staged) + FAR + shlex.join(rest)
+    command = pick(office) + WHERE + "".join(s + " && " for s in staged) + FAR + shlex.join(rest)
     if there:
         command = (f"umask 077; trap 'rm -rf {run}' EXIT; trap 'exit 129' HUP INT TERM; " + command)
     ask = {"command": command, "timeout": timeout}

@@ -167,6 +167,32 @@ class TestText(unittest.TestCase):
         doc['supplier']['logo'] = 'data:image/png;base64,iVBOR" onerror="alert(1)'
         self.assertNotIn('onerror', _html(doc))                 # not a data URI of an image: not drawn at all
 
+    def test_a_logo_that_reads_only_on_dark_is_laid_on_the_dark_ground(self):
+        """Exampleu's logo is white with one red corner: on the page's paper only the corner was seen (DGO-3977).
+        «זהות» says «dark» → the mark, the cover's and the running head's, lies on the dark ground it was measured
+        against; any other logo is drawn exactly as it was. The ledger's own path (a row → its model) keeps it."""
+        import datetime
+        from src.doc_data import store
+        at = datetime.datetime(2026, 12, 23, 12, 0)
+        doc = samples.sample('PROPOSAL')                        # the cover's mark and the running head's
+        doc['supplier'].update(logo='data:image/png;base64,iVBORw0KGgo=', mark='')
+        before = _html(doc, now=at)
+        self.assertEqual(before.count('class="mark own"'), 2)
+        for said in ('', 'light', 'plaid'):
+            with self.subTest(ground=said):
+                doc['supplier']['logo_ground'] = said
+                self.assertEqual(_html(doc, now=at), before)
+        doc['supplier']['logo_ground'] = 'dark'
+        html = _html(doc, now=at)
+        self.assertEqual(html.count('class="mark own on-dark"'), 2)
+        self.assertIn('--ground-dark: #0F1613;', html)         # the dark ground «זהות» measures against
+        sup = {'name': 'דוגמה', 'company_id': '516000000', 'tax_status': 'company',
+               'logo': 'data:image/png;base64,iVBORw0KGgo=', 'logo_ground': 'dark'}
+        m = store._model_from_dict({'doc_type': 'INVOICE', 'supplier': sup, 'customer': {'name': 'קבוצת אורן'},
+                                    'doc_id': 'INV-1', 'doc_date': '19/11/2026',
+                                    'lines': [{'description': 'רישיון', 'qty': 1, 'unit_price': 100}]})
+        self.assertIn('class="mark own on-dark"', _html(house.from_model(m), now=at))
+
     def test_a_posted_document_of_the_books_is_drawn_as_a_draft_and_never_as_signed(self):
         from src.api.house_api import drawn_label
         for code in catalogue.TYPES:

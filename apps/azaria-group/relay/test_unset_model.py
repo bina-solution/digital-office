@@ -25,7 +25,7 @@ import lanes          # noqa: E402
 import relay_group    # noqa: E402
 import route          # noqa: E402
 from test_desk import own_settings  # noqa: E402
-from test_route import CATALOG  # noqa: E402 — the office's providers beside the app's models, as bina-ds lists them
+from test_route import CATALOG  # noqa: E402 — the office's providers beside the app's models, as azaria lists them
 
 #: Examplef's Claude models as its door listed them after 03:30Z (bina-claude catalog(): the cache's first-party ones)
 EXF_IDS = ["claude-opus-5-6", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-6", "claude-sonnet-5-5",
@@ -38,7 +38,7 @@ NOT_OFFERED = {"error": "nothing was sent: the model Opus 5.6 could not be set (
 #: a passing refusal of the same drive (choose_model): no verdict on the model
 PASSING = {"error": "nothing was sent: the model Opus 5.6 could not be set: the app's tree is not here — nothing was "
                     "sent on another"}
-OWNER = "249080408"          # «ED» in Examplef's group: the herd's owner (issues/a-client-offices-group-hears-no-…)
+OWNER = "240000008"          # «ED» in Examplef's group: the herd's owner (issues/a-client-offices-group-hears-no-…)
 
 
 class FakeDoor:

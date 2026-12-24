@@ -18,6 +18,8 @@ one file: `data/azaria-group/state/settings.json` — the screen, the CLI and th
 ./dgo azaria-group settings|group|azaria|access|reports  # the choices, or one section
 ./dgo azaria-group set azaria.mode=addressed       # answer only «עזריה …», @bot, /ask, a reply to him
 ./dgo azaria-group set azaria.model=opus           # who answers: ONE setting, the model («הגדר מודל <שם>» in the group); the door follows its provider (DGO-3338)
+./dgo azaria-group set azaria.effort=xhigh         # the effort EVERY new session of the DGO starts on when none is named («הגדר מאמץ <רמה>» in the group); empty is xhigh, «Extra» (DGO-3976)
+./dgo azaria-group apply             # the running Claude sessions take that model and effort too («… לכל השיחות» in the group, «החל על כולן» on the screen)
 ./dgo azaria-group set group.source=bot            # hear the group through the office's own bot (no owner account)
 ./dgo azaria-group set reports.door-daily.on=true reports.door-daily.at=07:30
 ./dgo azaria-group set reports.search.every=14     # once in 14 days, counted from the day it last went out

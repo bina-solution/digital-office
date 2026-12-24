@@ -335,22 +335,29 @@ def apply(path, running, docker=("docker",), dry=False):
 PRIORITY = REPO / "platform" / "profiles" / "priority.yml"
 
 
+def weights_for(services, pr):
+    """{service: CPU weight} for the services that run together here. The tier is the declared one, or the default;
+    a service that `yields_to` another goes to `background` while that other one runs on the same machine."""
+    weights, here = pr.get("weights") or {}, set(services)
+    tier_of = {svc: t for t, names in (pr.get("tiers") or {}).items() for svc in (names or [])}
+    for svc, firsts in (pr.get("yields_to") or {}).items():
+        if here & set(firsts or []):
+            tier_of[svc] = "background"
+    found = {svc: weights.get(tier_of.get(svc, pr.get("default") or "user")) for svc in here}
+    return {svc: int(w) for svc, w in found.items() if w}
+
+
 def apply_weights(running, docker=("docker",), dry=False):
     """The office's priority (platform/profiles/priority.yml) told to the kernel as each running container's CPU
-    weight (`docker update --cpu-shares`): core, then the person, then the lanes, then what is scheduled. A weight
-    limits nothing on an idle machine; it orders who waits on a busy one. Returns what was changed."""
+    weight (`docker update --cpu-shares`): a recording, the core, then the person, then the lanes, then what is
+    scheduled. A weight limits nothing on an idle machine; it orders who waits on a busy one. Returns what was
+    changed."""
     if not PRIORITY.exists():
         return []
     pr = yaml.safe_load(PRIORITY.read_text(encoding="utf-8")) or {}
-    weights = pr.get("weights") or {}
-    tier_of = {svc: t for t, names in (pr.get("tiers") or {}).items() for svc in (names or [])}
-    want = {}
-    for ln in running:
-        parts = ln.split()
-        if len(parts) >= 2:
-            w = weights.get(tier_of.get(parts[1], pr.get("default") or "user"))
-            if w:
-                want[parts[0]] = int(w)
+    rows = [parts for parts in (ln.split() for ln in running) if len(parts) >= 2]
+    weight = weights_for([parts[1] for parts in rows], pr)
+    want = {parts[0]: weight[parts[1]] for parts in rows if parts[1] in weight}
     if not want:
         return []
     shown = subprocess.run([*docker, "inspect", "--format", "{{.Id}} {{.HostConfig.CpuShares}} {{.Name}}", *want],
@@ -474,6 +481,17 @@ def self_test():
             subprocess.run = real
         checks.append((f"emulated() is {want} when systemd-detect-virt says {said.strip() if said else 'nothing (absent)'}",
                        got is want))
+    # the office's own priority.yml, as apply_weights reads it (DGO-3975)
+    pr = yaml.safe_load(PRIORITY.read_text(encoding="utf-8")) or {}
+    alone = weights_for(["hear", "ci-runner-agent", "newsflow", "console"], pr)
+    checks.append(("priority: a person's voice note never weighs less than the build runner beside it",
+                   alone["hear"] >= alone["ci-runner-agent"] > alone["newsflow"] and alone["console"] > alone["hear"]))
+    meets = weights_for(["hear", "meet-jibri", "meet-jvb", "console"], pr)
+    checks.append(("priority: where meetings are recorded, the recorder is first and the transcriber last",
+                   min(meets["meet-jibri"], meets["meet-jvb"]) > meets["console"] > meets["hear"]
+                   and meets["hear"] == alone["newsflow"]))
+    unknown = sorted({t for t in (pr.get("tiers") or {}) if t not in (pr.get("weights") or {})})
+    checks.append((f"priority: every tier has a weight{': not ' + ', '.join(unknown) if unknown else ''}", not unknown))
     for name, ok in checks:
         print(("  ok    " if ok else "  FAIL  ") + name)
     good = sum(1 for _, ok in checks if ok)

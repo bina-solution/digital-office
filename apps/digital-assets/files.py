@@ -15,6 +15,7 @@ import hashlib
 import io
 import os
 import re
+import threading
 from pathlib import Path
 
 STATE_DIR = Path(os.environ.get("APP_STATE_DIR", "/data"))
@@ -22,7 +23,7 @@ ROOT = STATE_DIR / "files"
 MAX_BYTES = int(os.environ.get("DIGITAL_ASSETS_MAX_MB", "200")) * 1024 * 1024
 
 try:
-    from PIL import Image
+    from PIL import Image, UnidentifiedImageError
 except ImportError:                                      # pragma: no cover
     Image = None
 try:                                                    # needs libcairo (installed in the image)
@@ -138,7 +139,7 @@ def raster(sha: str, ext: str, px: int = 1024) -> tuple[bytes, str] | None:
         return None
     px = max(16, min(int(px or 1024), 4096))
     cache = ROOT / "derived" / f"{sha}-{px}.png"
-    if cache.exists():
+    if cache.exists() and cache.stat().st_size:     # an empty one is a write a full disk cut, from before _keep
         return cache.read_bytes(), "image/png"
     data = src.read_bytes()
     out = None
@@ -159,9 +160,70 @@ def raster(sha: str, ext: str, px: int = 1024) -> tuple[bytes, str] | None:
             out = buf.getvalue()
     if out is None:
         return None
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_bytes(out)
+    _keep(cache, out)
     return out, "image/png"
+
+
+def _keep(cache: Path, data: bytes) -> None:
+    """Write a derived file whole or not at all: a half or an empty one, left by a full disk or read while it was being
+    written, would be believed for good. One that could not be kept is made again the next time."""
+    part = cache.with_name(f"{cache.name}.{os.getpid()}-{threading.get_ident()}")
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        part.write_bytes(data)
+        part.replace(cache)
+    except OSError:
+        try:
+            part.unlink()
+        except OSError:
+            pass
+
+
+#: the two grounds a logo is laid on: white, and the dark one the pages draw behind media (theme-tokens.css --media)
+GROUND_LIGHT, GROUND_DARK = (255, 255, 255), (15, 22, 19)
+SEEN = 1.6            # the contrast from which a part of a logo is seen at all on its ground (3 is WCAG's, for reading)
+READS = .85           # …and the share of the logo that must be, for it to read there
+
+
+def _light(rgb) -> float:
+    r, g, b = ((c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4) for c in (v / 255 for v in rgb))
+    return .2126 * r + .7152 * g + .0722 * b
+
+
+def ground(sha: str, ext: str) -> str:
+    """The ground this logo reads on: "dark", "light", or "" when either will do (an opaque picture brings its own) or it
+    could not be measured. Exampleu's logo is white with one red corner: on white 22% of it is seen (the owner's msg
+    7122, DGO-3977). Measured once per file, from its own pixels."""
+    if Image is None or not path_of(sha, ext):
+        return ""
+    cache = ROOT / "derived" / f"{sha}.ground"
+    if cache.exists():
+        return cache.read_text(encoding="utf-8").strip()
+    try:
+        pic = raster(sha, ext, 256)
+        if not pic:
+            return ""
+        with Image.open(io.BytesIO(pic[0])) as im:
+            seen = [(n, px[:3]) for n, px in im.convert("RGBA").getcolors(1 << 24) if px[3] >= 128]
+            whole = im.width * im.height
+    except UnidentifiedImageError:      # not a picture (the animated logo's MP4 or Lottie, a broken file): said once
+        _keep(cache, b"")
+        return ""
+    except Exception:  # noqa: BLE001 — a picture that does not open has no ground to say; the page draws it as before
+        return ""
+    total = sum(n for n, _ in seen)
+    said = ""
+    if total and total < whole * .98:
+
+        def share(bg) -> float:
+            b = _light(bg) + .05
+            return sum(n for n, px in seen if max(b, _light(px) + .05) / min(b, _light(px) + .05) >= SEEN) / total
+
+        on_light, on_dark = share(GROUND_LIGHT), share(GROUND_DARK)
+        if min(on_light, on_dark) < READS:
+            said = "dark" if on_dark > on_light else "light"
+    _keep(cache, said.encode())
+    return said
 
 
 def thumb(sha: str, ext: str, w: int = 320) -> tuple[bytes, str] | None:

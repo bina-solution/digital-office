@@ -19,7 +19,7 @@ CONN="$(find "$ROOT/node_modules/.pnpm" -path '*/node_modules/@deepseek-ai/dsh-c
 # the office's sign-in established (X-authentik-username, added by Traefik's forwardAuth) — the same
 # header every embedded first-party app trusts, because none of them has a login of its own. When
 # DSH_TRUST_PROXY_AUTH_HEADER names that header, a request carrying it is a signed-in BROWSER; and the
-# office's agent.v1 adapter (apps/bina-ds/adapter), which calls the harness on loopback with the action
+# office's agent.v1 adapter (apps/azaria/adapter), which calls the harness on loopback with the action
 # token entrypoint.sh minted into the volume, is one too — compared in constant time with the
 # harness's own comparator. Without the env vars nothing changes. The Host/Origin trust fence
 # (trustedHosts) stays as shipped: an authority it refuses is still refused. Owner-approved 2026-09-17.
@@ -28,7 +28,7 @@ const fs = require('node:fs')
 const [file] = process.argv.slice(2)
 const anchor = '\tauthenticate(request, secure) {\n\t\tconst authority = requestAudience(request.headers, secure);'
 const patched = anchor + '\n' +
-  '\t\t// bina-ds customization: the edge\'s sign-in, or the office adapter\'s token, is a browser session.\n' +
+  '\t\t// azaria customization: the edge\'s sign-in, or the office adapter\'s token, is a browser session.\n' +
   '\t\tconst binaToken = process.env.BINA_DS_API_TOKEN;\n' +
   '\t\tconst binaAuthz = header(request.headers, "authorization");\n' +
   '\t\tconst binaEdge = process.env.DSH_TRUST_PROXY_AUTH_HEADER;\n' +
@@ -58,7 +58,7 @@ node - "$CONN" <<'JS'
 const fs = require('node:fs')
 const [file] = process.argv.slice(2)
 const anchor = '\t\twebCtx.on("webserver/index-inject", (table) => {\n\t\t\ttable.push({\n\t\t\t\tkind: "global",\n\t\t\t\tname: "__DSH_CONNECTION_RECOVERY__",\n\t\t\t\tvalue: recovery\n\t\t\t});'
-const patched = anchor + '\n\t\t\t// bina-ds customization: behind the SSO edge the page is the operator\'s own surface.\n\t\t\tif (process.env.DSH_TRUST_PROXY_AUTH_HEADER) table.push({ kind: "global", name: "__DSH_PAGE_OWNS_HOST__", value: true });'
+const patched = anchor + '\n\t\t\t// azaria customization: behind the SSO edge the page is the operator\'s own surface.\n\t\t\tif (process.env.DSH_TRUST_PROXY_AUTH_HEADER) table.push({ kind: "global", name: "__DSH_PAGE_OWNS_HOST__", value: true });'
 const s = fs.readFileSync(file, 'utf8')
 if (s.includes('name: "__DSH_PAGE_OWNS_HOST__"')) { console.log('customize: already applied (page-owns-host row) ' + file); process.exit(0) }
 const count = s.split(anchor).length - 1
@@ -224,7 +224,7 @@ const [file] = process.argv.slice(2)
 const anchor = '\t\t\tconst reasoning = resolveReasoningLevel(model, options.reasoningEffort ?? profile.reasoning);'
 const patched = '\t\t\tconst binaLevels = getSupportedThinkingLevels(model);\n' +
   '\t\t\tconst binaChosen = options.reasoningEffort ?? profile.reasoning;\n' +
-  '\t\t\t// bina-ds customization: a model that cannot disable thinking gets its lowest level, not "disabled".\n' +
+  '\t\t\t// azaria customization: a model that cannot disable thinking gets its lowest level, not "disabled".\n' +
   '\t\t\tconst reasoning = resolveReasoningLevel(model, binaChosen ?? (binaLevels.includes("off") ? void 0 : binaLevels[0]));'
 const s = fs.readFileSync(file, 'utf8')
 if (s.includes('const binaChosen = options.reasoningEffort')) { console.log('customize: already applied (lowest thinking level for an always-thinking model) ' + file); process.exit(0) }
@@ -256,13 +256,13 @@ const HOOK = 'globalThis[Symbol.for("bina.image-reader")]'
 const seams = [
   { file: fsTool, what: 'read_image asks the reader',
     anchor: '\tif (active.inputModalities === void 0 || !active.inputModalities.includes("image")) throw new ImageInputError(',
-    patched: '\t// bina-ds customization (DGO-3644): the same provider\'s model that sees reads it (plugins/image-reader).\n' +
+    patched: '\t// azaria customization (DGO-3644): the same provider\'s model that sees reads it (plugins/image-reader).\n' +
       `\tif (active.inputModalities !== void 0 && !active.inputModalities.includes("image") && ${HOOK} !== void 0 && await ${HOOK}.reads(provider, model)) return;\n` +
       '\tif (active.inputModalities === void 0 || !active.inputModalities.includes("image")) throw new ImageInputError(' },
   { file: llmCore, what: 'the dispatch puts the reading where the image was',
     anchor: 'if (modelInfo.inputModalities !== void 0 && !modelInfo.inputModalities.includes("image") && projectedMessages.some((message) => contentHasImage(message.content))) projectedMessages = projectImagesForTextModel(projectedMessages);',
     patched: 'if (modelInfo.inputModalities !== void 0 && !modelInfo.inputModalities.includes("image") && projectedMessages.some((message) => contentHasImage(message.content))) {\n' +
-      '\t\t\t\t\t// bina-ds customization (DGO-3644): each image the same provider\'s model that sees could read becomes its reading.\n' +
+      '\t\t\t\t\t// azaria customization (DGO-3644): each image the same provider\'s model that sees could read becomes its reading.\n' +
       `\t\t\t\t\tif (${HOOK} !== void 0) try { projectedMessages = await ${HOOK}.project(projectedMessages, { provider: resolvedOptions.provider, model: resolvedOptions.model, signal: resolvedOptions.signal }); } catch {}\n` +
       '\t\t\t\t\tprojectedMessages = projectImagesForTextModel(projectedMessages);\n' +
       '\t\t\t\t}' },
