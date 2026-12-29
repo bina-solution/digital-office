@@ -295,7 +295,7 @@ function ago(ts) {
 // office's language (DGO-3313: a Hebrew office read «static · office» on every card). A code with no word is shown as is.
 const kindWord = (k) => ({ static: L('סטטי', 'Static'), 'static-built': L('נבנה מקוד', 'Built from code'),
   proxy: L('פרוקסי', 'Proxy') })[k] || k;
-const sourceWord = (s) => ({ office: L('נוצר בלשכה', 'Made in the office') })[s] || s;
+const sourceWord = (s) => ({ office: L('נוצר בלשכה', 'Made in the DGO') })[s] || s;
 function stateChip(site) {
   const st = site.last_state || 'unknown';
   const map = { up: ['ok', L('עולה', 'Up')], down: ['bad', L('לא עונה', 'Not answering')], unknown: ['', L('לא נבדק', 'Not checked')] };
@@ -425,7 +425,7 @@ function emptyState() {
     <h3>${L('עוד אין אתרים בניהול', 'No managed sites yet')}</h3>
     <p class="note">${L(`אפשר ליצור אתר חדש (הלשכה תפרוס אותו על מחשב שתבחר), או לאמץ אתר קיים —
       קונטיינר שכבר רץ על אחד המחשבים — ואז לראות אותו כאן עם זמינות, ביקורים וסריקות.`,
-      `You can create a new site (the office deploys it on a computer you choose), or adopt an existing one —
+      `You can create a new site (the DGO deploys it on a computer you choose), or adopt an existing one —
       a container already running on one of the computers — and then see it here with uptime, visits and scans.`)}</p>
     <div class="actions-row"><button class="btn primary" onclick="location.hash='#/new'">${L('אתר חדש', 'New site')}</button>
       <button class="btn" onclick="location.hash='#/adopt'">${L('אימוץ אתר קיים', 'Adopt an existing site')}</button></div>
@@ -781,7 +781,7 @@ async function tabOps(s) {
         <div class="k">${L('פרויקט compose', 'compose project')}</div><div class="ltr">${esc(s.project)}</div>
         <div class="k">${L('קונטיינר', 'Container')}</div><div class="ltr">${esc(s.container)}</div>
         <div class="k">${L('סוג', 'Type')}</div><div>${esc(kindWord(s.kind))} · ${esc((s.content || {}).type || '')}
-          ${s.managed ? '' : `<span class="chip warn">${L('נלקח כמו שהוא — לא מנוהל על ידי הלשכה', 'Taken as is — not managed by the office')}</span>`}</div>
+          ${s.managed ? '' : `<span class="chip warn">${L('נלקח כמו שהוא — לא מנוהל על ידי הלשכה', 'Taken as is — not managed by the DGO')}</span>`}</div>
         <div class="k">${L('קצה', 'Edge')}</div><div class="ltr">${esc(JSON.stringify(s.edge || {}))}</div>
       </div>
       <div class="actions-row" style="margin-top:12px">
@@ -879,13 +879,13 @@ async function tabSettings(s) {
         במכונה נעצר. במצב <b>המכונה</b> החבילה שעל המכונה ממשיכה להגיש אותו כמו היום.
         הטקסטים, התמונות והלוגו נאספים תמיד מ„זהות”.`,
         `The public path is the address the world sees: a domain (from “Domains”) and a path inside it.
-        In <b>office</b> mode the site is served by the office itself — without SSO, straight from the edge — and the
+        In <b>DGO</b> mode the site is served by the DGO itself — without SSO, straight from the edge — and the
         site's container on the machine is stopped. In <b>machine</b> mode the bundle on the machine keeps serving it as today.
         The texts, images and logo are always gathered from “Identity”.`)}</p>
       <div class="grid">
         <div><label>${L('מי מגיש את האתר', 'Who serves the site')}</label><select id="f-pmode">
           <option value="container" ${(s.public || {}).mode === 'office' ? '' : 'selected'}>${L('המכונה (הקונטיינר של האתר)', "The machine (the site's container)")}</option>
-          <option value="office" ${(s.public || {}).mode === 'office' ? 'selected' : ''}>${L('הלשכה (הנתיב הציבורי)', 'The office (the public path)')}</option>
+          <option value="office" ${(s.public || {}).mode === 'office' ? 'selected' : ''}>${L('הלשכה (הנתיב הציבורי)', 'The DGO (the public path)')}</option>
         </select></div>
       </div>
       <div id="pub-entries" style="margin-top:10px"></div>
@@ -893,7 +893,7 @@ async function tabSettings(s) {
       <div class="actions-row" style="margin-top:10px">
         <button class="btn" id="pub-add">${L('הוסף נתיב', 'Add a path')}</button>
         <button class="btn primary" id="pub-save">${L('שמור נתיב ציבורי', 'Save the public path')}</button>
-        <button class="btn" id="pub-sync">${L('אסוף את התוכן ללשכה', 'Gather the content into the office')}</button>
+        <button class="btn" id="pub-sync">${L('אסוף את התוכן ללשכה', 'Gather the content into the DGO')}</button>
         <button class="btn" id="pub-slots">${L('מה כבר נכס דיגיטלי', 'What is already a digital asset')}</button>
       </div>
       <div id="pub-out" class="out hidden"></div>
@@ -934,7 +934,7 @@ async function tabSettings(s) {
   };
   if ($('migrate')) $('migrate').onclick = async () => {
     if (!await binaAsk({ title: L('להעביר את האתר לדפוס הקבוע?', 'Move the site to the standard template?'), ok: L('העברה', 'Move'), facts: [[L('תיקייה', 'Folder'), s.root]],
-      body: L('הלשכה תרנדר חבילת אתר ותרים אותה לצד הפריסה הקיימת. הפריסה הישנה לא נעצרת עד שתאשר.', 'The office renders a site bundle and brings it up beside the existing deployment. The old deployment is not stopped until you approve.') })) return;
+      body: L('הלשכה תרנדר חבילת אתר ותרים אותה לצד הפריסה הקיימת. הפריסה הישנה לא נעצרת עד שתאשר.', 'The DGO renders a site bundle and brings it up beside the existing deployment. The old deployment is not stopped until you approve.') })) return;
     const r = await api(`api/sites/${encodeURIComponent(s.id)}/deploy`, { method: 'POST',
       body: JSON.stringify({}) });
     showOut('#set-out', r, L('אם האתר החדש עולה — אפשר לעצור את הפריסה הקיימת ולעדכן source.', 'If the new site comes up — the existing deployment can be stopped and source updated.'));
@@ -986,14 +986,14 @@ async function tabSettings(s) {
       body: JSON.stringify({ public: { mode: $('f-pmode').value, entries } }) });
     const conv = (r.body && r.body.public) || {};
     const hint = conv.mode === 'office'
-      ? L('הלשכה מגישה את האתר. אם הקונטיינר נעצר והקצה פורסם — האתר זמין בכתובת שבדומיין.', "The office serves the site. If the container stopped and the edge is published — the site is live at the domain's address.")
-      : L('האתר נשאר מוגש מהמכונה; הראוטרים של הלשכה הוסרו.', "The site stays served from the machine; the office's routers were removed.");
+      ? L('הלשכה מגישה את האתר. אם הקונטיינר נעצר והקצה פורסם — האתר זמין בכתובת שבדומיין.', "The DGO serves the site. If the container stopped and the edge is published — the site is live at the domain's address.")
+      : L('האתר נשאר מוגש מהמכונה; הראוטרים של הלשכה הוסרו.', "The site stays served from the machine; the DGO's routers were removed.");
     showOut('#pub-out', r, hint);
   };
   $('pub-sync').onclick = async () => {
     const r = await api(`api/sites/${encodeURIComponent(s.id)}/sync`, { method: 'POST',
       body: JSON.stringify({ force: true }) });
-    showOut('#pub-out', r, L('התוכן נאסף מהמכונה למטמון של הלשכה.', "The content was gathered from the machine to the office's cache."));
+    showOut('#pub-out', r, L('התוכן נאסף מהמכונה למטמון של הלשכה.', "The content was gathered from the machine to the DGO's cache."));
   };
   $('pub-slots').onclick = async () => {
     const r = await api(`api/sites/${encodeURIComponent(s.id)}/slots`);
@@ -1186,7 +1186,7 @@ function spDraw() {
   if (!d.pages.length) {
     $('tab').innerHTML = `<div class="finding info"><div class="ft">${L('אין עמודים לקרוא', 'No pages to read')}</div>
       <div class="fd">${L('לאתר אין עותק בלשכה. אתר שהלשכה מגישה בעצמה (נתיב ציבורי) נקרא מהעותק שלה.',
-        'The office holds no copy of this site. A site the office serves itself (a public path) is read from its copy.')}</div></div>`;
+        'The DGO holds no copy of this site. A site the DGO serves itself (a public path) is read from its copy.')}</div></div>`;
     return;
   }
   $('tab').innerHTML = spKpis() + spIdentity() + spGoogleCard() + spPages();
@@ -1273,10 +1273,10 @@ function spGoogleCard() {
   return `<section class="pg-card"><div class="pg-cardhead"><h2>${L('גוגל — לבקש שיסרוק שוב', 'Google — asking it to crawl again')}</h2>
       <span class="pg-hint">${L('גוגל משנה תוצאה רק אחרי שסרק את העמוד: שם האתר — בדרך כלל תוך ימים, הסמל — עד כמה שבועות', 'Google changes a result only after it crawls the page: the site name usually within days, the icon up to a few weeks')}</span></div>
     <div class="sp-steps">
-      ${step(1, 'person', L('כניסה לחשבון הגוגל שלך בדפדפן הלשכה', 'Sign in to your Google account in the office browser'),
+      ${step(1, 'person', L('כניסה לחשבון הגוגל שלך בדפדפן הלשכה', "Sign in to your Google account in the DGO's browser"),
         L('הצעד היחיד שלך — סיסמה ואימות דו־שלבי. הדף נפתח ישר על Search Console.', 'Your one step — password and two-step check. It opens right on Search Console.'),
-        g.handoff ? `<a class="btn primary sm" href="${esc(g.handoff)}" target="_blank" rel="noopener" title="${esc(L('פותח את דפדפן הלשכה על הכניסה לגוגל', 'Opens the office browser on the Google sign-in'))}">${L('פתח את הכניסה', 'Open the sign-in')}</a>`
-          : `<span class="chip muted" title="${esc(L('ללשכה הזו אין דפדפן לשכה, ולא אחד מקושר', 'This office has no office browser, nor a linked one'))}">${L('אין דפדפן לשכה', 'No office browser')}</span>`)}
+        g.handoff ? `<a class="btn primary sm" href="${esc(g.handoff)}" target="_blank" rel="noopener" title="${esc(L('פותח את דפדפן הלשכה על הכניסה לגוגל', "Opens the DGO's browser on the Google sign-in"))}">${L('פתח את הכניסה', 'Open the sign-in')}</a>`
+          : `<span class="chip muted" title="${esc(L('ללשכה הזו אין דפדפן לשכה, ולא אחד מקושר', 'This DGO has no browser of its own, nor a linked one'))}">${L('אין דפדפן לשכה', 'No DGO browser')}</span>`)}
       ${step(2, '', L('אימות הבעלות על האתר', 'Proving the site is yours'), L('תג אימות בדף הבית, ואישור ב־Search Console.', 'A verification tag on the home page, confirmed in Search Console.'), after)}
       ${step(3, '', L(`הגשת מפת האתר — ${one(g.sitemap || 0, 'עמוד אחד', 'עמודים')}`, `Submitting the sitemap — ${one(g.sitemap || 0, 'one page', 'pages')}`), L('אותה מפה שהאתר מגיש היום.', 'The same map the site serves today.'), after)}
       ${step(4, '', L('בקשת סריקה לדף הבית ולכל עמוד שהשתנה', 'Asking for a crawl of the home page and every changed page'), L('ב־Search Console, עמוד אחר עמוד.', 'In Search Console, page by page.'), after)}
@@ -1301,7 +1301,7 @@ function spRowState(p, c) {
   if (s === 'live') return `<span class="chip ok">${L('באוויר', 'Live')}</span>`;
   if (s === 'late') return `<span class="chip warn" title="${esc(L('הבדיקה באוויר עוד לא מראה את המילים החדשות', 'The live read does not show the new words yet'))}">${L('עוד לא באוויר', 'Not live yet')}</span>`;
   const lv = spLiveOf(p.path);
-  if (lv && lv.differs && c.state !== 'folded') return `<span class="chip warn" title="${esc(L('מה שבאוויר שונה ממה שהלשכה מגישה', 'What is live differs from what the office serves'))}">${L('שונה באוויר', 'Differs live')}</span>`;
+  if (lv && lv.differs && c.state !== 'folded') return `<span class="chip warn" title="${esc(L('מה שבאוויר שונה ממה שהלשכה מגישה', 'What is live differs from what the DGO serves'))}">${L('שונה באוויר', 'Differs live')}</span>`;
   return spChipOf(c.state);
 }
 function spPages() {
@@ -1319,7 +1319,7 @@ function spPages() {
   }).join('');
   return `<section class="pg-card"><div class="pg-cardhead"><h2>${L('כל העמודים', 'All pages')}</h2>
       <span class="pg-hint">${L('הבעיות קודם; לחיצה על עמוד פותחת אותו לעריכה', 'Problems first; a page opens for editing')}</span>
-      <div class="pg-actions"><button type="button" class="btn sm" id="sp-checkall" title="${esc(L('קורא עכשיו כל עמוד מהאתר החי ומשווה למה שהלשכה מגישה', 'Reads every page from the live site now and compares it with what the office serves'))}">${L('בדוק הכל באוויר', 'Check all live')}</button></div></div>
+      <div class="pg-actions"><button type="button" class="btn sm" id="sp-checkall" title="${esc(L('קורא עכשיו כל עמוד מהאתר החי ומשווה למה שהלשכה מגישה', 'Reads every page from the live site now and compares it with what the DGO serves'))}">${L('בדוק הכל באוויר', 'Check all live')}</button></div></div>
     <div class="sp-tools"><input class="sp-in" id="sp-q" placeholder="${esc(L('חיפוש עמוד…', 'Find a page…'))}" value="${esc(SP.q)}" aria-label="${esc(L('חיפוש עמוד', 'Find a page'))}">
       <div class="tabs sp-strip">${filters.map(([k, t]) => `<button type="button" class="tab${SP.filter === k ? ' on' : ''}" data-sp-filter="${esc(k)}">${esc(t)} <span class="num">${num(count(k))}</span></button>`).join('')}</div></div>
     <div class="sp-rows"><div class="sp-row head"><span>${L('עמוד', 'Page')}</span><span>${L('כותרת בגוגל (רוחב)', 'Google title (width)')}</span><span>${L('תיאור', 'Description')}</span><span>${L('שיתוף', 'Share')}</span><span>${L('מצב', 'State')}</span></div>
@@ -1388,7 +1388,7 @@ function spEditor() {
     body = !lv ? `<div class="pg-empty">${L('העמוד עוד לא נקרא מהאתר החי. «בדוק עכשיו» קורא אותו כמו שזחלן של גוגל או וואטסאפ מקבל אותו.', 'The page has not been read from the live site yet. «Check now» reads it as a Google or WhatsApp crawler gets it.')}</div>`
       : lv.status === 0 || lv.error ? `<div class="finding error"><div class="ft">${esc(lv.reason || L('האתר לא ענה', 'The site did not answer'))}</div><div class="fd ltr">${esc((lv.chain || []).map((c) => c.status + ' ' + c.url).join(' → '))}</div></div>`
       : `<div class="pg-hint">${L(`נקרא מהאתר החי ${spAgo(lv.at)}, תוך ${num(lv.ms)} מ״ש — כמו שזחלן מקבל אותו.`, `Read from the live site ${spAgo(lv.at)}, in ${num(lv.ms)} ms — as a crawler gets it.`)} ${lv.status !== 200 ? `<b>${L(`הכתובת ענתה ${lv.status}, לא עמוד תקין`, `The address answered ${lv.status}, not a page`)}</b>` : ''}</div>
-        <div class="sp-live"><div class="h">${L('מה', 'What')}</div><div class="h">${L('הלשכה מגישה', 'The office serves')}</div><div class="h">${L('באוויר', 'Live')}</div><div class="h"></div>
+        <div class="sp-live"><div class="h">${L('מה', 'What')}</div><div class="h">${L('הלשכה מגישה', 'The DGO serves')}</div><div class="h">${L('באוויר', 'Live')}</div><div class="h"></div>
         ${FIELDS.map(([k, label]) => row(k, label)).join('')}</div>
         ${lv.image ? `<div class="pg-hint">${lv.image.error ? esc(lv.image.reason || '') : L(`תמונת הכרטיס באוויר: ${lv.image.w}×${lv.image.h} · ${Math.round(lv.image.bytes / 1024)}KB`, `The card picture live: ${lv.image.w}×${lv.image.h} · ${Math.round(lv.image.bytes / 1024)}KB`)}</div>` : ''}`;
     body += `<div class="pg-row"><button type="button" class="btn sm" id="sp-recheck" title="${esc(L('קורא את העמוד מהאתר החי עכשיו', 'Reads the page from the live site now'))}">${L('בדוק עכשיו', 'Check now')}</button>
@@ -1508,7 +1508,7 @@ async function spConnect(lang) {
   const n = ((SP.d.identity || {}).names || []).find((x) => x.lang === lang) || {};
   if (!await binaAsk({ title: L('לחבר את כל העמודים לשם האתר?', 'Connect every page to the site name?'), ok: L('חיבור', 'Connect'),
       body: L(`${one(n.pages - n.mapped, 'עמוד אחד', 'עמודים')} ב${spLang(lang)} — כל אחד יקרא את שם האתר מ«זהות» (og:site_name). הקבצים נכתבים על המחשב של האתר, עמוד אחר עמוד, ואז העותק של הלשכה מתעדכן.`,
-        `${n.pages - n.mapped === 1 ? 'One' : num(n.pages - n.mapped)} ${spLang(lang)} ${n.pages - n.mapped === 1 ? 'page reads' : 'pages read'} the site name from «Identity» (og:site_name). The files are written on the site's computer page by page, then the office's copy is refreshed.`) })) return;
+        `${n.pages - n.mapped === 1 ? 'One' : num(n.pages - n.mapped)} ${spLang(lang)} ${n.pages - n.mapped === 1 ? 'page reads' : 'pages read'} the site name from «Identity» (og:site_name). The files are written on the site's computer page by page, then the DGO's copy is refreshed.`) })) return;
   const r = await api(spApi(), { method: 'POST', body: JSON.stringify({ connect: { lang } }) });
   if (!r.ok) { binaTell(r.body.error || binaSaid(r.status), 'bad'); return; }
   for (let i = 0; i < 400; i++) {                   // 20 minutes: a site of thousands of pages, one door call each
@@ -1519,7 +1519,7 @@ async function spConnect(lang) {
     const job = g.body.job || {};
     if (job.what !== 'connect') {                    // the office restarted and the job went with it
       SP.reading = ''; spChip();
-      binaTell(L('הלשכה כבר לא מחזיקה את החיבור — רענן וראה כמה עמודים מחוברים', 'The office no longer holds the job — refresh to see how many pages are connected'), 'warn');
+      binaTell(L('הלשכה כבר לא מחזיקה את החיבור — רענן וראה כמה עמודים מחוברים', 'The DGO no longer holds the job — refresh to see how many pages are connected'), 'warn');
       return;
     }
     SP.reading = job.done ? '' : L(`מחבר עמודים: ${num(job.count || 0)} מתוך ${num(job.total || 0)}`, `Connecting pages: ${num(job.count || 0)} of ${num(job.total || 0)}`);
@@ -1552,7 +1552,7 @@ async function spCheckAll(btn) {
   SP.reading = '';
   spDraw();
   binaTell(L(`נקראו מהאתר החי ${one(done, 'עמוד אחד', 'עמודים')} — ${differ ? `${one(differ, 'אחד שונה', 'שונים')} ממה שהלשכה מגישה` : 'הכל זהה למה שהלשכה מגישה'}${failed ? `, ${one(failed, 'אחד לא ענה', 'לא ענו')}` : ''}`,
-    `Read ${one(done, 'one page', 'pages')} from the live site — ${differ ? `${one(differ, 'one differs', 'differ')} from what the office serves` : 'all match what the office serves'}${failed ? `, ${one(failed, 'one did not answer', 'did not answer')}` : ''}`),
+    `Read ${one(done, 'one page', 'pages')} from the live site — ${differ ? `${one(differ, 'one differs', 'differ')} from what the DGO serves` : 'all match what the DGO serves'}${failed ? `, ${one(failed, 'one did not answer', 'did not answer')}` : ''}`),
     differ || failed ? 'warn' : 'ok');
 }
 
@@ -1645,7 +1645,7 @@ async function wizard() {
     if (m.ok) S.machines = m.body.machines || [];
   }
   $('title').textContent = L('אתר חדש', 'New site');
-  $('sub').textContent = L('הלשכה תרנדר חבילת אתר על המחשב שתבחר ותרים אותה.', 'The office renders a site bundle on the computer you choose and brings it up.');
+  $('sub').textContent = L('הלשכה תרנדר חבילת אתר על המחשב שתבחר ותרים אותה.', 'The DGO renders a site bundle on the computer you choose and brings it up.');
   if (!S.machines.length) {
     $('view').innerHTML = `<section class="card"><h3>${L('אין מחשבים זמינים', 'No computers available')}</h3>
       <p class="note">${L(`כדי להרים אתר צריך מחשב ברשימת „מחשבים”. הוסף מחשב שם (ואשר את המפתח),
@@ -1654,7 +1654,7 @@ async function wizard() {
   }
   const kinds = [['static', L('אתר סטטי', 'Static site'), L('קבצים שיושבים בתיקייה ונמסרים על ידי nginx', 'Files that sit in a folder and are served by nginx')],
                  ['static-built', L('אתר שנבנה מקוד', 'Site built from code'), L('מאגר git שנבנה (Eleventy/Vite/…) ואז נמסר', 'A git repository that is built (Eleventy/Vite/…) and then served')],
-                 ['proxy', L('פרוקסי', 'Proxy'), L('האתר רץ במקום אחר וה-nginx של הלשכה מגיש אותו', "The site runs elsewhere and the office's nginx serves it")]];
+                 ['proxy', L('פרוקסי', 'Proxy'), L('האתר רץ במקום אחר וה-nginx של הלשכה מגיש אותו', "The site runs elsewhere and the DGO's nginx serves it")]];
   $('view').innerHTML = `
     <section class="card"><h3>${L('פרטי האתר', "The site's details")}</h3>
       <div class="grid">
@@ -1730,7 +1730,7 @@ async function adopt() {
     if (m.ok) S.machines = m.body.machines || [];
   }
   $('title').textContent = L('אימוץ אתר קיים', 'Adopt an existing site');
-  $('sub').textContent = L('קונטיינר שכבר מגיש אתר על אחד המחשבים — הלשכה תנהל אותו כמו את שלה.', 'A container already serving a site on one of the computers — the office manages it like its own.');
+  $('sub').textContent = L('קונטיינר שכבר מגיש אתר על אחד המחשבים — הלשכה תנהל אותו כמו את שלה.', 'A container already serving a site on one of the computers — the DGO manages it like its own.');
   $('view').innerHTML = `
     <section class="card"><h3>${L('מה לאמץ', 'What to adopt')}</h3>
       <div class="grid">
@@ -1764,7 +1764,7 @@ async function adopt() {
           <div class="k">mounts</div><div class="ltr">${esc((c.mounts || []).map((m) => m.source + ' → ' + m.dest).join('\n'))}</div>
         </div>
         <div class="grid" style="margin-top:12px">
-          <div><label>${L('מזהה האתר בלשכה', "The site's ID in the office")}</label><input id="a-id" class="ltr"></div>
+          <div><label>${L('מזהה האתר בלשכה', "The site's ID in the DGO")}</label><input id="a-id" class="ltr"></div>
           <div><label>${L('שם', 'Name')}</label><input id="a-label"></div>
         </div>
         <div class="actions-row" style="margin-top:12px">

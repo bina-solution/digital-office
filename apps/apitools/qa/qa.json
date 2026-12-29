@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {"run": "tests/test_api_error_status_codes.py", "he": "בקשה שנכשלה מסומנת ככישלון"},
+    {"run": "tests/test_bounding_box_alignment_unit.py", "he": "המיקום של כל מילה במסמך נכון"},
+    {"run": "tests/test_customers_from_entities_unit.py", "he": "הלקוחות של המסמכים באים מ«ישויות»"},
+    {"run": "tests/test_doc_gen_reading_order_unit.py", "he": "מסמך שהלשכה יוצרת נקרא מימין לשמאל"},
+    {"run": "tests/test_house_documents_unit.py", "he": "מסמך עסקי נראה נכון: המספרים, העברית ומה שהחוק דורש"},
+    {"run": "tests/test_identity_from_brand_unit.py", "he": "פרטי העסק במסמכים באים מ«זהות»"},
+    {"run": "tests/test_ledger_house_unit.py", "he": "מסמך שיוצא מהנהלת החשבונות נשאר לפי החוק"},
+    {"run": "tests/test_ocr_cache_fastpath_unit.py", "he": "מסמך שכבר נקרא לא מחכה בתור שוב"},
+    {"run": "tests/test_slot_admission_unit.py", "he": "עומס על קריאת מסמכים לא תוקע את השאר"},
+    {"run": "tests/test_vision_needs_key_unit.py", "he": "מסמך לא נשלח לגוגל בלי שחובר מפתח"},
+    {"run": "tests/test_ocr_json_query_match_mode.py", "he": "חיפוש במסמך לפי מזהה או לפי שם מוצא את הנכון"},
+    {"run": "tests/test_ocr_query_region_memo.py", "he": "חיפוש באזור אחד של הדף לא מחזיר תוצאה מאזור אחר"},
+    {"run": "tests/test_pdf_dpi_constant_unit.py", "he": "כל מסמך נסרק באותה חדות"}
+  ]
+}

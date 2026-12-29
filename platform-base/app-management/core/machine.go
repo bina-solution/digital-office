@@ -23,13 +23,14 @@ import (
 // demand"): Up once it has proved its token; Want to ask the app for it; Refused, the app's reason it
 // could not start it (not on this phone yet, its own office running, a start Android refused), or "";
 // Forget drops that reason, so the next Want is asked anew; Step, what the app is doing toward it now
-// (its disk being unpacked), or "".
+// (its disk being unpacked), or ""; None, that this phone's app carries no machine and will fetch none.
 type Machine interface {
 	Up() (port int, token string)
 	Want() error
 	Refused() string
 	Forget()
 	Step() string
+	None() bool
 }
 
 // starting is what a container app's enable and job answer while the machine comes up: install.js
@@ -182,6 +183,11 @@ func (s *server) enableInMachine(w http.ResponseWriter, r *http.Request) bool {
 	aid, ok := s.containerApp(r, "enable")
 	if !ok {
 		return false
+	}
+	if s.machine.None() { // nothing will ever start it here: said at once, and nothing is asked for
+		reply(w, http.StatusServiceUnavailable, object("ok", false, "id", aid, "error",
+			"היישום הזה תלוי במכונה וירטואלית, ובמכשיר הזה אין כזאת. דבר לא השתנה."))
+		return true
 	}
 	port, token := s.machine.Up()
 	if port == 0 {

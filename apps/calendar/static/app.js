@@ -697,6 +697,8 @@ var binaAsk, binaTell;
   const $ = (id) => document.getElementById(id);
   const L = (he, en) => (window.BinaLang ? window.BinaLang.pick(he, en) : he);
   const lang = () => (window.BinaLang ? window.BinaLang.lang : 'he');
+  /* a page of the office is an address of the console this screen stands in */
+  const away = (l) => l.startsWith('#/') ? '/' + l : l;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const svg = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const IC = {
@@ -704,6 +706,9 @@ var binaAsk, binaTell;
     cal: svg('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>'),
     again: svg('<path d="m17 2 4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>'),
     bell: svg('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>'),
+    // the day's mark in the list: two candles where Shabbat comes in, the star where it goes out (DGO-4041)
+    candles: svg('<path d="M4 21h16"/><rect x="6" y="11" width="4" height="10" rx="1"/><rect x="14" y="11" width="4" height="10" rx="1"/><path d="M8 4c1.2 1.4 1.2 2.8 0 4-1.2-1.2-1.2-2.6 0-4z"/><path d="M16 4c1.2 1.4 1.2 2.8 0 4-1.2-1.2-1.2-2.6 0-4z"/>'),
+    star: svg('<path d="M12 2.5 20.5 17h-17z"/><path d="M12 21.5 3.5 7h17z"/>'),
   };
 
   // ── days: every date here is `YYYY-MM-DD` on the office's clock, counted in UTC so no clock change moves it
@@ -784,7 +789,7 @@ var binaAsk, binaTell;
     'title is missing': L('חסר שם לאירוע', 'The entry has no name'), 'it ends before it starts': L('הסוף לפני ההתחלה', 'It ends before it starts'),
     'the repeat ends before the first one': L('החזרה נגמרת לפני הפעם הראשונה', 'The repeat ends before the first time'),
     'it is at work already': L('זה כבר עובד עכשיו', 'It is at work already'),
-    'link is an address: https://… or a page of the office (#/…)': L('הקישור צריך להתחיל ב־https://', 'The link starts with https://'),
+    'link is an address: https://… or a page of the DGO (#/…)': L('הקישור צריך להתחיל ב־https://', 'The link starts with https://'),
   }[String(k)]) });
   const bad = (e) => binaTell(e.message, 'bad', e.more ? { more: e.more } : undefined);
 
@@ -845,7 +850,8 @@ var binaAsk, binaTell;
     const now = today(), long = fmt({ weekday: 'long', day: 'numeric', month: 'long' }).format(D(day));
     return day === now ? L('היום, ', 'Today, ') + long : day === plus(now, 1) ? L('מחר, ', 'Tomorrow, ') + long : long;
   }
-  const WHO = () => ({ azaria: L('עזריה מתעוררת', 'Wakes Azaria'), claude: L('קלוד מתעורר', 'Wakes Claude'), run: L('פרוטוקול השבת', 'The Shabbat protocol'), remind: L('תזכורת', 'Reminder') });
+  // whichever model it opens on, it is Azaria (the owner, msg 7980): a model's provider is named only where a model is chosen
+  const WHO = () => ({ azaria: L('עזריה מתעורר', 'Wakes Azaria'), claude: L('עזריה מתעורר', 'Wakes Azaria'), run: L('פרוטוקול השבת', 'The Shabbat protocol'), remind: L('תזכורת', 'Reminder') });
   const STATE = () => ({ starting: L('מתחיל', 'Starting'), running: L('עובד', 'Working'), again: L('ינסה שוב', 'Will retry'), done: L('הסתיים', 'Done'),
     failed: L('נכשל', 'Failed'), missed: L('פוספס', 'Missed'), unknown: L('לבדוק', 'To check') });
 
@@ -854,8 +860,11 @@ var binaAsk, binaTell;
     for (let day = S.day; day < last && out.length < 12; day = plus(day, 1)) {
       const all = onDay(day), hol = holiday(day);
       if (!all.length && !hol && day !== S.day) continue;
-      out.push(`<div class="a-day"><h2>${esc(dayName(day))}</h2><span>${esc(hebLong(day))}</span>${hol ? `<span class="a-hol">${esc(hol)}</span>` : ''}</div>`
-        + (all.length ? all.map((e) => row(e, day)).join('') : hol ? '' : `<div class="a-none">${L('אין אירועים ביום הזה.', 'Nothing on this day.')}</div>`));
+      // a day is a card of its own: its mark, its name, its Hebrew date, then its rows (the owner's mock-up, DGO-4041)
+      const shab = all.filter((e) => e.calendar === 'shabbat');
+      const mark = shab.some((e) => e.start.slice(0, 10) === day) ? IC.candles : shab.some((e) => e.end.slice(0, 10) === day) ? IC.star : IC.cal;
+      out.push(`<section class="a-card"><div class="a-day"><span class="a-ic">${mark}</span><h2>${esc(dayName(day))}</h2><span class="a-heb">${esc(hebLong(day))}</span>${hol ? `<span class="a-hol">${esc(hol)}</span>` : ''}</div>`
+        + (all.length ? all.map((e) => row(e, day)).join('') : hol ? '' : `<div class="a-none">${L('אין אירועים ביום הזה.', 'Nothing on this day.')}</div>`) + '</section>');
     }
     $('agenda').innerHTML = out.join('');
   }
@@ -876,22 +885,23 @@ var binaAsk, binaTell;
   const RULES = () => [['', L('פעם אחת', 'Once')], ['FREQ=DAILY', L('כל יום', 'Every day')], ['FREQ=WEEKLY;BYDAY=SU,MO,TU,WE,TH', L('ימי חול, א׳ עד ה׳', 'Sunday to Thursday')],
     ['FREQ=WEEKLY', L('כל שבוע', 'Every week')], ['FREQ=WEEKLY;INTERVAL=2', L('כל שבועיים', 'Every two weeks')], ['FREQ=MONTHLY', L('כל חודש', 'Every month')],
     ['FREQ=YEARLY', L('כל שנה', 'Every year')], ['FREQ=SHABBAT', L('כל שבת, מהדלקת הנרות', 'Every Shabbat, from candle lighting')]];
-  // the models a woken session can open on, by provider; the DGO's own is first and stands for «whatever it is then»
-  async function models(sel, who, was) {
-    if (sel.dataset.who === who) return;
-    sel.dataset.who = who;
+  // the models a woken session can open on, by provider, the Claude app's among them; the DGO's own is first and stands
+  // for «whatever it is then», and so does the app's own (APP alone) in its place
+  const APP = 'claude/', APPS_OWN = { id: APP, name: 'Its own model', he: 'המודל הקבוע שלו' };
+  async function models(sel, was) {
+    if (sel.dataset.on) return;
+    sel.dataset.on = '1';
     const name = (m) => (lang() === 'en' ? m.name : m.he) + (m.score ? ` · ${L('ציון', 'score')} ${m.score}` : '');
     const fill = (groups) => {
       const keep = sel.value || was, there = groups.some((g) => g.models.some((m) => m.id === keep.split('@')[0]));
       sel.innerHTML = `<option value="">${L('המודל הקבוע של הלשכה', 'The DGO’s own model')}</option>${keep && (there || !groups.length) ? `<option value="${esc(keep)}" selected>${esc(
-        groups.flatMap((g) => g.models).filter((m) => m.id === keep.split('@')[0]).map(name)[0] || keep)}</option>` : ''}${groups.map((g) => `<optgroup label="${esc(lang() === 'en' ? g.name : g.he)}">${
+        [APPS_OWN, ...groups.flatMap((g) => g.models)].filter((m) => m.id === keep.split('@')[0]).map(name)[0] || keep)}</option>` : ''}${groups.map((g) => `<optgroup label="${esc(lang() === 'en' ? g.name : g.he)}">${
         g.models.filter((m) => m.id !== keep.split('@')[0]).map((m) => `<option value="${esc(m.id)}">${esc(name(m))}</option>`).join('')}</optgroup>`).join('')}`;
     };
     fill([]);
-    try {
-      const got = await api('GET', `models?who=${who}`);
-      if (sel.isConnected && sel.dataset.who === who) fill(got);
-    } catch (x) { sel.dataset.who = ''; }                          // the list did not come: what was chosen stays
+    const [own, app] = await Promise.all(['azaria', 'claude'].map((who) => api('GET', `models?who=${who}`).catch(() => null)));
+    if (!own || !app) sel.dataset.on = '';                         // a list that did not come is asked for again; what was chosen stays
+    if (sel.isConnected && (own || app)) fill([...(own || []), ...(app || []).map((g) => ({ ...g, models: [APPS_OWN, ...g.models] }))]);
   }
   const BEFORE = () => [[0, L('בזמן עצמו', 'At its time')], [5, L('5 דקות לפני', '5 minutes before')], [15, L('רבע שעה לפני', '15 minutes before')], [30, L('חצי שעה לפני', '30 minutes before')],
     [60, L('שעה לפני', 'An hour before')], [120, L('שעתיים לפני', 'Two hours before')], [480, L('8 שעות לפני', '8 hours before')], [1440, L('יום לפני', 'A day before')]];
@@ -907,6 +917,9 @@ var binaAsk, binaTell;
   const story = (e) => (e.wakes && e.wakes.length ? `<h3>${L('מה קרה עד עכשיו', 'What came of it so far')}</h3>${e.wakes.map((x) => `<div class="h-row"><div class="h-top">
     <span class="pill" data-s="${esc(x.state)}">${esc(STATE()[x.state] || x.state)}</span><span class="num">${esc(local(x.due))}</span></div>${x.said ? `<div class="h-said" dir="auto">${esc(x.said)}</div>` : ''}</div>`).join('')}` : '');
 
+  // words an app wrote: its lines are lines, and an address opens, said by its site's name
+  const said = (s) => esc(s).replace(/https?:\/\/(?:www\.)?([^\s/<]+)[^\s<]*/g, (u, site) => `<a href="${u}" target="_blank" rel="noopener" dir="ltr">${site}</a>`).replace(/\n/g, '<br>');
+
   function sheet(e, occ) {
     S.open = { e, occ }; S.dirty = false;
     const cal = calOf(e.calendar), mine = cal.source === 'office', rule = String(e.repeat || ''), until = (/;UNTIL=([\d-]+)/.exec(rule) || [])[1] || '';
@@ -914,7 +927,7 @@ var binaAsk, binaTell;
     const day = (s) => s.slice(0, 10), hour = (s) => (s.length > 10 ? s.slice(11, 16) : '09:00');
     const facts = `<div class="facts"><div class="fact w"><span>${L('מתי', 'When')}</span><b>${esc(dayName(day(e.start)))}${e.all_day ? '' : ` · <span class="num">${hour(e.start)}–${hour(e.end)}</span>`}</b></div>
       ${e.place ? `<div class="fact w"><span>${L('איפה', 'Where')}</span><b>${esc(e.place)}</b></div>` : ''}<div class="fact w"><span>${L('יומן', 'Calendar')}</span><b>${esc(nameOf(cal))}</b></div>
-      ${e.notes ? `<div class="fact w"><span>${L('הערות', 'Notes')}</span><b>${esc(e.notes)}</b></div>` : ''}</div>
+      ${e.notes ? `<div class="fact w"><span>${L('הערות', 'Notes')}</span><b>${said(e.notes)}</b></div>` : ''}</div>
       <div class="pg-note">${L('היישום שממלא את היומן הזה מעדכן את האירוע.', 'The app that feeds this calendar keeps this entry.')}</div>`;
     const form = `<form class="f" id="f" autocomplete="off">
       <label class="fl w"><span>${L('שם', 'Name')}</span><input class="big" name="title" maxlength="200" required value="${esc(e.title)}" placeholder="${esc(L('מה קורה?', 'What happens?'))}"></label>
@@ -925,7 +938,7 @@ var binaAsk, binaTell;
       <label class="fl" id="until"${bare && bare !== 'FREQ=SHABBAT' && !/COUNT/.test(bare) ? '' : ' hidden'}><span>${L('עד תאריך (לא חובה)', 'Until (optional)')}</span><input type="date" name="until" value="${until}"></label>
       <div class="wakebox w">
         <label class="fl"><span>${L('מה הלשכה עושה בזמן הזה', 'What the DGO does at that time')}</span><select name="who">${options([['', L('כלום, רק רישום', 'Nothing, just the entry')], ['remind', L('שולחת תזכורת', 'Sends a reminder')],
-      ['azaria', L('מעירה את עזריה', 'Wakes Azaria')], ['claude', L('מעירה את קלוד', 'Wakes Claude')], ['run', L('מתחילה את פרוטוקול השבת', 'Starts the Shabbat protocol')]], w ? w.who : '')}</select></label>
+      ['azaria', L('מעירה את עזריה', 'Wakes Azaria')], ['run', L('מתחילה את פרוטוקול השבת', 'Starts the Shabbat protocol')]], w ? (w.who === 'claude' ? 'azaria' : w.who) : '')}</select></label>
         <label class="fl" id="brief"${w && w.who !== 'run' ? '' : ' hidden'}><span id="brief-t"></span><textarea name="brief" maxlength="8000">${esc(w ? w.brief : '')}</textarea></label>
         <label class="fl" id="model" hidden><span>${L('מודל', 'Model')}</span><select name="model"></select></label>
         <label class="fl" id="before"${w ? '' : ' hidden'}><span>${L('כמה זמן לפני', 'How long before')}</span><select name="before">${options(BEFORE(), w ? w.before : 0, w ? `${w.before} ${L('דקות לפני', 'minutes before')}` : '')}</select></label>
@@ -943,7 +956,7 @@ var binaAsk, binaTell;
     const foot = mine ? `<footer class="bs-foot"><button class="btn primary" type="submit" form="f" id="save">${e.id ? L('שמירה', 'Save') : L('הוספה', 'Add')}</button>
       ${e.id && w ? `<button class="btn" type="button" id="wake" title="${esc(L('מפעיל עכשיו, בלי לשנות את הזמן שנקבע', 'Runs it now; its own time stays'))}">${L('להפעיל עכשיו', 'Run now')}</button>` : ''}
       ${e.id ? `<button class="btn danger end" type="button" id="drop">${L('מחיקה', 'Delete')}</button>` : ''}</footer>`
-      : e.link ? `<footer class="bs-foot"><a class="btn" href="${esc(e.link)}" target="_blank" rel="noopener">${L('פתיחה', 'Open')}</a></footer>` : '';
+      : e.link ? `<footer class="bs-foot"><a class="btn" href="${esc(away(e.link))}" target="_blank" rel="noopener">${L('פתיחה', 'Open')}</a></footer>` : '';
     $('sheet').innerHTML = `<div class="bs-scrim" data-bs-key="event-${esc(e.id || 'new')}"><section class="bs" role="dialog" aria-modal="true" aria-labelledby="sheet-t" data-bs-open="full">
       <header class="bs-head"><span class="bs-ic">${IC.cal}</span><h2 class="bs-title" id="sheet-t">${esc(e.id ? titleOf(e) : L('אירוע חדש', 'New entry'))}</h2>
         <button type="button" class="bs-x" data-bs-close aria-label="${esc(L('סגירה', 'Close'))}">${IC.x}</button></header>
@@ -957,9 +970,9 @@ var binaAsk, binaTell;
       f.t1.hidden = f.t2.hidden = all;
       $('until').hidden = !rep || rep === 'FREQ=SHABBAT' || /COUNT/.test(rep);
       $('brief').hidden = !who || who === 'run'; $('before').hidden = !who;
-      const agent = who === 'azaria' || who === 'claude';
+      const agent = who === 'azaria';
       $('model').hidden = !agent;
-      if (agent) models(f.model, who, w && w.who === who ? w.model || '' : '');
+      if (agent) models(f.model, w && w.who === 'claude' ? w.model || APP : (w && w.who === 'azaria' && w.model) || '');
       $('brief-t').textContent = who === 'remind' ? L('מה כתוב בתזכורת', 'What the reminder says') : L('מה לעשות', 'What to do');
       f.brief.placeholder = who === 'remind' ? '' : L('למשל: לסכם את המיילים של היום ולכתוב מה דחוף', 'For example: sum up today’s mail and say what is urgent');
     };
@@ -988,11 +1001,11 @@ var binaAsk, binaTell;
     try { return await run(); } finally { btn.disabled = false; btn.innerHTML = was; }
   }
   async function save(f, e, stay) {
-    const all = f.all_day.checked, who = f.who.value, rep = f.repeat.value;
+    const all = f.all_day.checked, who = f.who.value, rep = f.repeat.value, model = f.model.value;
     const b = { title: f.title.value.trim(), all_day: all, start: all ? f.d1.value : `${f.d1.value}T${f.t1.value || '09:00'}`, end: all ? f.d2.value : `${f.d2.value}T${f.t2.value || f.t1.value || '10:00'}`,
       repeat: rep + (rep && !$('until').hidden && f.until.value ? `;UNTIL=${f.until.value}` : ''), place: f.place.value.trim(), link: f.link.value.trim(), notes: f.notes.value.trim(),
-      wake: who ? { who, brief: who === 'run' ? '' : f.brief.value.trim(), before: +f.before.value,
-        ...(who === 'azaria' || who === 'claude' ? { model: f.model.value } : {}) } : null };
+      wake: who ? { who: who === 'azaria' && model.startsWith(APP) ? 'claude' : who, brief: who === 'run' ? '' : f.brief.value.trim(), before: +f.before.value,
+        ...(who === 'azaria' ? { model: model === APP ? '' : model } : {}) } : null };
     if (f.calendar.value) b.calendar = f.calendar.value;
     return busy($(stay ? 'wake' : 'save'), async () => {
       try {

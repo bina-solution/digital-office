@@ -15,6 +15,10 @@ WHAT IT DOES, chosen on the screen («הגדרה» → «שומעים את הק�
 - a tap on the bot's button and the bot added to or removed from a chat → `bot.update` on the same stream (the few
   fields a consumer needs — never another chat's words), so an app that polled the bot itself (security's door
   approvals) reads them there instead of polling;
+- a tap in THE group on a button the security app sent through this bot (its approvals, DGO-2619: while security's
+  own bot slot is empty it SENDS with this bot and never polls it) → handed to that app on the office network as
+  Telegram gave it (POST SEC_CALLBACK), on a thread of its own so the poll never waits. Told apart by its data, which
+  starts with SEC_PREFIX; no other tap and no message leaves this way;
 - what it knows of itself — the bot's @name, whether it hears every message (an admin, or privacy mode off), how it
   sits in the group, the last poll, a refusal — as one JSON (STATE_KEY) for the screen and the grader, rewritten at
   least once a minute. Never the token, never a message's words.
@@ -86,6 +90,27 @@ FILE_TTL_S = 30 * 86400
 ALLOWED = ["message", "edited_message", "callback_query", "my_chat_member"]
 #: what a network that breaks off mid-answer raises — a wait, like any network error (the second reader)
 NET = (urllib.error.URLError, OSError, ValueError, http.client.HTTPException)
+#: the security app's buttons sent through this bot (platform-base/security/tgbot.py SEC), and where their taps go
+SEC_PREFIX = "sec:"
+SEC_CALLBACK = os.environ.get("AZG_SECURITY_CALLBACK") or \
+    (os.environ.get("SECURITY_URL") or "http://security:8995").rstrip("/") + "/callback"     # reports.py's SECURITY_URL
+
+
+def forward_sec(body: dict, url: str = "", timeout: float = 20) -> str:
+    """One tap handed to the security app as Telegram gave it — that app answers Telegram itself, then acts → "" when it
+    acted on it, else why not. Never raised: what happens to a tap never stops the group's poll."""
+    req = urllib.request.Request(url or SEC_CALLBACK, data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                                 method="POST", headers={"content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:          # noqa: S310 — the office network
+            doc = json.loads(resp.read().decode("utf-8", "replace") or "{}")
+    except urllib.error.HTTPError as e:
+        return "the security app refused it (HTTP %s)" % e.code
+    except NET as e:
+        return "the security app was not reached (%s)" % type(e).__name__
+    if not isinstance(doc, dict) or not doc.get("ok"):
+        return "the security app did not act on it (%s)" % str((doc or {}).get("why") or "?")[:60]
+    return ""
 
 
 def log(msg: str) -> None:
@@ -329,12 +354,13 @@ def _write_number(path: str, value) -> None:
 
 class BotSource:
     def __init__(self, chat_id, title, token_fn, redis_fn, offset_path, api: str = API, clock=time.time,
-                 on_moved=None, since: float = 0.0, on_message=None):
+                 on_moved=None, since: float = 0.0, on_message=None, on_sec=None):
         self.chat_id, self.title = str(chat_id or ""), str(title or "")
         self.token_fn, self.redis_fn = token_fn, redis_fn       # () -> token ("" = none) · () -> a connected redis
         self.offset_path, self.api, self.clock = offset_path, api, clock
         self.on_moved = on_moved                                # (new chat id) — the group became a supergroup
         self.on_message = on_message                            # (the raw message) — a recording to transcribe (voice.py)
+        self.on_sec = on_sec or self.hand_sec                   # (the raw callback_query) — a tap for the security app
         # messages older than this are not the group's news (a switch from the account: those were heard already)
         self.since = float(since or 0)
         self.token, self.token_at = "", 0.0
@@ -354,7 +380,8 @@ class BotSource:
         self.peeking = False                                    # the setup's look (peek): takes and writes nothing
         self.state = {"bot": "", "id": None, "reads_all": None, "member": "", "polled_at": "", "error": "",
                       "conflict_until": iso(self.conflict_until) if self.conflict_until > clock() else "",
-                      "published": 0, "line_published": 0, "chats": [], "chat_id": self.chat_id, "at": ""}
+                      "published": 0, "line_published": 0, "sec_handed": 0, "sec_error": "", "chats": [],
+                      "chat_id": self.chat_id, "at": ""}
 
     # ── the wire ────────────────────────────────────────────────────────────────────────────────────────────
     def call(self, method: str, payload: dict, timeout: float = 15):
@@ -526,7 +553,10 @@ class BotSource:
                 publish(r, *ev)
                 self.state["published"] += 1
                 try:
-                    keep_file(r, msg)
+                    # every member of an album: only the first one's was kept, and the line that names three files gave
+                    # two commands that found nothing (DGO-4518: a client was asked to send his sheets again)
+                    for m in [msg] + (msg.get("album_rest") or []):
+                        keep_file(r, m)
                 except Exception as e:  # noqa: BLE001 — the message is on the stream; a refusal here never replays it
                     log("msg %s: its file id was not kept (%s)" % (msg.get("message_id"), str(e)[:160]))
                     self.r = None    # a write that timed out leaves its reply unread: the next update gets a fresh connection
@@ -549,8 +579,27 @@ class BotSource:
                         and doc.get("user_id") == self.me.get("id")):
                     self.set_member(str(doc.get("new") or ""))     # added, made admin, removed — as it happens
                 publish(r, "bot.update", "%s · %s" % (key, chat.get("title") or chat.get("id") or ""), doc)
+                if key == "callback_query" and self.ours(chat) and str(body.get("data") or "").startswith(SEC_PREFIX):
+                    # after it is on the stream (a redis that refused replays it, once); a hand-on that breaks is a line
+                    # in the log, never a replay of what is published already
+                    try:
+                        self.on_sec(body)
+                    except Exception as e:  # noqa: BLE001
+                        log("a tap for the security app was not handed on (%s)" % str(e)[:160])
                 return ""
         return ""
+
+    def hand_sec(self, body: dict) -> None:
+        """A tap on the security app's button, handed to it on a thread of its own (forward_sec): the poll goes on at
+        once, and the state says how many were handed and the last refusal."""
+        def go():
+            why = forward_sec(body)
+            if why:
+                log("a tap for the security app was not taken: %s" % why)
+            else:
+                self.state["sec_handed"] = self.state.get("sec_handed", 0) + 1
+            self.state["sec_error"] = why
+        threading.Thread(target=go, daemon=True, name="sec-tap").start()
 
     def moved(self, new_id, why: str = "moved") -> None:
         """The group has a new id (it became a supergroup), or its id is now known (it was chosen by its name). The
@@ -586,6 +635,8 @@ class BotSource:
                 out.append(u)
             else:
                 first["message"]["album"].append({"message_id": msg.get("message_id"), "media": media_of(msg)})
+                # the member itself, for `handle` to keep its file: `album` goes on the stream and holds no file id
+                first["message"].setdefault("album_rest", []).append(msg)
         return out
 
     def poll_once(self) -> str:

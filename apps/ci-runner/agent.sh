@@ -95,7 +95,8 @@ pause_step() {
   sleep 1
   job_now && return 1                                       # a job was taken in that second: it runs, and finishes
   stop_listener 30
-  if [ -e "${STATE}/paused" ]; then say "listener stopped between jobs (paused on the screen)"
+  # the pause's own words (DGO-4148): «paused on the screen» was said for a CLI pause nobody could trace
+  if [ -e "${STATE}/paused" ]; then say "listener stopped between jobs (paused$(sed -n 's/^by=\(..*\)/ by \1/p; s/^why=\(..*\)/: \1/p; s/^until=\(..*\)/, until \1/p' "${STATE}/paused" 2>/dev/null | tr -d '\n'))"
   else say "listener stopped between jobs (the office's take wants the slot: ${WANT})"; fi
 }
 

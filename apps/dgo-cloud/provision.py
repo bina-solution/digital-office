@@ -302,7 +302,7 @@ class Provisioner:
             self.s.audit(f"n:{n['id']}", "node.hello", f"n:{n['id']}", {"ip": ip}, "", c)
         return {"name": n["name"], "secret": secret, "key": key, "domain": node_domain(n["name"], ip), "zone": zone(),
                 "front": self.url, "llm": self.llm, "acme": self.url + "/api/acme",
-                "acme_email": os.environ.get("DGOCLOUD_ACME_EMAIL", "person23@example.com"),
+                "acme_email": os.environ.get("DGOCLOUD_ACME_EMAIL", "person24@example.com"),
                 "ops_key": os.environ.get("DGOCLOUD_OPS_KEY", ""), "release": RELEASE, "branch": RELEASE_BRANCH,
                 "lego_image": LEGO_IMAGE}
 
@@ -376,8 +376,8 @@ class Provisioner:
             if acc:
                 send_mail(acc["email"], "הלשכה הדיגיטלית שלך מוכנה",
                           f"שלום {acc['name']}, הלשכה שלך פועלת בכתובת console.{node_domain(n['name'], n['ip'])}. "
-                          "פרטי הכניסה מחכים לך במסך שלך ב-DGO Cloud (הסיסמה מוצגת פעם אחת).",
-                          self.url + "/#/app", "למסך שלי ב-DGO Cloud")
+                          "פרטי הכניסה מחכים לך במסך שלך בבינה נט (הסיסמה מוצגת פעם אחת).",
+                          self.url + "/#/app", "למסך שלי בבינה נט")
 
     def reveal_password(self, aid, nid):
         """The office password, once: read and wiped in one transaction."""

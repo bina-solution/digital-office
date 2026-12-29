@@ -19,6 +19,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 os.environ["HOME"] = tempfile.mkdtemp()
+os.environ.pop("DISPLAY", None)     # no app of the machine this runs on is looked at or pressed (find_page_stat, in_front)
 _loader = importlib.machinery.SourceFileLoader("drive", str(Path(__file__).with_name("drive")))
 drive = importlib.util.module_from_spec(importlib.util.spec_from_loader("drive", _loader))
 _loader.exec_module(drive)

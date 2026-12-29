@@ -350,9 +350,15 @@ A link has exactly two ways in, and each is closed to everything it was not made
   not the peer — says who is calling: every `X-authentik-*` header of the request is removed and
   the catalog's mapped user is written. Only `X-authentik-username` used to be replaced, so groups,
   e-mail and the signed token arrived as the other office's identity provider wrote them.
-* **One request per connection, except a websocket** — decided from the whole handshake (`GET`,
+* **One request per connection to the app, except a websocket** — decided from the whole handshake (`GET`,
   `Upgrade: websocket`, `Connection: upgrade`) and only once the app has answered `101`. The word
   `upgrade` alone used to keep the connection, and a second request on it was never rewritten.
+* **A connection across the link takes another request** (DGO-2989, DGO-4406) after a `GET` or `HEAD` with no body
+  that an edge passed on, when the answer says plainly where it ends (a length, chunks) and the asking office's
+  `dgo-link` says it can (`X-Dgo-Keeps`, removed by the door: it gives up a connection that went silent). The door
+  reads, checks and rewrites every request on it as it does the first; anything else ends the connection with its
+  answer, as before, and so does an office of an earlier version
+  (`apps/dgo-extend/tests/test_door_kept.py`).
 * **The proxy follows the plan while it runs**: a rule that changes releases its port before the
   new listener binds, and a listener that could not bind is tried again — `plan applied` counts
   what is listening (`tests/phase3.py`: `c_proxy_reload`, `c_door_identity`, `c_link_listener`).

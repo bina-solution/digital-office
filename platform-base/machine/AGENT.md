@@ -17,10 +17,20 @@ GET /api/power               # the power policy, and the host's own power facts
 POST /api/cleanup/<action>   # docker_prune_keep_rollback[?dry_run=1] | docker_container_prune |
                              # docker_image_prune_dangling | docker_image_prune_all | docker_builder_prune_all
 PUT /api/power/policy        # {lock|lid: {ac|battery: run|sleep}, battery_floor: 5–90, thermal_guard}
+GET /api/storage/index       # every byte of the disks (DGO-4071): per disk the sum against df and what was not
+                             # measured, and why; `?nodes=1` adds every node. `node/<id>`, `history` too
+POST /api/storage/scan       # measure again (`?full=1`: no cache): 202, or 409 while one runs
+POST /api/storage/plan|apply # {"nodes": [ids]}: plan does nothing; apply is a job, refused whole (403) if one is
 ```
 
+The index (storage_index.py, storage-rules.yaml) walks as root at nice 19, nightly and on demand, and
+takes C: from Windows' own survey, never from a walk of /mnt/c. On WSL an apply measures C: again after
+the guest's trim, up to 7 minutes after its last item. Over a link, reads go through computers'
+herd; an apply goes only through the serving DGO's computers (dgo-security.md §3.11), and this route
+refuses `x-dgo-office`.
+
 Over a link: `./dgo remote <office> machine /api/overview`. From the shell, the same reads:
-`./dgo machine overview|storage|cleanup-options|power`; they change nothing. The Mac's own engine
+`./dgo machine overview|storage|index|cleanup-options|power`; they change nothing. The Mac's own engine
 has `./dgo engine power status`.
 
 ## Rules
@@ -53,6 +63,12 @@ has `./dgo engine power status`.
   it: "sleep" lets the lid put the Mac to sleep, and a sleeping Mac freezes its engine and every
   agent on it.
   - The default is "run". Never set "sleep" unless the owner asks.
+- **Storage apply does only what the index offers.** Never offered: anything in use (mounted, open,
+  written in the last 24 h, named by a recipe, a memory, a schedule or a locked worktree), protected,
+  or of an item that is open, closed under 7 days, or of a state Plane did not give. Only
+  `sessions_archive` goes on in a folder being written, and takes its old files only. Each folder is
+  looked at again just before it goes, and a look that cannot see refuses the whole job.
+  `MACHINE_STORAGE_ACTIONS=-dir_remove` turns an action off.
 - Nothing here powers off or reboots the host.
 
 ## Traps

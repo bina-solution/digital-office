@@ -27,7 +27,7 @@ import requests
 
 import media
 import profiles
-from db import q, tx  # noqa: F401  (q re-exported: app.py's /healthz uses it)
+from db import advisory_lock, q, tx  # noqa: F401  (q re-exported: app.py's /healthz uses it)
 
 from opsupport import AdapterError, download_headers, extract_file_id
 
@@ -95,6 +95,7 @@ _BUCKET_READY = False
 #: Called with the ids a permanent delete removed — the media cache drops their pictures (app.py
 #: registers it; this module may not import the media jobs, which import it).
 ON_DELETE = []
+ON_REPLACE = []         # …and with those whose content was replaced (take_content)
 
 #: What the media views gather from every folder. By type, and by name for files whose type was
 #: stored as octet-stream by an older uploader.
@@ -256,12 +257,38 @@ def public_link(oid):
     return f"{PUBLIC_SCHEME}://{PUBLIC_HOST}/file/d/{oid}/view"
 
 
+def _after(hooks, ids):
+    for fn in hooks:
+        try:
+            fn(ids)
+        except Exception as e:
+            print("[drive] a hook after a delete or a replace failed:", e, flush=True)
+
+
 def _object(oid, range_header=None):
     """The stored bytes of one object, streamed, read with the service key (works on a private
     bucket and on a public one alike)."""
     fwd = {"Range": range_header} if range_header else {}
     return requests.get(f"{STORAGE}/object/authenticated/{BUCKET}/{oid}", headers={**_auth(), **fwd},
                         stream=True, timeout=(10, 120))
+
+
+def _drop_object(oid):
+    """An object no row names any more. Best effort, and said when it stayed."""
+    try:
+        r = requests.delete(f"{STORAGE}/object/{BUCKET}/{oid}", headers=_auth(), timeout=60)
+        if r.status_code < 300 or r.status_code in (400, 404):
+            return
+        why = f"HTTP {r.status_code}"
+    except requests.RequestException as e:
+        why = e
+    print(f"[drive] the object {oid}, which no file names, was not dropped: {why}", flush=True)
+
+
+def _copy_object(src, dst):
+    """The storage copies the object `src` onto `dst`, over what is there, with its type; no byte passes here."""
+    requests.post(f"{STORAGE}/object/copy", json={"bucketId": BUCKET, "sourceKey": src, "destinationKey": dst},
+                  headers={**_auth(), "x-upsert": "true"}, timeout=(10, 600)).raise_for_status()
 
 
 def public_meta(oid):
@@ -491,6 +518,59 @@ class LocalAdapter:
                             "WHERE folder = ANY(%s) AND profile=%s AND NOT trashed", (fid, [fid] + sub, self.profile_id))
         return n
 
+    def take_content(self, fid, src):
+        """File `fid` takes the content of the file `src`, which was just stored, and stays the file it was: its id, its
+        link, its name, its place, its star; its date is its content's. (Until then a replaced file was a NEW file, and
+        every link to it that had been sent opened nothing: DGO-4184.)
+
+        A file's bytes are always the storage object of its own id, before and after: nothing else in the office has to
+        know that a file was replaced, and a version before this one reads it right. So the bytes move, inside the
+        storage: what the file held is first a file of its own in the trash, under its name, to restore; only then is
+        its object overwritten. Two replaces of one file are one after the other: a lock of the file's own, and no
+        transaction held open while the storage works."""
+        until = time.time() + 60
+        while True:
+            with advisory_lock(int.from_bytes(hashlib.sha256(f"replace {fid}".encode()).digest()[:8], "big", signed=True)) as mine:
+                if mine:
+                    return self._take_content(fid, src)
+            if time.time() > until:
+                raise AdapterError("הקובץ מוחלף עכשיו ממקום אחר, ולכן לא הוחלף שוב", 409)
+            time.sleep(0.3)
+
+    def _take_content(self, fid, src):
+        live = {r[0]: r[1:] for r in q("SELECT id, name, folder, md5, size, mime, created_at FROM drive_files "
+                                       "WHERE id = ANY(%s) AND profile=%s AND NOT trashed", ([fid, src], self.profile_id))}
+        if fid == src or len(live) != 2:
+            raise AdapterError("הקובץ שהוחלף כבר אינו במקומו, ולכן לא הוחלף", 409)
+        (name, folder, *was), (_, _, *new) = live[fid], live[src]
+        kept = new_id("lf")
+        try:
+            _copy_object(fid, kept)
+            q("INSERT INTO drive_files (id,profile,name,folder,link,md5,size,mime,created_at,trashed,updated_at) "
+              "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,true,now())",
+              (kept, self.profile_id, name, folder, public_link(kept), *was))
+        except Exception:
+            _drop_object(kept)
+            raise
+        try:
+            _copy_object(src, fid)
+            with tx() as cur:
+                cur.execute("UPDATE drive_files SET md5=%s, size=%s, mime=%s, created_at=%s, updated_at=now() "
+                            "WHERE id=%s AND profile=%s RETURNING id", (*new, fid, self.profile_id))
+                if not cur.fetchall():
+                    raise AdapterError("הקובץ נמחק בזמן שהוחלף", 409)
+                cur.execute("DELETE FROM drive_files WHERE id=%s AND profile=%s", (src, self.profile_id))
+        except Exception:                       # the storage may have done it and its answer been lost: the bytes go back
+            try:                                # under the facts the row still says
+                _copy_object(kept, fid)
+            except Exception as e:
+                print(f"[drive] {fid}: not replaced, and what it held is in the trash as {kept}: {e}", flush=True)
+            _after(ON_REPLACE, [fid])
+            raise
+        _after(ON_REPLACE, [fid, src])          # before anything slow: a view must not keep the old pictures as the new's
+        _drop_object(src)                       # the same bytes are the file's now
+        return self._file(fid)
+
     def delete(self, ids):
         """Permanent delete — only of what is already in the trash. Bytes first; a row goes only
         when its bytes are gone (or were never there), so a failed delete never leaves bytes no
@@ -520,11 +600,7 @@ class LocalAdapter:
                 cur.execute("DELETE FROM drive_files WHERE id = ANY(%s) AND profile=%s", (gone, self.profile_id))
             if tree and len(gone) == len(victims):
                 cur.execute("DELETE FROM drive_folders WHERE id = ANY(%s) AND profile=%s", (tree, self.profile_id))
-        for fn in ON_DELETE:
-            try:
-                fn(gone)
-            except Exception as e:
-                print("[drive] after-delete hook failed:", e, flush=True)
+        _after(ON_DELETE, gone)
         return len(gone) + (len(roots) if len(gone) == len(victims) else 0)
 
     # ── paths: how an agent or an app names a place ───────────────────────────────

@@ -3,147 +3,324 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>עזריה בקבוצה</title>
+<title data-lang-he="עזריה בקבוצה" data-lang-en="Azaria chat">עזריה בקבוצה</title>
+<!-- the office's language: `L(he, en)` and data-lang-he/en, before every script that calls them (DGO-3313) -->
+<script>/* @bina-lang:start */
+/* bina-lang.js — the office's language, in the browser.
+ *
+ * WHY THIS EXISTS
+ * The office is bilingual by construction: every manifest carries `title`/`summary` as `{he, en}`,
+ * and every screen was written in Hebrew only. Nothing ever asked WHICH language to show, so a
+ * second language was impossible in practice — the shell, the rail and each app UI each hardcoded
+ * Hebrew, and there was no single place that could answer "what language is this office in".
+ *
+ * The office's answer is one variable (`language:` in platform.state.yaml, compiled to
+ * .generated/registry/locale.json) and one switcher (the console's top bar). This file is how a
+ * PAGE learns that variable and swaps its own strings. It is deliberately tiny and dependency-free,
+ * because it is bundled into every surface — the console's own shell and every app it frames.
+ *
+ * HOW A PAGE GETS ITS LANGUAGE (first hit wins)
+ *   1. `?lang=xx`           — explicit, and what a link or a screenshot link can pin.
+ *   2. `<meta name="bina-lang" content="xx">` — what the CONSOLE injects into every app it proxies
+ *      under /a/<alias>/. It is the reason a framed app needs no fetch, no cookie and no CORS: the
+ *      shell already knows the office's language, and it says so in the document it hands over.
+ *   3. `localStorage["bina.lang"]` — a per-browser memory, so an app opened on its OWN host
+ *      (`computers.localhost`) still remembers the last switch instead of snapping back.
+ *   4. the document's own `<html lang>` — the value the app was compiled with.
+ *   5. `he` — the office's original language and the only one every screen was written in first.
+ *
+ * HOW A STRING GETS TRANSLATED
+ *   · Markup: put both languages on the element and the runtime keeps it right, forever —
+ *         <h1 data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
+ *     Any attribute can be translated instead of the text, with data-lang-attr="title|placeholder|
+ *     aria-label|…". The Hebrew stays visible in the file as the source text, so a translator reads
+ *     the page it is translating rather than a key.
+ *   · Script: `L("מחשבים", "Computers")` for one-off strings, `BinaLang.pick(he, en)` verbatim.
+ *   Both are the same function; `L` is the shorthand because it appears hundreds of times.
+ *
+ * An element added by ANY renderer is translated without that renderer knowing about languages: a
+ * MutationObserver picks up new nodes and applies the attributes to them. That is deliberate — the
+ * alternative is calling apply() after every innerHTML assignment in every app, and the one place
+ * somebody forgets is a screen that stays Hebrew in an English office.
+ */
+(function (global) {
+  "use strict";
+
+  /* The languages this office has. Extending the office means a row here and a row in
+     reconcile.LANGUAGES — the two lists are the artifact and its compiler, not two opinions. */
+  var DIRS = { he: "rtl", en: "ltr" };
+  var ORDER = ["he", "en"];
+  var DEFAULT_LANG = "he";
+  var STORE_KEY = "bina.lang";
+
+  function known(code) {
+    return typeof code === "string" && code && DIRS.hasOwnProperty(code.toLowerCase())
+      ? code.toLowerCase() : "";
+  }
+
+  function fromQuery() {
+    try {
+      return known(new URLSearchParams(global.location.search).get("lang"));
+    } catch (e) { return ""; }
+  }
+
+  function fromMeta() {
+    var m = document.querySelector('meta[name="bina-lang"]');
+    return m ? known(m.getAttribute("content")) : "";
+  }
+
+  function fromStore() {
+    try { return known(global.localStorage.getItem(STORE_KEY)); } catch (e) { return ""; }
+  }
+
+  function fromDocument() {
+    return known(document.documentElement.getAttribute("lang"));
+  }
+
+  var lang = fromQuery() || fromMeta() || fromStore() || fromDocument() || DEFAULT_LANG;
+  var listeners = [];
+
+  function pick(he, en) {
+    /* The whole translation API in one expression. `en` may be omitted, and then Hebrew serves both
+       — a name that is the same in both languages should not have to be written twice. */
+    return lang === "en" ? (en == null || en === "" ? he : en) : he;
+  }
+
+  function value(el, code) {
+    var v = el.getAttribute("data-lang-" + code);
+    return v == null ? "" : v;
+  }
+
+  function applyOne(el) {
+    var he = value(el, "he"), en = value(el, "en");
+    if (!he && !en) return;
+    var out = pick(he || en, en || he);
+    var attr = el.getAttribute("data-lang-attr");
+    if (attr) {
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
+    } else if (el.textContent !== out) {
+      el.textContent = out;
+    }
+  }
+
+  function apply(root) {
+    root = root || document;
+    // A DOCUMENT IS NOT AN ELEMENT, and this guard used to skip it: `document.nodeType` is 9, so
+    // `apply(document)` — the call this file makes on load — did nothing at all. Static markup
+    // carrying `data-lang-he/en` was therefore never translated, and only elements a renderer added
+    // LATER were (the MutationObserver passes elements). The symptom is the one this whole feature
+    // exists to remove: a page whose JS-built strings are English and whose own buttons are Hebrew —
+    // measured on the live server for `sites` and `domains` (2026-10-11), and it is why the first
+    // browser screenshot showed "New site"/"Adopt an existing site" in Hebrew under an English header.
+    if (root.nodeType === 9) root = root.documentElement || document.body;
+    if (!root || root.nodeType !== 1) return;
+    if (root.hasAttribute("data-lang-he") || root.hasAttribute("data-lang-en")) applyOne(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll("[data-lang-he],[data-lang-en]");
+      for (var i = 0; i < list.length; i++) applyOne(list[i]);
+    }
+  }
+
+  function direction() {
+    document.documentElement.setAttribute("lang", lang);
+    document.documentElement.setAttribute("dir", DIRS[lang]);
+  }
+
+  function set(code, opts) {
+    var next = known(code);
+    if (!next) return false;
+    if ((opts && opts.store) !== false) {
+      try { global.localStorage.setItem(STORE_KEY, next); } catch (e) { /* private mode: fine */ }
+    }
+    if (next === lang) { direction(); apply(document); return false; }
+    lang = next;
+    direction();
+    apply(document);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](lang, DIRS[lang]); } catch (e) { /* a listener may not break the switch */ }
+    }
+    return true;
+  }
+
+  direction();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  } else {
+    apply(document);
+  }
+
+  /* New nodes, translated as they arrive. `apply` is idempotent and cheap (it only walks elements
+     that carry the attributes), and the observer is attached once for the whole document. */
+  if (global.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) apply(added[j]);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  global.BinaLang = {
+    /* read */
+    get lang() { return lang; },
+    get dir() { return DIRS[lang]; },
+    ORDER: ORDER,
+    DIRS: DIRS,
+    pick: pick,
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
+    set: set,
+    apply: apply,
+    /* called after a switch, for a renderer that builds its own markup without the attributes */
+    onChange: function (fn) { listeners.push(fn); }
+  };
+  /* The shorthand. Every UI string in the office compares two languages and takes one; spelling
+     `BinaLang.pick` at each of ~600 sites would be noise around the thing being translated. */
+  global.L = pick;
+})(window);
+/* @bina-lang:end */</script>
 <link rel="stylesheet" href="static/app.css">
 </head>
 <body>
 <header>
-  <div class="av">עז</div>
-  <div class="hd"><h1 id="gname">הקבוצה</h1><div class="sub" id="gsub">…</div></div>
+  <div class="av" data-lang-he="עז" data-lang-en="Az">עז</div>
+  <div class="hd"><h1 id="gname" data-lang-he="הקבוצה" data-lang-en="The group">הקבוצה</h1><div class="sub" id="gsub">…</div></div>
   <span class="chip" id="health">…</span>
 </header>
 <nav id="tabs">
   <!-- a phone takes the short names: at 395 px the last tab was cut (the owner's photo, msg 2959) -->
-  <button data-t="feed">הקבוצה</button>
-  <button data-t="azaria" aria-label="עזריה בקבוצה"><span class="l">עזריה בקבוצה</span><span class="s">עזריה</span></button>
-  <button data-t="access" aria-label="ניהול גישה"><span class="l">ניהול גישה</span><span class="s">גישה</span></button>
+  <button data-t="feed" data-lang-he="הקבוצה" data-lang-en="Group">הקבוצה</button>
+  <button data-t="azaria" aria-label="עזריה בקבוצה" data-lang-attr="aria-label" data-lang-he="עזריה בקבוצה" data-lang-en="Azaria in the group"><span class="l" data-lang-he="עזריה בקבוצה" data-lang-en="Azaria in the group">עזריה בקבוצה</span><span class="s" data-lang-he="עזריה" data-lang-en="Azaria">עזריה</span></button>
+  <button data-t="access" aria-label="ניהול גישה" data-lang-attr="aria-label" data-lang-he="ניהול גישה" data-lang-en="Access"><span class="l" data-lang-he="ניהול גישה" data-lang-en="Access">ניהול גישה</span><span class="s" data-lang-he="גישה" data-lang-en="Access">גישה</span></button>
   <!-- «דוחות» became «עדכונים» (the owner, msg 4661 — DGO-3317); its address stays #/reports, so an old link opens it -->
-  <button data-t="reports" aria-label="עדכונים"><span class="l">עדכונים</span><span class="s">עדכונים</span></button>
-  <button data-t="setup">הגדרה</button>
+  <button data-t="reports" aria-label="עדכונים" data-lang-attr="aria-label" data-lang-he="עדכונים" data-lang-en="Updates"><span class="l" data-lang-he="עדכונים" data-lang-en="Updates">עדכונים</span><span class="s" data-lang-he="עדכונים" data-lang-en="Updates">עדכונים</span></button>
+  <button data-t="setup" data-lang-he="הגדרה" data-lang-en="Setup">הגדרה</button>
 </nav>
 <main>
   <!-- what a new office still lacks for Azaria to answer in its group, step by step (DGO-2790): shown on every tab until
        nothing is missing -->
   <div class="card setup" id="setup" hidden>
-    <h2 id="st-title">להפעיל את עזריה בקבוצה</h2>
-    <p class="muted" id="st-intro">עזריה שומע ועונה בקבוצה בטלגרם דרך בוט של הלשכה הזו. שלושה שלבים, ואז הוא מתחיל להקשיב — מה שמסומן ✓ כבר נעשה.</p>
+    <h2 id="st-title" data-lang-he="להפעיל את עזריה בקבוצה" data-lang-en="Start Azaria in the group">להפעיל את עזריה בקבוצה</h2>
+    <p class="muted" id="st-intro" data-lang-he="עזריה שומע ועונה בקבוצה בטלגרם דרך בוט של הלשכה הזו. שלושה שלבים, ואז הוא מתחיל להקשיב — מה שמסומן ✓ כבר נעשה." data-lang-en="Azaria listens and answers in a Telegram group through this DGO's own bot. Three steps, then the listening starts — whatever is marked ✓ is already done.">עזריה שומע ועונה בקבוצה בטלגרם דרך בוט של הלשכה הזו. שלושה שלבים, ואז הוא מתחיל להקשיב — מה שמסומן ✓ כבר נעשה.</p>
     <div class="note bad" id="st-error" hidden></div>
     <ol class="steps">
       <li data-step="token">
-        <b>הטוקן של הבוט</b>
+        <b data-lang-he="הטוקן של הבוט" data-lang-en="The bot's token">הטוקן של הבוט</b>
         <div class="done-note muted" id="st-token-done"></div>
         <div class="todo">
-          <div class="muted">בטלגרם, אצל <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">@BotFather</bdi></a>: שולחים <bdi dir="ltr">/newbot</bdi>, נותנים לבוט שם, והוא עונה בטוקן. מעתיקים את הטוקן לכאן.</div>
-          <div class="note">רק בוט חדש של הלשכה הזו — לא הבוט של הלשכה הראשית. טלגרם מוסר את ההודעות של בוט לקורא אחד בלבד: בוט שכבר עובד במקום אחר יפסיק לעבוד שם.</div>
+          <div class="muted"><span data-lang-he="בטלגרם, אצל " data-lang-en="In Telegram, with ">בטלגרם, אצל </span><a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">@BotFather</bdi></a><span data-lang-he=": שולחים " data-lang-en=": send ">: שולחים </span><bdi dir="ltr">/newbot</bdi><span data-lang-he=", נותנים לבוט שם, והוא עונה בטוקן. מעתיקים את הטוקן לכאן." data-lang-en=", give the bot a name, and it answers with a token. Copy the token here.">, נותנים לבוט שם, והוא עונה בטוקן. מעתיקים את הטוקן לכאן.</span></div>
+          <div class="note" data-lang-he="רק בוט חדש של הלשכה הזו — לא הבוט של הלשכה הראשית. טלגרם מוסר את ההודעות של בוט לקורא אחד בלבד: בוט שכבר עובד במקום אחר יפסיק לעבוד שם." data-lang-en="Only a new bot of this DGO — not the bot of the main DGO. Telegram hands a bot's messages to one reader only: a bot that already works elsewhere would stop working there.">רק בוט חדש של הלשכה הזו — לא הבוט של הלשכה הראשית. טלגרם מוסר את ההודעות של בוט לקורא אחד בלבד: בוט שכבר עובד במקום אחר יפסיק לעבוד שם.</div>
           <form class="tok" id="tok-form" autocomplete="off">
             <input class="field" id="tok-in" type="password" autocomplete="new-password" spellcheck="false" dir="ltr"
-                   placeholder="123456789:AAE…" aria-label="הטוקן של הבוט" maxlength="100">
-            <button class="btn" type="submit">שמור ב«סודות»</button>
+                   placeholder="123456789:AAE…" aria-label="הטוקן של הבוט" data-lang-attr="aria-label" data-lang-he="הטוקן של הבוט" data-lang-en="The bot's token" maxlength="100">
+            <button class="btn" type="submit" data-lang-he="שמור ב«סודות»" data-lang-en="Save in Secrets">שמור ב«סודות»</button>
           </form>
-          <div class="muted">הטוקן נבדק מול טלגרם ונשמר ישר ב«סודות» של הלשכה — הוא לא מוצג שוב ולא עובר בשום צ׳אט.</div>
-          <div class="muted" id="st-tgapp" hidden>יש חשבון טלגרם מחובר ללשכה? אפשר גם לבקש מ-BotFather דרכו:
-            <a href="/a/telegram/account" target="_top">«טוקן של בוט לחיבורים» ביישום טלגרם</a></div>
+          <div class="muted" data-lang-he="הטוקן נבדק מול טלגרם ונשמר ישר ב«סודות» של הלשכה — הוא לא מוצג שוב ולא עובר בשום צ׳אט." data-lang-en="The token is checked with Telegram and saved straight into this DGO's Secrets — it is never shown again and never passes through a chat.">הטוקן נבדק מול טלגרם ונשמר ישר ב«סודות» של הלשכה — הוא לא מוצג שוב ולא עובר בשום צ׳אט.</div>
+          <div class="muted" id="st-tgapp" hidden><span data-lang-he="יש חשבון טלגרם מחובר ללשכה? אפשר גם לבקש מ-BotFather דרכו: " data-lang-en="Is a Telegram account connected to this DGO? You can also ask BotFather through it: ">יש חשבון טלגרם מחובר ללשכה? אפשר גם לבקש מ-BotFather דרכו: </span>
+            <a href="/a/telegram/account" target="_top" data-lang-he="«טוקן של בוט לחיבורים» ביישום טלגרם" data-lang-en="the bot token, in the Telegram app">«טוקן של בוט לחיבורים» ביישום טלגרם</a></div>
         </div>
       </li>
       <li data-step="in_group">
-        <b>הבוט בקבוצה</b>
+        <b data-lang-he="הבוט בקבוצה" data-lang-en="The bot in the group">הבוט בקבוצה</b>
         <div class="done-note muted" id="st-in-done"></div>
         <div class="todo">
-          <div class="muted">בטלגרם: פותחים את הקבוצה ← «הוספת חברים» ← הבוט. כדאי גם למנות אותו למנהל בקבוצה — כך הוא שומע כל הודעה, לא רק פניות אליו.</div>
-          <a class="btn" id="st-add" target="_blank" rel="noopener noreferrer" hidden>הוסף את הבוט לקבוצה</a>
+          <div class="muted" data-lang-he="בטלגרם: פותחים את הקבוצה ← «הוספת חברים» ← הבוט. כדאי גם למנות אותו למנהל בקבוצה — כך הוא שומע כל הודעה, לא רק פניות אליו." data-lang-en="In Telegram: open the group → “Add members” → the bot. It is worth making it an administrator of the group too — then it hears every message, not only those addressed to it.">בטלגרם: פותחים את הקבוצה ← «הוספת חברים» ← הבוט. כדאי גם למנות אותו למנהל בקבוצה — כך הוא שומע כל הודעה, לא רק פניות אליו.</div>
+          <a class="btn" id="st-add" target="_blank" rel="noopener noreferrer" data-lang-he="הוסף את הבוט לקבוצה" data-lang-en="Add the bot to a group" hidden>הוסף את הבוט לקבוצה</a>
         </div>
       </li>
       <li data-step="group">
-        <b>בחירת הקבוצה</b>
+        <b data-lang-he="בחירת הקבוצה" data-lang-en="Choosing the group">בחירת הקבוצה</b>
         <div class="done-note muted" id="st-group-done"></div>
         <div class="todo">
-          <div class="muted" id="st-pick-note">הקבוצות שהבוט נוסף אליהן מופיעות כאן תוך דקה — לוחצים «בחר».</div>
+          <div class="muted" id="st-pick-note" data-lang-he="הקבוצות שהבוט נוסף אליהן מופיעות כאן תוך דקה — לוחצים «בחר»." data-lang-en="The groups the bot was added to appear here within a minute — press Choose.">הקבוצות שהבוט נוסף אליהן מופיעות כאן תוך דקה — לוחצים «בחר».</div>
           <div id="st-chats"></div>
         </div>
       </li>
       <li data-step="listening">
-        <b>עזריה מקשיב בקבוצה</b>
+        <b data-lang-he="עזריה מקשיב בקבוצה" data-lang-en="Azaria listens in the group">עזריה מקשיב בקבוצה</b>
         <div class="done-note muted" id="st-listen-done"></div>
-        <div class="todo"><div class="muted" id="st-listen-note">מתחיל מעצמו אחרי שהקבוצה נבחרה.</div></div>
+        <div class="todo"><div class="muted" id="st-listen-note" data-lang-he="מתחיל מעצמו אחרי שהקבוצה נבחרה." data-lang-en="Starts by itself once the group is chosen.">מתחיל מעצמו אחרי שהקבוצה נבחרה.</div></div>
       </li>
     </ol>
     <!-- the owner, msg 2959: «שאני שם טוקן יהיה אפשרות בדיקה» — every link checked, and a message to the group -->
     <div class="test" id="st-test" hidden>
-      <button class="btn" type="button" data-test="st-test-out">בדוק את החיבור</button>
-      <span class="muted">בודק כל חוליה ושולח הודעת בדיקה לקבוצה</span>
+      <button class="btn" type="button" data-test="st-test-out" data-lang-he="בדוק את החיבור" data-lang-en="Test the connection">בדוק את החיבור</button>
+      <span class="muted" data-lang-he="בודק כל חוליה ושולח הודעת בדיקה לקבוצה" data-lang-en="Checks every link and sends a test message to the group">בודק כל חוליה ושולח הודעת בדיקה לקבוצה</span>
       <ul class="checks" id="st-test-out" hidden></ul>
     </div>
-    <button type="button" class="link" id="st-close" hidden>סגור</button>
+    <button type="button" class="link" id="st-close" data-lang-he="סגור" data-lang-en="Close" hidden>סגור</button>
   </div>
-  <div class="note" id="enforce" hidden>המתגים נשמרים, אבל המאזין של הלשכה עוד לא קורא אותם — הם ייכנסו לתוקף כשהוא יעבור ליישום הזה. עד אז הם לא משנים את מה שקורה בקבוצה.</div>
+  <div class="note" id="enforce" data-lang-he="המתגים נשמרים, אבל המאזין של הלשכה עוד לא קורא אותם — הם ייכנסו לתוקף כשהוא יעבור ליישום הזה. עד אז הם לא משנים את מה שקורה בקבוצה." data-lang-en="The switches are saved, but this DGO's listener does not read them yet — they take effect once it moves to this app. Until then they change nothing in the group." hidden>המתגים נשמרים, אבל המאזין של הלשכה עוד לא קורא אותם — הם ייכנסו לתוקף כשהוא יעבור ליישום הזה. עד אז הם לא משנים את מה שקורה בקבוצה.</div>
   <section data-p="feed">
     <div class="card">
       <!-- no command on the owner's screen, and no tile that says «–» without a word (msg 2959) -->
-      <h2>מצב הערוץ</h2>
+      <h2 data-lang-he="מצב הערוץ" data-lang-en="Channel status">מצב הערוץ</h2>
       <div class="stats" id="s-stats" hidden>
-        <div class="stat"><b id="s-open">–</b><span>בקשות פתוחות</span><small>עזריה עובד עליהן</small></div>
-        <div class="stat"><b id="s-unans">–</b><span>בלי תשובה</span><small>הודעות שעוד לא נענו</small></div>
-        <div class="stat"><b id="s-over">–</b><span>הבטחות שעברו</span><small>הובטחו ועוד לא נעשו</small></div>
-        <div class="stat"><b id="s-ren">–</b><span>החלפות שיחה</span><small>פעמים שהשיחה של עזריה התחדשה</small></div>
+        <div class="stat"><b id="s-open">–</b><span data-lang-he="בקשות פתוחות" data-lang-en="Open requests">בקשות פתוחות</span><small data-lang-he="עזריה עובד עליהן" data-lang-en="Azaria is working on them">עזריה עובד עליהן</small></div>
+        <div class="stat"><b id="s-unans">–</b><span data-lang-he="בלי תשובה" data-lang-en="Unanswered">בלי תשובה</span><small data-lang-he="הודעות שעוד לא נענו" data-lang-en="Messages with no answer yet">הודעות שעוד לא נענו</small></div>
+        <div class="stat"><b id="s-over">–</b><span data-lang-he="הבטחות שעברו" data-lang-en="Overdue promises">הבטחות שעברו</span><small data-lang-he="הובטחו ועוד לא נעשו" data-lang-en="Promised and not done yet">הובטחו ועוד לא נעשו</small></div>
+        <div class="stat"><b id="s-ren">–</b><span data-lang-he="החלפות שיחה" data-lang-en="Session renewals">החלפות שיחה</span><small data-lang-he="פעמים שהשיחה של עזריה התחדשה" data-lang-en="Times Azaria's session was renewed">פעמים שהשיחה של עזריה התחדשה</small></div>
       </div>
-      <div class="muted" id="s-wait" hidden>הספירה של הבקשות והתשובות מתחילה כשעזריה מקשיב בקבוצה.</div>
+      <div class="muted" id="s-wait" data-lang-he="הספירה של הבקשות והתשובות מתחילה כשעזריה מקשיב בקבוצה." data-lang-en="Requests and answers are counted once Azaria listens in the group." hidden>הספירה של הבקשות והתשובות מתחילה כשעזריה מקשיב בקבוצה.</div>
       <ul class="lines" id="s-lines"></ul>
     </div>
     <div class="card">
-      <h2>השיחה בקבוצה</h2>
-      <div class="feed" id="feed"><div class="muted">טוען…</div></div>
+      <h2 data-lang-he="השיחה בקבוצה" data-lang-en="The group's conversation">השיחה בקבוצה</h2>
+      <div class="feed" id="feed"><div class="muted" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div>
     </div>
     <div class="card">
-      <h2>בקשות פתוחות בשולחן</h2>
-      <div id="desk"><div class="muted">טוען…</div></div>
+      <h2 data-lang-he="בקשות פתוחות בשולחן" data-lang-en="Open requests on the desk">בקשות פתוחות בשולחן</h2>
+      <div id="desk"><div class="muted" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div>
     </div>
   </section>
 
   <section data-p="azaria" hidden>
     <div class="card">
-      <h2>עזריה קבוע בקבוצה</h2>
-      <div class="row"><div class="grow"><b>עזריה עונה בקבוצה</b><div class="muted">כל הודעה נמסרת לשיחה של עזריה, והתשובה חוזרת כתגובה</div></div><button class="sw" data-set="azaria.on" aria-label="עזריה עונה בקבוצה"></button></div>
-      <div class="row"><div class="grow"><b>על מה הוא עונה</b><div class="muted" id="mode-note"></div></div>
-        <div class="seg" data-set="azaria.mode"><button data-v="all">כל הודעה</button><button data-v="addressed">רק כשפונים אליו</button></div></div>
-      <div class="row"><div class="grow"><b>מי עונה בקבוצה</b><div class="muted" id="model-note"></div></div></div>
-      <form class="row" id="model-form">
-        <select class="field grow" id="model-in" aria-label="המודל של הקבוצה"></select>
-        <button class="btn" type="submit">שמור מודל</button>
-      </form>
-      <!-- azaria.effort (DGO-3976): the level every new session of the DGO starts on; nothing chosen is Extra -->
-      <div class="row"><div class="grow"><b>המאמץ של שיחה חדשה</b><div class="muted" id="effort-note"></div></div>
-        <div class="seg" data-set="azaria.effort" id="effort-seg" role="group" aria-label="המאמץ של שיחה חדשה"><button data-v="low">נמוך</button><button data-v="medium">בינוני</button><button data-v="high">גבוה</button><button data-v="xhigh">אקסטרה</button><button data-v="max">מקס</button></div></div>
-      <div class="row"><div class="grow"><b>השיחות שרצות עכשיו</b><div class="muted" id="apply-note"></div></div>
-        <button class="btn" type="button" id="apply-btn">החל על כולן</button></div>
-      <div class="row"><div class="grow"><b>ספק לכל מודל</b><div class="muted">כמו «הגדר ספק &lt;מודל&gt; &lt;ספק&gt;» בקבוצה — «היי &lt;מודל&gt;» בלי ספק הולך לספק שכאן</div></div></div>
+      <h2 data-lang-he="עזריה קבוע בקבוצה" data-lang-en="Azaria, always in the group">עזריה קבוע בקבוצה</h2>
+      <div class="row"><div class="grow"><b data-lang-he="עזריה עונה בקבוצה" data-lang-en="Azaria answers in the group">עזריה עונה בקבוצה</b><div class="muted" data-lang-he="כל הודעה נמסרת לשיחה של עזריה, והתשובה חוזרת כתגובה" data-lang-en="Every message goes to Azaria's session, and the answer comes back as a reply">כל הודעה נמסרת לשיחה של עזריה, והתשובה חוזרת כתגובה</div></div><button class="sw" data-set="azaria.on" aria-label="עזריה עונה בקבוצה" data-lang-attr="aria-label" data-lang-he="עזריה עונה בקבוצה" data-lang-en="Azaria answers in the group"></button></div>
+      <div class="row"><div class="grow"><b data-lang-he="על מה הוא עונה" data-lang-en="What gets an answer">על מה הוא עונה</b><div class="muted" id="mode-note"></div></div>
+        <div class="seg" data-set="azaria.mode"><button data-v="all" data-lang-he="כל הודעה" data-lang-en="Every message">כל הודעה</button><button data-v="addressed" data-lang-he="רק כשפונים אליו" data-lang-en="Only when addressed">רק כשפונים אליו</button></div></div>
+      <!-- the model of every face of Azaria, the group's too, is chosen in one place: her settings (DGO-4344) -->
+      <div class="row"><div class="grow"><b data-lang-he="המודל שעונה בקבוצה" data-lang-en="The model that answers in the group">המודל שעונה בקבוצה</b><div class="muted" id="model-note"></div></div>
+        <a class="btn" id="model-link" href="/go/bina/?settings=model" target="_top"><span title="הגדרות עזריה: המודל של הקבוצה ושל כל מקום אחר" data-lang-attr="title" data-lang-he="הגדרות עזריה: המודל של הקבוצה ושל כל מקום אחר" data-lang-en="Azaria's settings: the model of the group and of every other place"><span data-lang-he="בחירת מודל" data-lang-en="Choose a model">בחירת מודל</span></span></a></div>
+      <div class="row"><div class="grow"><b data-lang-he="השיחות שרצות עכשיו" data-lang-en="Sessions running now">השיחות שרצות עכשיו</b><div class="muted" id="apply-note"></div></div>
+        <button class="btn" type="button" id="apply-btn" data-lang-he="החל על כולן" data-lang-en="Apply to all">החל על כולן</button></div>
+      <div class="row"><div class="grow"><b data-lang-he="ספק לכל מודל" data-lang-en="A provider for each model">ספק לכל מודל</b><div class="muted" data-lang-he="כמו «הגדר ספק &lt;מודל&gt; &lt;ספק&gt;» בקבוצה — «היי &lt;מודל&gt;» בלי ספק הולך לספק שכאן" data-lang-en="The same as “set provider &lt;model&gt; &lt;provider&gt;” in the group — “hi &lt;model&gt;” with no provider goes to the one here">כמו «הגדר ספק &lt;מודל&gt; &lt;ספק&gt;» בקבוצה — «היי &lt;מודל&gt;» בלי ספק הולך לספק שכאן</div></div></div>
       <div id="prov-rows"></div>
       <form class="row" id="prov-form">
-        <input class="field grow" id="prov-model" placeholder="מודל, למשל opus" aria-label="מודל" dir="ltr">
-        <input class="field grow" id="prov-name" placeholder="ספק, למשל claude-platform" aria-label="ספק" dir="ltr">
-        <button class="btn" type="submit">שמור ספק</button>
+        <input class="field grow" id="prov-model" placeholder="מודל, למשל opus" data-lang-attr="placeholder" data-lang-he="מודל, למשל opus" data-lang-en="Model, for example opus" dir="ltr">
+        <input class="field grow" id="prov-name" placeholder="ספק, למשל claude-platform" data-lang-attr="placeholder" data-lang-he="ספק, למשל claude-platform" data-lang-en="Provider, for example claude-platform" dir="ltr">
+        <button class="btn" type="submit" data-lang-he="שמור ספק" data-lang-en="Save provider">שמור ספק</button>
       </form>
-      <div class="row"><div class="grow"><b>שולחן הבקשות</b><div class="muted">כל בקשה נרשמת עד שרואים אותה עובדת: התקבלה · בעבודה · הושלמה · נסגרה</div></div><button class="sw" data-set="azaria.desk" aria-label="שולחן הבקשות"></button></div>
-      <div class="row"><div class="grow"><b>שיחה חדשה כשהשיחה מתה</b><div class="muted">10 דקות שהיא לא מקבלת הודעות → שיחה חדשה עם כל הפתוח</div></div><button class="sw" data-set="azaria.renew" aria-label="שיחה חדשה כשהשיחה מתה"></button></div>
+      <div class="row"><div class="grow"><b data-lang-he="שולחן הבקשות" data-lang-en="The request desk">שולחן הבקשות</b><div class="muted" data-lang-he="כל בקשה נרשמת עד שרואים אותה עובדת: התקבלה · בעבודה · הושלמה · נסגרה" data-lang-en="Every request is kept until it is seen working: received · in progress · done · closed">כל בקשה נרשמת עד שרואים אותה עובדת: התקבלה · בעבודה · הושלמה · נסגרה</div></div><button class="sw" data-set="azaria.desk" aria-label="שולחן הבקשות" data-lang-attr="aria-label" data-lang-he="שולחן הבקשות" data-lang-en="The request desk"></button></div>
+      <div class="row"><div class="grow"><b data-lang-he="שיחה חדשה כשהשיחה מתה" data-lang-en="A new session when one dies">שיחה חדשה כשהשיחה מתה</b><div class="muted" data-lang-he="10 דקות שהיא לא מקבלת הודעות → שיחה חדשה עם כל הפתוח" data-lang-en="10 minutes without taking messages → a new session with everything still open">10 דקות שהיא לא מקבלת הודעות → שיחה חדשה עם כל הפתוח</div></div><button class="sw" data-set="azaria.renew" aria-label="שיחה חדשה כשהשיחה מתה" data-lang-attr="aria-label" data-lang-he="שיחה חדשה כשהשיחה מתה" data-lang-en="A new session when one dies"></button></div>
     </div>
     <div class="card">
-      <h2>השיחה הנוכחית</h2>
+      <h2 data-lang-he="השיחה הנוכחית" data-lang-en="The current session">השיחה הנוכחית</h2>
       <div class="row"><div class="grow"><b id="sess">–</b><div class="muted" id="sess-note"></div></div></div>
     </div>
   </section>
 
   <section data-p="access" hidden>
     <div class="card">
-      <h2>ניהול גישה</h2>
-      <div class="row"><div class="grow"><b>בקשות כניסה ללשכה בקבוצה</b><div class="muted">כתובת לא מוכרת מנסה להיכנס → הודעה עם «אשר» / «התעלם»</div></div><button class="sw" data-set="access.door_requests" aria-label="בקשות כניסה"></button></div>
-      <div class="row"><div class="grow"><b>רק אנשים מאושרים מדברים עם עזריה</b><div class="muted">זר בקבוצה לא מגיע לסוכן</div></div><button class="sw" data-set="access.only_approved" aria-label="רק מאושרים"></button></div>
+      <h2 data-lang-he="ניהול גישה" data-lang-en="Access">ניהול גישה</h2>
+      <div class="row"><div class="grow"><b data-lang-he="בקשות כניסה ללשכה בקבוצה" data-lang-en="Requests to enter the DGO, in the group">בקשות כניסה ללשכה בקבוצה</b><div class="muted" data-lang-he="כתובת לא מוכרת מנסה להיכנס → הודעה עם «אשר» / «התעלם»" data-lang-en="An unknown address tries to enter → a message with Approve / Ignore">כתובת לא מוכרת מנסה להיכנס → הודעה עם «אשר» / «התעלם»</div></div><button class="sw" data-set="access.door_requests" aria-label="בקשות כניסה" data-lang-attr="aria-label" data-lang-he="בקשות כניסה" data-lang-en="Entry requests"></button></div>
+      <div class="row"><div class="grow"><b data-lang-he="רק אנשים מאושרים מדברים עם עזריה" data-lang-en="Only approved people talk to Azaria">רק אנשים מאושרים מדברים עם עזריה</b><div class="muted" data-lang-he="זר בקבוצה לא מגיע לסוכן" data-lang-en="A stranger in the group does not reach the agent">זר בקבוצה לא מגיע לסוכן</div></div><button class="sw" data-set="access.only_approved" aria-label="רק מאושרים" data-lang-attr="aria-label" data-lang-he="רק מאושרים" data-lang-en="Approved people only"></button></div>
     </div>
     <div class="card">
-      <h2>אנשים שרשאים לפקוד</h2>
-      <div class="muted">«משימה», «מצב», «קדימה», «חסום» — מהחשבון של הבעלים, ומהאנשים כאן (לפי מזהה הטלגרם שלהם)</div>
+      <h2 data-lang-he="אנשים שרשאים לפקוד" data-lang-en="People who may give commands">אנשים שרשאים לפקוד</h2>
+      <div class="muted" data-lang-he="«משימה», «מצב», «קדימה», «חסום» — מהחשבון של הבעלים, ומהאנשים כאן (לפי מזהה הטלגרם שלהם)" data-lang-en="Tasks, status, go and block — from the owner's account, and from the people here (by their Telegram ID)">«משימה», «מצב», «קדימה», «חסום» — מהחשבון של הבעלים, ומהאנשים כאן (לפי מזהה הטלגרם שלהם)</div>
       <div id="people"></div>
     </div>
     <div class="card" id="speakers-card" hidden>
-      <h2>דיברו בקבוצה לאחרונה</h2>
+      <h2 data-lang-he="דיברו בקבוצה לאחרונה" data-lang-en="Spoke in the group lately">דיברו בקבוצה לאחרונה</h2>
       <div id="speakers"></div>
     </div>
   </section>
@@ -154,48 +331,48 @@
     <div class="card" id="ver-card" hidden aria-live="polite"></div>
     <!-- every item event in short batched lines, no model (relay/updates.py, DGO-3317) -->
     <div class="card" id="upd-card">
-      <h2>עדכוני משימות</h2>
-      <div class="row"><div class="grow"><b>הודעה קצרה בקבוצה על כל מה שקורה במשימות</b><div class="muted">הכול נאסף להודעה אחת · מספר המשימה הוא הקישור · בלי מודל, כך שזה עובד גם כשהדלת למטה</div></div><button class="sw" data-set="updates.on" aria-label="עדכוני משימות"></button></div>
-      <div class="row"><div class="grow"><b>לכל היותר הודעה אחת כל <input class="num" id="upd-window" type="number" min="1" max="60" step="1" inputmode="numeric" aria-label="כל כמה דקות"> דקות</b><div class="muted">האירוע הראשון פותח חלון, ובסופו יוצאת הודעה אחת עם כל מה שנאסף · בשבת הכול נאסף ויוצא בצאת השבת</div></div></div>
-      <div class="muted upd-sub">מה נכנס להודעה</div>
+      <h2 data-lang-he="עדכוני משימות" data-lang-en="Task updates">עדכוני משימות</h2>
+      <div class="row"><div class="grow"><b data-lang-he="הודעה קצרה בקבוצה על כל מה שקורה במשימות" data-lang-en="A short message in the group about everything that happens to tasks">הודעה קצרה בקבוצה על כל מה שקורה במשימות</b><div class="muted" data-lang-he="הכול נאסף להודעה אחת · מספר המשימה הוא הקישור · בלי מודל, כך שזה עובד גם כשהדלת למטה" data-lang-en="Everything is gathered into one message · the task's number is the link · no model, so it works even when the AI is down">הכול נאסף להודעה אחת · מספר המשימה הוא הקישור · בלי מודל, כך שזה עובד גם כשהדלת למטה</div></div><button class="sw" data-set="updates.on" aria-label="עדכוני משימות" data-lang-attr="aria-label" data-lang-he="עדכוני משימות" data-lang-en="Task updates"></button></div>
+      <div class="row"><div class="grow"><b><span data-lang-he="לכל היותר הודעה אחת כל " data-lang-en="At most one message every ">לכל היותר הודעה אחת כל </span><input class="num" id="upd-window" type="number" min="1" max="60" step="1" inputmode="numeric" aria-label="כל כמה דקות" data-lang-attr="aria-label" data-lang-he="כל כמה דקות" data-lang-en="Every how many minutes"><span data-lang-he=" דקות" data-lang-en=" minutes"> דקות</span></b><div class="muted" data-lang-he="האירוע הראשון פותח חלון, ובסופו יוצאת הודעה אחת עם כל מה שנאסף · בשבת הכול נאסף ויוצא בצאת השבת" data-lang-en="The first event opens a window, and at its end one message goes out with everything gathered · on Shabbat everything is gathered and goes out when it ends">האירוע הראשון פותח חלון, ובסופו יוצאת הודעה אחת עם כל מה שנאסף · בשבת הכול נאסף ויוצא בצאת השבת</div></div></div>
+      <div class="muted upd-sub" data-lang-he="מה נכנס להודעה" data-lang-en="What goes into the message">מה נכנס להודעה</div>
       <div id="upd-kinds"></div>
       <p class="muted" id="upd-state"></p>
     </div>
-    <div class="card"><h2>דוחות מתוזמנים</h2><div id="reports"></div><p class="muted" id="rep-zone"></p></div>
+    <div class="card"><h2 data-lang-he="דוחות מתוזמנים" data-lang-en="Scheduled reports">דוחות מתוזמנים</h2><div id="reports"></div><p class="muted" id="rep-zone"></p></div>
     <div class="card">
-      <h2>התראות לפי כלל</h2>
-      <div class="row"><div class="grow"><b>שגיאות שדורשות אדם</b><div class="muted">כל שגיאה מכל יישום · לא יותר מפעם ב-4 שעות לאותה תקלה</div></div><button class="sw" data-set="rules.errors" aria-label="שגיאות"></button></div>
-      <div class="row"><div class="grow"><b>קישור בין לשכות נפל / חזר</b><div class="muted">מחכה 3 דקות — הבהוב לא מגיע לקבוצה</div></div><button class="sw" data-set="rules.links" aria-label="קישורים"></button></div>
-      <div class="row"><div class="grow"><b>אזהרות ומידע</b><div class="muted">נשארות בלוח ההתראות של הלשכה</div></div><button class="sw" data-set="rules.warnings" aria-label="אזהרות"></button></div>
+      <h2 data-lang-he="התראות לפי כלל" data-lang-en="Alerts by rule">התראות לפי כלל</h2>
+      <div class="row"><div class="grow"><b data-lang-he="שגיאות שדורשות אדם" data-lang-en="Errors that need a person">שגיאות שדורשות אדם</b><div class="muted" data-lang-he="כל שגיאה מכל יישום · לא יותר מפעם ב-4 שעות לאותה תקלה" data-lang-en="Every error from every app · at most once in 4 hours for the same problem">כל שגיאה מכל יישום · לא יותר מפעם ב-4 שעות לאותה תקלה</div></div><button class="sw" data-set="rules.errors" aria-label="שגיאות" data-lang-attr="aria-label" data-lang-he="שגיאות" data-lang-en="Errors"></button></div>
+      <div class="row"><div class="grow"><b data-lang-he="קישור בין לשכות נפל / חזר" data-lang-en="A link between DGOs dropped / came back">קישור בין לשכות נפל / חזר</b><div class="muted" data-lang-he="מחכה 3 דקות — הבהוב לא מגיע לקבוצה" data-lang-en="Waits 3 minutes — a flicker does not reach the group">מחכה 3 דקות — הבהוב לא מגיע לקבוצה</div></div><button class="sw" data-set="rules.links" aria-label="קישורים" data-lang-attr="aria-label" data-lang-he="קישורים" data-lang-en="Links"></button></div>
+      <div class="row"><div class="grow"><b data-lang-he="אזהרות ומידע" data-lang-en="Warnings and information">אזהרות ומידע</b><div class="muted" data-lang-he="נשארות בלוח ההתראות של הלשכה" data-lang-en="Stay on this DGO's alerts board">נשארות בלוח ההתראות של הלשכה</div></div><button class="sw" data-set="rules.warnings" aria-label="אזהרות" data-lang-attr="aria-label" data-lang-he="אזהרות" data-lang-en="Warnings"></button></div>
     </div>
   </section>
 
   <section data-p="setup" hidden>
     <div class="card">
-      <h2>הקבוצה</h2>
-      <div class="row"><div class="grow"><b>ספק</b></div><div class="seg" data-set="provider"><button data-v="telegram">טלגרם</button><button data-v="whatsapp">וואטסאפ</button></div></div>
-      <div class="row"><div class="grow"><b>שומעים את הקבוצה דרך</b><div class="muted" id="src-note"></div></div>
-        <div class="seg" data-set="group.source"><button data-v="account">החשבון של הבעלים</button><button data-v="bot">הבוט של הלשכה</button></div></div>
-      <div class="row" id="bot-row" hidden><div class="grow"><b>הבוט</b><div class="muted" id="bot-note"></div></div><span class="chip" id="bot-chip"></span></div>
+      <h2 data-lang-he="הקבוצה" data-lang-en="The group">הקבוצה</h2>
+      <div class="row"><div class="grow"><b data-lang-he="ספק" data-lang-en="Provider">ספק</b></div><div class="seg" data-set="provider"><button data-v="telegram" data-lang-he="טלגרם" data-lang-en="Telegram">טלגרם</button><button data-v="whatsapp" data-lang-he="וואטסאפ" data-lang-en="WhatsApp">וואטסאפ</button></div></div>
+      <div class="row"><div class="grow"><b data-lang-he="שומעים את הקבוצה דרך" data-lang-en="The group is heard through">שומעים את הקבוצה דרך</b><div class="muted" id="src-note"></div></div>
+        <div class="seg" data-set="group.source"><button data-v="account" data-lang-he="החשבון של הבעלים" data-lang-en="The owner's account">החשבון של הבעלים</button><button data-v="bot" data-lang-he="הבוט של הלשכה" data-lang-en="This DGO's bot">הבוט של הלשכה</button></div></div>
+      <div class="row" id="bot-row" hidden><div class="grow"><b data-lang-he="הבוט" data-lang-en="The bot">הבוט</b><div class="muted" id="bot-note"></div></div><span class="chip" id="bot-chip"></span></div>
       <!-- the token's own field, here too, while it is missing or refused (msg 2915, DGO-2790) -->
       <form class="row tok" id="tok-form-2" autocomplete="off" hidden>
         <input class="field" type="password" autocomplete="new-password" spellcheck="false" dir="ltr"
-               placeholder="123456789:AAE…" aria-label="הטוקן של הבוט" maxlength="100">
-        <button class="btn" type="submit">שמור ב«סודות»</button>
+               placeholder="123456789:AAE…" aria-label="הטוקן של הבוט" data-lang-attr="aria-label" data-lang-he="הטוקן של הבוט" data-lang-en="The bot's token" maxlength="100">
+        <button class="btn" type="submit" data-lang-he="שמור ב«סודות»" data-lang-en="Save in Secrets">שמור ב«סודות»</button>
       </form>
-      <div class="row" id="test-row" hidden><div class="grow"><b>בדיקת החיבור</b><div class="muted">בודק כל חוליה ושולח הודעת בדיקה לקבוצה</div>
-        <ul class="checks" id="test-out" hidden></ul></div><button class="btn" type="button" data-test="test-out">בדוק</button></div>
-      <div class="row" id="priv-row" hidden><div class="grow"><b>מצב פרטיות של טלגרם</b><div class="muted" id="priv"></div></div><span class="chip" id="priv-chip"></span></div>
-      <div class="row"><div class="grow"><b>הקבוצה</b><div class="muted" id="g-note"></div></div><b id="g-title"></b></div>
-      <div class="row"><div class="grow"><b>מזהה הקבוצה</b></div><b id="g-id" dir="ltr"></b></div>
+      <div class="row" id="test-row" hidden><div class="grow"><b data-lang-he="בדיקת החיבור" data-lang-en="Connection test">בדיקת החיבור</b><div class="muted" data-lang-he="בודק כל חוליה ושולח הודעת בדיקה לקבוצה" data-lang-en="Checks every link and sends a test message to the group">בודק כל חוליה ושולח הודעת בדיקה לקבוצה</div>
+        <ul class="checks" id="test-out" hidden></ul></div><button class="btn" type="button" data-test="test-out" data-lang-he="בדוק" data-lang-en="Test">בדוק</button></div>
+      <div class="row" id="priv-row" hidden><div class="grow"><b data-lang-he="מצב פרטיות של טלגרם" data-lang-en="Telegram's privacy mode">מצב פרטיות של טלגרם</b><div class="muted" id="priv"></div></div><span class="chip" id="priv-chip"></span></div>
+      <div class="row"><div class="grow"><b data-lang-he="הקבוצה" data-lang-en="The group">הקבוצה</b><div class="muted" id="g-note"></div></div><b id="g-title"></b></div>
+      <div class="row"><div class="grow"><b data-lang-he="מזהה הקבוצה" data-lang-en="Group ID">מזהה הקבוצה</b></div><b id="g-id" dir="ltr"></b></div>
       <form class="row" id="g-form">
-        <input class="field grow" id="g-title-in" placeholder="שם הקבוצה" aria-label="שם הקבוצה" maxlength="200">
-        <input class="field" id="g-id-in" placeholder="-100…" aria-label="מזהה הקבוצה" dir="ltr" inputmode="numeric">
-        <button class="btn" type="submit">שמור קבוצה</button>
+        <input class="field grow" id="g-title-in" placeholder="שם הקבוצה" aria-label="שם הקבוצה" data-lang-attr="placeholder aria-label" data-lang-he="שם הקבוצה" data-lang-en="Group name" maxlength="200">
+        <input class="field" id="g-id-in" placeholder="-100…" aria-label="מזהה הקבוצה" data-lang-attr="aria-label" data-lang-he="מזהה הקבוצה" data-lang-en="Group ID" dir="ltr" inputmode="numeric">
+        <button class="btn" type="submit" data-lang-he="שמור קבוצה" data-lang-en="Save group">שמור קבוצה</button>
       </form>
     </div>
     <div class="card" id="bot-chats-card" hidden>
-      <h2>קבוצות שהבוט נמצא בהן</h2>
+      <h2 data-lang-he="קבוצות שהבוט נמצא בהן" data-lang-en="Groups the bot is in">קבוצות שהבוט נמצא בהן</h2>
       <div id="bot-chats"></div>
     </div>
   </section>

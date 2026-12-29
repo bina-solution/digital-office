@@ -137,7 +137,7 @@ class Answer(unittest.TestCase):
     def test_every_question_names_libatspis_own_time_the_reads_too(self):
         self.assertEqual(tree.READS, ("state", "focus", "wait", "overlay", "frames"))
         self.assertEqual(tree.ACTS, ("press", "set_model", "set_effort", "set_folder", "open_window", "close_window",
-                                     "close_menu", "cancel_dialog"))
+                                     "close_menu", "cancel_dialog", "dismiss_dialog", "drop_files"))
         for op in tree.READS + tree.ACTS + ("no such question",):
             for q in ({"op": op, "until": time.time() + 24}, {"op": op, "until": time.time() + 4}, {"op": op}):
                 a = Reader()

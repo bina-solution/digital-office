@@ -1100,16 +1100,16 @@ function Invoke-HealthCheck {
                 # stop the toast. The toast is not caught: one that fails and cannot even write that it did ends
                 # the tick, the kind below is then not kept, and the alert is said again at the next tick.
                 try { Write-Log "ALERT  $why" } catch { }
-                try { Write-EventLogEntry -Level Warning -Message "INDOX platform UNHEALTHY: $why" } catch { }
-                Show-Toast -Title 'INDOX platform is DOWN' -Body $why
+                try { Write-EventLogEntry -Level Warning -Message "DGO UNHEALTHY: $why" } catch { }
+                Show-Toast -Title 'DGO is DOWN' -Body $why
             } elseif ($prev -eq 'unknown') {
                 # A first look is not a recovery: nothing was reported down, so nothing is announced.
                 Write-Log "FIRST CHECK  healthy - $count containers, $pipe"
             } else {
                 Write-Log "RECOVERED  $count containers, $pipe"
                 if ($kept) {
-                    Write-EventLogEntry -Level Information -Message "INDOX platform recovered: $count containers, $pipe"
-                    Show-Toast -Title 'INDOX platform recovered' -Body "$count containers, $pipe"
+                    Write-EventLogEntry -Level Information -Message "DGO recovered: $count containers, $pipe"
+                    Show-Toast -Title 'DGO recovered' -Body "$count containers, $pipe"
                 }
             }
         }

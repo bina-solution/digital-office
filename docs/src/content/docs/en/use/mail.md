@@ -85,4 +85,4 @@ What you will see: the mailbox you connected, and the latest message in it.
 ## See also
 
 - [Files](/en/use/files)
-- [Ask Bina](/en/use/ask-bina)
+- [Ask Azaria](/en/use/ask-bina)

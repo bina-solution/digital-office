@@ -620,9 +620,17 @@
                 "type": "string",
                 "description": "Display name, in the operator's language."
               },
+              "name_en": {
+                "type": "string",
+                "description": "The tile's ENGLISH name, for a tile that is not the app's main one (`title.en` names that one): without it, an English DGO shows the app's own title on both."
+              },
               "desc": {
                 "type": "string",
                 "description": "One line describing what the app is for."
+              },
+              "desc_en": {
+                "type": "string",
+                "description": "The tile's ENGLISH line, where `summary.en` describes the whole app and not this tile."
               },
               "service": {
                 "type": "string",
@@ -630,7 +638,7 @@
               },
               "url": {
                 "type": "string",
-                "description": "Internal base URL the console proxies to for an embedded tile."
+                "description": "Internal base URL the console proxies to for an embedded tile. Left out, it is http://<service>:<port> of the same route; declare it only when the app answers under a path or another scheme."
               },
               "url_env": {
                 "type": "string",
@@ -1004,9 +1012,9 @@
     },
     "agent_api_port": {
       "type": "integer",
-      "minimum": 1,
+      "minimum": 0,
       "maximum": 65535,
-      "description": "The port of this app's agent door, stated by the app that owns it. An app is served to a linked office as a tile (its `routing` port) and, if it takes commands from a CLI, as a second door — `reconcile` publishes that second door as `agent_api_port` in `.generated/registry/office.apps.json`, the serving office's link delivers it to the service that answers it (`agent_api_service`), and the CLI speaks to it there. It is DERIVED from `capabilities[]` (the first endpoint that is not the UI port), which is right while the adapter is one of the capabilities and wrong when it is not: browser42's one capability is its MCP on 8931, and its agent door is the task runner on 8766 (`/v1/task`), so the derived door was a port nothing answers on (lnk-037/DGO-570). State it only when the app knows better than the derivation; when stated it wins, and an app that states neither gets no door rather than a guessed one."
+      "description": "The port of this app's agent door, stated by the app that owns it. 0: it has none, though a capability of its answers on another port — that port is then for this DGO alone, never a linked one's (project-pln's calendar, DGO-4175). An app is served to a linked office as a tile (its `routing` port) and, if it takes commands from a CLI, as a second door — `reconcile` publishes that second door as `agent_api_port` in `.generated/registry/office.apps.json`, the serving office's link delivers it to the service that answers it (`agent_api_service`), and the CLI speaks to it there. It is DERIVED from `capabilities[]` (the first endpoint that is not the UI port), which is right while the adapter is one of the capabilities and wrong when it is not: browser42's one capability is its MCP on 8931, and its agent door is the task runner on 8766 (`/v1/task`), so the derived door was a port nothing answers on (lnk-037/DGO-570). State it only when the app knows better than the derivation; when stated it wins, and an app that states neither gets no door rather than a guessed one."
     },
     "agent_api_service": {
       "type": "string",

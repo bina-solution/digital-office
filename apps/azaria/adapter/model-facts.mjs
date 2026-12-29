@@ -16,7 +16,7 @@ import path from "node:path";
 // by the route's id; the group's words for the Claude app («דסקטופ») are the relay's, for it is no provider of this catalog
 export const HEBREW = {
   "deepseek-official": "דיפסיק", openai: "ג'יפיטי", anthropic: "אנטרופיק", glm: "גלם", "glm-coding": "קודינג",  // @i18n-ok
-  "google-gemini": "ג'מיני", google: "ג'מיני", openrouter: "אופן ראוטר",  // @i18n-ok
+  "google-gemini": "ג'מיני", google: "ג'מיני", openrouter: "אופן ראוטר", "bina-net": "בינה נט",  // @i18n-ok
 };
 
 // the words of the models' names as they are said here; a word that is not in it stays as the company writes it
@@ -29,7 +29,7 @@ export function hebrewModel(name) {
   const said = String(name || "").replace(/^[^:/]{1,40}:\s+/, "").replace(/\s*·.*$/, "").replace(/^[^/\s]+\//, "")
     .replace(/\s*\(\d[\d-]*\)$/, "").replace(/(?<=-\d)-(?=\d(?!\d))/g, ".")              // a date behind it; an id's «4-5» is 4.5
     .split(/[\s\-:()]+|(?<=[a-z]{3})(?=\d)/i).filter(Boolean)
-    .map((w) => { const h = Object.hasOwn(HEBREW_WORDS, w.toLowerCase()) ? HEBREW_WORDS[w.toLowerCase()] : ""; found = found || !!h; return h || w; });
+    .map((w) => { const h = Object.hasOwn(HEBREW_WORDS, w.toLowerCase()) ? HEBREW_WORDS[w.toLowerCase()] : ""; found = found || !!h; return h || w.replace(/^v(?=\d)/, "V"); });
   return found ? said.join(" ") : "";
 }
 

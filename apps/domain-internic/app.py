@@ -6,15 +6,20 @@ talk to InterNIC. Its four channels (context/dgo/build-your-first-app.md, «The 
   ui    the console tile /a/domain-internic/ (static/index.html): the session, the domains, a zone
   cli   ./dgo domain-internic <verb> (hooks/ → cli.py, run inside this container)
   api   the domain-provider.v1 ops below, which the generic app and agents call
-  flow  dgo:flow:domain-internic on the office redis: login.*, record.*, session.*
+  flow  dgo:flow:domain-internic on the office redis: login.*, record.*, session.*, registry.*
 
 The ops (domain-provider.v1) — every answer is {"ok":…, …}:
 
   GET  /ops                    who this is: interface, provider, portal origin, the ops
-  GET  /api/state              is the office browser signed in, is the credential there, can it write
+  GET  /api/state              is the office browser signed in, is the credential there, can it write; the
+                               registry's last word (rdap.brief)
   POST /api/login              sign in by itself (login.py): the leased credential, the mailed code
   POST /api/connect            the provider flow: signed in AND in control (portal.connect_check)
-  GET  /api/domains            the account's domains, read off the panel
+  GET  /api/domains            the account's domains, read off the panel, each beside its REGISTRY's record
+                               (rdap.py, DGO-4364): a hold, a nameserver set that is not the panel's, a
+                               registrant e-mail still to verify
+  GET  /api/registry           the last registry round as kept; ?fresh=1 runs one over the panel's last list
+  POST /api/registry/verified  {domain, by} — the registrant's e-mail was verified (the office's shell only)
   GET  /api/zones/{domain}     one zone, read off the panel's own editor
   GET  /api/write-state        which writes the office may do here, before anything is clicked
   POST /api/records            {action, domain, type, name, value, ttl, consented_by?} — one record; a create
@@ -47,6 +52,7 @@ from fastapi.staticfiles import StaticFiles
 import browser_session
 import login
 import portal
+import rdap
 
 log = logging.getLogger("domain-internic")
 logging.basicConfig(level=logging.INFO)
@@ -54,7 +60,8 @@ logging.basicConfig(level=logging.INFO)
 SERVICE = "domain-internic"
 PORTAL = "internic"
 INTERFACE = "domain-provider.v1"
-OPS = ["state", "login", "connect", "listDomains", "readZone", "writeState", "writeRecord", "run", "selftest"]
+OPS = ["state", "login", "connect", "listDomains", "readZone", "writeState", "writeRecord", "run", "selftest",
+       "registry"]
 _STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="domain-internic")
 
@@ -181,14 +188,14 @@ def api_state():
         # a sign-in is filling the shared tab: reading the portal's state would navigate it under the fill
         return {"ok": True, "busy": True, "session": {"authenticated": False, "state": "busy",
                                                       "reason": "a sign-in is running"},
-                "credential": {}, "write": portal.write_state(PORTAL)}
+                "credential": {}, "write": portal.write_state(PORTAL), "registry": rdap.brief()}
 
     def _state():
         st = portal.state(PORTAL)
         return {"ok": True, "portal": portal.describe(PORTAL), "session": st,
                 "browser": browser_session.available(), "credential": login.configured(),
                 "write": portal.write_state(PORTAL), "mail_connection": bool(login.MAIL_CONNECTION),
-                "flow": {"published": FLOW.published, "error": FLOW.error}}
+                "flow": {"published": FLOW.published, "error": FLOW.error}, "registry": rdap.brief()}
     return _safe(_state)
 
 
@@ -209,9 +216,64 @@ async def api_connect():
     return await run_in_threadpool(_safe, portal.connect_check, PORTAL)
 
 
+def _registry_said(type_: str, title: str, data: dict | None = None) -> None:
+    FLOW.publish(type_, title, data, LINK)
+
+
+def read_domains() -> dict:
+    """The panel's list, and beside each row what its REGISTRY says (rdap.py, DGO-4364): the panel showed
+    knesset.cloud on sitesdepot while the registrar had held it for 42 hours."""
+    return rdap.attach(portal.read_domains(PORTAL), _registry_said)
+
+
 @app.get("/api/domains")
 async def api_domains():
-    return await run_in_threadpool(_safe, portal.read_domains, PORTAL)
+    return await run_in_threadpool(_safe, read_domains)
+
+
+@app.get("/api/registry")
+async def api_registry(fresh: int = 0):
+    """The last registry round as kept, or (fresh=1) a round now over the panel's last list — no browser."""
+    if fresh:
+        return await run_in_threadpool(_safe, rdap.check, None, _registry_said)
+    return _safe(rdap.last)
+
+
+@app.post("/api/registry/verified")
+async def api_registry_verified(request: Request):
+    """The registrant's e-mail of a domain was verified: a person's word, so taken from ONE door, the office's own
+    shell (the CLI inside this container), as a consent is (api_records)."""
+    body = await _body(request)
+    if (request.client.host if request.client else "") not in LOOPBACK:
+        return {"ok": False, "state": "refused",
+                "error": "a verification is recorded at the office that runs domain-internic: "
+                         "./dgo domain-internic registrant-verified <domain> --by \"<who>: <how>\""}
+    # in the threadpool: the mark waits for a running round's lock, and the event loop (/healthz too) must not
+    return await run_in_threadpool(_safe, rdap.mark_verified, body.get("domain") or "", body.get("by") or "",
+                                   _registry_said)
+
+
+# ── the registry once a day (DGO-4364) ─────────────────────────────────────────────────────────────────────────────
+# Over the panel's list as the last `domains` read kept it: the round reads RDAP only and never drives the shared
+# browser, so it runs when nobody is there. A new domain joins it at the next `domains` read.
+REGISTRY_EVERY_S = int(os.environ.get("DOMAIN_INTERNIC_REGISTRY_EVERY_S", str(24 * 3600)))
+REGISTRY_TICK_S = 600
+
+
+def _registry_loop() -> None:
+    time.sleep(60)
+    while True:
+        try:
+            if rdap.due(REGISTRY_EVERY_S):
+                rdap.check(None, _registry_said)
+        except Exception:                               # the loop outlives any one round
+            log.exception("registry: a round failed")
+        time.sleep(REGISTRY_TICK_S)
+
+
+@app.on_event("startup")
+def _start_registry_loop() -> None:
+    threading.Thread(target=_registry_loop, name="registry-daily", daemon=True).start()
 
 
 @app.get("/api/zones/{domain}")
@@ -239,22 +301,29 @@ def write_record(body: dict) -> dict:
            "ttl": body.get("ttl"),
            # update: which record of that name and type, by its value now, when the zone holds more than one
            "from": body.get("from")}
+    if action == "create_set":                                  # several records, one save (DGO-2614)
+        rec = {"domain": domain, "records": body.get("records")}
     res = portal.run_write(PORTAL, action, rec, None, bool(consented_by))
     if action in KEPT_ACTIONS and browser_unavailable(res):
         # a kept write tried again and the browser still away: no event, the list keeps it (retry_kept)
         return res if body.get("_kept") else keep(body, res)
     # only a write that CHANGED the zone and whose guard RAN vouches for the writer: a record that was
     # already there proves nothing, and an "unavailable" guard showed nothing (DGO-1032's third reader)
+    # …and a set vouches for writing several rows at once only when it did: the rest may have been there already
     if res.get("ok") and not res.get("unchanged") and consented_by and res.get("guard") == "checked" \
+            and (action != "create_set" or (res.get("written") or 0) > 1) \
             and not portal.verified(PORTAL, action):
-        portal.mark_verified(PORTAL, action, consented_by, res.get("record") or {})
+        portal.mark_verified(PORTAL, action, consented_by, res.get("record") or {"records": res.get("records")})
         res = {**res, "marked_verified": True}
     who = f" · באישור {consented_by}" if consented_by else ""
     if res.get("ok") and not res.get("unchanged"):
-        FLOW.publish(f"record.{action}d", f"{rec['type']} {rec['name']} ב-{domain} נכתבה בפורטל{who}",
-                     {"domain": domain, "record": res.get("record") or rec, "consented_by": consented_by}, LINK)
+        rows = res.get("records") or [res.get("record") or rec]
+        what = f"{rec['type']} {rec['name']} ב-{domain} נכתבה" if len(rows) == 1 else f"{len(rows)} רשומות ב-{domain} נכתבו"
+        FLOW.publish(f"record.{action.partition('_')[0]}d", f"{what} בפורטל{who}",
+                     {"domain": domain, "record": rows[0] if len(rows) == 1 else rows, "consented_by": consented_by}, LINK)
     elif not res.get("ok"):
-        FLOW.publish(f"record.{action}_failed", f"{rec['type']} {rec['name']} ב-{domain}: {res.get('error') or res.get('state')}",
+        what = f"{rec['type']} {rec['name']}" if "type" in rec else "כמה רשומות"
+        FLOW.publish(f"record.{action.partition('_')[0]}_failed", f"{what} ב-{domain}: {res.get('error') or res.get('state')}",
                      {"domain": domain, "state": res.get("state"), "saved": res.get("saved")}, LINK)
     return res
 
@@ -383,7 +452,8 @@ async def api_records(request: Request):
     res = await run_in_threadpool(_safe, write_record, body)
     if body.get("_consent_dropped") and res.get("state") == "needs_verification":
         res = {**res, "how": "the first write of an action is consented at the office that runs domain-internic: "
-                             "./dgo domain-internic add-record … --consent \"<who>: <why>\""}
+                             f"./dgo domain-internic add-record{'s' if body.get('action') == 'create_set' else ''} … "
+                             "--consent \"<who>: <why>\""}
     return res
 
 

@@ -1,0 +1,31 @@
+{
+  "search": "search-source.v1",
+  "app": "project-pln",
+  "title": { "he": "ניהול פרויקטים", "en": "Projects" },
+  "note": "What Plane gives «חיפוש» (DGO-4127): every work item, and the meetings — the MEET project's items, a recorded or live meeting's transcript among them. Read from spans.py's /search/items, which answers from what the timeline feed already keeps and only to the search's container: the search adds no read of Plane's API, and the items are as fresh as the feed's pause allows (DGO-1340: four times the last build's length). Handed to the search by app.json's contributes.volumes.search; the contract is apps/search/server/core.py's docstring.",
+  "sources": [
+    {
+      "id": "tasks",
+      "title": { "he": "משימות", "en": "Tasks" },
+      "url": "http://project-pln:3006/search/items?skip=MEET",
+      "page": { "size": 1000, "size_param": "limit", "offset_param": "offset" },
+      "items": "items",
+      "fields": { "id": "{ref}", "title": "{ref} · {title}", "text": "{text} {state}", "at": "{at}" },
+      "link": { "module": "plane", "route": "{route}" },
+      "audience": "admins",
+      "every": 300,
+      "note": "admins: Plane's own screen admits a person by its project's membership, which the search cannot read — so its items are the admins'."
+    },
+    {
+      "id": "meetings",
+      "title": { "he": "פגישות", "en": "Meetings" },
+      "url": "http://project-pln:3006/search/items?project=MEET",
+      "page": { "size": 1000, "size_param": "limit", "offset_param": "offset" },
+      "items": "items",
+      "fields": { "id": "{ref}", "title": "{title}", "text": "{text} {state}", "at": "{at}" },
+      "link": { "module": "plane", "route": "{route}" },
+      "audience": "admins",
+      "every": 300
+    }
+  ]
+}

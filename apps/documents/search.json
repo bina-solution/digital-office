@@ -1,0 +1,33 @@
+{
+  "search": "search-source.v1",
+  "app": "documents",
+  "title": { "he": "מסמכים", "en": "Documents" },
+  "note": "What «מסמכים» gives «חיפוש» (DGO-4127): the documents the business issued and those that came in — never its drive files, which «קבצים» gives itself. Handed to the search by app.json's contributes.volumes.search; the contract is apps/search/server/core.py's docstring.",
+  "sources": [
+    {
+      "id": "issued",
+      "title": { "he": "מסמכים שהופקו", "en": "Issued documents" },
+      "url": "http://documents:8080/api/documents?direction=out&provider=local",
+      "page": { "size": 1000, "size_param": "limit", "offset_param": "offset" },
+      "items": "data.rows",
+      "fields": { "id": "{id}", "title": "{type_name} {number} · {party}",
+                  "text": "{party} {number} {allocation_number} {total}", "at": "{date}" },
+      "link": { "module": "my-docs", "route": "doc/{ref.id}" },
+      "audience": "office",
+      "every": 600,
+      "note": "office: «מסמכים»'s host is every signed-in person's (routing auth sso, no people), as the ledger's screen is. The ledger's own documents only (provider local): a result opens that document's drawer in my-docs (`doc/<id>`, its router); a document issued at morning has no drawer there, so it is not given until it has an address of its own."
+    },
+    {
+      "id": "incoming",
+      "title": { "he": "מסמכים שנכנסו", "en": "Incoming documents" },
+      "url": "http://documents:8080/api/documents?direction=in",
+      "page": { "size": 1000, "size_param": "limit", "offset_param": "offset" },
+      "items": "data.rows",
+      "fields": { "id": "{id}", "title": "{type_name} {number} · {party}",
+                  "text": "{party} {number} {allocation_number} {total}", "at": "{date}" },
+      "link": { "module": "incoming", "route": "" },
+      "audience": "office",
+      "every": 600
+    }
+  ]
+}

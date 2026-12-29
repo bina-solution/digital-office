@@ -3,8 +3,9 @@
    when a file of that kind is opened (pdf.js, SheetJS, docx-preview, highlight.js, marked +
    DOMPurify, Online3DViewer, epub.js, fflate — vendored under vendor/, versioned by folder).
    A kind with no viewer here says so and offers the apps that open it, then the download.
-   Nothing a file contains runs on this page: html is drawn in a sandboxed frame with no scripts,
-   svg only as an <img>, markdown through DOMPurify. */
+   Nothing a file contains runs on this page: html is drawn in a sandboxed frame with no scripts — or,
+   when the person starts a page that is built by script, with them, sealed off (HtmlView) — svg only
+   as an <img>, markdown through DOMPurify. */
 (function () {
   "use strict";
   const { html, hooks, state, set, L, ic, fmtSize, fmtWhen, fmtDur, contentUrl, thumbUrl, BASE } = F;
@@ -24,14 +25,14 @@
   const bytes = async (it) => { const r = await fetch(contentUrl(it.id)); if (!r.ok) throw new Error(window.binaSaid(r.status)); return r.arrayBuffer(); };
   /* a text file, its first 2 MB at most: enough to read, never enough to hang a phone */
   const MAXTEXT = 2 * 1024 * 1024;
-  async function text(it) {
-    const r = await fetch(contentUrl(it.id), Number(it.size) > MAXTEXT ? { headers: { Range: "bytes=0-" + (MAXTEXT - 1) } } : {});
+  async function text(it, max = MAXTEXT) {
+    const r = await fetch(contentUrl(it.id), Number(it.size) > max ? { headers: { Range: "bytes=0-" + (max - 1) } } : {});
     if (!r.ok && r.status !== 206) throw new Error(window.binaSaid(r.status));
     const buf = await r.arrayBuffer();
     let s;
     // `stream` (a file cut at 2 MB only) holds back a character the cut split in two: without it a long UTF-8 file failed `fatal` at its
     // last bytes and was read as windows-1255 — every Hebrew letter garbled (EXU-23: the Drive map, 14.5 MB, 26.11)
-    const cut = Number(it.size) > MAXTEXT;
+    const cut = Number(it.size) > max;
     try { s = new TextDecoder("utf-8", { fatal: true }).decode(buf, { stream: cut }); } catch (e) { s = new TextDecoder("windows-1255").decode(buf); }
     return { s, cut };
   }
@@ -211,7 +212,7 @@
     hooks.useEffect(() => {
       if (!st.value || !host.current) return;
       host.current.innerHTML = "";
-      window.docx.renderAsync(st.value, host.current, null, { inWrapper: true, breakPages: true, experimental: true, useBase64URL: true })
+      window.docx.renderAsync(st.value, host.current, null, { inWrapper: true, breakPages: true, experimental: true, useBase64URL: true, renderAltChunks: false })
         .catch((e) => (host.current.textContent = e.message));
     }, [st.value]);
     if (st.error) return html`<${Failed} it=${it} error=${st.error} />`;
@@ -299,16 +300,44 @@
         : html`<div class="textdoc md" dir="auto" dangerouslySetInnerHTML=${{ __html: st.value.html }}></div>`}</div>
     </div>`;
   }
-  /* a web page: drawn in a frame that may run nothing and reach nothing */
+  /* a web page: drawn in a frame that reaches nothing, without scripts — unless the page is built by one (a simulation
+     is blank without it: DGO-4138, the owner's msg 7767) and the person starts it. A started page is sealed off: no
+     origin of its own (`allow-same-origin` never: the drive's session is not its), no forms, windows or downloads, and
+     a policy written before its first byte: it fetches nothing — what it draws is in the file. It cannot leave for
+     another site either: the page's own `frame-src` (app.py) holds whoever moves the frame. (WebRTC no browser's policy stops, so
+     what a person types INTO such a page is not promised to stay in it; nothing of the DGO's is within its reach.)
+     What was started is remembered on this device, by the file and its content: a page that was replaced asks again. */
+  const MAXPAGE = 24 * 1024 * 1024;       // a simulation carries its pictures inside it
+  const SEAL = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+    "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; webrtc 'block'\">";
+  const OUTSIDE = "<base target=\"_blank\">";         // a still page's link opens beside the DGO, not in its frame
+  const scripted = (s) => /<script[\s>]/i.test(s) || /<[a-z][^<>]*\son[a-z]+\s*=/i.test(s);
+  const STARTED = "drive-html-started";
+  const startedList = () => { try { const v = JSON.parse(localStorage.getItem(STARTED) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  const keepStarted = (v) => { try { localStorage.setItem(STARTED, JSON.stringify(v.slice(0, 50))); } catch (e) { /* asked again next time */ } };
   function HtmlView({ it }) {
-    const [src, setSrc] = hooks.useState(false);
-    const st = useLoad(() => text(it), [it.id]);
+    const key = it.id + ":" + (it.md5 || it.size || 0);
+    const [src, setSrc] = hooks.useState(false), [run, setRun] = hooks.useState(startedList().includes(key)), [still, setStill] = hooks.useState(false);
+    const st = useLoad(async () => { const v = await text(it, MAXPAGE); return { ...v, scripted: scripted(v.s) }; }, [it.id]);
+    hooks.useEffect(() => { setRun(startedList().includes(key)); setStill(false); }, [key]);
     if (st.error) return html`<${Failed} it=${it} error=${st.error} />`;
     if (st.busy) return html`<${Spin} />`;
+    const live = st.value.scripted && !still, on = live && run && !st.value.cut;
+    const start = () => { setRun(true); keepStarted([key, ...startedList().filter((k) => k !== key)]); };
+    const stop = () => { setRun(false); keepStarted(startedList().filter((k) => k !== key)); };
     return html`<div class="vstack">
       <div class="sheet-tabs"><button class=${"chip" + (src ? " on" : "")} onClick=${() => setSrc(!src)}>${ic("code", "sm")}${L("קוד המקור", "Source")}</button>
-        <span class="vcount">${L("מוצג בלי סקריפטים", "Shown without scripts")}</span></div>
-      ${src ? html`<${CodeView} it=${it} />` : html`<iframe class="html-frame" sandbox="" referrerpolicy="no-referrer" srcdoc=${st.value.s} title=${it.name}></iframe>`}
+        ${on && html`<button class="chip" onClick=${stop}>${L("עצירה", "Stop")}</button>`}
+        ${(on || !live) && html`<span class="vcount">${on ? L("רץ סגור, בלי גישה ללשכה", "Runs sealed off from the DGO") : L("מוצג בלי סקריפטים", "Shown without scripts")}</span>`}</div>
+      ${src ? html`<${CodeView} it=${it} />`
+        : on ? html`<iframe key="on" class="html-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc=${SEAL + st.value.s} title=${it.name}></iframe>`
+        : !live ? html`<iframe key="off" class="html-frame" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" srcdoc=${OUTSIDE + st.value.s} title=${it.name}></iframe>`
+        : html`<div class="doc-pane html-ask"><${Msg} it=${it} icon="code" title=${L("דף אינטראקטיבי", "An interactive page")}
+            text=${st.value.cut ? L("הוא גדול מדי להפעלה כאן. אפשר להוריד אותו ולפתוח בדפדפן.", "It is too large to run here. Download it and open it in a browser.")
+              : L("הוא רץ סגור: בלי גישה ללשכה ולקבצים שלה.", "It runs sealed off: no access to the DGO or its files.")}>
+            ${st.value.cut ? html`<button class="btn" onClick=${() => F.data.download(it)}>${ic("download", "sm")}${L("הורדה", "Download")}</button>`
+              : html`<button class="btn primary" onClick=${start}>${L("הפעלה", "Run")}</button>`}
+            <button class="btn" onClick=${() => setStill(true)}>${L("להציג בלי להפעיל", "Show it still")}</button></${Msg}></div>`}
     </div>`;
   }
 

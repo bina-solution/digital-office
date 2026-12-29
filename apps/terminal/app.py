@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import sys
 import time
 
 import requests
@@ -45,6 +46,16 @@ LIST_TTL = float(os.environ.get("TERMINAL_LIST_TTL", "5"))
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 app = FastAPI(title="terminal", docs_url=None, redoc_url=None, openapi_url=None)
+
+# the page names its scripts and styles by their content, and the browser keeps those a year (DGO-4402). Mounted from the
+# platform; without it they are asked about on every opening, as before.
+sys.path.insert(0, "/opt/dgo")
+try:
+    import asset_version
+    asset_version.asgi(app, STATIC, pages={"index"}, prefix="static/")
+    asset_version.asgi(app, os.path.join(STATIC, "vendor"), pages={"index"}, prefix="vendor/")
+except Exception as _e:            # not mounted, or broken: the app starts all the same, and says so
+    print("[terminal] its files are asked for on every opening:", _e, file=sys.stderr, flush=True)
 
 _LIST_CACHE: dict = {"at": 0.0, "data": None}
 

@@ -53,6 +53,7 @@ services:
     volumes:
       # in the DGO folder's data/office-routes/state (DGO-2019); it was the volume office_routes_state, moved once
       - ../../data/office-routes/state:/data
+      - ../../platform-base/bina-ui/asset_version.py:/opt/dgo/asset_version.py:ro   # its files kept by version (DGO-4402)
     networks:
       - traefik-network
     healthcheck:

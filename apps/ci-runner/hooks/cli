@@ -13,4 +13,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 
 case "${1:-}" in -h|--help) sed -n 's/^#: \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 running "ci-runner-${DN}" || { echo "[ci-runner] ci-runner does not run on this office — \`./dgo app enable ci-runner\`" >&2; exit 3; }
-dcx exec -T ci-runner python3 /app/cli.py "$@"
+# who pauses is written with the pause (DGO-4148): the calling session when there is one, else user@machine
+by="${CI_RUNNER_BY:-}"
+[ -n "${by}" ] || by="${CLAUDE_CODE_SESSION_ID:+session ${CLAUDE_CODE_SESSION_ID} as }$(id -un 2>/dev/null)@$(hostname -s 2>/dev/null)"
+dcx exec -T -e CI_RUNNER_BY="${by}" ci-runner python3 /app/cli.py "$@"

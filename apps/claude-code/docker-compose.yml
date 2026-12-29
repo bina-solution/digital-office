@@ -1,0 +1,102 @@
+# claude-code — «קלוד קוד» (DGO-4336): Claude Code, Anthropic's CLI, as an app provider of the DGO, beside «קלוד
+# דסקטופ» (bina-claude), never instead of it. ONE Claude account per copy, signed in on the app's screen through Claude
+# Code's own sign-in; a further copy, on its own account, is an instance (`dgo apps instance add claude-code`).
+#
+# Four channels on the copy's one sign-in:
+#   UI   — the app's screen (static/, served by the adapter on :8080), the console's «קלוד קוד» tile: whether it is
+#          signed in, the one button that signs it in, a try.
+#   CLI  — `./dgo agent --app claude-code list|new|send|follow|cancel …` and `./dgo claude-code status|sessions|connect`.
+#   API  — agent.v1 on :3091 (adapter/server.mjs), published on the docker HOST's loopback only, as bina-claude's :3091
+#          and azaria's :3081. Azaria's engine forwards to it by name (`http://claude-code:3091`).
+#   FLOW — Azaria's sessions on it, through her door (`engine: claude, app: claude-code`).
+# The sessions are Claude Code's own processes, headless, in THIS container (adapter/claude.mjs): no desktop, no screen
+# streamed, nothing to click. Nothing here reads, keeps or forwards the Claude credential: the CLI keeps it in its own
+# config dir on the volume (code.claude.com/docs/en/legal-and-compliance).
+services:
+  claude-code:
+    image: ghcr.io/bina-solution/digital-office/claude-code:${IMAGE_TAG:-latest}
+    pull_policy: missing
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        COMPOSE_VERSION: ${DGO_COMPOSE_VERSION:-2.40.3}
+    container_name: claude-code-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: claude-code
+    restart: unless-stopped
+    # The CLI's children (each session, and the tools it runs) are reaped by an init, not by node.
+    init: true
+    environment:
+      - HOME=/data/home
+      - CLAUDE_CONFIG_DIR=/data/home/.claude
+      - CLAUDE_CODE_STATE=/data/state
+      - AGENT_TOKEN_FILE=/data/state/api-token
+      # at most this many workers' turns at once (the owner's own never wait); one asked beyond it waits in the
+      # adapter's line and its sender is told its place. 0 = no cap.
+      - CLAUDE_CODE_MAX_TURNS=${CLAUDE_CODE_MAX_TURNS:-4}
+      # at most this many live CLI processes (~130 MB each idle, measured); the idle one longest unused is closed first
+      # and opened again with --resume by its next message (0.12–0.15 s)
+      - CLAUDE_CODE_MAX_LIVE=${CLAUDE_CODE_MAX_LIVE:-6}
+      # the app's user: the CLI refuses Bypass to root («root_detected»), so the sessions run as this uid, never 0
+      - CLAUDE_CODE_PUID=${CLAUDE_CODE_PUID:-1000}
+      - CLAUDE_CODE_PGID=${CLAUDE_CODE_PGID:-1000}
+      - TZ=${TZ:-Asia/Jerusalem}
+      - BBOX_REPO_HOST=${BBOX_REPO_HOST:-/workspace/office}
+      - BBOX_DOCKER_SOCK=/var/run/docker.sock
+      - BBOX_HOST_DOCKER_SOCK=${BBOX_DOCKER_SOCK:-/var/run/docker.sock}
+      - BBOX_HOST_TZ=${TZ:-UTC}
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      - DEPLOYMENT_DOMAIN=${DEPLOYMENT_DOMAIN:-localhost}
+    volumes:
+      # the CLI's config dir (its own sign-in, its transcripts), the adapter's state and token: a store of the DGO folder,
+      # data/claude-code/home (DGO-2019, G118) — a copy (claude-code-2) gets data/claude-code-2/home by itself
+      - ../../data/claude-code/home:/data
+      # The entrypoint, the adapter and the screen are app source, mounted over the image's copy so a fix lands with the
+      # checkout, without an image build (bina-claude does the same, DGO-1506). A single-file mount keeps the file it
+      # was given: a change to the entrypoint reaches the container when it is recreated; the directories follow the
+      # checkout, and the adapter loads them when the entrypoint (re)starts it.
+      - ./entrypoint.sh:/entrypoint.sh:ro
+      - ./adapter:/opt/claude-code/adapter:ro
+      - ./static:/opt/claude-code/static:ro
+      - type: bind
+        source: ${BBOX_REPO_HOST:-../../}
+        target: ${BBOX_REPO_HOST:-/workspace/office}
+      # The office's hands: the sessions run `./dgo` and `./scripts/dc` on this office, as bina-claude's do (the owner,
+      # 2026-11-03, DGO-1323; recorded in context/private/docs/dgo-security.md). The app's user joins the socket's group
+      # at start (entrypoint.sh).
+      - ${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+    # Never 0.0.0.0: the token is the only gate on the agent door (azaria's compose file says why). Its own host port,
+    # beside bina-claude's 3091; inside the network it is 3091 like every Claude app's.
+    ports:
+      - "${CLAUDE_CODE_AGENT_BIND:-127.0.0.1}:${CLAUDE_CODE_AGENT_PORT:-3093}:3091"
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-8s}
+      retries: 5
+      start_period: 20s
+    # The adapter (~60 MB) and the live sessions: ~130 MB each idle (measured, 2.1.355), more while a tool runs (a
+    # build, a test) — six live and four turning fit in 3g with room. A ceiling, not a reservation.
+    # NO MEMORY RESERVATION (DGO-4500). It is the cgroup's soft limit: under pressure the kernel takes memory first from
+    # whoever is furthest over theirs. At 64M this app, using 1.1 GB, was 1 GB over — the most of the HP's 89 containers — and
+    # its door and sessions were swapped out while they worked: 112 million major faults in 23 h, against 1.6 million in three
+    # days for bina-claude-desktop, which uses as much and reserves none (memory.stat, 2026-12-27).
+    # THE CPU FLOOR (gate G65), per office like bina-claude's (DGO-2818): scaled to 0.54 of a core on the HP, for the door and
+    # every session's commands together, the kernel held it back in 63% of its periods while over half the machine was idle.
+    # The door answered late, and Azaria's screen said «not connected» of an account signed in all along.
+    x-cpu-floor: ${CLAUDE_CODE_CPU_FLOOR:-0}
+    deploy:
+      resources:
+        limits:
+          cpus: '${CLAUDE_CODE_CPUS:-2}'
+          memory: ${CLAUDE_CODE_MEMORY:-3g}
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+networks:
+  traefik-network:
+    external: true

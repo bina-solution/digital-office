@@ -181,3 +181,18 @@ test('a connection holding only a placeholder reads as unconfigured', async () =
   assert.deepEqual(await vault.state('deepseek-key'), { configured: false })
   assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), undefined)
 })
+
+test('every cloud route the Models page draws has a row in the vault offer table', async () => {
+  // DGO-3866 (msg 6453): the Models page offered no «בחר מהסודות» row for Google Gemini — the table was typed by
+  // hand and the new route was not in it. A route added to cloud-routes.mjs without its OFFERS row fails here.
+  const fs = await import('node:fs')
+  const { CLOUD } = await import('../../../tools/cloud-routes.mjs')
+  const src = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+  const at = src.indexOf('const OFFERS = {')
+  assert.ok(at > 0, 'client.js has the OFFERS table')
+  const block = src.slice(at, src.indexOf('};', at))
+  for (const id of Object.keys(CLOUD)) {
+    const key = new RegExp(`(?:^|[\\s{,])${JSON.stringify(id)}|(?:^|[\\s{,])${id}\\s*:`, 'm')
+    assert.ok(key.test(block), `OFFERS has no row for the cloud route ${id} — its provider card offers no vault secret`)
+  }
+})

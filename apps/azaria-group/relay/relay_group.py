@@ -376,7 +376,12 @@ WORDS = {
            "rate": "⛔ הגבלת קצב של הספק — הוא מבקש להמתין קצת.",
            "cap": "⛔ הגעת לתקרת השימוש של הספק לתקופה הזו%s — הוא יתחדש מעצמו.", "resets": ", מתאפס: ",
            "plan_cap": "⛔ הגעת לתקרת השימוש של הספק (הגבלת זמן של התוכנית).",
+           "signin_stale": "claude.ai דוחה את ההתחברות של קלוד דסקטופ כישנה מדי, והלשכה לא פותחת עליה סשנים — מתחברים "
+                           "מחדש באריח «קלוד דסקטופ» בקונסול, באותו חשבון (ההתראה בלשכה מציינת אותו).",
            "down": "⛔ הספק לא עונה כרגע — לא התקבלה תשובה עד שהוא יתחדש.",
+           "lane_refused": ("טלגרם: ספק סירב לבקשת העבודה של סוכן הקבוצה",
+                            "הספק %s סירב לבקשה של סוכן הקבוצה (סשן %s) — הבקשה לא נחשבת ניסיון ולא ממתינה; "
+                            "הספק נרשם כמסרב והבקשה תעבור לסשן חדש בהמשך."),
            "renewed": "♻️ סוכן הקבוצה עבר לשיחה חדשה — הקודמת הפסיקה לקבל הודעות. "
                       "כל הבקשות הפתוחות עברו אליה, וההודעות שחיכו נמסרות עכשיו.",
            "renew_failed": ("טלגרם: לא הצלחתי לפתוח שיחה חדשה לסוכן הקבוצה",
@@ -397,7 +402,14 @@ WORDS = {
            "rate": "⛔ The provider's rate limit — it asks to wait a little.",
            "cap": "⛔ The provider's usage cap for this period is reached%s — it renews by itself.", "resets": ", resets:",
            "plan_cap": "⛔ The provider's usage cap is reached (the plan's time limit).",
+           "signin_stale": "claude.ai refuses Claude Desktop's sign-in as too old, and the DGO opens no session on it — "
+                           "sign in again on the «Claude Desktop» tile in the console, with the same account (the DGO's "
+                           "notice names it).",
            "down": "⛔ The provider is not answering right now — no answer will come until it renews.",
+           "lane_refused": ("Telegram: a provider refused the group agent's work turn",
+                            "The provider %s refused the group agent's turn (session %s) — the request is not counted "
+                            "as a try and does not rest; the provider is recorded as refusing and the request moves "
+                            "to a new session later."),
            "renewed": "♻️ The group's agent moved to a new session — the previous one stopped taking messages. "
                       "Every open request moved to it, and the messages that waited are being delivered now.",
            "renew_failed": ("Telegram: a new session for the group's agent could not be opened",
@@ -442,8 +454,17 @@ def stuck_text(since: float, why: str = "") -> str:
         when = datetime.datetime.fromtimestamp(since, ZoneInfo("Asia/Jerusalem")).strftime("%H:%M")
     except Exception:                         # noqa: BLE001 — no tz data in the image: the hour is still said
         when = time.strftime("%H:%M UTC", time.gmtime(since))
-    cause = limit_of(why).lstrip("⛔ ")
+    cause = limit_of(why).lstrip("⛔ ") or signin_stale_of(why)
     return words()["stuck_why"] % (when, cause) if cause else words()["stuck"] % when
+
+
+def signin_stale_of(why: str) -> str:
+    """The Claude door's refusal of a start on a sign-in claude.ai calls too old (bina-claude `signin-stale`, DGO-3526)
+    → the cause the group reads, or "". By the app's own word, which opens the door's words — the 200 characters an
+    error keeps of an answer may stop before its code. Never a limit (limit_of): a limit moves the group's session to
+    another Claude Desktop's account, and a sign-in too old is this app's own, which he renews."""
+    s = str(why or "")
+    return words()["signin_stale"] if ("session_stale_relogin" in s or '"signin-stale"' in s) else ""
 
 
 def tell_stuck(token: str, chat_id, since: float, why: str = "") -> bool:
@@ -592,6 +613,130 @@ def mark_received(token: str, chat_id, message_id, emoji: str = SEEN) -> None:
             raise ConnectionError("mark: HTTP %s" % resp.status)
 
 
+#: HIS PHOTO IS A PICTURE IN THE MESSAGE, NOT A COMMAND TO RUN (DGO-3651, msg 5797: «חייב שיהיה מאוחד מאורגן שעובד מושלם
+#: מול כל הספקים»). The line names each file by the one command that saves it (media_line); a photo among them is also
+#: fetched here, uploaded into the session as a picture (azaria.v1 `…/upload?type=image/…` → its receipt) and sent WITH
+#: the message, so the model sees it as it sees a picture he attaches on Azaria's screen. Only for a session of
+#: Azaria's own engine (`session-<uuid>`, or the bare uuid — the door's own FULL_ID takes both): another engine's app
+#: (`local_…`, `oai_…`) and a promise (`pending-…`) get the line as before.
+#: Every failure leaves the message as it was — the line and its command — and is logged; it never stops a delivery: a
+#: door that refuses the picture (a model that sees none) gets the same message again at once without it (tell_agent).
+#: ONLY A FILE THE RELAY ITSELF NAMED (media_line records it): his words are in the same line, and a member who types
+#: `./dgo telegram media <another chat> <msg>` must not make the relay hand that chat's file to the model. Bounded in
+#: time: no picture STARTS after PICTURES_BUDGET_S (one already started keeps its own timeouts), and a picture fetched
+#: lately (up to RECENT_BYTES_MAX, the last few) is reused on a resend.
+PICTURE_CMD = re.compile(r"\./dgo telegram media (-?\d+) (\d+)")
+ENGINE_SESSION = re.compile(r"^(session-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+PICTURE_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif")      # what the harness takes as a picture
+PICTURE_MAX = 20 * 1024 * 1024                                              # a bot reads at most 20 MB of a file
+PICTURES_AT_MOST = 10
+PICTURES_BUDGET_S = 60.0
+PICTURE_TIMEOUT_S = 25
+_NAMED = {}                    # (chat, msg) → when media_line named it: the files the relay itself handed on, newest kept
+_NAMED_MAX = 500
+_RECENT = {}                   # (chat, msg) → (bytes, type, name): the last few pictures fetched, for a message sent again
+_RECENT_MAX = 3
+RECENT_BYTES_MAX = 5 * 1024 * 1024                                          # a bigger picture is fetched again, not kept
+_PICTURES_LOCK = threading.Lock()
+PICTURES_IN = ("[the %s above %s IN this message as %s — look at %s directly; `./dgo telegram media` only saves the "
+               "file, e.g. to attach it to an item]")
+
+
+def named_file(chat, msg) -> None:
+    """media_line names this message's file: it may go in as a picture."""
+    with _PICTURES_LOCK:
+        _NAMED[(str(chat), str(msg))] = time.time()
+        while len(_NAMED) > _NAMED_MAX:
+            _NAMED.pop(next(iter(_NAMED)))
+
+
+def picture_type(f: dict) -> str:
+    """A kept file's picture type, or "" when it is not one: a photo is Telegram's JPEG; a file sent as a document is a
+    picture when its own type says so."""
+    if not isinstance(f, dict):
+        return ""
+    if f.get("kind") == "photo":
+        return "image/jpeg"
+    mime = str(f.get("mime_type") or "").lower()
+    return mime if mime in PICTURE_TYPES else ""
+
+
+def hand_pictures(session: str, text: str, token_path: str, fetch=None, upload=None) -> list:
+    """The receipts of the pictures this line names, uploaded into `session` → [] when there are none, the session is
+    not the engine's, or any step fails (each failure logged by its message). `fetch(chat, msg) -> (bytes, type, name)`
+    and `upload(session, name, type, bytes) -> receipt` are the tests' seams."""
+    if not ENGINE_SESSION.match(str(session or "")):
+        return []
+    wanted = []
+    with _PICTURES_LOCK:
+        for chat, msg in PICTURE_CMD.findall(text or ""):
+            if (chat, msg) in _NAMED and (chat, msg) not in wanted:
+                wanted.append((chat, msg))
+    receipts, until = [], time.time() + PICTURES_BUDGET_S
+    for chat, msg in wanted[:PICTURES_AT_MOST]:
+        if time.time() > until:
+            log("msg %s: its pictures took longer than %ds — the rest go as the line's commands" % (msg, PICTURES_BUDGET_S))
+            break
+        try:
+            with _PICTURES_LOCK:
+                got = _RECENT.get((chat, msg))
+            if not got:
+                got = (fetch or fetch_picture)(chat, msg)
+                if got and len(got[0]) <= RECENT_BYTES_MAX:
+                    with _PICTURES_LOCK:
+                        _RECENT[(chat, msg)] = got
+                        while len(_RECENT) > _RECENT_MAX:
+                            _RECENT.pop(next(iter(_RECENT)))
+            if not got:
+                continue
+            data, kind, name = got
+            receipt = (upload or upload_picture)(session, name, kind, data, token_path)
+            if receipt:
+                receipts.append(receipt)
+        except Exception as e:  # noqa: BLE001 — the message goes on as a line; only its picture is missing
+            log("msg %s: its picture was not handed in as a picture (%s: %s) — the line and its command go on"
+                % (msg, type(e).__name__, str(e)[:160]))
+    return receipts
+
+
+def fetch_picture(chat: str, msg: str):
+    """(bytes, type, name) of a kept photo — the same record and the same read as `./dgo telegram media` — or None when
+    the message's file is not a picture or none was kept."""
+    import io
+    import botsource
+    import media
+    r = botsource.redis_from_env()
+    try:
+        f = media.kept(r, chat, msg)
+    finally:
+        try:
+            r.close()
+        except Exception:  # noqa: BLE001
+            pass
+    kind = picture_type(f)
+    if not kind or int(f.get("file_size") or 0) > PICTURE_MAX:
+        return None
+    token = bot_token(os.environ.get("TELEGRAM_BOT_LABEL") or "בוט טלגרם ראשי")  # @i18n-ok: a connection's label, matched
+    if not token:
+        raise RuntimeError("the vault holds no bot token for this office")
+    buf = io.BytesIO()
+    if not media.Bot(token).fetch(f["file_id"], buf, timeout=PICTURE_TIMEOUT_S):
+        return None
+    ext = {"image/png": "png", "image/webp": "webp", "image/gif": "gif"}.get(kind, "jpg")
+    return buf.getvalue(), kind, str(f.get("file_name") or "telegram-%s-%s.%s" % (chat, msg, ext))
+
+
+def upload_picture(session: str, name: str, kind: str, data: bytes, token_path: str) -> str:
+    """azaria.v1 `POST /v1/sessions/<id>/upload?name=…&type=image/…` → the upload's receipt."""
+    base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
+    url = "%s/v1/sessions/%s/upload?%s" % (base, urllib.parse.quote(session), urllib.parse.urlencode({"name": name, "type": kind}))
+    req = urllib.request.Request(url, data=data, method="POST",
+                                 headers={"content-type": "application/octet-stream",
+                                          "authorization": "Bearer " + agent_token(token_path)})
+    with urllib.request.urlopen(req, timeout=PICTURE_TIMEOUT_S) as resp:
+        return str((json.loads(resp.read() or b"{}") or {}).get("receipt") or "")
+
+
 def tell_agent(session: str, text: str, token_path: str, group: bool = False) -> None:
     """POST the line to the session — the door `./dgo agent send <id> <text>` uses.
 
@@ -603,10 +748,25 @@ def tell_agent(session: str, text: str, token_path: str, group: bool = False) ->
     # `queue: false`: a door with a cap of running turns (bina-claude, DGO-2126) never holds this message in a line —
     # this loop takes any 202 as delivered and could never hear what a line did with it later. It goes to the app at
     # once, as before the cap, and a busy or waiting session refuses it as it always did (handled below and by Stuck)
-    body = json.dumps({"text": text, "queue": False, **({"lane": "group"} if group else {})},
-                      ensure_ascii=False).encode("utf-8")
+    # his photos go in as pictures (DGO-3651) — once, before the tries below; none (or any failure) leaves the line as it was
+    receipts = hand_pictures(session, text, token_path)
+
+    def body_of(with_pictures: bool) -> bytes:
+        said = text
+        if with_pictures:
+            n = len(receipts)
+            said = text + "\n" + PICTURES_IN % (("picture", "is", "a picture", "it") if n == 1 else
+                                                ("%d pictures" % n, "are", "pictures", "them"))
+        return json.dumps({"text": said, "queue": False, **({"lane": "group"} if group else {}),
+                           **({"files": [{"receipt": x} for x in receipts]} if with_pictures else {})},
+                          ensure_ascii=False).encode("utf-8")
+    body = body_of(bool(receipts))
     last = ""
-    for attempt, delay in enumerate((0, 5, 20), start=1):
+    delays = [0, 5, 20]
+    attempt = 0
+    while attempt < len(delays):
+        delay = delays[attempt]
+        attempt += 1
         if delay:
             time.sleep(delay)
         try:
@@ -627,6 +787,16 @@ def tell_agent(session: str, text: str, token_path: str, group: bool = False) ->
             except (ValueError, AttributeError):
                 code = ""
             last = "HTTP %s %s%s" % (e.code, answer[:200], ' "code":"%s"' % code if code else "")
+            if receipts and e.code == 400 and "attachment-invalid" in answer + code:
+                # HIS PICTURE WAS REFUSED, NOT HIS MESSAGE (DGO-3651): a model that sees no pictures (the harness refuses
+                # the whole prompt at its admission), a picture it will not take. The same message goes again AT ONCE as
+                # his line alone — its command still saves the file — and this try is not counted
+                log("the door refused his picture (%s): the message goes on as the line alone" % last[:160])
+                receipts = []
+                body = body_of(False)
+                attempt -= 1
+                delays[attempt] = 0
+                continue
             if e.code == 504:
                 log("the door timed out on its own side (504): taken as delivered, never sent twice")
                 return
@@ -655,6 +825,13 @@ def tell_agent(session: str, text: str, token_path: str, group: bool = False) ->
 REFUSED_TAIL = 12                       # a worker session's last events, enough to hold its last turn's end
 
 
+def lane_refused_told(pid: str, key: str, sid: str) -> None:
+    """The one notice a worker's refused turn leaves on the office's board (DGO-3919): upserted by source_id, so it
+    is one row per provider, not one per turn. Never fatal (notify says so itself)."""
+    title, body = words()["lane_refused"]
+    notify("relay-lane-refused-%s" % pid, title, body % (pid, sid), level="warning")
+
+
 def agent_refused(session: str, token_path: str) -> str:
     """The provider that refused the worker session's LAST turn (its own `turn.end`: an error of status 401/402), else
     "". Decided from that turn, never from the shared record alone: a lane on DeepSeek whose answerer runs elsewhere
@@ -679,6 +856,40 @@ def agent_refused(session: str, token_path: str) -> str:
     if pid:
         dropped.from_turn(row, evs, log=log)   # recorded once; the same turn read again is no new refusal
     return pid
+
+
+def agent_full(session: str, token_path: str) -> bool:
+    """Did the session's LAST turn end because its conversation is over the model's context window? The harness says
+    CONTEXT_WINDOW_EXCEEDED, the provider «maximum context length» (EXF-47). A door that cannot say is False."""
+    try:
+        evs = (door_json("GET", "/v1/sessions/%s/messages?limit=%d" % (urllib.parse.quote(session), REFUSED_TAIL), None,
+                         token_path, timeout=10) or {}).get("events")
+    except (ConnectionError, OSError, ValueError, AttributeError):
+        return False
+    ends = [e for e in evs or [] if isinstance(e, dict) and e.get("type") == "turn.end"]
+    reason = ends[-1].get("reason") if ends else None
+    if not isinstance(reason, dict) or reason.get("kind") != "error":
+        return False
+    said = json.dumps(reason.get("error"), ensure_ascii=False).lower()
+    return "context_window_exceeded" in said or "maximum context length" in said
+
+
+def agent_ended_well(session: str, token_path: str) -> bool:
+    """Did the session's LAST turn end by itself, whole? «done» (claude-code), «completed» (bina-claude), {"kind":
+    "completed"} (the harness). A turn a person stopped, an error, and a door that cannot say are False — and an end
+    with a message or a turn after it: a turn bina-claude lost to an API error or a limit writes no end of its own, and
+    the last one's «completed» would speak for it (the second reader). DGO-3837."""
+    try:
+        evs = (door_json("GET", "/v1/sessions/%s/messages?limit=%d" % (urllib.parse.quote(session), REFUSED_TAIL), None,
+                         token_path, timeout=10) or {}).get("events")
+    except (ConnectionError, OSError, ValueError, AttributeError):
+        return False
+    last = next((e for e in reversed(evs or []) if isinstance(e, dict)
+                 and e.get("type") in ("user", "turn.start", "turn.end")), {})
+    if last.get("type") != "turn.end" or last.get("ok") is False:
+        return False
+    reason = last.get("reason")
+    return (reason.get("kind") if isinstance(reason, dict) else reason) in ("done", "completed")
 
 
 def agent_busy(session: str, token_path: str) -> bool:
@@ -929,10 +1140,11 @@ def office_claude_apps() -> list:
 
 
 def door_claude_app(token_path: str) -> str:
-    """The Claude app a session asked with `engine: "claude"` and no app opens in: the door's default (GET /v1/engine,
-    azaria engine.mjs current()), else the first app. "" when neither is known."""
+    """The Claude app a session asked with `engine: "claude"` and no app opens in: the one chosen for the group in
+    Azaria's settings, else the door's default (GET /v1/engine, azaria engine.mjs askedApp()), else the first app.
+    "" when none is known."""
     try:
-        got = door_json("GET", "/v1/engine", None, token_path, timeout=15) or {}
+        got = door_json("GET", "/v1/engine?engine=claude", None, token_path, timeout=15) or {}
         if got.get("engine") == "claude" and got.get("app"):
             return str(got["app"])
     except Exception:  # noqa: BLE001 — a door that cannot say: the first app, as the door itself falls back to
@@ -1110,10 +1322,15 @@ def _carries(base: str, sid: str, marker: str, token_path: str) -> bool:
     return any(marker in json.dumps(e, ensure_ascii=False) for e in evs[:12])
 
 
-def session_started_since(t0: float, token_path: str, tries: int = 6, every: float = 10.0, marker: str = "") -> str:
+def session_started_since(t0: float, token_path: str, tries: int = 6, every: float = 10.0, marker: str = "",
+                          seen: dict = None) -> str:
     """The session the door lists as created after `t0` (a start it could not confirm) WHOSE FIRST MESSAGE IS THIS
     BRIEF — identified by its content, never by counting (the third reader: the office's Claude is shared with the owner
-    and with workers; «the one new session» could be his). "" when none carries it within a minute; never a guess."""
+    and with workers; «the one new session» could be his). "" when none carries it within a minute; never a guess.
+    `seen`, given, says whether that "" is known (DGO-3982, the second reader): seen["sure"] is True only when the last
+    look read the list and every session it had to read, and none carried the brief."""
+    if seen is not None:
+        seen["sure"] = False
     if not marker:
         return ""
     base = os.environ.get("AGENT_URL", "http://azaria:3081").rstrip("/")
@@ -1126,8 +1343,10 @@ def session_started_since(t0: float, token_path: str, tries: int = 6, every: flo
             with urllib.request.urlopen(req, timeout=30) as resp:
                 rows = (json.loads(resp.read().decode("utf-8", "replace")) or {}).get("sessions") or []
         except (urllib.error.URLError, OSError, ValueError):
+            if seen is not None:
+                seen["sure"] = False
             continue
-        mine = []
+        mine, unread = [], False
         for s in rows:
             at = str(s.get("created_at") or s.get("created") or "")[:19]
             try:
@@ -1139,9 +1358,12 @@ def session_started_since(t0: float, token_path: str, tries: int = 6, every: flo
                     if _carries(base, str(s["id"]), marker, token_path):
                         mine.append(str(s["id"]))
                 except (urllib.error.URLError, OSError, ValueError):
+                    unread = True
                     continue
         if len(mine) == 1:
             return mine[0]
+        if seen is not None:
+            seen["sure"] = not mine and not unread
     return ""
 
 
@@ -1369,6 +1591,19 @@ class Answerer:
     def due(self, now: float) -> bool:
         return (self.dead_since is not None and now - self.dead_since >= self.rotate_after
                 and now - self.renewed_at >= self.gap_now())
+
+    def never_started(self) -> None:
+        """The promise in force is proven never to have become a session: its start was typed and never sent
+        («left-in-composer») and no session carries its brief. Its renewal opened nothing, so it is no renewal «whose
+        session took nothing» — and neither were the lost promises before it, which this count cannot tell apart: the
+        run of unproven renewals ends here, and the next renewal waits the plain gap. Measured on the HP 2026-12-23/24
+        (DGO-3982): renewals at 18:29, 19:30, 21:33 and 01:34Z, each because the promise before it never started, the gap
+        doubling to four hours while 127 open records waited — a door that loses its starts is cured by a start, not by
+        silence. A start that MAY have opened a session (not confirmed) still counts, as before. Kept at ONE, never 0:
+        nothing took a message (0 is `ok`'s, which the way back from another door reads as proof)."""
+        if self.unproven > 1:
+            self.unproven = 1
+            self.keep()
 
     def ok(self) -> None:
         """The session took a message: the clock stops, and a renewal before it is proven."""
@@ -1645,6 +1880,7 @@ def door_models(token_path: str) -> list:
 
 PRESSURE = "dgo:desk:pressure"          # kind → when the group was last told (once per PRESSURE_EVERY_S each)
 PRESSURE_EVERY_S = 6 * 3600
+SWAP_MEM_FREE_PCT = 20.0                # a full swap is said only when less than this share of the memory is free
 #: The pressure lines in the DGO's language (the owner, msg 4834, DGO-3486): Examplef's group is English and read
 #: «⚠️ לחץ על המשאבים…» from this table's Hebrew alone.
 PRESSURE_WORDS = {
@@ -1685,7 +1921,10 @@ def pressure(meminfo: str = "/proc/meminfo", disk: str = "/data", mem_pct: float
         used, total = (kv["MemTotal"] - kv["MemAvailable"]) / 1048576.0, kv["MemTotal"] / 1048576.0
         if used > total * mem_pct / 100.0:
             found["memory"] = w["memory"] % (used, total, round(100 - mem_pct))
-        if kv.get("SwapTotal") and kv["SwapTotal"] - kv.get("SwapFree", 0) > 0.9 * kv["SwapTotal"]:
+        # a full swap is a shortage only when memory is short as well: the kernel leaves cold pages there for weeks, and
+        # a client was told «Resources are short» with 37% of the memory free (DGO-4518, 2026-12-27)
+        if (kv.get("SwapTotal") and kv["SwapTotal"] - kv.get("SwapFree", 0) > 0.9 * kv["SwapTotal"]
+                and total - used < total * SWAP_MEM_FREE_PCT / 100.0):
             found["swap"] = w["swap"] % (kv["SwapTotal"] / 1048576.0)
     except (OSError, KeyError, ValueError, IndexError):
         pass
@@ -1784,7 +2023,15 @@ def desk_lanes(token_path: str, clock=time.time):
                      host_min_mb=int(env_number("DESK_LANE_HOST_MIN_MB", lanes.HOST_MIN_MB)),
                      # a turn its provider refused (402, 401) is no try: no rest, and no lane while it refuses (DGO-3337)
                      refused=lambda sid: agent_refused(sid, token_path),
+                     full=lambda sid: agent_full(sid, token_path),   # its conversation is full: a new session (EXF-47)
+                     # a worker that ended its turn with the request open is told to go on (DGO-3837)
+                     ended_well=lambda sid: agent_ended_well(sid, token_path),
+                     go_ons=int(env_number("DESK_LANE_GO_ONS", lanes.GO_ONS)),
+                     record=lambda r, key: desk.load(r, *key.split(":", 1)),
                      down=dropped.is_down if dropped is not None else None,
+                     # a worker's turn its provider refused reaches the office's board (DGO-3919, msg 6697): a session
+                     # that died on a spent balance died without a word before
+                     tell=lane_refused_told,
                      # a lane that names no model opens on his (`azaria.model`, DGO-3338): the one setting for who answers
                      group=lambda: group_pick(token_path),
                      # …on a model the app's picker sets: one it refused is never a lane's family again (DGO-3967)
@@ -2007,6 +2254,7 @@ def media_line(data: dict) -> str:
                 continue
             parts.append("[%d/%d %s] ./dgo telegram media %s %s"
                          % (i, len(album), (a["media"].get("kind") or "file"), chat, a.get("message_id")))
+            named_file(chat, a.get("message_id"))            # the relay's own: it may go in as a picture (DGO-3651)
         if parts:
             # @i18n-ok: a marker of the session's brief, the model's to read (see the note above WORDS)
             return ("[אלבום] %d קבצים בהודעה אחת — כל אחד בקריאה משלו, לפני כל דבר אחר: %s"
@@ -2022,6 +2270,7 @@ def media_line(data: dict) -> str:
     if media.get("size"):
         bits.append(str(media["size"]) + "B")
     chat, msg = data.get("chat_id"), data.get("message_id")
+    named_file(chat, msg)                                    # the relay's own: it may go in as a picture (DGO-3651)
     bits.append("chat_id=%s message_id=%s" % (chat, msg))
     # ONE command, and the ONLY way in: it saves the file and prints the path it saved it to (default
     # /tmp/tg-<chat>-<msg>). Said as a command to run, never as a path to look for: a session that reads «file: …»
@@ -3307,16 +3556,28 @@ def main(argv) -> int:
                     # four hours, every message to it lost): the session its start opened carries its brief — that is
                     # it; with none, it is a dead session like any other, and renewed by the same rule
                     lost = promise_lost(ans.session, token_path)
-                    found = session_started_since(ans.renewed_at, token_path, tries=1, marker=ans.marker) if lost else ""
+                    seen = {}
+                    found = (session_started_since(ans.renewed_at, token_path, tries=1, marker=ans.marker, seen=seen)
+                             if lost else "")
                     promised = ans.session
                     if ans.adopt(found):
                         log("the promised session %s did not confirm its start («%s»); the session that carries its "
                             "brief is %s (kept)" % (promised, lost, ans.session))
                         status.set(session=ans.session)
-                    elif lost and ans.refused("no-session: the promise's start ended «%s» and no session carries "
-                                              "its brief" % lost):
-                        renew("the promised session %s never started: its start ended «%s» and no session carries "
-                              "its brief" % (promised, lost), last_chat_id)
+                    else:
+                        if lost == "left-in-composer" and not found and seen.get("sure") and ans.unproven > 1:
+                            # typed, never sent, and no session carries its brief: never a session — not counted as
+                            # one that took nothing, so the gap does not hold the group for hours (DGO-3982). Only when
+                            # every read said so: a door that could not be read proves nothing (the second reader)
+                            ans.never_started()
+                            log("the promised session %s never became a session («%s», no session carries its "
+                                "brief): the run of renewals that took nothing ends — the next renewal waits the plain "
+                                "gap" % (promised, lost))
+                            status.set(unproven=ans.unproven)
+                        if lost and ans.refused("no-session: the promise's start ended «%s» and no session carries "
+                                                "its brief" % lost):
+                            renew("the promised session %s never started: its start ended «%s» and no session "
+                                  "carries its brief" % (promised, lost), last_chat_id)
             # on another door since a provider's limit (DGO-3217): the chosen door is asked again every gap, while
             # nothing waits and the session in force is idle — the group goes back the moment it starts a session there
             if back_from and not ans.door and not ans.unproven:

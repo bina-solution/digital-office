@@ -1,0 +1,20 @@
+{
+  "search": "search-source.v1",
+  "app": "calendar",
+  "title": { "he": "יומן", "en": "Calendar" },
+  "note": "What «יומן» gives «חיפוש» (DGO-4127): its entries from eleven months back to ten weeks ahead (its API's window is at most 400 days), one row per entry — a repeating one once. Handed to the search by app.json's contributes (the file, and its read-only token); the contract is apps/search/server/core.py's docstring.",
+  "sources": [
+    {
+      "id": "events",
+      "title": { "he": "יומן", "en": "Calendar" },
+      "url": "http://calendar:8968/api/events?from={days:-330}&to={days:+69}",
+      "items": "data",
+      "fields": { "id": "{id}", "title": "{title}", "text": "{place} {link}", "at": "{start}" },
+      "link": { "module": "calendar", "route": "event/{id}" },
+      "audience": "admins",
+      "auth": { "bearer": "SEARCH_TOKEN_CALENDAR" },
+      "every": 300,
+      "note": "admins: «יומן»'s door is its admins' (people: admins). Its token reads, and only GETs pass with it."
+    }
+  ]
+}

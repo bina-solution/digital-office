@@ -1,0 +1,4 @@
+# sha256  path under /opt/models  address
+8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292 upscale_models/realesr-general-x4v3.pth https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth
+4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1 upscale_models/RealESRGAN_x4plus.pth https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth
+9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154 background_removal/birefnet.safetensors https://huggingface.co/Comfy-Org/BiRefNet/resolve/884af709e9b795d89dafbf97f29c8d6a2386f5c6/background_removal/birefnet.safetensors

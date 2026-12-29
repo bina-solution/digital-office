@@ -10,7 +10,7 @@
   "version": "1.0.0",
   "summary": {
     "he": "שורת פקודה לכל מחשב בלשכה — מחשב אחד נבחר, ומשם עובדים. נפתחת גם מכל שורה במסך «מחשבים».",
-    "en": "A command line on any machine in the office — pick a machine and work on it. Also opened from any row of the computers screen."
+    "en": "A command line on any machine in the DGO — pick a machine and work on it. Also opened from any row of the computers screen."
   },
   "capabilities": [
     {

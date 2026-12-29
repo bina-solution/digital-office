@@ -199,6 +199,16 @@
   probe: {type: present}
   wizard: "guided capture"
 
+- id: bina-net-key
+  title: Bina Net API key
+  kind: text-secret
+  env: BINA_NET_API_KEY
+  # consumers: DERIVED from each app\'s connections[] (see catalog()) — do not author
+  optional: true
+  now: "vault -> azaria (its bina-net route reads BINA_NET_API_KEY per request: the models Bina serves, paid from the account's Zooz; pasted on Azaria's providers sheet — DGO-4390). Made in the account's private area, https://dgo-cloud.bina-solutions.digital-office.co.il"
+  probe: {type: present}
+  wizard: "guided capture"
+
 - id: mcp-token-portable-ubuntu
   title: The office's MCP door (azaria-tools), the Dell's token (portable-ubuntu)
   kind: text-secret

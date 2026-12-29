@@ -406,7 +406,7 @@ class Hub:
                     f"הלשכה {label} הצטרפה בהזמנה",
                     f"{offer['office']} ({fingerprint_of(offer['identity'])}) הצטרפה מ-{source or 'כתובת לא ידועה'} "
                     f"בהזמנה {iid}, כיוון {direction}.", "info",
-                    en=(f"The office {label} joined with an invite",            # the English twin (DGO-3313)
+                    en=(f"The DGO {label} joined with an invite",            # the English twin (DGO-3313)
                         f"{offer['office']} ({fingerprint_of(offer['identity'])}) joined from "
                         f"{source or 'an unknown address'} with invite {iid}, direction {direction}."))
         log.info("%s joined with invite %s from %s", offer["office"], iid, source or "?")
@@ -456,7 +456,7 @@ class Hub:
                         f"הלשכה {offer['office']} (טביעת אצבע {fp}) מבקשת להצטרף ללשכה הזאת מ-{source or '?'}. "
                         "אשרו או דחו במסך „הרחבת הלשכה”, או: dgo link join approve " + offer["office"], "warning",
                         en=(f"{label} asks to join",                            # the English twin (DGO-3313)
-                            f"The office {offer['office']} (fingerprint {fp}) asks to join this office from "
+                            f"The DGO {offer['office']} (fingerprint {fp}) asks to join this DGO from "
                             f"{source or '?'}. Approve or refuse on the “DGO Extend” screen, or: "
                             "dgo link join approve " + offer["office"]))
         log.info("join request %s from %s (%s) at %s", rid, offer["office"], fp, source or "?")
@@ -1007,7 +1007,7 @@ def build_public_router(hub: Hub):
         except PairError as e:
             return JSONResponse({"error": str(e)}, status_code=e.status)
 
-    @router.post("/join")
+    @router.post("/join", response_class=JSONResponse)      # another office reads it: never put in this one's words
     async def join(request: Request):
         try:
             body = await request.json()
@@ -1016,7 +1016,7 @@ def build_public_router(hub: Hub):
         return await guarded(hub.join, body if isinstance(body, dict) else {},
                              request.headers.get("x-real-ip") or "")
 
-    @router.get("/join/{rid}")
+    @router.get("/join/{rid}", response_class=JSONResponse)
     async def poll(rid: str, request: Request):
         out = await guarded(hub.poll, rid, request.headers.get("x-dgo-poll") or "")
         if isinstance(out, dict) and out.get("state") == "unknown":
@@ -1030,7 +1030,7 @@ def build_admin_router(hub: Hub, joiner: Joiner, clients=None):
     """The person's side — behind this office's sign-in like every other `/api/*` of the app."""
     from fastapi import APIRouter, Request
     from fastapi.concurrency import run_in_threadpool
-    from fastapi.responses import JSONResponse
+    from words import JSONResponse
 
     _publish_request_type()
     router = APIRouter()

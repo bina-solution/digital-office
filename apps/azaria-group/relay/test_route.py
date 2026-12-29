@@ -430,6 +430,50 @@ class Claude(unittest.TestCase):
         self.assertEqual(desk.load(self.r, GROUP, 3328)["state"], "failed")    # it ends there: no sweep carries it
         self.assertIn((3328, "💔"), bot.marks)                                 # a failure, never 💯 (msg 4665)
 
+    #: the Claude door's refusal of a start on a sign-in claude.ai calls too old (bina-claude staleFail, DGO-3526) — the
+    #: words as it writes them for Exampleu's 2026-12-15 log
+    STALE = {"error": "nothing was sent: claude.ai refuses this app's sign-in as too old (session_stale_relogin, since "
+                      "2026-12-15 16:07:46 in the app's log) — sign in again from «קלוד דסקטופ» in the console, choosing "
+                      "person13@example.com; the app refused local_68bacf03-b62e-4912-8e82-fce402ca5ef9 on it at 2026-12-15 "
+                      "17:07:19, and the app signs itself out after such starts, so none is started on it",
+             "code": "signin-stale"}
+
+    def test_a_sign_in_too_old_pauses_the_route_said_at_once_never_tried_again(self):
+        """Exampleu, 2026-12-15 (DGO-3526): the relay kept handing the owner's messages to Claude sessions on a sign-in
+        claude.ai refused as too old, and five minutes after the second the app signed itself out and came back on the
+        previous account. Through Azaria's door — whose health carries no `login` — the Claude door's own refusal says
+        it: the route pauses, says the one step, never tries once more and never hands it to another model."""
+        door, call = self.refusing(self.STALE)
+        bot = Bot()
+        ctx = Ctx(self.r, call, bot)
+        take(self.r, record(self.r, 351, "/sonnet hi"), ctx, line="TG: ED 17:08Z msg 351 /sonnet hi")
+        self.assertEqual(len([p for m, p, _ in door.calls if m == "POST" and p.endswith("/messages")]), 1,
+                         "told once: a sign-in too old is never «once more»")
+        (msg, said), = bot.said
+        self.assertEqual(msg, 351)
+        self.assertIn("ישנה מדי", said)
+        self.assertIn("באותו חשבון", said)
+        self.assertIn("לא הועברה למודל אחר", said)             # no other model takes it (msg 4613)
+        self.assertNotIn("dev@exampleu", said, "the address stays in the DGO's own notice, never the group")
+        self.assertNotIn("באג", said, "no fault item: it is a sign-in, not a fault of ours")
+        self.assertEqual(desk.load(self.r, GROUP, 351)["state"], "failed")
+        self.assertEqual(ctx.delivered, [])
+
+    def test_a_blocked_sign_in_in_the_doors_health_opens_nothing(self):
+        door = Door(WITH_CLAUDE)
+        door.login = {"logged_in": True, "method": "claude-desktop", "stale": {"blocked": True, "how": self.STALE["error"]}}
+        bot = Bot()
+        take(self.r, record(self.r, 352, "/sonnet hi"), Ctx(self.r, door, bot), line="TG: ED 17:09Z msg 352 /sonnet hi")
+        self.assertEqual([p for m, p, _ in door.calls if m == "POST"], [], "nothing opened")
+        (msg, said), = bot.said
+        self.assertIn("ישנה מדי", said)
+        # latched alone the app still opens sessions on a held credential (Exampleu 2026-12-23): the route goes on
+        door2 = Door(WITH_CLAUDE)
+        door2.login = {"logged_in": True, "stale": {"blocked": False, "how": "latched"}}
+        bot2 = Bot()
+        take(self.r, record(self.r, 353, "/sonnet hi"), Ctx(self.r, door2, bot2), line="TG: ED 17:10Z msg 353 /sonnet hi")
+        self.assertIn(("POST", "/v1/sessions"), [(m, p) for m, p, _ in door2.calls])
+
     def unconfirmed(self, rows):
         """A door whose Claude app typed the message and did not see its session (502 «not-confirmed»); its promise
         then reads as `rows`, one per look, and then as the session it became (local_adopted)."""
@@ -1739,6 +1783,11 @@ class Outcome(unittest.TestCase):
         two = answered("ישן") + [{"type": "turn.start", "turn": 2}, {"type": "assistant", "text": "חדש"},
                                  {"type": "turn.end", "turn": 2}]
         self.assertEqual(route.outcome(two), ("answer", "חדש"))
+        # a line the provider marks as its word between commands (DGO-4537) is never the answer, whatever its number
+        between = {"type": "assistant", "text": "בודק עכשיו", "update": True}
+        turn = [{"type": "turn.start", "seq": 1}, {**between, "seq": 2}, {"type": "tool.call", "seq": 3}]
+        self.assertEqual(route.outcome(turn + [{"type": "assistant", "seq": 5, "text": "מוכן"}, {"type": "turn.end", "seq": 6, "reason": "done"}]), ("answer", "מוכן"))
+        self.assertEqual(route.outcome(turn + [{"type": "turn.end", "seq": 5, "reason": "done"}]), ("empty", "done"))
 
     def test_a_refusal_a_full_context_and_a_turn_still_running(self):
         kind, err = route.outcome(REFUSED)
@@ -2677,6 +2726,59 @@ class Unreached(unittest.TestCase):
         self.assertIsNone(route.once_back(ctx, data, self.bot.reply, "התשובה", lambda: None,
                                           clock=lambda: self.now, pause=closed))
         self.assertEqual(self.sent, [])
+
+
+class Starting(unittest.TestCase):
+    """Azaria's app starts again at an update of it: a message that meets it waits, and is answered (msg 8554, DGO-4396)."""
+
+    HARNESS = 'the agent door: HTTP 502 {"error":"the harness is not answering (TypeError)","code":"harness/unreachable"}'
+
+    def door(self, away, words=None):
+        class Restarting(Door):
+            left = away
+
+            def __call__(self, method, path, body=None):
+                if self.left and method == "GET":
+                    self.left -= 1
+                    raise ConnectionError(words or Starting.HARNESS)
+                return super().__call__(method, path, body)
+        return Restarting()
+
+    def test_a_message_that_meets_a_restart_waits_for_it_and_is_sent_once(self):
+        for words in (self.HARNESS, "<urlopen error [Errno 111] Connection refused>",
+                      "<urlopen error [Errno -2] Name does not resolve>", "Remote end closed connection without response"):
+            fresh()
+            door, waits = self.door(4, words), []
+            sid, _ = route.start(door, "ds", {"provider": "deepseek-official", "model": "deepseek-flash"},
+                                 {"message_id": 8554, "text": "@ds מה קורה"}, "מה קורה", pause=waits.append)
+            self.assertEqual(waits, [route.UP_STEP_S] * 4)
+            self.assertEqual(door.sent, {sid: "מה קורה"})
+
+    def test_a_claude_message_waits_for_the_door_too(self):
+        fresh()
+        door, waits = self.door(3, "<urlopen error [Errno 111] Connection refused>"), []
+        route.start(door, "opus", {"provider": route.CLAUDE, "model": "claude-opus-5-5"},
+                    {"message_id": 1, "text": "@opus היי"}, "היי", pause=waits.append)
+        self.assertEqual((waits, len(door.sent)), ([route.UP_STEP_S] * 3, 1))
+
+    def test_a_message_that_waits_holds_no_other(self):
+        held = []
+        route.awake(self.door(1), {"provider": "deepseek-official"}, lambda s: held.append(route._SELECT.locked()))
+        self.assertEqual(held, [False])
+
+    def test_its_patience_ends_and_the_doors_own_words_come_up(self):
+        waits = []
+        with self.assertRaises(ConnectionError) as e:
+            route.up(lambda: self.door(10 ** 6)("GET", "/v1/models"), waits.append)
+        self.assertIn("harness/unreachable", str(e.exception))
+        self.assertEqual(sum(waits), route.UP_S)
+
+    def test_a_door_that_is_up_and_refuses_is_not_waited_for(self):
+        for words in ("the agent door: HTTP 502 nothing was sent", "the agent door: HTTP 401 unauthorized"):
+            waits = []
+            with self.assertRaises(ConnectionError):
+                route.up(lambda: self.door(9, words)("GET", "/v1/models"), waits.append)
+            self.assertEqual(waits, [], words)
 
 
 class PictureClaim(unittest.TestCase):

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: signed-in [--json] — is this copy of «קלוד קוד» signed in to a Claude account:  ./dgo claude-code signed-in
+#:   exit 0 signed in · 3 signed out · 1 not running, or unknown. The answer is Claude Code's own (`claude auth status`),
+#:   corrected at once by a turn Anthropic refused as signed out (adapter/signin.mjs).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T "${DGO_INSTANCE_ID:-claude-code}" node /opt/claude-code/adapter/cli.mjs signed-in "$@"

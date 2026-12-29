@@ -28,6 +28,7 @@ import hmac
 import json
 import os
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -59,12 +60,33 @@ LINK_PORT = int(os.environ.get("DGO_LINK_PORT", "8984"))
 ROUTES_TTL = float(os.environ.get("DGO_DOOR_ROUTES_TTL", "30"))
 #: Reading the route table is a round trip to our own app, which may itself have to ask the machine
 #: which commit it runs (a cold cache once measured 5 s+). Generous on purpose: a door that cannot read
-#: its table is a door that answers 404 to every name, and "wait, then answer correctly" is the better
+#: its table can answer no name it does not hold, and "wait, then answer correctly" is the better
 #: failure.
 ROUTES_TIMEOUT = float(os.environ.get("DGO_DOOR_ROUTES_TIMEOUT", "25"))
+#: After a read that failed, how long until a request may ask for the next one.
+ROUTES_RETRY = float(os.environ.get("DGO_DOOR_ROUTES_RETRY", "3"))
 #: A request head is a few hundred bytes. Beyond this it is not a request we can route, and buffering
 #: more would only hold a client's connection open to no purpose.
 HEAD_LIMIT = 32768
+#: A CONNECTION TAKES ANOTHER REQUEST (DGO-2989, DGO-4406). Each request used to cross the link on a connection of its own:
+#: one more trip to the other office before it was even asked (85 ms from the public office to the HP), and an answer that
+#: began at ten packets a trip, so a 340 KB file took five of them. A request that is a head and nothing more
+#: (`Door.asks_only`), passed on by an edge, leaves its connection open for the next one now, and each of those is read,
+#: checked and rewritten as the first is.
+#: The asking side says of each such request that it can: KEEPS_HEADER, written by its `dgo-link` (`_Carried.passed`) and
+#: removed by the door. An office that does not say it, one of an earlier version or a phone's own core, is answered and
+#: closed as before: it has nothing that gives up a connection the other office went silent under (GONE_AFTER).
+KEEPS_HEADER = b"x-dgo-keeps"
+#: How long an answered connection waits for its next request: longer than an edge keeps one (idleConnTimeout, 600 s in
+#: platform-base/traefik), so it is the edge that closes it and no request is sent into a connection this side just closed.
+KEEP_IDLE = float(os.environ.get("DGO_DOOR_KEEP_IDLE", "620"))
+#: How many connections of one door are left open so; the others are closed with their answer, as all were. A connection is
+#: a thread here and two on the asking side, in 64 MB.
+KEEP_MAX = int(os.environ.get("DGO_DOOR_KEEP_MAX", "48"))
+#: The asking side: how many times the kernel has sent a request again, with no word from the other office since it was
+#: asked, before the connection it was sent into is given up (0.3 s, doubling: about 20 s). A new connection is told in
+#: CONNECT_TIMEOUT that nothing is there; one left open from before would wait for the kernel's own quarter of an hour.
+GONE_AFTER = 6
 #: The header the serving app reads its user from — the one thing the door WRITES. It is set from the
 #: catalog's identity mapping (`to`), because the request crossed a link and the identity of the
 #: person who started it is this office's own user vocabulary, not the peer's.
@@ -274,7 +296,7 @@ def identity_signature(office: str, user: str) -> bytes:
 # accesed". One JSON line per request — which office asked, for which app, as which user here, what it
 # asked, what the app answered, how many bytes each way and how long it took — appended to a volume
 # the app (dgo-extend's API, `GET /api/link/access`) reads and the security app shows. The record is
-# written AFTER the connection closes (one request per connection, see `Door.rewrite`), so it costs
+# written AFTER the request was answered (one record per request, see `Door._one`), so it costs
 # the request nothing; a write that fails is dropped, never raised into the connection.
 ACCESS_LOG = Path(os.environ.get("DGO_DOOR_ACCESS_LOG", "/doorlog/door-access.jsonl"))
 ACCESS_MAX_BYTES = int(os.environ.get("DGO_DOOR_ACCESS_MAX_BYTES", str(20 * 1024 * 1024)))
@@ -357,9 +379,10 @@ def _nodelay(sock: socket.socket) -> None:
             pass
 
 
-def _pump(src: socket.socket, dst: socket.socket, meter: dict | None = None) -> None:
+def _pump(src: socket.socket, dst: socket.socket, meter: dict | None = None, body: "_Body | None" = None) -> None:
     """Copy one direction until it ends. `meter` (optional) is told how many bytes passed and keeps the
-    first bytes — what the access record reads the app's status from."""
+    first bytes — what the access record reads the app's status from. `body` (optional) is where what may pass ends:
+    the rest is read, so that the closing is still noticed, and goes nowhere."""
     try:
         while True:
             data = src.recv(65536)
@@ -369,6 +392,10 @@ def _pump(src: socket.socket, dst: socket.socket, meter: dict | None = None) -> 
                 meter["bytes"] = meter.get("bytes", 0) + len(data)
                 if not meter.get("first"):
                     meter["first"] = data[:64]
+                if "carried" in meter:
+                    data = meter["carried"].passed(data, meter["up"])
+            if body is not None:
+                data = body.own(data)
             dst.sendall(data)
     except OSError:
         pass
@@ -378,6 +405,127 @@ def _pump(src: socket.socket, dst: socket.socket, meter: dict | None = None) -> 
                 s.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+
+
+class _Carried:
+    """One connection on the asking side: whether a request was sent into silence on it.
+
+    Only what a connection left open brings with it is judged (`gone`): a request sent on one that was answered before, and
+    not one byte acknowledged since. Everything else is the kernel's, as it always was: an upload under way, a download, a
+    connection's first request."""
+
+    #: an answer this long may still be on its way when it goes quiet: not a connection that waits for its next request
+    LARGE = 1 << 20
+    ASKS = re.compile(rb"(?:GET|HEAD) [^\r\n ]+ HTTP/1\.1(\r\n)")
+    BODY = re.compile(rb"\r\n(?:content-length|transfer-encoding|expect|upgrade)[ \t]*:", re.I)
+    STREAM = {True: re.compile(rb"\r\nupgrade:[ \t]*websocket", re.I),
+              False: re.compile(rb"\r\ncontent-type:[ \t]*text/event-stream", re.I)}
+
+    def __init__(self, upstream: socket.socket, client: socket.socket, halt: threading.Event, says: bool):
+        self.ends, self.halt, self.says = (upstream, client), halt, says
+        self.asked = time.monotonic()                      # when its last request began
+        self.answered = 0.0                                # …and its answer's last bytes: 0 before any
+        self.again = self.stream = False
+        self.only = True                                   # was its last request a head and nothing more?
+        self.head: bytes | None = None                     # …what came of it, until all of it did
+        self.up = self.got = 0
+
+    def passed(self, data: bytes, up: bool) -> bytes:
+        """What is sent on of these bytes: themselves, and KEEPS_HEADER in a request that is only a head."""
+        now = time.monotonic()
+        if not up:
+            self.stream = self.stream or not self.got and bool(self.STREAM[False].search(data[:HEAD_LIMIT]))
+            self.answered, self.got = now, self.got + len(data)
+            return data
+        starts = not self.up or (self.answered and self.only and not self.stream)
+        self.up += len(data)
+        if self.answered and not self.stream:              # bytes after an answer: another request
+            if self.halt.is_set():
+                raise OSError("this rule was changed or removed: nothing more is asked by it")
+            self.again, self.asked, self.answered, self.got = True, now, 0.0, 0
+        if starts:
+            self.head = b""
+        if self.head is None:
+            return data
+        self.head += data[:HEAD_LIMIT]                     # an edge writes a long one in pieces: judged on all that came
+        asks = self.ASKS.match(self.head)
+        self.stream = bool(self.STREAM[True].search(self.head))
+        self.only = bool(asks) and not self.BODY.search(self.head)
+        if b"\r\n\r\n" in self.head or len(self.head) > HEAD_LIMIT:
+            self.head = None
+        if not (starts and self.only and self.says):
+            return data
+        return data[:asks.start(1)] + b"\r\n" + KEEPS_HEADER.title() + b": 1" + data[asks.start(1):]
+
+    def gone(self) -> bool:
+        """tcp_info: `retransmits` counts a silence (a reader that is merely slow acknowledges, which TCP_USER_TIMEOUT does
+        not tell from it), `last_ack_recv` says when the other office was last heard, in ms."""
+        if not self.again or self.stream or self.answered:
+            return False
+        try:
+            info = self.ends[0].getsockopt(socket.IPPROTO_TCP, socket.TCP_INFO, 60)
+        except (OSError, AttributeError):                  # a unix socket, or no TCP_INFO here
+            return False
+        return len(info) == 60 and info[2] >= GONE_AFTER \
+            and int.from_bytes(info[56:60], sys.byteorder) / 1000 >= time.monotonic() - self.asked
+
+    def waits(self) -> bool:
+        """Is it, by all this side can see, waiting for its next request?"""
+        return bool(self.answered) and not self.stream and self.got < self.LARGE and time.monotonic() - self.answered > 2
+
+    def close(self) -> None:
+        for s in self.ends:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+class _Body:
+    """Where an answer's body ends: `take(data)` is how many of these bytes are its own. `length` None is a chunked one,
+    read by its sizes; `bad` is one that does not read as such, and its end is the app's own closing."""
+
+    SIZE = re.compile(rb"([0-9A-Fa-f]{1,12})[ \t]*(?:;[^\r\n]*)?\Z")
+
+    def __init__(self, length: int | None):
+        self.chunked, self.left = length is None, length or 0
+        self.step = "size" if self.chunked else "data"
+        self.over, self.bad, self.line = length == 0, False, b""
+
+    def own(self, data: bytes) -> bytes:
+        """What of these bytes is a request's body. One that stops reading as chunks ends the connection: past that point
+        nothing says what is its own."""
+        end = self.take(data)
+        if self.bad:
+            raise OSError("a request's chunks do not read as chunks")
+        return data[:end]
+
+    def take(self, data: bytes) -> int:
+        at = 0
+        while at < len(data) and not (self.over or self.bad):
+            if self.step == "data":
+                part = min(self.left, len(data) - at)
+                at, self.left = at + part, self.left - part
+                if not self.left:
+                    self.step, self.over = "end", not self.chunked
+                continue
+            stop = data.find(b"\n", at) + 1 or len(data)
+            self.line, at = self.line + data[at:stop], stop
+            if not self.line.endswith(b"\n"):
+                self.bad = len(self.line) > HEAD_LIMIT
+                continue
+            line, self.line = self.line[:-2], b"" if self.line.endswith(b"\r\n") else None
+            size = self.SIZE.match(line) if self.step == "size" else None
+            if self.line is None or (self.step == "size" and not size) or (self.step == "end" and line):
+                self.bad = True
+            elif size:
+                self.left = int(size.group(1), 16)
+                self.step = "data" if self.left else "trailer"
+            elif self.step == "end":
+                self.step = "size"
+            else:
+                self.over = not line                       # the trailer: lines of its own, then an empty one
+        return at
 
 
 # ── WHO MAY ARRIVE at a serve rule (issues/a-peer-on-one-tunnel-can-reach-another-pairs-catalog-listener-…) ──
@@ -439,6 +587,21 @@ class Forwarder(threading.Thread):
         self._srv: socket.socket | None = None
         self.ready = threading.Event()
         self.refused = ""
+        self._live: list = []           # the connections it carries (`_Carried`)
+        self._looked = 0.0
+
+    def _bury(self) -> None:
+        """The other office went silent under a request sent on a connection left open: give it up, and with it the ones
+        that wait beside it, or a person's next requests would go into the same silence one after the other."""
+        if time.monotonic() - self._looked < 2:
+            return
+        self._looked = time.monotonic()
+        live = list(self._live)
+        gone = [c for c in live if c.gone()]
+        if gone:
+            log(f"{self.rule['app']}: {self.rule['target']} stopped answering — the connections left open to it are closed")
+            for carried in gone + [c for c in live if c.waits()]:
+                carried.close()
 
     def run(self) -> None:
         try:
@@ -455,6 +618,7 @@ class Forwarder(threading.Thread):
             f"({self.rule['office']}/{self.rule['app']}, {self.rule['direction']})")
         srv.settimeout(1.0)
         while not self._halt.is_set():
+            self._bury()
             try:
                 client, addr = srv.accept()
             except socket.timeout:
@@ -499,20 +663,26 @@ class Forwarder(threading.Thread):
             return
         _nodelay(client)
         _nodelay(upstream)
-        up = threading.Thread(target=_pump, args=(client, upstream), daemon=True)
-        down = threading.Thread(target=_pump, args=(upstream, client), daemon=True)
-        up.start()
-        down.start()
-        up.join()
-        down.join()
-        for s in (client, upstream):
-            try:
-                s.close()
-            except OSError:
-                pass
+        carried = _Carried(upstream, client, self._halt, self.rule.get("direction") == "use")
+        self._live.append(carried)
+        try:
+            up = threading.Thread(target=_pump, args=(client, upstream, {"carried": carried, "up": True}), daemon=True)
+            up.start()
+            _pump(upstream, client, {"carried": carried, "up": False})
+            up.join()
+        finally:
+            self._live.remove(carried)
+            for s in (client, upstream):
+                try:
+                    s.close()
+                except OSError:
+                    pass
 
     def stop(self) -> None:
         _stop_listener(self)
+        for carried in list(self._live):                # one that waits is asked nothing more: its edge is told now
+            if carried.waits():
+                carried.close()
 
 
 def _stop_listener(listener) -> None:
@@ -536,8 +706,11 @@ def _stop_listener(listener) -> None:
 
 
 # ── the door: one listener per link, and the Host header picks the app (DGO-32) ───────────────────
-def _head(client: socket.socket) -> bytes:
+def _head(client: socket.socket, kept: bytes = b"", wait: float | None = None) -> bytes:
     """The request head, up to and including the blank line — `b""` when there is none.
+
+    `kept` is what of it was read already; `wait` is how long its first byte may take, on a connection that was answered
+    and left open (KEEP_IDLE).
 
     The timeout is for READING THE HEAD and is taken off again before this returns. It used to stay
     on the socket, and the copy loops that run after it (`_pump`) read from that same socket: a
@@ -550,8 +723,8 @@ def _head(client: socket.socket) -> bytes:
     response"). A door has an opinion about how long a HEAD may take to arrive, and none about how
     long an app may take to answer.
     """
-    buf = b""
-    client.settimeout(CONNECT_TIMEOUT)
+    buf = kept
+    client.settimeout(CONNECT_TIMEOUT if kept or wait is None else wait)
     try:
         while b"\r\n\r\n" not in buf:
             try:
@@ -563,6 +736,7 @@ def _head(client: socket.socket) -> bytes:
             buf += chunk
             if len(buf) > HEAD_LIMIT:
                 return b""
+            client.settimeout(CONNECT_TIMEOUT)
         return buf
     finally:
         try:
@@ -615,13 +789,14 @@ def _static_bytes(file: str) -> bytes:
 _ALERT = ('<svg class="ic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
           'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 '
           '0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>')
-_CARD = ('<!doctype html><html lang="he" dir="rtl" data-card><head><meta charset="utf-8">'
+_CARD = ('<!doctype html><html lang="%s" dir="%s" data-card><head><meta charset="utf-8">'
          '<meta http-equiv="refresh" content="15"><meta name="viewport" content="width=device-width, initial-scale=1">'
          '<title>%s</title><style>'
          + (':root{--font:"Segoe UI",system-ui,-apple-system,"Noto Sans Hebrew","Assistant",Arial,sans-serif}'
             + _palette() + _static_block("card.css", "card")).replace("%", "%%") +
          '</style></head><body><div class="xn"><div class="xn-card"><span class="xn-ic">' + _ALERT + '</span>'
-         '<h2>%s</h2><p>%s</p><p>המסך הזה בודק שוב בעצמו.</p></div></div></body></html>')
+         '<h2>%s</h2><p>%s</p><p>%s</p></div></div></body></html>')
+_AGAIN = "המסך הזה בודק שוב בעצמו."
 # The wall the card stands on. The card asks for it at /bina-wall.svg on the host it was answered on — the
 # app's — and that request reaches the door for the same reason the page did, so the door answers it too.
 _WALL = _static_bytes("bina-wall.svg")
@@ -630,6 +805,9 @@ _SAID = {
                  "בכותרות הבקשה יש מעבר שורה בתוך שורה — הדלת לא מעבירה בקשה שאפשר לקרוא בשתי דרכים."),
     "no-app": (b"404 Not Found", "היישום לא ניתן כאן",
                "הלשכה ענתה, אבל היא לא נותנת יישום בשם הזה ללשכות מקושרות."),
+    # the door has not read what this office gives, or not since long ago, and cannot read it now (DGO-4513)
+    "door-starting": (b"503 Service Unavailable", "הלשכה עולה",
+                      "הלשכה ענתה, אבל עוד לא קראה אילו יישומים היא נותנת. בדרך כלל זה לוקח שניות."),
     "app-down": (b"502 Bad Gateway", "היישום לא עונה",
                  "הלשכה שמריצה את היישום ענתה, אבל היישום עצמו לא עונה כרגע — הוא כבוי או מופעל מחדש."),
     # the door asked this office's control plane to start it (DGO-3573, `_wake_here`)
@@ -640,6 +818,16 @@ _SAID = {
     "unreachable": (b"502 Bad Gateway", "הלשכה לא ענתה",
                     "הלשכה שמריצה את היישום לא ענתה דרך הקישור — היא כבויה, מנותקת מהרשת, או שהמנהרה נפלה."),
 }
+
+
+def _page(title: str, text: str) -> bytes:
+    """The card in this office's language, read at each card: the app writes it beside the plan (`locale.json`)."""
+    import said
+    he = said.office_language(str(BASE)) != "en"
+    if not he:
+        import english                                  # the whole table: loaded only by a door that says it
+    title, text, again = (title, text, _AGAIN) if he else map(english.english, (title, text, _AGAIN))
+    return (_CARD % ((("he", "rtl") if he else ("en", "ltr")) + (title, title, text, again))).encode("utf-8")
 
 
 def _say(client: socket.socket, reason: str, head: bytes = b"") -> bool:
@@ -664,7 +852,7 @@ def _say(client: socket.socket, reason: str, head: bytes = b"") -> bool:
         return True
     accept = next((ln for ln in head.split(b"\r\n")[1:] if ln.lower().startswith(b"accept:")), b"")
     page = b"text/html" in accept.lower()
-    body = (_CARD % (title, title, text)).encode("utf-8") if page else b""
+    body = _page(title, text) if page else b""
     try:
         client.sendall(b"HTTP/1.1 " + status + b"\r\n" + DOOR_HEADER + b": " + reason.encode("ascii") + b"\r\n"
                        + (b"Content-Type: text/html; charset=utf-8\r\n" if page else b"")
@@ -706,6 +894,10 @@ def _host_of(head: bytes) -> str:
     return ""
 
 
+class Unread(Exception):
+    """This office's route table could not be read, so what a name is here is not known (`Door.route`)."""
+
+
 class Door(threading.Thread):
     """The serving office's door: ONE listener, and the Host header picks the app behind it.
 
@@ -719,7 +911,14 @@ class Door(threading.Thread):
     upload working without this file knowing about either. What it DOES decide is which app the request
     is for (the authority the consuming office wrote, from this office's own catalog) and the identity
     it becomes (the mapping this office published for that app).
+
+    One exception to "nothing else" (DGO-2989): the answer to a request that is only a head is read as far as its end
+    (`_answer`), because the connection is then left open and its next request is read like the first. Every request the
+    app sees was still written by this door, on a connection to the app of its own.
     """
+
+    #: a header's name, plainly written: anything else is no request, and no answer, whose end this door will judge
+    TOKEN = re.compile(rb"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 
     def __init__(self, rule: dict):
         super().__init__(daemon=True, name=f"dgo-door-{rule['port']}")
@@ -727,8 +926,14 @@ class Door(threading.Thread):
         self._halt = threading.Event()
         self._srv: socket.socket | None = None
         self._routes: dict[str, tuple] = {}
-        self._at = 0.0
+        self._at = 0.0                  # when the read behind the table held now was asked; 0: none was ever read
+        self._tried = 0.0               # when the last read was asked, whatever came of it
+        self._failed = 0.0              # when the last read failed; 0 after one that did not
+        self._reading = threading.Lock()    # one read at a time: a request that needs it waits for the one under way
         self._refreshing = threading.Event()
+        self._lock = threading.Lock()
+        self._open: dict = {}           # this door's connections: "idle" waits for its next request, "kept" is being
+        #                                 answered and will, "" closes with its answer
         self.ready = threading.Event()
         self.refused = ""
         # THE CATALOG LISTENER is a door with ONE place to go (`fixed`): the app's link listener,
@@ -761,38 +966,42 @@ class Door(threading.Thread):
             return {}
 
     def routes(self) -> dict:
+        """The table held now, at once. Older than ROUTES_TTL, it is read again behind this answer."""
         now = time.time()
-        if self._at and now - self._at < ROUTES_TTL:
-            return self._routes
-        self._at = now
-        if self._routes:
-            # STALE-WHILE-REVALIDATE. A request must never wait on the route table's refresh once a
-            # table exists: the refresh is a catalog fetch, the catalog's commit is a git read through
-            # `computers`, and a slow minute there stalled every request that happened to expire the
-            # TTL (measured 2026-10-02 from vps1: the Mac's Bina tile timed out for two minutes, twice,
-            # while the tunnel and the agent port answered). The table changes when an office's serve
-            # list changes — seconds of staleness cost nothing; a 25 s wait in a page load costs the page.
-            if not self._refreshing.is_set():
-                self._refreshing.set()
-                threading.Thread(target=self._refresh_bg, daemon=True, name="dgo-door-routes").start()
-            return self._routes
-        doc = self._fetch()
-        if not doc:
-            # Nothing known yet (dgo-extend restarting, measured 2026-10-02: one refused fetch at
-            # boot and every request 404'd for the full TTL). Ask again in a few seconds rather
-            # than serving "no app under that name" for half a minute.
-            self._at = now - ROUTES_TTL + 3
-            return self._routes
-        self._routes = self._table(doc)
+        # STALE-WHILE-REVALIDATE. A request must never wait on the route table's refresh when the
+        # table held has its name: the refresh is a catalog fetch, the catalog's commit is a git read through
+        # `computers`, and a slow minute there stalled every request that happened to expire the
+        # TTL (measured 2026-10-02 from vps1: the Mac's Bina tile timed out for two minutes, twice,
+        # while the tunnel and the agent port answered). The table changes when an office's serve
+        # list changes — seconds of staleness cost nothing; a 25 s wait in a page load costs the page.
+        # A name it does NOT have is `route`'s: that one waits.
+        if self._at and now - max(self._at, self._tried) >= ROUTES_TTL and not self._refreshing.is_set():
+            self._refreshing.set()
+            threading.Thread(target=self._refresh_bg, daemon=True, name="dgo-door-routes").start()
         return self._routes
 
     def _refresh_bg(self) -> None:
         try:
-            doc = self._fetch()
-            if doc:
-                self._routes = self._table(doc)
+            self._learn()
         finally:
             self._refreshing.clear()
+
+    def _learn(self) -> bool:
+        """The table read within ROUTES_TTL: held already, or read now. One read serves every request that waits for
+        it. False when it could not be read; the table before it stays."""
+        with self._reading:
+            asked = time.time()
+            if self._at and asked - self._at < ROUTES_TTL:
+                return True             # the read this one waited for
+            if asked - self._failed < ROUTES_RETRY:
+                return False            # it failed a moment ago: a page's twenty requests are not twenty reads in a row
+            self._tried = asked
+            doc = self._fetch()
+            if not doc:
+                self._failed = time.time()
+                return False
+            self._routes, self._at, self._failed = self._table(doc), asked, 0.0
+            return True
 
     @staticmethod
     def _table(doc: dict) -> dict:
@@ -886,11 +1095,22 @@ class Door(threading.Thread):
         return table
 
     def route(self, host: str) -> tuple | None:
+        """What serves this name here, or None: no app is given under it. A No is said only from a table read within
+        ROUTES_TTL (DGO-4513). It was said from an empty one, to every request that came while the first read was
+        under way — each time the link's container started — and from one hours old, to the first request after a
+        quiet night. So a name that is not in the table waits for one read. Unread raises: nobody can say No."""
         if self.fixed is not None:
             return self.fixed
-        table = self.routes()
-        if not table:
-            return None
+        at = self._at                   # before the table: a read that ends in between is not taken for this one's age
+        found = self._named(self.routes(), host)
+        if found is None and not (at and time.time() - at < ROUTES_TTL):
+            if not self._learn():
+                raise Unread(host)
+            found = self._named(self._routes, host)
+        return found
+
+    @staticmethod
+    def _named(table: dict, host: str) -> tuple | None:
         if host in table:
             return table[host]
         first, _, rest = host.partition(".")
@@ -916,6 +1136,152 @@ class Door(threading.Thread):
         return (raw[0].startswith(b"GET ") and fields.get(b"upgrade") == b"websocket"
                 and b"upgrade" in fields.get(b"connection", b""))
 
+    @classmethod
+    def asks_only(cls, head: bytes) -> bool:
+        """Is this request a head and nothing more?
+
+        Only then does the next byte on its connection start another request, whoever reads it: a GET or a HEAD of HTTP/1.1
+        that says nothing of a body, an upgrade or a closing. Anything written strangely is not one, and is carried as ever."""
+        raw = head.split(b"\r\n\r\n", 1)[0].split(b"\r\n")
+        if not re.match(rb"(?:GET|HEAD) [^ ]+ HTTP/1\.1\Z", raw[0]):
+            return False
+        for line in raw[1:]:
+            name, sep, value = line.partition(b":")
+            name = name.lower().replace(b"_", b"-")
+            if not sep or not cls.TOKEN.match(name) \
+                    or name in (b"content-length", b"transfer-encoding", b"upgrade", b"expect", b"trailer") \
+                    or (name == b"connection" and value.strip().lower() not in (b"", b"keep-alive")):
+                return False
+        return True
+
+    @classmethod
+    def asked(cls, head: bytes) -> _Body | None:
+        """Where a request's body ends — None when it says so in more than one way, or strangely: that one is refused, as no
+        edge and no client library writes it (an edge reads a request and writes its own).
+
+        Nothing after that end is given to the app: the door writes one head on this connection, and bytes that would read
+        as another would come as the peer wrote them, its claims about who asks included (DGO-4407)."""
+        lengths, coded = [], []
+        for line in head.split(b"\r\n\r\n", 1)[0].split(b"\r\n")[1:]:
+            name, sep, value = line.partition(b":")
+            name, value = name.lower().replace(b"_", b"-"), value.strip()
+            if name == b"content-length":
+                lengths.append(value)
+            elif name == b"transfer-encoding":
+                coded.append(value.lower())
+            elif not sep or line[:1] in b" \t" \
+                    or re.sub(rb"[^a-z-]+", b"", name) in (b"content-length", b"transfer-encoding"):
+                return None                                # a folded line, or one of the two with something in its name
+        if coded:
+            return _Body(None) if coded == [b"chunked"] and not lengths else None
+        if not lengths:
+            return _Body(0)
+        return _Body(int(lengths[0])) if len(lengths) == 1 and re.match(rb"[0-9]{1,15}\Z", lengths[0]) else None
+
+    def _stays(self, client: socket.socket, head: bytes) -> bool:
+        """Is this connection left open for another request? One an edge passed on (`X-Forwarded-…`), from an office that says
+        it can (KEEPS_HEADER), while there is room: an edge keeps its connections and reads where an answer ends. Another
+        client may read until the closing, as it always could here."""
+        names = [line.split(b":", 1)[0].lower() for line in head.split(b"\r\n\r\n", 1)[0].split(b"\r\n")[1:]]
+        if KEEPS_HEADER not in names or not any(name.startswith(b"x-forwarded-") for name in names):
+            return False
+        with self._lock:
+            if sum(1 for state in self._open.values() if state) >= KEEP_MAX:
+                return False
+            self._open[client] = "kept"
+        return True
+
+    @classmethod
+    def framed(cls, top: bytes, method: str, stay: bool) -> tuple | None:
+        """An answer's head as the client is given it, where its body ends (`_Body`), and whether its connection stays — None
+        when it does not say its end in one plain way: then that is the app's own closing, as it was for every answer.
+        An event stream does not end while its page is open, so it holds no place among the ones left open.
+
+        The app was told `Connection: close` and says so back; that is between it and this door. An HTTP/1.0 answer (Python's
+        own http.server) is handed on as 1.1, a proxy's own version, or the client would close after it."""
+        raw = top.split(b"\r\n")
+        said = re.match(rb"HTTP/1\.([01]) ([2-5][0-9]{2})(?: |\Z)", raw[0])
+        if not said or _split_head(top + b"\r\n\r\n"):
+            return None
+        lines, lengths, chunked = [b"HTTP/1.1" + raw[0][8:]], [], []
+        for line in raw[1:]:
+            name, sep, value = line.partition(b":")
+            name, value = name.lower(), value.strip()
+            if not sep or not cls.TOKEN.match(name):
+                return None
+            if name == b"connection" and value.lower() not in (b"", b"close", b"keep-alive"):
+                return None
+            if name in (b"connection", b"keep-alive", b"proxy-connection"):
+                continue
+            stay = stay and not (name == b"content-type" and value.lower().startswith(b"text/event-stream"))
+            if name == b"content-length":
+                lengths.append(value)
+            elif name == b"transfer-encoding":
+                chunked.append(value.lower())
+            lines.append(line)
+        if chunked and (chunked != [b"chunked"] or lengths or said[1] == b"0"):
+            return None
+        if method == "HEAD" or said[2] in (b"204", b"304"):
+            body = _Body(0)
+        elif chunked:
+            body = _Body(None)
+        elif len(lengths) == 1 and re.match(rb"[0-9]{1,15}\Z", lengths[0]):
+            body = _Body(int(lengths[0]))
+        else:
+            return None
+        if not stay:
+            lines.append(b"Connection: close")
+        return b"\r\n".join(lines) + b"\r\n\r\n", body, stay
+
+    def _answer(self, client: socket.socket, upstream: socket.socket, method: str, kept: bytes, meter: dict,
+                stay: bool) -> bytes | None:
+        """Carry the app's one answer. What was read of the client's next request when the connection can take it (`b""`:
+        nothing yet), None when it cannot: it was not to stay, the app's answer did not end where it said, or the client is
+        gone. Nothing the client sends after its head is given to the app, whether the connection stays or not.
+
+        The client is listened to meanwhile, as it was: one that leaves ends the app's work (an event stream, a long job)."""
+        ears = select.poll()
+        ears.register(client, select.POLLIN)
+        ears.register(upstream, select.POLLIN)
+        head, body, plain = b"", None, False
+        while True:
+            for fd, _ in ears.poll():
+                try:
+                    data = (client if fd == client.fileno() else upstream).recv(65536)
+                    if fd == client.fileno():
+                        kept += data
+                        if not data or len(kept) > HEAD_LIMIT:
+                            return None
+                        continue
+                    if not data:
+                        if head:
+                            client.sendall(head)              # it ended inside its own head: as it came
+                        return None
+                    meter["bytes"] = meter.get("bytes", 0) + len(data)
+                    meter["first"] = meter.get("first") or data[:64]
+                    if body is None and not plain:
+                        head += data
+                        if b"\r\n\r\n" not in head and len(head) <= HEAD_LIMIT:
+                            continue
+                        top, blank, data = head.partition(b"\r\n\r\n")
+                        read = self.framed(top, method, stay) if blank else None
+                        if read:
+                            head, body, stay = read
+                            if not stay:
+                                with self._lock:
+                                    self._open[client] = ""
+                        else:
+                            plain, data, head = True, head, b""
+                    own = len(data) if plain else body.take(data)
+                    if not plain and body.bad:
+                        plain, own = True, len(data)
+                    client.sendall(head + data[:own])
+                    head = b""
+                except OSError:
+                    return None
+                if not plain and body.over:
+                    return kept if stay and own == len(data) else None      # more than it said: nothing to build on
+
     @staticmethod
     def rewrite(head: bytes, ident: str, office: str = "", signature: bytes = b"",
                 host: str = "", forwarded: bool = True, herd: bool = False) -> bytes:
@@ -928,7 +1294,7 @@ class Door(threading.Thread):
         vocabulary (`IDENTITY_FAMILY`). The mapping in the catalog is what turns it into a user of
         THIS office — and the signature is what lets an app here believe it (`identity_signature`).
 
-        And it is ONE request per connection, except a websocket. The door rewrites the head it reads
+        And it is ONE request per connection TO THE APP, except a websocket. The door rewrites the head it reads
         and copies bytes after it, so a second request on a kept-alive connection would reach the app
         with the peer's own claims intact. `Connection: close` is therefore written for every request
         that is not a websocket handshake — decided from the whole handshake (`websocket`), never
@@ -962,7 +1328,7 @@ class Door(threading.Thread):
             # the request came from: the service sees this door as its caller, and nothing a peer wrote.
             if not forwarded and name in FORWARDED:
                 continue
-            if line and name not in (b"connection", OFFICE_HEADER, ID_HEADER, FROM_HEADER, HERD_HEADER) \
+            if line and name not in (b"connection", KEEPS_HEADER, OFFICE_HEADER, ID_HEADER, FROM_HEADER, HERD_HEADER) \
                     and not name.startswith(IDENTITY_FAMILY):
                 lines.append(line)
         lines.append(b"Connection: Upgrade" if Door.websocket(head) else b"Connection: close")
@@ -980,15 +1346,43 @@ class Door(threading.Thread):
         return b"\r\n".join(lines) + b"\r\n\r\n"
 
     def _serve(self, client: socket.socket, peer: str = "") -> None:
+        """One connection: its request, and the ones after it for as long as `_one` leaves it open."""
+        with self._lock:
+            self._open[client] = ""
+        kept: bytes | None = b""
+        try:
+            _nodelay(client)
+            wait = None
+            while kept is not None:
+                kept = self._one(client, peer, kept, wait)
+                wait = KEEP_IDLE
+        finally:
+            with self._lock:
+                self._open.pop(client, None)
+
+    def _one(self, client: socket.socket, peer: str, kept: bytes, wait: float | None) -> bytes | None:
+        """One request, answered. What was read of the next when its connection stays open for it, None when it is closed.
+
+        `wait` None is a connection's first request. A later one is asked everything the first is: who may arrive, the route
+        table as it is now, the identity; and a door that was stopped meanwhile (an office unlinked) serves it nothing."""
         t0 = time.monotonic()
-        head = _head(client)
-        if not head:
+        with self._lock:
+            if self._halt.is_set():
+                client.close()
+                return None
+            self._open[client] = "" if wait is None else "idle"
+        head = _head(client, kept, wait)
+        with self._lock:
+            self._open[client] = ""
+        if not head or self._halt.is_set():
             client.close()
-            return
+            return None
+        if wait is not None:
+            t0 = time.monotonic()                       # the request's own time, not the quiet before it
         if _split_head(head):
             log("a request head with a bare CR or LF inside a line — refused, nothing forwarded")
             _say(client, "bad-head", head)
-            return
+            return None
         host = _host_of(head)
         method, path = _request_line(head)
         office = str(self.rule.get("office") or "")
@@ -1006,7 +1400,15 @@ class Door(threading.Thread):
             rec["ms"] = int((time.monotonic() - t0) * 1000)
             access_record(rec)
 
-        route = self.route(host)
+        try:
+            route = self.route(host)
+        except Unread:
+            log(f"{host or '(no Host header)'}: not in the table held, and it cannot be read now — asked to come again")
+            if _say(client, "door-starting", head):
+                done(200, "the-wall")
+            else:
+                done(503, "door-starting")
+            return None
         if route is None:
             # A name nothing is served under is answered, not hung: the consuming side shows a page
             # that says what happened instead of a timeout nobody can read.
@@ -1015,12 +1417,12 @@ class Door(threading.Thread):
                 done(200, "the-wall")       # the card's own wall, answered by the door (_say)
             else:
                 done(404, "no-app")
-            return
+            return None
         name, port, ident = route[:3]
         rec["user"] = ident
         origin_host = route[3] if len(route) > 3 else ""
-        # A door with no tile (DGO-945) answers the paths its office declared and nothing else — one
-        # request per connection (`rewrite`), so the first head is the only one there is to check.
+        # A door with no tile (DGO-945) answers the paths its office declared and nothing else — every
+        # request passes here, the later ones of a connection too, so its head is the one to check.
         door = len(route) > 4
         if door and route[4] and not _path_allowed(head, route[4]):
             target = (head.split(b"\r\n", 1)[0].split(b" ") + [b"", b""])[1]
@@ -1030,7 +1432,19 @@ class Door(threading.Thread):
                 done(200, "the-wall")
             else:
                 done(404, "path-not-served")
-            return
+            return None
+        after = head[head.index(b"\r\n\r\n") + 4:]
+        only, ws = self.asks_only(head), self.websocket(head)
+        body = None if ws else self.asked(head)
+        try:
+            if body is None and not ws:
+                raise OSError("it does not say plainly where its body ends")
+            rest = b"" if ws else body.own(after)          # what is not this request's own goes nowhere…
+        except OSError as e:
+            log(f"{host}: a request is refused, nothing forwarded — {e}")
+            _say(client, "bad-head", head)
+            done(400, "bad-head")
+            return None
         try:
             infos = socket.getaddrinfo(name, port, type=socket.SOCK_STREAM)
             family, socktype, proto, _canon, addr = infos[0]
@@ -1044,23 +1458,26 @@ class Door(threading.Thread):
             # door gives it to that office, and opening it is what starts it here too. A re-shared app's
             # upstream is another office's door (`origin_host`), not a service of this one.
             # (`running` and not answering is down, as before: «starting» is said only of what is starting)
-            said = "app-down" if origin_host else {"starting": "app-waking",
-                                                   "held": "app-held"}.get(_wake_here(name, office), "app-down")
+            # …and a question ABOUT the app (/.well-known/: has it a calendar?) opens nothing, so it starts nothing
+            about = head.split(b"\r\n", 1)[0].split(b" ")[1:2] or [b""]
+            said = "app-down" if origin_host or about[0].startswith(b"/.well-known/") else {"starting": "app-waking",
+                                                   "held": "app-held"}.get(
+                                                       _wake_here(name, office), "app-down")
             if said != "app-down":
                 log(f"{host}: {name} asked to start for {office or 'the linked office'} — {said}")
             if _say(client, said, head):
                 done(200, "the-wall")
             else:
                 done(int(_SAID[said][0].split(b" ", 1)[0]), said)
-            return
-        rest = head[head.index(b"\r\n\r\n") + 4:]
-        up_m: dict = {"bytes": len(head)}
+            return None
+        stay = only and self._stays(client, head)
+        up_m: dict = {"bytes": len(head) - len(after) + len(rest)}
         down_m: dict = {}
         try:
             upstream.sendall(self.rewrite(head, ident, office, identity_signature(office, ident),
                                           origin_host, forwarded=not door,
                                           herd=self.rule.get("herd") is True) + rest)
-            if self.websocket(head):
+            if ws:
                 # A websocket is the one connection that stays open — and only once the APP has
                 # agreed to it. Until its `101` nothing more of the client's is forwarded: an app
                 # that answers anything else has kept an ordinary connection, and what the client
@@ -1074,16 +1491,25 @@ class Door(threading.Thread):
                     upstream.close()
                     client.close()
                     done(_status_of(answer), "", up_m, down_m)
-                    return
+                    return None
                 upstream.settimeout(None)
+                upstream.sendall(after)                    # a websocket's own, once the app agreed to one
         except OSError:
             upstream.close()
             client.close()
             done(0, "send-failed", up_m, down_m)
-            return
-        _nodelay(client)
+            return None
         _nodelay(upstream)
-        up = threading.Thread(target=_pump, args=(client, upstream, up_m), daemon=True)
+        if only:
+            left = self._answer(client, upstream, method, after, down_m, stay)     # …or is the next one's start
+            for s in (upstream,) if left is not None else (upstream, client):
+                try:
+                    s.close()
+                except OSError:
+                    pass
+            done(_status_of(down_m.get("first") or b""), "", up_m, down_m)
+            return left
+        up = threading.Thread(target=_pump, args=(client, upstream, up_m, body), daemon=True)
         down = threading.Thread(target=_pump, args=(upstream, client, down_m), daemon=True)
         up.start()
         down.start()
@@ -1095,6 +1521,7 @@ class Door(threading.Thread):
             except OSError:
                 pass
         done(_status_of(down_m.get("first") or b""), "", up_m, down_m)
+        return None
 
     def run(self) -> None:
         try:
@@ -1132,6 +1559,13 @@ class Door(threading.Thread):
 
     def stop(self) -> None:
         _stop_listener(self)
+        with self._lock:
+            waiting = [client for client, state in self._open.items() if state == "idle"]
+        for client in waiting:                          # it is to be asked nothing more: its edge is told now
+            try:
+                client.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
 
 # ── the loop: keep the running listeners equal to the rendered plan ───────────────────────────────

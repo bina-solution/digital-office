@@ -10,7 +10,7 @@
   "version": "1.0.0",
   "summary": {
     "he": "פורט 80 עונה 308 ל-https בלשכת שרת — ולא מגיש תוכן",
-    "en": "Port 80 answers 308 to https on a server office — and serves nothing"
+    "en": "Port 80 answers 308 to https on a server DGO — and serves nothing"
   },
   "use": [],
   "compose": "docker-compose.yml",

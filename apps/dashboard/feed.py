@@ -135,7 +135,8 @@ def rate_wait(headers):
 
 
 def herd_offices(path):
-    """apps/computers/herd.yaml's `offices:` section: {id: {label, role, aliases}}.
+    """apps/computers/herd.yaml's `offices:` section: {id: {label, role, aliases, tier}}; no tier, or a word that is
+    none of the three, is `other`, as the compiler reads it.
 
     Read by hand because the image has no YAML library and this block is regular: two-space office keys,
     four-space fields, six-space `he:`. A label is one word or a {he, en} pair, on its line or under it — the
@@ -158,11 +159,11 @@ def herd_offices(path):
         m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
         if m:
             cur, in_role, in_label = m.group(1), False, False
-            out[cur] = {"label": cur, "role": "", "aliases": []}
+            out[cur] = {"label": cur, "role": "", "aliases": [], "tier": "other"}
             continue
         if cur is None:
             continue
-        m = re.match(r"^    (label|aliases|role):\s*(.*)$", line)
+        m = re.match(r"^    (label|aliases|role|tier):\s*(.*)$", line)
         if m:
             key, val = m.group(1), m.group(2).strip()
             in_role = key == "role" and not val
@@ -171,6 +172,9 @@ def herd_offices(path):
                 out[cur]["label"] = _said(val) or cur
             elif key == "aliases":
                 out[cur]["aliases"] = [a.strip() for a in val.strip("[]").split(",") if a.strip()]
+            elif key == "tier":
+                val = val.strip("'\"")
+                out[cur]["tier"] = val if val in ("base", "extra") else "other"
             continue
         m = re.match(r"^      (he|en):\s*(.*)$", line)
         if m and in_role and m.group(1) == "he":
@@ -660,9 +664,11 @@ def timed_out(err):
 # A round's whole budget: urllib's timeout is per socket operation, not per request, so a slow far end could
 # hold a read well past its own timeout — what is not back by then is read as not answered. A pass is the map
 # and two rounds — the history with every office's own machine (STATE_DEADLINE), then the second eyes
-# (ASK_DEADLINE): 8 + 10 + 18 = 36 s at worst, against EVERY's 20 s cadence — a slow pass is followed by the
-# next one EVERY s later, never overlapped. The map's own read is the one outside that bound: its 8 s timeout
-# is per socket operation like every urllib read, so a trickling extend could hold it longer.
+# (ASK_DEADLINE): 20 + 10 + 18 = 48 s at worst, against EVERY's 20 s cadence — a slow pass is followed by the
+# next one EVERY s later, never overlapped. The map's own read is the one outside that bound: its timeout is per
+# socket operation like every urllib read, so a trickling extend could hold it longer. It has 20 s and not 8 because
+# without it every computer on the page is «לא ידוע»: on the HP at load 50 it answered in 1.3-11 s (2026-12-24, DGO-4045).
+MAP_TIMEOUT = 20
 STATE_DEADLINE = 10
 # The two reads of hears() back to back (8 + 8) and a margin for the pool's queue: at 16 a security read failing
 # late plus the machine's read was cut at the deadline and the row read «down» (7e6d6eb4's second read).
@@ -726,7 +732,7 @@ def collect(far=True, fleet=True):
     keeps what it said the last time it was asked. fleet: this office's machines are probed (SSH). The defaults are
     the pass as it always was; the loop passes False for both while nobody looks (WATCH_WINDOW)."""
     now = time.time()
-    m = get(f"{EXTEND}/api/map")
+    m = get(f"{EXTEND}/api/map", timeout=MAP_TIMEOUT)
     # one round for everything that needs only the map, read at once: the link history (its default is 50 rows,
     # heartbeats among them — an outage of some hours would have its fall out of the window), this office's own
     # machine, and every linked office's own machine — so a pass is the map, this round and the second eyes
@@ -834,6 +840,8 @@ def collect(far=True, fleet=True):
     # an office this one cannot reach, that another office reaches now, is on the network: only the link
     # from here is broken — said so, with the measured reason, and not counted as an office that is down
     here = rows[0]["name"]
+    # ours only: a client's DGO runs this code too, and a machine it calls `macbook` is not in this file
+    others = {n for oid, h in herd.items() if h["tier"] == "other" and home_key in herd for n in (oid, *h["aliases"])}
     heard = heard_by_all([r["office"] for r in rows if r.get("state") == "down"], rows, reach)
     for row in rows:
         if row.get("state") != "down":
@@ -846,6 +854,11 @@ def collect(far=True, fleet=True):
                         "note": f"המחשב פועל ({by} מגיע אליו), אבל הקישור בינו לבין {here} לא עונה: "
                                 "צריך לחבר מחדש את הזוג הזה, לא יד ליד המחשב."})
             row["facts"].append(["נשמע דרך", by])
+        elif row["office"] in others:
+            # mostly off by its nature (herd.yaml `tier: other`, the owner's msg 7401: «למה שזה יעניין אותי שהמקבוק לא
+            # עונה», DGO-4045): nobody reaches it, and that is its usual state — «off», never a fault
+            row.pop("why", None)
+            row.update({"state": "off", "note": "לא מחובר עכשיו. זה המצב הרגיל שלו: לשכה שלרוב כבויה."})
 
     # declared, and missing from the map: not linked — unless the map itself was not read this pass: then whether it
     # is linked is not known (DGO-3775: a timed-out read drew every computer of the herd «לא מקושר», vps1 and the Dell up)
@@ -854,7 +867,7 @@ def collect(far=True, fleet=True):
         if oid in seen:
             continue
         rows.append({"id": oid, "office": oid, "group": "העדר שלנו", "name": h["label"], "role": h["role"],
-                     "state": "unknown" if unread else "none", "when": "",
+                     "state": "unknown" if unread else "off" if oid in others else "none", "when": "",
                      "facts": [["קישור", "לא ידוע — המפה לא נקראה בסבב הזה" if unread else "לא מקושר למחשב הזה"]],
                      "note": ("המפה של הקישורים לא נקראה בסבב הזה, ולכן לא ידוע אם הוא מקושר." if unread
                               else "מוצהר בעדר, אבל לא מקושר למחשב הזה."), "link": "—"})
@@ -862,7 +875,7 @@ def collect(far=True, fleet=True):
     feed = []
     names = {r["office"]: r["name"] for r in rows}
     for e in sorted(hist.get("items") or [], key=lambda e: e.get("at") or 0, reverse=True):
-        if e.get("kind") != "change":
+        if e.get("kind") != "change" or e.get("office") in others:      # its coming and going is no news (DGO-4045)
             continue
         n = names.get(e.get("office"), e.get("office"))
         why = re.split(r"[:—(]|, ", e.get("why") or "", maxsplit=1)[0].strip()[:70]   # the first clause: a log line, not the essay

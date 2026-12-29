@@ -21,27 +21,27 @@
   const MF = window.MF;
 
   MF.Home = function Home(app, where) {
-    const { esc, ic, fmt } = MF;
+    const { esc, ic, fmt, L } = MF;
     const timers = [];
     let dead = false, data = null, inbox = null, view = ["meetings", "tasks", "decisions"].includes(where.view) ? where.view : "meetings";
     // waitBy: what waits for approval, per meeting, from the inbox; inboxWhole: the inbox answered, and in full (all=1
     // stops at 2,000) — otherwise a row says the meeting index's own count (counts.proposed), as it did before
     let hue = MF.people({}), waitBy = {}, inboxWhole = false;
-    document.title = "פגישות";
+    document.title = L("פגישות", "Meetings");
 
     app.innerHTML = `<div class="pg mf-home">
       <header class="pg-head">
-        <div><h1>פגישות</h1><div class="pg-sub">כל פגישה במקום אחד — מההקלטה, דרך כל מילה, ועד ההחלטות והמשימות</div></div>
-        <div class="pg-actions"><a class="btn ghost sm" href="${esc(MF.url("flow/?v=settings"))}" data-go title="שפות התמלול וסדרן">${ic("settings")}<span>הגדרות</span></a></div>
+        <div><h1>${L("פגישות", "Meetings")}</h1><div class="pg-sub">${L("כל פגישה במקום אחד — מההקלטה, דרך כל מילה, ועד ההחלטות והמשימות", "Every meeting in one place — from the recording, through every word, to the decisions and tasks")}</div></div>
+        <div class="pg-actions"><a class="btn ghost sm" href="${esc(MF.url("flow/?v=settings"))}" data-go title="${L("שפות התמלול וסדרן", "The transcription languages and their order")}">${ic("settings")}<span>${L("הגדרות", "Settings")}</span></a></div>
       </header>
       <form class="mf-newmeet" data-room-form novalidate>
-        <label class="mf-newmeet-l" for="mf-room-name">${ic("video")}<b>פגישה חדשה</b><span class="muted small">בשם שרואים כאן — אפשר לשנות לפני הפתיחה</span></label>
-        <div class="mf-newmeet-row"><input id="mf-room-name" name="room" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="mf-room-err"><button class="btn" type="submit" title="פתיחת הפגישה בשם הזה, כמארח, בחלון חדש">${ic("video")}<span>פתיחה</span></button><button class="btn ghost" type="button" data-prep title="הדף של הפגישה הזו לפני שהיא מתחילה: הקישור לאורחים, ומה שנשאר פתוח מהפגישה הקודמת בסדרה">${ic("calendar")}<span>הכנה</span></button></div>
-        <div class="mf-newmeet-pick" role="group" aria-label="שם לפגישה"></div>
+        <label class="mf-newmeet-l" for="mf-room-name">${ic("video")}<b>${L("פגישה חדשה", "New meeting")}</b><span class="muted small">${L("בשם שרואים כאן — אפשר לשנות לפני הפתיחה", "Under the name shown here — change it before you open")}</span></label>
+        <div class="mf-newmeet-row"><input id="mf-room-name" name="room" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="mf-room-err"><button class="btn" type="submit" title="${L("פתיחת הפגישה בשם הזה, כמארח, בחלון חדש", "Open the meeting under this name, as its host, in a new window")}">${ic("video")}<span>${L("פתיחה", "Open")}</span></button><button class="btn ghost" type="button" data-prep title="${L("הדף של הפגישה הזו לפני שהיא מתחילה: הקישור לאורחים, ומה שנשאר פתוח מהפגישה הקודמת בסדרה", "This meeting's page before it starts: the link for guests, and what the previous meeting of the series left open")}">${ic("calendar")}<span>${L("הכנה", "Prepare")}</span></button></div>
+        <div class="mf-newmeet-pick" role="group" aria-label="${L("שם לפגישה", "A name for the meeting")}"></div>
         <output id="mf-room-err" class="mf-room-err" aria-live="polite"></output>
       </form>
-      <label class="mf-bigsearch"><span class="mf-vh">חיפוש בכל הפגישות</span>${ic("search")}<input type="search" placeholder="חיפוש בכל הפגישות — מילה, שם, החלטה, משימה" autocomplete="off" enterkeyhint="search" value="${esc(where.q)}"><output class="muted small" aria-live="polite"></output></label>
-      <div class="mf-home-body"><div class="mf-loading" role="status"><span class="mf-spin"></span><span>טוען…</span></div></div>
+      <label class="mf-bigsearch"><span class="mf-vh">${L("חיפוש בכל הפגישות", "Search all meetings")}</span>${ic("search")}<input type="search" placeholder="${L("חיפוש בכל הפגישות — מילה, שם, החלטה, משימה", "Search all meetings — a word, a name, a decision, a task")}" autocomplete="off" enterkeyhint="search" value="${esc(where.q)}"><output class="muted small" aria-live="polite"></output></label>
+      <div class="mf-home-body"><div class="mf-loading" role="status"><span class="mf-spin"></span><span>${L("טוען…", "Loading…")}</span></div></div>
     </div>`;
     const body = app.querySelector(".mf-home-body"), input = app.querySelector(".mf-bigsearch input"), out = app.querySelector(".mf-bigsearch output");
     // «פגישה חדשה» (DGO-1632, the owner 2026-11-09: «הפגישה החדשה הוא ממציא לבד … זה מבלבל מאוד»): ONE way in, with
@@ -71,8 +71,8 @@
     });
     function pickDraw() {
       const v = roomIn.value.trim().toLowerCase();
-      roomForm.querySelector(".mf-newmeet-pick").innerHTML = (picks.length ? `<span class="muted small">הבאה בסדרה:</span>${picks.map((x) => `<button type="button" class="mf-chip" data-name="${esc(x.room)}" aria-pressed="${x.room === v}" title="${esc(`אחרי ${x.last.title || x.last.room}`)}"><bdi dir="ltr">${esc(x.room)}</bdi>${x.open ? `<span class="n wait" title="משימות פתוחות מהפגישה הקודמת">${MF.num(x.open)}</span>` : ""}</button>`).join("")}` : "")
-        + `<button type="button" class="mf-chip quiet" data-name="*" title="שם חדש שאיש לא ינחש">${ic("plus")}שם חדש</button>`;
+      roomForm.querySelector(".mf-newmeet-pick").innerHTML = (picks.length ? `<span class="muted small">${L("הבאה בסדרה:", "Next in the series:")}</span>${picks.map((x) => `<button type="button" class="mf-chip" data-name="${esc(x.room)}" aria-pressed="${x.room === v}" title="${esc(`${L("אחרי", "After")} ${x.last.title || x.last.room}`)}"><bdi dir="ltr">${esc(x.room)}</bdi>${x.open ? `<span class="n wait" title="${L("משימות פתוחות מהפגישה הקודמת", "Open tasks from the previous meeting")}">${MF.num(x.open)}</span>` : ""}</button>`).join("")}` : "")
+        + `<button type="button" class="mf-chip quiet" data-name="*" title="${L("שם חדש שאיש לא ינחש", "A new name nobody will guess")}">${ic("plus")}${L("שם חדש", "New name")}</button>`;
     }
     // the series' next rooms, from the meetings: the chips, and the field's default until the person chooses (msg 2857)
     function suggest(next) {
@@ -84,7 +84,7 @@
     // the name as Jitsi takes it, or null with the reason said beside the field
     function roomName() {
       const name = roomIn.value.normalize("NFKC").trim().toLowerCase();
-      const bad = !name ? "כתבו שם לחדר" : name.length > 200 || /[\/?&:"'%#\s]/.test(name) ? "בלי רווחים ובלי / ? & : \" ' % #" : "";
+      const bad = !name ? L("כתבו שם לחדר", "Write a name for the room") : name.length > 200 || /[\/?&:"'%#\s]/.test(name) ? L("בלי רווחים ובלי / ? & : \" ' % #", "No spaces, and none of / ? & : \" ' % #") : "";
       roomErr.textContent = bad;
       if (bad) { roomIn.setAttribute("aria-invalid", "true"); roomIn.focus(); return null; }
       roomIn.removeAttribute("aria-invalid"); return name;
@@ -98,7 +98,7 @@
     // a meeting's page takes a narrower name than Jitsi (server.py FLOW_ROOM_RE): Latin letters, digits and . _ -
     roomForm.querySelector("[data-prep]").addEventListener("click", () => {
       const name = roomName(); if (!name) return;
-      if (!/^[a-z0-9][a-z0-9._-]{0,62}$/.test(name)) { roomErr.textContent = "לדף ההכנה: אותיות באנגלית, ספרות ו־. _ - בלבד, עד 63 תווים"; roomIn.setAttribute("aria-invalid", "true"); return; }
+      if (!/^[a-z0-9][a-z0-9._-]{0,62}$/.test(name)) { roomErr.textContent = L("לדף ההכנה: אותיות באנגלית, ספרות ו־. _ - בלבד, עד 63 תווים", "For the preparation page: only English letters, digits and . _ -, up to 63 characters"); roomIn.setAttribute("aria-invalid", "true"); return; }
       MF.go(MF.roomUrl(name));
     });
 
@@ -109,7 +109,7 @@
         data = m || { meetings: [], live: [] }; inbox = (i && i.items) || [];
         inboxWhole = !!i && inbox.length < 2000;
       } catch (e) {
-        body.innerHTML = `<div class="callout warn"><b>הפגישות לא נטענו</b><p>${esc(e.message)}</p><button class="btn sm" type="button" data-retry>לנסות שוב</button></div>`;
+        body.innerHTML = `<div class="callout warn"><b>${L("הפגישות לא נטענו", "The meetings didn't load")}</b><p>${esc(e.message)}</p><button class="btn sm" type="button" data-retry>${L("לנסות שוב", "Try again")}</button></div>`;
         body.querySelector("[data-retry]").onclick = load; return;
       }
       if (dead) return;
@@ -138,23 +138,23 @@
       suggest(next);
       const days = [];
       for (const m of ms) { const d = MF.day(m.start_ts || m.started, data.now); const g = days.find((x) => x.d === d); g ? g.rows.push(m) : days.push({ d, rows: [m] }); }
-      const seg = [["meetings", "פגישות", ms.length], ["tasks", "משימות", inbox.filter((r) => r.kind === "task").length], ["decisions", "החלטות", inbox.filter((r) => r.kind === "decision").length]];
+      const seg = [["meetings", L("פגישות", "Meetings"), ms.length], ["tasks", L("משימות", "Tasks"), inbox.filter((r) => r.kind === "task").length], ["decisions", L("החלטות", "Decisions"), inbox.filter((r) => r.kind === "decision").length]];
       body.innerHTML = `
-        ${live.length ? `<section class="mf-home-sec"><h2 class="mf-h2"><i class="mf-pulse"></i>עכשיו בשידור</h2><div class="mf-cards live">${live.map((l) => `
+        ${live.length ? `<section class="mf-home-sec"><h2 class="mf-h2"><i class="mf-pulse"></i>${L("עכשיו בשידור", "Live now")}</h2><div class="mf-cards live">${live.map((l) => `
           <article class="mf-card mf-livecard"><div class="mf-livecard-h">${MF.statePill("live")}<b dir="auto">${esc((byRoom[l.key || l.room] || {}).title || l.room)}</b></div>
-            <p class="muted small">${l.since ? `התחילה ${esc(MF.ago(l.since))}` : ""}${l.people ? ` · ${MF.num(l.people)} משתתפים` : ""}${l.recording === "on" ? " · מוקלטת" : ""}</p>
+            <p class="muted small">${l.since ? `${L("התחילה", "Started")} ${esc(MF.ago(l.since))}` : ""}${l.people ? ` · ${L(`${MF.num(l.people)} משתתפים`, MF.count(l.people, "participant"))}` : ""}${l.recording === "on" ? L(" · מוקלטת", " · recording") : ""}</p>
             ${(l.names || []).length ? `<div class="mf-people">${l.names.slice(0, 8).map((n) => MF.avatar(n, hue(n))).join("")}<span class="mf-people-n">${esc(l.names.slice(0, 3).join(", "))}</span></div>` : ""}
-            <footer><a class="btn sm" href="${esc(MF.url("r/" + encodeURIComponent(l.room)))}" target="_blank" rel="noopener" data-call>${ic("video")}<span>הצטרפות</span></a><a class="btn sm ghost" href="${esc(MF.roomUrl(l.key || l.room))}" data-go>${ic("eye")}<span>צפייה חיה</span></a></footer></article>`).join("")}</div></section>` : ""}
+            <footer><a class="btn sm" href="${esc(MF.url("r/" + encodeURIComponent(l.room)))}" target="_blank" rel="noopener" data-call>${ic("video")}<span>${L("הצטרפות", "Join")}</span></a><a class="btn sm ghost" href="${esc(MF.roomUrl(l.key || l.room))}" data-go>${ic("eye")}<span>${L("צפייה חיה", "Watch live")}</span></a></footer></article>`).join("")}</div></section>` : ""}
         <section class="mf-home-sec">
-          <div class="mf-seg mf-homeseg" role="tablist" aria-label="תצוגה">${seg.map(([k, h, n]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${view === k}">${h}<span class="n">${MF.num(n)}</span></button>`).join("")}</div>
+          <div class="mf-seg mf-homeseg" role="tablist" aria-label="${L("תצוגה", "View")}">${seg.map(([k, h, n]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${view === k}">${h}<span class="n">${MF.num(n)}</span></button>`).join("")}</div>
           <div class="mf-home-view"></div>
         </section>
-        ${waiting.length && view === "meetings" ? `<section class="mf-home-sec mf-waitsec"><h2 class="mf-h2">${ic("inbox")}ממתין לאישור<span class="n wait">${MF.num(waiting.length)}</span></h2>
+        ${waiting.length && view === "meetings" ? `<section class="mf-home-sec mf-waitsec"><h2 class="mf-h2">${ic("inbox")}${L("ממתין לאישור", "Waiting for approval")}<span class="n wait">${MF.num(waiting.length)}</span></h2>
           <div class="mf-items mf-inbox">${waiting.slice(0, 3).map((r) => card(r, byRoom)).join("")}</div>
-          ${waiting.length > 3 ? `<button class="btn sm ghost" type="button" data-view="${waiting.some((r) => r.kind === "task") ? "tasks" : "decisions"}">לכל ${MF.num(waiting.length)} הממתינים</button>` : ""}</section>` : ""}`;
+          ${waiting.length > 3 ? `<button class="btn sm ghost" type="button" data-view="${waiting.some((r) => r.kind === "task") ? "tasks" : "decisions"}">${L(`לכל ${MF.num(waiting.length)} הממתינים`, `All ${MF.num(waiting.length)} waiting`)}</button>` : ""}</section>` : ""}`;
       const v = body.querySelector(".mf-home-view");
       if (view === "meetings") v.innerHTML = days.length ? days.map((g) => `<div class="mf-day"><h3 class="mf-day-h">${esc(g.d)}</h3><div class="mf-rows">${g.rows.map(row).join("")}</div></div>`).join("")
-        : `<div class="mf-empty big">${ic("video")}<p><b>עוד אין פגישות.</b> פגישה שמוקלטת מופיעה כאן מעצמה — בשידור בזמן שהיא מתקיימת, ואחריה עם ההקלטה והתמלול.</p><button class="btn" type="button" data-first title="פתיחת הפגישה בשם שבכרטיס «פגישה חדשה», כמארח, בחלון חדש">${ic("plus")}<span>פגישה ראשונה</span></button></div>`;
+        : `<div class="mf-empty big">${ic("video")}<p><b>${L("עוד אין פגישות.", "No meetings yet.")}</b> ${L("פגישה שמוקלטת מופיעה כאן מעצמה — בשידור בזמן שהיא מתקיימת, ואחריה עם ההקלטה והתמלול.", "A recorded meeting appears here by itself — live while it is on, and afterwards with its recording and transcript.")}</p><button class="btn" type="button" data-first title="${L("פתיחת הפגישה בשם שבכרטיס «פגישה חדשה», כמארח, בחלון חדש", "Open the meeting under the name in the New meeting card, as its host, in a new window")}">${ic("plus")}<span>${L("פגישה ראשונה", "First meeting")}</span></button></div>`;
       else work(v, view === "tasks" ? "task" : "decision", byRoom);
     }
     function row(m) {
@@ -164,7 +164,7 @@
         <span class="mf-row-time" dir="ltr">${esc(MF.clock(m.start_ts || m.started))}</span>
         <span class="mf-row-main"><b dir="auto">${esc(m.title || m.room)}</b>
           <span class="mf-row-meta">${m.length_min ? `<span>${esc(MF.fmtLen(m.length_min * 60))}</span>` : ""}${(m.people || []).length ? `<span class="mf-people sm">${m.people.slice(0, 4).map((p) => MF.avatar(p, hue(p))).join("")}<span class="mf-people-n">${esc(m.people.slice(0, 3).join(", "))}</span></span>` : ""}${(m.tags || []).filter((t) => t[1] === "bad").map((t) => `<span class="mf-tag" data-tone="bad">${esc(t[0])}</span>`).join("")}</span></span>
-        <span class="mf-row-counts">${c.decisions ? `<span title="החלטות">${ic("flag")}${MF.num(c.decisions)}</span>` : ""}${c.tasks ? `<span title="משימות">${ic("task")}${MF.num(c.tasks)}</span>` : ""}${(inboxWhole ? waitBy[m.room] : c.proposed) ? `<span class="wait" title="ממתינים לאישור">${MF.num(inboxWhole ? waitBy[m.room] : c.proposed)} ממתינים</span>` : ""}</span>
+        <span class="mf-row-counts">${c.decisions ? `<span title="${L("החלטות", "Decisions")}">${ic("flag")}${MF.num(c.decisions)}</span>` : ""}${c.tasks ? `<span title="${L("משימות", "Tasks")}">${ic("task")}${MF.num(c.tasks)}</span>` : ""}${(inboxWhole ? waitBy[m.room] : c.proposed) ? `<span class="wait" title="${L("ממתינים לאישור", "Waiting for approval")}">${MF.num(inboxWhole ? waitBy[m.room] : c.proposed)} ${L("ממתינים", "waiting")}</span>` : ""}</span>
         <span class="mf-state" data-tone="${esc(st.tone || "muted")}" title="${esc(st.hint || "")}">${st.tone === "live" ? '<i class="mf-pulse"></i>' : ""}${esc(st.he || m.state)}</span>
         ${ic("chevronL", "mf-go")}
       </a>`;
@@ -182,8 +182,8 @@
         const rows = inbox.filter((r) => r.kind === kind);
         const n = (s) => rows.filter((r) => (s === "all" ? true : (r.state === "edited" ? "proposed" : r.state) === s)).length;
         const shown = rows.filter((r) => f === "all" || (r.state === "edited" ? "proposed" : r.state) === f);
-        v.innerHTML = `<div class="mf-work-bar"><div class="mf-seg sm" role="tablist">${[["proposed", "ממתין"], ["approved", "אושרו"], ["rejected", "נדחו"], ["all", "הכול"]].map(([s, h]) => `<button type="button" role="tab" data-hf="${s}" aria-selected="${f === s}">${h}<span class="n">${MF.num(n(s))}</span></button>`).join("")}</div></div>
-          <div class="mf-items">${shown.slice(0, 300).map((r) => card(r, byRoom)).join("") || `<div class="mf-empty">${ic(kind === "task" ? "task" : "flag")}<p>${rows.length ? "אין פריטים במצב הזה." : kind === "task" ? "עוד אין משימות מפגישות." : "עוד אין החלטות מפגישות."}</p></div>`}</div>`;
+        v.innerHTML = `<div class="mf-work-bar"><div class="mf-seg sm" role="tablist">${[["proposed", L("ממתין", "Waiting")], ["approved", L("אושרו", "Approved")], ["rejected", L("נדחו", "Rejected")], ["all", L("הכול", "All")]].map(([s, h]) => `<button type="button" role="tab" data-hf="${s}" aria-selected="${f === s}">${h}<span class="n">${MF.num(n(s))}</span></button>`).join("")}</div></div>
+          <div class="mf-items">${shown.slice(0, 300).map((r) => card(r, byRoom)).join("") || `<div class="mf-empty">${ic(kind === "task" ? "task" : "flag")}<p>${rows.length ? L("אין פריטים במצב הזה.", "Nothing in this state.") : kind === "task" ? L("עוד אין משימות מפגישות.", "No tasks from meetings yet.") : L("עוד אין החלטות מפגישות.", "No decisions from meetings yet.")}</p></div>`}</div>`;
       };
       v.onclick = (e) => { const b = e.target.closest("[data-hf]"); if (b) { f = b.dataset.hf; MF.store.set("hw:" + kind, f); draw(); } };
       draw();
@@ -209,21 +209,21 @@
       MF.setQuery("q", q);
       if (q.length < 2) { out.textContent = ""; if (data) render(); return; }
       if (ctl) ctl.abort(); ctl = new AbortController();
-      out.textContent = "מחפש…";
+      out.textContent = L("מחפש…", "Searching…");
       let r;
       try { r = await MF.api("flow/api/search?q=" + encodeURIComponent(q), { signal: ctl.signal }); } catch (e) { if (e.name === "AbortError") return; out.textContent = e.message; return; }
       const hits = (r && r.hits) || [];
-      out.textContent = hits.length ? `${MF.num(r.total || hits.length)} תוצאות` : "לא נמצא";
+      out.textContent = hits.length ? L(`${MF.num(r.total || hits.length)} תוצאות`, MF.count(r.total || hits.length, "result")) : L("לא נמצא", "Nothing found");
       const groups = [];
       for (const h of hits) { const g = groups.find((x) => x.room === h.room); g ? g.hits.push(h) : groups.push({ room: h.room, title: h.title, hits: [h] }); }
-      const KH = { line: "נאמר", decision: "החלטה", task: "משימה", question: "שאלה" };
+      const KH = { line: L("נאמר", "Said"), decision: L("החלטה", "Decision"), task: L("משימה", "Task"), question: L("שאלה", "Question") };
       const words = MF.norm(q).split(/\s+/).filter(Boolean);
       const mark = (s) => { let h = esc(s); for (const w of words) { const n = MF.norm(h); if (n.length !== h.length) continue; let o = "", from = 0, at; while ((at = n.indexOf(w, from)) >= 0) { o += h.slice(from, at) + "<mark>" + h.slice(at, at + w.length) + "</mark>"; from = at + w.length; } h = o + h.slice(from); } return h; };
       body.innerHTML = groups.length ? groups.map((g) => `<section class="mf-home-sec mf-hits"><h2 class="mf-h2"><a href="${esc(MF.roomUrl(g.room))}" data-go>${esc(g.title || g.room)}</a><span class="n">${MF.num(g.hits.length)}</span></h2>
         <ol class="mf-hitlist">${g.hits.slice(0, 40).map((h) => `<li><a href="${esc(MF.roomUrl(h.room) + (h.kind === "line" ? "?q=" + encodeURIComponent(q) : "?v=" + h.kind) + "#t" + Math.floor(h.t || 0))}" data-go>
           <time dir="ltr">${fmt(h.t || 0)}</time><span class="mf-tag">${KH[h.kind] || h.kind}</span>${h.who ? `<b class="mf-who" data-hue="${esc(hue(h.who))}"><bdi>${esc(h.who)}</bdi></b>` : ""}<span class="mf-hit-tx"${MF.dirAttr(h.text)}>${mark(h.text)}</span></a></li>`).join("")}</ol>
-        ${g.hits.length > 40 ? `<p class="muted small">ועוד ${MF.num(g.hits.length - 40)} בפגישה הזו — חפשו בתוכה.</p>` : ""}</section>`).join("")
-        : `<div class="mf-empty big">${ic("search")}<p>לא נמצא «${esc(q)}» באף פגישה.</p></div>`;
+        ${g.hits.length > 40 ? `<p class="muted small">${L(`ועוד ${MF.num(g.hits.length - 40)} בפגישה הזו — חפשו בתוכה.`, `And ${MF.num(g.hits.length - 40)} more in this meeting — search inside it.`)}</p>` : ""}</section>`).join("")
+        : `<div class="mf-empty big">${ic("search")}<p>${L(`לא נמצא «${esc(q)}» באף פגישה.`, `No meeting has “${esc(q)}”.`)}</p></div>`;
     }
     input.addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(search, 250); });
     input.addEventListener("keydown", (e) => { if (e.key === "Escape") { input.value = ""; search(); } });

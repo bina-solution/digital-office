@@ -35,21 +35,21 @@ BUSINESS = {
     "name": "בינה פתרונות בע\"מ",
     "company_id": "514789234",
     "address": "הרחוב הראשי 1, מודיעין",
-    "email": "person90@example.com",
-    "phone": "08-0000029",
+    "email": "person95@example.com",
+    "phone": "08-0000030",
 }
 
 CUSTOMERS = [
-    {"name": "א.ב. הדוגמה בע\"מ", "company_id": "500000286", "city": "מודיעין",
-     "email": "person91@example.com", "phone": "08-0000030"},
-    {"name": "פלוני סוכנויות בע\"מ", "company_id": "500000054", "city": "מושב הדוגמה",
-     "email": "person92@example.com", "phone": "03-0000031"},
-    {"name": "ספק כף תעשיות", "company_id": "500000088", "city": "אשדוד",
-     "email": "person93@example.com", "phone": "08-0000032"},
-    {"name": "אלמוני שיווק", "company_id": "500000021", "city": "פתח תקווה",
-     "email": "person94@example.com", "phone": "03-0000033"},
-    {"name": "ספק יוד", "company_id": "500000344", "city": "חיפה",
-     "email": "person95@example.com", "phone": "04-0000034"},
+    {"name": "א.ב. הדוגמה בע\"מ", "company_id": "500000302", "city": "מודיעין",
+     "email": "person96@example.com", "phone": "08-0000031"},
+    {"name": "פלוני סוכנויות בע\"מ", "company_id": "500000062", "city": "מושב הדוגמה",
+     "email": "person97@example.com", "phone": "03-0000032"},
+    {"name": "ספק כף תעשיות", "company_id": "500000096", "city": "אשדוד",
+     "email": "person98@example.com", "phone": "08-0000033"},
+    {"name": "אלמוני שיווק", "company_id": "500000039", "city": "פתח תקווה",
+     "email": "person99@example.com", "phone": "03-0000034"},
+    {"name": "ספק יוד", "company_id": "500000351", "city": "חיפה",
+     "email": "person100@example.com", "phone": "04-0000035"},
 ]
 
 ITEMS = [

@@ -530,7 +530,7 @@ async function loadAccountDomains(aid, sync) {
     return;
   }
   S.domains = r.body.domains || [];
-  const src = { browser: L('נקרא מהפורטל בדפדפן של הלשכה', "Read from the portal in the office's browser"), api: L('נקרא מה-API של הספק', "Read from the provider's API"),
+  const src = { browser: L('נקרא מהפורטל בדפדפן של הלשכה', "Read from the portal in the DGO's browser"), api: L('נקרא מה-API של הספק', "Read from the provider's API"),
                 registry: L('נקרא מהרישום הציבורי', 'Read from the public registry') }[r.body.source] || r.body.source;
   box.innerHTML = `
     <h3>${L('הדומיינים של החשבון', "The account's domains")} ${r.body._fresh || ''}
@@ -719,7 +719,7 @@ function writeNotice(d) {
   const w = d.write || {};
   if (!w.enabled) {
     return `<div class="issue warn" id="write-notice">
-      <b>${esc(w.title || L('הלשכה עוד לא כותבת במקור הזה', 'The office does not write to this source yet'))}</b>
+      <b>${esc(w.title || L('הלשכה עוד לא כותבת במקור הזה', 'The DGO does not write to this source yet'))}</b>
       ${w.why ? `<div class="note">${esc(w.why)}</div>` : ''}
       ${w.how ? `<div class="note">${esc(w.how)}</div>` : ''}
       ${(w.missing || []).length ? `<div class="note">${L('עוד לא ממופה כאן:', 'Not mapped here yet:')} ${esc(w.missing.join(', '))}</div>` : ''}
@@ -760,11 +760,11 @@ function watchBox() {
   return `<div class="issue warn" id="d-watch-box">
       <label style="display:flex;gap:8px;align-items:center;margin:0 0 6px">
         <input type="checkbox" id="d-watch" style="width:auto;flex:none;padding:0;margin:0">
-        <span>${L('אני צופה בדפדפן של הלשכה — הרץ את השינוי הזה פעם אחת', "I am watching the office's browser — run this change once")}</span></label>
+        <span>${L('אני צופה בדפדפן של הלשכה — הרץ את השינוי הזה פעם אחת', "I am watching the DGO's browser — run this change once")}</span></label>
       <div class="note">${L('הפורטל נפתח בדפדפן של הלשכה והשינוי נעשה שם מול עיניך. בסוף הרשומות נקראות חזרה מהפורטל, וכך רואים אם השינוי נשמר. אחרי הצלחה אחת, הלשכה תוסיף רשומות בפורטל הזה בלי לשאול.',
-        "The portal opens in the office's browser and the change is made there before your eyes. At the end the records are read back from the portal, which shows whether the change was saved. After one success, the office adds records in this portal without asking.")}</div>
+        "The portal opens in the DGO's browser and the change is made there before your eyes. At the end the records are read back from the portal, which shows whether the change was saved. After one success, the DGO adds records in this portal without asking.")}</div>
       <div style="margin-top:8px"><a class="btn" href="/a/browser42/" target="_blank" rel="noopener">
-        ${L('פתח את הדפדפן של הלשכה ↗', "Open the office's browser ↗")}</a></div></div>`;
+        ${L('פתח את הדפדפן של הלשכה ↗', "Open the DGO's browser ↗")}</a></div></div>`;
 }
 
 // ── the drawer: ONE record, edited in place, saved once ─────────────────────────────────────────
@@ -1159,7 +1159,7 @@ function tabOps(d) {
       <span class="hint">${L('כל פעולה — או שהיא רצה, או שהיא אומרת מה חסר', 'Every action either runs, or says what is missing')}</span></h3>
     <table class="grid-t"><thead><tr><th>${L('פעולה', 'Action')}</th><th>${L('מצב', 'State')}</th><th>${L('איך / מה חסר', 'How / what is missing')}</th><th></th></tr></thead>
     <tbody>${(d.ops || []).map((o) => {
-      const why = o.supported ? (o.how === 'browser' ? L('דרך הדפדפן של הלשכה', "Through the office's browser") : L('דרך ה-API', 'Through the API'))
+      const why = o.supported ? (o.how === 'browser' ? L('דרך הדפדפן של הלשכה', "Through the DGO's browser") : L('דרך ה-API', 'Through the API'))
         : (o.needs === 'connection' ? L('צריך לחבר את החשבון שמחזיק באזור', 'The account that holds the zone must be connected') : (o.reason || L('לא זמין', 'Not available')));
       return `<tr><td>${esc(o.label)}${money.includes(o.id) ? ` <span class="chip warn">${L('בתשלום', 'Paid')}</span>` : ''}</td>
         <td><span class="chip ${o.supported ? 'ok' : 'plain'}">${o.supported ? L('זמין', 'Available') : L('לא זמין', 'Not available')}</span></td>
@@ -1199,7 +1199,7 @@ async function showAddAccount() {
         ${browser.id ? `<div class="prov sel" data-prov="${esc(browser.id)}">
           <div class="name">${esc(browser.name)}</div>
           <div class="note">${esc(browser.description || '')}</div>
-          <div class="meta" style="margin-top:6px">${accessChip('browser')} ${L('דרך הדפדפן של הלשכה', "through the office's browser")}</div>
+          <div class="meta" style="margin-top:6px">${accessChip('browser')} ${L('דרך הדפדפן של הלשכה', "through the DGO's browser")}</div>
         </div>` : ''}
         ${apiProviders.map((p) => `<div class="prov" data-prov="${esc(p.id)}">
           <div class="name">${esc(p.name)}</div>
@@ -1223,7 +1223,7 @@ async function showAddAccount() {
 
 async function browserFlow(p) {
   const body = $('add-body');
-  body.innerHTML = `<div class="note">${L('בודק אם הדפדפן של הלשכה כבר מחובר לספק…', "Checking whether the office's browser is already signed in to the provider…")}</div>`;
+  body.innerHTML = `<div class="note">${L('בודק אם הדפדפן של הלשכה כבר מחובר לספק…', "Checking whether the DGO's browser is already signed in to the provider…")}</div>`;
   const r = await api('api/accounts/browser', { method: 'POST', body: JSON.stringify({ provider: p.id }) });
   const d = r.body || {};
   if (d.step === 'connected') {

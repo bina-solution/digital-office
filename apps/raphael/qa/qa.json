@@ -1,0 +1,5 @@
+{
+  "checks": [
+    {"run": "test_notice_plural.mjs", "he": "הודעה על דבר אחד כתובה ביחיד"}
+  ]
+}

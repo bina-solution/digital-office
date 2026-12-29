@@ -506,7 +506,7 @@ function header(title, sub, actions) {
 async function pageOverview() {
   const r = await loadOverview();
   header(L('זהות', 'Identity'), L('המקום היחיד שבו מגדירים את העסק — שם, פרטים, סמלים, צבעים, תוכן ומדיה — וכל הלשכה קוראת משם.',
-    'The one place where the business is defined — name, details, marks, colors, content and media — and the whole office reads from there.'),
+    'The one place where the business is defined — name, details, marks, colors, content and media — and the whole DGO reads from there.'),
     `<button class="btn sm ghost" id="b-refresh" title="${L('טען מחדש את כל הנתונים', 'Reload all the data')}">${ic('refresh')}${L('רענון', 'Refresh')}</button>`);
   $('b-refresh').onclick = () => route();
   if (!r.ok) { $('view').innerHTML = `<div class="issue">${esc(errText(r.body))}</div>`; return; }
@@ -617,7 +617,7 @@ function chState(c) {
 }
 // an account's own name, without the network prefix the card already shows ("פייסבוק · Bina Solutions")
 const accName = (acc) => ((acc.label || '').replace(/^[^·]*·\s*/, '') || acc.account_hint || '');
-const kindHe = (k) => ({ api: 'API', browser: L('דפדפן הלשכה', "The office's browser") }[k] || L('מחובר', 'Linked'));
+const kindHe = (k) => ({ api: 'API', browser: L('דפדפן הלשכה', "The DGO's browser") }[k] || L('מחובר', 'Linked'));
 
 function pendingList(rows) {
   if (!rows.length) return `<div class="empty">${L('אין מה לעשות כרגע — כל השינויים הגיעו ליעדם.', 'Nothing to do now — every change reached its target.')}</div>`;
@@ -666,7 +666,7 @@ function eventsList(ev) {
       <div class="w">${e.slot_key ? `<a href="javascript:openSlot('${esc(e.slot_key)}')">${esc(e.slot_key)}</a> · ` : ''}${esc(actorHe(e.actor))}</div></div>
       <span class="note">${esc(fmtAgo(e.at))}</span></div>`).join('')}</div>`;
 }
-const actorHe = (a) => !a ? '' : a.startsWith('agent') ? L('עזריה', 'Azaria') : a === 'owner' ? L('הבעלים', 'The owner') : a.startsWith('digital-assets') ? L('הלשכה', 'The office') : a;
+const actorHe = (a) => !a ? '' : a.startsWith('agent') ? L('עזריה', 'Azaria') : a === 'owner' ? L('הבעלים', 'The owner') : a.startsWith('digital-assets') ? L('הלשכה', 'The DGO') : a;
 
 /* ── a section: identity / content ────────────────────────────────────────────────────────── */
 async function pageSection(sec) {
@@ -944,7 +944,7 @@ function targetsSummary(s) {
     ${pushed.length ? `<div class="note">${L('מתעדכן בפרופיל:', 'Updated on the profile:')} ${esc([...new Set(pushed)].join(' · '))}</div>` : ''}
     ${manual.length ? `<div class="note">${L('עדכון ידני:', 'Manual update:')} ${esc([...new Set(manual)].join(' · '))}</div>` : ''}
     ${used.length ? `<div class="note">${L('בשימוש גם ב:', 'Also used in:')} ${esc([...new Set(used)].join(' · '))}</div>` : ''}
-    ${brand ? `<div class="note">${L('המוצרים של הלשכה קוראים אותו ישירות', "The office's products read it directly")}</div>` : ''}`;
+    ${brand ? `<div class="note">${L('המוצרים של הלשכה קוראים אותו ישירות', "The DGO's products read it directly")}</div>` : ''}`;
 }
 
 function versionsList(s) {
@@ -1066,7 +1066,7 @@ async function showPlan(key, assetId) {
         <div class="w" title="${esc(it.why || '')}">${esc(it.why || (it.action === 'push' ? L('יעודכן אוטומטית ויאומת בקריאה חוזרת', 'Updated automatically and verified by reading it back') : ''))}</div></div>
       <span>${chip(ACTION_HE[it.action], ACTION_CLS[it.action], it.action)}${it.needs === 'bind' ? ` <a class="btn sm ghost" href="javascript:openChannel('${esc(it.channel)}')">${L('חיבור', 'Link')}</a>` : ''}</span>
     </label>`).join('')}</div>
-    <label class="row note" style="margin:10px 0 0" title="${L('לתסריט דפדפן שעוד לא אומת: הבעלים צופה בדפדפן של הלשכה', "For a browser script not yet verified: the owner watches the office's browser")}"><input type="checkbox" id="p-watch" style="width:auto"> ${L('אני צופה בדפדפן הלשכה (לתסריט דפדפן שעוד לא אומת)', "I am watching the office's browser (for a browser script not yet verified)")}</label>`;
+    <label class="row note" style="margin:10px 0 0" title="${L('לתסריט דפדפן שעוד לא אומת: הבעלים צופה בדפדפן של הלשכה', "For a browser script not yet verified: the owner watches the DGO's browser")}"><input type="checkbox" id="p-watch" style="width:auto"> ${L('אני צופה בדפדפן הלשכה (לתסריט דפדפן שעוד לא אומת)', "I am watching the DGO's browser (for a browser script not yet verified)")}</label>`;
   // while a plan is open, the drawer's primary action IS "publish this plan" — one button, in the footer
   const foot = $('d-foot');
   if (foot) foot.innerHTML = `<button class="btn sm primary" id="p-go" title="${L('שליחה לכל הערוצים המסומנים', 'Send to every ticked channel')}">${ic('send')}${L('פרסום לערוצים המסומנים', 'Publish to the ticked channels')}</button>
@@ -1274,7 +1274,7 @@ async function postDrawer(which) {
       <div style="min-width:0"><div class="c">${esc(lbl(c.label))}</div><div class="w">${esc(chState(c).he)}</div></div>${monoTile(c)}</label>`).join('')}
     ${channels.filter((c) => c.kind === 'listing' && unitChannels.has(c.id)).map((c) => `<label class="pi" style="margin:0"><input type="checkbox" data-ch="${esc(c.id)}">
       <div style="min-width:0"><div class="c">${esc(lbl(c.label))}</div><div class="w">${L('ידני — הטקסט והקבצים מוכנים בכרטיס', 'Manual — the text and the files are ready on the card')}</div></div><span></span></label>`).join('')}</div>
-    <label class="row note" style="margin-top:10px"><input type="checkbox" id="p-watch2" style="width:auto"> ${L('אני צופה בדפדפן הלשכה (לתסריט דפדפן שעוד לא אומת)', "I am watching the office's browser (for a browser script not yet verified)")}</label>`,
+    <label class="row note" style="margin-top:10px"><input type="checkbox" id="p-watch2" style="width:auto"> ${L('אני צופה בדפדפן הלשכה (לתסריט דפדפן שעוד לא אומת)', "I am watching the DGO's browser (for a browser script not yet verified)")}</label>`,
   `<button class="btn sm primary" id="pt-go">${ic('send')}${L('פרסום', 'Publish')}</button><span class="note">${L('כל ערוץ מקבל את הגודל והמגבלות שלו', 'Each channel gets its own size and limits')}</span>`);
   const t = $('pt');
   const count = () => { $('pt-n').textContent = `${one(t.value.length, L('תו אחד', 'one character'), L('תווים', 'characters'))}${t.value.length > 280 ? L(' · ב-X ייחתך ל-280', ' · X cuts it to 280') : ''}`; };
@@ -1309,7 +1309,7 @@ async function pageChannels() {
   $('view').innerHTML = `${r.body.social_error ? `<div class="issue">${esc(r.body.social_error)}</div>` : ''}
     <div class="card"><h3>${L('הערוצים הראשיים', 'The main channels')} <span class="hint">${L(`${one(core.filter((c) => c.bound).length, 'אחד', 'מתוך')} ${core.length} מחוברים`, `${core.filter((c) => c.bound).length} of ${core.length} linked`)}</span></h3>
       <div class="chgrid">${core.map((c) => channelCard(c)).join('')}</div></div>
-    ${other.length ? `<div class="card"><h3>${L('עוד מקומות שהעסק מופיע בהם', 'More places the business appears')} <span class="hint">${L('רישומים, דפוס ומסמכים — הלשכה עוקבת, העדכון ידני', 'Listings, print and documents — the office tracks them, the update is manual')}</span></h3>
+    ${other.length ? `<div class="card"><h3>${L('עוד מקומות שהעסק מופיע בהם', 'More places the business appears')} <span class="hint">${L('רישומים, דפוס ומסמכים — הלשכה עוקבת, העדכון ידני', 'Listings, print and documents — the DGO tracks them, the update is manual')}</span></h3>
       <div class="tscroll"><table class="t"><thead><tr><th>${L('ערוץ', 'Channel')}</th><th>${L('סוג', 'Kind')}</th><th>${L('כתובת', 'Address')}</th><th></th></tr></thead><tbody>${other.map((c) => `<tr>
         <td><b>${esc(lbl(c.label))}</b></td><td>${esc(KINDCH_HE[c.kind] || c.kind)}</td>
         <td>${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener" class="mono">${esc(c.url.replace(/^https?:\/\//, '').slice(0, 40))}</a>` : '<span class="note">—</span>'}</td>
@@ -1334,7 +1334,7 @@ async function channelDrawer(id) {
   if (c.kind === 'social') {
     const accs = (r.body.accounts || []).filter((a) => a.platform === c.platform || a.test);
     bind = `<label for="c-acc">${L('החשבון', 'The account')}</label><select id="c-acc"><option value="">${L('— ללא —', '— none —')}</option>${accs.map((a) => `<option value="${esc(a.id)}" ${a.id === c.account_id ? 'selected' : ''}>${esc(accName(a))} · ${esc(kindHe(a.kind))}${a.test ? L(' · רשת בדיקה', ' · test network') : ''}</option>`).join('')}</select>
-      <div class="note" style="margin-top:6px">${accs.length ? '' : L('אין עדיין חשבון לפלטפורמה הזו. ', 'There is no account for this platform yet. ')}${L('חשבונות מחברים ב', 'Accounts are linked in the ')}<a href="../social-list/" target="_top">${L('רשתות חברתיות', 'Social networks')}</a> ${L('— דרך API, דרך הדפדפן של הלשכה, או כהכנה ולחיצה.', "app — through an API, through the office's browser, or as prepare-and-click.")}</div>`;
+      <div class="note" style="margin-top:6px">${accs.length ? '' : L('אין עדיין חשבון לפלטפורמה הזו. ', 'There is no account for this platform yet. ')}${L('חשבונות מחברים ב', 'Accounts are linked in the ')}<a href="../social-list/" target="_top">${L('רשתות חברתיות', 'Social networks')}</a> ${L('— דרך API, דרך הדפדפן של הלשכה, או כהכנה ולחיצה.', "app — through an API, through the DGO's browser, or as prepare-and-click.")}</div>`;
   } else if (c.kind === 'website') {
     const sites = r.body.sites || [];
     bind = `<label for="c-site">${L('האתר', 'The site')}</label><select id="c-site"><option value="">${L('— ללא —', '— none —')}</option>${sites.map((s) => `<option value="${esc(s.id)}" ${s.id === c.site_id ? 'selected' : ''}>${esc(s.name || s.id)}</option>`).join('')}</select>
@@ -1442,7 +1442,7 @@ async function blueprintDrawer(id) {
 
 /* ── activity ─────────────────────────────────────────────────────────────────────────────── */
 async function pageActivity() {
-  header(L('פעילות', 'Activity'), L('כל שינוי: מי, מה, ומתי — הבעלים, עזריה או הלשכה עצמה.', 'Every change: who, what and when — the owner, Azaria or the office itself.'));
+  header(L('פעילות', 'Activity'), L('כל שינוי: מי, מה, ומתי — הבעלים, עזריה או הלשכה עצמה.', 'Every change: who, what and when — the owner, Azaria or the DGO itself.'));
   const r = await api('api/activity');
   if (!r.ok) { $('view').innerHTML = `<div class="issue">${esc(errText(r.body))}</div>`; return; }
   $('view').innerHTML = `<div class="card">${eventsList(r.body.events)}</div>`;

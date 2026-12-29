@@ -22,10 +22,23 @@ import (
 // connections' consumers, probes and owned providers, and the agent's brief of every enabled app —
 // each derived from the manifests, so an app uninstalled is gone from every list in the same render.
 
+// moduleURL is reconcile.py's module_url: what the tile declares, or the service and the port of the same route, so
+// a tile is never written without its door (DGO-4480).
+func moduleURL(aid string, r, m *yamlish.Map) any {
+	if u := get(m, "url"); truthy(u) {
+		return u
+	}
+	port := get(r, "port")
+	if !truthy(port) {
+		return nil
+	}
+	return "http://" + pyval.Str(either(get(r, "service"), aid)) + ":" + pyval.Str(port)
+}
+
 // appBase is reconcile.py's app_base: one entry of console.app_bases.json — where the console's door sends
 // /a/<alias>/, and `people: admins` for an admins' app, which the door refuses to anyone else (DGO-1755).
-func appBase(m, doc *yamlish.Map) *yamlish.Map {
-	e := ordered("env", get(m, "url_env"), "default", get(m, "url"))
+func appBase(m *yamlish.Map, url any, doc *yamlish.Map) *yamlish.Map {
+	e := ordered("env", get(m, "url_env"), "default", url)
 	if appAdmins(doc) {
 		e.Set("people", "admins")
 	}
@@ -35,12 +48,12 @@ func appBase(m, doc *yamlish.Map) *yamlish.Map {
 // setTileEn is tile_en() in reconcile.py (DGO-3003): a tile's ENGLISH pair — `name_en` from the app's
 // `title.en`, `desc_en` from its `summary.en`. An app that declares no English keeps its Hebrew name: a
 // tile with a name beats a blank row, and the manifest's own word is the fallback rather than a table
-// here (context/dgo/platform-language.md).
-func setTileEn(e *yamlish.Map, doc *yamlish.Map, nameHe string) {
+// here (context/dgo/platform-language.md). A second tile of an app says its own, `module.name_en`/`desc_en` (DGO-3313).
+func setTileEn(e *yamlish.Map, doc, m *yamlish.Map, nameHe string) {
 	title, _ := get(doc, "title").(*yamlish.Map)
 	summary, _ := get(doc, "summary").(*yamlish.Map)
-	e.Set("name_en", pyval.Str(either(get(title, "en"), nameHe)))
-	e.Set("desc_en", pyval.Str(either(get(summary, "en"), "")))
+	e.Set("name_en", pyval.Str(either(either(get(m, "name_en"), get(title, "en")), nameHe)))
+	e.Set("desc_en", pyval.Str(either(either(get(m, "desc_en"), get(summary, "en")), "")))
 }
 
 // tile is one entry of the console's registry, with the order it is sorted by.
@@ -66,8 +79,8 @@ func appTiles(aid string, doc *yamlish.Map, framed map[string]string, env *doten
 		// `tile: false` (DGO-890) = a door without a tile: the /a/<alias>/ base stays (machine's power
 		// API is what the console's power card calls), the launcher shows nothing — as reconcile.py
 		if getOr(m, "tile", true) == false {
-			if embedded && truthy(get(m, "url")) {
-				bases.Set(pyval.Str(alias), appBase(m, doc))
+			if url := moduleURL(aid, r, m); embedded && truthy(url) {
+				bases.Set(pyval.Str(alias), appBase(m, url, doc))
 			}
 			continue
 		}
@@ -88,7 +101,7 @@ func appTiles(aid string, doc *yamlish.Map, framed map[string]string, env *doten
 			e = ordered("id", getOr(m, "id", aid), "name", fields[0], "icon", fields[1], "group", fields[2],
 				"desc", getOr(m, "desc", ""), "order", getOr(m, "order", int64(999)), "external", true,
 				"host", get(r, "host"), "alias", alias)
-			setTileEn(e, doc, pyval.Str(fields[0]))
+			setTileEn(e, doc, m, pyval.Str(fields[0]))
 			// …except on a REAL domain: one https origin for every browser, and the app sits BESIDE the
 			// console, so the nested host the shell would derive is routed by nothing (DGO-1274)
 			if domain := env.domain(); domain != "localhost" {
@@ -112,7 +125,7 @@ func appTiles(aid string, doc *yamlish.Map, framed map[string]string, env *doten
 			if truthy(get(m, "service")) {
 				e.Set("service", get(m, "service"))
 			}
-			setTileEn(e, doc, pyval.Str(fields[0]))
+			setTileEn(e, doc, m, pyval.Str(fields[0]))
 		}
 		// `tab: true`: the app asks for a place in the console's bar on a phone — declared by the app, never
 		// named by the console (DGO-1800); only a true bool, as reconcile.py's `is True`. `tab: "center"`: the
@@ -136,8 +149,8 @@ func appTiles(aid string, doc *yamlish.Map, framed map[string]string, env *doten
 			e.Set("handoffs", h)
 		}
 		tiles = append(tiles, tile{getOr(m, "order", int64(999)), e})
-		if embedded && truthy(get(m, "url")) {
-			bases.Set(pyval.Str(alias), appBase(m, doc))
+		if url := moduleURL(aid, r, m); embedded && truthy(url) {
+			bases.Set(pyval.Str(alias), appBase(m, url, doc))
 		}
 	}
 	return tiles, nil
@@ -353,13 +366,13 @@ func officeApps(cat *Catalog, order []string) (*yamlish.Map, error) {
 			}
 			o := ordered("app", aid, "alias", alias,
 				"name", pyval.Str(either(either(get(m, "name"), get(title, "he")), aid)),
-				"name_en", pyval.Str(either(either(get(title, "en"), get(m, "name_en")), aid)),
+				"name_en", pyval.Str(either(either(get(m, "name_en"), get(title, "en")), aid)),
 				"icon", pyval.Str(either(get(m, "icon"), "external")),
 				"group", pyval.Str(either(get(m, "group"), "מרוחק")),
 				"desc", pyval.Str(either(get(m, "desc"), "")),
 				// the row's ENGLISH description (DGO-3003), where _office_apps() puts it: a peer that reads
 				// English draws this app from `summary.en` without falling back to Hebrew
-				"desc_en", pyval.Str(either(get(summary, "en"), "")),
+				"desc_en", pyval.Str(either(either(get(m, "desc_en"), get(summary, "en")), "")),
 				"order", getOr(m, "order", int64(999)),
 				"port", portValue(port),
 				"module", ordered("kind", kind, "id", pyval.Str(either(get(m, "id"), aid)), "alias", alias, "path", "/a/"+alias+"/"),

@@ -8,7 +8,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "Telegram Desktop, הלקוח הרשמי, בתוך הלשכה: המסך שלו בקונסול, עם החשבון של הבעלים. הצד שסוכנים ואוטומציות קוראים לו הוא יישום «טלגרם» של הלשכה — החשבונות, הבוטים, הצ׳אטים והזרם.",
-    "en": "Telegram Desktop, the official client, inside the office: its screen in the console, with the owner's account. What agents and automations call is the office's «telegram» app — the accounts, the bots, the chats and the stream."
+    "en": "Telegram Desktop, the official client, inside the DGO: its screen in the console, with the owner's account. What agents and automations call is the DGO's «telegram» app — the accounts, the bots, the chats and the stream."
   },
   "wraps": {
     "signin": "none — the desktop app's account is the office's telegram app's: Telethon signs in once, and the desktop takes that session from there",

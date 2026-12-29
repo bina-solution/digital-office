@@ -82,7 +82,7 @@ check(all("host_free_min_mb" not in h for h in history.week(root / "vm2", 7, now
       "a host whose facts were never fresh: no low memory is made up")
 
 old = out / "history" / "2000-01-01.jsonl"
-old.write_text('{"t": 900000332}\n', encoding="utf-8")
+old.write_text('{"t": 900000159}\n', encoding="utf-8")
 rec.pruned_day = ""
 rec.write({"load15": 1.0}, t0 + 200 * 60)
 check(not old.exists(), "a day older than the kept days is removed when a new day is written")

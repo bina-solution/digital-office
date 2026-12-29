@@ -109,13 +109,13 @@ class Aliases(unittest.TestCase):
     def test_targets_and_refusals(self):
         out = self.i.run(LOCALMAIL_ALIASES="admin@example.test:admin, hello@example.test:admin "
                                            "Hello@Example.test:user2@staging.example.test;"
-                                           "bogus@other.test:admin x@example.test:out@gmail.com noseparator")
+                                           "bogus@other.test:admin x@example.test:out@elsewhere.test noseparator")
         self.assertEqual(block(self.i.file("postfix-virtual.cf"), "aliases"), [
             "admin@example.test admin@staging.example.test",
             "hello@example.test hello@example.test,admin@staging.example.test,user2@staging.example.test",
         ])
         self.assertIn("bogus@other.test — other.test is not served here", out)
-        self.assertIn("x@example.test -> person56@example.com — gmail.com is not served here", out)
+        self.assertIn("x@example.test -> out@elsewhere.test — elsewhere.test is not served here", out)
         self.assertIn("'noseparator' is not alias:target", out)
         # the mailboxes themselves are untouched: the primary provisioned, the UI one kept
         accounts = self.i.file("postfix-accounts.cf")

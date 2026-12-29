@@ -24,15 +24,27 @@
 //	POST /api/call {to}              a call — it reaches a person;  POST /api/call/end
 //	GET  /api/apps                   the apps a person can open on the phone
 //	POST /api/apps/open {package}    one of them, opened
+//	GET  /api/use                    the apps that can be asked for something in one act, and what (use.go)
+//	POST /api/use {app, act, q}      one of those acts: play a song, go to a place, open an address
+//	GET  /api/tiles                  the apps the linked offices show as their own (tiles.go);  POST {package, on}
+//	GET  /api/tile                   which app this page stands for, when it was opened as one
 //	GET  /api/screen                 the screen now, a PNG (?as=json: the same picture, base64, in the answer)
 //	GET  /api/screen/text            what is written on it
 //	POST /api/input {action, …}      tap · swipe · type · key (home, back, recents, notifications)
+//	POST /api/contacts/find {q}      the owner's contacts whose name holds q: five at most, name · number · label
+//	GET  /api/location               where the phone is now: lat, lon, accuracy_m, at
+//	POST /api/reminders {at, text}   a reminder that rings on the phone at its time, offline too
+//	GET  /api/reminders              the reminders that have not rung yet;  POST /api/reminders/cancel {id}
+//	POST /api/navigate {to}          the phone's navigation app, opened on a destination (a place's name, or lat,lon)
 //	GET  /api/log?limit=             who asked what, and whether it was done
 //	GET  / and the screen's files    <root>/apps/phone/static
 //
 // Two things are the core's own, whatever the app would do: what is asked is checked here (a number is a number,
-// a package a package name), and a message or a call is counted — ten messages and five calls a minute, the rest
-// refused — so nothing that loops can spend the owner's phone. Everything asked is written to the log.
+// a package a package name, a time a time), and what is asked is counted — ten messages and five calls a minute,
+// and a ceiling on whatever else rings, opens a screen or reads what is the owner's own — so nothing that loops can
+// spend the owner's phone. Everything asked is written to the log, and the log keeps no name, no place and no text:
+// a contact is asked by name in the request's BODY (a URL is written to the edge's log), and its row says only that
+// one was asked.
 package phone
 
 import (
@@ -89,6 +101,11 @@ type server struct {
 	spent  map[string][]time.Time // op → when each counted one was let through, the last minute's
 	acts   atomic.Uint64          // the acts that reach a person, counted: half of each one's id in the log
 	giveMu sync.Mutex             // the grants file, read and written
+
+	tileMu  sync.Mutex // what follows: the phone's apps as tiles (tiles.go)
+	shown   shown
+	askedAt time.Time
+	asking  bool
 }
 
 // New answers «הטלפון».
@@ -101,13 +118,19 @@ func New(c Config) *Door {
 	return s
 }
 
-// perMinute is how many of an act that reaches a person one minute may hold.
-var perMinute = map[string]int{"sms.send": 10, "call": 5}
+// perMinute is how many of an act one minute may hold: the two that reach a person, and (DGO-4374) the ones that
+// read what is the owner's own — his contacts, his place — ring on his phone or open a screen on it.
+var perMinute = map[string]int{"sms.send": 10, "call": 5, "contacts.find": 30, "location": 20, "remind": 10, "navigate": 10, "app.ask": 20}
+
+// reaches are the acts that reach a person: each is written to the log BEFORE the phone is asked (do).
+var reaches = map[string]bool{"sms.send": true, "call": true}
 
 // The sentences a person reads. Hebrew: the office's language; the code beside each is what a caller switches on.
 const (
 	sayNoBridge = "הגשר אל הטלפון לא עונה: היישום של הלשכה לא רץ כרגע במכשיר."
 	sayTooMany  = "יותר מדי בדקה אחת — הטלפון של הבעלים לא נשרף על לולאה. נסו שוב בעוד דקה."
+	sayWhen     = "at הוא מתי התזכורת: בעוד כמה זמן (+10m, +2h, +1d), שעה (18:30), תאריך ושעה (2026-12-28T09:00), " +
+		"או זמן מלא עם אזור — לא בעבר, ולא רחוק משנה"
 )
 
 var (
@@ -117,7 +140,68 @@ var (
 	packageRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$`)
 	keys      = map[string]bool{"home": true, "back": true, "recents": true, "notifications": true}
 	boxes     = map[string]bool{"all": true, "inbox": true, "sent": true}
+	// a reminder's time, as a person or an agent writes it (remindAt)
+	aheadRe = regexp.MustCompile(`^\+([0-9]{1,5})([mhd])$`)
+	clockRe = regexp.MustCompile(`^([01]?[0-9]|2[0-3]):[0-5][0-9]$`)
+	localRe = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})[T ]([01]?[0-9]|2[0-3])(:[0-5][0-9](:[0-5][0-9])?)$`)
+	// a place as two numbers: latitude, longitude (navigate)
+	placeRe = regexp.MustCompile(`^(-?[0-9]{1,2}(?:\.[0-9]{1,8})?)\s*,\s*(-?[0-9]{1,3}(?:\.[0-9]{1,8})?)$`)
 )
+
+// remindAhead is how far ahead a reminder may be set.
+const remindAhead = 366 * 24 * time.Hour
+
+// remindAt is a reminder's time as the bridge takes it, or false for what is not a time. A time that names its
+// moment — «in ten minutes», a full time with its zone — is that moment here (`at`, milliseconds). A time of day
+// with no zone («18:30», «2026-12-28T09:00») is the OWNER's clock, and only the app knows it: the core is Go with
+// no zone file under it on Android (it would read every such time as UTC), so it goes as written (`local`) and
+// the app resolves it in the phone's own zone.
+func remindAt(raw string, now time.Time) (map[string]any, bool) {
+	if m := aheadRe.FindStringSubmatch(raw); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		d := time.Duration(n) * map[string]time.Duration{"m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}[m[2]]
+		if n < 1 || d > remindAhead {
+			return nil, false
+		}
+		return map[string]any{"at": now.Add(d).UnixMilli()}, true
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		if t.Before(now.Add(-time.Minute)) || t.After(now.Add(remindAhead)) {
+			return nil, false
+		}
+		return map[string]any{"at": t.UnixMilli()}, true
+	}
+	if clockRe.MatchString(raw) {
+		if len(raw) == 4 {
+			raw = "0" + raw
+		}
+		return map[string]any{"local": raw}, true
+	}
+	if m := localRe.FindStringSubmatch(raw); m != nil {
+		if len(m[2]) == 1 { // «9:00» is nine o'clock: the phone reads two digits
+			m[2] = "0" + m[2]
+		}
+		return map[string]any{"local": m[1] + "T" + m[2] + m[3]}, true
+	}
+	return nil, false
+}
+
+// place is where a navigation goes, as the bridge takes it: two numbers that are a point on the earth as `lat`
+// and `lon`, anything else as the words a person said (`to`) — or false for neither.
+func place(raw string) (map[string]any, bool) {
+	if m := placeRe.FindStringSubmatch(raw); m != nil {
+		lat, _ := strconv.ParseFloat(m[1], 64)
+		lon, _ := strconv.ParseFloat(m[2], 64)
+		if lat < -90 || lat > 90 || lon < -180 || lon > 180 {
+			return nil, false
+		}
+		return map[string]any{"lat": lat, "lon": lon}, true
+	}
+	if raw == "" || !utf8.ValidString(raw) || utf8.RuneCountInString(raw) > 200 || strings.ContainsAny(raw, "\r\n\x00") {
+		return nil, false
+	}
+	return map[string]any{"to": raw}, true
+}
 
 // number is a phone number as a person writes it — spaces, dashes and brackets dropped — or "".
 func number(raw string) string {
@@ -233,6 +317,15 @@ func (s *server) api(w http.ResponseWriter, r *http.Request, p string, get bool)
 			return
 		}
 		s.do(w, r, map[string]any{"op": "app.open", "package": pkg}, pkg)
+	case p == "/api/use" && get:
+		reply(w, http.StatusOK, map[string]any{"ok": true, "apps": uses})
+	case p == "/api/use" && post:
+		req, ok := askOf(str("app"), str("act"), str("q"))
+		if !ok {
+			bad("app ו-act הם מהרשימה ב-GET /api/use, ו-q הוא מה לבקש (עד 500 תווים; לסרטון — הכתובת או המזהה שלו)")
+			return
+		}
+		s.do(w, r, req, str("app")+" "+str("act")) // what was asked for is the owner's own: not in the log
 	case p == "/api/screen" && get:
 		s.do(w, r, map[string]any{"op": "screen"}, "")
 	case p == "/api/screen/text" && get:
@@ -244,9 +337,53 @@ func (s *server) api(w http.ResponseWriter, r *http.Request, p string, get bool)
 			return
 		}
 		s.do(w, r, req, what)
+	case (p == "/api/do" || p == "/api/do/stop") && post:
+		s.doRoutes(w, r, p, b)
+	case p == "/api/contacts/find" && post:
+		q := strings.TrimSpace(str("q"))
+		if q == "" || !utf8.ValidString(q) || utf8.RuneCountInString(q) > 80 {
+			bad("q הוא שם של איש קשר או חלק ממנו, עד 80 תווים")
+			return
+		}
+		// the name is the owner's own: asked of the phone, and the log's row says only that a contact was asked
+		s.do(w, r, map[string]any{"op": "contacts.find", "q": q}, "")
+	case p == "/api/location" && get:
+		s.do(w, r, map[string]any{"op": "location"}, "")
+	case p == "/api/reminders" && get:
+		s.do(w, r, map[string]any{"op": "reminders"}, "")
+	case p == "/api/reminders" && post:
+		text := strings.TrimSpace(str("text"))
+		req, ok := remindAt(strings.TrimSpace(str("at")), s.now())
+		switch {
+		case !ok:
+			bad(sayWhen)
+		case text == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > 500:
+			bad("התזכורת ריקה, או ארוכה מ-500 תווים")
+		default:
+			req["op"], req["text"] = "remind", text
+			s.do(w, r, req, "") // its words are never in the log, as a message's are not
+		}
+	case p == "/api/reminders/cancel" && post:
+		id, ok := b["id"].(float64)
+		if !ok || id != float64(int64(id)) || id < 1 || id > 1e9 {
+			bad("id הוא מספר התזכורת, כפי ש-reminders מראה אותו")
+			return
+		}
+		s.do(w, r, map[string]any{"op": "reminder.cancel", "id": int64(id)}, strconv.FormatInt(int64(id), 10))
+	case p == "/api/navigate" && post:
+		req, ok := place(strings.TrimSpace(str("to")))
+		if !ok {
+			bad("to הוא היעד: שם של מקום או כתובת (עד 200 תווים), או שני מספרים — רוחב,אורך")
+			return
+		}
+		req["op"] = "navigate"
+		s.do(w, r, req, "") // where the owner goes is his own: not in the log
 	case p == "/api/give" && (get || post):
 		on, said := b["on"].(bool)
 		s.giveRoutes(w, r, post, strings.TrimSpace(str("office")), on, said)
+	case (p == "/api/tile" && get) || (p == "/api/tiles" && (get || post)):
+		on, said := b["on"].(bool)
+		s.tileRoutes(w, r, p, post, str("package"), on, said)
 	case p == "/api/log" && get:
 		reply(w, http.StatusOK, map[string]any{"log": s.tail(limit(), overLink(r))})
 	default:
@@ -301,12 +438,18 @@ func (s *server) do(w http.ResponseWriter, r *http.Request, req map[string]any, 
 			reply(w, http.StatusTooManyRequests, map[string]any{"error": sayTooMany, "code": "rate"})
 			return
 		}
-		// An act that reaches a person is written BEFORE the phone is asked: a core that dies while the radio
-		// still holds the message leaves a row that says it was asked, not a sent message nobody recorded.
-		id = strconv.FormatInt(s.now().Unix(), 36) + "." + strconv.FormatUint(s.acts.Add(1), 36)
-		s.note(who, op, what, false, "asked", id)
+		if reaches[op] {
+			// An act that reaches a person is written BEFORE the phone is asked: a core that dies while the radio
+			// still holds the message leaves a row that says it was asked, not a sent message nobody recorded.
+			id = strconv.FormatInt(s.now().Unix(), 36) + "." + strconv.FormatUint(s.acts.Add(1), 36)
+			s.note(who, op, what, false, "asked", id)
+		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	wait := 45 * time.Second
+	if op == "do" {
+		wait = doWait
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), wait)
 	defer cancel()
 	out, body, err := s.ask(ctx, req)
 	if err != nil {
@@ -318,10 +461,11 @@ func (s *server) do(w http.ResponseWriter, r *http.Request, req map[string]any, 
 	if ok, _ := out["ok"].(bool); !ok {
 		code, _ := out["code"].(string)
 		// pending: the phone took the message and the network has not confirmed it — not a failure, so never
-		// answered as one. busy: the phone did nothing, and says so.
+		// answered as one. busy: the phone did nothing, and says so. declined: the owner, asked on the phone's own
+		// screen (the press sheet's confirm, DGO-4374), said no or did not answer — nothing was done.
 		status := map[string]int{"permission": http.StatusForbidden, "unsupported": http.StatusNotImplemented,
 			"input": http.StatusBadRequest, "pending": http.StatusGatewayTimeout,
-			"busy": http.StatusTooManyRequests}[code]
+			"busy": http.StatusTooManyRequests, "declined": http.StatusForbidden, "locked": http.StatusConflict}[code]
 		if status == 0 {
 			status, code = http.StatusBadGateway, "failed"
 		}

@@ -39,7 +39,7 @@ def reason(row):
     st = row.get("state")
     if st in ("down", "away"):
         return str(row.get("why") or "")
-    if st in ("half", "none", "unknown"):          # unknown: the map was not read this pass (DGO-3775)
+    if st in ("half", "none", "off", "unknown"):   # unknown: the map was not read this pass (DGO-3775)
         return str(row.get("note") or "")
     return ""
 

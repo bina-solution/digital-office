@@ -17,12 +17,21 @@
 // (DSH_TRUST_PROXY_AUTH_HEADER — the trust the harness itself places in it), from this page itself
 // (Sec-Fetch-Site), and every write as JSON.
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream, readFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { mkdir, open, readdir, readFile, writeFile } from "node:fs/promises";
 import { lookup } from "node:dns/promises";
 import path from "node:path";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { flagship } from "./model-pick.mjs";
-import { withFacts } from "./model-facts.mjs";
+import { hebrewModel, withFacts } from "./model-facts.mjs";
+import { SMALL } from "./opening.mjs";
+import { createTitles } from "./titles.mjs";
+import { createKept } from "./kept.mjs";
+import { createHear } from "./hear.mjs";
+import { actOf } from "./acts.mjs";
 
 const WEB = process.env.BINA_DS_WEB_DIR || new URL("../web/", import.meta.url).pathname;
 const EDGE = (process.env.DSH_TRUST_PROXY_AUTH_HEADER || "").toLowerCase();
@@ -66,7 +75,25 @@ const labelIn = (l) => (l ? String(L(l.he || l.en || "", l.en || l.he || "")) : 
 // The page, with the office's language on it before its first frame (the console's _apply_html_lang + _inject_lang):
 // the direction IS the layout, so it is written into the document, not flipped by a script after it painted.
 const HTML_OPEN = /<html\b[^>]*>/i, HEAD_OPEN = /<head\b[^>]*>/i;
-function pageHTML(html) {
+// AZARIA'S OPENING WORDS (DGO-4266, the owner, msg 8216: «אני עדיין לא רואה את המשפטים האלה»). The old screen drew its
+// blank conversation's title from a pool («הנני מוכן ומזומן», «כל מה שתבקש», …): plugins/locale-he/phrases.json, the
+// key "conversation/hero.headline", which its build baked into the old client alone. The pool stays in that one file;
+// this page gets it, in Hebrew, as data in its head (#bina-hello), and app.js picks one per new conversation. Read once:
+// it changes only with the image. No pool (the file missing or broken): nothing, and the screen keeps its fixed words.
+const HELLO_FILE = new URL("../plugins/locale-he/phrases.json", import.meta.url).pathname;
+let helloPool = null;
+function hello() {
+  if (helloPool === null) {
+    try {
+      const v = JSON.parse(readFileSync(HELLO_FILE, "utf8"))["conversation/hero.headline"];
+      helloPool = Array.isArray(v) ? v.filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim()) : [];
+    } catch { helloPool = []; }
+  }
+  return helloPool;
+}
+// `who`: a mark of the person signed in, never the name. The screen keeps on the device what it showed last (app.js
+// `onDevice`, DGO-4534), and another person signing in there finds none of it.
+function pageHTML(html, who = "") {
   const { active, dir } = officeLanguage();
   const m = HTML_OPEN.exec(html);
   if (m) {
@@ -77,9 +104,132 @@ function pageHTML(html) {
     }
     html = html.slice(0, m.index) + tag + html.slice(m.index + m[0].length);
   }
-  const meta = `<meta name="bina-lang" content="${active}" data-dir="${dir}">`;
+  // the pool at the head's end, so it never pushes <meta charset> out of the first 1024 bytes
+  const pool = active === "he" ? hello() : [];
+  const close = pool.length ? html.search(/<\/head\s*>/i) : -1;
+  if (close >= 0) html = `${html.slice(0, close)}<script type="application/json" id="bina-hello">${JSON.stringify(pool).replace(/</g, "\\u003c")}</script>${html.slice(close)}`;
+  const mark = who ? createHash("sha256").update(`azaria-screen:${who}`).digest("hex").slice(0, 16) : "";
+  const meta = `<meta name="bina-lang" content="${active}" data-dir="${dir}">${mark ? `<meta name="azaria-who" content="${mark}">` : ""}`;
   const h = HEAD_OPEN.exec(html);
   return h ? html.slice(0, h.index + h[0].length) + meta + html.slice(h.index + h[0].length) : html;
+}
+
+// THE PICTURES OF A CONVERSATION (DGO-3651, msg 5797 «הוא לא מציג לי בכלל תמונות»). The harness keeps every picture a
+// message or a tool result carried once, normalized, by the sha256 of its bytes: `$DSH_HOME/attachments/v1/objects/<2>/<64>`
+// (dsh-attachment-local `normalizedImagePath`; the session log names it `sha256:<hex>`). The screen asks /ui/files/<hex>
+// for one: behind screenGuard like all of /ui (the office's edge, its sign-in, a page of this origin) — the person it
+// admits already reads every conversation, and a content address of 256 bits is named nowhere but in those logs, so a
+// picture is not scoped to its session (that would cost the harness's most expensive read for every thumbnail).
+// Only a picture: the stored bytes must open as PNG, JPEG, WebP or GIF, or the answer is 404.
+const ATTACHMENTS = process.env.BINA_DS_ATTACHMENTS_DIR || path.join(process.env.DSH_HOME || "/data/dsh", "attachments", "v1");
+const PICTURE_ID = /^\/ui\/files\/([a-f0-9]{64})$/;
+export function pictureType(b) {
+  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length >= 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  if (b.length >= 6 && /^GIF8[79]a$/.test(b.toString("latin1", 0, 6))) return "image/gif";
+  return null;
+}
+// A picture for a conversation Claude answers goes to the Claude app's own computer, which this screen does not read: one
+// copy stays here as it passes, under the sha256 of its receipt (a receipt names one file, once).
+const CLAUDE_PICTURES = path.join(path.dirname(ATTACHMENTS), "claude-pictures");
+const claudePictureId = (receipt) => createHash("sha256").update(receipt).digest("hex");
+async function keepClaudePicture(receipt, bytes) {
+  if (!pictureType(bytes)) return;
+  try { await mkdir(CLAUDE_PICTURES, { recursive: true, mode: 0o700 }); await writeFile(path.join(CLAUDE_PICTURES, claudePictureId(receipt)), bytes, { mode: 0o400 }); }
+  catch (e) { console.error(`[azaria] ui: a picture for Claude was sent, and is not kept for the screen: ${e && e.message}`); }
+}
+async function storedBytes(sha) {
+  for (const file of [path.join(ATTACHMENTS, "objects", sha.slice(0, 2), sha), path.join(CLAUDE_PICTURES, sha)]) {
+    try { return await readFile(file); } catch { /* not stored here */ }
+  }
+  return null;
+}
+// …and a file that is no picture, which the harness keeps under its own name: files/<xx>/<sha>/<name>
+async function storedFile(sha) {
+  const dir = path.join(ATTACHMENTS, "files", sha.slice(0, 2), sha);
+  try { const [name] = await readdir(dir); return name ? await readFile(path.join(dir, name)) : null; } catch { return null; }
+}
+// The conversation draws a picture small (DGO-3651): a phone's 1.1 MB photograph came down whole over the link for a
+// 240px box and stood half empty for seconds; at most 960×1280 it is some 90 KB. A tap still opens the picture itself.
+// Made once, by the harness's own sharp, and kept beside the store; without sharp, or for an animation, the picture as it is.
+const SMALL_DIR = path.join(path.dirname(ATTACHMENTS), "small-pictures"), SMALL_FROM = 150 * 1024;
+let resize;
+function sharpOf() {
+  if (resize === undefined) {
+    try { resize = createRequire(import.meta.url)(process.env.BINA_DS_SHARP || "/opt/bina/harness/profile/node_modules/.pnpm/node_modules/sharp"); }
+    catch (e) { resize = null; console.error(`[azaria] ui: pictures are drawn in full size, sharp did not load: ${e && e.message}`); }
+  }
+  return resize;
+}
+const making = new Map();                                         // one picture is made once, however many screens ask
+async function smallOf(bytes, key) {
+  if (bytes.length < SMALL_FROM || pictureType(bytes) === "image/gif" || !sharpOf()) return bytes;
+  const file = path.join(SMALL_DIR, `${key}.webp`);
+  try { return await readFile(file); } catch { /* not made yet */ }
+  if (!making.has(key)) making.set(key, (async () => {
+    try {
+      const small = await sharpOf()(bytes).rotate().resize({ width: 960, height: 1280, fit: "inside", withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+      if (small.length >= bytes.length) return bytes;
+      await mkdir(SMALL_DIR, { recursive: true, mode: 0o700 }).then(() => writeFile(file, small, { mode: 0o600 })).catch(() => { /* a full disk: it is made again next time */ });
+      return small;
+    } catch { return bytes; }
+  })().finally(() => making.delete(key)));
+  return making.get(key);
+}
+async function servePicture(res, sha, small = false) {
+  let bytes = await storedBytes(sha);
+  if (small && bytes && pictureType(bytes)) bytes = await smallOf(bytes, sha);
+  const type = bytes && pictureType(bytes);
+  if (!type) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }); res.end("no such picture"); return; }
+  // the address is the content: the same id is always the same bytes, so the browser keeps it
+  res.writeHead(200, { "content-type": type, "content-length": bytes.length, "cache-control": "private, max-age=31536000, immutable",
+                       "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" });
+  res.end(bytes);
+}
+
+// A FILE AZARIA HANDED OVER (`present`, DGO-3651): /ui/sessions/<id>/given/<seq>/<n>. The path is never the browser's: it
+// is read from the conversation's own event, so only a file he presented there is served. A picture, a sound and a video
+// play in place (by Range, as a phone's player asks); anything else is a download.
+const GIVEN = /^\/ui\/sessions\/([^/]+)\/given\/(\d{1,9})\/(\d{1,2})$/;
+const PLAYS = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", m4a: "audio/mp4", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", wav: "audio/wav", pdf: "application/pdf" };
+async function serveGiven(req, res, file, small = false) {
+  let fh = null, info = null;
+  const no = () => { res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }); res.end("no such file"); };
+  try { fh = file ? await open(file, "r") : null; info = fh && await fh.stat(); } catch { /* moved or deleted since */ }
+  if (!info || !info.isFile()) { await fh?.close(); return no(); }
+  const first = Buffer.alloc(16);
+  await fh.read(first, 0, 16, 0);
+  const name = path.basename(file), type = pictureType(first) || PLAYS[path.extname(name).slice(1).toLowerCase()] || null;
+  if (small && /^image\//.test(type || "") && info.size < 50 * 1024 * 1024) {
+    const bytes = await fh.readFile({ position: 0 }).catch(() => null);
+    const out = bytes && await smallOf(bytes, createHash("sha256").update(bytes).digest("hex"));
+    if (out) {
+      await fh.close();
+      res.writeHead(200, { "content-type": pictureType(out) || type, "content-length": out.length, "cache-control": "private, max-age=60", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" });
+      res.end(out);
+      return;
+    }
+  }
+  const head = { "content-type": type || "application/octet-stream", "accept-ranges": "bytes", "cache-control": "private, max-age=60", "x-content-type-options": "nosniff",
+                 // (Chrome's own PDF page does not open under `sandbox`)
+                 "content-security-policy": type === "application/pdf" ? "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'" : "default-src 'none'; sandbox",
+                 "content-disposition": `${type ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}` };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || "")), last = info.size - 1;
+  let from = 0, to = last, status = 200;
+  if (m && (m[1] || m[2]) && info.size) {
+    from = m[1] ? Number(m[1]) : Math.max(0, info.size - Number(m[2]));
+    to = m[1] && m[2] ? Math.min(last, Number(m[2])) : last;
+    if (from > to) { await fh.close(); res.writeHead(416, { "content-range": `bytes */${info.size}` }); res.end(); return; }
+    status = 206; head["content-range"] = `bytes ${from}-${to}/${info.size}`;
+  }
+  res.writeHead(status, { ...head, "content-length": info.size ? to - from + 1 : 0 });
+  await fh.close();
+  if (!info.size || req.method === "HEAD") { res.end(); return; }
+  const src = createReadStream(file, { start: from, end: to });
+  src.on("error", () => res.destroy());
+  res.on("close", () => src.destroy());                         // a player that seeks drops the read it had
+  src.pipe(res);
 }
 
 class UiError extends Error { constructor(status, message, code = null) { super(message); this.status = status; this.code = code; } }
@@ -131,6 +281,13 @@ async function peerAllowed(req) {
 // its names the template's with the prefix replaced (platform/manager/instances.py derive_name): its service
 // `<id>` on 3091, its container `<id>-<office>`. Found from that declaration, never from a list kept here.
 const CLAUDE_OF = "bina-claude";
+// …and «קלוד קוד» (DGO-4336), Claude Code headless on its own sign-in, the same agent.v1 on its service's 3091: a provider
+// beside the desktop, never instead of it. Each family is found the same way — its template's id, its instances
+// (`instance_of`) — and each row says which it is (`kind`), so the screen names it and never takes one for the other.
+const CLAUDE_FAMILIES = [
+  { of: CLAUDE_OF, kind: "desktop", title: null },
+  { of: "claude-code", kind: "code", title: { he: "קלוד קוד", en: "Claude Code" } },
+];
 // Read at most every 30 s, and a read that fails (a slow or EIO checkout: /mnt/c on the HP) keeps the last good
 // list — an app must not vanish for one request and its conversations go to another (second reader). An instance
 // that is turned off keeps its folder, so only the ones the compiler RESOLVED (its start order) are apps here.
@@ -144,19 +301,26 @@ function claudeAppsIn(office) {
   // `declared`: whether the office runs this app at all (the compiler's resolved order), apart from whether it
   // ANSWERS — an app that is down, restarting or slow is not «not installed», and is never offered an install
   // (second reader, DGO-2126). null: this office's order could not be read, so it is not known.
-  const apps = [{ id: CLAUDE_OF, key: "", title: null, api: CLAUDE_API, container: CLAUDE_CONTAINER, declared: on ? on.has(CLAUDE_OF) : null }];
+  const dn = process.env.DEPLOYMENT_NAME || "bina-deployment";
+  // the desktop is always a row (an office without it is offered its install); «קלוד קוד» only where the office runs it,
+  // or where the order cannot be read (then it is not known, as for the desktop)
+  const apps = [{ id: CLAUDE_OF, key: "", title: null, kind: "desktop", api: CLAUDE_API, container: CLAUDE_CONTAINER, declared: on ? on.has(CLAUDE_OF) : null }];
+  for (const f of CLAUDE_FAMILIES.slice(1)) {
+    if (!on || on.has(f.of)) apps.push({ id: f.of, key: "", title: f.title, kind: f.kind, api: `http://${f.of}:3091`, container: `${f.of}-${dn}`, declared: on ? true : null });
+  }
   let names = [];
   try { names = readdirSync(path.join(office, "instances")); }
   catch (e) { if (!(e && e.code === "ENOENT")) return hit ? hit.apps : apps; }
   let failed = false;
   for (const name of names.sort()) {
-    if (!ID.test(name) || !name.startsWith(`${CLAUDE_OF}-`) || (on && !on.has(name))) continue;
+    const f = CLAUDE_FAMILIES.find((x) => name.startsWith(`${x.of}-`));
+    if (!f || !ID.test(name) || (on && !on.has(name))) continue;
     let m = null;
     try { m = JSON.parse(readFileSync(path.join(office, "instances", name, "app.json"), "utf8")); }
     catch (e) { if (!(e && e.code === "ENOENT")) failed = true; continue; }
-    if (!m || m.instance_of !== CLAUDE_OF || m.id !== name) continue;
-    apps.push({ id: name, key: String(m.instance_key || ""), title: m.title && typeof m.title === "object" ? m.title : null,
-                api: `http://${name}:3091`, container: `${name}-${process.env.DEPLOYMENT_NAME || "bina-deployment"}`, declared: on ? true : null });
+    if (!m || m.instance_of !== f.of || m.id !== name) continue;
+    apps.push({ id: name, key: String(m.instance_key || ""), title: m.title && typeof m.title === "object" ? m.title : f.title, kind: f.kind,
+                api: `http://${name}:3091`, container: `${name}-${dn}`, declared: on ? true : null });
   }
   if (failed && hit) return hit.apps;
   appsCache.set(office, { at: Date.now(), apps });
@@ -200,12 +364,12 @@ function remoteClaudeApps(office) {
 const claudeTokens = new Map(), tokenFailedAt = new Map();
 function readClaudeToken(app) {
   // (no token, no request: nothing left this door — a message is «not sent», never «not known», code no-exec)
-  const absent = () => L("יישום Claude של הלשכה אינו זמין", "The office's Claude app is not available");
+  const absent = () => L("יישום קלוד של הלשכה אינו זמין", "The DGO's Claude app is not available");
   if (Date.now() - (tokenFailedAt.get(app.id) || 0) < 60000) return Promise.reject(new UiError(502, absent(), "no-exec"));
   return new Promise((resolve, reject) => {
     execFile("docker", ["exec", app.container, "sh", "-c", 'cat "$AGENT_TOKEN_FILE"'], { timeout: 10000 }, (err, out) => {
       const t = String(out || "").trim();
-      if (err || !t) { tokenFailedAt.set(app.id, Date.now()); return reject(new UiError(502, err ? absent() : L("ליישום Claude אין עדיין טוקן פעולה", "The Claude app has no action token yet"), "no-exec")); }
+      if (err || !t) { tokenFailedAt.set(app.id, Date.now()); return reject(new UiError(502, err ? absent() : L("ליישום קלוד אין עדיין טוקן פעולה", "The Claude app has no action token yet"), "no-exec")); }
       resolve(t);
     });
   });
@@ -225,61 +389,66 @@ const OWNER = "owner";
 const sentNothing = () => L("לא נשלח דבר — אפשר לשלוח שוב.", "Nothing was sent — you can send again.");
 // Anthropic refused the app's account a token, so the app started no conversation (bina-claude `account-refused`,
 // DGO-3572): Anthropic's own code in the words when the door gave it — the phone said «handing over…» while it happened
-const refusedSays = (why) => `${L(`Anthropic דחתה את החשבון שמחובר ליישום Claude${why ? ` (${why})` : ""}, ולכן השיחה לא נפתחה.`,
+const refusedSays = (why) => `${L(`Anthropic דחתה את החשבון שמחובר ליישום קלוד${why ? ` (${why})` : ""}, ולכן השיחה לא נפתחה.`,
   `Anthropic refused the account the Claude app is signed in with${why ? ` (${why})` : ""}, so the conversation did not start.`)} ${sentNothing()}`;
 // a code's words, with Anthropic's code when the door gave it (`refused`: its answer, or a promise's read)
 const saysFor = (code, refused) => (code === "account-refused" && refused
   ? refusedSays(String(refused).replace(/[^a-z_]/g, "").slice(0, 60)) : CLAUDE_SAYS[code]);
 const CLAUDE_SAYS = {
   get "account-refused"() { return refusedSays(""); },
-  get "not-sent"() { return `${L("המסך של יישום Claude לא היה מוכן לקבל את ההודעה.", "The Claude app's screen was not ready to take the message.")} ${sentNothing()}`; },
-  get "no-window"() { return `${L("המסך של יישום Claude לא פתוח.", "The Claude app's screen is not open.")} ${sentNothing()}`; },
-  get "dropped"() { return `${L("יישום Claude לא פתח שיחה חדשה בזמן.", "The Claude app did not open a new conversation in time.")} ${sentNothing()}`; },
-  get "not-focused"() { return `${L("יישום Claude מציג עכשיו שיחה אחרת.", "The Claude app is showing another conversation now.")} ${sentNothing()}`; },
-  get "no-app"() { return `${L("יישום Claude לא ענה.", "The Claude app did not answer.")} ${sentNothing()}`; },
-  get "no-app-session"() { return `${L("יישום Claude של הלשכה לא זמין כרגע.", "The office's Claude app is not available right now.")} ${sentNothing()}`; },
-  get "no-exec"() { return `${L("יישום Claude של הלשכה לא זמין כרגע.", "The office's Claude app is not available right now.")} ${sentNothing()}`; },
-  get "locked"() { return L("Claude מטפל ברגע זה בהודעה אחרת. לא נשלח דבר — שלחו שוב בעוד רגע.", "Claude is handling another message right now. Nothing was sent — send again in a moment."); },
+  get "not-sent"() { return `${L("המסך של יישום קלוד לא היה מוכן לקבל את ההודעה.", "The Claude app's screen was not ready to take the message.")} ${sentNothing()}`; },
+  get "no-window"() { return `${L("המסך של יישום קלוד לא פתוח.", "The Claude app's screen is not open.")} ${sentNothing()}`; },
+  get "dropped"() { return `${L("יישום קלוד לא פתח שיחה חדשה בזמן.", "The Claude app did not open a new conversation in time.")} ${sentNothing()}`; },
+  get "not-focused"() { return `${L("יישום קלוד מציג עכשיו שיחה אחרת.", "The Claude app is showing another conversation now.")} ${sentNothing()}`; },
+  get "no-app"() { return `${L("יישום קלוד לא ענה.", "The Claude app did not answer.")} ${sentNothing()}`; },
+  get "no-app-session"() { return `${L("יישום קלוד של הלשכה לא זמין כרגע.", "The DGO's Claude app is not available right now.")} ${sentNothing()}`; },
+  get "no-exec"() { return `${L("יישום קלוד של הלשכה לא זמין כרגע.", "The DGO's Claude app is not available right now.")} ${sentNothing()}`; },
+  get "locked"() { return L("קלוד מטפל ברגע זה בהודעה אחרת. לא נשלח דבר — שלחו שוב בעוד רגע.", "Claude is handling another message right now. Nothing was sent — send again in a moment."); },
   get "busy"() { return L("השיחה הזאת עובדת עכשיו. אפשר לשלוח כשהיא מסיימת, או לעצור אותה.", "This conversation is working now. You can send when it finishes, or stop it."); },
   get "waiting"() { return L("השיחה הזאת מחכה לאישור או לתשובה שלך ביישום הרשמי.", "This conversation is waiting for your approval or answer in the official app."); },
-  get "no-session"() { return L("השיחה הזאת לא נמצאה ביישום Claude.", "This conversation was not found in the Claude app."); },
-  get "not-confirmed"() { return L("ההודעה נמסרה ל-Claude אבל עוד לא מופיעה בשיחה. בדקו ברשימה לפני ששולחים שוב.", "The message was handed to Claude but does not show in the conversation yet. Check the list before sending again."); },
+  get "no-session"() { return L("השיחה הזאת לא נמצאה ביישום קלוד.", "This conversation was not found in the Claude app."); },
+  get "not-confirmed"() { return L("ההודעה נמסרה לקלוד אבל עוד לא מופיעה בשיחה. בדקו ברשימה לפני ששולחים שוב.", "The message was handed to Claude but does not show in the conversation yet. Check the list before sending again."); },
   get "unknown"() { return L("לא ידוע אם ההודעה נשלחה. בדקו ברשימה לפני ששולחים שוב.", "It is not known whether the message was sent. Check the list before sending again."); },
   // the text went into the app's composer, and something stopped it before Return (a turn began, another page came up)
-  get "left-in-composer"() { return L("ההודעה נכנסה לתיבת הכתיבה ביישום Claude אבל לא נשלחה — היא מחכה שם. אפשר לשלוח אותה משם.", "The message went into the Claude app's composer but was not sent — it is waiting there. You can send it from there."); },
-  get "too-large"() { return L("ההודעה ארוכה מדי ליישום Claude.", "The message is too long for the Claude app."); },
+  get "left-in-composer"() { return L("ההודעה נכנסה לתיבת הכתיבה ביישום קלוד אבל לא נשלחה — היא מחכה שם. אפשר לשלוח אותה משם.", "The message went into the Claude app's composer but was not sent — it is waiting there. You can send it from there."); },
+  get "too-large"() { return L("ההודעה ארוכה מדי ליישום קלוד.", "The message is too long for the Claude app."); },
   get "no-text"() { return L("ההודעה ריקה.", "The message is empty."); },
   // it waited in the line past its limit (bina-claude's line, DGO-3159): that late it would reach a session that moved on
   get "stale"() { return `${L("ההודעה חיכתה בתור יותר מדי זמן ולא נמסרה, כדי שלא תגיע באיחור.", "The message waited in the queue too long and was not handed over, so that it does not arrive late.")} ${sentNothing()}`; },
-  get "not-started"() { return L("השיחה עוד נפתחת ביישום Claude — אפשר לעצור אותה כשהיא מתחילה.", "The conversation is still opening in the Claude app — you can stop it once it starts."); },
+  get "not-started"() { return L("השיחה עוד נפתחת ביישום קלוד — אפשר לעצור אותה כשהיא מתחילה.", "The conversation is still opening in the Claude app — you can stop it once it starts."); },
+  // «קלוד קוד» refuses a message while it is signed out, before sending anything (apps/claude-code, DGO-4336)
+  get "signed-out"() { return `${L("יישום קלוד אינו מחובר לחשבון Claude — מחברים אותו במסך שלו.", "The Claude app is not signed in to a Claude account — sign it in on its screen.")} ${sentNothing()}`; },
+  // «קלוד דסקטופ» starts nothing on a sign-in claude.ai refuses as too old, before anything is typed (DGO-3526)
+  get "signin-stale"() { return `${L("ההתחברות של יישום קלוד לחשבון Claude ישנה מדי. מתחברים מחדש במסך שלו.", "The Claude app's sign-in to its Claude account is too old. Sign in again on its screen.")} ${sentNothing()}`; },
 };
 // The refusals after which NOTHING reached the app (bina-claude's own UNSENT, and a text it would not take): the
 // words may be sent again. Every other failure (unknown, not-confirmed, a timeout, a code not known here) may have
 // delivered the message, so it is said as «not known», and the words are not offered again (DGO-2044, second reader).
 const UNSENT = new Set(["no-text", "not-sent", "dropped", "stale", "locked", "busy", "waiting", "no-window", "no-app",
-                        "no-app-session", "not-focused", "no-session", "no-exec", "too-large", "token", "account-refused"]);
+                        "no-app-session", "not-focused", "no-session", "no-exec", "too-large", "token", "account-refused", "signed-out",
+                        "signin-stale"]);
 // What a refused answer to a Claude conversation's question means (DGO-3597)
 const ANSWER_SAYS = {
-  get "waiting"() { return L("Claude מחכה לאישור הרשאה, לא לתשובה. אישור הוא הבדיקה של היישום עצמו, ואף סקריפט לא לוחץ עליו.", "Claude is waiting for a permission approval, not an answer. An approval is the app's own check, and no script presses it."); },
-  get "not-waiting"() { return L("השאלה כבר נסגרה — Claude ממשיך.", "The question is already closed — Claude goes on."); },
+  get "waiting"() { return L("קלוד מחכה לאישור הרשאה, לא לתשובה. אישור הוא הבדיקה של היישום עצמו, ואף סקריפט לא לוחץ עליו.", "Claude is waiting for a permission approval, not an answer. An approval is the app's own check, and no script presses it."); },
+  get "not-waiting"() { return L("השאלה כבר נסגרה — קלוד ממשיך.", "The question is already closed — Claude goes on."); },
   get "no-option"() { return L("התשובה הזאת אינה אחת האפשרויות של השאלה.", "That answer is not one of the question's options."); },
-  get "no-card"() { return L("השאלה לא הוצגה ביישום Claude בזמן — אפשר לנסות שוב.", "The Claude app did not show the question in time — you can try again."); },
-  get "not-chosen"() { return L("האפשרות לא נבחרה ביישום Claude — אפשר לנסות שוב.", "The option was not chosen in the Claude app — you can try again."); },
-  get "locked"() { return L("Claude מטפל ברגע זה בהודעה אחרת — אפשר לענות בעוד רגע.", "Claude is handling another message right now — you can answer in a moment."); },
-  get "not-confirmed"() { return L("התשובה נשלחה, אבל Claude עדיין לא המשיך — אפשר לנסות שוב בעוד רגע.", "The answer was sent, but Claude has not gone on yet — try again in a moment."); },
+  get "no-card"() { return L("השאלה לא הוצגה ביישום קלוד בזמן — אפשר לנסות שוב.", "The Claude app did not show the question in time — you can try again."); },
+  get "not-chosen"() { return L("האפשרות לא נבחרה ביישום קלוד — אפשר לנסות שוב.", "The option was not chosen in the Claude app — you can try again."); },
+  get "locked"() { return L("קלוד מטפל ברגע זה בהודעה אחרת — אפשר לענות בעוד רגע.", "Claude is handling another message right now — you can answer in a moment."); },
+  get "not-confirmed"() { return L("התשובה נשלחה, אבל קלוד עדיין לא המשיך — אפשר לנסות שוב בעוד רגע.", "The answer was sent, but Claude has not gone on yet — try again in a moment."); },
 };
 // What a refused STOP means (a stop is not a message: «send again» would be wrong here); the screen says «לא נעצר: …»
 const CANCEL_SAYS = {
   get "waiting"() { return ANSWER_SAYS.waiting; },
-  get "locked"() { return L("Claude מטפל ברגע זה בהודעה אחרת — אפשר לעצור בעוד רגע.", "Claude is handling another message right now — you can stop in a moment."); },
-  get "busy"() { return L("יישום Claude עסוק כרגע בשיחה אחרת — אפשר לעצור בעוד רגע.", "The Claude app is busy with another conversation — you can stop in a moment."); },
-  get "dropped"() { return L("יישום Claude לא הציג את השיחה בזמן — אפשר לנסות שוב.", "The Claude app did not show the conversation in time — you can try again."); },
+  get "locked"() { return L("קלוד מטפל ברגע זה בהודעה אחרת — אפשר לעצור בעוד רגע.", "Claude is handling another message right now — you can stop in a moment."); },
+  get "busy"() { return L("יישום קלוד עסוק כרגע בשיחה אחרת — אפשר לעצור בעוד רגע.", "The Claude app is busy with another conversation — you can stop in a moment."); },
+  get "dropped"() { return L("יישום קלוד לא הציג את השיחה בזמן — אפשר לנסות שוב.", "The Claude app did not show the conversation in time — you can try again."); },
   get "not-confirmed"() { return L("נלחץ Esc, אבל השיחה עדיין עובדת — אפשר לנסות שוב, או לעצור ביישום הרשמי.", "Esc was pressed, but the conversation is still working — try again, or stop it in the official app."); },
-  get "unknown"() { return L("יישום Claude לא ענה בזמן — ייתכן שהשיחה כבר נעצרה.", "The Claude app did not answer in time — the conversation may have stopped already."); },
-  get "not-started"() { return L("השיחה עוד נפתחת ביישום Claude — אפשר לעצור אותה כשהיא מתחילה.", "The conversation is still opening in the Claude app — you can stop it once it starts."); },
-  get "no-app"() { return L("יישום Claude לא עונה כרגע — אפשר לנסות לעצור בעוד רגע.", "The Claude app is not answering right now — try stopping in a moment."); },
-  get "no-exec"() { return L("יישום Claude של הלשכה לא זמין כרגע — אפשר לנסות לעצור בעוד רגע.", "The office's Claude app is not available right now — try stopping in a moment."); },
-  get "token"() { return L("יישום Claude לא קיבל את הבקשה — אפשר לנסות לעצור בעוד רגע.", "The Claude app did not accept the request — try stopping in a moment."); },
+  get "unknown"() { return L("יישום קלוד לא ענה בזמן — ייתכן שהשיחה כבר נעצרה.", "The Claude app did not answer in time — the conversation may have stopped already."); },
+  get "not-started"() { return L("השיחה עוד נפתחת ביישום קלוד — אפשר לעצור אותה כשהיא מתחילה.", "The conversation is still opening in the Claude app — you can stop it once it starts."); },
+  get "no-app"() { return L("יישום קלוד לא עונה כרגע — אפשר לנסות לעצור בעוד רגע.", "The Claude app is not answering right now — try stopping in a moment."); },
+  get "no-exec"() { return L("יישום קלוד של הלשכה לא זמין כרגע — אפשר לנסות לעצור בעוד רגע.", "The DGO's Claude app is not available right now — try stopping in a moment."); },
+  get "token"() { return L("יישום קלוד לא קיבל את הבקשה — אפשר לנסות לעצור בעוד רגע.", "The Claude app did not accept the request — try stopping in a moment."); },
 };
 async function claude(app, method, p, body, timeoutMs) {
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -300,9 +469,9 @@ async function claude(app, method, p, body, timeoutMs) {
       console.error(`[azaria] ui: ${app.id} ${method} ${p}: ${e && e.message}`);
       // a connection that never opened sent nothing; a timeout may have (the app could be pressing keys)
       if (e && e.cause && ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH"].includes(e.cause.code)) {
-        throw new UiError(502, method === "GET" ? L("יישום Claude לא עונה כרגע.", "The Claude app is not answering right now.") : CLAUDE_SAYS["no-app"], "no-app");
+        throw new UiError(502, method === "GET" ? L("יישום קלוד לא עונה כרגע.", "The Claude app is not answering right now.") : CLAUDE_SAYS["no-app"], "no-app");
       }
-      throw new UiError(504, method === "GET" ? L("יישום Claude לא ענה בזמן.", "The Claude app did not answer in time.") : CLAUDE_SAYS.unknown, method === "GET" ? "no-answer" : "unknown");
+      throw new UiError(504, method === "GET" ? L("יישום קלוד לא ענה בזמן.", "The Claude app did not answer in time.") : CLAUDE_SAYS.unknown, method === "GET" ? "no-answer" : "unknown");
     }
     if (r.status === 401 && attempt === 0) { claudeTokens.delete(app.id); continue; }   // a recreated app has a new token
     const text = await r.text();
@@ -313,7 +482,7 @@ async function claude(app, method, p, body, timeoutMs) {
       const code = json && typeof json.code === "string" ? json.code : null;
       // a refusal this door does not know: for a read, the app did not answer as it should; for a message, it may
       // have gone, so it is not said to be unsent
-      const said = saysFor(code, json && json.refused) || (method === "GET" ? L("יישום Claude לא ענה כמו שצריך.", "The Claude app did not answer as it should.") : CLAUDE_SAYS.unknown);
+      const said = saysFor(code, json && json.refused) || (method === "GET" ? L("יישום קלוד לא ענה כמו שצריך.", "The Claude app did not answer as it should.") : CLAUDE_SAYS.unknown);
       throw new UiError(r.status === 404 ? 404 : 502, said, code || (method === "GET" ? "no-answer" : "unknown"));
     }
     return json;
@@ -323,6 +492,84 @@ async function claude(app, method, p, body, timeoutMs) {
 // stream opens with a `snapshot` of as many past events as asked, uncapped — that snapshot is read, and the
 // stream closed (nothing is followed). A dead read says so in Hebrew.
 const ALL = 100000;
+// The files of a message to Claude go by their names, as its last lines, and it reads them from there. The app's own «add
+// files» is a file chooser that never opens on the DGO's desktop: a message with a file was refused, six times over, with
+// every other new conversation waiting behind it (measured live on the HP, 2026-12-26: a video from the bubble; DGO-3816).
+// The lines are for the model: the screen is given the message as he wrote it (`asWritten`).
+const FILES_LEAD = ["הקבצים שצורפו להודעה הזאת:", "The files attached to this message:"];
+// A film that was heard already comes with its words and its pictures: told so, Claude answers from them. Not told, it spent
+// minutes looking for a tool that opens the film (live from the bubble, 2026-12-27).
+const FILM_LEAD = ["הקבצים של הסרטון הזה (מה שנאמר בו כתוב למעלה, והתמונות צולמו ממנו, ולכן אין צורך לפתוח את הסרטון עצמו):",
+                   "The files of this video (what is said in it is written above and the pictures were taken from it, so the video itself need not be opened):"];
+const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const FILE_LINES = new RegExp(`(?<!\\n)\\n+(?:${[...FILES_LEAD, ...FILM_LEAD].map(literal).join("|")})(?:\\n+~/\\.claude/uploads/bina-door/[^\\n]+)+\\s*$`);
+export const withFiles = (text, receipts) => (receipts.length
+  ? `${text || L("(קבצים מצורפים)", "(attached files)")}\n\n${L(...(/^🎥 \S/u.test(text || "") && receipts.length > 1 ? FILM_LEAD : FILES_LEAD))}\n${receipts.map((r) => `~/${r}`).join("\n")}` : text);
+// Whom he wrote to: a conversation opened on this screen is Azaria's, whichever model answers in it (the owner, msg 7980:
+// always Azaria, Claude only in the model's name). The Claude app knows only its own name, and «מי אתה» in the bubble was
+// answered «אני Claude» (live, 2026-12-26; DGO-4375) — so the first message says it, on its last line. A command (/…) is
+// the app's own and goes as it is.
+const AZARIA_LINE = ["(השיחה הזאת נפתחה אצל עזריה, בלשכה: אתה עזריה, בלשון זכר, ועונה בשמו. אם שואלים איזה מודל עונה, אומרים את שמו האמיתי ושהוא רץ ביישום קלוד של הלשכה.)",
+                     "(This conversation was opened with Azaria, in the DGO: you are Azaria, and answer in his name. Asked which model answers, say its real name and that it runs in the DGO's Claude app.)"];
+// (nor does the line make a message too long for the app, whose limit is 8,000 characters and 100 lines)
+export const toAzaria = (text) => (text.startsWith("/") || text.length > 7700 || text.split("\n").length > 97 ? text : `${text}\n\n${L(...AZARIA_LINE)}`);
+function written(text) {
+  let t = text;
+  for (const line of AZARIA_LINE) if (t.trimEnd().endsWith(line)) t = t.trimEnd().slice(0, -line.length).trimEnd();
+  return FILE_LINES.test(t) ? t.replace(FILE_LINES, "") : t;
+}
+// …and an app that names a conversation by its first message names it by his words alone: what this door added to them,
+// whole or cut where the name ends, is no part of it (the owner, 2026-12-27: «היי (השיחה הזאת נפתחה אצל עזריה, בלשכ…»)
+export function plainTitle(title) {
+  let t = String(title || "");
+  for (const added of [...AZARIA_LINE, ...FILES_LEAD, ...FILM_LEAD, "<previous-conversation"]) {
+    const at = t.indexOf(added.slice(0, 22));
+    if (at > 0) t = t.slice(0, at);
+    else if (/^[(<]/.test(added)) for (let n = 21; n > 3; n -= 1) if (t.length > n && t.replace(/…$/, "").endsWith(added.slice(0, n))) { t = t.replace(/…$/, "").slice(0, -n); break; }
+  }
+  return t.trim() || title || null;
+}
+// The name a file is kept under for Claude: its path is typed into the app's composer, which rewrites some characters
+// («@», «…», «²», a direction mark — measured, desktop/drive `words`), and a path so rewritten names nothing.
+export const plainName = (name) => String(name).normalize("NFC").replace(/[^\p{L}\p{M}\p{Nd} ._()-]+/gu, "_");
+export const asWritten = (events) => events.map((e) => {
+  const t = e && e.type === "user" && typeof e.text === "string" ? written(e.text) : null;
+  if (t === null || t === e.text) return e;
+  const files = sentToClaude(e.text, t);
+  return { ...e, text: t, ...(files.length ? { files } : {}) };
+});
+// …and what went with it, as an Azaria conversation's events say it (server.mjs filesOf; DGO-3651): until then a picture sent
+// to a conversation that Claude answers was not on the screen at all — its line was taken off, and nothing stood for it. A
+// picture this door kept as it passed (keepClaudePicture) has an id; any other file has its name. A film's own pieces are
+// not files he attached: the film is drawn as itself.
+const FILE_LINE = /^~\/(\.claude\/uploads\/bina-door\/[^\n/]+\/[0-9a-f]{8}-([^\n]+?))\s*$/gm;
+function sentToClaude(raw, words) {
+  if (FILM_LEAD.some((lead) => raw.includes(lead))) return [];
+  const alone = ["(קבצים מצורפים)", "(attached files)"].includes(words) ? words : "";   // files with no words: these stand for them
+  return [...raw.slice(words.length).matchAll(FILE_LINE)].map(([, receipt, name], i) => {
+    const kind = /\.(png|jpe?g|webp|gif)$/i.test(name) ? "image" : "file", id = claudePictureId(receipt);
+    return { kind, id: kind === "image" && existsSync(path.join(CLAUDE_PICTURES, id)) ? id : null, name, marker: i ? "" : alone };
+  });
+}
+// the same, for the live stream: whole lines only, and only one that names such a file is opened
+export function streamAsWritten() {
+  const dec = new TextDecoder();
+  let rest = "";
+  return (chunk) => {
+    rest += dec.decode(chunk, { stream: true });
+    const end = rest.lastIndexOf("\n") + 1, whole = rest.slice(0, end);
+    rest = rest.slice(end);
+    const ours = (t) => t.includes("uploads/bina-door/") || AZARIA_LINE.some((line) => t.includes(line));
+    if (!ours(whole)) return whole;
+    return whole.split("\n").map((l) => {
+      if (!l.startsWith("data: ") || !ours(l)) return l;
+      try {
+        const d = JSON.parse(l.slice(6));
+        return `data: ${JSON.stringify(Array.isArray(d.events) ? { ...d, events: asWritten(d.events) } : asWritten([d])[0])}`;
+      } catch { return l; }
+    }).join("\n");
+  };
+}
 async function claudeAll(app, id) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const token = await tokenOf(app);
@@ -342,27 +589,45 @@ async function claudeAll(app, id) {
           buf = buf.slice(i + 2);
           if (!/^event: snapshot$/m.test(block)) continue;
           const data = block.split("\n").filter((l) => l.startsWith("data: ")).map((l) => l.slice(6)).join("\n");
-          return JSON.parse(data).events || [];
+          return asWritten(JSON.parse(data).events || []);
         }
       }
       return [];
     } catch (e) {
       if (e instanceof UiError) throw e;
       console.error(`[azaria] ui: Claude history of ${id}: ${e && e.message}`);
-      throw new UiError(504, L("ההיסטוריה המלאה של Claude לא נטענה בזמן. אפשר לנסות שוב.", "Claude's whole history did not load in time. You can try again."));
+      throw new UiError(504, L("ההיסטוריה המלאה של קלוד לא נטענה בזמן. אפשר לנסות שוב.", "Claude's whole history did not load in time. You can try again."));
     } finally { clearTimeout(timer); ctl.abort(); }
   }
-  throw new UiError(502, L("יישום Claude של הלשכה לא זמין כרגע.", "The office's Claude app is not available right now."));
+  throw new UiError(502, L("יישום קלוד של הלשכה לא זמין כרגע.", "The DGO's Claude app is not available right now."));
 }
+// An app that is only slow is there: a health read that runs out of its 5 s is answered with its last one, for ten minutes.
+// (2026-12-24, load 57: a conversation that was working said «not answering» above its box.) A closed port is «not there»,
+// and «signed out» is never said from memory: a sign-in is offered only on the app's own word. `slow` asks it nothing more.
+const STATUS_KEPT_MS = 600000, lastStatus = new Map();
 async function claudeStatus(app) {
   try {
     const h = await (await fetch(app.api + "/v1/health", { signal: AbortSignal.timeout(5000) })).json();
-    return { installed: true, signed_in: !!h?.login?.logged_in, active: h?.active ?? 0 };
-  } catch { return { installed: false, signed_in: false, active: 0 }; }
+    // The app says it does not KNOW (`login.known === false`: its own check of the account ran out of time on a loaded host) —
+    // that is no answer, and «not signed in» is not said from it: the last answer stands for the ten minutes, like a slow read.
+    // An app that has never been known signed in says what it said (DGO-4453: the model picker flickered «not connected»).
+    if (h?.login?.known === false) {
+      const was = lastStatus.get(app.id);
+      if (was && was.is.signed_in && Date.now() - was.at < STATUS_KEPT_MS) return { ...was.is, active: h?.active ?? was.is.active, slow: true };
+    }
+    const is = { installed: true, signed_in: !!h?.login?.logged_in, active: h?.active ?? 0 };
+    lastStatus.set(app.id, { at: Date.now(), is });
+    return is;
+  } catch (e) {
+    const was = lastStatus.get(app.id);
+    if (was && was.is.signed_in && e && e.name === "TimeoutError" && Date.now() - was.at < STATUS_KEPT_MS) return { ...was.is, slow: true };
+    lastStatus.delete(app.id);
+    return { installed: false, signed_in: false, active: 0 };
+  }
 }
 // What the screen is told about each Claude app: its id (the console's tile is `#/m/<id>`), its key and title, its state.
 const claudeFacts = async (apps) => (await Promise.all(apps.map((app) => claudeStatus(app))))
-  .map((s, i) => ({ id: apps[i].id, key: apps[i].key || "", title: apps[i].title,
+  .map((s, i) => ({ id: apps[i].id, key: apps[i].key || "", title: apps[i].title, kind: apps[i].kind || "desktop",
                     declared: typeof apps[i].declared === "boolean" ? apps[i].declared : null,
                     // a Claude Desktop of a LINKED office (msg 3367): which office runs it and what that office calls itself
                     ...(apps[i].remote ? { remote: true, office: apps[i].office, office_name: apps[i].office_name } : {}),
@@ -389,6 +654,8 @@ const OFFERS = {
   google: { ref: "GEMINI_API_KEY", connection: "gemini-key", name: "Google Gemini", group: "google-gemini" },
   // OpenRouter (msg 6480, DGO-3871): one key, every model it serves — its route is tools/cloud-routes.mjs's row
   openrouter: { ref: "OPENROUTER_API_KEY", connection: "openrouter-key", name: "OpenRouter" },
+  // «רשת עזריה» (DGO-4390): the key of this office's Bina Net account, and the models Bina serves — the same table's row
+  "bina-net": { ref: "BINA_NET_API_KEY", connection: "bina-net-key", name: "Bina Net" },
 };
 // A local model's route is `dgo-ollama-<office>` (tools/llm-routes.mjs): this office's own Ollama, or a
 // linked office's. A label is what an office calls ITSELF, so it is shown only for an office of our own herd (the
@@ -410,7 +677,7 @@ const keyRefused = () => L("הסודות של הלשכה לא קיבלו את ה
 const LOCAL = /^dgo-ollama-([a-z0-9][a-z0-9-]{0,62})$/;
 function computerOf(office, route) {
   const id = (LOCAL.exec(route) || [])[1] || "";
-  if (id === "local") return { id, name: L("המחשב של הלשכה", "The office's computer"), here: true, ours: true };
+  if (id === "local") return { id, name: L("המחשב של הלשכה", "The DGO's computer"), here: true, ours: true };
   const reg = path.join(office, ".generated", "registry");
   let ours = false;
   try {
@@ -431,14 +698,14 @@ function computerOf(office, route) {
 
 // ── one row of the list, whatever the engine ───────────────────────────────────────────────────
 const label = (m) => (m && m.model ? String(m.model) : "");
+// a row's model with its Hebrew name beside it (DGO-4140), a Claude model's without its company, as its own app says it
+const named = (m) => { const he = m && hebrewModel(label(m).replace(/^claude-|-\d{8}(?=$|\[)|\[.*\]$/g, "")); return he ? { ...m, he } : m || null; };
 function azariaRow(s) {
   const asks = (s.questions || []).filter((q) => q && q.questions && q.questions.length);
-  return { id: s.id, engine: "azaria", title: s.title || null, running: !!s.running, waiting: asks.length ? "question" : null,
-           updated_at: s.updated_at || null, turns: s.turns ?? null, model: s.model || null, model_label: label(s.model), preset: s.preset || null,
+  return { id: s.id, engine: "azaria", title: plainTitle(s.title), running: !!s.running, waiting: asks.length ? "question" : null,
+           updated_at: s.updated_at || null, turns: s.turns ?? null, model: named(s.model), model_label: label(s.model), ran_on: s.ran_on || null, preset: s.preset || null,
            cost: s.cost || null,
            todos: Array.isArray(s.todos) ? s.todos : null, questions: asks, can_retry: !!s.can_retry, queue: s.queue || 0,
-           // a turn that went on on the provider's next model after one model's per-minute input cap (DGO-3870)
-           went_on: s.went_on || null,
            // the messages in the harness inbox, for the queue dock (DGO-3502)
            queue_items: Array.isArray(s.queue_items) ? s.queue_items : [] };
 }
@@ -448,13 +715,22 @@ function azariaRow(s) {
 const contextOf = (c) => (c && Number.isFinite(c.used) && c.used >= 0 && Number.isFinite(c.window) && c.window > 0
   ? { used: Math.round(c.used), window: Math.round(c.window) } : null);
 function claudeRow(s, app) {
-  return { id: s.id, engine: "claude", app: app.id, app_key: app.key || null, title: s.title || null, running: !!s.running, waiting: s.waiting_for || null,
+  return { id: s.id, engine: "claude", app: app.id, app_key: app.key || null, title: plainTitle(s.title), running: !!s.running, waiting: s.waiting_for || null,
            // since when it waits, and — a question — what it asks and its options, read off its page by its door (DGO-3597)
            waiting_since: s.waiting_since || null, question: s.question && Array.isArray(s.question.options) ? s.question : null,
-           updated_at: s.updated_at || s.created_at || null, turns: s.turns ?? null, model: s.model || null, model_label: label(s.model), preset: "claude-desktop",
+           updated_at: s.updated_at || s.created_at || null, turns: s.turns ?? null, model: named(s.model), model_label: label(s.model), preset: "claude-desktop",
            // what the app's composer shows for it (DGO-2575): its effort and run mode — the app's record — and the context
            // it uses (null unless someone reads or follows it: the door's parser is current only then)
            effort: s.effort || null, permissions: s.permissions || null, context: contextOf(s.context) };
+}
+// the end of a Claude conversation, as its app has it now
+async function tailOf(app, id, limit) {
+  const m = await claude(app, "GET", `/v1/sessions/${encodeURIComponent(id)}/messages?limit=${limit}`);
+  // the context it uses rides with the read (DGO-2575): the door has just refreshed its parser, so the ring is there
+  // the moment the conversation opens. (The whole conversation's read needs none: the list's row carries it.)
+  return { id, engine: "claude", app: app.id, events: asWritten(m?.events || []), more: !!m?.has_more,
+           ...(m && typeof m === "object" && "context" in m ? { context: contextOf(m.context) } : {}),
+           ...(Array.isArray(m?.line) && m.line.length ? { line: m.line, places: m.line_places } : {}) };
 }
 // A Claude conversation's settings as the screen sends them, kept to what the official app's menus offer (DGO-2575):
 // a model id of the app's catalog shape, one of its five efforts, one of its five modes.
@@ -471,8 +747,8 @@ const engineOf = (id) => (id.startsWith("local_") || id.startsWith("pending-") ?
 
 const MAX_UPLOAD = 25 << 20;
 export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshList, office, archived = () => new Set(), setArchived = () => {},
-                           follow = null, upload = null, claudeApps = null, claudeToken = null, officeEngine = null,
-                           vaultSet = null, selectModel = null, waitingIn = () => [] }) {
+                           follow = null, upload = null, claudeApps = null, claudeToken = null, faces: facesOf = null,
+                           vaultSet = null, selectModel = null, waitingIn = () => [], ask = null, titlesFile = "", keptDir = "", refusals = null }) {
   // a conversation's model, through the door's guard (server.mjs selectSessionModelSoon: the office's default does not
   // move with it, DGO-3645); the harness's own call where the door gives none
   const selectFor = (id, m) => (selectModel ? selectModel(id, m)
@@ -481,6 +757,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   if (office) { officeDir = office; Object.assign(langSeen, { at: 0, mtime: null, doc: LANG_FALLBACK }); }   // whose language it speaks
   claudeTokens.clear(); tokenFailedAt.clear(); appsCache.clear();
   const appsNow = claudeApps || (() => claudeAppsIn(office));
+  const faces = facesOf && facesOf(appsNow);
   // Which Claude app holds a conversation: the one the screen names (`app`, from this door's own row), else the one
   // whose list showed it (or that opened it here), else the first — the only one an office had before instances.
   const owner = new Map();
@@ -488,6 +765,32 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     const apps = appsNow(), by = (x) => (x ? apps.find((a) => a.id === x) : null);
     return by(hint) || by(owner.get(id)) || apps[0];
   };
+  // what each Claude app last said, kept by Azaria: the list and a conversation open without waiting for it (kept.mjs, DGO-4140)
+  const kept = createKept({ dir: keptDir, log: (m) => console.error(`[azaria] ${m}`) });
+  // Claude's small model, by the DGO's own sign-in and with no session: the titles' second provider (DGO-4459)
+  const claudeWords = async ({ system, text }) => {
+    const app = appsNow().find((x) => x.kind === "code");
+    if (!app) throw new Error("no «קלוד קוד» in this DGO to ask");      // @i18n-ok a log line
+    return (await claude(app, "POST", "/v1/words", { system, text }, 60000))?.text || "";
+  };
+  // its opening door, as a stream (opening.mjs, DGO-2907): the response as it came, null when no such app is here
+  const claudeOpening = async (method, b, signal) => {
+    const app = appsNow().find((x) => x.kind === "code");
+    if (!app) return null;
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetch(`${app.api}/v1/opening`, { method, signal, body: b ? JSON.stringify(b) : undefined,
+        headers: { authorization: `Bearer ${await tokenOf(app)}`, ...(b ? { "content-type": "application/json" } : {}) } });
+      if (r.status !== 401 || attempt) return r;
+      claudeTokens.delete(app.id);                 // a recreated app has a new token
+    }
+  };
+  // a conversation's opening is not in its last 500 events when it has more: a later message must not name it
+  const opened = (d, first) => (first && d?.has_more && !d.first ? [] : d?.events || []);
+  // every conversation's title in the DGO's language, one way for every engine (titles.mjs, DGO-4140)
+  const titles = ask && titlesFile ? createTitles({ file: titlesFile, lang: () => officeLanguage().active, ask, second: { ask: claudeWords, has: (r) => r.engine === "claude" }, log: (m) => console.error(`[azaria] ${m}`),
+    said: async (r, first) => (r.engine === "claude" ? opened(await claude(appOf(r.id, r.app), "GET", `/v1/sessions/${encodeURIComponent(r.id)}/messages?limit=500${first ? "&first=1" : ""}`), first)
+      : await snapshotEvents(r.id, first ? ALL : 30)).filter((e) => e && e.type === "user").map((e) => e.text),
+    may: (r) => { const p = r.ran_on || (r.model && r.model.provider) || ""; return /^dgo-ollama-|ollama|local/.test(p) ? "" : r.engine === "azaria" && p === SMALL ? "words" : "title"; } }) : null;
   // ── a message to Claude goes in the BACKGROUND (DGO-2044; the owner: «זה ממש לא אמור לקחת דקה … זה אמור להיות
   // מילי שניות») ──────────────────────────────────────────────────────────────────────────────────────────────────
   // Handing a message to the official app drives the app's own screen, and that takes seconds (measured on Exampleu:
@@ -497,8 +800,10 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   // sent and why (`failed`: the reason in Hebrew and the text, so the screen gives the text back).
   const lanes = new Map();                                          // app id → the tail of its queue
   const sending = new Map();                                        // conversation id → { at, text, app }
+  const waiting = new Map();                                        // conversation id → [{ text, app }] (msg 8572: never refused while one is on its way)
   const failedSend = new Map();                                     // conversation id → { at, text, error, maybe? }
   const resolvedTo = new Map();                                     // pending id → { id: the real id it started as, at }
+  const held = new Map();                                           // pending id → when it was opened with no words yet: his files, or his recording, come first
   const unreached = new Map();                                      // pending id → when its app first could not be asked
   const realOf = (pid) => (resolvedTo.has(pid) ? resolvedTo.get(pid).id : undefined);
   function resolve(pid, real, appId) {
@@ -509,7 +814,9 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   function prune() {
     const now = Date.now();
     for (const [k, v] of failedSend) if (now - v.at > 3600000) failedSend.delete(k);
+    for (const [k, v] of held) if (now - v > 3600000) held.delete(k);
     for (const [k, v] of resolvedTo) if (now - v.at > 86400000) resolvedTo.delete(k);
+    for (const [k, q] of waiting) if (!q.length) waiting.delete(k);
     for (const [k, at] of unreached) if (now - at > 3600000) unreached.delete(k);
   }
   // What a failure means for the words: an UNSENT refusal reached nothing (they may go again); any other may have
@@ -521,26 +828,70 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   };
   function inBackground(app, id, text, call) {
     prune();
-    sending.set(id, { at: Date.now(), text, app: app.id });
+    held.delete(id);
     failedSend.delete(id);
-    const run = (lanes.get(app.id) || Promise.resolve()).catch(() => {}).then(call);
+    // The conversation already has a message on its way: this one waits in THIS door's line, behind it, and goes
+    // when the one before is in (the owner, msg 8572: «אין שום הגבלה על התור»). The app's own line is kept for
+    // what the app holds itself; the door never refuses a message for the conversation being busy.
+    if (sending.has(id)) {
+      const q = waiting.get(id) || [];
+      q.push({ at: Date.now(), text, app: app.id, call });
+      waiting.set(id, q);
+      refreshList(true);
+      return;
+    }
+    go(app, id, { at: Date.now(), text, app: app.id, call });
+  }
+  // One message of the door's line to the app now (msg 8572): `sending` is its record, and when it is in, the next
+  // one the door holds for the conversation goes, and so on.
+  function go(app, id, rec) {
+    sending.set(id, { at: rec.at, text: rec.text, app: rec.app });
+    const run = (lanes.get(app.id) || Promise.resolve()).catch(() => {}).then(rec.call);
     lanes.set(app.id, run.catch(() => {}));
+    const next = () => { const r = takeNext(id); if (r) { refreshList(true); go(app, id, r); } };
     run.then((r) => {
+      if (!sending.has(id)) return;
       // held in the app's line (its cap of running turns, bina-claude DGO-2126): still on its way — the list keeps
       // it, and each read asks the app whether its line has sent it yet, or gave it up and why, by the id the line
       // gave it (`qid`); a promise's read asks the promise (starting, started as …, or why not)
-      if (r && r.queued && sending.has(id)) {
+      if (r && r.queued) {
         Object.assign(sending.get(id), { queued: Date.now(), qid: typeof r.qid === "string" ? r.qid : null, place: Number(r.queue) || 1 });
         refreshList(true);
         return;
       }
       sending.delete(id);
-      if (r && typeof r.id === "string" && r.id !== id && ID.test(r.id)) resolve(id, r.id, app.id);
+      if (r && typeof r.id === "string" && r.id !== id && ID.test(r.id)) {
+        // the promise started: whatever the door holds behind it is held under the id it goes on as (msg 8572)
+        resolve(id, r.id, app.id);
+        const q = waiting.get(id);
+        if (q) { waiting.delete(id); waiting.set(r.id, [...(waiting.get(r.id) || []), ...q]); }
+        refreshList(true);
+        const moved = takeNext(r.id);
+        if (moved) go(app, r.id, moved);
+        return;
+      }
+      next();
       refreshList(true);
     }, (e) => {
+      if (!sending.has(id)) return;
       sending.delete(id);
-      failedSend.set(id, failure(e, text));
+      failedSend.set(id, failure(e, rec.text));
+      next();
+      refreshList(true);
     });
+  }
+  function takeNext(id) {
+    const q = waiting.get(id);
+    const rec = q && q.shift();
+    if (!q || !q.length) waiting.delete(id);
+    return rec || null;
+  }
+  // The message behind a conversation's message just finished by a read (not by its own call): the door's line goes on
+  function carryOn(id) {
+    const t = realOf(id) || id;
+    if (sending.has(t)) return;
+    const rec = takeNext(id) || takeNext(t);
+    if (rec) go(appsNow().find((a) => a.id === rec.app) || appOf(t), t, rec);
   }
   const pendingRow = (pid, s, failed) => {
     const app = appsNow().find((a) => a.id === s.app);
@@ -567,52 +918,65 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   }
   // Each Claude app's list, never allowed to hold Azaria's back: a slow or absent app answers with the last list
   // it gave (and says it is not answering) after 4 s.
-  const lastClaude = new Map();
-  async function sessions() {
+  async function sessions(fresh = false) {
     prune();
     const apps = appsNow();
-    const [a, ...cs] = await Promise.allSettled([listSessions(false), ...apps.map((app) => claude(app, "GET", "/v1/sessions", null, 4000))]);
+    // Azaria's own list the same way (DGO-4534): a harness that does not answer held the whole list back, with no bound
+    const own = async () => {
+      let t; const late = new Promise((_, no) => { t = setTimeout(() => no(new Error("the harness did not answer in 4s")), 4000); });
+      try { return (await Promise.race([listSessions(false), late])).filter((s) => !s.stale && !(s.blank && !s.title)).map(azariaRow); } finally { clearTimeout(t); }
+    };
+    const [a, ...cs] = await Promise.allSettled([kept.list("azaria", own, fresh), ...apps.map((app) => kept.list(app.id, async () => {
+      const v = await claude(app, "GET", "/v1/sessions", null, 4000);
+      started(app, v?.sessions || []);
+      return (v?.sessions || []).filter((s) => !s.archived && !(s.blank && !s.title)).map((s) => claudeRow(s, app));
+    }, fresh))]);
     // a promise whose first message waited in the app's line, and that the line has started: the app's row names the
     // promise it came from, so it is listed under its own id from now on (bina-claude, DGO-2126) — and so is one whose
     // start may have been delivered, once the app has adopted the session it made (msg 2177)
-    apps.forEach((app, i) => {
-      if (cs[i].status !== "fulfilled") return;
-      for (const s of cs[i].value?.sessions || []) {
+    function started(app, list) {
+      for (const s of list) {
         if (typeof s.from !== "string" || resolvedTo.has(s.from) || !ID.test(String(s.id))) continue;
         const q = sending.get(s.from), lost = failedSend.get(s.from);
         if ((q && q.queued) || (lost && lost.maybe)) { resolve(s.from, s.id, app.id); sending.delete(s.from); failedSend.delete(s.from); }
       }
-    });
+    }
     const rows = [];
     // a conversation that started from a promise of this door says which (`from`): the screen moves the promise's pin,
     // draft and place to it, even when it was not the open conversation
     const fromOf = new Map([...resolvedTo].map(([pid, v]) => [v.id, pid]));
     const shelved = archived();
-    if (a.status === "fulfilled") for (const s of a.value) if (!s.stale && !(s.blank && !s.title)) rows.push({ ...azariaRow(s), archived: shelved.has(s.id) });
+    const { rows: mine, ...az } = a.value;                            // kept.list never rejects
+    for (const r of mine) rows.push({ ...r, archived: shelved.has(r.id) });
     const said = {};
     apps.forEach((app, i) => {
-      const c = cs[i];
-      if (c.status === "fulfilled") lastClaude.set(app.id, (c.value?.sessions || []).filter((s) => !s.archived && !(s.blank && !s.title)).map((s) => claudeRow(s, app)));
-      said[app.id] = c.status === "fulfilled" ? { ok: true } : { ok: false, error: c.reason?.message || "unavailable" };
-      for (const r of lastClaude.get(app.id) || []) { owner.set(r.id, app.id); rows.push(fromOf.has(r.id) ? { ...r, from: fromOf.get(r.id) } : r); }
+      const { rows: its, ...how } = cs[i].value;                      // kept.list never rejects
+      said[app.id] = how;
+      for (const r of its) { owner.set(r.id, app.id); rows.push(fromOf.has(r.id) ? { ...r, from: fromOf.get(r.id) } : r); }
     });
     // a conversation opened here whose first message is still being handed over (or was not): in the list at once
     for (const [pid, s] of sending) if (pid.startsWith("pending-") && !resolvedTo.has(pid)) rows.push(pendingRow(pid, s, false));
     for (const [pid, f] of failedSend) if (pid.startsWith("pending-") && !resolvedTo.has(pid) && !sending.has(pid)) rows.push(pendingRow(pid, { ...f, app: appOf(pid).id }, true));
     rows.sort((x, y) => String(y.updated_at || "").localeCompare(String(x.updated_at || "")));
+    // …and what is in them is kept ahead of their first open, one at a time, behind this answer
+    // (of an app whose own list came just now: a kept row does not know who is at work)
+    kept.warm(rows.filter((r) => r.engine === "claude" && !r.id.startsWith("pending-") && said[r.app]?.ok && !said[r.app].kept), (r) => tailOf(apps.find((x) => x.id === r.app) || apps[0], r.id, 400));
     return {
-      sessions: rows,
+      sessions: titles ? titles.say(rows) : rows,
       engines: {
-        azaria: a.status === "fulfilled" ? { ok: true } : { ok: false, error: a.reason?.message || "unavailable" },
+        azaria: az,
         claude: said[apps[0].id],                                   // the first app, as before instances
         claudes: said,
       },
     };
   }
 
-  async function models() {
+  // `here`: what a new conversation needs to open, and nothing of the linked offices — a first message waits for this
+  // answer, and eight offices over the internet stood in its way (0.7 s, 5 s when one is off; DGO-2907)
+  async function models(here = false) {
     let catalog = null;
     try { catalog = await rpc("session/modelCatalog", {}); } catch { /* the harness answers later */ }
+    const chosen = faces ? faces.read(catalog).catch(() => null) : null;     // the model of each face (faces.mjs)
     // the model the office picks of each provider when nobody named one (model-pick.mjs, DGO-3870): the screen's
     // fallback and a provider's card start there — never on the catalog's first, never on an open model like Gemma
     if (catalog && Array.isArray(catalog.groups)) {
@@ -625,16 +989,27 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     for (const g of (Array.isArray(catalog?.groups) ? catalog.groups : [])) if (LOCAL.test(g.id)) computers[g.id] = computerOf(office, g.id).name;
     // each Claude app's own menus (DGO-2575): its live model catalog, its run modes, and what its composer starts a new
     // conversation with — read from that app's door; one that does not answer leaves the screen its measured list
-    const apps = appsNow(), claudes = await claudeFacts(apps);
-    // the Claude Desktops of the linked offices: seen and opened here, never run from this office's door
-    const remote = await claudeFacts(remoteClaudeApps(office));
-    const menus = await Promise.all(apps.map((app, i) => (claudes[i].installed ? claude(app, "GET", "/v1/models", null, 5000).catch(() => null) : null)));
+    const apps = appsNow(), far = here ? [] : claudeFacts(remoteClaudeApps(office)), claudes = await claudeFacts(apps);
+    // (`far`: the Claude Desktops of the linked offices, asked beside these — seen and opened here, never run from this door)
+    const menus = await Promise.all(apps.map((app, i) => (claudes[i].installed && !claudes[i].slow ? claude(app, "GET", "/v1/models", null, 5000).catch(() => null) : null)));
     claudes.forEach((c, i) => { const m = menus[i]; if (m && Array.isArray(m.models) && m.models.length) { c.catalog = { models: withFacts({ models: m.models }).models, modes: m.modes || null }; c.composer = m.composer || null; } });
-    // the office's default engine (engine.mjs, GET/PUT /v1/engine; the owner, msg 1895): what a NEW conversation on
-    // this screen opens with when this device has not chosen one
-    let office_engine = null;
-    try { office_engine = officeEngine ? officeEngine() : null; } catch { office_engine = null; }
-    return { azaria: catalog, claude: claudes[0], claudes, remote_claudes: remote, computers, office_engine };
+    // a provider whose last turn was refused as it refuses every request, with none that ended well since, is shown as
+    // one that cannot be used now (refused.mjs, DGO-4358). It moves nobody: the model he chose stays his choice (DGO-4489)
+    if (refusals) catalog = refusals.forScreen(catalog);
+    return { azaria: catalog, claude: claudes[0], claudes, remote_claudes: await far, computers, faces: await chosen };
+  }
+
+  // THE MODEL OF ONE FACE OF AZARIA, or of them all (`default`), set from the settings (faces.mjs, DGO-4344)
+  const FACE_SAYS = { "no-app": ["יישום קלוד הזה לא נמצא בלשכה.", "This Claude app is not in this DGO."],
+                      model: ["המודל הזה לא זמין בלשכה.", "This model is not available in this DGO."],
+                      group: ["הקבוצה לא ענתה, והמודל שלה לא השתנה.", "The group did not answer, and its model did not change."] };
+  async function setFace(b) {
+    if (!faces) throw new UiError(501, L("אי אפשר לקבוע מודל כרגע.", "A model cannot be set right now."));
+    try { return { faces: await faces.set(b) }; }
+    catch (e) {
+      console.error(`[azaria] ui: the model of ${b?.face || "default"} was not set: ${e.message}`);
+      throw new UiError(e.status || 502, L(...(FACE_SAYS[e.code] || ["המודל לא נשמר.", "The model was not saved."])), e.code);
+    } finally { refreshList(true); }
   }
 
   // Azaria Live («עזריה לייב», DGO-4099): the Shabbat protocol as a standing feature — its switch, the 24-hour cycle
@@ -699,6 +1074,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     if (v.configured && !String(v.source || "").startsWith("office-vault:"))
       throw new UiError(409, L(`ל-${o.name} כבר יש מפתח שעובד, והוא נשאר כמו שהוא.`, `${o.name} already has a key that works, and it stays as it is.`));
     await rpc("credentials/set", { ref: o.ref, value: `vault:${o.connection}` });
+    refusals?.forgive(id, o.group);                                  // another key: what the old one was refused is not known of it
     return { id, connection: o.connection };
   }
 
@@ -717,7 +1093,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       throw new UiError(400, L("זה לא נראה כמו מפתח של ספק: מדביקים את המפתח עצמו, בשורה אחת.", "That does not look like a provider's key: paste the key itself, on one line."));
     try { await (vaultSet || vaultWrite)(o.connection, key); }
     catch (e) { throw e instanceof UiError ? e : new UiError(502, keyRefused()); }
-    try { await rpc("credentials/set", { ref: o.ref, value: `${VAULT_POINTER}${o.connection}` }); }
+    try { await rpc("credentials/set", { ref: o.ref, value: `${VAULT_POINTER}${o.connection}` }); refusals?.forgive(id, o.group); }
     catch { throw new UiError(502, L(`המפתח נשמר בסודות של הלשכה, אבל ${o.name} עוד לא הופנה אליו. אפשר לנסות שוב.`, `The key is saved in the office's secrets, but ${o.name} does not point to it yet. You can try again.`)); }
     let v = null;
     try { const d = await rpc("credentials/describe", { refs: [o.ref] }); v = ((d && (d.views || d)) || {})[o.ref] || null; }
@@ -730,7 +1106,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   // A window of the last `limit` events (fast, what a poll needs), or the WHOLE conversation (`ALL`): the
   // owner must be able to read a conversation from its first message (EXU-64 07:48). `more` says whether
   // earlier events exist beyond the window.
-  async function messages(id, limit, hint) {
+  async function messages(id, limit, hint, fresh = false) {
     if (engineOf(id) === "claude") {
       // what is happening to a message handed over in the background, said with the conversation
       let s = sending.get(id);
@@ -752,6 +1128,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
           if (s.gone >= 2) { f = failure({ code: "no-session" }, s.text); failedSend.set(id, f); }
           else if (lf && typeof lf.code === "string") { f = failure({ code: lf.code }, s.text); failedSend.set(id, f); }
           s = undefined;
+          carryOn(id);                                // the message the door holds behind it, now (msg 8572)
         } else if (waits) {                             // its place in the whole line, now
           const i = s.qid && Array.isArray(said.line) ? said.line.indexOf(s.qid) : -1;
           const at = i >= 0 && Array.isArray(said.line_places) ? Number(said.line_places[i]) : Number(said.line_place);
@@ -789,7 +1166,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
         // no app keeps this promise any more (it restarted, or a day went by): its start may have sent before it forgot
         else if (gone) {
           f = { at: Date.now(), text: words, code: "no-session", maybe: true,
-                error: L("יישום Claude כבר לא מכיר את השיחה הזאת — ייתכן שההודעה נשלחה לפני כן. בדקו ברשימה.",
+                error: L("יישום קלוד כבר לא מכיר את השיחה הזאת — ייתכן שההודעה נשלחה לפני כן. בדקו ברשימה.",
                          "The Claude app no longer knows this conversation — the message may have been sent before. Check the list.") };
           failedSend.set(id, f);
         }
@@ -800,18 +1177,23 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
           if (!said && !unreached.has(id)) unreached.set(id, Date.now());
         }
         else if (!said) { f = { at: Date.now(), text: words, code: "unknown", maybe: true, error: CLAUDE_SAYS.unknown }; failedSend.set(id, f); unreached.delete(id); }
+        // opened a moment ago for what is still on its way into it (a recording being heard): nothing was lost
+        else if (said.blank && !said.failed && held.has(id)) { /* it waits for its first words */ }
         else {
           // what the app says is kept (the list then carries the row, and every later read says the same)
           const code = typeof said.failed === "string" ? said.failed : (said.blank ? "never-started" : "unknown");
           f = { at: Date.now(), text: words, code,
-                error: code === "never-started" ? `${L("ההודעה לא הגיעה ליישום Claude.", "The message did not reach the Claude app.")} ${sentNothing()}` : (saysFor(code, said.refused) || CLAUDE_SAYS.unknown),
+                error: code === "never-started" ? `${L("ההודעה לא הגיעה ליישום קלוד.", "The message did not reach the Claude app.")} ${sentNothing()}` : (saysFor(code, said.refused) || CLAUDE_SAYS.unknown),
                 ...(code === "never-started" || UNSENT.has(code) ? {} : { maybe: true }) };
           failedSend.set(id, f);
         }
-        if (s && (real || f)) { sending.delete(id); s = undefined; }   // the line started it, or it will not go
+        if (s && (real || f)) { sending.delete(id); s = undefined; carryOn(id); }   // the line started it, or it will not go
       }
+      // a message the door holds behind one on its way (msg 8572): its number, said so the screen can say «בתור»
+      const behind = (waiting.get(id) || []).length;
       // `queued`: its place in the Claude app's line, while it waits there (the screen says «בתור» instead of «מעבירים»)
       const told = { ...(s || starting ? { sending: true } : {}), ...((s || starting) && place > 0 ? { queued: place } : {}),
+                     ...(behind > 0 ? { behind } : {}),
                      ...(f ? { failed: { error: f.error, text: f.text, at: f.at, ...(f.code ? { code: f.code } : {}), ...(f.maybe ? { maybe: true } : {}) } } : {}),
                      ...(real ? { resolved: real } : {}) };
       // a conversation not started yet has nothing to read in the app: what is happening to it is the answer
@@ -819,19 +1201,15 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       const read = real || id;
       let r;
       try {
-        r = await viaApp(read, hint, async (app) => {
-          if (limit >= ALL) {
-            // the door's parser keeps a conversation's last 3,000 events (bina-claude's KEEP): say so when reached
-            const events = await claudeAll(app, read);
-            return { id, engine: "claude", app: app.id, events, more: false, capped: events.length >= 2990 };
-          }
-          const m = await claude(app, "GET", `/v1/sessions/${encodeURIComponent(read)}/messages?limit=${limit}`);
-          // the context it uses rides with the read (DGO-2575): the door has just refreshed its parser, so the ring is there
-          // the moment the conversation opens. (The whole conversation's read needs none: the list's row carries it.)
-          return { id, engine: "claude", app: app.id, events: m?.events || [], more: !!m?.has_more,
-                   ...(m && typeof m === "object" && "context" in m ? { context: contextOf(m.context) } : {}),
-                   ...(Array.isArray(m?.line) && m.line.length ? { line: m.line, places: m.line_places } : {}) };
+        const ask = () => viaApp(read, hint, async (app) => {
+          if (limit < ALL) return { ...await tailOf(app, read, limit), id };
+          // the door's parser keeps a conversation's last 3,000 events (bina-claude's KEEP): say so when reached
+          const events = await claudeAll(app, read);
+          return { id, engine: "claude", app: app.id, events, more: false, capped: events.length >= 2990 };
         });
+        // a message on its way is followed by the app's own word only; the whole conversation is the app's to give
+        r = limit >= ALL || s || starting ? await ask() : await kept.read(read, ask, { fresh, limit });
+        if (r.kept) { delete r.line; delete r.places; Object.assign(r, { id, events: r.events.slice(-limit) }); }
       } catch (e) {
         // the app could not be read, but what happened to the message handed over is known: that is the answer
         // (without `events`, so the screen keeps what it shows)
@@ -849,7 +1227,20 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       return { ...read_, ...told };
     }
     const events = await snapshotEvents(id, limit);
+    keepGiven(id, events);
     return { id, engine: "azaria", events, more: limit < ALL && events.length >= limit };
+  }
+
+  // where each file he handed over is, by the event that said so: known from the last read, and asked once more when not
+  const givenAt = new Map();
+  function keepGiven(id, events) {
+    for (const e of events) if (e.type === "given") e.files.forEach((f, n) => givenAt.set(`${id}/${e.seq}/${n}`, f.path));
+    while (givenAt.size > 2000) givenAt.delete(givenAt.keys().next().value);
+  }
+  async function givenPath(id, seq, n) {
+    const key = `${id}/${Number(seq)}/${Number(n)}`;
+    if (!givenAt.has(key)) keepGiven(id, await snapshotEvents(id, ALL).catch(() => []));
+    return givenAt.get(key) || null;
   }
 
   // One message to Azaria: its text, the files attached to it (by the receipts their upload gave), and the
@@ -863,10 +1254,47 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     if (text) content.push({ type: "text", text });
     for (const r of receipts) content.push({ type: "file", receiptId: r });
     if (!content.length) throw new UiError(400, L("ההודעה ריקה", "The message is empty"));
-    await rpc("session/prompt", { request: { requestId: rid || randomUUID(), sessionId: id, mode: mode === "steer" ? "steer" : "queue", content, ...(tz ? { clientTimeZone: tz } : {}) } });
+    try {
+      await rpc("session/prompt", { request: { requestId: rid || randomUUID(), sessionId: id, mode: mode === "steer" ? "steer" : "queue", content, ...(tz ? { clientTimeZone: tz } : {}) } });
+    } catch (e) { throw noEyes(e) || e; }
+  }
+  // A picture on a model that takes none (DGO-3651): the harness refuses the prompt at its admission — `session/attachment-invalid`,
+  // «Model "<id>" does not support image input.» (dsh-api-session-controller; with plugins/image-reader, only when the same
+  // provider has no model that sees). Said as that, in his words and with the model's name, instead of «could not do that».
+  function noEyes(e) {
+    const m = e && e.code === "session/attachment-invalid" && /Model "([^"]+)" does not support image input/i.exec(String(e.message || ""));
+    if (!m) return null;
+    return new UiError(400, L(`המודל ${m[1]} לא רואה תמונות, ולכן ההודעה לא נשלחה. אפשר לבחור מודל שרואה תמונות ולשלוח שוב, או לשלוח בלי התמונה.`,
+                              `The model ${m[1]} cannot see pictures, so the message was not sent. Pick a model that sees pictures and send again, or send it without the picture.`), "no-image-input");
   }
   const receiptsOf = (b) => (Array.isArray(b.receipts) ? b.receipts.filter((r) => typeof r === "string" && r).slice(0, 20) : []);
   const tzOf = (b) => (typeof b.tz === "string" && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(b.tz) ? b.tz : null);
+
+  // A CONVERSATION THAT GOES ON WITH ANOTHER ENGINE (DGO-4344; the owner: «להחליף ספק באמצע סשן קיים»). A model of the same
+  // engine is switched in place (switchModel). Between Azaria's harness and a Claude app, or two Claude apps, no engine
+  // can take over another's conversation: the next message opens a new one there (`from`: the one it goes on from), and
+  // what was said comes with it — a note under his words, which the screen folds (app.js CARRIED). As much of its end as
+  // the engine's one message takes (the Claude app: toAzaria's limit), and the command that reads the rest.
+  const CARRIED = /\s*<previous-conversation\b[\s\S]*?<\/previous-conversation>/g;
+  async function withPrevious(text, b, toClaude) {
+    if (typeof b.from !== "string" || !ID.test(b.from) || text.startsWith("/")) return text;
+    const hint = typeof b.from_app === "string" ? b.from_app : null;
+    const r = await messages(b.from, 200, hint).catch(() => null), id = r?.resolved || b.from;
+    const log = `./dgo azaria ${engineOf(id) === "claude" ? `--app ${appOf(id, hint).id} ` : ""}log ${id}`;
+    const open = `<previous-conversation id="${id}">`, close = "</previous-conversation>";
+    const head = L(`השיחה הזאת ממשיכה שיחה קודמת, שעברה עכשיו למודל אחר. ממשיכים מאותה נקודה. כך היא הסתיימה (השיחה המלאה: ${log}):`,
+                   `This conversation goes on from an earlier one, which has just moved to another model. Go on from the same point. Its end (the whole of it: ${log}):`);
+    let chars = (toClaude ? 7600 - text.length : 24000) - open.length - head.length - close.length, lines = toClaude ? 90 - text.split("\n").length : 400;
+    const said = [];
+    if (chars < 0 || lines < 6) return text;                         // no room beside his own words: they go alone
+    for (const e of [...(r?.events || [])].reverse()) {
+      if ((e.type !== "user" && e.type !== "assistant") || (e.source && e.source !== "user") || !e.text || /^\s*</.test(e.text)) continue;
+      const line = `${e.type === "user" ? L("האדם", "The person") : L("עזריה", "Azaria")}: ${e.text.replace(CARRIED, "").replace(/\s+/g, " ").trim().slice(0, 1500)}`;
+      if ((chars -= line.length + 1) < 0 || (lines -= 1) < 0) break;
+      said.unshift(line);
+    }
+    return `${text}\n\n${open}\n${head}\n${said.join("\n")}\n${close}`;
+  }
 
   async function create(b) {
     const text = typeof b.text === "string" ? b.text.trim() : "";
@@ -875,7 +1303,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       // the Claude app it runs in: the one chosen (by its id, only one of this office's), else the first
       const apps = appsNow();
       const app = typeof b.app === "string" && b.app ? apps.find((a) => a.id === b.app) : apps[0];
-      if (!app) throw new UiError(404, L("יישום Claude הזה לא נמצא בלשכה.", "This Claude app is not in the office."));
+      if (!app) throw new UiError(404, L("יישום קלוד הזה לא נמצא בלשכה.", "This Claude app is not in this DGO."));
       // the conversation opens AT ONCE: the app gives a promise of one (`pending-…`) in milliseconds, and its first
       // message — which drives the app's own screen — starts it in the background, under the same id
       // (asking for a promise sends nothing: if the app does not answer, it is «not answering», never «not known»).
@@ -883,10 +1311,10 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       // first message goes (DGO-2575). `hold`: the files come first, then the message (send below).
       const r = await claude(app, "POST", "/v1/sessions", claudeSettingsOf(b), 15000).catch(() => { throw new UiError(502, CLAUDE_SAYS["no-app"], "no-app"); });
       const pid = typeof r?.id === "string" ? r.id : "";
-      if (!ID.test(pid)) throw new UiError(502, `${L("יישום Claude לא פתח שיחה.", "The Claude app did not open a conversation.")} ${sentNothing()}`);
+      if (!ID.test(pid)) throw new UiError(502, `${L("יישום קלוד לא פתח שיחה.", "The Claude app did not open a conversation.")} ${sentNothing()}`);
       owner.set(pid, app.id);
-      if (b.hold) return { id: pid, engine: "claude", app: app.id, held: true };
-      inBackground(app, pid, text, () => claude(app, "POST", `/v1/sessions/${encodeURIComponent(pid)}/messages`, { text, lane: OWNER }));
+      if (b.hold) { held.set(pid, Date.now()); return { id: pid, engine: "claude", app: app.id, held: true }; }
+      inBackground(app, pid, text, async () => claude(app, "POST", `/v1/sessions/${encodeURIComponent(pid)}/messages`, { text: toAzaria(await withPrevious(text, b, true)), lane: OWNER }));
       return { id: pid, engine: "claude", app: app.id, pending: true };
     }
     // `hold`: open the conversation without a message yet — its files are uploaded to it first
@@ -900,7 +1328,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       try { await selectFor(id, { provider: String(b.model.provider), model: String(b.model.model), ...(b.model.effort ? { effort: String(b.model.effort) } : {}) }); }
       catch (e) { await rpc("workspace/archiveSession", { request: { sessionId: id } }).catch(() => {}); throw e; }
     }
-    if (text) await promptAzaria(id, text, [], tzOf(b));
+    if (text) await promptAzaria(id, await withPrevious(text, b, false), [], tzOf(b));
     refreshList(true);
     return { id, engine: "azaria" };
   }
@@ -909,18 +1337,25 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     const text = typeof b.text === "string" ? b.text.trim() : "";
     const receipts = receiptsOf(b);
     if (engineOf(id) === "claude") {
-      if (b.mode === "steer") throw new UiError(400, L("הפרעה היא רק בשיחה של עזריה — ב-Claude אפשר להוסיף לתור ולעצור.", "Steering is only for Azaria's conversation — in Claude, queue or stop."));
+      if (b.mode === "steer") throw new UiError(400, L("הפרעה היא רק בשיחה של עזריה — בקלוד אפשר להוסיף לתור ולעצור.", "Steering is only for Azaria's conversation — in Claude, queue or stop."));
       if (!text && !receipts.length) throw new UiError(400, L("ההודעה ריקה", "The message is empty"));
       // accepted at once; handed to the app in the background (its read-back says how it went). Its files were taken
-      // by the app's door already (upload below): their receipts go with the text, and the app attaches them with
-      // its own «add files» before Return (DGO-2575)
-      const hint = typeof b.app === "string" ? b.app : null, target = realOf(id) || id;
-      if (sending.has(id) || sending.has(target)) throw new UiError(409, L("ההודעה הקודמת עוד נמסרת ל-Claude. אפשר לשלוח כשהיא נכנסת.", "The previous message is still being handed to Claude. You can send once it is in."));
+      // by the app's door already (upload below) and lie beside the app: the message names them (withFiles)
+      const hint = typeof b.app === "string" ? b.app : null, target = realOf(id) || id, tgt = realOf(target) || target;
+      // the message on its way is not a reason to refuse another (the owner, msg 8572: «תמיד צריך לאפשר לי… אין שום
+      // הגבלה על התור»): it waits in the door's line behind it and goes when it is in
+      // (what the conversation is called is asked when the message actually goes: a queued one may have started meanwhile)
       inBackground(appOf(target, hint), target, text || receipts.map((r) => r.split("/").pop()).join(", "),
-        () => viaApp(target, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(target)}/messages`, { text, lane: OWNER, ...(receipts.length ? { files: receipts } : {}) })));
-      return { accepted: true, id: target, background: true };
+        async () => {
+          const t = realOf(id) || realOf(target) || target;
+          const words = t.startsWith("pending-") ? toAzaria(await withPrevious(withFiles(text, receipts), b, true)) : withFiles(text, receipts);
+          return viaApp(t, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(t)}/messages`,
+            { text: words, lane: OWNER }));
+        });
+      const q = (waiting.get(target) || waiting.get(tgt) || []).length;
+      return { accepted: true, id: target, background: true, ...(q ? { queue: q } : {}) };
     } else {
-      await promptAzaria(id, text, receipts, tzOf(b), b.mode === "steer" ? "steer" : "queue", ridOf(b));
+      await promptAzaria(id, await withPrevious(text, b, false), receipts, tzOf(b), b.mode === "steer" ? "steer" : "queue", ridOf(b));
       refreshList(true);
       return { accepted: true, id, mode: b.mode === "steer" ? "steer" : "queue" };
     }
@@ -985,10 +1420,20 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY());
     const seq = Math.floor(Number(b.seq)), text = typeof b.text === "string" ? b.text.trim() : "";
     if (!(seq > 0) || !text) throw new UiError(400, L("בקשה לא תקינה", "An invalid request"));
+    // the message's pictures and files go on with it (DGO-3651): read from the store before anything opens, so one that is
+    // gone refuses the edit and never drops out of it unsaid
+    const kept = [];
+    for (const f of (Array.isArray(b.files) ? b.files : []).slice(0, 20)) {
+      const bytes = f && /^[a-f0-9]{64}$/.test(f.id || "") ? await storedBytes(f.id) || await storedFile(f.id) : null;
+      if (!bytes) throw new UiError(410, L("קובץ שצורף להודעה כבר לא שמור כאן, ולכן אי אפשר לערוך אותה.", "A file of this message is no longer kept here, so it cannot be edited."));
+      kept.push({ name: plainName(String(f.name || "file").slice(0, 180)), type: pictureType(bytes) || "", bytes });
+    }
     const v = await rpc("session/fork", { request: { sessionId: id, atSeq: seq - 1 } });
     const fork = v?.sessionId || v;
     if (typeof fork !== "string") throw new UiError(502, L("עזריה לא הצליח לפתוח את הגרסה החדשה של השיחה.", "Azaria could not open the new version of the conversation."));
-    await promptAzaria(fork, text, [], tzOf(b));
+    const receipts = [];
+    for (const f of kept) receipts.push((await upload(fork, f.name, f.type, f.bytes)).receipt);
+    await promptAzaria(fork, text, receipts, tzOf(b));
     refreshList(true);
     return { id: fork, engine: "azaria", forked_from: id };
   }
@@ -1013,39 +1458,82 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     const answers = Array.isArray(b.answers) ? b.answers.map((a) => ({ id: String(a.id), selected: Array.isArray(a.selected) ? a.selected.map(String) : [],
       ...(typeof a.custom === "string" && a.custom.trim() ? { custom: a.custom.trim() } : {}) })) : [];
     if (!callId || !answers.length) throw new UiError(400, L("לא נבחרה תשובה", "No answer was chosen"));
-    const ok = await rpc("userQuestions/answer", { agent: id, callId, answer: { answers } });
+    // `agentId` is the parameter's wire name (dsh-user-questions typert.host.js: name `agent`, wire `agentId`), as on
+    // every other agent-scoped call here; `agent` was refused by the strict schema — never seen while the tool ran
+    // legacy and no question ever reached this screen (DGO-4371)
+    const ok = await rpc("userQuestions/answer", { agentId: id, callId, answer: { answers } });
     if (ok === false) throw new UiError(409, L("עזריה עוד מחכה לתשובה במסך אחר, או שהשאלה כבר נסגרה. נסו שוב בעוד רגע.", "Azaria is still waiting for an answer on another screen, or the question was already closed. Try again in a moment."));
     refreshList(true);
     return { accepted: true, id };
+  }
+
+  // the body of an upload, up to its limit
+  async function bodyOf(req) {
+    const parts = [];
+    let size = 0;
+    for await (const chunk of req) { size += chunk.length; if (size > MAX_UPLOAD) throw new UiError(413, L("הקובץ גדול מדי (עד 25MB).", "The file is too large (up to 25MB).")); parts.push(chunk); }
+    if (!size) throw new UiError(400, L("הקובץ ריק", "The file is empty"));
+    return Buffer.concat(parts);
   }
 
   // A file the person attached, uploaded to Azaria's conversation before the message that carries it.
   async function uploadFile(req, id, q) {
     const name = String(q.get("name") || "file").slice(0, 180).replace(/[\\/\0]/g, "_");
     const mediaType = /^[a-z]+\/[a-z0-9.+-]+$/i.test(q.get("type") || "") ? q.get("type") : "";
-    const parts = [];
-    let size = 0;
-    for await (const chunk of req) { size += chunk.length; if (size > MAX_UPLOAD) throw new UiError(413, L("הקובץ גדול מדי (עד 25MB).", "The file is too large (up to 25MB).")); parts.push(chunk); }
-    if (!size) throw new UiError(400, L("הקובץ ריק", "The file is empty"));
+    return keepFile(id, name, mediaType, await bodyOf(req), q.get("app"));
+  }
+  async function keepFile(id, name, mediaType, bytes, app) {
     if (engineOf(id) === "claude") {
       // a file for a Claude conversation is kept by its app's door, beside the app, until the message that carries it
       // attaches it with the app's own «add files» (DGO-2575); its receipt is the door's
-      const hint = q.get("app"), target = realOf(id) || id;
-      const r = await viaApp(target, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(target)}/upload?${new URLSearchParams({ name })}`, Buffer.concat(parts), 60000));
-      if (!r || typeof r.receipt !== "string") throw new UiError(502, L("יישום Claude לא קיבל את הקובץ.", "The Claude app did not take the file."));
+      const target = realOf(id) || id;
+      const r = await viaApp(target, app || null, (one) => claude(one, "POST", `/v1/sessions/${encodeURIComponent(target)}/upload?${new URLSearchParams({ name: plainName(name) })}`, bytes, 60000));
+      if (!r || typeof r.receipt !== "string") throw new UiError(502, L("יישום קלוד לא קיבל את הקובץ.", "The Claude app did not take the file."));
+      await keepClaudePicture(r.receipt, bytes);
       return { receipt: r.receipt, name };
     }
-    return upload(id, name, mediaType, Buffer.concat(parts));
+    return upload(id, name, mediaType, bytes);
+  }
+
+  // A recording from the bubble on the phone's home (DGO-3816; hear.mjs): heard here, and sent into its conversation.
+  // (an error's own words reach him only where they were written for him: a UiError's)
+  const forPerson = (p) => Promise.resolve(p).catch((e) => { throw e instanceof UiError ? Object.assign(e, { said: e.message }) : e; });
+  const hear = createHear({
+    url: (process.env.SPEECH_URL || "http://hear:8987").replace(/\/+$/, ""), language: process.env.VOICE_LANGUAGE || "he",
+    spoke: process.env.DSH_HOME ? path.join(process.env.DSH_HOME, "spoke.json") : "",
+    send: (id, b) => forPerson(send(id, b)),
+    upload: async (id, name, type, bytes, app) => (await forPerson(keepFile(id, name, type, bytes, app))).receipt,
+    words: { failed: L("עזריה לא ענה כרגע. אפשר לשלוח שוב.", "Azaria did not answer just now. You can send it again."),
+             mark: (video) => (video ? "🎥" : "🎤"),
+             unheard: (video) => (video ? L("סרטון. הדיבור שבו לא תומלל.", "A video. Its speech was not transcribed.")
+                                        : L("הקלטה קולית. היא לא תומללה, והיא מצורפת כקובץ.", "A voice recording. It was not transcribed, and is attached as a file.")) },
+  });
+  // Is what he said, or wrote, one plain thing for the phone to do (acts.mjs)? The bar on the phone does it itself.
+  async function actAsked(req, q) {
+    if (/^application\/json\b/i.test(headerOf(req, "content-type"))) {
+      const text = String((await readJson(req)).text || "").slice(0, 500);
+      return { text, act: actOf(text) };
+    }
+    return hear.act(await bodyOf(req), /^audio\/[a-z0-9.+-]+$/i.test(q.get("type") || "") ? q.get("type") : "audio/webm");
+  }
+  async function voice(req, id, q) {
+    const bytes = await bodyOf(req);
+    const type = /^audio\/[a-z0-9.+-]+$/i.test(q.get("type") || "") ? q.get("type") : "audio/webm";
+    const rid = ridOf({ rid: q.get("rid") });
+    if (!rid) throw new UiError(400, L("בקשה לא תקינה", "An invalid request"));
+    return hear.take(id, bytes, { rid, type, receipts: receiptsOf({ receipts: q.getAll("receipt") }), tz: tzOf({ tz: q.get("tz") }),
+                                  app: q.get("app"), video: q.get("video") === "1", from: q.get("from"), from_app: q.get("from_app") });
   }
 
   // A conversation's own name, and putting it away (the harness archives; it has no delete) or back. These are
   // the harness's: a Claude conversation is renamed and archived in the official app itself.
-  const AZARIA_ONLY = () => L("את זה עושים לשיחת Claude ביישום הרשמי.", "For a Claude conversation, that is done in the official app.");
+  const AZARIA_ONLY = () => L("את זה עושים לשיחת קלוד ביישום הרשמי.", "For a Claude conversation, that is done in the official app.");
   async function rename(id, b) {
     if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY());
     const title = typeof b.title === "string" ? b.title.trim().slice(0, 120) : "";
     if (!title) throw new UiError(400, L("השם ריק", "The name is empty"));
     await rpc("session/rename", { request: { sessionId: id, title } });
+    if (titles) titles.own(id, title);
     refreshList(true);
     return { id, title };
   }
@@ -1082,12 +1570,26 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   async function cancel(id, hint) {
     if (engineOf(id) === "claude") {
       const t = realOf(id) || id;
-      // what a refused stop means is not what a refused message means («send again» would be wrong here)
-      if (sending.has(id) || sending.has(t)) throw new UiError(409, L("ההודעה עוד נמסרת ל-Claude — אפשר לעצור כשהיא נכנסת.", "The message is still being handed to Claude — you can stop once it is in."), "handing");
-      await viaApp(t, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(t)}/cancel`, {})).catch((e) => {
-        if (e instanceof UiError && CANCEL_SAYS[e.code]) throw new UiError(e.status === 504 ? 504 : 409, CANCEL_SAYS[e.code], e.code);
-        throw e;
-      });
+      // A stop is ALWAYS taken (the owner, msg 8572): what the door held for this conversation is dropped, not sent
+      // after his stop. A message still being handed over reaches the app a moment later — the stop goes to the app
+      // right behind it, in the app's own line, and is answered as taken now, never refused.
+      waiting.delete(id); waiting.delete(t);
+      const stop = () => {
+        const x = realOf(id) || realOf(t) || t;
+        return viaApp(x, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(x)}/cancel`, {})).catch((e) => {
+          if (e instanceof UiError && CANCEL_SAYS[e.code]) throw new UiError(e.status === 504 ? 504 : 409, CANCEL_SAYS[e.code], e.code);
+          throw e;
+        });
+      };
+      if (sending.has(id) || sending.has(t)) {
+        const app = appOf(t, hint);
+        lanes.set(app.id, (lanes.get(app.id) || Promise.resolve()).catch(() => {}).then(() => stop().catch((e) => {
+          console.error(`azaria: ${t} — a stop behind a hand-over was refused (${e.message})`);
+        })));
+        refreshList(true);
+        return { accepted: true, id: t, stopping: true };
+      }
+      await stop();
     }
     else { await rpc("session/cancel", { request: { sessionId: id } }); refreshList(true); }
     return { accepted: true, id };
@@ -1114,7 +1616,8 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       if (r.status === 401) claudeTokens.delete(app.id);
       if (!r.ok || !r.body) { res.writeHead(502, { "content-type": "text/plain; charset=utf-8" }); res.end(); return; }
       res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive", "x-accel-buffering": "no" });
-      for await (const chunk of r.body) res.write(chunk);
+      const written = streamAsWritten();
+      for await (const chunk of r.body) { const out = written(chunk); if (out) res.write(out); }
     } catch { /* the reader went away, or the door did: the screen reopens from its last event */ }
     try { res.end(); } catch { /* closed */ }
   }
@@ -1127,15 +1630,28 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     try { return size ? JSON.parse(Buffer.concat(parts).toString("utf8")) : {}; } catch { throw new UiError(400, L("בקשה לא תקינה", "An invalid request")); }
   }
 
-  function serveFile(res, name) {
+  const packed = new Map();
+  async function serveFile(req, res, name) {
     const file = path.join(WEB, name);
     if (!existsSync(file)) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }); res.end("not found"); return; }
-    res.writeHead(200, { "content-type": FILES[name], "cache-control": "no-cache", "x-content-type-options": "nosniff" });
-    res.end(name === "index.html" ? pageHTML(readFileSync(file, "utf8")) : readFileSync(file));
+    // the screen's own files, packed, with a mark: 380 KB of it were sent whole at every opening (DGO-4140)
+    // …and by a name that says which copy it is (DGO-4534): the page asks for `app/app.js?v=<its mark>`, and the phone
+    // keeps that copy for good and asks nothing. Only the page itself is asked for again, and it names the new ones
+    const tagOf = (b) => createHash("sha1").update(b).digest("base64url");
+    const body = name !== "index.html" ? readFileSync(file) : pageHTML(readFileSync(file, "utf8"), String(req.headers[EDGE] || "").trim())
+      .replace(/((?:src|href)=")app\/([\w./-]+)(")/g, (all, a, f, z) => (f in FILES && existsSync(path.join(WEB, f)) ? `${a}app/${f}?v=${tagOf(readFileSync(path.join(WEB, f)))}${z}` : all));
+    const tag = tagOf(body);
+    const named = name !== "index.html" && new URL(req.url, "http://x").searchParams.get("v") === tag;
+    const head = { "content-type": FILES[name], "cache-control": named ? "private, max-age=31536000, immutable" : "no-cache", "x-content-type-options": "nosniff", etag: `"${tag}"`, vary: "accept-encoding" };
+    if (String(req.headers["if-none-match"] || "").includes(tag)) { res.writeHead(304, head); res.end(); return; }
+    const zip = /\bgzip\b/.test(req.headers["accept-encoding"] || "") && /^text\/|javascript|json|svg/.test(FILES[name]);
+    if (zip && packed.get(name)?.tag !== tag) packed.set(name, { tag, body: await promisify(gzip)(body, { level: 6 }) });
+    res.writeHead(200, zip ? { ...head, "content-encoding": "gzip" } : head);
+    res.end(zip ? packed.get(name).body : body);
   }
 
   /** The screen and its door. Answers null when the path is not the screen's (agent.v1 goes on). */
-  return async function handle(req, res, p, q) {
+  async function handle(req, res, p, q) {
     const isUi = p === "/" || p === "/index.html" || p.startsWith("/app/") || p === "/ui" || p.startsWith("/ui/");
     if (!isUi) return null;
     if (!(await peerAllowed(req))) {
@@ -1154,11 +1670,18 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       res.end(JSON.stringify({ error: "not from this page" }));
       return true;
     }
-    if (req.method === "GET" && (p === "/" || p === "/index.html")) { serveFile(res, "index.html"); return true; }
+    if (req.method === "GET" && (p === "/" || p === "/index.html")) { await serveFile(req, res, "index.html"); return true; }
     if (req.method === "GET" && p.startsWith("/app/")) {
       const name = p.slice(5);
       if (!(name in FILES) || name === "index.html") { res.writeHead(404); res.end(); return true; }
-      serveFile(res, name);
+      await serveFile(req, res, name);
+      return true;
+    }
+    const pic = PICTURE_ID.exec(p);
+    if (pic && req.method === "GET") { await servePicture(res, pic[1], q.has("small")); return true; }
+    const given = GIVEN.exec(p);
+    if (given && (req.method === "GET" || req.method === "HEAD") && ID.test(given[1])) {
+      await serveGiven(req, res, await givenPath(given[1], given[2], given[3]), q.has("small"));
       return true;
     }
     const live = /^\/ui\/sessions\/([^/]+)\/stream$/.exec(p);
@@ -1169,8 +1692,10 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     let status = 200, payload;
     try {
       const parts = p.split("/").filter(Boolean).slice(1);          // after "ui"
-      if (req.method === "GET" && parts[0] === "sessions" && parts.length === 1) payload = await sessions();
-      else if (req.method === "GET" && parts[0] === "models" && parts.length === 1) payload = await models();
+      if (req.method === "GET" && parts[0] === "sessions" && parts.length === 1) payload = await sessions(q.get("fresh") === "1");
+      else if (req.method === "GET" && parts[0] === "models" && parts.length === 1) payload = await models(q.get("here") === "1");
+      else if (req.method === "POST" && parts[0] === "model" && parts.length === 1) payload = await setFace(await readJson(req));
+      else if (req.method === "GET" && parts[0] === "model" && parts.length === 1) payload = { faces: faces ? await faces.read() : null };
       else if (req.method === "GET" && parts[0] === "providers" && parts.length === 1) payload = await providers();
       else if (req.method === "GET" && parts[0] === "live" && parts.length === 1) payload = await liveRun(["status", "--json"]);
       else if (req.method === "POST" && parts[0] === "live" && parts.length === 1)
@@ -1183,25 +1708,29 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       // a new key for a provider: the body is the key, the answer is only where it now lives (setKey)
       else if (req.method === "POST" && parts[0] === "providers" && parts.length === 3 && parts[2] === "key" && ID.test(parts[1]))
         payload = await setKey(parts[1], await readJson(req));
+      else if (req.method === "POST" && parts[0] === "hear" && parts[1] === "warm" && parts.length === 2) { payload = hear.warm(); status = 202; }
+      else if (req.method === "POST" && parts[0] === "hear" && parts[1] === "act" && parts.length === 2) payload = await actAsked(req, q);
       else if (req.method === "POST" && parts[0] === "sessions" && parts.length === 1) { payload = await create(await readJson(req)); status = 201; }
       else if (parts[0] === "sessions" && parts.length === 3 && ID.test(parts[1])) {
         const id = parts[1];
         if (req.method === "GET" && parts[2] === "messages") {
           const lim = q.get("limit") === "all" ? ALL : Math.max(1, Math.min(500, Math.floor(Number(q.get("limit"))) || 200));
-          payload = await messages(id, lim, q.get("app"));
+          payload = await messages(id, lim, q.get("app"), q.get("fresh") === "1");
         }
         else if (req.method === "POST" && parts[2] === "messages") { payload = await send(id, await readJson(req)); status = 202; }
         else if (req.method === "POST" && parts[2] === "queue") { const cb = await readJson(req); payload = await queueAction(id, cb.item_id, cb); status = 202; }
         else if (req.method === "POST" && parts[2] === "cancel") { const cb = await readJson(req).catch(() => ({})); payload = await cancel(id, typeof cb.app === "string" ? cb.app : null); status = 202; }
         else if (req.method === "POST" && parts[2] === "model") payload = await switchModel(id, await readJson(req));
         else if (req.method === "POST" && parts[2] === "mode") {
-          if (engineOf(id) !== "claude") throw new UiError(501, L("מצב ריצה יש לשיחת Claude", "Only a Claude conversation has a run mode"));
+          if (engineOf(id) !== "claude") throw new UiError(501, L("מצב ריצה יש לשיחת קלוד", "Only a Claude conversation has a run mode"));
           payload = await claudeSet(id, await readJson(req), "mode");
         }
         else if (req.method === "POST" && parts[2] === "rename") payload = await rename(id, await readJson(req));
         else if (req.method === "POST" && parts[2] === "answer") payload = await answer(id, await readJson(req));
         else if (req.method === "POST" && parts[2] === "retry") { await readJson(req).catch(() => ({})); payload = await retry(id); status = 202; }
         else if (req.method === "POST" && parts[2] === "edit") { payload = await edit(id, await readJson(req)); status = 201; }
+        else if (req.method === "POST" && parts[2] === "voice") { payload = await voice(req, id, q); status = 202; }
+        else if (req.method === "GET" && parts[2] === "voice") payload = hear.state(q.get("rid")) || { state: "unknown" };
         else if (req.method === "POST" && parts[2] === "upload") { payload = await uploadFile(req, id, q); status = 201; }
         else if (req.method === "POST" && (parts[2] === "archive" || parts[2] === "unarchive")) {
           await readJson(req).catch(() => ({}));
@@ -1213,10 +1742,26 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       status = e instanceof UiError ? e.status : (e.status || 502);
       // the harness's own words (English, a code) go to the log; the person reads what it means
       if (!(e instanceof UiError)) console.error(`[azaria] ui: ${req.method} ${p}: ${e && (e.code || "")} ${e && e.message}`);
-      payload = { error: e instanceof UiError ? e.message : L("עזריה לא הצליח לבצע את זה כרגע. אפשר לנסות שוב.", "Azaria could not do that right now. You can try again.") };
+      payload = { error: e instanceof UiError ? e.message : L("עזריה לא הצליח לבצע את זה כרגע. אפשר לנסות שוב.", "Azaria could not do that right now. You can try again."),
+                  ...(e instanceof UiError && e.code ? { code: e.code } : {}) };      // the screen acts on it (DGO-3651: «no-image-input»)
     }
-    res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-    res.end(JSON.stringify(payload));
+    // The screen asks for its list every few seconds: an answer it already holds is said in one word (304), and a long
+    // one is packed — 1,168 conversations were 793 KB, again and again, on a phone (DGO-4140).
+    const head = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+    let body = JSON.stringify(payload);
+    if (req.method === "GET" && status === 200) {
+      const tag = createHash("sha1").update(body).digest("base64url");
+      head.etag = `"${tag}"`;
+      if (String(req.headers["if-none-match"] || "").includes(tag)) { res.writeHead(304, head); res.end(); return true; }
+    }
+    if (body.length > 4096 && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) {
+      body = await promisify(gzip)(body, { level: 4 });
+      Object.assign(head, { "content-encoding": "gzip", vary: "accept-encoding" });
+    }
+    res.writeHead(status, head);
+    res.end(body);
     return true;
-  };
+  }
+  // `named`: a name a person gave outside this screen (`dgo azaria rename`) stands too
+  return Object.assign(handle, { named: (id, title) => titles && titles.own(id, title), opening: claudeOpening });
 }

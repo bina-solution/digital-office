@@ -317,7 +317,9 @@ def resolved(mid, provider):
 def judge(edge, declared, sso_on=False):
     """{bucket: [router]}: signed, nothing, fenced, doors, declared, open, dropped."""
     out = {k: [] for k in ("signed", "nothing", "fenced", "doors", "declared", "open", "dropped")}
-    file_sign_in = {m for m in SIGN_IN_FILE if m not in edge.definers} if sso_on else set()
+    # the name is a chain, and `<name>-asks` behind it does the asking (DGO-2989): another file's definition of either is no sign-in
+    file_sign_in = {m for m in SIGN_IN_FILE
+                    if not {m, m.replace("@", "-asks@")} & set(edge.definers)} if sso_on else set()
     sign_in = file_sign_in | {m for m in SIGN_IN_LAN if edge.definers.get(m) == {LAN_SIGNIN_SERVICE}}
     by_router = {d[7:] for d in declared if d.startswith("router:")}
     for r in edge.routers:

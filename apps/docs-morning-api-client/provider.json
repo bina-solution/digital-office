@@ -1,0 +1,25 @@
+{
+  "for": "accounting",
+  "id": "morning",
+  "kind": "external",
+  "service": "https://www.greeninvoice.co.il",
+  "why_external": "morning issues the business's tax documents under its own licence and numbering; it is a service, not software the DGO can run: the app bridges its API",
+  "docs": "https://www.greeninvoice.co.il/api-docs/",
+  "ladder": [
+    {
+      "rung": "official-api",
+      "state": "in-use",
+      "evidence": "morning's published OpenAPI document, read 2026-12-24: OAuth client credentials at /idp/v1/oauth/token, then documents, clients, expenses and payments under /api/v1 (morning.py is the only file that speaks it). Tried against a made-up morning built from that document (test_morning.py). NOT yet proven on a live account: no DGO holds a morning key (2026-12-24)"
+    },
+    {
+      "rung": "webapp-api",
+      "state": "not-needed",
+      "evidence": "the official API covers every action this app offers"
+    },
+    {
+      "rung": "browser",
+      "state": "not-needed",
+      "evidence": "the official API covers every action this app offers"
+    }
+  ]
+}

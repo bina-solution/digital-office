@@ -480,6 +480,76 @@ class DriveProvider:
         return _shaped(self._get("/api/fs", {"path": ref["path"]}), dict, "the drive")
 
 
+class MorningProvider:
+    """`morning`: the documents the business issued at morning (חשבונית ירוקה), read from the DGO's own client of it,
+    `docs-morning-api-client` (DGO-4051; interface docs-provider.v1). Everything stands in the one list beside the
+    ledger's and INDOX's, so «הנהלת חשבונות» books it like any other. Only the business's real account is read: a trial
+    account's documents are not the business's. morning knows no draft: whatever it lists was issued. It cancels a
+    document only by another one, which it lists too, so both are booked and they come to zero (accounting's sync.py)."""
+    id, direction, title = "morning", "out", "המסמכים שהעסק הנפיק במורנינג"
+    PAGE = 100
+
+    def __init__(self, base: str):
+        self.c = ReadOnlyClient(base)
+
+    def _data(self, path: str, params: dict | None = None):
+        got = _shaped(self.c.get(path, params), dict, "morning's client")
+        return _shaped(got.get("data"), dict, "morning's client")
+
+    def ping(self):
+        s = self._data("/api/status")
+        check = s.get("check") or {}
+        if not check.get("ok"):
+            raise ConnectionError(f"morning: {check.get('state') or 'no answer'} — {check.get('error') or ''}")
+        if s.get("environment") != "production":
+            raise ConnectionError("מורנינג מחובר לחשבון ניסיון; המסמכים שלו אינם של העסק ולא נכנסים לרשימה")
+
+    def rev(self) -> str:
+        """How many documents, and the newest of them: a new one moves it (a cancellation is a new one). Whether an
+        invoice was closed since is read by the day's whole read."""
+        self.ping()
+        got = self._data("/api/documents", {"n": 1})
+        newest = (got.get("rows") or [{}])[0]
+        return f"{got.get('total')}|{newest.get('id')}|{newest.get('status')}"
+
+    def pages(self):
+        self.ping()
+        prev, page, total, seen = set(), 1, 0, set()
+        while True:
+            got = self._data("/api/documents", {"n": self.PAGE, "page": page})
+            rows = [self._row(d) for d in got.get("rows") or []]
+            if rows:
+                prev, total = _not_again(rows, prev, "morning"), total + len(rows)
+                if total > MAX_ROWS:
+                    raise ConnectionError(f"morning listed over {MAX_ROWS} documents — stopped")
+                seen |= {r["id"] for r in rows}
+                yield rows
+            page += 1
+            if not rows or page > int(got.get("pages") or 1):
+                break
+        if len(seen) < int(got.get("total") or 0):      # its order within one day is not promised: a row between two pages is
+            raise ConnectionError(f"morning says {got['total']} documents and listed {len(seen)}: read again")      # not a row that is gone
+
+    @staticmethod
+    def _row(d: dict) -> dict:
+        """What cancels a document is the same kind of document taken back, so its sum is below zero, whatever sign morning
+        lists it with; a credit note alone says so by its kind. A CANCELLED credit note has no opposite in the books' rules:
+        it names nobody who cancelled it, and is held for a person."""
+        credit = d.get("type") == "CREDIT_NOTE"
+        def sum_of(k): return (lambda v: -abs(v) if v is not None and d.get("status") == "cancels" and not credit else v)(_num(d.get(k)))
+        return {"id": f"morning:{d['id']}", "provider": "morning", "direction": "out", "type": d.get("type") or "UNKNOWN",
+                "number": str(d.get("number") or ""), "date": first_date(d.get("date")), "party": (d.get("client") or {}).get("name") or "",
+                "total": sum_of("total"), "vat": sum_of("vat"), "currency": d.get("currency") or "ILS",
+                "allocation_number": d.get("allocation") or "", "state": "cancelled" if d.get("cancelled") else "issued", "needs": "",
+                "cancelled_by": "morning" if d.get("cancelled") and not credit else None, "ref": {"id": str(d["id"])}}
+
+    def event_kind(self, row: dict) -> str | None:
+        return "document.issued" if row.get("state") == "issued" else None
+
+    def document(self, ref: dict) -> dict:
+        return self._data(f"/api/documents/{urllib.parse.quote(ref['id'])}")
+
+
 def _num(v):
     try:
         return round(float(v), 2) if v not in (None, "") else None
@@ -487,7 +557,7 @@ def _num(v):
         return None
 
 
-PROVIDERS = ("local", "indox", "drive")
+PROVIDERS = ("local", "indox", "drive", "morning")
 
 
 def make(provider_id: str, env=os.environ):
@@ -499,6 +569,8 @@ def make(provider_id: str, env=os.environ):
     if provider_id == "drive":
         return DriveProvider(env.get("DOCUMENTS_DRIVE_URL", "http://drive:8975"), env.get("DOCUMENTS_DRIVE_ROOTS", ""),
                              env.get("DOCUMENTS_DRIVE_PROFILE", ""))
+    if provider_id == "morning":
+        return MorningProvider(env.get("DOCUMENTS_MORNING_URL", "http://docs-morning-api-client:8965"))
     raise Refused(f"אין ספק מסמכים בשם «{provider_id}» (יש: {', '.join(PROVIDERS)})", 404)
 
 

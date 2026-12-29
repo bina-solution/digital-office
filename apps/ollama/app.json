@@ -27,7 +27,7 @@
   ],
   "ops": [
     {"id": "models", "method": "GET", "path": "/api/tags", "access": "read", "verb": "models",
-     "summary": {"he": "המודלים שהלשכה מחזיקה, וגודלם", "en": "the models this office holds, with their sizes"}},
+     "summary": {"he": "המודלים שהלשכה מחזיקה, וגודלם", "en": "the models this DGO holds, with their sizes"}},
     {"id": "loaded", "method": "GET", "path": "/api/ps", "access": "read", "verb": "loaded",
      "summary": {"he": "המודלים שבזיכרון עכשיו", "en": "the models in memory now"}},
     {"id": "show", "method": "POST", "path": "/api/show", "access": "read", "verb": "show",

@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {"run": "test_acme_mode.py", "he": "קובץ התעודות סגור לכל השאר"},
+    {"run": "test_edge_gzip.py", "he": "הקבצים של כל מסך עוברים דחוסים"},
+    {"run": "test_edge_network.py", "he": "כל יישום נפתח דרך הכניסה הראשית"},
+    {"run": "test_forward_auth_trust.py", "he": "אי אפשר להתחזות למישהו מבחוץ"},
+    {"run": "test_local_names.py", "he": "כתובת פנימית לא נפתחת מבחוץ"},
+    {"run": "test_neighbours.py", "he": "שתי לשכות על שרת אחד נשארות נפרדות"},
+    {"run": "test_one_certificate.py", "he": "תעודה ישנה לא מוגשת במקום התעודה האחת"},
+    {"run": "test_socket_proxy.py", "he": "הכניסה הראשית רק קוראת, ולא משנה כלום"}
+  ]
+}

@@ -20,6 +20,8 @@ services:
       # an app that feeds a calendar of its own writes with it; minted per office (scripts/env-secrets.py)
       - CALENDAR_API_TOKEN=${CALENDAR_API_TOKEN:-}
       - TZ=${CALENDAR_TZ:-Asia/Jerusalem}
+      # which of the business's own DGOs this one is: only theirs are read for their apps' calendars (feeds.py)
+      - DGO_OFFICE_ID=${DGO_OFFICE_ID:-}
     volumes:
       # the entries and what their wakes came to (data.on_uninstall: keep), and `shabbat-start`, which the office's run
       # clock reads there (scripts/shabbat.py, «An app asks for a run»)

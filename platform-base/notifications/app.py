@@ -813,6 +813,15 @@ def index():
     return send_from_directory(app.static_folder, "index.html")
 
 
+# the page names its scripts and styles by their content, and the browser keeps those a year (DGO-4402). Mounted like flowpub;
+# without it they are asked about on every opening, as before.
+try:
+    import asset_version
+    asset_version.flask(app, "static", pages={"index"})
+except Exception as _e:            # not mounted, or broken: the app starts all the same, and says so
+    print("[notifications] its files are asked for on every opening:", _e, file=_sys.stderr, flush=True)
+
+
 # Start the poller exactly once. Under gunicorn this is invoked from post_worker_init
 # with a SINGLE worker, so only one poll loop ever runs (no dedupe race).
 def start_poller():

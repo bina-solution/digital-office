@@ -103,17 +103,30 @@
       [300],
       [420, "io", { la: -90, lf: -90, ra: 90, rf: 90, rx: 0, ry: 0, x: 0 }]
     ] },
-    // seen from the side, and both legs as one, both arms as one: four lines read at a size where eight are a blot
-    { id: "hug", back: 520, keys: [                        // sitting, hugging his knees
-      // down through a squat, feet where they stand
-      [360, "io", { up: -1.15, x: -0.38, lx: 0.45, rx: 0.45, sp: 14, la: 50, lf: 58, ra: 50, rf: 58 }],
-      [400, "io", { up: -2.27, x: -0.75, lx: 0.75, rx: 0.75, sp: 20, hd: 24, la: 55, lf: -15, ra: 55, rf: -15 }],
-      [300],
-      [520, "io", { sp: 27, hd: 34 }], [520, "io", { sp: 19, hd: 22 }],
-      [520, "io", { sp: 27, hd: 34 }], [520, "io", { sp: 20, hd: 24 }],
+    // seen from the front, and OPEN: the legs are one flat base and the arms are held wide with the palms up, so there is
+    // air between every line (arms closed on the body are a blot at this size: DGO-4338). He tries to meditate, and it
+    // works: he rises off the floor, looks down, drops, and takes the pose again as if nothing happened. It stands in
+    // the place of «hugging his knees» (DGO-4337; the owner, msg 8937)
+    { id: "meditate", back: 460, keys: [
+      // down through a plié: the feet stay, the knees open to the sides
+      [340, "io", { up: -1.0, rk: -1, la: -24, lf: -30, ra: 24, rf: 30 }],
+      [420, "io", { up: -2.0, la: -50, lf: -112, ra: 50, rf: 112 }],
+      [160],
+      // a breath: the chest rises and the hands with it
+      [480, "io", { up: -1.9, la: -58, lf: -122, ra: 58, rf: 122 }], [480, "io", { up: -2.0, la: -50, lf: -112, ra: 50, rf: 112 }],
+      // …and he rises
+      [760, "io", { up: -0.8, ly: 1.2, ry: 1.2 }],
       [200],
-      // up again through the same squat
-      [380, "io", { up: -1.15, x: -0.38, lx: 0.45, rx: 0.45, sp: 16, hd: 0, la: 50, lf: 58, ra: 50, rf: 58 }]
+      // he looks down
+      [220, "io", { hd: 22, sp: 4 }], [150],
+      // the arms fly up, and he drops
+      [220, "io", { la: -128, lf: -150, ra: 128, rf: 150, hd: 0, sp: 0 }], [60],
+      [180, "i", { up: -2.0, ly: 0, ry: 0 }],
+      [130, "o", { up: -2.1, la: -70, lf: -40, ra: 70, rf: 40, hd: 8 }],
+      // as if nothing happened
+      [360, "io", { up: -2.0, la: -50, lf: -112, ra: 50, rf: 112, hd: 0 }],
+      [240],
+      [360, "io", { up: -1.0, la: -24, lf: -30, ra: 24, rf: 30 }]
     ] },
     { id: "scratch", keys: [                               // scratching his head
       [300, "io", { lx: -0.3, rx: 0.3, la: -9, lf: -4, hd: -10, ra: 105, rf: 211 }],

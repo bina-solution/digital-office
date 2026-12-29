@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#: busy — exit 0 and a line while «קול» is speaking, exit 1 when it is idle:  ./dgo voice busy
+# Asked before voice is recreated (app.json "recreate": "when-idle"): an answer is not cut in the middle. A voice that
+# runs and cannot be asked is taken as speaking; one that does not run cuts nothing.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh" || { echo "scripts/lib.sh cannot be read, so voice is taken as speaking"; exit 0; }
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh" || { echo "apps/voice/cli.sh cannot be read, so voice is taken as speaking"; exit 0; }
+voice_running || exit 1
+out="$(voice_cli busy 2>&1)"
+rc=$?
+# python's own failure is also exit 1, so idle is exit 1 with nothing said
+if [ "${rc}" -eq 1 ] && [ -z "${out}" ]; then exit 1; fi
+echo "${out:-voice did not say whether it is speaking (exit ${rc})}"
+exit 0

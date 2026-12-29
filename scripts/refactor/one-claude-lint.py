@@ -21,6 +21,11 @@ WHAT FAILS
   D. a page or a brief that tells anyone to sign in in a terminal: the tile's name «בינה קלוד · מסוף», or an
      instruction to type `/login` or `/remote-control` on a line about Claude. A line that FORBIDS it
      («never propose /login») gives no instruction and is not read as one.
+  E. «קלוד קוד» (claude-code, DGO-4336) — Claude Code headless beside the desktop, signed in on its own screen through
+     Claude Code's own flow — bringing a terminal or a second sign-in: more than ONE tile; in its build, start and
+     adapter files, ttyd, tmux, Remote Control's server, `setup-token` (a token the DGO would hold: Anthropic's terms
+     forbid a platform to «collect, store, or intermediate» it), or a Claude credential set in its environment.
+     The CLI package itself is what that app IS, and is allowed there.
 NOT READ: history (issues/, legacy/, context/private/obsidian/, apps/project-pln/plans/, data/), session notes (.claude/),
 this file. `herd.yaml`'s `admin_apps` is a DENY list: naming the terminal there keeps an office that still
 runs it from giving it away, and is allowed.
@@ -44,6 +49,13 @@ TILE_NAME = "בינה קלוד · מסוף"
 #: bina-claude's own files that build and start its containers.
 BINA_CLAUDE_BUILD = ("apps/bina-claude/Dockerfile", "apps/bina-claude/Dockerfile.desktop",
                      "apps/bina-claude/docker-compose.yml", "apps/bina-claude/entrypoint.sh")
+#: claude-code's own files that build, start and drive its CLI (E).
+CLAUDE_CODE_BUILD = ("apps/claude-code/Dockerfile", "apps/claude-code/docker-compose.yml", "apps/claude-code/entrypoint.sh",
+                     "apps/claude-code/adapter/server.mjs", "apps/claude-code/adapter/claude.mjs",
+                     "apps/claude-code/adapter/signin.mjs", "apps/claude-code/adapter/pty-login.py")
+#: …a terminal, Remote Control, a held token, or a credential set in the environment (a key there outranks the sign-in)
+CODE_TERMINAL = re.compile(r"\bttyd\b|\btmux\b|claude remote-control|\bsetup-token\b"
+                           r"|(?:^\s*-\s*|^\s*export\s+|\bENV\b.*?\b|^\s*)(?:ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN)\s*[=:]", re.I)
 #: the programs, not words: the brief's own sentence «never propose /login, /remote-control» runs nothing.
 BUILD_TERMINAL = re.compile(r"\bttyd\b|@anthropic-ai/claude-code|claude remote-control|bina-claude/remote-control"
                             r"|\./remote-control\b|\btmux\b", re.I)
@@ -83,11 +95,13 @@ def tile_findings(path: str, manifest: dict) -> list[str]:
             out.append(f"{path}: a tile on {TERMINAL_PORT}, the terminal's port (A)")
     if manifest.get("id") == "bina-claude" and len(tiles(manifest)) > 1:
         out.append(f"{path}: bina-claude declares {len(tiles(manifest))} tiles — its ONE screen is the desktop app (B)")
+    if manifest.get("id") == "claude-code" and len(tiles(manifest)) > 1:
+        out.append(f"{path}: claude-code declares {len(tiles(manifest))} tiles — its ONE screen is its sign-in page (E)")
     return out
 
 
 def scan(root: pathlib.Path) -> tuple[list[str], dict]:
-    findings, counts = [], {"app.json": 0, "pages": 0, "build": 0}
+    findings, counts = [], {"app.json": 0, "pages": 0, "build": 0, "code": 0}
     files = [p for p in tracked(root) if not skipped(p)]
     for path in files:
         full = root / path
@@ -108,7 +122,13 @@ def scan(root: pathlib.Path) -> tuple[list[str], dict]:
             for n, line in enumerate(full.read_text(encoding="utf-8").splitlines(), 1):
                 if BUILD_TERMINAL.search(line) and not line.lstrip().startswith("#"):
                     findings.append(f"{path}:{n}: a terminal brought back: {line.strip()[:90]} (C)")
-        if path.endswith(PAGES) or path in ("apps/bina-claude/entrypoint.sh", "AGENTS.md"):
+        if path in CLAUDE_CODE_BUILD:
+            counts["code"] += 1
+            for n, line in enumerate(full.read_text(encoding="utf-8").splitlines(), 1):
+                bare = line.lstrip()
+                if CODE_TERMINAL.search(line) and not bare.startswith(("#", "//")):
+                    findings.append(f"{path}:{n}: a terminal or a held credential in «קלוד קוד»: {line.strip()[:90]} (E)")
+        if path.endswith(PAGES) or path in ("apps/bina-claude/entrypoint.sh", "apps/claude-code/entrypoint.sh", "AGENTS.md"):
             if path.endswith(PAGES):
                 counts["pages"] += 1
             try:
@@ -126,7 +146,7 @@ def scan(root: pathlib.Path) -> tuple[list[str], dict]:
 def main() -> int:
     findings, counts = scan(REPO)
     print(f"one-claude-lint — G105: {counts['app.json']} app.json · {counts['pages']} page(s) · "
-          f"{counts['build']} bina-claude build file(s) read")
+          f"{counts['build']} bina-claude build file(s) · {counts['code']} claude-code file(s) read")
     if not counts["app.json"] or not counts["pages"] or not counts["build"]:
         print("G105 FAIL — the scan read nothing of one kind; an empty scan proves nothing")
         return 1
@@ -175,6 +195,18 @@ def self_test() -> int:
                                             "apps/x/README.md": "The portal: type the user at /login and submit.\n"}, 0)
     check("history is not read", {**base, "apps/bina-claude/app.json": one,
                                    "issues/old.md": "type /login in «בינה קלוד · מסוף»\n"}, 0)
+    code = {"host": "claude-code", "port": 8080, "service": "claude-code", "module": {"alias": "claude-code"}}
+    coded = {**base, "apps/bina-claude/app.json": one, "apps/claude-code/app.json": json.dumps({"id": "claude-code", "routing": [code]}),
+             "apps/claude-code/Dockerfile": "FROM node\nRUN npm install -g @anthropic-ai/claude-code@2.1.355\n",
+             "apps/claude-code/entrypoint.sh": "# never propose /login, /remote-control or a terminal\nnode server.mjs\n",
+             "apps/claude-code/adapter/server.mjs": "for (const k of [\"ANTHROPIC_API_KEY\", \"CLAUDE_CODE_OAUTH_TOKEN\"]) delete childEnv[k];\n"}
+    check("«קלוד קוד»: the CLI package, one tile, a key taken OUT of the env", coded, 0)
+    check("«קלוד קוד» with a second tile", {**coded, "apps/claude-code/app.json": json.dumps({"id": "claude-code", "routing": [code, term]})}, 2)  # E + A
+    check("«קלוד קוד» with ttyd and tmux", {**coded, "apps/claude-code/Dockerfile": "FROM node\nRUN apt-get install -y ttyd\nRUN apt-get install -y tmux\n"}, 2)
+    check("«קלוד קוד» holding a token", {**coded, "apps/claude-code/adapter/signin.mjs": "spawn(bin, [\"setup-token\"]);\n// never setup-token\n"}, 1)
+    check("«קלוד קוד» with a key in its environment", {**coded, "apps/claude-code/docker-compose.yml":
+          "services:\n  claude-code:\n    environment:\n      - CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-}\n      # ANTHROPIC_API_KEY= is never set\n"}, 1)
+    check("«קלוד קוד» with Remote Control", {**coded, "apps/claude-code/entrypoint.sh": "claude remote-control --name office &\n"}, 1)
     with tempfile.TemporaryDirectory() as t:
         empty_ok = not scan(pathlib.Path(t))[1]["app.json"]
     print(f"  {'ok ' if empty_ok else 'BAD'} an empty tree reads no app.json (main() fails it)")

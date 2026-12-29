@@ -10,7 +10,7 @@
   "version": "1.0.0",
   "summary": {
     "he": "נתיבי הגישה של הלשכה — מה פתוח, למי, ובאיזו כתובת. סגור כברירת מחדל; נפתח מהמסך הזה.",
-    "en": "The office's own routes — what is reachable, from where, and at which address. Closed by default; opened from this screen."
+    "en": "The DGO's own routes — what is reachable, from where, and at which address. Closed by default; opened from this screen."
   },
   "use": [
     {

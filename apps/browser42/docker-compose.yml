@@ -90,6 +90,8 @@ services:
     # so a fix lands without a rebuild; the same file is mounted into the task runner and the watchdog,
     # which only BUILD the link and post the notice, so every hand-off says one thing.
     - ./handoff.py:/handoff.py:ro
+    # the office's compiled registry — its locale.json says which language a page or a hand-off speaks (DGO-3868)
+    - ../../.generated/registry:/registry:ro
     shm_size: 4gb
     expose:
     - '9222'
@@ -186,6 +188,10 @@ services:
     - browser42-browser
     environment:
       PLAYWRIGHT_MCP_CDP_ENDPOINT: http://browser42-browser-internal:9222
+      # A connect attaches to every open page before the first call is answered. Measured on the HP 2026-12-24, 19 pages
+      # and 800 MB of Chrome in swap: the default 30 s ran out each time («async initializeServer: Timeout 30000ms»), and
+      # each caller read it as its own site not opening (DGO-4212). The reaper has waited 120 s for the same reason.
+      PLAYWRIGHT_MCP_CDP_TIMEOUT: "120000"
       # A bounded, GENEROUS heap: an accessibility snapshot of a big page (Facebook) is megabytes,
       # and with Node's default heap for a 512M cgroup the process died "JavaScript heap out of
       # memory" twice in 15 minutes of real use (2026-09-29) — every in-flight call dropped, callers
@@ -256,6 +262,7 @@ services:
       NODE_OPTIONS: --max-old-space-size=160
     volumes:
     - ./reaper.py:/reaper.py:ro
+    - ../../.generated/registry:/registry:ro
     - ../../data/browser42:/data
     networks:
     - browser42-internal

@@ -103,8 +103,11 @@ def named(cfg: dict, fallback: str = "") -> str:
 
 
 def declared_names(cfg: dict) -> list[str]:
-    """Every name a row is declared by: it is FOUND by any of them, whichever language made it."""
-    return [str(n).strip() for n in (cfg.get("name"), cfg.get("name_en")) if n and str(n).strip()]
+    """Every name a row is declared by: it is FOUND by any of them, whichever language made it — and by a former
+    declared name (`was`), so a row made before its name changed takes the new one (DGO-3996)."""
+    was = cfg.get("was") or []
+    names = (cfg.get("name"), cfg.get("name_en"), *(was if isinstance(was, list) else [was]))
+    return [str(n).strip() for n in names if n and str(n).strip()]
 
 
 def speak(rows, cfg: dict, what: str, taken=None) -> str | None:
@@ -271,15 +274,19 @@ password = need("PLANE_OWNER_PASSWORD")
 # placeholder's administrator row and handed it the declared workspace, reporting success. The
 # guard exists for exactly that ("a second owner is not something a bring-up hook gets to decide"):
 # it has to see the address that will be acted for.
+#
+# `person5@example.com` there is nobody: scripts/ci-env.sh wrote it for every local office until DGO-4552, and the credential
+# plane keeps the line its container was made with — the hook's own address must not lose to it.
 _declared = declared_values()
-if _declared.get("PLANE_OWNER_EMAIL"):
-    declared_email = str(_declared["PLANE_OWNER_EMAIL"]).strip().lower()
+declared_email = str(_declared.get("PLANE_OWNER_EMAIL") or "").strip().lower()
+if declared_email and declared_email != "person5@example.com":
     if declared_email != email:
         log(f"the credential plane names {declared_email} as the owner — using it")
         email = declared_email
 if _declared.get("PLANE_OWNER_PASSWORD"):
     password = str(_declared["PLANE_OWNER_PASSWORD"])
     log("using the owner's password from the credential plane")
+result["owner_email"] = email          # the hook keeps the address that was acted for, not the one it passed
 first_name = need("PLANE_OWNER_FIRSTNAME") or email.split("@")[0]
 last_name = need("PLANE_OWNER_LASTNAME")
 
@@ -293,7 +300,7 @@ if problems:
     stop()
 
 ws_cfg = cfg.get("workspace") or {}
-ws_name = named(ws_cfg, "Office")
+ws_name = named(ws_cfg, "DGO")
 ws_slug = (ws_cfg.get("slug") or "office").strip()
 
 # ── the guard that comes before everything else ─────────────────────────────────────────────────

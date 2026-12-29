@@ -85,4 +85,4 @@ What you will see: a line with the path of the file you put in.
 ## See also
 
 - [The first hour](/en/start/first-hour)
-- [Ask Bina](/en/use/ask-bina)
+- [Ask Azaria](/en/use/ask-bina)

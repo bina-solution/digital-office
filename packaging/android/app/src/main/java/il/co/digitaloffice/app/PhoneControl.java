@@ -1,6 +1,7 @@
 package il.co.digitaloffice.app;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Bitmap;
 import android.graphics.Path;
@@ -25,8 +26,9 @@ import java.util.concurrent.TimeUnit;
  * the phone as he would — open an app, see the screen, read what is written on it, tap, swipe, type, go home.
  * Android gives an app no other sanctioned way to do any of these (no root, no computer, no debugging), and
  * shows the owner exactly what he is giving before he gives it; off, every one of them is refused by name
- * (Phone.needs). It listens to nothing: no event is read, kept or sent — the service acts only when the office
- * asks (Phone), and what is asked is in the office's log.
+ * (Phone.needs). No event is read, kept or sent — the service acts only when the office asks (Phone), and what is
+ * asked is in the office's log. While Azaria works on the screen (Steps, DGO-4493), and only then, it is also told THAT
+ * an app's screen changed, so he goes on when it stands still and not after a guess of seconds: when, and nothing else.
  */
 public class PhoneControl extends AccessibilityService {
 
@@ -76,6 +78,8 @@ public class PhoneControl extends AccessibilityService {
         boolean any = false;
         try {
             for (AccessibilityWindowInfo w : getWindows()) {
+                // Azaria's own line over another app (Stage) is not a screen of the office: what is under it is asked
+                if (w.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue;
                 AccessibilityNodeInfo root = w.getRoot();
                 if (root == null) continue;
                 any = true;
@@ -86,9 +90,36 @@ public class PhoneControl extends AccessibilityService {
             return true;
         }
         if (any) return false;
-        AccessibilityNodeInfo root = getRootInActiveWindow();
+        AccessibilityNodeInfo root = appRoot();
         CharSequence pkg = root == null ? null : root.getPackageName();
         return pkg == null || own.contentEquals(pkg);
+    }
+
+    /** The window a person works in now: the active one, and never Azaria's own line over it. */
+    AccessibilityNodeInfo appRoot() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (!Steps.running()) return root;
+        try {
+            AccessibilityWindowInfo top = null;
+            for (AccessibilityWindowInfo w : getWindows()) {
+                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION && w.getType() != AccessibilityWindowInfo.TYPE_SYSTEM) continue;
+                if (w.isActive() && w.getRoot() != null) return w.getRoot();
+                if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && (top == null || w.getLayer() > top.getLayer())) top = w;
+            }
+            if (top != null && top.getRoot() != null) return top.getRoot();
+        } catch (RuntimeException e) {
+            // the list changed under it: the active window's own answer stands
+        }
+        return root != null && own(root) && Steps.running() ? null : root;
+    }
+
+    /** Told that the screen changes, while Azaria works on it; at every other time, no more than before. */
+    void listen(boolean on) {
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info == null) return;
+        int more = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED | AccessibilityEvent.TYPE_WINDOWS_CHANGED | AccessibilityEvent.TYPE_VIEW_SCROLLED;
+        info.eventTypes = on ? AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED | more : AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        setServiceInfo(info);
     }
 
     /** Is this thing on the screen — a window's root, a field — part of this office's own app? Unknown counts as own. */
@@ -100,23 +131,28 @@ public class PhoneControl extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         live = this;
+        Screens.control(this);
     }
 
     @Override
     public boolean onUnbind(android.content.Intent intent) {
+        Steps.gone();
         live = null;
+        Screens.control(this);
         return super.onUnbind(intent);
     }
 
     @Override
     public void onDestroy() {
+        Steps.gone();
         live = null;
+        Screens.control(this);
         super.onDestroy();
     }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        // nothing is listened to: the service acts when asked, and only then
+        if (Steps.running()) Steps.changed(event, getPackageName());
     }
 
     @Override
@@ -128,12 +164,18 @@ public class PhoneControl extends AccessibilityService {
         // a key (home, back) stays: it is how a far caller leaves this office's screen
         boolean far = q.optBoolean("far");
         if (far && !"key".equals(op) && ownScreen()) return Phone.refuse("permission", OWN);
+        // one hand at a time on the screen; Azaria's own steps do not come through here, but for a key (Steps)
+        if (("tap".equals(op) || "swipe".equals(op) || "type".equals(op)) && Steps.running()) {
+            return Phone.refuse("busy", "עזריה עובד עכשיו על המסך, והפעולה לא בוצעה");
+        }
         switch (op) {
             case "screen":
                 return shot(far);
             case "screen.read":
                 return read(far);
             case "tap": {
+                // what Azaria asks on his line is answered by a person's finger, and by nothing else
+                if (Steps.onLine(q.getInt("x"), q.getInt("y"))) return Phone.refuse("permission", "על השורה של עזריה לוחץ רק מי שמחזיק את הטלפון");
                 Path p = new Path();
                 p.moveTo(q.getInt("x"), q.getInt("y"));
                 return gesture(p, 60);
@@ -218,7 +260,7 @@ public class PhoneControl extends AccessibilityService {
 
     /** What a person would read on the screen, and where each thing is: its text, its bounds, whether it is pressed or typed into. */
     private Phone.Answer read(boolean far) throws JSONException {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
+        AccessibilityNodeInfo root = appRoot();
         if (root == null) return Phone.refuse("failed", "אין כרגע חלון פתוח שאפשר לקרוא");
         // the window that is read names its own app: for a far caller that is the exact answer, whatever the
         // list of windows said a moment ago
@@ -260,7 +302,7 @@ public class PhoneControl extends AccessibilityService {
 
     // ── a finger ───────────────────────────────────────────────────────────────────────────────────
 
-    private Phone.Answer gesture(Path path, int ms) throws JSONException {
+    Phone.Answer gesture(Path path, int ms) throws JSONException {
         GestureDescription g = new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(path, 0, Math.max(1, ms))).build();
         boolean[] did = {false};

@@ -10,7 +10,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "מסמך יוצא לחתימה בקישור אחד (עם סיסמה למסמך כאופציה), החותם חותם, והעותק החתום נשמר ב«קבצים» — והקישור לא פותח שום דבר אחר בלשכה",
-    "en": "A document goes out for signature as one link (with a per-document password if wanted), the signer signs, and the signed copy lands in «קבצים» — and the link opens nothing else in the office"
+    "en": "A document goes out for signature as one link (with a per-document password if wanted), the signer signs, and the signed copy lands in «Files» — and the link opens nothing else in the DGO"
   },
   "capabilities": [
     {

@@ -406,6 +406,17 @@ class GitHubAdapter:
         return {"id": raw.get("id"), "body": raw.get("body"),
                 "author": (raw.get("user") or {}).get("login"), "url": raw.get("html_url")}
 
+    def update_comment(self, repo: str, comment: int, body: str) -> dict:
+        """Its words replaced, read first: a repository's owner may edit anyone's comment on GitHub, and here only the
+        account's own is touched."""
+        author = ((self._req("GET", f"/repos/{repo}/issues/comments/{comment}") or {}).get("user") or {}).get("login") or ""
+        me = (self._req("GET", "/user") or {}).get("login") or ""
+        if not me or author.lower() != me.lower():
+            raise GitError(f"התגובה נכתבה בידי {author or 'חשבון לא ידוע'}, ולא בידי החשבון הזה — היא לא שונתה.",
+                           status=403, kind="input")
+        raw = self._req("PATCH", f"/repos/{repo}/issues/comments/{comment}", json={"body": body})
+        return {"id": raw.get("id"), "body": raw.get("body"), "author": author, "url": raw.get("html_url")}
+
     # ── pull requests ───────────────────────────────────────────────────────────────────────────
     @staticmethod
     def _norm_pr(p: dict) -> dict:

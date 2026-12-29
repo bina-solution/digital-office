@@ -83,6 +83,19 @@
     }
   }
 
+  /* The tree landed after the list was asked for (the start, another drive). The list takes its folders from the tree and
+     its files are not asked for again: that second round trip is what a person waited for between the files and the
+     folders beside them (DGO-2989). An answer still on its way reads the tree when it lands. */
+  function joinTree() {
+    const r = state.route, l = state.list;
+    // a lazy tree gives a folder's own folders with its files, and only when asked knowing it is one
+    if (l.error || l.key !== keyOf(r) || r.view === "shared" || (r.view === "folder" && r.id && lazyTree())) return loadList(true);
+    if (l.loading) return;
+    if (r.view === "folder") set({ list: { ...l, folders: childFolders(r.id) } });
+    else if (r.view === "starred") set({ list: { ...l, folders: state.folders.filter((f) => f.starred) } });
+    else if (!["recent", "trash", "search"].includes(r.view) && !MEDIA[r.view]) set({ list: { ...l, folders: childFolders("") } });
+  }
+
   async function refresh() {
     try { await loadFolders(); } catch (e) { /* the list says why */ }
     await loadList(true);
@@ -158,6 +171,6 @@
 
   // keyOf: which list a route shows — asked by the screen QA (tests/ui) instead of a copy of it, which went stale
   // when the drive became part of the key (DGO-1582)
-  F.data = { loadFolders, loadStorage, loadOpenWith, loadList, refresh, watch, folderById, folderPath, childFolders,
+  F.data = { loadFolders, loadStorage, loadOpenWith, loadList, joinTree, refresh, watch, folderById, folderPath, childFolders,
     newFolder, rename, move, trash, restore, destroy, emptyTrash, star, download, copyLink, copyPath, keyOf };
 })();

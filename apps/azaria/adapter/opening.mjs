@@ -11,8 +11,10 @@
 //                        what the provider says is left (azaria-group relay balance.py, DGO-3139), with the same key
 //   POST /v1/opening   {provider, model, system?, text, max_tokens?} → text/event-stream:
 //                        `event: delta` {text} as the model writes · `event: end` {} · `event: error` {message}
-//                      a provider with no opening here: 404 {code: "no-opening"} — the Claude app, whose session's own
-//                        words are its first (the relay then waits for those, the same way for every provider)
+//                      a provider with no opening here: 404 {code: "no-opening"} — its session's own words are its first
+//                        (the relay then waits for those, the same way for every provider)
+//                      «claude» is «קלוד קוד»'s own opening (its /v1/opening, DGO-2907), handed on as it comes: listed
+//                        while that app says it opens (signed in), read again with each GET
 //                      a provider that refused: 502 {code: "provider", status: <its HTTP status>, message} — never its
 //                        status as this door's own (a 401 here is this door's token, which the caller renews)
 //
@@ -28,8 +30,10 @@ import https from "node:https";
 
 export const OPENERS = {
   "deepseek-official": { host: "api.deepseek.com", path: "/anthropic/v1/messages", connection: "deepseek-key",
-                         ref: "DEEPSEEK_API_KEY", body: { thinking: { type: "disabled" } }, balance: "/user/balance" },
+                         ref: "DEEPSEEK_API_KEY", body: { thinking: { type: "disabled" } }, balance: "/user/balance", small: "deepseek-flash" },
 };
+const CLAUDE = "claude";
+export const SMALL = "deepseek-official";   // whose small model does this app's own small asks
 const MAX_TOKENS = 160;           // an opening, not the answer
 const FIRST_MS = 6000;            // no first word by then: the caller goes on without an opening
 const READ_MS = 30000;            // once it writes, a pause this long ends the stream
@@ -42,11 +46,43 @@ class OpenFail extends Error {
 // the words a provider answered with, its key's masked end taken out (it echoes «sk-****abcd»)
 const masked = (s) => String(s || "").replace(/\*{2,}\S*/g, "***").replace(/\s+/g, " ").trim().slice(0, 300);
 
-export function createOpening({ secret, forget = () => {}, request = https.request, clock = Date.now,
+export function createOpening({ secret, forget = () => {}, claude = null, request = https.request, clock = Date.now,
                                 agent = new https.Agent({ keepAlive: true, maxSockets: 8, timeout: 40000 }) } = {}) {
   const used = new Map();         // host → when its line was last used or renewed
+  let claudeOpens = false, asking = false;
+
+  // does «קלוד קוד» open for «claude» now — its read also keeps its standing process (one read at a time)
+  async function claudeWarm() {
+    if (!claude || asking) return;
+    asking = true;
+    try {
+      const r = await claude("GET", null, AbortSignal.timeout(5000));
+      claudeOpens = !!(r && r.ok && ((await r.json()).providers || []).includes(CLAUDE));
+    } catch { claudeOpens = false; }
+    finally { asking = false; }
+  }
+
+  // its stream, handed on as it comes; rejects (with nothing written) on a refusal, as open() does
+  async function claudeOpen(b, res) {
+    const gone = new AbortController();
+    res.on("close", () => gone.abort());
+    let r;
+    try { r = await claude("POST", b, AbortSignal.any([gone.signal, AbortSignal.timeout(READ_MS)])); }
+    catch (e) { throw new OpenFail(502, "unreached", `«${CLAUDE}» did not answer (${e.code || e.name})`); }
+    if (!r) throw new OpenFail(404, "no-opening", "no Claude Code app in this DGO");
+    if (!r.ok) {
+      const said = await r.json().catch(() => ({}));
+      if (said.code === "no-opening") { claudeOpens = false; throw new OpenFail(404, "no-opening", masked(said.error)); }
+      throw new OpenFail(r.status === 504 ? 504 : 502, said.code === "timeout" ? "timeout" : "provider", masked(said.error), { status: r.status });
+    }
+    res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" });
+    try { for await (const chunk of r.body) res.write(chunk); }
+    catch (e) { if (!gone.signal.aborted) res.write(`event: error\ndata: ${JSON.stringify({ message: masked(e.message) })}\n\n`); }
+    try { res.end(); } catch { /* gone */ }
+  }
 
   function warm() {
+    claudeWarm();
     for (const spec of Object.values(OPENERS)) {
       secret(spec).catch(() => {});                 // the key leased ahead (VaultSource keeps and renews it)
       if (clock() - (used.get(spec.host) || 0) < WARM_MS) continue;
@@ -173,12 +209,30 @@ export function createOpening({ secret, forget = () => {}, request = https.reque
         json(res, await balance(new URL(req.url, "http://x").searchParams.get("provider") || ""));
       } else if (req.method === "GET") {
         warm();
-        json(res, { providers: Object.keys(OPENERS), balances: Object.keys(OPENERS).filter((id) => OPENERS[id].balance) });
-      } else if (req.method === "POST") await open(await readJson(req), res);
+        json(res, { providers: [...Object.keys(OPENERS), ...(claudeOpens ? [CLAUDE] : [])], balances: Object.keys(OPENERS).filter((id) => OPENERS[id].balance) });
+      } else if (req.method === "POST") {
+        const b = await readJson(req);
+        if (claude && b && b.provider === CLAUDE) await claudeOpen(b, res); else await open(b, res);
+      }
       else throw new OpenFail(405, "method", "GET or POST");
     } catch (e) { failTo(res, e); }
     return true;
   }
 
-  return { handle, open, warm, balance };
+  // a model's words, whole, for this app's own small asks (titles.mjs)
+  async function words({ system, text, max_tokens }) {
+    let out = "", bad = "", rest = "";
+    const sink = { headersSent: false, writeHead() { this.headersSent = true; }, on() {}, end() {}, write(f) {
+      rest += f;
+      for (let cut = rest.indexOf("\n\n"); cut >= 0; cut = rest.indexOf("\n\n")) {
+        const [, kind, data] = /^event: (\w+)\ndata: (.*)$/s.exec(rest.slice(0, cut)) || []; rest = rest.slice(cut + 2);
+        if (kind === "delta") out += JSON.parse(data).text; else if (kind === "error") bad = JSON.parse(data).message;
+      }
+    } };
+    await open({ provider: SMALL, model: OPENERS[SMALL].small, system, text, max_tokens }, sink);
+    if (bad) throw new OpenFail(502, "provider", bad);
+    return out;
+  }
+
+  return { handle, open, warm, balance, words };
 }

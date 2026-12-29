@@ -189,6 +189,9 @@ N8N_SET = [
                                 #       moves a checkout carries the never-back guard; dcx asks the
                                 #       machine's ledger before a build or recreate; both are run for
                                 #       real over a temporary repository. Office-free, ~3 s.
+    "screen-language-lint",     # G149 - a screen's Hebrew with no English beside it only goes down, file by file
+                                #       (DGO-3313, the owner, msg 4658: American clients see no Hebrew). A new file
+                                #       starts at 0; the rest is a BASELINE that may only fall. Office-free, ~6 s.
     "screen-poll-lint",         # G124 - FOUND UNWIRED 2026-11-28 (the release check's own harness, run on
                                 #       batch 160's tree): a screen asks its server again only while somebody
                                 #       can see it (DGO-2224). Its default is warn (exit 0), the staged first

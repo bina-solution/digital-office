@@ -26,6 +26,7 @@ they open the room's link on the meeting host, and wait there until a host is in
     GET /flow/api/meetings · /flow/api/search?q=…[&room=…] · /flow/api/inbox[?all=1]
                      every meeting as data (kept 15 s), a search of all that was said and decided, the
                      decisions and tasks not approved yet (all=1: every one of them, with its state)
+    GET /.well-known/calendar.json    the meetings as a calendar («יומן», apps/calendar/feeds.py)
     GET /flow/<room>/meeting.json · edits · items · uploads · uploads/<name>
     POST /flow/<room>/edits · items · uploads/<name>/meta     PUT /flow/<room>/uploads/<name> (in pieces)
                      what people add to a meeting, kept in MEET_FLOW_DATA: corrections to its transcript, the
@@ -648,7 +649,8 @@ def fix_terms(text):
 # <room>_<time>.live.txt, "[MM:SS] text" from the recording's start. So the recording is enough: while it records, its
 # .live.txt is the meeting's live captions; once it is done, it is the meeting (its first processing: the video, the
 # office's ivrit transcription of its sound, those captions). Nothing is written; QA's recordings stay out.
-SERVER_CAPTIONS = "\u05db\u05ea\u05d5\u05d1\u05d9\u05d5\u05ea"            # a server caption's speaker: the meeting's mixed sound, nobody in particular
+# a server caption's speaker: the meeting's mixed sound, nobody in particular — (Hebrew, English)
+SERVER_CAPTIONS = ("כתוביות", "Captions")
 LIVE_LINE = re.compile(r"^\[(\d{1,4}):(\d\d)\]\s*(.*)$")
 
 
@@ -685,7 +687,7 @@ def live_txt_segments(rec: dict) -> list:
     for line in raw.splitlines():
         m = LIVE_LINE.match(line.strip())
         if m and m.group(3).strip():
-            out.append({"t": round(t0 + int(m.group(1)) * 60 + int(m.group(2)), 1), "name": SERVER_CAPTIONS,
+            out.append({"t": round(t0 + int(m.group(1)) * 60 + int(m.group(2)), 1), "name": said(*SERVER_CAPTIONS),
                         "text": fix_terms(m.group(3).strip()), "final": True})
     return out
 
@@ -844,8 +846,10 @@ def turn_speaker(seg: dict) -> str:
     """The speaker one turn shows: the transcriber's own label when it has one (DGO-1627: «דובר 1»,
     «דובר 2»…), and «?» for a transcript made before the diarizer existed. This page is the FIRST
     pass — it is drawn before any analysis names anybody — so a label here is the machine's, never a
-    person's."""
-    return str(seg.get("speaker") or "?")
+    person's. The label is written in Hebrew by the service, for every office: an English one reads «Speaker 1»."""
+    who = str(seg.get("speaker") or "?")
+    m = re.fullmatch(r"דובר (\d+)", who)
+    return said(who, f"Speaker {m.group(1)}") if m else who
 
 
 def first_pass(audio_name: str, offset: float):
@@ -984,7 +988,7 @@ def machine_flow(room: str):
     for i, x in enumerate(rows):
         start = max(0.0, float(x["t"]) - t0)
         nxt = max(start + 1.0, float(rows[i + 1]["t"]) - t0) if i + 1 < len(rows) else min(dur, start + 8.0)
-        who = str(x.get("name") or "משתתף")
+        who = str(x.get("name") or said("משתתף", "Participant"))
         colors.setdefault(who, hues[len(colors) % len(hues)])
         turns.append({"id": f"c{i:04d}", "s": round(start, 2), "e": round(nxt, 2), "who": who, "text": x["text"],
                       "flags": ["live caption, not reviewed" + ("" if x.get("final") else "; not final")]})
@@ -995,7 +999,7 @@ def machine_flow(room: str):
         for t in heard:
             best, over = "?", 0.0
             for c in turns:
-                if c["who"] == SERVER_CAPTIONS:          # the recorder's captions hear the whole room: nobody's name
+                if c["who"] in SERVER_CAPTIONS:         # the recorder's captions hear the whole room: nobody's name
                     continue
                 o = min(t["e"], c["e"]) - max(t["s"], c["s"])
                 if o > over:
@@ -1009,17 +1013,28 @@ def machine_flow(room: str):
     quiet = [n for n in (doc.get("uncaptioned") or []) if n]
     return {"meeting": {"id": room, "title": meeting_title(room_of(room)), "duration": round(dur, 1),
                         "subtitle": f"{rec['started']} · {', '.join(people[:8])}",
-                        "transcript_label": f"תמלול מכונה ({transcription_models()[0]}, לא נבדק)" if heard else "כתוביות חיות (מכונה)",
-                        "facts": [["מה יש כאן", "ההקלטה והכתוביות החיות של הפגישה, מיד כשהסתיימה. העיבוד המלא (מזהה הדיבור הטוב ביותר, "
-                                                "בדיקה, מסכים, נושאים, החלטות ומשימות) יחליף את זה בכתובת הזו."],
-                                  ["הכתוביות", ("כתוביות השרת: הקול של כל הפגישה, בקטעים של 30 שניות, תומלל במשרד עצמו (שום קול לא "
-                                               "יצא החוצה). הן לא יודעות מי דיבר, ומגיעות באיחור של דקה–שתיים"
-                                               if doc.get("server_captions") else
-                                               "כל משתתף מתמלל את עצמו בדפדפן; הן מגיעות באיחור של כדקה, אז שורה יכולה להופיע "
-                                               "מעט אחרי הרגע שבו נאמרה" + (f". בלי כתוביות: {', '.join(quiet)}" if quiet else ""))]],
+                        "transcript_label": (said(f"תמלול מכונה ({transcription_models()[0]}, לא נבדק)",
+                                                  f"Machine transcript ({transcription_models()[0]}, not reviewed)") if heard
+                                             else said("כתוביות חיות (מכונה)", "Live captions (machine)")),
+                        "facts": [[said("מה יש כאן", "What is here"),
+                                   said("ההקלטה והכתוביות החיות של הפגישה, מיד כשהסתיימה. העיבוד המלא (מזהה הדיבור הטוב ביותר, "
+                                        "בדיקה, מסכים, נושאים, החלטות ומשימות) יחליף את זה בכתובת הזו.",
+                                        "The meeting's recording and live captions, as soon as it ended. Full processing (the best speech "
+                                        "recognizer, a review, screens, topics, decisions and tasks) replaces this at the same address.")],
+                                  [said("הכתוביות", "The captions"),
+                                   (said("כתוביות השרת: הקול של כל הפגישה, בקטעים של 30 שניות, תומלל בלשכה עצמה (שום קול לא "
+                                         "יצא החוצה). הן לא יודעות מי דיבר, ומגיעות באיחור של דקה–שתיים",
+                                         "Server captions: the whole meeting's sound, in 30-second pieces, transcribed inside the DGO itself (no "
+                                         "sound left it). They don't know who spoke, and arrive a minute or two late")
+                                    if doc.get("server_captions") else
+                                    said("כל משתתף מתמלל את עצמו בדפדפן; הן מגיעות באיחור של כדקה, אז שורה יכולה להופיע "
+                                         "מעט אחרי הרגע שבו נאמרה",
+                                         "Each participant is transcribed by their own browser; they arrive about a minute late, so a line can "
+                                         "appear a little after the moment it was said")
+                                    + (said(". בלי כתוביות: ", ". Without captions: ") + ", ".join(quiet) if quiet else ""))]],
                         "docs": []},
             "colors": colors, "video": {"src": f"../../recordings/{rec['session']}/{rec['file']}", "offset": 0, "duration": round(dur, 1)},
-            "audio": [{"id": "meet", "label": "הקלטת הפגישה", "src": None, "offset": 0, "duration": round(dur, 1)}],
+            "audio": [{"id": "meet", "label": said("הקלטת הפגישה", "Meeting recording"),"src": None, "offset": 0, "duration": round(dur, 1)}],
             "frames": [], "screens": [], "floor": [], "presence": [], "turns": turns, "tail": [], "captions": captions,
             "topics": [], "decisions": [], "tasks": [], "questions": [], "likes": [], "insights": [],
             "moments": screen_moments(turns), "job": jid if heard else None, "people": people}
@@ -1144,7 +1159,7 @@ def call_workflow() -> None:
         # the recordings and the meetings out of the stream's window (the second reader)
         told = not (reason == "tick" and not keys)
         if told:
-            _flow("recordings.process.started", "עיבוד ההקלטות (תמלול ופריט)", run)
+            _flow("recordings.process.started", said("עיבוד ההקלטות (תמלול ופריט)", "Processing the recordings (transcript and item)"), run)
         try:
             body = json.dumps({"reason": reason, "recordings": keys[:20]}).encode()
             req = urllib.request.Request(WORKFLOW_HOOK, data=body, method="POST",
@@ -1161,7 +1176,8 @@ def call_workflow() -> None:
                     _hook["ok_at"] = time.time()
             t1 = int(time.time() * 1000)
             if told or not ok:              # a failed tick is told even so: n8n not answering is news
-                _flow("recordings.process.ended" if ok else "recordings.process.failed", "עיבוד ההקלטות (תמלול ופריט)",
+                _flow("recordings.process.ended" if ok else "recordings.process.failed",
+                      said("עיבוד ההקלטות (תמלול ופריט)", "Processing the recordings (transcript and item)"),
                       {**run, "t0": t0, "ms": t1 - t0})
         if not ok:
             time.sleep(30)                                           # n8n down: not a call every second
@@ -1192,7 +1208,7 @@ def watch_recordings() -> None:
             seen.update(ready)
             first = False
             for k in fresh:
-                _flow("recording.ready", "הקלטה חדשה מוכנה", {"session": ready[k]["session"]})
+                _flow("recording.ready", said("הקלטה חדשה מוכנה", "A new recording is ready"),{"session": ready[k]["session"]})
             waiting = [k for k, r in ready.items()
                        if _items["ok"] and k not in items and now - r["mtime"] < waiting_s]
             if WORKFLOW_HOOK and fresh:
@@ -1270,8 +1286,28 @@ def services_room(name: str, email: str, now: float | None = None) -> str:
     return time.strftime("svc-%y%m%d-", time.localtime(now)) + (who + "-" if who else "") + letters
 
 
+_lang = {"at": 0.0, "is": "he"}
+
+
+def office_lang() -> str:
+    """The DGO's language, «he» or «en» (.generated/registry/locale.json, read again every few seconds: a switch in
+    Settings reaches this door without a restart; DGO-3313)."""
+    now = time.monotonic()
+    if not _lang["at"] or now - _lang["at"] > 5:
+        said_in = str(kept_language.declared() or "he") if kept_language else "he"
+        _lang.update(at=now, **{"is": "en" if said_in.lower().startswith("en") else "he"})
+    return _lang["is"]
+
+
+def said(he: str, en: str) -> str:
+    """A sentence in the DGO's language (DGO-3313): what a person reads on the page, in Drive and in Plane."""
+    return en if office_lang() == "en" else he
+
+
 def page(name: str, values: dict) -> bytes:
     text = open(os.path.join(HERE, name), encoding="utf-8").read()
+    # the DGO's language, for bina-lang.js: the console says it to a page it frames, and this says it on the app's own host
+    text = text.replace("<head>\n", f'<head>\n<meta name="bina-lang" content="{office_lang()}">\n', 1)
     for key, val in values.items():
         text = text.replace("{{" + key + "}}", val)
     return text.encode("utf-8")
@@ -1468,7 +1504,8 @@ class Door(BaseHTTPRequestHandler):
             # meetings apart, never enough to walk into one (the second reader, DGO-1402).
             ref = hashlib.sha256(room.encode("utf-8")).hexdigest()[:8]
             _flow("meeting.opened" if path == "/new" else "meeting.entered",
-                  f"{'נפתחה פגישה חדשה' if path == '/new' else 'כניסה לפגישה'} ({ref})", {"room_ref": ref})
+                  (said("נפתחה פגישה חדשה", "A new meeting was opened") if path == "/new"
+                   else said("כניסה לפגישה", "Someone entered a meeting")) + f" ({ref})", {"room_ref": ref})
             return self.redirect(f"{base}/{quote(room, safe='')}?jwt={mint(who, claim)}")
         if path == "/recordings":
             rows, items, now = recordings(), _items["map"], time.time()
@@ -1500,6 +1537,12 @@ class Door(BaseHTTPRequestHandler):
             return self.flow_api(path)                                         # «פגישות» v2: the meetings as data
         if path == "/flow/api/settings":
             return self.flow_json(200, settings_answer())                      # «פגישות › הגדרות»
+        if path == "/.well-known/calendar.json":
+            try:
+                return self.flow_json(200, meetings_calendar(with_older(flow_meetings()[0]["meetings"])))
+            except (OSError, ValueError, TypeError, KeyError) as e:
+                print(f"meet-start: {path}: {e!r}", flush=True)
+                return self.flow_json(503, {"error": "unavailable", "detail": str(e)[:200]})
         m = re.fullmatch(r"/flow/app/([a-z0-9_-]+\.(?:js|css))", path)          # start/flow/: the app's two bundles
         if m:
             file = os.path.join(FLOW_APP, m.group(1))
@@ -1596,7 +1639,7 @@ class Door(BaseHTTPRequestHandler):
             print(f"meet-start: /flow/{room}/transcript.{ext}: {e!r}", flush=True)
             return self.flow_json(503, {"error": "unavailable", "detail": str(e)[:200]})
         if not body:
-            return self.send(404, "לפגישה הזו עוד אין תמלול\n".encode("utf-8"), "text/plain; charset=utf-8")
+            return self.send(404, said("לפגישה הזו עוד אין תמלול\n", "This meeting has no transcript yet\n").encode("utf-8"), "text/plain; charset=utf-8")
         return self.send(200, body.encode("utf-8"), EXPORT_TYPES[ext],
                          {"Content-Disposition": f"attachment; filename=\"{room}.{ext}\"; filename*=UTF-8''{quote(room)}.{ext}"})
 
@@ -1935,7 +1978,7 @@ class MachineDoor(Door):
             tx = transcription()
             passes = [{k: p[k] for k in ("code", "slot", "model", "language")} for p in tx["passes"]]
             body = json.dumps({"recordings": rows, "console": CONSOLE_URL or None, "plane_api": PLANE_API or None,
-                               "plane_relay": True, "hook": hook,
+                               "plane_relay": True, "hook": hook, "language": office_lang(),   # the items are written in it
                                "transcription": {"passes": passes, "source": tx["source"]}},
                               ensure_ascii=False).encode("utf-8")
             return self.send(200, body, "application/json; charset=utf-8")
@@ -2372,7 +2415,7 @@ def live_turns(doc: dict) -> list:
             turns[-1]["text"] += " " + text
             turns[-1]["final"] = turns[-1]["final"] and bool(s.get("final"))
         else:
-            turns.append({"t": s.get("t") or 0, "name": s.get("name") or "משתתף", "text": text, "final": bool(s.get("final"))})
+            turns.append({"t": s.get("t") or 0, "name": s.get("name") or said("משתתף", "Participant"), "text": text, "final": bool(s.get("final"))})
     return turns
 
 
@@ -2401,16 +2444,22 @@ def live_html(doc: dict, marker: str) -> str:
     minutes = max(0, int((float(doc.get("ended") or start) - start) // 60))
     people = ", ".join(doc.get("people") or []) or "—"
     missing = ", ".join(doc.get("uncaptioned") or [])
-    out = ["<h3>📝 תמלול חי מהפגישה</h3>",
-           "<p>נלקח בזמן הפגישה מהכתוביות של כל משתתף — הדפדפן של כל אחד זיהה את הקול שלו, ולכן כל משפט "
-           "רשום על שם מי שאמר אותו. התמלול של ההקלטה (ivrit, אחרי הפגישה) הוא המסמך הקובע; זה מה שנשמע בזמן אמת.</p>",
-           f"<p><strong>בכתוביות:</strong> {e(people)} · <strong>מילים:</strong> {words} · <strong>משך:</strong> {minutes} דק׳</p>"]
+    out = [said("<h3>📝 תמלול חי מהפגישה</h3>", "<h3>📝 The meeting's live transcript</h3>"),
+           said("<p>נלקח בזמן הפגישה מהכתוביות של כל משתתף — הדפדפן של כל אחד זיהה את הקול שלו, ולכן כל משפט "
+                "רשום על שם מי שאמר אותו. התמלול של ההקלטה (ivrit, אחרי הפגישה) הוא המסמך הקובע; זה מה שנשמע בזמן אמת.</p>",
+                "<p>Taken during the meeting from each participant's captions — each browser recognized its own person's voice, so "
+                "every sentence is under the name of whoever said it. The recording's transcript, made after the meeting, is the one "
+                "that counts; this is what was heard in real time.</p>"),
+           said(f"<p><strong>בכתוביות:</strong> {e(people)} · <strong>מילים:</strong> {words} · <strong>משך:</strong> {minutes} דק׳</p>",
+                f"<p><strong>In the captions:</strong> {e(people)} · <strong>Words:</strong> {words} · <strong>Length:</strong> {minutes} min</p>")]
     if missing:
-        out.append(f"<p><strong>⚠️ היו בפגישה בלי כתוביות</strong> (יישום בטלפון, דפדפן שלא מזהה דיבור, או מיקרופון כבוי) — "
-                   f"הדברים שלהם רק בהקלטה: {e(missing)}</p>")
+        out.append(said("<p><strong>⚠️ היו בפגישה בלי כתוביות</strong> (יישום בטלפון, דפדפן שלא מזהה דיבור, או מיקרופון כבוי) — "
+                        "הדברים שלהם רק בהקלטה: ",
+                        "<p><strong>⚠️ In the meeting without captions</strong> (a phone app, a browser that can't recognize speech, or a "
+                        "microphone that was off) — their words are only in the recording: ") + f"{e(missing)}</p>")
     for t in turns:
         rel = max(0, int(t["t"] - start))
-        unsure = "" if t["final"] else " <em>(המשפט האחרון לא הושלם בזיהוי)</em>"
+        unsure = "" if t["final"] else said(" <em>(המשפט האחרון לא הושלם בזיהוי)</em>", " <em>(the last sentence was not fully recognized)</em>")
         out.append(f"<p><strong>[{rel // 60:02d}:{rel % 60:02d}] {e(t['name'])}:</strong> {e(t['text'])}{unsure}</p>")
     out.append(f"<p><small>🆔 {e(marker)}</small></p>")
     return "".join(out)
@@ -2476,7 +2525,8 @@ def post_live_transcripts() -> None:
         if not issue:
             started = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(doc.get("started") or now)))
             issue = plane("POST", f"/projects/{project}/issues/", {
-                "name": f"פגישה · {doc.get('room') or '—'} · {started} · תמלול חי" + ("" if rec else " (לא הוקלטה)"),
+                "name": f"{said('פגישה', 'Meeting')} · {doc.get('room') or '—'} · {started} · {said('תמלול חי', 'live transcript')}"
+                        + ("" if rec else said(" (לא הוקלטה)", " (not recorded)")),
                 "description_html": body, "external_source": LIVE_SOURCE, "external_id": mid})
             module = urlsplit(PLANE_API).hostname or "project-pln"
             link = f"{CONSOLE_URL}/#/m/{module}/{PLANE_WS}/projects/{project}/issues/{issue.get('id')}" if CONSOLE_URL else ""
@@ -2677,8 +2727,10 @@ def watch_meetings() -> None:
                     print(f"meet-start: told the owner: {title}", flush=True)
                     if node and RECORDER_SECRET:
                         try:
-                            captions_door("/tell", {"node": node, "text": "⚠️ הפגישה הזו לא מוקלטת — " + body.split(". ")[0]
-                                                    + ". הכתוביות החיות נשמרות כתמלול. · This meeting is NOT being recorded; the live captions are kept as its transcript."})
+                            # both languages: prosody says the room's (prosody/meet_language.lib.lua)
+                            captions_door("/tell", {"node": node,
+                                "text": "⚠️ הפגישה הזו לא מוקלטת — " + body.split(". ")[0] + ". הכתוביות החיות נשמרות כתמלול.",
+                                "text_en": "⚠️ This meeting is NOT being recorded — " + en[1].split(". ")[0] + ". The live captions are kept as its transcript."})
                         except (OSError, ValueError) as e:
                             print(f"meet-start: could not tell the room: {e}", flush=True)
             for key in list(_watch["since"]):
@@ -2980,8 +3032,10 @@ def tell_flow_links() -> None:
                         continue
                     day = time.strftime("%Y-%m-%d", time.localtime(num(r.get("since")) or time.time()))
                     page = quote(meeting_key(room, day, room_days(room)))     # a room used again: this day's page
-                    captions_door("/tell", {"node": node, "text": f"📺 meet-flow של הפגישה הזו — הכתוביות מתעדכנות בזמן אמת, "
-                                                                  f"וכל העיבוד מופיע שם אחריה: {CONSOLE_URL}/a/meet/flow/{page}/"})
+                    link = f"{CONSOLE_URL}/a/meet/flow/{page}/"
+                    captions_door("/tell", {"node": node,
+                        "text": f"📺 meet-flow של הפגישה הזו — הכתוביות מתעדכנות בזמן אמת, וכל העיבוד מופיע שם אחריה: {link}",
+                        "text_en": f"📺 This meeting's meet-flow — the captions update live, and all the processing appears there afterwards: {link}"})
                     _told.add(key)
         except Exception as e:                                       # noqa: BLE001 — the thread never dies
             print(f"meet-start: telling meet-flow links: {e}", flush=True)
@@ -3878,7 +3932,7 @@ def _list_meetings(now: float):
         rows.append(meeting_row(key, meeting_title(room), rec["started"], recording_start(rec["file"]) or started or None,
                                 ended or None, ended - started if ended and started else None,
                                 list(rec.get("people") or []) or meta.get("people") or [], "first", meta, True, [],
-                                [[FIRST_TAG, "text"]]))
+                                [[said(*FIRST_TAG), "text"]]))
     # a recorded meeting the captions door has no record of (no browser captions anyone): its recording is the meeting,
     # its newest finished one per meeting — a room's day — (with_server_captions' rule), 14 days back, not QA's
     newest = {}
@@ -3903,7 +3957,7 @@ def _list_meetings(now: float):
         rows.append(meeting_row(key, meeting_title(room), r["started"], start, ended,
                                 (ended - start) if start and ended else None,
                                 list(r.get("people") or []) or meta.get("people") or [], "first", meta, True, [],
-                                [[FIRST_TAG, "text"]]))
+                                [[said(*FIRST_TAG), "text"]]))
     for key, (room, r) in live.items():
         if key in src:
             continue
@@ -3932,6 +3986,42 @@ def flow_meetings(max_age: float = 15.0):
         return _meetings["doc"], _meetings["src"]
 
 
+def with_older(rows: list) -> list:
+    """The list, and the recorded meetings it lets go of: one nobody processed leaves «פגישות» after 14 days, and a
+    calendar keeps what happened. Read off the recordings alone; nothing is processed for it."""
+    have, days, older = {r["room"] for r in rows}, {}, {}
+    for r in recordings(limit=300):                                              # the newest first
+        room = str(r.get("room") or "").strip().lower()
+        start = recording_start(r["file"])
+        if not FLOW_ROOM_RE.fullmatch(room) or not r.get("done") or r.get("initiator") in QUIET or not start:
+            continue
+        if room not in days:
+            days[room] = room_days(room)
+        key = meeting_key(room, r["started"][:10], days[room])
+        if key not in have and key not in older and time.time() - float(r.get("mtime") or 0) > 14 * 86400:
+            secs = recorded_seconds(r) or 0
+            older[key] = {"room": key, "title": meeting_title(room), "start_ts": start, "ended_ts": start + secs if secs else None,
+                          "length_min": round(secs / 60), "state": "first"}
+    return rows + list(older.values())
+
+
+def meetings_calendar(rows: list) -> dict:
+    """The meetings as a calendar.v1 document (DGO-4175): what «יומן» reads from an app of another of the business's
+    DGOs (apps/calendar/feeds.py). A room that was open under two minutes and never processed is a try, not a meeting.
+    One that is still on has no end yet."""
+    events = []
+    for r in rows:
+        if not r.get("start_ts") or (r.get("state") == "first" and (r.get("length_min") or 0) < 2):
+            continue
+        e = {"key": r["room"], "title": (str(r.get("title") or "").strip() or r["room"])[:200], "tz": os.environ.get("TZ") or "UTC",
+             "start": time.strftime("%Y-%m-%dT%H:%M", time.localtime(r["start_ts"])), "path": f"flow/{quote(r['room'])}/"}
+        end = time.strftime("%Y-%m-%dT%H:%M", time.localtime(r["ended_ts"])) if r.get("ended_ts") else ""
+        if end >= e["start"]:                         # not on the night the clock goes back: 01:40 to 01:20
+            e["end"] = end
+        events.append(e)
+    return {"schema": "calendar.v1", "he": "פגישות", "en": "Meetings", "colour": "sky", "events": events}
+
+
 # ── what is being done to a meeting, step by step, with the reason and the time (DGO-1325) ─────────────────────────
 # The owner, 2026-11-03, on bs101's page («עיבוד ראשון», a promise that the transcript «will replace this», no
 # progress, no reason): «שאני אוכל לראות מה בדיוק קורה ולמה אני לא מקבל עדיין כתוביות». So every step says its
@@ -3939,28 +4029,33 @@ def flow_meetings(max_age: float = 15.0):
 # watchdog's own decision, jibri/watch.py, in capture.json `captions_live`); each transcription pass from the speech
 # service's own job (/speechJobs: queued — how many before it, processing — how far, and when it ends at the pace it
 # measures, or failed — why, and when it is tried again); then what waits for «קדימה» and for a person.
-FIRST_TAG = "הקלטה — לפני העיבוד המלא"
+FIRST_TAG = ("הקלטה — לפני העיבוד המלא", "Recording — before full processing")
 LIVE_CAPTIONS = (os.environ.get("MEET_LIVE_CAPTIONS") or "auto").strip().lower()
 try:
     LIVE_MIN_CORES = int(os.environ.get("MEET_LIVE_CAPTIONS_MIN_CORES") or 4)
 except ValueError:
     LIVE_MIN_CORES = 4
 # why a recording had no live captions, from the watchdog's word for it (jibri/watch.py captions_why)
-CAPTIONS_WHY = {
-    "cores": "לשרת המשרד יש {cores} ליבות, וכתוביות חיות צריכות {min_cores}",
-    "off": "הכתוביות החיות כבויות בהגדרות המשרד",
-    "recorder": "המקליט לא עמד בקצב, וההקלטה קודמת לכתוביות",
-    "memory": "לשרת היו {mem_mb} MB פנויים, וכתוביות חיות צריכות {min_mb}",
-    "pressure": "הן הושהו: לשרת חסר זיכרון, וההקלטה קודמת",
-    "failed": "הן לא עלו: {raw}",
+CAPTIONS_WHY = {                                            # (Hebrew, English): said(*…)
+    "cores": ("לשרת הלשכה יש {cores} ליבות, וכתוביות חיות צריכות {min_cores}",
+              "the DGO's server has {cores} cores, and live captions need {min_cores}"),
+    "off": ("הכתוביות החיות כבויות בהגדרות הלשכה", "live captions are off in the DGO's settings"),
+    "recorder": ("המקליט לא עמד בקצב, וההקלטה קודמת לכתוביות", "the recorder couldn't keep up, and the recording comes before the captions"),
+    "memory": ("לשרת היו {mem_mb} MB פנויים, וכתוביות חיות צריכות {min_mb}",
+               "the server had {mem_mb} MB free, and live captions need {min_mb}"),
+    "pressure": ("הן הושהו: לשרת חסר זיכרון, וההקלטה קודמת", "they were paused: the server is short of memory, and the recording comes first"),
+    "failed": ("הן לא עלו: {raw}", "they did not start: {raw}"),
 }
-JOB_WHY = {"queue_full": "התור של המתמלל היה מלא", "timeout": "התמלול לקח יותר מהזמן המותר", "too_long": "ההקלטה ארוכה מהמותר למתמלל",
-           "cancelled": "התמלול בוטל"}
+JOB_WHY = {"queue_full": ("התור של המתמלל היה מלא", "The transcriber's queue was full"),
+           "timeout": ("התמלול לקח יותר מהזמן המותר", "The transcription took longer than allowed"),
+           "too_long": ("ההקלטה ארוכה מהמותר למתמלל", "The recording is longer than the transcriber accepts"),
+           "cancelled": ("התמלול בוטל", "The transcription was cancelled")}
 PASSES = (("ivrit", "ivrit"), ("whisper", "whisper"))       # the page's step → the speech service's model (the order
 #                                                             before Meetings › Settings; page_passes() is the office's)
 
 
-PASS_NAMES = {"ivrit": "תמלול עברי", "whisper": "תמלול שני (Whisper)"}     # status.js STEP: the page's own names
+# status.js STEP: the page's own names, (Hebrew, English)
+PASS_NAMES = {"ivrit": ("תמלול עברי", "Hebrew transcript"), "whisper": ("תמלול שני (Whisper)", "Second transcript (Whisper)")}
 
 
 def page_passes() -> list:
@@ -3968,8 +4063,9 @@ def page_passes() -> list:
     page's transcription steps. A step's key is its model's (status.js names them); the name says the language."""
     out = []
     for i, p in enumerate(transcription()["passes"]):
-        name = ("תמלול עברי" if p["model"] == "ivrit" else "תמלול באנגלית (Whisper)" if p["language"] == "en"
-                else "תמלול שני (Whisper)" if i else "תמלול כפי שנאמר (Whisper)")
+        name = (said(*PASS_NAMES["ivrit"]) if p["model"] == "ivrit"
+                else said("תמלול באנגלית (Whisper)", "English transcript (Whisper)") if p["language"] == "en"
+                else said(*PASS_NAMES["whisper"]) if i else said("תמלול כפי שנאמר (Whisper)", "Transcript as spoken (Whisper)"))
         out.append((p["model"], p["model"], name))
     return out
 RETRY_AFTER = 6 * 3600                                      # the workflow's: three failures, then again 6 hours later
@@ -3988,7 +4084,7 @@ def capture_of(rec):
 
 
 def captions_why(rec) -> tuple:
-    """(reason key, Hebrew sentence) of a recording that had no live captions: the watchdog's own decision when it
+    """(reason key, its sentence in the DGO's language) of a recording that had no live captions: the watchdog's own decision when it
     wrote one (capture.json `captions_live`, since 2026-11-05), else what this office's switch and cores say now —
     the same rule the watchdog applies (watch.py captions_wanted)."""
     live = capture_of(rec).get("captions_live")
@@ -3996,15 +4092,15 @@ def captions_why(rec) -> tuple:
         vals = {k: live.get(k) for k in ("cores", "min_cores", "mem_mb", "min_mb")}
         vals["raw"] = str(live.get("raw") or "")[:120]
         try:
-            return live["why"], CAPTIONS_WHY[live["why"]].format(**vals)
+            return live["why"], said(*CAPTIONS_WHY[live["why"]]).format(**vals)
         except (KeyError, IndexError, ValueError):
-            return live["why"], CAPTIONS_WHY[live["why"]]
+            return live["why"], said(*CAPTIONS_WHY[live["why"]])
     if LIVE_CAPTIONS in ("off", "0", "false", "no"):
-        return "off", CAPTIONS_WHY["off"]
+        return "off", said(*CAPTIONS_WHY["off"])
     cores = os.cpu_count() or 1
     if LIVE_CAPTIONS not in ("on", "1", "true", "yes") and cores < LIVE_MIN_CORES:
-        return "cores", CAPTIONS_WHY["cores"].format(cores=cores, min_cores=LIVE_MIN_CORES)
-    return "", "לא נרשמה סיבה"
+        return "cores", said(*CAPTIONS_WHY["cores"]).format(cores=cores, min_cores=LIVE_MIN_CORES)
+    return "", said("לא נרשמה סיבה", "no reason was recorded")
 
 
 def iso_epoch(v):
@@ -4043,12 +4139,14 @@ def job_stage(key: str, job, jobs, now: float) -> dict:
         u = job.get("usage") or {}
         wall = num(u.get("wall_seconds"))
         segs = p.get("segments")
-        detail = " · ".join(x for x in (f"{int(segs):,} קטעים" if isinstance(segs, (int, float)) and segs else "",
-                                        f"{clock(audio)} תומללו ב-{clock(wall)}" if audio and wall else "") if x)
-        return {"key": key, "state": "done", "detail": detail or "הושלם", "since": iso_epoch(job.get("ended"))}
+        detail = " · ".join(x for x in (f"{int(segs):,} " + said("קטעים", "segment" if segs == 1 else "segments")
+                                        if isinstance(segs, (int, float)) and segs else "",
+                                        said(f"{clock(audio)} תומללו ב-{clock(wall)}", f"{clock(audio)} transcribed in {clock(wall)}")
+                                        if audio and wall else "") if x)
+        return {"key": key, "state": "done", "detail": detail or said("הושלם", "Done"),"since": iso_epoch(job.get("ended"))}
     if st == "processing":
         started = iso_epoch(job.get("started"))
-        return {"key": key, "state": "running", "detail": f"{clock(done)} מתוך {clock(audio)}" if audio else "רץ עכשיו",
+        return {"key": key, "state": "running", "detail": f"{clock(done)} {said('מתוך', 'of')} {clock(audio)}" if audio else said("רץ עכשיו", "Running now"),
                 "pct": round(100.0 * done / audio, 1) if audio else 0.0, "done_s": round(done, 1), "audio_s": round(audio, 1),
                 "since": started, "eta": round(now + _left(job, now, pace)) if audio else None}
     if st == "queued":
@@ -4065,17 +4163,22 @@ def job_stage(key: str, job, jobs, now: float) -> dict:
         ahead = [j for j in jobs or [] if j.get("id") != job.get("id") and j.get("status") in ("processing", "queued") and before(j)]
         eta = now + sum(_left(j, now, pace) for j in ahead) + audio * pace
         names = [str((j.get("source") or {}).get("name") or "").rsplit("_", 3)[0] for j in ahead]
-        return {"key": key, "state": "waiting", "detail": f"בתור — לפניה {len(ahead)}" + (f" ({', '.join(n for n in names[:3] if n)})" if names else "") if ahead else "בתור — הבאה בתור",
+        return {"key": key, "state": "waiting", "detail": (said(f"בתור — לפניה {len(ahead)}", f"In the queue — {len(ahead)} ahead of it")
+                                                              + (f" ({', '.join(n for n in names[:3] if n)})" if names else "")
+                                                              if ahead else said("בתור — הבאה בתור", "In the queue — next in line")),
                 "ahead": len(ahead), "since": mine, "eta": round(eta) if audio else None}
     err = job.get("error") or {}
     raw = str(err.get("message") or err.get("code") or st or "")[:160]
     fails = sum(1 for j in jobs or [] if j.get("status") in ("error", "cancelled") and (j.get("source") or {}).get("name") == (job.get("source") or {}).get("name")
                 and (j.get("options") or {}).get("model") == (job.get("options") or {}).get("model"))
     ended = iso_epoch(job.get("ended")) or now
-    again = "ייעשה ניסיון נוסף בסבב הבא של המערכת (תוך כמה דקות)" if fails < 3 else \
-        f"נכשל {fails} פעמים — ניסיון נוסף בעוד כשש שעות (~{time.strftime('%H:%M', time.localtime(ended + RETRY_AFTER))})"
-    return {"key": key, "state": "failed", "detail": f"נכשל ב-{time.strftime('%H:%M', time.localtime(ended))}",
-            "why": f"{JOB_WHY.get(err.get('code'), JOB_WHY['cancelled'] if st == 'cancelled' else 'שגיאה במתמלל')}. {again}", "raw": raw}
+    # the hours below are this door's clock (TZ, Israel's): an English page reads its reader's own, so none is said there
+    again = said("ייעשה ניסיון נוסף בסבב הבא של המערכת (תוך כמה דקות)", "It is tried again in the system's next round (within a few minutes)") if fails < 3 else \
+        said(f"נכשל {fails} פעמים — ניסיון נוסף בעוד כשש שעות (~{time.strftime('%H:%M', time.localtime(ended + RETRY_AFTER))})",
+             f"It failed {fails} times — it is tried again in about six hours")
+    why = said(*(JOB_WHY.get(err.get("code")) or (JOB_WHY["cancelled"] if st == "cancelled" else ("שגיאה במתמלל", "The transcriber had an error"))))
+    return {"key": key, "state": "failed", "detail": said(f"נכשל ב-{time.strftime('%H:%M', time.localtime(ended))}", "Failed"),
+            "why": f"{why}. {again}", "raw": raw}
 
 
 def flow_stages(state: str, flow, doc, rec, first: bool, jobs=None, now=None) -> list:
@@ -4084,32 +4187,36 @@ def flow_stages(state: str, flow, doc, rec, first: bool, jobs=None, now=None) ->
     now = now or time.time()
     now_room = (doc or {}).get("now") or {}
     words = int(num((doc or {}).get("words")) or 0)
-    said = flow.get("stages") if flow and isinstance(flow.get("stages"), dict) else {}
+    made = flow.get("stages") if flow and isinstance(flow.get("stages"), dict) else {}
     out = []
     if rec and rec.get("done"):
         holes = rec.get("holes") or {}
         secs = recorded_seconds(rec)
         out.append({"key": "record", "state": "done", "detail": " · ".join(x for x in (
             f"{rec['bytes'] / 1e6:.0f} MB", clock(secs) if secs else "",
-            f"{holes['pct']:.1f}% מהשמע חסר" if (holes.get("pct") or 0) >= 1 else "") if x)})
+            f"{holes['pct']:.1f}% " + said("מהשמע חסר", "of the sound is missing") if (holes.get("pct") or 0) >= 1 else "") if x)})
     elif rec or now_room.get("recording") == "on":
-        out.append({"key": "record", "state": "running", "detail": "מקליט עכשיו" if now_room else "ההקלטה נסגרת"})
+        out.append({"key": "record", "state": "running", "detail": said("מקליט עכשיו", "Recording now") if now_room
+                    else said("ההקלטה נסגרת", "The recording is closing")})
     elif now_room.get("failure"):
-        out.append({"key": "record", "state": "failed", "detail": "ההקלטה נכשלה", "why": f"ההקלטה נכשלה: {now_room['failure']}"})
+        failed = said("ההקלטה נכשלה", "The recording failed")
+        out.append({"key": "record", "state": "failed", "detail": failed, "why": f"{failed}: {now_room['failure']}"})
     elif now_room.get("recording") == "pending" or (state == "before" and doc is None and AUTO_RECORD):
-        out.append({"key": "record", "state": "waiting", "detail": "תוקלט כשהפגישה תתחיל" if doc is None else "ההקלטה מתחילה"})
+        out.append({"key": "record", "state": "waiting", "detail": said("תוקלט כשהפגישה תתחיל", "Recorded once the meeting starts") if doc is None
+                    else said("ההקלטה מתחילה", "The recording is starting")})
     else:
-        out.append({"key": "record", "state": "off", "detail": "לא הוקלטה"})
+        out.append({"key": "record", "state": "off", "detail": said("לא הוקלטה", "Not recorded")})
     if words > 0:
-        out.append({"key": "captions", "state": "running" if doc.get("live") else "done", "detail": f"{words:,} מילים"})
+        out.append({"key": "captions", "state": "running" if doc.get("live") else "done",
+                    "detail": f"{words:,} " + said("מילים", "word" if words == 1 else "words")})
     elif state == "before":
-        out.append({"key": "captions", "state": "waiting", "detail": "כשהפגישה תתחיל"})
+        out.append({"key": "captions", "state": "waiting", "detail": said("כשהפגישה תתחיל", "Once the meeting starts")})
     else:
         key, why = captions_why(rec)
         live = doc is not None and doc.get("live")
         out.append({"key": "captions", "state": "waiting" if live and not key else "off",
-                    "detail": "עוד אין כתוביות" if live else "לא היו כתוביות חיות", "why": why if key else ""})
-    best = said.get("best")
+                    "detail": said("עוד אין כתוביות", "No captions yet") if live else said("לא היו כתוביות חיות", "There were no live captions"),"why": why if key else ""})
+    best = made.get("best")
     audio = re.sub(r"\.mp4$", ".ogg", rec["file"]) if rec and rec.get("file") else None
     passes = page_passes()
     for i, (key, model, name) in enumerate(passes):
@@ -4119,41 +4226,48 @@ def flow_stages(state: str, flow, doc, rec, first: bool, jobs=None, now=None) ->
         if i == 0 and flow and best:                                 # the full processing's own transcript
             b = best if isinstance(best, dict) else {"state": "done", "detail": str(best)}
             out.append({"key": key, "state": b.get("state") if b.get("state") in STAGE_STATES else "done",
-                        "detail": str(b.get("detail") or "התמלול המלא")})
+                        "detail": str(b.get("detail") or said("התמלול המלא", "The full transcript"))})
         elif job:
             out.append(job_stage(key, job, jobs, now))
         elif flow:
             continue                                                 # processed, its passes no longer listed
         elif state in ("before", "live") or not rec or not rec.get("done"):
-            out.append({"key": key, "state": "waiting", "detail": "כשההקלטה תיסגר", "code": "recording"})
+            out.append({"key": key, "state": "waiting", "detail": said("כשההקלטה תיסגר", "Once the recording closes"), "code": "recording"})
         elif rec.get("initiator") in QUIET:
-            out.append({"key": key, "state": "off", "detail": "הקלטת בדיקה", "why": "הקלטת בדיקה לא נשלחת לתמלול", "code": "quiet"})
+            out.append({"key": key, "state": "off", "detail": said("הקלטת בדיקה", "A test recording"),
+                        "why": said("הקלטת בדיקה לא נשלחת לתמלול", "A test recording is not sent for transcription"), "code": "quiet"})
         elif jobs is None:
-            out.append({"key": key, "state": "waiting", "detail": "המתמלל לא ענה עכשיו — הדף שואל שוב בעוד 15 שניות", "code": "no-answer"})
+            out.append({"key": key, "state": "waiting", "code": "no-answer",
+                        "detail": said("המתמלל לא ענה עכשיו — הדף שואל שוב בעוד 15 שניות", "The transcriber didn't answer just now — this page asks again in 15 seconds")})
         elif i > 0:
-            first = "התמלול העברי" if passes[0][1] == "ivrit" else "התמלול באנגלית" if passes[0][2].startswith("תמלול באנגלית") else "התמלול הראשון"
-            out.append({"key": key, "state": "waiting", "detail": f"יישלח עם {first}", "code": "not-sent"})
+            first = (said("התמלול העברי", "the Hebrew transcript") if passes[0][1] == "ivrit"
+                     else said("התמלול באנגלית", "the English transcript") if transcription()["passes"][0]["language"] == "en"
+                     else said("התמלול הראשון", "the first transcript"))
+            out.append({"key": key, "state": "waiting", "detail": said(f"יישלח עם {first}", f"Sent together with {first}"), "code": "not-sent"})
         elif now - float(rec.get("mtime") or now) < 1800:
-            out.append({"key": key, "state": "waiting", "detail": "עוד לא נשלח — המערכת שולחת הקלטה חדשה תוך דקות", "code": "not-sent"})
+            out.append({"key": key, "state": "waiting", "code": "not-sent",
+                        "detail": said("עוד לא נשלח — המערכת שולחת הקלטה חדשה תוך דקות", "Not sent yet — a new recording is sent within minutes")})
         else:
-            out.append({"key": key, "state": "off", "detail": "לא נמצא אצל המתמלל", "code": "missing",
-                        "why": "המתמלל לא מכיר את ההקלטה הזו (הוא זוכר את 100 העבודות האחרונות)"})
+            out.append({"key": key, "state": "off", "detail": said("לא נמצא אצל המתמלל", "The transcriber doesn't have it"), "code": "missing",
+                        "why": said("המתמלל לא מכיר את ההקלטה הזו (הוא זוכר את 100 העבודות האחרונות)",
+                                    "The transcriber doesn't know this recording (it remembers its last 100 jobs)")})
         # its language, and which is the meeting's transcript — said only where it is not what the page assumes
         # (status.js: «תמלול עברי» is the first, «תמלול שני (Whisper)» the second): the default order is unchanged
-        if len(out) > at and name != PASS_NAMES.get(key):
+        if len(out) > at and name != said(*PASS_NAMES.get(key, ("", ""))):
             out[at]["label"] = name
         if len(out) > at and i == 0 and key != "ivrit":
             out[at]["main"] = True
-    for key, name in (("speakers", "מי אמר מה"), ("summary", "נושאים, החלטות ומשימות")):
-        v = said.get(key)
+    for key, name in (("speakers", said("מי אמר מה", "Who said what")), ("summary", said("נושאים, החלטות ומשימות", "Topics, decisions and tasks"))):
+        v = made.get(key)
         if isinstance(v, dict) and v.get("state") in STAGE_STATES:
             out.append({"key": key, "state": v["state"], "detail": str(v.get("detail") or name)})
         elif v:
             out.append({"key": key, "state": "done", "detail": v if isinstance(v, str) else name})
         else:
-            out.append({"key": key, "state": "waiting", "detail": "אחרי «קדימה» — העיבוד המלא" if state in ("first", "ready") else name})
-    out.append({"key": "review", "state": "done", "detail": "נבדק"} if flow and flow.get("reviewed") is True
-               else {"key": "review", "state": "waiting", "detail": "עוד לא נבדק"})
+            out.append({"key": key, "state": "waiting", "detail": said("אחרי «קדימה» — העיבוד המלא", "After your go-ahead — full processing")
+                        if state in ("first", "ready") else name})
+    out.append({"key": "review", "state": "done", "detail": said("נבדק", "Reviewed")} if flow and flow.get("reviewed") is True
+               else {"key": "review", "state": "waiting", "detail": said("עוד לא נבדק", "Not reviewed yet")})
     return out
 
 
@@ -4557,12 +4671,13 @@ def task_html(room: str, iid: str, task: dict, who: dict) -> str:
     link = f"{CONSOLE_URL}/a/meet/flow/{quote(room)}/" + (f"#t{int(t)}" if t is not None else "")
     due = task.get("due") or ""
     if DUE_RE.fullmatch(due):
-        due = f"{due[8:10]}.{due[5:7]}.{due[:4]}"
+        due = said(f"{due[8:10]}.{due[5:7]}.{due[:4]}", due)          # an English reader takes 03.04 for March: the ISO date
     out = ["<p>" + e(task["context"]).replace("\n", "<br>") + "</p>"] if task.get("context") else []
-    out.append(f"<p><strong>אחראי:</strong> {e(task.get('owner') or 'לא נקבע')}<br>"
-               f"<strong>תאריך יעד:</strong> {e(due or 'לא נקבע')}</p>")
-    out.append(f'<p>🎬 <a href="{e(link)}">הרגע בפגישה «{e(room)}»' + (f" ({clock(t)})" if t is not None else "") + "</a></p>")
-    out.append(f"<p><small>אושרה ב«פגישות» בידי {e(who.get('name') or who.get('username') or '')} · "
+    unset = said("לא נקבע", "Not set")
+    out.append(f"<p><strong>{said('אחראי:', 'Owner:')}</strong> {e(task.get('owner') or unset)}<br>"
+               f"<strong>{said('תאריך יעד:', 'Due date:')}</strong> {e(due or unset)}</p>")
+    out.append(f'<p>🎬 <a href="{e(link)}">{said("הרגע בפגישה", "The moment in the meeting")} «{e(room)}»' +(f" ({clock(t)})" if t is not None else "") + "</a></p>")
+    out.append(f"<p><small>{said('אושרה ב«פגישות» בידי', 'Approved in Meetings by')} {e(who.get('name') or who.get('username') or '')} · "
                f"🆔 {FLOW_SOURCE}:{e(room)}:{e(iid)}</small></p>")
     return "".join(out)
 
@@ -4952,7 +5067,7 @@ def export_turns(room: str, doc: dict) -> list:
         s = float(num(x.get("s")) or 0)
         e = float(num(x.get("e")) or 0)
         who = str(whos.get(tid) or x.get("who") or "").strip()
-        out.append({"s": s, "e": e if e > s else s + 2.0, "who": "" if who in ("?", SERVER_CAPTIONS) else who,
+        out.append({"s": s, "e": e if e > s else s + 2.0, "who": "" if who in ("?", *SERVER_CAPTIONS) else who,
                     "text": text, "tail": bool(x.get("tail"))})
     out.sort(key=lambda t: t["s"])
     return out
@@ -4982,17 +5097,20 @@ def export_text(room: str, doc: dict, ext: str) -> str:
     m = doc.get("meeting") or {}
     people = [str(p) for p in (doc.get("people") or []) if p]
     out = [str(m.get("title") or room), " · ".join(v for v in (str(m.get("subtitle") or ""), ", ".join(people[:12])) if v),
-           f"{m.get('transcript_label') or 'תמלול'} · נכתב {time.strftime('%Y-%m-%d %H:%M')} · {len(lines)} שורות", ""]
+           f"{m.get('transcript_label') or said('תמלול', 'Transcript')} · {said('נכתב', 'written')} {time.strftime('%Y-%m-%d %H:%M')} · "
+           f"{len(lines)} {said('שורות', 'line' if len(lines) == 1 else 'lines')}", ""]
     tail = False
     for x in lines:
         if x["tail"] and not tail:
-            out += ["", "— אחרי שהשיחה בווידאו נגמרה —", ""]
+            out += ["", said("— אחרי שהשיחה בווידאו נגמרה —", "— after the video call ended —"), ""]
             tail = True
         out.append(f"[{clock(x['s'])}] " + (f"{x['who']}: " if x["who"] else "") + x["text"])
     moments = doc.get("moments") if isinstance(doc.get("moments"), list) else screen_moments(doc.get("turns") or [])
     if moments:
-        out += ["", "רגעי מסך — «פה» / «צילום מסך» (המסך המשותף באותה שנייה שייך לפגישה):"]
-        out += [f"[{clock(x['t'])}] {'צילום מסך' if x['kind'] == 'shot' else '«' + '», «'.join(x['words']) + '»'} — {x['text']}" for x in moments]
+        shot = said("צילום מסך", "Screenshot")
+        out += ["", said("רגעי מסך — «פה» / «צילום מסך» (המסך המשותף באותה שנייה שייך לפגישה):",
+                         "Screen moments — “here” / “screenshot” (the screen shared at that second belongs to the meeting):")]
+        out += [f"[{clock(x['t'])}] {shot if x['kind'] == 'shot' else '«' + '», «'.join(x['words']) + '»'} — {x['text']}" for x in moments]
     return "\n".join(out) + "\n"
 
 
@@ -5047,8 +5165,8 @@ def flow_to_drive_once(now: float) -> list:
         finally:
             _meta_cache.pop((room, "first.json"), None)         # read once a meeting: not kept in the 48 MB
         if old.get("stamp") != stamp:
-            folder_put(room, f"תמלול — {room}.txt", export_text(room, doc, "txt"), EXPORT_TYPES["txt"])
-            folder_put(room, f"כתוביות — {room}.vtt", export_text(room, doc, "vtt"), EXPORT_TYPES["vtt"])
+            folder_put(room, f"{said('תמלול', 'Transcript')} — {room}.txt", export_text(room, doc, "txt"), EXPORT_TYPES["txt"])
+            folder_put(room, f"{said('כתוביות', 'Captions')} — {room}.vtt", export_text(room, doc, "vtt"), EXPORT_TYPES["vtt"])
             data = {"stamp": stamp, "room": room, "job": doc["job"], "made": now,
                     "duration": (doc.get("meeting") or {}).get("duration"), "people": doc.get("people") or [],
                     "video": (doc.get("video") or {}).get("src"), "moments": doc.get("moments") or [],

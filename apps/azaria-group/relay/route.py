@@ -175,6 +175,9 @@ WORDS = {
            "signin": "קלוד דסקטופ לא מחובר לחשבון, ולכן %s לא יכול לענות כרגע. מתחברים פעם אחת באריח «קלוד דסקטופ» "
                      "בקונסול — «Continue with Google», או «Continue with email» והקוד שבמייל — ומשם כל נתיב קלוד (%s) "
                      "עובד.",
+           "signin_stale": "claude.ai דוחה את ההתחברות של קלוד דסקטופ כישנה מדי, ולכן %s לא יכול לענות כרגע — הלשכה "
+                           "לא פותחת עליה סשנים, כדי שהיישום לא ינתק את עצמו. מתחברים מחדש באריח «קלוד דסקטופ» בקונסול, "
+                           "באותו חשבון (ההתראה בלשכה מציינת אותו), ומשם כל נתיב קלוד (%s) עובד.",
            "broke": "⚠️ %s %s — %s%s", "broke_taken": "לא סיים את הדרך", "broke_unreached": "לא הגיע לספק",
            "door_fault": "תקלה בדלת הסוכנים.", "door_unavailable": "⚠️ %s לא זמין — דלת הסוכנים לא ענתה.%s",
            "fault_item": " הבאג: %s.", "fault_title": "באג: «@%s» לא הגיע לספק — %s",
@@ -248,6 +251,10 @@ WORDS = {
            "signin": "Claude Desktop is not signed in to an account, so %s cannot answer right now. Sign in once on the "
                      "«Claude Desktop» tile in the console — «Continue with Google», or «Continue with email» and the "
                      "code in the mail — and from then on every Claude route (%s) works.",
+           "signin_stale": "claude.ai refuses Claude Desktop's sign-in as too old, so %s cannot answer right now — the "
+                           "DGO opens no session on it, so that the app does not sign itself out. Sign in again on the "
+                           "«Claude Desktop» tile in the console, with the same account (the DGO's notice names it), and "
+                           "from then on every Claude route (%s) works.",
            "broke": "⚠️ %s %s. %s%s", "broke_taken": "did not get all the way",
            "broke_unreached": "did not reach the provider", "door_fault": "A fault in the agents' door.",
            "fault_item": " The bug: %s.", "fault_title": "Bug: «@%s» did not reach the provider — %s",
@@ -651,7 +658,7 @@ def with_provider(name: str, rest: str, doc) -> tuple:
 
 #: words that may stand between a model's name and the level: a provider's, said short, and «מאמץ» itself
 BESIDE_LEVEL = ("אנטרופיק", "anthropic", "קלוד", "claude", "דסקטופ", "desktop", "פלטפורם", "platform",  # @i18n-ok
-                "אופן", "ראוטר",  # @i18n-ok: openrouter's name is two words
+                "אופן", "ראוטר", "בינה", "נט",  # @i18n-ok: openrouter's name is two words, and so is Bina Net's
                 "מאמץ", "במאמץ", "ברמת", "effort")  # @i18n-ok
 #: English levels that stand before a noun as often as alone: «@opus low disk on the Dell», «/opus high load on the HP»
 NOUN_LEVELS = ("low", "medium", "high")
@@ -1809,7 +1816,9 @@ def outcome(events: list) -> tuple:
     if isinstance(reason, dict) and reason.get("kind") == "error":
         err = reason.get("error")
         return "error", err if isinstance(err, dict) else {"message": str(err or "")}
-    said = [e for e in evs[start + 1:end] if e.get("type") == "assistant" and str(e.get("text") or "").strip()]
+    # (`update`: the provider itself says the line is the model's word between commands, DGO-4537 — never an answer)
+    said = [e for e in evs[start + 1:end] if e.get("type") == "assistant" and str(e.get("text") or "").strip()
+            and not e.get("update")]
     # a line written with a tool call is its narration («בודק…»), never the answer (msg 2671): its tool calls carry the
     # same number; when every line was one, the last is still better than nothing
     tooled = {e.get("seq") for e in evs[start + 1:end] if e.get("type") == "tool.call" and e.get("seq") is not None}
@@ -2835,6 +2844,10 @@ def unstarted(ctx, data, line: str, name: str, e, clock=time.time, said: str = "
     lanes take it. `said` is the line in the DGO's language (dgo_words), the unstarted one when none is given."""
     msg = data.get("message_id")
     w = dgo_words()
+    if not said and (getattr(e, "row", None) or {}).get("failed") == "signin-stale":
+        # its start waited in the Claude app's line and was refused there for a sign-in too old (DGO-3526): said as a
+        # start refused at once is (run), never as a start that went nowhere (the second reader)
+        said = w["signin_stale"] % (ltr("@" + name), "/, ".join("/" + f for f in FAMILIES)) + w["no_switch"]
     said = said or w["unstarted"]
     log("msg %s: «@%s» — %s; said so, %s" % (msg, name, str(e)[:200], "and it stays open on the desk (DGO-3538)"
                                             if keep else "handed to nobody (msg 4613)"))
@@ -3695,9 +3708,60 @@ class ClaudeSignedOut(RuntimeError):
     health answers it (`login.logged_in`, and `login.how`: the sentence the tile shows), so the route asks first.
     """
 
-    def __init__(self, how: str = ""):
+    def __init__(self, how: str = "", stale: bool = False):
         super().__init__(how or "the Claude app is not signed in")
         self.how = how
+        #: claude.ai refuses its sign-in as too old (DGO-3526): signed in, and the app already refused a session on it
+        self.stale = stale
+
+
+def stale_refused(e) -> bool:
+    """Did the Claude app's door refuse a start because claude.ai refuses its sign-in as too old (DGO-3526; bina-claude
+    `signin-stale`)? By its code in the whole answer, or by the app's own word, which opens the door's words — the 200
+    characters a message keeps of an answer may stop before its code."""
+    ans, said = answer_of(e)
+    return ans.get("code") == "signin-stale" or "session_stale_relogin" in said or '"signin-stale"' in said
+
+
+#: AZARIA'S APP STARTS AGAIN at every update of it, and is away for up to 74 s (measured 2026-12-24..27, 7 restarts). A
+#: message that met one ended there with «לא הגיע לספק»: msg 8554, 14 s into a restart, tried once (DGO-4396). The words
+#: of a door, or of the harness behind it, that is not up yet — never those of one that is up and refused.
+#: (Errno -2, -3: the app's name is gone while its container is made anew, in glibc's words or musl's.)
+STARTING = re.compile(r"harness/unreachable|stream/connect|Connection refused|Connection reset|Remote end closed|"
+                      r"No route to host|Errno -[23]\b")
+UP_S = float(os.environ.get("ROUTE_UP_SECONDS") or 180)
+UP_STEP_S = 3.0
+
+
+def up(read, pause=time.sleep):
+    """What `read` answers, asked again for UP_S while Azaria's app is starting (STARTING); any other failure, and the
+    last one, raise as they are. Only for a READ: a message whose harness went away under it may have gone in, so what
+    waits is the read before it, never the message."""
+    waited = 0.0
+    while True:
+        try:
+            got = read()
+        except Exception as e:  # noqa: BLE001 — the caller's to say, unless the app is only starting
+            if waited >= UP_S or not STARTING.search(answer_of(e)[1]):
+                raise
+            if not waited:
+                log("Azaria's app is starting (%s): waited for, up to %d s" % (str(e)[:120], UP_S))
+            pause(UP_STEP_S)
+            waited += UP_STEP_S
+            continue
+        if waited:
+            log("Azaria's app is up again after about %d s: the message goes on" % waited)
+        return got
+
+
+def awake(door, pick: dict, pause=time.sleep) -> None:
+    """Azaria's app is up, before a message goes to a session on `pick`: her harness for its own models, the door alone
+    for the Claude app's. Never raises: the call that follows says what is wrong. Outside _SELECT: one message that
+    waits here holds no other."""
+    try:
+        up(lambda: door("GET", "/v1/engine" if pick["provider"] == CLAUDE else "/v1/presets", None), pause)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def start(door, name: str, pick: dict, data: dict, text: str, preset: str = "", pause=time.sleep,
@@ -3707,6 +3771,7 @@ def start(door, name: str, pick: dict, data: dict, text: str, preset: str = "", 
     included. All of it under _SELECT, the first message too. A Claude model is a session of the Claude app's own
     (claude_start): nothing is selected, nothing to keep. `again`: claude_start's own second try (once_more) — off for
     a start that already is the second (DGO-3711)."""
+    awake(door, pick, pause)
     if pick["provider"] == CLAUDE:
         return claude_start(door, pick, text, pause, again=again, effort=effort_said(str(data.get("text") or "")) or
                             kept_effort()), "a Claude session: nothing selected"
@@ -3798,12 +3863,20 @@ def claude_start(door, pick: dict, text: str, pause=time.sleep, again: bool = Tr
         login = {}
     if login.get("logged_in") is False:
         raise ClaudeSignedOut(str(login.get("how") or ""))
+    # …and a sign-in claude.ai refuses as too old, once the app refused a session on it (DGO-3526): on Exampleu the app
+    # signed itself out after the office's second such start. A door that does not pass its `login` on (Azaria's) says
+    # it in its refusal below
+    stale = login.get("stale") if isinstance(login.get("stale"), dict) else {}
+    if stale.get("blocked"):
+        raise ClaudeSignedOut(str(stale.get("how") or ""), stale=True)
     try:
         sid = str((door("POST", "/v1/sessions", dict({"engine": CLAUDE, "model": pick["model"]},
                                                      **({"effort": effort} if effort in efforts.NAMES else {}),
                                                      **({"mode": CLAUDE_MODE} if CLAUDE_MODE else {}))) or {}).get("id")
                   or "")
     except OSError as e:
+        if stale_refused(e):
+            raise ClaudeSignedOut(str(answer_of(e)[0].get("error") or ""), stale=True) from e
         not_offered(pick["model"], answer_of(e)[1])         # DGO-3967: the next pick is one the picker sets
         raise
     if not sid:
@@ -3811,6 +3884,8 @@ def claude_start(door, pick: dict, text: str, pause=time.sleep, again: bool = Tr
     try:
         return str((door("POST", "/v1/sessions/%s/messages" % sid, dict({"text": text}, **LANE)) or {}).get("id") or sid)
     except OSError as e:
+        if stale_refused(e):                                # said at once: never once more, never filed as a fault
+            raise ClaudeSignedOut(str(answer_of(e)[0].get("error") or ""), stale=True) from e
         not_offered(pick["model"], answer_of(e)[1])
         why = " ".join(str(e).split())[:200]
         if "nothing was sent" in answer_of(e)[1]:           # the door's own words for a message that never left it
@@ -3825,6 +3900,8 @@ def claude_start(door, pick: dict, text: str, pause=time.sleep, again: bool = Tr
             row = door("GET", "/v1/sessions/%s" % sid, None) or {}
         except OSError:
             continue                                        # not read now: looked at again
+        if row.get("failed") == "signin-stale":             # refused in the app's line for a sign-in too old (DGO-3526)
+            raise ClaudeSignedOut(str(row.get("error") or ""), stale=True)
         if not row.get("failed") and (row.get("starting") or row.get("queued") or row.get("id") not in (None, sid)):
             log("%s: its start was not confirmed (%s) — it is a session now, followed" % (sid, why))
             return str(row.get("id") or sid)
@@ -4384,6 +4461,53 @@ def composer_again(e) -> bool:
     return bool(why) and WARM_LEFT not in why
 
 
+#: what a route's brief carries in its FIRST message (brief(), above): its own words, and its message's line «TG: <sender>
+#: HH:MM UTC msg <N> …». The app may wrap a long first message (`<pasted_content …>`, seen on msg 7811's session), so both
+#: are looked for in it, never at its start.
+BRIEF_SAYS = "chose this model for this one message"
+
+
+def _utc(at) -> float:
+    """An ISO time the door gives («2026-12-24T01:41:24.123Z») → seconds; None when it is not one."""
+    try:
+        return datetime.datetime.strptime(str(at or "")[:19], "%Y-%m-%dT%H:%M:%S").replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def brief_session(door, since: float, msg, until: float = None):
+    """THE SESSION A LOST START MAY HAVE BECOME, BEFORE A SECOND ONE (DGO-3982). The Claude app's session made since
+    `since` (and before `until`) whose FIRST message is a route's brief for message `msg` → its id; "" when the door lists
+    none: the start is proven lost — no transcript carries its brief; None when that cannot be told: the list, or a
+    session's first message, not read — a session too new to have one, one whose first message is beyond the door's
+    500 events — or more than one carries it. Only a session's first message: a later one may quote another message's
+    line (a sweep, a desk's work), and so does any session that read this route's log. On the HP 2026-12-24 msgs 7806,
+    7807 and 7810 were started twice each and neither start has a transcript; msg 7811's second start opened."""
+    try:
+        got = door("GET", "/v1/sessions?engine=claude", None) or {}
+    except OSError:
+        return None
+    if got.get("partial"):                       # the app's list did not come: never «none carries it»
+        return None
+    mark, hits = "UTC msg %s " % msg, []
+    for s in got.get("sessions") or []:
+        sid, made = str(s.get("id") or ""), _utc(s.get("created_at"))
+        if not sid.startswith("local_") or made is None or made < since - 5 or (until is not None and made > until):
+            continue
+        try:
+            read = door("GET", "/v1/sessions/%s/messages?limit=500" % sid, None) or {}
+        except OSError:
+            return None
+        first = next((e for e in read.get("events") or [] if isinstance(e, dict) and e.get("type") == "user"), None)
+        if first is None or read.get("has_more"):
+            return None                          # its first message is not in what came: not known
+        said = str(first.get("text") or "")
+        if BRIEF_SAYS in said and mark in said:
+            hits.append(sid)
+    return hits[0] if len(hits) == 1 else (None if hits else "")
+
+
 #: the door's `waiting_for` while the Claude app holds a turn at its approval dialog (bina-claude watchWaits)
 PROMPT = "permission prompt"
 #: a turn held at that dialog this long is said in the group, once per dialog (DGO-3863)
@@ -4813,7 +4937,15 @@ FAULT_SOURCE = "door-fault"
 
 def fault_reason(text: str) -> str:
     """The door's words with what changes on every repeat taken out (ids, numbers), so the same fault on another
-    message is the same reason, and one item counts it."""
+    message is the same reason, and one item counts it. Of its own sentence only the fault: what a parenthesis or a
+    dash adds is that one time's cause («the model Opus 5.6 could not be set (atspi_error …) — nothing was sent …»),
+    and each wording of it was an item of its own, 15 in one day (DGO-4151)."""
+    said = re.search(r'"error"\s*:\s*"((?:[^"\\]|\\.)*)', str(text or ""))
+    if said:
+        t, was = said.group(1), None
+        while t != was:                                    # the innermost first; one the door's cut left open, to its end
+            was, t = t, re.sub(r"\s*\([^()]*(?:\)|$)", "", t)
+        text = t.split(" — ")[0].strip() or text
     t = re.sub(r"\b(?:local|pending)[-_][0-9a-f-]{8,}", "<id>", str(text or ""))
     t = re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{4,}\b", "<id>", t)
     return " ".join(re.sub(r"\d+", "#", t).split())[:300]
@@ -4884,11 +5016,14 @@ def run(ev, name: str, words: str, line: str, ctx, clock=time.time, pause=time.s
     try:
         _route(ev, name, words, line, ctx, clock, pause, held, on)
     except ClaudeSignedOut as e:
-        log("msg %s: «@%s» — the Claude app keeps no sign-in (%s)" % (msg, name, str(e.how)[:200]))
+        log("msg %s: «@%s» — the Claude app %s (%s)" % (msg, name, "has a sign-in too old (session_stale_relogin)"
+                                                          if e.stale else "keeps no sign-in", str(e.how)[:200]))
         w = dgo_words()
-        signin = w["signin"] % (ltr("@" + name), "/, ".join("/" + f for f in FAMILIES))
-        # the group is never dead for a logout (DGO-1339): he is told, and no other model takes it (NO_SWITCH)
-        unstarted(ctx, data, line, name, e, clock, said=signin + w["no_switch"], why="the Claude app keeps no sign-in")
+        signin = w["signin_stale" if e.stale else "signin"] % (ltr("@" + name), "/, ".join("/" + f for f in FAMILIES))
+        # the group is never dead for a logout (DGO-1339): he is told, and no other model takes it (NO_SWITCH) — nor for a
+        # sign-in too old (DGO-3526), which pauses the Claude routes until he signs in again
+        unstarted(ctx, data, line, name, e, clock, said=signin + w["no_switch"],
+                  why="the Claude app's sign-in is too old" if e.stale else "the Claude app keeps no sign-in")
     except Unstarted as e:              # no session will answer it (follow, msg 4052): said — and it ends there, or,
         unstarted(ctx, data, line, name, e, clock, keep=desk_keeps(ctx, name, words, data, e))   # with work, the desk's
     except Exception as e:  # noqa: BLE001 — one fixed line in the group (never the door's words: they may name an
@@ -4916,7 +5051,7 @@ def _route(ev, name, words, line, ctx, clock, pause, held, on) -> None:
     try:
         # the catalog as the reader keeps it (Acker.warm, at most CATALOG_S / 2 old): a fresh read here was two calls of
         # the door before the session was even asked for, on the way to the model's first words (DGO-2758)
-        doc = catalog(ctx.door)
+        doc = up(lambda: catalog(ctx.door), pause)
     except Exception as e:  # noqa: BLE001 — the door is down: said, and no other model takes it (NO_SWITCH)
         unstarted(ctx, data, line, name, e, clock,
                   said=dgo_words()["door_unavailable"] % (ltr("@" + name), dgo_words()["no_switch"]),
@@ -5024,8 +5159,16 @@ def _route(ev, name, words, line, ctx, clock, pause, held, on) -> None:
             # it waited its turn behind a promise that never became a session (unstarted forgot it): the answerer's,
             # never posted into the dead promise (the second reader of msg 4052)
             raise Unstarted("the session it continues never opened (%s)" % sid)
+        awake(ctx.door, pick, pause)
         after = turns_ended(ctx.door, sid)       # …a continued one: only a turn that ends after this (DGO-2811)
-        ctx.door("POST", "/v1/sessions/%s/messages" % sid, dict({"text": told}, **LANE))
+        try:
+            ctx.door("POST", "/v1/sessions/%s/messages" % sid, dict({"text": told}, **LANE))
+        except OSError as e:
+            # the Claude session it continues is gone, and the app's sign-in is too old to start it again (DGO-3526):
+            # said as that, as a start is — never filed as a fault of the door (the second reader)
+            if stale_refused(e):
+                raise ClaudeSignedOut(str(answer_of(e)[0].get("error") or ""), stale=True) from e
+            raise
         until = max(until, clock() + POSTED_S())  # just in: never asked about before its turn can show (POSTED_S)
         held.append(TAKEN)
         remember(ctx, data.get("chat_id"), msg, sid, label)
@@ -5094,7 +5237,7 @@ def _route(ev, name, words, line, ctx, clock, pause, held, on) -> None:
             if not (again and str(sid).startswith("pending-") and composer_again(e)):
                 raise
             again = False
-            log("msg %s: «@%s» — %s; once more in %g s, on a new session (DGO-3711)" % (
+            log("msg %s: «@%s» — %s; in %g s its session is looked for, else once more on a new session (DGO-3711)" % (
                 msg, name, " ".join(str(e).split())[:200], AGAIN_S))
             if (sid, me) in on:
                 on.remove((sid, me))
@@ -5106,6 +5249,30 @@ def _route(ev, name, words, line, ctx, clock, pause, held, on) -> None:
             while TAKEN in held:
                 held.remove(TAKEN)
             pause(AGAIN_S)
+            # …once its first start is proven lost (DGO-3982): a session made since whose first message is this brief IS
+            # its session — followed, never a second one beside it; one that cannot be told apart is no proof either way,
+            # and a second start then could be a second worker on his message: it ends as a second refusal does. Looked
+            # for after the wait: a typing that ended late may still open its session in it (the second reader)
+            row = getattr(e, "row", None) or {}
+            ended = _utc(row.get("failed_at"))
+            found = brief_session(ctx.door, came, msg, until=ended + 180 if ended is not None else None)
+            if found is None:
+                log("msg %s: «@%s» — whether its text became a session cannot be told — no second session (DGO-3982)" % (
+                    msg, name))
+                raise
+            if found:
+                log("msg %s: «@%s» — %s carries its brief: that is its session, followed — no second start "
+                    "(DGO-3982)" % (msg, name, found))
+                sid = found
+                held.append(TAKEN)
+                me = line_up(sid, msg)
+                if its_turn(sid, me):
+                    on.append((sid, me))
+                for i in [msg] + mine:           # his message and his replies to its opening: that session's
+                    remember(ctx, data.get("chat_id"), i, sid, label)
+                flight_keep(ctx, data, name, pick, sid, until, lead, first_id, after, head=first, came=came)
+                continue
+            log("msg %s: «@%s» — no session carries its brief: once more, on a new session (DGO-3711)" % (msg, name))
             sid, kept = start(ctx.door, name, pick, data, told, preset, pause, again=False)   # once: no third start
             held.append(TAKEN)
             me = line_up(sid, msg)

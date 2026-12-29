@@ -1,0 +1,174 @@
+{
+  "id": "docs-morning-api-client",
+  "title": {
+    "he": "מורנינג",
+    "en": "Morning"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "services",
+  "version": "0.1.0",
+  "summary": {
+    "he": "החשבון של הלשכה במורנינג (חשבונית ירוקה): המסמכים, הלקוחות, ההוצאות והתשלומים, והכנת מסמך לאישור; המפתח נלקח מ«חיבורים ומפתחות»",
+    "en": "The DGO's account at morning (Green Invoice): documents, customers, expenses and payments, and a document prepared for a person's yes; the key comes from «Connections»"
+  },
+  "capabilities": [
+    {
+      "name": "docs-morning",
+      "type": "service",
+      "interface": "docs-provider.v1",
+      "endpoint": "http://docs-morning-api-client:8965",
+      "contract": "platform-service.v1",
+      "required_ops": [
+        "ops",
+        "status",
+        "documents",
+        "document",
+        "clients",
+        "prepare",
+        "prepared",
+        "issue",
+        "verify"
+      ],
+      "optional_ops": [
+        "links",
+        "linked",
+        "client",
+        "client_add",
+        "expenses",
+        "payments",
+        "withdraw"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "secrets",
+      "strength": "requires",
+      "after": true
+    },
+    {
+      "capability": "kv",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [
+    {
+      "id": "docs-morning-api",
+      "required": false
+    },
+    {
+      "id": "docs-morning-sandbox",
+      "required": false
+    }
+  ],
+  "cli": {
+    "alias": "morning"
+  },
+  "compose": "docker-compose.yml",
+  "routing": [
+    {
+      "host": "docs-morning",
+      "port": 8965,
+      "auth": "sso",
+      "module": {
+        "group": "ניהול העסק",
+        "icon": "file-text",
+        "embed": true,
+        "alias": "docs-morning",
+        "id": "docs-morning-api-client",
+        "name": "מורנינג",
+        "desc": "מורנינג: מסמכים, לקוחות, הוצאות ותשלומים של החשבון",
+        "order": 41,
+        "service": "docs-morning-api-client",
+        "url_env": "DOCS_MORNING_URL",
+        "url": "http://docs-morning-api-client:8965"
+      },
+      "sso": {
+        "slug": "docs-morning",
+        "display_name": "Morning",
+        "default_host": "docs-morning.localhost",
+        "base_url_env": "DOCS_MORNING_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://docs-morning-api-client:8965/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/docs-morning-api-client"
+    ],
+    "on_uninstall": "keep"
+  },
+  "resources": {
+    "cpus": "0.1",
+    "memory": "64M"
+  },
+  "observability": {
+    "sentry_platform": "python"
+  },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 42
+  },
+  "contributes": {
+    "connection_providers": [
+      {
+        "id": "docs-morning-api",
+        "title": "morning (Green Invoice) — the business's own API key",
+        "title_he": "מורנינג (חשבונית ירוקה) — מפתח ה-API של העסק",
+        "pillar": "auth",
+        "kind": "text-secret",
+        "optional": true,
+        "env": "MORNING_CLIENT_ID",
+        "envs_extra": [
+          "MORNING_CLIENT_SECRET"
+        ],
+        "labels": {
+          "MORNING_CLIENT_ID": "מזהה המפתח (ID)",
+          "MORNING_CLIENT_SECRET": "הסוד של המפתח (Secret)"
+        },
+        "group": "כספים",
+        "probe": {
+          "type": "http",
+          "url": "http://docs-morning-api-client:8965/healthz"
+        },
+        "now": "Type the key's two parts ONCE, here. It is made in morning's web app: settings → developer tools → API keys (the plan must include the API). The app «מורנינג» leases the row at the moment of each call and never keeps, prints or returns it. It is used only when DOCS_MORNING_ENV=production; reading needs nothing more, and issuing a document also needs a person named in DOCS_MORNING_APPROVERS.",
+        "wizard": "morning → הגדרות → כלים למפתחים → מפתחות API: make a key, type its two parts here; then: ./dgo morning status --check"
+      },
+      {
+        "id": "docs-morning-sandbox",
+        "title": "morning (Green Invoice) — a key of the trial account",
+        "title_he": "מורנינג (חשבונית ירוקה) — מפתח של חשבון הניסיון",
+        "pillar": "auth",
+        "kind": "text-secret",
+        "optional": true,
+        "env": "MORNING_SANDBOX_CLIENT_ID",
+        "envs_extra": [
+          "MORNING_SANDBOX_CLIENT_SECRET"
+        ],
+        "labels": {
+          "MORNING_SANDBOX_CLIENT_ID": "מזהה המפתח (ID)",
+          "MORNING_SANDBOX_CLIENT_SECRET": "הסוד של המפתח (Secret)"
+        },
+        "group": "כספים",
+        "probe": {
+          "type": "http",
+          "url": "http://docs-morning-api-client:8965/healthz"
+        },
+        "now": "The trial account (app.sandbox.d.greeninvoice.co.il) is a separate account with its own key: nothing issued there is a real document. The app works on it until DOCS_MORNING_ENV=production.",
+        "wizard": "open a trial account at morning, make an API key in it, type its two parts here; then: ./dgo morning status --check"
+      }
+    ]
+  }
+}

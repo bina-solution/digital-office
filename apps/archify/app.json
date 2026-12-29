@@ -10,7 +10,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "התרשימים של הלשכה ושל היישומים שלה — נוצרים מקובצי מקור שבמאגר",
-    "en": "The office's diagrams — architecture, sequences and lifecycles rendered from sources kept in the repository"
+    "en": "The DGO's diagrams — architecture, sequences and lifecycles rendered from sources kept in the repository"
   },
   "capabilities": [],
   "use": [],

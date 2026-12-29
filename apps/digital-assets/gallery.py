@@ -18,7 +18,9 @@ import struct
 
 import requests
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
+
+from words import JSONResponse
 
 router = APIRouter()
 DRIVE_URL = os.environ.get("DRIVE_URL", "http://drive:8975").rstrip("/")
@@ -47,7 +49,7 @@ def _down(e=None, status=None):
     if status:
         why = f"«קבצים» החזיר שגיאה ({status})"
     else:
-        why = "«קבצים» לא עונה — היישום לא מותקן במשרד הזה או שהוא כבוי"
+        why = "«קבצים» לא עונה — היישום לא מותקן בלשכה הזו או שהוא כבוי"
     return {"ok": False, "reason": why, "detail": str(e or "")[:200]}
 
 

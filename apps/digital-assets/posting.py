@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 
 import clients
+import english
 import propagate
 import store
 import webengine
@@ -64,7 +65,7 @@ def create(slot_key: str | None, asset_ids: list[str], text: str, channel_ids: l
             results[cid] = {"state": "failed", "error": "לא חובר חשבון לערוץ", "needs": "bind"}
         else:
             results[cid] = {"state": "needs_owner",
-                            "manual": {"title": f"פרסום ב־{(ch.get('label') or {}).get('he', cid)}",
+                            "manual": {"title": f"פרסום ב־{english.name(ch.get('label'), cid)}",
                                         "text": text, "url": ch.get("url"),
                                         "files": [{"file_url": f"files/{a['file_sha']}.{a['file_ext']}",
                                                    "name": a.get("title")} for a in assets if a.get("file_sha")],

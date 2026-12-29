@@ -118,7 +118,9 @@
         "alias": "recorder",
         "id": "recorder",
         "name": "הקלטות",
+        "name_en": "Recordings",
         "desc": "הקלטה בלחיצה — נשמרת ב«קבצים» ומגיעה לכל הסוכנים",
+        "desc_en": "Record with one press — kept in Files, and every agent gets it",
         "order": 3,
         "tab": "center",
         "service": "drive",
@@ -148,6 +150,9 @@
         "CUSTOM_SOURCE_DRIVE": "drive-${DEPLOYMENT_NAME:-bina-deployment}=drive",
         "CUSTOM_BUFFER_DRIVE": "8000"
       }
+    },
+    "volumes": {
+      "search": ["./apps/drive/search.json:/sources/drive.json:ro"]
     }
   },
   "cli": {

@@ -33,9 +33,11 @@ import urllib.request
 
 import yaml
 from flask import Flask, Response, jsonify, request, send_from_directory
+from flask.json.provider import DefaultJSONProvider
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # its own modules, however it is loaded
 import admission  # noqa: E402
+import english  # noqa: E402
 
 try:
     import docker as docker_sdk
@@ -45,6 +47,34 @@ except Exception:  # pragma: no cover - the SDK is always installed, but never c
 REPO = os.getenv("REPO_DIR", "/repo")
 
 
+#: .env is read once, until it changes: one catalog asks for 193 values, and each read the whole file again — 0.6 s of
+#: every answer on vps1, whose share of a core is 0.29 (DGO-2989). A file written in the last seconds is never kept:
+#: a second write in the same tick of the clock, of the same length («give» → «warn»), would leave the same key.
+_ENV = {"key": None, "values": {}}
+_ENV_SETTLED_S = 2.0
+
+
+def _env_file() -> dict:
+    """{name: value} of the deployment's .env, the first line of a name being its value; {} when it cannot be read."""
+    path = os.path.join(REPO, ".env")
+    try:
+        st = os.stat(path)
+        key = (path, st.st_mtime_ns, st.st_size, st.st_ino)
+        if _ENV["key"] != key:
+            values = {}
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    name, eq, v = line.strip().partition("=")
+                    if eq:
+                        values.setdefault(name, v.strip().strip('"').strip("'"))
+            settled = time.time() - st.st_mtime > _ENV_SETTLED_S
+            _ENV.update(key=key if settled else None, values=values)
+            return values
+        return _ENV["values"]
+    except OSError:
+        return {}
+
+
 def _repo_env(name: str, _depth: int = 0) -> str:
     """One value out of the deployment's .env (the container mounts the repo; it has no copy of the
     env itself), with `${OTHER}` references expanded the way compose expands them — the production
@@ -52,15 +82,7 @@ def _repo_env(name: str, _depth: int = 0) -> str:
     blank — never a guess."""
     v = (os.environ.get(name) or "").strip()
     if not v:
-        try:
-            with open(os.path.join(REPO, ".env"), encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if line.startswith(name + "="):
-                        v = line[len(name) + 1:].strip().strip('"').strip("'")
-                        break
-        except OSError:
-            v = ""
+        v = _env_file().get(name, "")
     if "${" in v and _depth < 5:
         import re as _re
         v = _re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}",
@@ -172,7 +194,15 @@ try:
 except Exception:
     _ON_UNLESS_SAID = ()
 
+class _InOfficeWords(DefaultJSONProvider):
+    """Every JSON answer, its sentences in the office's language (english.py, DGO-3868)."""
+
+    def response(self, *args, **kwargs):
+        return super().response(english.answer(self._prepare_response_obj(args, kwargs)))
+
+
 app = Flask(__name__, static_folder="static")
+app.json = _InOfficeWords(app)
 
 _SENTRY_DSN = os.getenv("SENTRY_DSN")
 if _SENTRY_DSN:
@@ -202,9 +232,15 @@ def _load_manifests():
     return out
 
 
+#: libyaml's loader, in the image already: the state file alone took 0.3-0.4 s of every /api/apps with the pure-Python
+#: one, and the screen asks for the catalog twice as it opens (`apps`, `templates`) — 2.1-2.8 s on vps1 (DGO-2989)
+_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def _load_state():
     try:
-        st = yaml.safe_load(open(STATE, encoding="utf-8")) or {}
+        with open(STATE, encoding="utf-8") as f:
+            st = yaml.load(f, Loader=_LOADER) or {}
     except Exception:
         st = {}
     return (st.get("apps") or {})
@@ -2381,8 +2417,12 @@ def _lifecycle(aid, enable, restore=None):
     if m.get("_root") == "platform-base":
         # layer 1-2 = core platform. Disabling traefik/redis/authentik/... breaks the stack (and
         # the control plane itself). The catalog marks these `core`; the UI hides the controls, and
-        # the API refuses them as defence in depth.
-        return jsonify(error="core platform app — protected from lifecycle changes", id=aid), 403
+        # the API refuses them as defence in depth. One thing is a repair and no change: a part of the core this
+        # office declares on and that has nothing running is brought up. The staging office had `machine` on and no
+        # container of it, so nobody watched its disk, and the one verb for it was refused (DGO-4253).
+        if not (enable and restore is None and _was_enabled(aid)
+                and _app_runtime(_services_of(m), _container_index(), True)["state"] == "stopped"):
+            return jsonify(error="core platform app — protected from lifecycle changes", id=aid), 403
     if docker_sdk is None:
         return jsonify(error="docker socket unavailable"), 503
     if not enable:
@@ -4026,6 +4066,9 @@ _WAKE_LOCK = threading.Lock()
 # started again (`_holds_pass`). A container stopped any other way holds nothing: opening it starts it, and
 # gate G138 names it. The holds live with this app's state, data/app-management/ (never in git).
 HOLDS = os.path.join(REPO, "data", "app-management", "holds.json")
+ABSENT = os.path.join(REPO, "data", "app-management", "absent.json")     # the apps that are on and are not here (_absent_due)
+ABSENT_AFTER = 1800
+NOTIFY_URL = os.getenv("NOTIFICATIONS_URL", "http://notifications:8977").rstrip("/")
 COMPILED = os.path.join(REPO, ".generated", "compose.yml")     # the apps this office compiles (reconcile render)
 SELF = "app-management"                                         # the one app no hand stops: it ends the holds
 BOOT_GRACE = 120          # a container started this recently and not answering yet is starting, not hung
@@ -4115,14 +4158,78 @@ def _holds_due(now=None):
     return done
 
 
+def _absent_rows(rows):
+    """The apps that are on here and of which there is NOTHING: no container, running or stopped. An app whose
+    containers fell is autoheal's to say, and it has a container to say it of; one whose bring-up broke before its
+    first container was only a row of this catalog. One stopped by hand, archived, or being brought up now is none."""
+    busy = {a for a, j in list(_JOBS.items()) if not j["finished"].is_set()}
+    return [a for a in rows if a["enabled"] and not a["archived"] and not a.get("hold") and a["id"] not in busy
+            and a.get("total") and a.get("present") == 0]
+
+
+def _absent_due(rows, now=None):
+    """Says each such app ONCE, after it has been so for ABSENT_AFTER (an update removes a container for a moment),
+    and ends that notice when it is here again (DGO-4253). The three apps of the staging office that this was written
+    on had been «on» for hours, and the report said that all of its apps run. Returns what was said, for the log."""
+    now = time.time() if now is None else now
+    try:
+        with open(ABSENT, encoding="utf-8") as f:
+            was = json.load(f)
+    except (OSError, ValueError):
+        was = {}
+    was, said = {k: v for k, v in was.items() if isinstance(v, dict)} if isinstance(was, dict) else {}, []
+
+    def tell(aid, one, back):
+        """Whether the notice centre took it; it is kept as unsaid until it did."""
+        he, en = one["he"], one["en"]
+        t_he, b_he, t_en, b_en = (
+            (f"«{he}» פועל שוב", "", f"{en} is running again", "") if back else
+            (f"«{he}» דלוק ואינו פועל", "היישום דלוק בלשכה, אבל שום חלק שלו לא קיים כאן: כנראה ההתקנה נקטעה. "
+             "אפשר להפעיל אותו ממסך היישומים.", f"{en} is on and does not run",
+             "The app is on in this DGO, and no part of it exists here: its installation was probably cut off. "
+             "It can be started from the apps screen."))
+        code, _ = _call("POST", f"{NOTIFY_URL}/api/notifications", {
+            "source": SELF, "source_id": f"{aid}:absent:{int(one['since'])}", "title": t_he, "body": b_he,
+            "title_en": t_en, "body_en": b_en, "level": "info" if back else "error",
+            "meta": {"app": aid, **({"state": "resolved"} if back else {})}}, timeout=5)
+        if code in (200, 201):
+            said.append((aid, "back" if back else "absent"))
+        return code in (200, 201)
+
+    here, new = {a["id"]: a for a in _absent_rows(rows)}, {}
+    for aid, a in here.items():
+        one = new[aid] = {"since": now, "told": False, **was.get(aid, {}), "he": a["name"], "en": a["name_en"]}
+        if not one["told"] and now - one["since"] >= ABSENT_AFTER:
+            one["told"] = tell(aid, one, back=False)
+    for aid, one in was.items():
+        if aid not in here and one.get("told") and not tell(aid, one, back=True):
+            new[aid] = one                                     # the notice centre did not answer: said the next time
+    if new != was:
+        os.makedirs(os.path.dirname(ABSENT), exist_ok=True)
+        with open(ABSENT + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(new, f, ensure_ascii=False, indent=1, sort_keys=True)
+        os.replace(ABSENT + ".tmp", ABSENT)
+    return said
+
+
 def _holds_pass(every=60):
-    """One pass a minute over the holds, in this one worker (gunicorn -w 1), from the first request on."""
+    """One pass a minute over the holds, in this one worker (gunicorn -w 1), from the first request on; and every
+    tenth, over the apps that are on and are not here."""
+    n = 0
     while True:
         time.sleep(every)
+        n += 1
         try:
             _holds_due()
         except Exception as e:                                 # noqa: BLE001 — the next minute tries again
             print(f"[hold] the pass failed: {type(e).__name__}: {e}", flush=True)
+        if n % 10:
+            continue
+        try:
+            for aid, what in _absent_due(_catalog()):
+                print(f"[absent] {aid}: {what}", flush=True)
+        except Exception as e:                                 # noqa: BLE001 — the next look tries again
+            print(f"[absent] the look failed: {type(e).__name__}: {e}", flush=True)
 
 
 def _app_named(name):
@@ -4270,11 +4377,12 @@ def _wake_said(state, m=None, hold=None):
 def _wake_page(title, state, failed="", m=None, hold=None):
     from html import escape
     every, said = _wake_said(state, m, hold)
-    said = escape(said)
-    raw = f"<details><summary>פרטים</summary><pre>{escape(failed)}</pre></details>" if failed else ""
-    head = (f"{escape(title)} נעצר ביד" if state == "held" else f"{escape(title)} כבוי" if state == "off"
-            else f"מפעיל את {escape(title)}…")
-    return (f'<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">'
+    said, details = escape(english.words(said)), english.words("פרטים")
+    raw = f"<details><summary>{details}</summary><pre>{escape(failed)}</pre></details>" if failed else ""
+    head = english.words(f"{escape(title)} נעצר ביד" if state == "held" else f"{escape(title)} כבוי" if state == "off"
+                         else f"מפעיל את {escape(title)}…")
+    lang = 'lang="en" dir="ltr"' if english.on() else 'lang="he" dir="rtl"'
+    return (f'<!doctype html><html {lang}><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta http-equiv="refresh" content="{every}">'
             f"<title>{head}</title>"
@@ -4353,7 +4461,8 @@ def _wake_on_demand():
     headers = {"Retry-After": str(every), "Cache-Control": "no-store"}
     if not page:
         return jsonify(waking=aid, started=said["started"], state=state, error=said["error"]), 503, headers
-    title = (m.get("title") or {}).get("he") or (m.get("title") or {}).get("en") or aid
+    names = m.get("title") or {}
+    title = (names.get("en") if english.on() else "") or names.get("he") or names.get("en") or aid
     return Response(_wake_page(title, state, said.get("error") or "", m, said.get("hold")),
                     409 if status == 409 else 503, headers, content_type="text/html; charset=utf-8")
 

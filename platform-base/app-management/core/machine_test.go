@@ -33,6 +33,7 @@ func (m *fakeMachine) Refused() string { return m.refused }
 func (m *fakeMachine) Forget() { m.refused = "" }
 
 func (m *fakeMachine) Step() string { return "" }
+func (m *fakeMachine) None() bool   { return false }
 
 func (m *fakeMachine) Want() error {
 	m.wanted++
@@ -82,7 +83,7 @@ func TestAContainerAppIsEnabledInTheMachine(t *testing.T) {
 	}))
 	t.Cleanup(vm.Close)
 	m := &fakeMachine{token: token}
-	h, err := NewNative(repo, "http://127.0.0.1:9", log.New(io.Discard, "", 0), m, "localhost", nil)
+	h, err := NewNative(repo, "http://127.0.0.1:9", log.New(io.Discard, "", 0), m, "localhost", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +184,7 @@ func TestAContainerAppIsDisabledInTheMachine(t *testing.T) {
 	}))
 	t.Cleanup(vm.Close)
 	m := &fakeMachine{token: token}
-	h, err := NewNative(repo, "http://127.0.0.1:9", log.New(io.Discard, "", 0), m, "localhost", nil)
+	h, err := NewNative(repo, "http://127.0.0.1:9", log.New(io.Discard, "", 0), m, "localhost", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +261,7 @@ func TestTheMirrorFollowsTheMachine(t *testing.T) {
 	}))
 	t.Cleanup(vm.Close)
 	m := &fakeMachine{token: token, port: vm.Listener.Addr().(*net.TCPAddr).Port}
-	h, err := NewNative(repo, "http://127.0.0.1:9", log.New(io.Discard, "", 0), m, "localhost", nil)
+	h, err := NewNative(repo, "http://127.0.0.1:9", log.New(io.Discard, "", 0), m, "localhost", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +320,7 @@ func TestThePhonesCoreServesTheAppsScreen(t *testing.T) {
 		"platform-base/app-management/static/.env":       "SECRET=1",
 		"platform-base/app-management/app.py":            "# the container's",
 	})
-	h, err := NewNative(repo, "http://127.0.0.1:9", log.New(io.Discard, "", 0), &fakeMachine{}, "localhost", nil)
+	h, err := NewNative(repo, "http://127.0.0.1:9", log.New(io.Discard, "", 0), &fakeMachine{}, "localhost", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

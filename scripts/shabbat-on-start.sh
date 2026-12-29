@@ -54,14 +54,29 @@ app=(--app "${via}")
 # manager ran a whole run on it (DGO-3931). The run's model is pinned: DGO_SHABBAT_MODEL, else Opus. The Claude
 # door has one model, its own: nothing to name there.
 model=()
-[ "${via}" != bina-claude ] && model=(--model "${DGO_SHABBAT_MODEL:-anthropic/claude-opus-5-5}")
+[ "${via}" != bina-claude ] && model=(--model "${DGO_SHABBAT_MODEL:-anthropic/claude-opus-5-6}")
+# Azaria Live is on: the model chosen for Live in her settings (DGO-4344), unless kick named the door itself
+if [ -z "${DGO_SHABBAT_VIA:-}" ]; then
+  mapfile -t live < <(python3 scripts/azaria-live.py new-args 2>/dev/null)
+  if [ -n "${live[0]:-}" ]; then
+    via="${live[0]}" app=(--app "${live[0]}"); [ "${live[0]}" = office ] && app=()
+    lane=() model=("${live[@]:1}")
+  fi
+fi
 cmd=(./dgo azaria "${app[@]}" new --json "${lane[@]}" "${model[@]}" -t "Run ${start%%T*} — manager" "${brief[@]}" "${text}")
 
 if [ "${DGO_SHABBAT_HOOK_DRY:-}" = 1 ]; then
   printf 'would run:'; printf ' %q' "${cmd[@]}"; echo
   exit 0
 fi
-if said="$("${cmd[@]}")"; then
+# The driver's own words (stderr) are kept: a start that fails says WHY on the one line kick logs, its last. The
+# 12-25 Shabbat's three tries logged «nothing started» alone while the driver had said why (DGO-4334). The file is
+# unlinked at once and read through its own descriptor: nothing is left behind, also when kick's timeout kills us.
+err="$(mktemp)"
+exec 4>"${err}" 5<"${err}"
+rm -f "${err}"
+if said="$("${cmd[@]}" 2>&4)"; then
+  cat <&5 >&2
   # The door's answer, not the exit code: a start still in its line is «queued», never «started» (rule 12). Still
   # exit 0 — the line runs it, and a retry would open a second manager of one run.
   queue="$(printf '%s' "${said}" | python3 -c 'import json,sys
@@ -74,5 +89,10 @@ if j.get("queued"): print(j.get("queue") or "?", j.get("id"))' 2>/dev/null)"
   echo "started the run's manager through ${via} (${start} → ${end})"
   exit 0
 fi
-echo "${via} did not start the manager: nothing started" >&2
+driver="$(cat <&5)"
+[ -n "${driver}" ] && printf '%s\n' "${driver}" >&2
+# its last line is the reason, stdout only when stderr said nothing; kick caps the line in characters, not here
+why="$(printf '%s\n' "${driver}" | grep -v '^[[:space:]]*$' | tail -n 1)"
+[ -n "${why}" ] || why="$(printf '%s\n' "${said:-}" | grep -v '^[[:space:]]*$' | tail -n 1)"
+echo "${via} did not start the manager: nothing started${why:+ — ${why}}" >&2
 exit 1

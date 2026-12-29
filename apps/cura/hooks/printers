@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: printers [--json] — the printers set up in Cura, the active one starred:  ./dgo cura printers
+# The app's own program inside its container, on the same doors an agent calls (server/cli.py): no address, no key.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh"
+cura_cli printers "$@" < /dev/null

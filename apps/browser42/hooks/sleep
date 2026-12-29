@@ -34,14 +34,17 @@ case "${1:-status}" in
     [ "${v}" = off ] && v=0
     case "${v}" in ''|*[!0-9]*) die "not a number of seconds: ${v}" ;; esac
     python3 - "$(npath "${DATA}")/settings.json" "${v}" <<'PY'
-import json, pathlib, sys
+import json, os, pathlib, sys
 p = pathlib.Path(sys.argv[1]); d = {}
 if p.exists():
     try: d = json.loads(p.read_text())
     except Exception: d = {}
 d["idle_sleep_s"] = int(sys.argv[2])
 p.parent.mkdir(parents=True, exist_ok=True)
-p.write_text(json.dumps(d, indent=2) + "\n")
+# A new file in its place, never into the old one: that may be root's, written from inside the container (DGO-4113).
+new = p.with_name(p.name + ".new")
+new.write_text(json.dumps(d, indent=2) + "\n")
+os.replace(new, p)
 print("idle_sleep_s =", d["idle_sleep_s"], "(0 = never sleeps on its own)")
 PY
     ;;

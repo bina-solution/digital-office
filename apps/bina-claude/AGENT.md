@@ -46,6 +46,14 @@ timeline's lane `bina_claude` (flow). Its sessions are office data on one volume
   reset, once, at most 3 in 10 minutes — never a stopped, archived or scheduled-task session, never a cut left over
   2 h. `./dgo bina-claude wake-cut` shows what it would wake and why the rest are left; the log is the adapter's
   `/data/bina-claude/wake-cut.log`; `BINA_CLAUDE_WAKE_CUT=off` stops it.
+- **A session that stopped mid-work is said on its item and resumable in the account signed in now** (DGO-3646): cut by
+  the account's limit (a weekly one too), or killed mid-turn by a restart (its transcript ends on a tool's call or
+  answer). `./dgo bina-claude stopped` lists them («נעצרו», every account's, with item and transcript);
+  `./dgo bina-claude resume <id>` opens a new session from the transcript (refused while the signed-in account is the
+  one cut). Every 5 minutes the adapter runs `stops.py round --apply`: one line on each new stop's item, once
+  (`/data/bina-claude/stops.log`); a stopped session says `stopped` in its summary, so the desk ends a promise its maker
+  can no longer keep and the request reads «נעצר», not «בעבודה». API: `GET /v1/stopped`, `POST /v1/stopped/<id>/resume`.
+  `BINA_CLAUDE_STOPS=off` stops the round.
 - The app's sessions run with full access to the checkout and the engine, like Azaria, and reach Azaria with
   `./dgo azaria …`.
 - Never restart bina-claude-desktop from a session it is running, and back up its `/config` (the volume's

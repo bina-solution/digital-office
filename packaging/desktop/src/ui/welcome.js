@@ -281,8 +281,10 @@
   function render() {
     const s = state;
     if (!s) return;
-    if (!(s.installing || s.starting)) clearInterval(tick);
-    if (s.installing || s.starting) return pageProgress(s);
+    // an office that answers is not «starting», though its run still builds beside it (DGO-4533)
+    const under = s.installing || (s.starting && !s.running);
+    if (!under) clearInterval(tick);
+    if (under) return pageProgress(s);
     if (mode === 'down') return pageDown(s);           // another office did not load: nothing here is about this computer
     if (mode === 'opening') return pageOpening(s);     // its first page is on its way: nothing here is to be pressed
     if (only === 'connect') return pageConnect(s);     // «another office» is asked for: it wins over an old stop

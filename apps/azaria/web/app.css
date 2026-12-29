@@ -148,7 +148,12 @@
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--surface);color:var(--ink);font:15px/1.6 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}
-button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+/* a press is answered under the finger, before anything it asks for comes (the phone's grey flash is gone with it) */
+.icbtn,.chip,.btn,.pill,.newbtn,.send,.row,.sugg button,.live-row,.live-home,.opt,.more-old{transition:background-color .14s,border-color .14s,transform .14s cubic-bezier(.2,.8,.2,1)}
+.icbtn:active,.chip:active,.send:active{transform:scale(.93)}
+.btn:active,.pill:active,.newbtn:active,.sugg button:active,.live-row:active,.live-home:active,.more-old:active{transform:scale(.98)}
+.row:active,.opt:active,.newbtn:active,.live-row:active{background:var(--olive-soft)}
 a{color:var(--blue)}
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r-ctl)}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -194,8 +199,6 @@ svg.i.sm{width:16px;height:16px}
 .row .m{grid-column:1/-1;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);min-width:0}
 .row .m span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .m .cost,.top .ttl small .cost{flex:none;font-variant-numeric:tabular-nums;color:var(--olive-d);white-space:nowrap}
-.eng{display:inline-flex;align-items:center;font-size:11px;font-weight:600;padding:0 7px;min-height:19px;line-height:1.3;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:var(--surface);flex:none}
-.eng.az{border-color:var(--olive-line);color:var(--olive-d);background:var(--olive-soft)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
 .dot.run{background:var(--sky-d);animation:pulse 1.4s ease-in-out infinite}
 .dot.ok{background:var(--ok)}
@@ -212,7 +215,7 @@ svg.i.sm{width:16px;height:16px}
    phone. It sat at the bottom corner, where the engine line is short and it stood alone — a line of its own that read as
    stray dots on every row (group msg 3631, the owner's photo). Its middle is the title's middle at every text size: the
    row's padding and half a line of the title's own size, less half the button. */
-.rowwrap{position:relative}
+.rowwrap{position:relative;content-visibility:auto;contain-intrinsic-size:auto 58px}   /* a row out of sight is not laid out: a list of hundreds opens at once */
 .rmenu{position:absolute;inset-inline-end:4px;font-size:14px;top:calc(9px + .75em - 15px);width:30px;height:30px;color:var(--muted);opacity:0}
 .rowwrap:hover .rmenu,.rmenu:focus-visible,.rowwrap:has(.row[aria-current="true"]) .rmenu{opacity:1}
 /* no `@media (hover:none){opacity:1}`: that drew the dots on every row of a phone, and they read as stray punctuation
@@ -224,6 +227,7 @@ svg.i.sm{width:16px;height:16px}
 @keyframes pulse{50%{opacity:.3}}
 .empty{padding:28px 14px;text-align:center;color:var(--muted);font-size:13px}
 .foot{border-top:1px solid var(--line);padding:8px;display:grid;gap:2px}
+.foot:empty{display:none}
 .acct{width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r-ctl);text-align:start;min-height:46px;text-decoration:none;color:inherit}
 .acct:hover{background:var(--olive-soft)}
 .acct .who{flex:1;min-width:0;display:grid;line-height:1.3}
@@ -237,7 +241,9 @@ svg.i.sm{width:16px;height:16px}
    the line — a short title leaves the model its whole name, and a long title and a long model name each give way to «…»
    at half (msg 1751: a local model's long name had pushed the page sideways). A title in either language keeps its own
    direction, so an English one is cut at its END */
-.top .ttl{flex:1;min-width:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,max-content);align-items:center;gap:8px;line-height:1.3;padding-inline:4px}
+/* the title first: it takes the room it needs, and what it runs on takes what is left — while Live's mark stood in the
+   bar a phone's title had 94px less, and sharing the cut left «שיחה חד…» beside a model's name (DGO-4128) */
+.top .ttl{flex:1;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;line-height:1.3;padding-inline:4px}
 .top .ttl b{display:block;min-width:0;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:match-parent}
 .top .ttl small{min-width:0;overflow:hidden;font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center;white-space:nowrap}
 .top .ttl small bdi{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -276,6 +282,7 @@ svg.i.sm{width:16px;height:16px}
 .md h1{font-size:18px}.md h2{font-size:16.5px}.md h3,.md h4,.md h5,.md h6{font-size:15px}
 .md hr{border:0;border-top:1px solid var(--line);margin:1em 0}
 .md a{color:var(--info);text-decoration:underline;text-underline-offset:2px}
+.md img{display:block;max-width:100%;height:auto;border-radius:14px}
 /* the person's message, and on hover (or a tap on a phone) the way to edit it into a new version */
 .uwrap{align-self:flex-start;max-width:85%;display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:2px}
 .uwrap .msg-u{max-width:100%}
@@ -285,6 +292,31 @@ svg.i.sm{width:16px;height:16px}
 .uacts .icbtn{width:30px;height:30px;color:var(--muted)}
 .ufiles{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .ufiles span{display:inline-flex;gap:4px;align-items:center;font-size:12.5px;color:var(--muted)}
+/* the pictures that went with a message (DGO-3651, msg 5797 «הוא לא מציג לי בכלל תמונות»): above his words, as in
+   Claude, ChatGPT and Gemini — one picture in its own shape, several as a row of squares; a tap opens it whole */
+.uimgs{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+.uimg{padding:0;margin:0;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--surface-2);cursor:zoom-in;display:block;line-height:0;max-width:100%}
+.uimg img{display:block;width:100%;height:100%;object-fit:cover}
+.uimgs.one .uimg{width:min(240px,100%);max-height:320px}
+.uimgs.many .uimg{width:104px;height:104px}
+.given{display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:100%}
+.given .uimgs.one .uimg{width:min(360px,100%);max-height:420px}
+.given video{display:block;width:min(420px,100%);max-height:420px;border-radius:16px;background:var(--surface-2)}
+.given audio{width:min(360px,100%)}
+.gabout,.gfile small{font-size:12.5px;color:var(--muted)}
+.gfile{display:flex;align-items:center;gap:10px;width:min(360px,100%);padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface-2);color:var(--ink);text-decoration:none}
+.gfile span{flex:1;min-width:0;display:flex;flex-direction:column}
+.gfile bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uimg.gone{cursor:default;display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;height:auto;padding:8px 12px;line-height:1.3;font-size:12.5px;color:var(--muted)}
+.msg-u.under{margin-top:2px}
+.fwarn{margin:0 4px 6px;font-size:12.5px;line-height:1.5;color:var(--ink);background:var(--lime-soft);border:1px solid var(--lime-line);border-radius:var(--r-ctl);padding:5px 10px}
+/* a picture opened whole: the screen dimmed twice over, the picture as large as it fits, closed by ✕, Esc or a tap */
+.lbox{position:fixed;inset:0;z-index:60;background:linear-gradient(var(--scrim),var(--scrim)),var(--scrim);display:flex;align-items:center;justify-content:center;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));cursor:zoom-out}
+.lbox img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;cursor:default;touch-action:pinch-zoom}
+.lbox .lbar{position:absolute;inset-block-start:max(10px,env(safe-area-inset-top));inset-inline:10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.lbox .lbar .icbtn{width:40px;height:40px;border-radius:50%;background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+.lbox .lname{font-size:12.5px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 10px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.md .ref{white-space:nowrap}
 .md code{font-family:var(--mono);font-size:.88em;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:0 5px;direction:ltr;unicode-bidi:isolate}
 .md pre{white-space:pre;overflow-x:auto;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-ctl);padding:10px 12px;margin:2px 0;direction:ltr;text-align:left;font-size:12.5px;line-height:1.5}
 .md pre code{border:0;background:none;padding:0}
@@ -305,7 +337,7 @@ svg.i.sm{width:16px;height:16px}
 .msg-a.last .acts,.msg-a:hover .acts,.msg-a:focus-within .acts{opacity:1}
 @media (hover:none){.msg-a .acts{opacity:1}}
 .tools{font-size:13.5px}
-.tools>button{display:inline-flex;align-items:center;gap:6px;color:var(--muted);padding:2px 0;min-height:30px}
+.tools>button{display:inline-flex;align-items:center;gap:6px;color:var(--muted);padding:2px 0;min-height:30px;text-align:start}
 .tools>button .plus{color:var(--olive-d);font-weight:700;direction:ltr;unicode-bidi:isolate}
 .tools>button .chev{transition:transform .15s}
 .tools.open>button .chev{transform:rotate(-90deg)}
@@ -428,35 +460,10 @@ button.more-old:hover{color:var(--ink);border-color:var(--olive-line)}
 /* ── a new conversation ──────────────────────────────────────────────────────────────────────── */
 /* the welcome gives way to the composer: with large text it scrolls, and the box to write in stays on the screen */
 .hero{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;gap:16px;padding:24px 18px;text-align:center}
-.hero .mark{width:1.84em;height:1.84em;border-radius:12px;font-size:25px}
-.hero h2{font-size:27px;font-weight:700;margin:0;text-wrap:balance;letter-spacing:-.01em}
-/* THE MARK SITS BESIDE THE HEADING, NOT ABOVE IT (the owner, msg 4132 «ברור שA», choosing A of msg 4130): the same
-   white line, moved to the right of the title (the start side in Hebrew) so it no longer floats over «במה נעבוד היום?».
-   One row, the mark first — in `dir=rtl` first is the right — and the heading keeps its own line breaking. */
-.hero .hero-title{display:flex;align-items:center;justify-content:center;gap:10px;max-width:100%}
-.hero .hero-title .mark{flex:0 0 auto}
-.hero .hero-title h2{margin:0}
+/* no heading over it (DGO-4265, msg 8213: «במה נעבוד היום ? מיותר»): Azaria stands in the composer instead (.cz-az) */
 .sugg{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:640px}
 .sugg button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 15px;min-height:36px;line-height:1.3;font-size:13.5px}
 .sugg button:hover{border-color:var(--olive-line);background:var(--olive-soft)}
-/* where it runs (DGO-2032): one card per place — Azaria in the cloud, Azaria on a computer of the office, the
-   Claude app — the chosen one marked as an option of a question is; a place that cannot run says what it needs */
-.where{display:grid;gap:8px;justify-items:center;width:100%;max-width:720px}
-.where .wl{font-size:12.5px;font-weight:600;color:var(--muted)}
-.places{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:100%}
-.place{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:9px;row-gap:0;align-items:center;text-align:start;width:168px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--shadow);min-height:56px}
-.place svg.i{grid-row:1/4;color:var(--olive-d)}
-.place .pn{font-weight:700;font-size:14px;line-height:1.3}
-.place small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
-.place em{font-style:normal;font-size:11.5px;color:var(--violet);font-weight:600;line-height:1.35}
-.place:hover{border-color:var(--olive-line)}
-/* a place that is ANOTHER office's Claude Desktop (msg 3367) is a link to its own screen, and reads as the cards
-   beside it: the same colour, no underline — it is not a link in the text's sense, it is the card itself */
-a.place{color:var(--ink);text-decoration:none}
-.place[aria-checked="true"]{border-color:var(--accent);background:var(--olive-soft);box-shadow:inset 0 0 0 1px var(--accent)}
-.place.add{border-style:dashed;box-shadow:none;background:none}
-.place.add small{white-space:normal}
-.place.add svg.i{color:var(--muted)}
 /* the sheet of places: one row each, its state, and the one thing it needs */
 .prow{display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid var(--line);min-width:0}
 .pic{width:34px;height:34px;border-radius:10px;background:var(--olive-soft);color:var(--olive-d);display:inline-flex;align-items:center;justify-content:center;flex:none}
@@ -480,6 +487,15 @@ a.place{color:var(--ink);text-decoration:none}
 .composer:focus-within{border-color:var(--olive-line)}
 .composer textarea{border:0;outline:0;resize:none;background:none;font:inherit;color:var(--ink);min-height:46px;max-height:200px;padding:4px 8px;width:100%}
 .composer textarea::placeholder{color:var(--muted)}
+/* AZARIA STANDS IN THE COMPOSER, BEFORE «כתבו לעזריה…» (DGO-4265, msg 8213), as his figure stands at rest: one line,
+   the line man's resting one, centred on the first line of the words. Once he is at work in the conversation — a status
+   row that opens with his figure or the running dot (not «בתור»'s waiting dot: nobody works yet), a work block still
+   running, or an answer still being written — he leaves the composer: ONE Azaria on the screen. */
+.crow{display:flex;align-items:flex-start;min-width:0}
+.crow textarea{flex:1;min-width:0}
+.cz-az{flex:none;width:12px;height:24px;margin-block-start:4px;margin-inline-start:6px;color:var(--olive-d)}
+.cz-az::before{content:"";display:block;width:3px;height:19px;margin:2.5px auto 0;border-radius:1.5px;background:currentColor}
+.main:has(>#body.thread :is(.typing[role="status"]>:first-child:not(.wait),.work.live,.msg-a.streaming)) .cz-az{display:none}
 /* the controls of the conversation (a Claude one: the model with its effort, and the run mode) at the start; the
    paperclip beside send at the end, where the owner drew it (DGO-2575). Words are never cut while a line can hold them:
    when the controls and the pair beside send do not fit one line, the pair goes under them, at the end; when the two
@@ -510,10 +526,16 @@ a.place{color:var(--ink);text-decoration:none}
 .fchip{display:inline-flex;align-items:center;gap:5px;max-width:min(240px,100%);min-height:30px;line-height:1.3;padding-inline:10px 2px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);font-size:12.5px}
 .fchip bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .fchip .icbtn{width:26px;height:26px}
+/* a picture waiting in the composer, and one a step of his work brought back (DGO-3651) */
+.fchip.thumb{padding-inline-start:4px;border-radius:12px}
+.fchip.thumb img{width:40px;height:40px;object-fit:cover;border-radius:8px;flex:none}
+.tools li .uimgs{margin:4px 0 8px}
+.tools li .uimgs.one .uimg{width:min(180px,100%);max-height:220px}
 .composer.drop{border-color:var(--accent);box-shadow:0 0 0 3px var(--olive-soft)}
 .cbar .clip{width:36px;height:36px;color:var(--muted);flex:none}
 .editing{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink);background:var(--olive-soft);border:1px solid var(--olive-line);border-radius:var(--r-ctl);padding:6px 10px}
 .editing span{flex:1}
+.editing img{width:32px;height:32px;object-fit:cover;border-radius:7px;flex:none}
 .linkish{color:var(--info);text-decoration:underline;text-underline-offset:2px;font-size:inherit;padding:0}
 .send{width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accent-ink);flex:none}
 .send[disabled]{background:var(--olive-soft);color:var(--olive-line);cursor:default}
@@ -632,15 +654,128 @@ details.co>.in{display:grid;gap:2px;padding-inline-start:8px;min-width:0}
 /* a row a phase, a column a lens; the first slot where the page's reading starts (the right, in Hebrew). The states are
    s-* — a bare `.empty` is the list's «no conversation» line, and its padding stretched every empty slot */
 .live-grid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
-.live-grid i,.live-key i{display:block;box-sizing:border-box;aspect-ratio:1;border-radius:3px;background:var(--surface-2);border:1px solid var(--line)}
-.live-grid i.s-worked,.live-key i.s-worked{background:var(--ok);border-color:var(--ok)}
-.live-grid i.s-thin,.live-key i.s-thin{background:var(--lime-soft);border-color:var(--warn)}
-.live-grid i.s-empty,.live-key i.s-empty{background:var(--red-soft);border-color:var(--danger)}
-.live-grid i.s-now,.live-key i.s-now{background:var(--accent);border-color:var(--accent);animation:pulse 1.4s ease-in-out infinite}
+/* a slot is a button (DGO-4128): the button is the CELL — 44 high under a thumb (G132) — and its square is drawn by
+   ::before, so the board keeps its ten small squares a row while every one of them can be pressed */
+.live-grid button{display:grid;align-items:center;min-width:0}
+.live-grid button::before{content:""}
+.live-grid button::before,.live-key i{display:block;box-sizing:border-box;width:100%;aspect-ratio:1;border-radius:3px;background:var(--surface-2);border:1px solid var(--line)}
+.live-grid .s-worked::before,.live-key i.s-worked{background:var(--ok);border-color:var(--ok)}
+.live-grid .s-thin::before,.live-key i.s-thin{background:linear-gradient(to top,var(--lime) 42%,var(--lime-soft) 42%);border-color:var(--warn)}
+.live-grid .s-empty::before,.live-key i.s-empty{background:var(--red-soft);border-color:var(--danger);border-style:dashed}
+.live-grid .s-now::before,.live-key i.s-now{background:var(--sky-d);border-color:var(--sky-d)}
+.live-grid .s-stall::before,.live-key i.s-stall{background:var(--lime);border-color:var(--warn);border-style:dashed}
+.live-grid .s-now::before{animation:pulse 1.4s ease-in-out infinite}
+.live-grid button[aria-pressed="true"]::before{outline:2px solid var(--ink);outline-offset:1px}
+@media (pointer:coarse){.live-grid button{min-height:44px}}
+@media (prefers-reduced-motion:reduce){.live-grid .s-now::before{animation:none}}
+/* the slot a press opened, under the board */
+.live-one{display:grid;gap:6px;padding:12px;border-radius:var(--r-card);border:1px solid var(--line);background:var(--surface)}
+/* where Live stands, in words: the state's chip. Its states differ in FORM as well as hue — stalled is dashed */
+.live-st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:400;border-radius:999px;padding:0 10px;min-height:24px;line-height:1.3;flex:none;border:1px solid var(--line);color:var(--muted);background:var(--surface)}
+.live-st.run,.live-st.now{color:var(--sky-d);background:var(--sky-soft);border-color:var(--sky-line)}
+.live-st.stall{color:var(--warn);background:var(--lime-soft);border-color:var(--warn);border-style:dashed}
+.live-st.worked{color:var(--olive-d);background:var(--olive-soft);border-color:var(--olive-line)}
+.live-st.thin{color:var(--warn);background:var(--lime-soft);border-color:var(--lime-line)}
+.live-st.empty{color:var(--danger);border-color:var(--danger);border-style:dashed}
+.live-slot .live-st{font-size:12px}   /* inside a slot's line `.live-slot span` (13px) is the stronger rule: the chip is 12 everywhere */
+/* what stands behind a slot's grade (DGO-4128): the way to the conversation that wrote in it is a thumb's 44 on a
+   touch screen (a small button is 30); the guard's hours turn to the warning ink once nothing was written; the account */
+@media (pointer:coarse){.live-one .live-go{min-height:44px}}
+.live-guard.silent{color:var(--warn)}
+.live-acc{margin-top:8px}
+.live-now{border:1px solid transparent}
+.live-now[data-live="run"]{border-color:var(--sky-line)}
+.live-now[data-live="stall"]{border-color:var(--warn);border-style:dashed;background:var(--lime-soft)}
 .live-key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
 .live-key span{display:inline-flex;align-items:center;gap:5px}
 .live-key i{width:12px;height:12px}
 .live-log{margin:0;padding:8px 10px;border-radius:var(--r-ctl);background:var(--surface-2);font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;max-height:12em;overflow:auto}
+/* «עזריה לייב» as a screen of the app (DGO-4128, the simulation's stage 3): it stands where the home stands, with no
+   composer under it; on a wide screen the board has a column of its own beside the switch and the slot of the moment. */
+.on-live .cwrap{display:none}
+.live-part{display:grid;gap:10px;align-content:start;min-width:0}
+.live-scr .live-col{gap:16px;outline:none}   /* the focus stands on the column when a screen opens: nothing is drawn round it */
+@container (min-width:1040px){
+  .live-scr .live-col{max-width:1100px;display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);align-items:start;gap:18px}
+  .live-col>.live-b{grid-column:2;grid-row:1/span 3}
+}
+/* how far into the slot the clock is: a bar, in the state's ink */
+.live-bar{display:block;height:4px;border-radius:999px;background:var(--line);overflow:hidden}
+.live-bar i{display:block;height:100%;border-radius:999px;background:var(--sky-d)}
+[data-live="stall"] .live-bar i{background:var(--warn)}
+/* its row at the head of the list, above «שיחה חדשה»: the mark, its name, and the one line of where it stands */
+.live-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;align-items:center;width:calc(100% - 24px);margin:0 12px 8px;padding:6px 12px;min-height:52px;border-radius:var(--r-ctl);border:1px solid var(--line);background:var(--surface);text-align:start}
+.live-row:hover{border-color:var(--olive-line)}
+.live-row[aria-current="true"]{box-shadow:inset 0 0 0 1px var(--line),var(--shadow)}
+.live-row .i{color:var(--olive-d);grid-row:1/3}
+.live-row b{font-size:14px;font-weight:700}
+.live-row small{min-height:20px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;grid-column:2;min-width:0}
+.live-row[data-live="run"]{border-color:var(--sky-line)}
+.live-row[data-live="stall"]{border-color:var(--warn);border-style:dashed}
+/* its card on the home: the slot of the moment with its question, the bar, and the hundred slots in small */
+.live-home{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;align-items:center;width:100%;max-width:640px;padding:12px 14px;border-radius:var(--r-card);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow);text-align:start;min-height:56px}
+.live-home:hover{border-color:var(--olive-line)}
+.live-home[data-live="run"]{border-color:var(--sky-line)}
+.live-home[data-live="stall"]{border-color:var(--warn);border-style:dashed;background:var(--lime-soft)}
+.live-home .body{display:grid;gap:6px;min-width:0}
+.live-home .hd{display:flex;align-items:center;gap:8px;min-width:0}
+.live-home .hd b{font-size:15px;font-weight:700;white-space:nowrap}
+.live-home .hd .i{color:var(--olive-d);flex:none}
+.live-home.morn .hd .i{color:var(--warn)}
+.live-home .sub{font-size:12px;color:var(--muted);line-height:1.4}
+.live-home .q{font-size:13.5px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.live-home .q.warn{color:var(--warn)}
+.live-home .go{color:var(--muted);flex:none}
+[dir="ltr"] .live-home .go{transform:scaleX(-1)}
+.live-mini{display:grid;grid-template-columns:repeat(10,5px);gap:2px;flex:none}
+.live-mini i{width:5px;height:5px;border-radius:1.5px;background:var(--line)}
+.live-mini i.s-worked{background:var(--ok)}
+.live-mini i.s-thin{background:var(--lime)}
+.live-mini i.s-empty{background:var(--danger)}
+.live-mini i.s-now{background:var(--sky-d)}
+.live-mini i.s-stall{background:var(--warn)}
+/* the morning's account: four numbers, the ten phases, and the slots that worked — each line the way to its slot */
+.live-kpi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r-card);overflow:hidden}
+.live-kpi div{background:var(--surface);padding:12px 14px;display:grid;gap:2px}
+.live-kpi b{font-size:26px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+.live-kpi small{font-size:12px;color:var(--muted)}
+.live-kpi .ok b{color:var(--olive-d)}
+.live-kpi .th b{color:var(--warn)}
+.live-kpi .em b{color:var(--danger)}
+.live-phases{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
+.live-phases div{display:grid;gap:3px;justify-items:center;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.live-phases .live-bar{width:100%;height:6px}
+.live-phases .live-bar i{background:var(--ok)}
+.live-phases .cur .live-bar i{background:var(--sky-d)}
+.live-btns{display:flex;gap:8px;flex-wrap:wrap}
+.live-list{list-style:none;margin:0;padding:0;display:grid}
+.live-list li{border-top:1px solid var(--line)}
+.live-list li:first-child{border-top:0}
+.live-line{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center;width:100%;min-height:44px;padding:6px 0;font-size:13.5px;line-height:1.5;text-align:start}
+.live-line:hover{background:var(--olive-soft)}
+.live-line .i{color:var(--olive-d)}
+.live-chip{font-size:11.5px;font-weight:600;border:1px solid var(--line);border-radius:999px;padding:0 8px;min-height:22px;display:inline-flex;align-items:center;color:var(--muted);background:var(--surface-2)}
+/* in the run's own conversation: which slot, how long is left — it stays under the bar while the conversation scrolls */
+.blk:has(>.live-strip){position:sticky;top:0;z-index:5;margin-top:-6px;padding-top:6px;background:var(--surface)}   /* the 6 above the strip is the block's own, in the page's colour: a line of the conversation does not show cut in that gap */
+.live-strip{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:4px 12px;border-radius:var(--r-ctl);border:1px solid var(--sky-line);background:var(--surface);box-shadow:var(--shadow);font-size:13px;text-align:start}
+.live-strip b{font-weight:700;white-space:nowrap}
+.live-strip .i{color:var(--olive-d);flex:none}
+.live-strip>span:last-child{margin-inline-start:auto;color:var(--muted);font-size:12px;white-space:nowrap}
+.live-strip[data-live="stall"]{border-color:var(--warn);border-style:dashed;background:var(--lime-soft)}
+@media (pointer:coarse){.live-strip{min-height:44px}.live-btns .btn{min-height:44px}}
+/* above the opened slot: the slot before it and the one after it, two arrows of a thumb's 44 on every screen (a square
+   of the board is narrower than that on a phone). One drawing serves both: turned for «before», and both turned again
+   where the page reads left to right */
+.live-steps{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.live-step{width:44px;height:44px;border:1px solid var(--line);background:var(--surface)}
+.live-step[disabled]{opacity:.4;cursor:default}
+.live-step[data-d="-1"] .i{transform:scaleX(-1)}
+[dir="ltr"] .live-step[data-d="-1"] .i{transform:none}
+[dir="ltr"] .live-step[data-d="1"] .i{transform:scaleX(-1)}
+/* in the list: where a conversation of the run stands in it */
+.row .m .live-in{flex:none;color:var(--olive-d);white-space:nowrap}
+.row .m .goal-in,.row .m .queue-in{flex:none;display:inline-flex;align-items:center;gap:2px;color:var(--olive-d);white-space:nowrap}
+.row .m .goal-in .i,.row .m .queue-in .i{width:12px;height:12px}
 @media (prefers-reduced-motion:reduce){.live-grid i.s-now,.live-key i.s-now{animation:none}.live-switch .knob,.live-switch .knob::after{transition:none}}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
 .field{height:42px;padding-inline:12px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface);color:var(--ink);font:inherit;font-size:15px;width:100%}
@@ -648,25 +783,51 @@ details.co>.in{display:grid;gap:2px;padding-inline-start:8px;min-width:0}
 .btn.ghost{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
 .btn.sm{height:30px;padding:0 12px;font-size:13px;justify-self:start}
 .btn[disabled]{opacity:.6}
-.toast{position:absolute;bottom:110px;inset-inline:0;margin:auto;width:max-content;max-width:90%;background:var(--ink);color:var(--surface);padding:9px 15px;border-radius:var(--r-ctl);font-size:13.5px;z-index:30;box-shadow:var(--shadow-lg)}
-.skel{background:var(--surface-2);border-radius:8px;height:14px;margin:12px 10px}
+.toast{position:absolute;bottom:110px;inset-inline:0;margin:auto;width:max-content;max-width:90%;background:var(--ink);color:var(--surface);padding:9px 15px;border-radius:var(--r-ctl);font-size:13.5px;z-index:30;box-shadow:var(--shadow-lg);animation:come .18s ease}
+
+/* ── on its way, and not come (DGO-4534) ─────────────────────────────────────────────────────────
+   What is still coming stands in its own shape: the rows of a list, the two sides of a conversation. The bars were drawn
+   in --surface-2 on a drawer of --surface-2, so the owner's phone showed an empty list (msg 8941): they are the line's
+   colour now, which stands on both grounds. The shape shows only after a moment, so what comes at once has no flash
+   before it, and only its opacity moves: nothing is laid out or painted again while it waits. */
+@keyframes come{from{opacity:0}}
+@keyframes breathe{50%{opacity:.55}}
+.skels{display:grid;animation:come .2s ease .14s both}
+.skel{display:block;height:13px;border-radius:7px;background:var(--line);animation:breathe 1.5s ease-in-out infinite}
+.skel.sm{height:9px}
+.skel-row{display:grid;gap:9px;padding:13px 10px}
+.skel-row:nth-child(2) .skel{animation-delay:.08s}.skel-row:nth-child(3) .skel{animation-delay:.16s}.skel-row:nth-child(4) .skel{animation-delay:.24s}
+.skel-row:nth-child(5) .skel{animation-delay:.32s}.skel-row:nth-child(6) .skel{animation-delay:.4s}.skel-row:nth-child(7) .skel{animation-delay:.48s}.skel-row:nth-child(8) .skel{animation-delay:.56s}
+.skels.talk{gap:12px;padding-top:4px}
+.skels.talk .me{height:42px;border-radius:20px;margin-block:14px 8px}
+.skels.talk .me:first-child{margin-top:0}
+.col.in{animation:come .18s ease}
+.slow{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--muted);animation:come .25s ease}
+.fail{display:grid;justify-items:center;gap:6px;padding:36px 18px;text-align:center;font-size:13.5px;color:var(--muted);animation:come .2s ease}
+.fail .i{width:26px;height:26px;color:var(--warn);margin-bottom:4px}
+.fail b{font-size:15.5px;color:var(--ink)}
+.fail .btn{margin-top:10px;min-height:44px}
+/* a copy is on the screen and its own word is on its way: a thin line, only when that takes more than a moment */
+.top,.chips{position:relative}
+.talk-old .top::after,.list-old .chips::after{content:"";position:absolute;inset-inline:0;bottom:-1px;height:2px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--accent),transparent) no-repeat 0 0/38% 100%;animation:come .2s ease .5s both,sync 1.25s ease-in-out .5s infinite}
+@keyframes sync{from{background-position:165% 0}to{background-position:-65% 0}}
 
 /* ── the phone: the list is a drawer, the bar owns the top, the composer the bottom ──────────── */
 @container (max-width:760px){
   .only-phone{display:inline-flex}
   .only-desk{display:none!important}
   /* closed, the drawer is out of the page entirely: no shadow at the edge, no stop for the keyboard */
-  .side{position:absolute;inset-block:0;inset-inline-start:0;width:min(340px,86%);z-index:15;transform:translateX(105%);visibility:hidden;transition:transform .22s ease,visibility 0s linear .22s}
+  .side{position:absolute;inset-block:0;inset-inline-start:0;width:min(340px,86%);z-index:15;transform:translateX(105%);visibility:hidden;transition:transform .26s cubic-bezier(.3,0,.2,1),visibility 0s linear .26s}
   /* …out past its own edge, which is the left one left to right: pushed right it lay across the page, and an English
      office's phone scrolled sideways by its width (phone-fit, DGO-3321) */
   [dir="ltr"] .side{transform:translateX(-105%)}
-  .app.drawer .side{transform:none;visibility:visible;box-shadow:var(--shadow-lg);transition:transform .22s ease}
-  .app.drawer .scrim-side{display:block;position:absolute;inset:0;background:var(--scrim);z-index:14}
+  .app.drawer .side{transform:none;visibility:visible;box-shadow:var(--shadow-lg);transition:transform .3s cubic-bezier(.2,.85,.25,1)}
+  .app.drawer .scrim-side{display:block;position:absolute;inset:0;background:var(--scrim);z-index:14;animation:come .2s ease}
   .top{border-bottom:0;padding-top:calc(8px + env(safe-area-inset-top,0px))}
   .top .ttl{justify-content:center}
   .top .ttl b:dir(ltr){text-align:center}
-  /* the phone's one line gives the title the room: the model's name says the engine already */
-  .top .ttl small .eng{display:none}
+  /* the phone's one line gives the title the room: the model is under the composer, in full */
+  .top .ttl small>bdi{display:none}
   .pill.cl{min-height:34px}
   /* the phone's bar holds its two controls, paperclip and send on one line (every mode and effort at 384px, measured):
      a control's own frame says it opens; the trailing ▾ is the desk's */
@@ -680,9 +841,147 @@ details.co>.in{display:grid;gap:2px;padding-inline-start:8px;min-width:0}
   .cctx,.cctx svg{width:15px;height:15px}
   .col{padding-inline:14px}
   .cwrap{padding-inline:10px}
-  .hero h2{font-size:23px}
-  /* two places a row while each keeps its name whole; one a row when the text is large or the phone narrow */
-  .place{width:auto;flex:1 1 calc(50% - 4px);min-width:min(100%,10em)}
   .msg-u{max-width:90%}
+  /* a phone draws «⋯» on the open row alone: every other row's time stands at the edge, not beside a gap kept for it */
+  .rowwrap:not(:has(.row[aria-current="true"])) .row .w{margin-inline-end:0}
+  .thread .fail{padding-top:20vh}
 }
-@media (prefers-reduced-motion:reduce){.dot.run{animation:none}.side,.tools>button .chev{transition:none}}
+@media (prefers-reduced-motion:reduce){.dot.run,.skel,.skels,.col.in,.slow,.fail,.toast,.app.drawer .scrim-side{animation:none}.side,.tools>button .chev,button,.row,.newbtn{transition:none}button:active{transform:none}
+  .talk-old .top::after,.list-old .chips::after{animation:none;background-size:100% 100%}}
+
+/* A RECORDING IN THE CONVERSATION (DGO-3816; app.js said, takePlayer): his waves in the message's own ink, the part
+   already heard in full, the rest faint. The one round button of the message plays it. */
+.msg-u.has-tk{display:grid;gap:8px;white-space:normal;justify-items:start}
+.tk{display:flex;align-items:center;gap:10px;min-width:0;max-width:100%}
+.tk-b{width:36px;height:36px;flex:none;display:grid;place-items:center;border:0;border-radius:50%;padding:0;cursor:pointer;background:var(--accent);color:var(--accent-ink)}
+.tk-b:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tk .tk-off,.tk.on .tk-on{display:none}.tk.on .tk-off{display:block}
+.tk-b .tk-on{fill:currentColor}
+/* the first sound is at the start of the line: the right in Hebrew, as every line of it is read */
+.tk-w{position:relative;display:flex;align-items:center;gap:2px;height:30px;min-width:0;overflow:hidden}
+.tk-w i{width:3px;flex:none;border-radius:2px;background:var(--accent-d);opacity:.38}
+.tk-w::after{content:"";position:absolute;inset-block:0;inset-inline-start:calc(var(--at,0)*100%);width:2px;border-radius:1px;background:var(--accent);opacity:0}
+.tk.on .tk-w::after{opacity:1}
+.tk-t{flex:none;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tk-v{display:block;width:100%;max-width:260px;max-height:340px;border-radius:14px;background:var(--media);object-fit:cover}
+.tk-m{display:inline-flex;vertical-align:-3px;margin-inline-end:6px;color:var(--muted)}
+.tk-said{white-space:pre-wrap;overflow-wrap:anywhere}
+.take-in{display:grid;gap:10px;justify-items:start}
+
+/* THE BUBBLE (DGO-3816; app.js HOST): this page inside the white bar of the phone's home. The bar is its frame, its
+   title and its composer, so the conversation is all that is drawn here, on the bar's own ground. */
+.in-bubble .side,.in-bubble .scrim-side,.in-bubble .top,.in-bubble .hero,.in-bubble .composer,.in-bubble .tobottom,.in-bubble .main>.hint{display:none}
+.in-bubble .thread{flex:0 1 auto}
+.in-bubble .col{max-width:none;padding:12px 16px 10px;gap:12px}
+.in-bubble .cwrap{padding:0}
+.in-bubble .cwrap .col{padding:0 12px 8px}
+.in-bubble .cwrap .col:not(:has(.limit,.editing,.qdock:not([hidden]))){display:none}
+.in-bubble .msg-u{background:var(--accent-soft);border-color:transparent}
+.in-bubble .uacts{display:none}
+
+/* the model sheet's first choice, for a face that may follow the default */
+.opt.follow{border:1px solid var(--line);border-radius:12px;margin-bottom:8px}
+/* a thumb's 44 (G132): the gear that opens the settings */
+@media (pointer:coarse){.brand [data-cfg="open"]{width:44px;height:44px}}
+
+/* הגדרות עזריה (DGO-4344; app.js renderCfg): ONE DOM in the two forms of the approved simulation
+   (digital-office/sim/azaria-settings-mock.src.html) and of the DGO's Settings — a window of a sidebar and a pane at a
+   desk, a full-screen list on a phone (the container query below). Over the drawer (15) and under the sheets (--bs-z)
+   and the toast (30): a sign-in a row opens stands above it. Type: a desk 18/14/12.5, a phone 26/16/13.5. */
+.cfg{position:absolute;inset:0;z-index:18;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--scrim)}
+.cfg-win{display:flex;width:min(980px,100%);height:min(700px,100%);background:var(--surface);border-radius:12px;overflow:hidden;box-shadow:var(--shadow-lg);outline:0}
+.cfg [data-hue=olive]{--h:var(--olive);--h-ink:var(--olive-ink)}
+.cfg [data-hue=lime]{--h:var(--lime);--h-ink:var(--lime-ink)}
+.cfg [data-hue=sky]{--h:var(--sky);--h-ink:var(--sky-ink)}
+.cfg [data-hue=mark]{--h:var(--mark-tile);--h-ink:var(--mark-glyph)}
+.cfg [data-hue=soft]{--h:var(--accent-soft);--h-ink:var(--accent-d)}
+.cg{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;flex:none;background:var(--h);color:var(--h-ink)}
+.cg svg.i{width:14px;height:14px}
+.ct{flex:1;min-width:0;display:grid;gap:1px;line-height:1.35}
+.ct b{font-weight:500}
+.ct small{font-size:12.5px;color:var(--muted);line-height:1.45}
+/* a chevron forward points the way a line is read; back, the other way */
+.cfg svg.fwd:dir(ltr),.cfg svg.bk:dir(rtl){transform:scaleX(-1)}
+.cfg .icbtn{color:var(--muted)}
+/* the sidebar */
+.cfg-nav{width:280px;flex:none;display:flex;flex-direction:column;background:var(--surface-2);border-inline-end:1px solid var(--line);padding:14px 10px 10px;overflow:auto;overscroll-behavior:contain}
+.cfg-top{display:flex;align-items:center;gap:8px;padding:4px 8px 2px}
+.cfg-top h1{flex:1;margin:0;font-size:18px;font-weight:700}
+.cfg-ng{display:flex;flex-direction:column;gap:1px;margin-top:12px}
+.cfg-item{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:4px 8px;border-radius:8px;font-size:14px;text-align:start;color:var(--ink);text-decoration:none}
+.cfg-item:hover{background:var(--olive-soft)}
+.cfg-item[aria-current="true"]{background:var(--accent);color:var(--accent-ink)}
+.cfg-item .ct small,.cfg-item svg.fwd{display:none}
+.cfg-item>svg.i{color:var(--muted)}
+.cfg-faces,.cfg .on-phone{display:none}
+/* the pane */
+.cfg-pane{flex:1;min-width:0;display:flex;flex-direction:column}
+.cfg-bar{height:56px;flex:none;display:flex;align-items:center;gap:4px;padding:0 14px;border-bottom:1px solid var(--line)}
+.cfg-bar h2{flex:1;min-width:0;margin:0 6px;font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cfg-in{flex:1;overflow:auto;overscroll-behavior:contain;padding:20px max(28px,calc((100% - 640px)/2)) 34px}
+.clead{font-size:14px;color:var(--muted);line-height:1.5;margin:0 10px 14px}
+.cgh{font-size:14px;font-weight:700;margin:18px 10px 6px}
+.cgn{font-size:12.5px;color:var(--muted);line-height:1.5;margin:-2px 10px 8px}
+.cbox{display:flex;flex-direction:column;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.cr{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 14px;border-top:1px solid var(--line);font-size:14px;text-align:start;color:var(--ink);text-decoration:none;background:none}
+/* a row with a button whose button leaves its words less than 160px puts the button a line down, at the end: the words
+   keep their width and the button its size (the device's «חזרה למודל של הלשכה» on a phone). A chip or a value stays
+   beside its words (a «אין מפתח» on its own line read as a row of its own, at 390px). */
+.cr.cr-act{flex-wrap:wrap;row-gap:8px}
+.cr-act>.ct{flex:1 1 160px}
+.cr-act>.ce{margin-inline-start:auto}
+.cr:first-child{border-top:0}
+button.cr:hover,a.cr:hover{background:var(--olive-soft)}
+.cr[disabled]{opacity:.6;cursor:progress}
+.cr-x{display:block;padding:12px 14px}
+.cr-x .keyrow{border:0;padding:0}
+.ce{display:flex;align-items:center;gap:8px;flex:none;max-width:55%;color:var(--muted);font-size:12.5px}
+.cv{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink);font-size:14px}
+.cchip{font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap;background:var(--surface);color:var(--muted);border:1px solid var(--line)}
+.cchip.ok{background:var(--olive-soft);color:var(--olive-d);border-color:var(--olive-line)}
+.cchip.warn{background:var(--lime-soft);color:var(--lime-d);border-color:var(--lime-line)}
+/* Live's switch, the very one of Live's screen (`.live-switch .knob`) */
+.cr .knob{position:relative;width:42px;height:24px;border-radius:999px;background:var(--line);flex:none;transition:background .2s}
+.cr .knob::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:18px;height:18px;border-radius:50%;background:var(--surface);box-shadow:var(--shadow);transition:inset-inline-start .2s}
+.cr[aria-checked="true"] .knob{background:var(--accent)}
+.cr[aria-checked="true"] .knob::after{inset-inline-start:21px}
+@media (pointer:coarse){.cfg-item,.cr{min-height:48px}.cfg .icbtn{width:44px;height:44px}.cfg .btn.sm{height:auto;min-height:44px}.cfg .field{height:44px}}
+@media (prefers-reduced-motion:reduce){.cr .knob,.cr .knob::after{transition:none}}
+
+/* …and on a phone: the whole screen, one page at a time — the list, or the page it opened */
+@container (max-width:760px){
+  .cfg{padding:0;align-items:stretch;background:var(--bg)}
+  .cfg-win{width:100%;height:100%;border-radius:0;box-shadow:none;background:var(--bg)}
+  .cfg[data-at="home"] .cfg-pane,.cfg[data-at="page"] .cfg-nav{display:none}
+  .cfg .on-phone{display:inline-flex}
+  .cfg .on-desk,.cfg-item[data-p="model"]{display:none}
+  .cfg-nav{width:100%;border:0;background:var(--bg);padding:calc(6px + env(safe-area-inset-top,0px)) 0 28px}
+  .cfg-top{padding-block:8px 14px;padding-inline:24px 8px}
+  .cfg-top h1{font-size:26px;font-weight:600}
+  .cfg-faces{display:block}
+  .cfg-ng{margin:0 16px 12px;gap:2px;border-radius:24px;overflow:hidden}
+  .cfg-item,.cfg-item[aria-current="true"]{min-height:72px;padding:12px 18px;gap:16px;border-radius:6px;background:var(--surface);color:var(--ink);font-size:16px}
+  .cfg-item .ct small{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cfg-item svg.fwd{display:block}
+  .cfg .cg{width:40px;height:40px;border-radius:50%}
+  .cfg .cg svg.i{width:21px;height:21px}
+  .cfg-bar{height:auto;min-height:64px;padding:env(safe-area-inset-top,0px) 6px 0;border:0;background:var(--bg)}
+  .cfg-bar h2{font-size:26px;font-weight:600;margin:0 4px}
+  .cfg-in{padding:4px 0 28px}
+  .clead{font-size:16px;margin:0 24px 16px}
+  .cgh{font-size:13.5px;font-weight:600;color:var(--accent-d);margin:20px 32px 8px}
+  .cgn{font-size:13.5px;margin:-4px 32px 8px}
+  .cbox{margin:0 16px 12px;gap:2px;border:0;border-radius:24px;background:none}
+  .cr{min-height:72px;padding:12px 18px;gap:16px;border:0;border-radius:6px;background:var(--surface);font-size:16px}
+  .cr .ct small,.ce{font-size:13.5px}
+  .cv{font-size:16px}
+}
+/* What a thumb presses is 44 px high, and what is drawn stays as it is (G132, DGO-4534): each small control takes the
+   room above and below it. `:where` leaves a control that is placed on its own (`.rmenu`, `.tobottom`) where it is; the
+   row's «⋯», which a phone does not draw, takes nothing. */
+@media (pointer:coarse){
+  :where(.icbtn,.chip,.pill,.newbtn,.send,.btn,.sugg button,.tools>button){position:relative}
+  .icbtn:not(.rmenu)::after,.chip::after,.pill::after,.newbtn::after,.send::after,.tobottom::after,.btn::after,.sugg button::after,.tools>button::after{content:"";position:absolute;inset-inline:0;inset-block:min(0px,calc((100% - 44px)/2))}
+  .top .icbtn::after{inset-inline:-3px}
+  .cbar .pill{overflow:visible}
+}

@@ -78,12 +78,19 @@ hosts:
   # [2026-10-31] CAD (DGO-1076): FreeCAD's own screen in the browser — a third party's, framed on its own
   # host like obsidian; cad-api is its first-party API and has no tile
   cad:                {env: CAD_BASE_URL,              local: cad.localhost,               auth: authentik, tier: third_party}
+  cura:               {env: CURA_BASE_URL,             local: cura.localhost,              auth: authentik, tier: third_party}
   data-management:    {env: DATA_MANAGEMENT_BASE_URL,  local: data-management.localhost,   auth: authentik, tier: first_party}
   app-management:     {env: APP_MANAGEMENT_BASE_URL,   local: apps.localhost,              auth: authentik, tier: first_party}
   digital-assets:     {env: DIGITAL_ASSETS_BASE_URL,   local: digital-assets.localhost,    auth: authentik, tier: first_party}
   # [2026-11-19] «ישויות» (DGO-2101): a tile since 5d83cdd17, in no map until G-embed-coverage asked
   entities:           {env: ENTITIES_BASE_URL,         local: entities.localhost,          auth: authentik, tier: first_party}
   calendar:           {env: CALENDAR_BASE_URL,         local: calendar.localhost,          auth: authentik, tier: first_party}
+  zooz:               {env: ZOOZ_BASE_URL,             local: zooz.localhost,              auth: authentik, tier: first_party}
+  qa:                 {env: QA_BASE_URL,               local: qa.localhost,                auth: authentik, tier: first_party}
+  search:             {env: SEARCH_BASE_URL,           local: search.localhost,            auth: authentik, tier: first_party}
+  product:            {env: PRODUCT_BASE_URL,          local: product.localhost,           auth: authentik, tier: first_party}
+  design:             {env: DESIGN_BASE_URL,           local: design.localhost,            auth: authentik, tier: first_party}
+  docs-morning:       {env: DOCS_MORNING_BASE_URL,     local: docs-morning.localhost,      auth: authentik, tier: first_party}
   social-list:        {env: SOCIAL_LIST_BASE_URL,      local: social-list.localhost,       auth: authentik, tier: first_party}
   dgo-extend:            {env: DGO_EXTEND_BASE_URL,          local: dgo-extend.localhost,           auth: authentik, tier: first_party}
   # [2026-11-02] the herd dashboard (the MacBook's station board, the LAN switch): a tile since DGO-1125, in no map until G-embed-coverage asked
@@ -130,9 +137,12 @@ hosts:
   office-routes:      {env: OFFICE_ROUTES_BASE_URL,    local: office-routes.localhost,     auth: authentik, tier: first_party}
   terminal:           {env: TERMINAL_BASE_URL,         local: terminal.localhost,          auth: authentik, tier: first_party}
   # [2026-11-10] the office's GitHub runner as an app, «מריץ CI» (DGO-1797, 903c7bfbe)
+  ci:                 {env: CI_BASE_URL,               local: ci.localhost,                auth: authentik, tier: first_party}
   ci-runner:          {env: CI_RUNNER_BASE_URL,        local: ci-runner.localhost,         auth: authentik, tier: first_party}
   # [2026-12-24] «דלת לקלוד» (DGO-4062, 6d35d6dbb): a framed tile behind the office's sign-in (`sso` in its app.json)
   claude-connect:     {env: CLAUDE_CONNECT_BASE_URL,   local: claude-connect.localhost,    auth: authentik, tier: first_party}
+  # [2026-12-26] «קלוד קוד» (DGO-4336): Claude Code's screen — its sign-in and a try — behind the office's sign-in
+  claude-code:        {env: CLAUDE_CODE_BASE_URL,      local: claude-code.localhost,       auth: authentik, tier: first_party}
   # [2026-11-11] the office's Android phone as an app (DGO-1797 pkg 11, b158826e8): noVNC's page, embedded in
   # the shell behind the office's sign-in (`sso` in its app.json)
   android-emulator:   {env: ANDROID_EMULATOR_BASE_URL, local: android-emulator.localhost,  auth: authentik, tier: first_party}
@@ -155,6 +165,8 @@ hosts:
   # [2026-12-23] «ציור», images drawn and edited on the DGO's own GPU (DGO-3811): a framed tile in «בינה מלאכותית»,
   # behind the sign-in (`sso` in its app.json)
   draw:               {env: DRAW_BASE_URL,             local: draw.localhost,              auth: authentik, tier: first_party}
+  # [2026-12-28] ComfyUI, picture recipes and its node editor (DGO-3696): a framed tile in «בינה מלאכותית»
+  comfyui:            {env: COMFYUI_BASE_URL,          local: comfyui.localhost,           auth: authentik, tier: first_party}
   # [2026-12-21] «שיח» (DGO-3939): conversations in Siach's language, a framed tile in «עבודה וקבצים», behind the sign-in
   siach-demo:         {env: SIACH_DEMO_BASE_URL,       local: siach-demo.localhost,        auth: authentik, tier: first_party}
   # [2026-11-25] «עזריה בקבוצה», the office's group and Azaria in it (DGO-2504): a framed tile in «תקשורת», behind the sign-in

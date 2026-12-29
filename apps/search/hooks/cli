@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#: search — one search over everything the DGO's apps give it:  ./dgo search <verb> …
+#:
+#:   find <words…> [--app <app>] [-n N] [--json]     search every source (the DGO's operator sees all of it)
+#:   sources [--json]                               what each app gives, how many records, when it was read
+#:   reindex [<app>[/<source>]] [--accept-shrink] [--json]   read again now: one source, an app's, or all
+#:   flow [-n N] [--once] [--json]                  the index's events, the last 10 and then live
+#:
+#: --json: find → {q, results[{app, source, id, title, snippet, at, link}], by_app, total, took_ms};
+#: sources → {sources[…], problems[], rows}; reindex → [{source, ok, rows, added, changed, removed | error}].
+#: Exit 0 answered · 1 failed (the line says why) · 2 usage · 3 «חיפוש» does not answer.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+case "${1:-}" in help|-h|--help|"") sed -n 's/^#: \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+if ! running "search-${DN}"; then
+  echo "[search] «חיפוש» does not run on this DGO — \`./dgo apps up search\`" >&2
+  exit 3
+fi
+dcx exec -T search python /app/cli.py "$@"

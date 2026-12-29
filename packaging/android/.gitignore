@@ -6,4 +6,5 @@ app/src/main/jniLibs/
 app/src/main/assets/qemu/
 app/src/main/assets/guest/
 app/src/main/assets/office-root.zip
+app/src/main/assets/python.zip
 local.properties

@@ -66,8 +66,9 @@ write a log beside its code, and nothing reaches the checkout). Which image is a
 office's compiled project (the directory each service builds from), never of a list. The images carry no pytest, and a test
 is not a reason to ship one: this interpreter's own is lent to the container, at the END of its
 module path, so every package the image has stays the image's. What still cannot run is named with
-why: its app is not part of this office, its image is not on this engine, or it is not a unit test
-at all (it asked for a service on the loopback, and a container with no network has none).
+why: its app is not part of this office, its image is not on this engine, it is not a unit test
+at all (it asked for a service on the loopback, and a container with no network has none), or it
+says so itself there too (a line `NOT RUN <why>`, read as it is read here).
 `run-gates.py --live` — `dgo baseline`'s live lane — runs the gate this way.
 
 SEVERAL AT A TIME (`G72_JOBS=<n>`, DGO-2123). Run one after another, the 457 tests took 996 s of the version's
@@ -124,7 +125,7 @@ def record_verdicts(results: dict, repo: pathlib.Path, trace_dir: str) -> pathli
 
 
 def record_reads(results: dict, repo: pathlib.Path, trace_dir: str) -> pathlib.Path | None:
-    """Turns the traces of the tests that PASSED into one record, in the shape of the Go track's (internal/ci GoInputs):
+    """Turns the traces of the tests that PASSED into one record, in the shape of the Go track's (apps/ci/core GoInputs):
     {"module": "g72", "head", "env", "packages": {test: {"head", "files", "dirs", "absent"}}, "unheld": {test: why}}.
     A folder listed, or the fixed part of a pattern globbed, is a listing; a file opened, a module imported (its
     source, when Python read the cached .pyc) or a file whose existence was asked (os.stat) under the checkout is a
@@ -262,12 +263,16 @@ def discover(repo: pathlib.Path) -> list[pathlib.Path]:
     deeper than the app (`apps/azaria/plugins/nav-collapse/test/client.test.mjs`), and the patterns
     above stopped at the app — so two suites that say of themselves "this suite is what runs on every
     change" ran nowhere, and a change to the link plugin of the office's own agent was covered by
-    nothing but memory (found while closing ui2-060)."""
+    nothing but memory (found while closing ui2-060).
+
+    `scripts/dgo_agent/test_*.py` since 2026-12-27: the ten suites of `dgo azaria`'s own CLI sit one
+    level deeper than `scripts/test_*.py`, and no lane ran them (Azaria's board read it, DGO-4430)."""
     return sorted({f for pattern in ("platform/manager/test_*", "platform-base/*/test_*",
                                      "apps/*/test_*", "apps/*/*/test_*", "apps/*/tools/*selfcheck*",
                                      "apps/*/plugins/*/test/*",
                                      "platform/manager/*selftest*", "apps/*/tests/*selftest*",
-                                     "scripts/ui-coverage/test_*", "scripts/test_*.py")
+                                     "scripts/ui-coverage/test_*", "scripts/test_*.py",
+                                     "scripts/dgo_agent/test_*.py")
                    for f in repo.glob(pattern) if f.is_file() and f.suffix in (".py", ".sh", ".mjs")})
 
 
@@ -471,10 +476,17 @@ def run(test: pathlib.Path, repo: pathlib.Path) -> tuple[str, str]:
     # one on a machine with no visible edge, and those are a failure both before and after today — a new
     # declaration may not quietly turn an existing failure into "did not run" (GATES.md, "Tightening a
     # contract": enumerate the callers first, and this one is the only NOT RUN: in the tree).
-    claim = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("NOT RUN ")]
-    if claim:
-        return "NOT RUN", claim[-1][len("NOT RUN"):].strip(" —:-")[:110]
+    claim = not_run_claim(out)
+    if claim is not None:
+        return "NOT RUN", claim
     return "FAIL", said_failure(out, whole)
+
+
+def not_run_claim(out: str) -> str | None:
+    """The reason a test gave for not running, on its own line `NOT RUN <why>` (the marker `run` describes), or None
+    when it gave none. One reading for both lanes: here, and in its app's image (`verdict_in_image`)."""
+    claim = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("NOT RUN ")]
+    return claim[-1][len("NOT RUN"):].strip(" —:-")[:110] if claim else None
 
 
 #: A line that SAYS a test failed, in the words the repo's tests use: pytest's summary ("FAILED file::test
@@ -770,6 +782,12 @@ def verdict_in_image(returncode: int, out: str, image: str) -> tuple[str, str]:
         return "NOT RUN", "not a unit test: it asks a running service on the loopback (a lane of its app's own)"
     if re.search(NO_NAME, out):
         return "NOT RUN", f"in its image ({image}): it asks a live office's service by name, which does not resolve here"
+    # …and a test that says there too that it could not run checked nothing in its image either: the same marker, the
+    # same reading as `run` (bina-claude's test_selkies_assist.mjs takes a bundle no lane hands it and says so in any
+    # image: qa held it as failed, DGO-4443). --strict counts it, as it counts every NOT RUN
+    claim = not_run_claim(out)
+    if claim is not None:
+        return "NOT RUN", f"in its image ({image}): {claim}"
     # the same length as the lane beside it: at 90 this lane printed a failing case's name and cut its reason off
     return "FAIL", f"in its image ({image}): {said_failure(out, whole)}"
 
@@ -1207,6 +1225,12 @@ def self_test() -> int:
         verdict_in_image(1, "gaierror: nodename nor servname provided, or not known", "bina-ds")[0] == "NOT RUN",
         verdict_in_image(1, "Error: getaddrinfo ENOTFOUND bina-ds", "n8n")[0] == "NOT RUN",   # node's words
         verdict_in_image(1, "Error: getaddrinfo ENOTFOUNDS", "n8n")[0] == "FAIL",             # …only those
+        # a test that says in its image too that it could not run is NOT RUN there, with its reason (DGO-4443)…
+        verdict_in_image(2, "NOT RUN no bundle here — it is another image's", "bina-claude")
+        == ("NOT RUN", "in its image (bina-claude): no bundle here — it is another image's"),
+        # …and `NOT RUN:` with a colon is a note inside a test that means to fail, in an image as here
+        verdict_in_image(1, "NOT RUN: no visible edge\nAssertionError: the edge trusted a forged header",
+                         "traefik")[0] == "FAIL",
         # a failing run is told by its first FAIL and the line under it, not by a later group's PASS
         said_failure("PASS pricing\nFAIL race\n    exactly one wins: [10] []\nPASS plane\n", "PASS plane")
         == "FAIL race — exactly one wins: [10] []",
@@ -1304,7 +1328,7 @@ def self_test() -> int:
         mask("Authorization: ApiKey abc123") == "Authorization: «…»",
         mask("POSTGRES_PASSWORD=Xy7&kLm9;Qw") == "POSTGRES_PASSWORD=«…»",
         mask("expected 94ffa5224e1c0d3b5a6f7e8d9c0b1a2f3e4d5c6b here") == "expected 94ffa5224… here",
-        mask("mail to person24@example.com, call 054-1234567") == "mail to «…», call «…»",
+        mask("mail to person25@example.com, call 054-1234567") == "mail to «…», call «…»",
         all(mask(s) == s for s in (name, "/home/runner/work/digital-office/digital-office/.env", "KeyError: 'x'",
                                    "FAILED apps/x/test_token.py::test_token_is_read - assert 1 == 2", "no such key: office_name",
                                    "keys=3", "basic authentication failed", rule, "apps/project-pln/plans/v040b.yaml",

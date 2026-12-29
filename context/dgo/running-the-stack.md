@@ -54,7 +54,7 @@ Then run whatever the task needs against the running stack, e.g.:
 | …at phone size (drawers, overlays, touch targets) | `./dgo flow-qa --mobile` |
 | …one suite only | `./dgo flow-qa drive\|mail\|indox\|console\|scroll\|layout\|windows` |
 | **Desktop mode**: every screen in the WINDOW it opens in, and in the smallest one its corner drags to (380×260) — measured and photographed | `./dgo flow-qa windows` → `digital-office/sim/ui-map/windows/<id>[-small].png`; add `--live` to read a running office (→ `…/windows-live/`) |
-| **A photograph waits for its screen** — the ONE rule of "drawn" (loaded, no placeholder, no «טוען…», stopped growing), asked from the moment a tile opens: a screen may take 4 s, the camera waits 25 | `scripts/ui-coverage/drawn.py` (`--self-test`), read by the live map, the sim's map and the flow suites. Each prints a screen's time to drawn (the live map: `drawn_ms` in `render-log.json`); a SLOW or NEVER DRAWN screen is a bug to file with its time — never a wait to lengthen |
+| **A photograph waits for its screen** — the ONE rule of "drawn" (loaded, no placeholder, no «Loading…», stopped growing), asked from the moment a tile opens: a screen may take 4 s, the camera waits 25 | `scripts/ui-coverage/drawn.py` (`--self-test`), read by the live map, the sim's map and the flow suites. Each prints a screen's time to drawn (the live map: `drawn_ms` in `render-log.json`); a SLOW or NEVER DRAWN screen is a bug to file with its time — never a wait to lengthen |
 | **Audit a built sim** (which apps are real vs placeholder) | `node digital-office/sim/verify-sim.mjs [path]` — non-zero exit if any app is a placeholder |
 | Inject demo data (drive files / syncs) | `./dgo indox demo run <welcome\|small\|large>` |
 | QA onboarding | `./dgo onboarding` |
@@ -131,9 +131,11 @@ duplication.
 > when a build-cache prune has soft-deleted a record that a running build still holds (moby/buildkit#6614).
 > `dgo run` prunes, then builds. On the HP at 04:29:18 UTC on 2026-11-13, an agent watching a follow take's build
 > ran it, and dockerd died. The restarted daemon killed all 72 containers and restarted none of them, so the office
-> was down for six hours (DGO-1863).
+> was down for six hours (DGO-1863). On 2026-12-28 at 00:27:46 (Israel time) an agent looking at a build ran it again,
+> and the HP was down for almost eleven.
 > To watch a build, read its log: the take's `data/follow/run-*.log`, or `docker top` of the process building.
-> DGO-1871 (the engine) and DGO-1872 (a guard) lift this rule.
+> A Claude Code session is refused the command (`scripts/claude-hooks/engine-guard.py`, DGO-1872); nothing refuses it in
+> a terminal, or to another agent. The rule ends with the engine (DGO-1871).
 
 On Windows/VPS none of the cloud helpers fire (no proxy CA, ample limits), so behaviour there is
 unchanged. Details: [context/dgo/healthy-baseline.md](healthy-baseline.md).

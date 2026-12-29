@@ -1,0 +1,7 @@
+{
+  "checks": [
+    {"run": "tests/test_agent.py", "he": "מחשב הבדיקות לוקח עבודה אחת בכל פעם"},
+    {"run": "tests/test_ci_runner.py", "he": "כל עבודה נרשמת עם התוצאה שלה"},
+    {"run": "tests/test_door.py", "he": "רק מי שמורשה מבקש עבודה ממחשב הבדיקות"}
+  ]
+}

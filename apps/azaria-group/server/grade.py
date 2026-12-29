@@ -123,6 +123,20 @@ def bot_error_he(error) -> str:
     return "הבוט לא נשמע: טלגרם לא מוסר לו הודעות"
 
 
+def bot_error_en(error) -> str:
+    """The same refusal for the screen of an English DGO (DGO-3313)."""
+    e = str(error or "")
+    if "holds no bot token" in e:
+        return "This DGO has no bot token — paste it in the card “Start Azaria in the group” at the top of the screen"
+    if "does not know this bot's token" in e:
+        return "Telegram does not know the bot's token — it needs its current one from @BotFather"
+    if "another reader holds" in e:
+        return "The bot is already read elsewhere (a webhook or another DGO) — Telegram hands a bot's messages to one reader only"
+    if "did not answer" in e:
+        return "Telegram did not answer the bot — trying again"
+    return "The bot is not heard: Telegram does not hand it its messages"
+
+
 def stuck_lines(dk: dict) -> tuple:
     """(English, Hebrew): the desk's requests «working» with nothing new for over a day (relay_group.stuck), by name —
     «msg 3412 (3.2 d, DGO-3061)» — and how many more."""

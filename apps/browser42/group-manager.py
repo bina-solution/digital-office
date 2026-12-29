@@ -805,7 +805,8 @@ def open_group(slug, url) -> dict:
 
 #: What a person reads on the hand-off while an app waits for him (handoff.write_record): said once
 #: here for an app that names nothing of its own.
-HANDOFF_SENTENCE = "דפדפן הלשכה פתח את הדף ש{app} צריך — המשיכו בו, והיישום ימשיך מעצמו."
+HANDOFF_SENTENCE = ("דפדפן הלשכה פתח את הדף ש{app} צריך — המשיכו בו, והיישום ימשיך מעצמו.",
+                    "The DGO's browser opened the page {app} needs — go on in it, and the app goes on by itself.")
 
 
 #: How long an open (or a close by episode) waits for the slug's lock, and how long a whole open may run —
@@ -909,7 +910,7 @@ def cmd_handoff_open(argv: list) -> None:
     slug = canonical_slug(slug or f"{app}-signin")
     try:
         record = handoff.write_record(slug, "needed", app=app, episode=episode,
-                                      sentence=sentence or HANDOFF_SENTENCE.format(app=app))
+                                      sentence=sentence or handoff.pick(*HANDOFF_SENTENCE).format(app=app))
     except handoff.RecordError as error:
         raise BrowserTaskError("usage", str(error)) from None
 

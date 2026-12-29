@@ -246,6 +246,22 @@ class Item(unittest.TestCase):
         self.assertEqual(patch["name"], "new name")
         self.assertEqual(patch["description_html"], "<p>new words</p>")
 
+    def test_a_due_date_is_set_changed_and_taken_off(self):                  # DGO-4175: «יומן» shows it
+        def sent(*argv):
+            run(*argv)
+            return [c[2] for c in STATE["calls"] if c[0] in ("POST", "PATCH")]
+        self.assertEqual(sent("new", "DGO", "a", "--due", "2027-01-15"), [{"name": "a", "target_date": "2027-01-15"}])
+        self.assertEqual(sent("edit", "DGO-12", "--due", "2027-01-16"), [{"target_date": "2027-01-16"}])
+        self.assertEqual(sent("edit", "DGO-12", "--due", "none"), [{"target_date": None}])
+        reset()
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            STATE["issue"]["target_date"] = "2027-01-16"
+            t.main(["show", "DGO-12", "--json"])
+        self.assertEqual(json.loads(out.getvalue())["tasks"][0]["due"], "2027-01-16")
+        for bad in (("new", "DGO", "a", "--due", "15/01/2027"), ("edit", "DGO-12", "--due", "2027-02-30"),
+                    ("edit", "DGO-12", "--due", ""), ("start", "DGO-12", "--due", "2027-01-16")):
+            self.assertEqual(sent(*bad), [], bad)
+
     def test_edit_with_nothing_refuses(self):
         code, _, calls = run("edit", "DGO-12")
         self.assertNotEqual(code, 0)

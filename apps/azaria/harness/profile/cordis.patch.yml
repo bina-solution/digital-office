@@ -333,6 +333,24 @@
       - {provider: glm-coding, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
       - {provider: glm-coding, model: glm-4.7, thresholdRatio: 0.439453125, retainTokens: 20000, maxTokens: 32768}
 
+# ── a conversation's first title holds Hebrew (DGO-4140) ─────────────────────────────────────────
+# The stock rows count BYTES, and a Hebrew letter is two: a title was cut after twenty letters («בדיקת מסך של הלשכה. הר»
+# stood in the owner's list), and a first message over 4 KB — every brief of the group's — got no title at all but its own
+# first words. Doubled here for a two-byte script; a brief of the group's (6–7 KB, measured) fits. The title in the DGO's
+# language, on every engine, is the door's (adapter/titles.mjs).
+- id: session-title
+  config:
+    fallbackMaxWords: 6
+    fallbackMaxBytes: 80
+    maxTitleBytes: 160
+- id: session-title-llm
+  config:
+    targetWords: 5
+    targetCjkCharacters: 10
+    maxInputBytes: 16384
+    maxOutputTokens: 4096
+    timeoutMs: 60000
+
 # ── production quiet ──────────────────────────────────────────────────────────────────────────
 # dsh-client-hmr is the harness's dev hot-reload driver ("Dev-only", its own header). dsh-web-app
 # mounts it unconditionally, and its node half polls (statSync) every client bundle on an interval —

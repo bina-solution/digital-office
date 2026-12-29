@@ -1,0 +1,93 @@
+# «אבטחת איכות» (DGO-4197): two containers that meet in data/qa and nowhere else.
+#
+#   qa         the screen people reach: a stock image, this folder read-only, no docker, no checkout, no secret
+#   qa-runner  runs the checks: the checkout read-only, the engine's socket, and no port — nobody can call it
+services:
+  qa:
+    image: python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+    pull_policy: missing
+    container_name: qa-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: qa
+    restart: unless-stopped
+    init: true
+    working_dir: /app
+    command: ["python3", "-u", "/app/server.py"]
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - QA_PORT=8966
+      - QA_DATA=/data
+      - QA_REPO=/app
+      # the consoles that may frame the screen besides its own origin: this DGO's, and the hub's that shows its tile
+      - QA_FRAME_ANCESTORS=${QA_FRAME_ANCESTORS:-https://console.${DEPLOYMENT_DOMAIN:-localhost}}
+      - QA_CONSOLE_URL=${CONSOLE_PUBLIC_URL:-}
+      - TZ=${TZ:-Asia/Jerusalem}
+    volumes:
+      - ./:/app:ro
+      - ../../data/qa:/data
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8966/healthz', timeout=5)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 64M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 2m
+        max-file: '2'
+
+  qa-runner:
+    build: .
+    container_name: qa-runner-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: qa-runner
+    restart: unless-stopped
+    init: true
+    # THE SAME PATH IN AND OUT: a check that runs in its app's image is mounted the checkout by the daemon, which knows
+    # the host's paths alone (as app-management says). BBOX_REPO_HOST is exported by scripts/lib.sh.
+    working_dir: ${BBOX_REPO_HOST:-/repo}
+    command: ["nice", "-n", "15", "python3", "-u", "apps/qa/qa.py", "wait"]
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - QA_REPO=${BBOX_REPO_HOST:-/repo}
+      - QA_DATA=${BBOX_REPO_HOST:-/repo}/data/qa
+      - COMPOSE_PROJECT=${COMPOSE_PROJECT_NAME:-}
+      # the checkout belongs to another user than this container's
+      - GIT_CONFIG_COUNT=1
+      - GIT_CONFIG_KEY_0=safe.directory
+      - GIT_CONFIG_VALUE_0=*
+      - TZ=${TZ:-Asia/Jerusalem}
+    volumes:
+      - ../../:${BBOX_REPO_HOST:-/repo}:ro
+      - ../../data/qa:${BBOX_REPO_HOST:-/repo}/data/qa
+      - ${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+    # NO NETWORK: a check that runs in this container never meets the DGO's live services (one that needs them is «could
+    # not run here»); the engine's socket is a file
+    network_mode: none
+    healthcheck:
+      # it beats every half a minute, also while a long check runs
+      test: ["CMD", "bash", "-c", "[ -n \"$$(find \"$$QA_DATA/beat\" -mmin -2)\" ]"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 900M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '2'
+
+networks:
+  traefik-network:
+    external: true

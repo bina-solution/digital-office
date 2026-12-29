@@ -8,7 +8,7 @@
    a shared screen can show what must stay private (C1's password message, CHAT-106). */
 (() => {
   "use strict";
-  const MF = window.MF;
+  const MF = window.MF, L = MF.L;
   Object.assign(MF.ICONS, {
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
     camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
@@ -43,7 +43,10 @@
     return out;
   };
   const hms = (t) => { const s = Math.max(0, Math.floor(t)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, "0")).join("-"); };
-  MF.frameName = (t) => `מסך ${hms(t)}.jpg`;
+  MF.frameName = (t) => `${L("מסך", "Screen")} ${hms(t)}.jpg`;
+  // a frame kept under either language's name is kept (a DGO that changed its language)
+  const kept = (saved, t) => saved.has(`מסך ${hms(t)}.jpg`) || saved.has(`Screen ${hms(t)}.jpg`);   /* @i18n-ok a stored file's name */
+  const said = (m) => (m.kind === "shot" ? L("צילום מסך", "Screenshot") : L("«" + m.words.join("», «") + "»", "“" + m.words.join("”, “") + "”"));
 
   MF.Screens = function Screens(el, ctx) {
     const { esc, ic, fmt } = MF;
@@ -56,25 +59,26 @@
     let saved = savedNames();
     const shots = list.filter((m) => m.kind === "shot");
     const card = (m, i) => {
-      const has = saved.has(MF.frameName(m.t));
-      const what = m.kind === "shot" ? "צילום מסך" : "«" + m.words.join("», «") + "»";
+      const has = kept(saved, m.t);
+      const what = said(m);
       return `<li class="mf-sc" data-i="${i}" data-kind="${m.kind}">
-        <button class="mf-sc-shot" type="button" data-sc-seek="${m.t}" aria-label="לנגן מ-${fmt(m.t)}"><canvas width="320" height="180" aria-hidden="true"></canvas><span class="mf-sc-ph" aria-hidden="true">${ic("image")}</span><time dir="ltr">${fmt(m.t)}</time></button>
+        <button class="mf-sc-shot" type="button" data-sc-seek="${m.t}" aria-label="${L("לנגן מ-", "Play from ")}${fmt(m.t)}"><canvas width="320" height="180" aria-hidden="true"></canvas><span class="mf-sc-ph" aria-hidden="true">${ic("image")}</span><time dir="ltr">${fmt(m.t)}</time></button>
         <div class="mf-sc-b">
-          <div class="mf-sc-h"><span class="mf-tag" data-tone="${m.kind === "shot" ? "warn" : ""}">${esc(what)}</span>${has ? `<span class="mf-tag mf-sc-kept" data-tone="ok">${ic("tick")}<span>נשמר בקבצים</span></span>` : ""}</div>
+          <div class="mf-sc-h"><span class="mf-tag" data-tone="${m.kind === "shot" ? "warn" : ""}">${esc(what)}</span>${has ? `<span class="mf-tag mf-sc-kept" data-tone="ok">${ic("tick")}<span>${L("נשמר בקבצים", "Saved in Files")}</span></span>` : ""}</div>
           <p class="mf-sc-tx" dir="auto">${esc(m.text)}</p>
-          ${vsrc ? `<div class="mf-sc-acts"><button class="btn sm ghost" type="button" data-sc-save="${i}"${has ? " disabled" : ""}>${ic("camera")}<span>${has ? "נשמר" : "שמירה בקבצים"}</span></button></div>` : ""}
+          ${vsrc ? `<div class="mf-sc-acts"><button class="btn sm ghost" type="button" data-sc-save="${i}"${has ? " disabled" : ""}>${ic("camera")}<span>${has ? L("נשמר", "Saved") : L("שמירה בקבצים", "Save to Files")}</span></button></div>` : ""}
         </div></li>`;
     };
     let open = [];                                      // the «צילום מסך» moments whose frame nobody kept yet
     function render() {
       saved = savedNames();
-      open = shots.filter((m) => !saved.has(MF.frameName(m.t)));
+      open = shots.filter((m) => !kept(saved, m.t));
       el.innerHTML = list.length ? `
-        <div class="mf-sc-head"><p class="muted small">${MF.num(list.length)} רגעים שבהם נאמר «פה», «כאן» או «צילום מסך» — כל אחד עם המסך מאותה שנייה בהקלטה. ${vsrc ? "מסך שנשמר נכנס לתיקיית הפגישה ב«קבצים»." : "לפגישה הזו אין הקלטת וידאו, אז אין מסכים לשמור."}</p>
-          ${vsrc && open.length ? `<button class="btn sm" type="button" data-sc-all>${ic("camera")}<span>${open.length === 1 ? "שמירת צילום המסך" : `שמירת ${MF.num(open.length)} צילומי המסך`}</span></button>` : ""}</div>
+        <div class="mf-sc-head"><p class="muted small">${L(`${MF.num(list.length)} רגעים שבהם נאמר «פה», «כאן» או «צילום מסך» — כל אחד עם המסך מאותה שנייה בהקלטה. ${vsrc ? "מסך שנשמר נכנס לתיקיית הפגישה ב«קבצים»." : "לפגישה הזו אין הקלטת וידאו, אז אין מסכים לשמור."}`,
+          `${MF.count(list.length, "moment")} when someone said “here” or “screenshot” — each with the screen from that second of the recording. ${vsrc ? "A saved screen goes into the meeting's folder in Files." : "This meeting has no video recording, so there are no screens to save."}`)}</p>
+          ${vsrc && open.length ? `<button class="btn sm" type="button" data-sc-all>${ic("camera")}<span>${open.length === 1 ? L("שמירת צילום המסך", "Save the screenshot") : L(`שמירת ${MF.num(open.length)} צילומי המסך`, `Save the ${MF.num(open.length)} screenshots`)}</span></button>` : ""}</div>
         <ol class="mf-sc-list">${list.map(card).join("")}</ol>`
-        : `<div class="mf-empty">${ic("image")}<p>בפגישה הזו לא נאמר «פה», «כאן» או «צילום מסך».</p><p class="muted small">כשמישהו מצביע על המסך המשותף במילים, הרגע והמסך שלו מופיעים כאן.</p></div>`;
+        : `<div class="mf-empty">${ic("image")}<p>${L("בפגישה הזו לא נאמר «פה», «כאן» או «צילום מסך».", "Nobody said “here” or “screenshot” in this meeting.")}</p><p class="muted small">${L("כשמישהו מצביע על המסך המשותף במילים, הרגע והמסך שלו מופיעים כאן.", "When someone points at the shared screen in words, that moment and its screen appear here.")}</p></div>`;
       observe();
     }
 
@@ -132,24 +136,24 @@
       const c = document.createElement("canvas"); c.width = w; c.height = h;
       c.getContext("2d").drawImage(v, 0, 0, w, h);
       const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.86));
-      if (!blob) throw new Error("לא הצלחנו לצייר את המסך");
+      if (!blob) throw new Error(L("לא הצלחנו לצייר את המסך", "We couldn't draw the screen"));
       const url = `flow/${encodeURIComponent(room)}/uploads/${encodeURIComponent(name)}`;
       const r = await fetch(MF.url(url), { method: "PUT", credentials: "same-origin", body: blob,
         headers: { "X-Meet-Flow": "1", "Content-Range": `bytes 0-${blob.size - 1}/${blob.size}`, "Content-Type": "application/octet-stream" } });
       const doc = await r.json().catch(() => null);
       if (!r.ok && !(r.status === 409 && doc && +doc.received === blob.size)) throw new MF.Error(r.status, MF.errorHe(r.status, doc), doc);
-      try { await MF.api(`${url}/meta`, { method: "POST", body: { label: `המסך ב-${fmt(m.t)} — ${m.kind === "shot" ? "צילום מסך" : "«" + m.words.join("», «") + "»"}` } }); } catch (e) { /* the name says it already */ }
+      try { await MF.api(`${url}/meta`, { method: "POST", body: { label: `${L("המסך ב-", "The screen at ")}${fmt(m.t)} — ${said(m)}` } }); } catch (e) { /* the name says it already */ }
       return name;
     }
     async function keepMany(idx, btn) {
       btn.disabled = true; btn.classList.add("busy");
       let ok = 0;
       for (const i of idx) {
-        try { await keep(i); ok++; } catch (e) { MF.tell(e.message || "השמירה נכשלה", "bad"); break; }
+        try { await keep(i); ok++; } catch (e) { MF.tell(e.message || L("השמירה נכשלה", "Saving failed"), "bad"); break; }
       }
       if (ctx.onSaved) await ctx.onSaved();
       render();
-      if (ok) MF.tell(ok === 1 ? "המסך נשמר בתיקיית הפגישה ב«קבצים»" : `${MF.num(ok)} מסכים נשמרו בתיקיית הפגישה ב«קבצים»`, "ok");
+      if (ok) MF.tell(ok === 1 ? L("המסך נשמר בתיקיית הפגישה ב«קבצים»", "The screen is saved in the meeting's folder in Files") : L(`${MF.num(ok)} מסכים נשמרו בתיקיית הפגישה ב«קבצים»`, `${MF.num(ok)} screens are saved in the meeting's folder in Files`), "ok");
     }
     el.addEventListener("click", (e) => {
       const s = e.target.closest("[data-sc-seek]");
@@ -157,7 +161,7 @@
       const b = e.target.closest("[data-sc-save]");
       if (b) { keepMany([+b.dataset.scSave], b); return; }
       const all = e.target.closest("[data-sc-all]");
-      if (all) keepMany(list.map((m, i) => (m.kind === "shot" && !saved.has(MF.frameName(m.t)) ? i : -1)).filter((i) => i >= 0), all);
+      if (all) keepMany(list.map((m, i) => (m.kind === "shot" && !kept(saved, m.t) ? i : -1)).filter((i) => i >= 0), all);
     });
     render();
     return { count: list.length, refresh: render, destroy() { if (io) io.disconnect(); if (video) { video.removeAttribute("src"); video.load(); } } };

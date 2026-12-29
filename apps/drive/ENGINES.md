@@ -48,7 +48,7 @@ Every engine serves the same routes. Every JSON answer is `{"ok": true, …}` or
 | `POST /v1/connect` `{protocol, label, secret, account_hint}` · `POST /v1/disconnect` `{connection_id}` | add / remove an account of this engine (each engine checks its own credential) |
 
 The drive interface carried by `/v1/call/<method>` — the methods the in-process adapters had, with the
-same arguments and results: `probe, folders, subfolders, create_folder, rename, move, trash, delete,
+same arguments and results: `probe, folders, subfolders, create_folder, rename, move, trash, delete, take_content,
 resolve_path, ensure_path, path_of, free_name, file, files, trashed_folders, shared_folders, views,
 media_files, changes_rev, star, touch, storage, search, search_folders, peaks, op_list, op_move,
 op_update, op_delete, op_create_from_text`. A method an engine does not have is absent from `describe`,

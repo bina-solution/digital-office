@@ -123,8 +123,8 @@ An app that wraps a vendor's own client (the bina-claude shape) keeps the same f
 - the vendor's headless side (its CLI or library) behind an adapter for the API and the verbs;
 - one volume that holds the sign-in.
 
-**The sign-in is a CLI family, not a screen** (the owner, msg 3410, DGO-2951: «כל יישום צריך שיהיה לו את ה-4 ערוצים
-אז ה-cli צריך לאפשר login <mail>, login status, login code <code>»). An app whose only way back from a sign-out is
+**The sign-in is a CLI family, not a screen** (the owner, msg 3410, DGO-2951: every app has the four channels, so
+its CLI offers `login <mail>`, `login status` and `login code <code>`). An app whose only way back from a sign-out is
 a person on its screen is an app no agent can restore — and a sign-out is the one failure that stops an app dead
 (DGO-1430). So every wrapped app's cli channel carries one verb, `login`, with four steps:
 

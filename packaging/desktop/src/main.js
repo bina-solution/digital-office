@@ -9,7 +9,7 @@
 'use strict';
 const {
   app, BaseWindow, BrowserWindow, WebContentsView, Menu, Tray, Notification, nativeImage, session, shell, ipcMain, net,
-  desktopCapturer, dialog, screen, webContents, safeStorage, protocol,
+  desktopCapturer, dialog, screen, webContents, safeStorage, protocol, globalShortcut,
 } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -18,6 +18,7 @@ const O = require('./offices');
 const local = require('./local');
 const localkey = require('./localkey');
 const place = require('./place');
+const { createAssist, keyFor } = require('./assist');
 const words = require('./ui/i18n');
 
 app.enableSandbox();
@@ -866,6 +867,32 @@ function hideWindow() {
   win.setFullScreen(false);
 }
 
+// ── Azaria at a press (assist.js, DGO-4438) ─────────────────────────────────────────────────────────────────────────
+const PRESS = keyFor(process.platform);
+let pressed = false;                           // whether the system gave the app its key: another app may hold it
+const assist = createAssist({
+  office: () => (state.adding ? null : state.current),
+  area: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+  note,
+  full: (at) => { showWindow(); if (at && state.current) open(state.current, `${state.current}/${at}`); },
+  make: (bounds, origin) => {
+    const scope = O.scopeOf(origin), ses = session.fromPartition(O.partitionFor(origin));
+    harden(ses, scope);
+    const w = new BrowserWindow({ ...bounds, show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
+      resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: t.press,
+      ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
+      webPreferences: { session: ses, preload: path.join(__dirname, 'preload-assist.js'), sandbox: true, contextIsolation: true,
+        nodeIntegration: false, webSecurity: true, spellcheck: process.platform === 'darwin', backgroundThrottling: false } });
+    w.setMenu?.(null);
+    guard(w.webContents, scope, origin);
+    return w;
+  },
+});
+// the bar's page alone, by its own top frame
+ipcMain.on('assist:said', (e, verb, value) => {
+  if (e.senderFrame && e.senderFrame === e.sender.mainFrame && O.isBar(e.senderFrame.url, assist.of())) assist.said(e.sender, String(verb), String(value || ''));
+});
+
 // ── the office on this computer ───────────────────────────────────────────────────────────────────────────────────
 const installedHere = () => !!live.dgo || !!live.office || local.installedAt(live.dir);
 // the folder the first screen names: the app's own install, else the one the office's record names
@@ -1045,7 +1072,8 @@ async function askLocal() {
   live.running = now;
   live.asked = true;
   if (live.running !== was || first) {
-    if (live.running) { live.starting = false; live.failed = null; }   // an office that answers is no failure any more
+    // …but its run may still be building beside it (DGO-4533): «Turn off» waits for the run's end, settle()
+    if (live.running) { if (!live.runs) live.starting = false; live.failed = null; }   // an office that answers is no failure any more
     // its console did not load while it was off: loaded now, so the window goes from «off» to the office by itself
     if (live.running && (down.delete(local.ORIGIN) || stale)) {
       stale = false;
@@ -1183,13 +1211,14 @@ async function startLocal() {
   if (live.starting || live.running || live.installing) return localOut();
   Object.assign(live, { starting: true, failed: null, phase: 'engine', pct: 15, startedAt: Date.now() });
   sendLocal();
+  let n = 0;
   const onLine = (line) => {
     sendLine(line);
     const link = local.setupLink(line); if (link && !state.setup) { state.setup = link; save(); }
     const p = local.phaseOf(line);
-    if (p && local.PHASES.indexOf(p) > local.PHASES.indexOf(live.phase)) {
-      live.phase = p; live.pct = Math.max(live.pct, { office: 45, start: 88 }[p] || 0); sendLocalSoon();
-    }
+    if (p && local.PHASES.indexOf(p) > local.PHASES.indexOf(live.phase)) live.phase = p;
+    // each line moves the bar, as an install's does: it stood on 45 for 22 minutes of builds (DGO-4533)
+    n += 1; live.pct = Math.max(live.pct, local.pctIn(live.phase, n, line)); sendLocalSoon();
   };
   // the office this app installed starts from its own folder; with none there, the one the office's own record names
   // (a clone on C:, WSL's own disk) — the entry the person trusted; only then a `dgo` on the PATH (a developer's)
@@ -1202,8 +1231,12 @@ async function startLocal() {
     sendLocal();
     return localOut();
   }
-  const code = own ? await local.startIn(live.dir, onLine)
-    : office ? await local.startOffice(office, onLine) : await local.start(live.dgo, onLine);
+  live.runs = true;
+  let code;
+  try {
+    code = own ? await local.startIn(live.dir, onLine)
+      : office ? await local.startOffice(office, onLine) : await local.start(live.dgo, onLine);
+  } finally { live.runs = false; }
   sendLine(`run → ${code}`);
   if (code === 0 && office && !state.entry) { state.entry = entryDir(office.entry); save(); }
   await settle(code === 0 ? { ok: true } : { ok: false, phase: live.phase, reason: `run ended with ${code}` }, 'start');
@@ -1305,6 +1338,7 @@ function refreshTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     ...(newer.version ? [{ label: t.newVersion(newer.version), click: openDownload }, { type: 'separator' }] : []),
     { label: t.trayOpen, click: showWindow },
+    ...(state.current && !state.adding ? [{ label: t.press, click: () => assist.press(), ...(pressed ? { accelerator: PRESS, registerAccelerator: false } : {}) }] : []),
     ...(state.current && !state.adding ? [{ label: t.officeHome, click: () => { showWindow(); goHome(); } }] : []),
     ...(folderThere ? [{ label: t.openFolder, click: openOfficeFolder }] : []),
     { type: 'separator' },
@@ -1478,6 +1512,7 @@ app.on('second-instance', (_e, argv) => {
 app.on('select-client-certificate', (e, _wc, _url, _list, callback) => { e.preventDefault(); callback(); });
 app.on('open-url', (e, link) => { e.preventDefault(); if (win) deepLink(link); else pendingLink = link; });
 app.on('activate', () => win && showWindow());
+app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('before-quit', (e) => {
   // Cmd+Q, the Dock's Quit, the system's log-out: while the office is being installed, asked first (the tray's Quit
   // asked already and set `quitting`)
@@ -1520,6 +1555,8 @@ app.whenReady().then(() => {
   buildMenu();
   tray = new Tray(nativeImage.createFromPath(iconPath(192)).resize({ width: 16, height: 16 }));
   tray.on('click', showWindow);
+  try { pressed = globalShortcut.register(PRESS, () => assist.press()); } catch (e) { note('[assist]', String(e && e.message || e).slice(0, 200)); }
+  if (!pressed) note('[assist]', `${PRESS} is another app's: Azaria opens from the tray`);
   refreshTray();
   layout();
   // a window that was maximised when the app last closed opens maximised — before it shows, so it is never seen at

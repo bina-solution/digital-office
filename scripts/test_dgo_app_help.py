@@ -62,6 +62,14 @@ def main() -> int:
     r = dgo("--version")
     if r.returncode != 0 or "public release" not in plain(r.stdout):
         bad.append(f"dgo --version: exit {r.returncode}, {(r.stdout + r.stderr).strip()[:100]!r}")
+    # an app with no hooks has no section in `dgo help`: `help` and the bare name each say what answers for it, never
+    # nothing (DGO-4469: 18 apps printed 0 bytes with exit 0, and the bare name ended at `set -e` without a word)
+    r = dgo("calculator", "help")
+    if r.returncode != 0 or "no verbs of its own" not in plain(r.stdout):
+        bad.append(f"dgo calculator help: exit {r.returncode}, {r.stdout[:80]!r} — an app without hooks must say what answers")
+    r = dgo("calculator")
+    if r.returncode == 0 or "no verbs of its own" not in plain(r.stderr):
+        bad.append(f"dgo calculator: exit {r.returncode}, {r.stderr[:100]!r} — the usage line must name what answers")
     r = dgo("computers", "no-such-verb")
     if r.returncode == 0 or "unknown" not in r.stderr:
         bad.append(f"dgo computers no-such-verb: exit {r.returncode} — an unknown verb must still fail")

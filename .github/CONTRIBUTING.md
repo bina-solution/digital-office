@@ -1,6 +1,6 @@
 # Contributing to DGO — the digital office
 
-[עברית](CONTRIBUTING.he.md)
+[This page in Hebrew](CONTRIBUTING.he.md)
 
 Thank you for wanting to help. DGO is an open, self-hosted office for small businesses: a core every office gets, and
 apps an office chooses, each one a container compiled from a declaration. A contribution can be a fix, a new app, a

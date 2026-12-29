@@ -192,6 +192,20 @@ a{color:var(--sky-d)}
 .shot{display:grid;place-items:center;min-height:180px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-2);overflow:hidden}
 .shot img{display:block;max-width:100%;max-height:70vh;height:auto}
 .shot .muted{padding:24px;text-align:center}
+.shot.live{border-color:var(--sky)}
+.shot.live img{cursor:pointer}
+/* one tile an app: its name and «open», and one field for whatever it can be asked */
+.uses{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.use{display:grid;gap:8px;align-content:start;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-2);padding:10px 12px;min-width:0}
+.use .head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.use .name{font-weight:700}
+/* opened as ONE of the phone's apps: that app's asks, and the phone's screen as large as the window lets it be */
+body.one #device,body.one #give,body.one #tiles,body.one #reach,body.one #log,body.one #apps-show,body.one #shoot{display:none}
+body.one main{grid-template-columns:minmax(0,1fr)}
+@media (min-width:900px){body.one main{grid-template-columns:minmax(280px,360px) minmax(0,1fr);grid-auto-flow:row}body.one .card.wide{grid-column:auto;align-self:start}}
+body.one .shot img{max-height:calc(100dvh - 190px)}
+select{font:inherit;min-height:36px;max-width:100%;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface);color:var(--ink);padding:0 10px}
+.chip button{min-height:30px;min-width:30px;padding:0 6px;border:0;background:none;color:inherit}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:start;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -210,7 +224,7 @@ td.when{white-space:nowrap;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
-<header class="top"><h1>הטלפון</h1><span class="muted" id="lead">הטלפון שהלשכה הזו רצה עליו</span></header>
+<header class="top"><h1 id="title">הטלפון</h1><span class="muted" id="lead">הטלפון שהלשכה הזו רצה עליו</span></header>
 <main>
   <section class="card" id="device" aria-live="polite">
     <h2>המכשיר</h2>
@@ -231,11 +245,26 @@ td.when{white-space:nowrap;font-variant-numeric:tabular-nums}
     <div id="give-note"></div>
   </section>
 
+  <section class="card wide" id="tiles" hidden>
+    <h2>היישומים שהלשכות המקושרות רואות</h2>
+    <p class="muted">כל לשכה שקיבלה את הטלפון רואה אותם בין היישומים שלה, ופותחת אותם על המסך של הטלפון.</p>
+    <div class="row" id="tiles-body"></div>
+    <div class="row under"><select id="tile-pick" aria-label="יישום להוספה"></select><button type="button" id="tile-add">להוסיף</button></div>
+    <div id="tiles-note" aria-live="polite"></div>
+  </section>
+
+  <section class="card wide" id="uses" hidden>
+    <h2 id="uses-title">היישומים</h2>
+    <div class="uses" id="uses-body"></div>
+    <div id="uses-note" aria-live="polite"></div>
+  </section>
+
   <section class="card" id="screen">
     <h2>המסך</h2>
     <div class="shot" id="shot"><span class="muted">המסך של הטלפון יופיע כאן</span></div>
     <div class="row under">
       <button class="main" id="shoot" title="מצלם את המסך של הטלפון כמו שהוא עכשיו">צילום מסך</button>
+      <button id="live" aria-pressed="false" title="המסך מתעדכן מעצמו, ולחיצה על התמונה היא לחיצה בטלפון">שיקוף חי</button>
       <button id="key-home" title="חוזר למסך הבית של הטלפון">בית</button>
       <button id="key-back" title="צעד אחד אחורה בטלפון">חזרה</button>
       <button id="apps-show" title="היישומים שמותקנים בטלפון — הקשה פותחת">יישומים</button>

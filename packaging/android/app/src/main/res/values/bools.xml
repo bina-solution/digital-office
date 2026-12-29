@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Azaria's voice interaction service (AzariaVoice, DGO-4180): off before Android 12, where an assistant's
+         recognition service became the whole phone's speech recognizer; on from Android 12 (values-v31) -->
+    <bool name="vis_on">false</bool>
+</resources>

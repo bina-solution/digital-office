@@ -8,8 +8,8 @@
   "kind": "service",
   "version": "1.0.0",
   "summary": {
-    "he": "שער אחד לאפליקציות AI: קלוד (או כל סוכן) מתחבר ללשכה, רואה אפליקציות ומשימות, ופועל — כל קריאה נרשמת בשם האדם.",
-    "en": "One door for AI apps: Claude (or any agent) connects to the office, reads its apps and work items, and acts — every call recorded under a person's name."
+    "he": "שער אחד ליישומי AI: קלוד (או כל סוכן) מתחבר ללשכה, רואה יישומים ומשימות, ופועל — כל קריאה נרשמת בשם האדם.",
+    "en": "One door for AI apps: Claude (or any agent) connects to the DGO, reads its apps and work items, and acts — every call recorded under a person's name."
   },
   "capabilities": [
     {
@@ -80,7 +80,7 @@
         "alias": "mcp",
         "id": "mcp",
         "name": "MCP",
-        "desc": "חיבור אפליקציות AI (קלוד וכל סוכן) ללשכה — אפליקציות, משימות, קבצים, ופעולות באישור",
+        "desc": "חיבור יישומי AI (קלוד וכל סוכן) ללשכה — יישומים, משימות, קבצים, ופעולות באישור",
         "order": 12,
         "service": "mcp",
         "url_env": "MCP_BASE_URL",

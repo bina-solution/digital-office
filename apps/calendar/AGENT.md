@@ -35,6 +35,12 @@ its own sends it whole: `PUT /api/feed/<calendar>` `{he, en, colour, events: [{k
 `Authorization: Bearer $CALENDAR_API_TOKEN` — matched by `key`; what it no longer sends goes; it may remind, never wake.
 The screen's changes are an admin's, from its own page.
 
+The other way, and the shorter: the app answers `GET /.well-known/calendar.json` with the same document, `schema:
+calendar.v1`, and a `path` on each entry, the app's page it opens; its manifest says so with a capability of interface
+`calendar-feed.v1`. It is read every ten minutes (`feeds.py`); no token. The accounting dates come so, and the work items
+that have a due date (`./dgo project-pln tasks edit <REF> --due 2027-01-15`). An app on another
+computer of the same business is read too, with nothing to declare: the meetings. A client's linked DGO is never read.
+
 ## Boundaries
 - Never write `calendar.db` by hand. Never put a secret in a brief or a note: whoever reads the calendar reads it.
 - A model's refusal ends the wake and is said on the entry; it is not sent to another model.

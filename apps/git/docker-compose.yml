@@ -76,6 +76,8 @@ services:
       # somewhere else, which is why losing this store costs a re-pick and a re-sync.
       # In the DGO folder's data/git/state (DGO-2019); it was the volume git_state, moved once by `dgo run`.
       - ../../data/git/state:/data
+      # the office's compiled registry — its locale.json says which language the office speaks (english.py, DGO-3868)
+      - ../../.generated/registry:/registry:ro
     networks:
       - traefik-network
     healthcheck:
@@ -109,7 +111,9 @@ services:
 
   # ── the local forge: this deployment's own git hosting, and the DISPLAY for every repository ────
   forge:
-    image: codeberg.org/forgejo/forgejo:16.0.5@sha256:cf5f5ae6acf2ababca0ee3d255705b83a47f35b25e07fc931d694d60664053fe
+    # The registry deletes a release's images while its tag still answers (16.0.4 and 16.0.5, seen 2026-12-25): a pin is
+    # proven by its platform's manifest, never by the tag (DGO-4269).
+    image: codeberg.org/forgejo/forgejo:16.0.7@sha256:c0fddfc04075e4198cc8e075fe6a1182984a5a7d5951c3a3c39b7fba2f10fbce
     container_name: forge-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: forge
     restart: unless-stopped
@@ -171,7 +175,7 @@ services:
     networks:
       - traefik-network
     healthcheck:
-      # curl IS in this image (verified in codeberg.org/forgejo/forgejo:16.0.5, Alpine 3.23) —
+      # curl IS in this image (verified in codeberg.org/forgejo/forgejo:16.0.7) —
       # gate G18 only checks first-party builds, so the binary was confirmed by hand.
       test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/healthz"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}

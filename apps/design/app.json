@@ -1,0 +1,88 @@
+{
+  "id": "design",
+  "title": { "he": "עיצוב", "en": "Design" },
+  "summary": {
+    "he": "פרויקט לכל מוצר ויישום: כל המסכים מהמוצר החי על קנבס אחד, וכל חלק בהם משתנה ביד או עם עזריה, ואז נבנה במוצר",
+    "en": "A project for every product and app: its live screens on one canvas, any part changed by hand or by Azaria, and then built in the product"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "base",
+  "people": "admins",
+  "version": "0.1.0",
+  "capabilities": [
+    {
+      "name": "design",
+      "type": "protocol",
+      "interface": "design.v1",
+      "endpoint": "http://design:8080",
+      "required_ops": ["list", "show", "changes", "change", "turn", "find", "copy", "ask", "ship", "refresh"]
+    }
+  ],
+  "ops": [
+    { "id": "list", "method": "GET", "path": "/api/projects", "access": "read", "verb": "list", "ui": "עיצוב",
+      "summary": { "he": "כל הפרויקטים, עם מספר המסכים והשינויים שמחכים", "en": "every project, with its screens and the changes that wait" } },
+    { "id": "show", "method": "GET", "path": "/api/projects/{id}", "access": "read", "verb": "show", "ui": "פרויקט",
+      "summary": { "he": "פרויקט אחד: המדורים, המסכים והשינויים", "en": "one project: its sections, screens and changes" } },
+    { "id": "changes", "method": "GET", "path": "/api/projects/{id}/changes", "access": "read", "verb": "changes", "ui": "שינויים",
+      "summary": { "he": "השינויים בעיצוב: מה, איפה, מי ומתי", "en": "the changes of a design: what, where, who and when" } },
+    { "id": "find", "method": "GET", "path": "/api/projects/{id}/find", "access": "read", "verb": "find",
+      "summary": { "he": "חלק במסך לפי מילים, מחלקה או מזהה", "en": "a part of a screen by its words, its class or its id" } },
+    { "id": "change", "method": "POST", "path": "/api/projects/{id}/changes", "access": "write", "verb": "set", "ui": "שינוי חלק",
+      "summary": { "he": "שינוי אחד בעיצוב: סגנון, טקסט, הסתרה, כללים או חלק חדש", "en": "one change of a design: a style, words, hiding, rules or a new part" } },
+    { "id": "turn", "method": "POST", "path": "/api/projects/{id}/turn", "access": "write", "verb": "undo", "ui": "לבטל",
+      "summary": { "he": "ביטול או החזרה של שינוי, או סימון שהוא כבר במוצר", "en": "a change undone, restored, or said to be in the product" } },
+    { "id": "copy", "method": "POST", "path": "/api/projects/{id}/copy", "access": "write", "verb": "copy", "ui": "גרסה נוספת",
+      "summary": { "he": "גרסה נוספת של מסך, לידו", "en": "another version of a screen, beside it" } },
+    { "id": "ask", "method": "POST", "path": "/api/projects/{id}/ask", "access": "write", "ui": "עזריה",
+      "summary": { "he": "עזריה משנה את העיצוב לפי בקשה במילים", "en": "Azaria changes the design from a request in words" } },
+    { "id": "ship", "method": "POST", "path": "/api/projects/{id}/ship", "access": "write", "ui": "לממש במוצר",
+      "summary": { "he": "עזריה מממש בקוד את השינויים הפתוחים", "en": "Azaria builds the open changes in the code" } },
+    { "id": "refresh", "method": "POST", "path": "/api/projects/{id}/refresh", "access": "write", "verb": "refresh", "ui": "לקחת שוב מהמוצר",
+      "summary": { "he": "המסכים נלקחים שוב מהמוצר החי", "en": "the screens are taken again from the live product" } }
+  ],
+  "use": [
+    { "capability": "identity", "strength": "wants", "after": false, "dependency": "weak",
+      "reason": "Who asks: the sign-in's /whoami (signin.py, built into the image) and the link's door for a person of a linked DGO." },
+    { "capability": "office-agent", "strength": "wants", "after": false, "dependency": "weak",
+      "reason": "Azaria's door (agent.v1): he changes a design from a sentence, and builds an approved one." },
+    { "capability": "kv", "strength": "wants", "after": false, "dependency": "weak",
+      "reason": "What changed, on its stream (dgo:flow:design)." }
+  ],
+  "compose": "docker-compose.yml",
+  "routing": [
+    {
+      "host": "design",
+      "port": 8080,
+      "auth": "sso",
+      "module": {
+        "group": "ניהול העסק",
+        "icon": "palette",
+        "embed": true,
+        "alias": "design",
+        "url": "http://design:8080",
+        "id": "design",
+        "name": "עיצוב",
+        "desc": "כל המסכים של כל מוצר ויישום, חיים, על קנבס אחד. משנים כאן ומשם זה נבנה במוצר",
+        "order": 41
+      },
+      "sso": {
+        "slug": "design",
+        "display_name": "Design",
+        "default_host": "design.localhost",
+        "base_url_env": "DESIGN_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "data": {
+    "volumes": [],
+    "paths": ["data/design"],
+    "on_uninstall": "keep",
+    "note": "live/ and assets/ are taken again from the product at any time; edits/ is what people and Azaria changed, one JSON file a project, and is kept with the app's data. The screens show what a manager sees, real data included: the folder is its owner's and root's alone, and only a manager opens the app."
+  },
+  "resources": { "cpus": "0.5", "memory": "256M" },
+  "health": { "structural": "auto", "probe": { "http": "http://design:8080/healthz", "interval": "30s" } },
+  "agent": { "context": "AGENT.md", "order": 41 },
+  "cli": { "alias": "design", "fallback": "cli" }
+}

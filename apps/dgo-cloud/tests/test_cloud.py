@@ -40,7 +40,7 @@ class World:
         self.b = Billing(self.s, "https://front.test", on_paid=self.p.on_paid, on_stopped=self.p.on_stopped,
                          log=lambda *a: None)
 
-    def buyer(self, email="person24@example.com"):
+    def buyer(self, email="person25@example.com"):
         return self.acc.signup(email, "דנה", "olive-grove-77", "93.184.216.4")
 
     def pay_first(self, a, ok=True):
@@ -117,7 +117,7 @@ class TestMoney(unittest.TestCase):
     def test_renewal_charges_the_token_once_and_renews_the_credit(self):
         a = self.w.buyer()
         self.w.pay_first(a)
-        self.w.s.debit(a["id"], 900, "u:1", "deepseek-chat")             # ₪9 used of the ₪24
+        self.w.s.debit(a["id"], 900, "u:1", "deepseek-flash")            # ₪9 used of the ₪24
         self.w.s.credit(a["id"], "topup", 5000, "p:x", "topup")
         self.w.s.run("UPDATE subscriptions SET next_charge_at=?, period_end=?", later(minutes=-1), later(minutes=-1))
         self.w.b.renew_due()
@@ -453,7 +453,7 @@ class TestRouter(unittest.TestCase):
                 mock.patch.object(r, "_open",
                                                                                                return_value=Up()):
             o = Out()
-            body = json.dumps({"model": "deepseek-chat", "messages": [{"role": "user", "content": "hi"}]}).encode()
+            body = json.dumps({"model": "deepseek-flash", "messages": [{"role": "user", "content": "hi"}]}).encode()
             r.handle("/chat/completions", {"Authorization": "Bearer " + key}, lambda: body, o)
             self.assertEqual(o.status, 200)
             u = w.s.one("SELECT * FROM usage")

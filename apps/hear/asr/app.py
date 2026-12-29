@@ -37,6 +37,7 @@ from .engine import ENGINE, ENGINES, LIVE_NAMES, engine_for
 from .live import LIVE, MAX_PIECE_BYTES as LIVE_MAX_PIECE_BYTES, LiveRefused
 from .formats import to_docx_bytes, to_srt, to_txt, to_vtt
 from .jobs import JOBS, QueueFull, TooLong
+from .learn import Learn, Refused as LearnRefused
 from .sessions import SESSIONS
 
 logging.basicConfig(
@@ -134,7 +135,7 @@ def _model(name: str | None, *, strict: bool) -> str | None:
     gives the language's own (engine_for). The office's own op refuses a name it does not serve; the OpenAI surface
     takes its clients' names ("whisper-1") as naming none, as it always did."""
     name = (name or "").strip()
-    for key, engine in ENGINES.items():
+    for key, engine in list(ENGINES.items()):
         if name in (key, engine.repo):
             return key
     if name in LIVE_NAMES:      # the language's fast (live) model, the one chosen on the screen (DGO-4034)
@@ -236,7 +237,7 @@ def healthz() -> dict[str, Any]:
     container into an unhealthy/autoheal restart loop for no reason.)
     """
     return {"status": "ok", "service": SERVICE, "model": ENGINE.state(),
-            "models": {key: engine.state() for key, engine in ENGINES.items()}, "jobs": JOBS.stats()}
+            "models": {key: engine.state() for key, engine in list(ENGINES.items())}, "jobs": JOBS.stats()}
 
 
 @app.get("/speechHealth")
@@ -264,7 +265,7 @@ def manifest() -> dict[str, Any]:
         "formats": list(FORMATS),
         "capabilities": {"speech": {"ops": OPS, "optional_ops": LIVE_OPS}},
         "model": ENGINE.state(),
-        "models": {key: engine.state() for key, engine in ENGINES.items()},
+        "models": {key: engine.state() for key, engine in list(ENGINES.items())},
         "limits": JOBS.stats()["limits"],
     }
 
@@ -284,7 +285,7 @@ def models() -> dict[str, Any]:
                 "language": engine.language,
                 "default": engine is ENGINE,
             }
-            for key, engine in ENGINES.items()
+            for key, engine in list(ENGINES.items())
         ],
     }
 
@@ -337,6 +338,34 @@ def speech_model_remove(id: str = Query(...)) -> dict[str, Any]:
     return _catalog_call(CATALOG.remove, id)
 
 
+# ── the DGO teaches its small model the voices of its own people (DGO-4187, asr/learn.py) ─────────
+
+LEARN = Learn(JOBS)
+JOBS.learn = LEARN
+
+
+@app.get("/speechLearn")
+def speech_learn() -> dict[str, Any]:
+    """Who agreed to be learned from, how much was kept, what the learning does now, every night's result, and the
+    learned model that hears (with its errors before and after)."""
+    return LEARN.status()
+
+
+@app.post("/speechLearnAgree")
+def speech_learn_agree(id: str = Query(...), name: str = Query("")) -> dict[str, Any]:
+    """This person agrees: from now on their recordings (a job's `speaker` is this id) are kept and learned from."""
+    try:
+        return LEARN.agree(id.strip(), name, by="api")
+    except LearnRefused as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+
+
+@app.post("/speechLearnForget")
+def speech_learn_forget(id: str = Query(...)) -> dict[str, Any]:
+    """The agreement taken back: their kept sound, its clips and every model that learned from them are deleted."""
+    return LEARN.forget(id.strip())
+
+
 # ── live: the words while the person talks (DGO-4034) ──────────────────────────────────────────────
 
 
@@ -354,6 +383,9 @@ async def live_start(language: str | None = Query(None), model: str | None = Que
     """Open a live stream in the language's live model (the streaming one chosen, e.g. ivrit.ai's zipformer). Then
     POST its sound to /v1/live/<id>/audio as raw 16 kHz mono int16 PCM, piece after piece; each answer is the lines
     heard so far and the partial one. /v1/live/<id>/end closes it with the whole draft."""
+    from starlette.concurrency import run_in_threadpool
+
+    await run_in_threadpool(LEARN.step_aside, {"model": model or "live", "language": language or DEFAULT_LANGUAGE})
     return await _live(LIVE.start, language or DEFAULT_LANGUAGE, model)
 
 
@@ -404,8 +436,13 @@ async def _handle_transcribe(
     model: str | None = None,
     prompt: str | None = None,
     num_speakers: int | None = None,
+    speaker: str | None = None,
+    speaker_name: str | None = None,
 ) -> Response:
     options = _options(language, beam_size, vad, words, model, prompt, num_speakers)
+    if speaker and speaker.strip():
+        # who talks, when the caller knows it: what the learning keeps by (asr/learn.py)
+        options["speaker"], options["speaker_name"] = speaker.strip()[:80], (speaker_name or "").strip()[:80]
     if file is not None and file.filename:
         try:
             source = JOBS.save_upload(file.file, file.filename)
@@ -462,6 +499,8 @@ async def openai_transcriptions(
     temperature: float | None = Form(None),
     prompt: str | None = Form(None),
     path: str | None = Form(None),
+    speaker: str | None = Form(None),
+    speaker_name: str | None = Form(None),
     beam_size: int | None = Query(None),
     vad: bool | None = Query(None),
     words: bool | None = Query(None),
@@ -473,7 +512,7 @@ async def openai_transcriptions(
         raise HTTPException(400, f"unsupported response_format '{response_format}' (use one of {', '.join(FORMATS)})")
     del temperature  # a client's temperature is not used by this engine
     return await _handle_transcribe(request, file, path, language, fmt, beam_size, vad, words, async_,
-                                    _model(model, strict=False), prompt, num_speakers)
+                                    _model(model, strict=False), prompt, num_speakers, speaker, speaker_name)
 
 
 @app.post("/transcribe")
@@ -485,6 +524,8 @@ async def op_transcribe(
     response_format: str = Form("json"),
     model: str | None = Form(None),
     prompt: str | None = Form(None),
+    speaker: str | None = Form(None),
+    speaker_name: str | None = Form(None),
     beam_size: int | None = Query(None),
     vad: bool | None = Query(None),
     words: bool | None = Query(None),
@@ -495,7 +536,7 @@ async def op_transcribe(
     if fmt not in FORMATS:
         raise HTTPException(400, f"unsupported response_format '{response_format}' (use one of {', '.join(FORMATS)})")
     return await _handle_transcribe(request, file, path, language, fmt, beam_size, vad, words, async_,
-                                    _model(model, strict=True), prompt, num_speakers)
+                                    _model(model, strict=True), prompt, num_speakers, speaker, speaker_name)
 
 
 @app.get("/v1/audio/transcriptions/{job_id}")
@@ -694,6 +735,7 @@ def main() -> None:
                 LOG.exception("live-session prune failed")
 
     threading.Thread(target=_prune_loop, name="asr-session-prune", daemon=True).start()
+    threading.Thread(target=LEARN.loop, name="asr-learn", daemon=True).start()
     if os.environ.get("SPEECH_PREFETCH", "0") == "1":
         import threading
 

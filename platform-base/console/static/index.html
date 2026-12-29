@@ -23,6 +23,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
 <link rel="stylesheet" href="/style.css"/>
 <link rel="stylesheet" href="/desktop.css"/>
+<link rel="stylesheet" href="/settings-app.css"/>
 <!-- FIRST, and before any other script: the mount point and the fetch seam (see mount.js). -->
 <script src="/mount.js"></script>
 </head>
@@ -111,6 +112,10 @@
 <script src="/module-ref.js"></script>
 <!-- the phone bar's swipes and its tucking away, as on a Pixel (DGO-1883) -->
 <script src="/gestures.js"></script>
+<!-- the white bar of the phone's home is a live conversation with Azaria (DGO-3816); lineman.js is his own moving
+     figure, the same file as his app's (gate G27) -->
+<script src="/lineman.js"></script>
+<script src="/azaria-bubble.js"></script>
 <!-- an app that needs a person in another app's screen (a sign-in in the office browser) gets him
      there and back (DGO-1336; platform-base/console/test_handoffs.mjs runs its rule without a browser) -->
 <script src="/handoffs.js"></script>
@@ -124,6 +129,8 @@
 <!-- the shell's OWN language (DGO-3003, the shell half of DGO-971): `/api/language` → <html lang dir>
      and `t(he, en)` / `modName` / `modDesc` / `groupName`. Before app.js, which reads them while it draws. -->
 <script src="/shell-lang.js"></script>
+<!-- «הגדרות», the DGO's one Settings app (DGO-2686): app.js mounts it at `#/m/settings` -->
+<script src="/settings-app.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

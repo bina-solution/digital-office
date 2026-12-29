@@ -23,71 +23,85 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // the office's language (DGO-3313): `L(he, en)` from the runtime index.html carries, and the dates' own form
+  const L = window.L || ((he) => he);
+  const LOC = L('he-IL', 'en-US');
+  // words the SERVICE wrote (a catalogue entry, a model the office trained): it sends the English beside them, in
+  // `en`. One that has none is left out of an English screen, never shown in Hebrew.
+  // (asked of LOC and not of L: L with an empty English answers the Hebrew)
+  const plain = (s) => (LOC === 'en-US' && /[\u0590-\u05FF]/.test(s || '') ? '' : s || '');
+  const own = (m, key) => (LOC === 'en-US' && m.en && m.en[key]) || plain(m[key]);
+
   // ── the service's words, in the office's ────────────────────────────────────────────────────────
-  const STATUS_HE = { queued: 'בתור', processing: 'בעבודה', completed: 'הושלם', error: 'נכשל', cancelled: 'בוטל' };
-  const KPIS = [['queued', 'בתור', 'todo'], ['processing', 'בעבודה', 'running'], ['completed', 'הושלמו', 'done'],
-    ['error', 'נכשלו', 'failed'], ['cancelled', 'בוטלו', 'muted']];
-  const ERROR_HE = {
-    interrupted: 'הלשכה הופעלה מחדש באמצע העבודה — אפשר לשלוח שוב',
-    timeout: 'העבודה ארכה יותר מהזמן המותר לה',
-    internal_error: 'המנוע נתקל בשגיאה',
-    queue_full: 'התור היה מלא',
+  const STATUS = { queued: L('בתור', 'Queued'), processing: L('בעבודה', 'In progress'), completed: L('הושלם', 'Done'),
+    error: L('נכשל', 'Failed'), cancelled: L('בוטל', 'Cancelled') };
+  const KPIS = [['queued', L('בתור', 'Queued'), 'todo'], ['processing', L('בעבודה', 'In progress'), 'running'],
+    ['completed', L('הושלמו', 'Done'), 'done'], ['error', L('נכשלו', 'Failed'), 'failed'], ['cancelled', L('בוטלו', 'Cancelled'), 'muted']];
+  const ERRORS = {
+    interrupted: L('הלשכה הופעלה מחדש באמצע העבודה — אפשר לשלוח שוב', 'Your DGO restarted in the middle of the work — you can send it again'),
+    timeout: L('העבודה ארכה יותר מהזמן המותר לה', 'The work took longer than it is allowed'),
+    internal_error: L('המנוע נתקל בשגיאה', 'The engine ran into an error'),
+    queue_full: L('התור היה מלא', 'The queue was full'),
   };
   // a model is its language for a person; its engine's name is a token beside it, its repository one hover away
-  const MODEL_HE = {
-    ivrit: ['עברית', 'ivrit-ai turbo'], parakeet: ['אנגלית', 'Parakeet v2'], whisper: ['רב־לשוני', 'Whisper turbo'],
+  const MODEL = {
+    ivrit: [L('עברית', 'Hebrew'), 'ivrit-ai turbo'], parakeet: [L('אנגלית', 'English'), 'Parakeet v2'], whisper: [L('רב־לשוני', 'Multilingual'), 'Whisper turbo'],
   };
-  const MSTATE_HE = {
-    absent: ['לא הורד עדיין', 'cancelled'], downloading: ['בהורדה', 'processing'], cached: ['מוכן, לא בזיכרון', 'cancelled'],
-    loading: ['נטען לזיכרון', 'processing'], ready: ['טעון ועובד', 'completed'], error: ['תקלה', 'error'],
+  const MSTATE = {
+    absent: [L('לא הורד עדיין', 'Not downloaded yet'), 'cancelled'], downloading: [L('בהורדה', 'Downloading'), 'processing'],
+    cached: [L('מוכן, לא בזיכרון', 'Ready, not in memory'), 'cancelled'], loading: [L('נטען לזיכרון', 'Loading into memory'), 'processing'],
+    ready: [L('טעון ועובד', 'Loaded and working'), 'completed'], error: [L('תקלה', 'Problem'), 'error'],
   };
-  const LANG_HE = { he: 'עברית', en: 'אנגלית', auto: 'זיהוי אוטומטי' };
+  const LANGS = { he: L('עברית', 'Hebrew'), en: L('אנגלית', 'English'), auto: L('זיהוי אוטומטי', 'Detected automatically') };
   // which model hears which language, when the service has it (it decides when a request names none: English
   // goes to Whisper where an office has no Parakeet)
   const LANG_MODEL = { he: 'ivrit', en: 'parakeet', auto: 'whisper' };
   // a model the catalogue brought (DGO-4034) is called by its catalogue name
-  const modelName = (k) => (MODEL_HE[k] || [catName(k) || k])[0];
-  const catName = (k) => { const e = C && (C.models || []).find((m) => m.id === k); return e ? e.name : ''; };
+  const modelName = (k) => (MODEL[k] || [catName(k) || k])[0];
+  const catName = (k) => { const e = C && (C.models || []).find((m) => m.id === k); return e ? own(e, 'name') : (N && N.hearing && N.hearing.learned && N.hearing.model === k ? own(N.hearing.learned, 'name') : ''); };
 
   // ── numbers and times ─────────────────────────────────────────────────────────────────────────
-  const TZ = 'Asia/Jerusalem';
+  // a Hebrew office is in Israel; anywhere else the hour is the reader's own
+  const TZ = L('Asia/Jerusalem', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   function clock(sec) {
     sec = Math.max(0, Math.round(Number(sec) || 0));
     const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
     return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0');
   }
   const dayKey = (d) => d.toLocaleDateString('en-CA', { timeZone: TZ });
+  const hour = (d) => d.toLocaleTimeString(LOC, { timeZone: TZ, hour: L('2-digit', 'numeric'), minute: '2-digit' });
   function when(iso) {
     if (!iso) return '';
     const d = new Date(iso), now = new Date();
-    const hm = d.toLocaleTimeString('he-IL', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
     const ago = (now - d) / 1000;
-    if (ago < 60) return 'עכשיו';
-    if (ago < 3600) return 'לפני ' + Math.round(ago / 60) + ' דק׳';
-    if (dayKey(d) === dayKey(now)) return 'היום ' + hm;
-    if (dayKey(d) === dayKey(new Date(now - 864e5))) return 'אתמול ' + hm;
-    return d.toLocaleDateString('he-IL', { timeZone: TZ, day: 'numeric', month: 'numeric' }) + ' ' + hm;
+    if (ago < 60) return L('עכשיו', 'now');
+    if (ago < 3600) return L('לפני ' + Math.round(ago / 60) + ' דק׳', Math.round(ago / 60) + ' min ago');
+    if (dayKey(d) === dayKey(now)) return L('היום ', 'Today ') + hour(d);
+    if (dayKey(d) === dayKey(new Date(now - 864e5))) return L('אתמול ', 'Yesterday ') + hour(d);
+    return d.toLocaleDateString(LOC, { timeZone: TZ, day: 'numeric', month: L('numeric', 'short') }) + L(' ', ', ') + hour(d);
   }
   function gb(bytes) { return bytes ? (bytes / 1073741824).toFixed(1) + ' GB' : '—'; }
   // how fast, said as a person says it: «מהיר פי 3.4 מזמן אמת» / «איטי פי 11 מזמן אמת»
   function speed(rtf) {
     if (!rtf) return '';
-    return rtf >= 1 ? 'מהיר פי ' + rtf.toFixed(1) + ' מזמן אמת' : 'איטי פי ' + Math.round(1 / rtf) + ' מזמן אמת';
+    return rtf >= 1 ? L('מהיר פי ' + rtf.toFixed(1) + ' מזמן אמת', rtf.toFixed(1) + '× faster than real time')
+      : L('איטי פי ' + Math.round(1 / rtf) + ' מזמן אמת', Math.round(1 / rtf) + '× slower than real time');
   }
   // what a recording was, for a person: the office's own callers name their pieces by an id — those get a word
   function sourceLabel(src) {
     const n = (src && src.name) || '';
-    if (src && src.kind === 'voice-session') return 'הכתבה';
-    if (src && src.kind === 'voice-segment') return 'קטע הכתבה';
-    if (/^tg-/.test(n)) return 'הודעה קולית מטלגרם';
-    if (/^rec-/.test(n)) return 'הקלטה';
-    if (/^v\d+\.(ogg|oga|opus)$/i.test(n)) return 'הודעה קולית';
-    return n.replace(/\.[A-Za-z0-9]{2,4}$/, '') || 'הקלטה';   // its type is one hover away, with the whole name
+    if (src && src.kind === 'voice-session') return L('הכתבה', 'Dictation');
+    if (src && src.kind === 'voice-segment') return L('קטע הכתבה', 'Dictation clip');
+    if (src && src.kind === 'learn') return L('למידה: שמיעה חוזרת', 'Learning: second hearing');
+    if (/^tg-/.test(n)) return L('הודעה קולית מטלגרם', 'Telegram voice message');
+    if (/^rec-/.test(n)) return L('הקלטה', 'Recording');
+    if (/^v\d+\.(ogg|oga|opus)$/i.test(n)) return L('הודעה קולית', 'Voice message');
+    return n.replace(/\.[A-Za-z0-9]{2,4}$/, '') || L('הקלטה', 'Recording');   // its type is one hover away, with the whole name
   }
   // what a line under it says: the language, and the model only when it is not that language's own
   function hearing(o, res) {
     const code = (res && res.language) || o.language || 'auto';
-    const out = [LANG_HE[code] || code];
+    const out = [LANGS[code] || code];
     const def = (C && C.chosen && C.chosen[o.language]) || LANG_MODEL[o.language || 'auto'];
     if (o.model && def !== o.model) out.push(modelName(o.model));
     return out;
@@ -99,14 +113,14 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       .catch(binaNoAnswer);
     let data = {};
     try { data = await r.json(); } catch (e) { data = {}; }
-    if (!r.ok && r.status !== 202) throw new Error(said(r.status, data));
+    if (!r.ok && r.status !== 202) throw Object.assign(new Error(said(r.status, data)), { status: r.status });
     return data;
   }
   // the service's refusals, in words: the ones a person can act on get a sentence of their own
   function said(status, data) {
-    if (status === 413) return 'הקובץ ארוך או גדול מהמותר לתמלול אחד';
-    if (status === 429) return 'התור מלא כרגע — נסו שוב בעוד כמה דקות';
-    if (status === 400 && data && /audio|file/.test(String(data.detail || ''))) return 'הקובץ לא נקרא כשמע';
+    if (status === 413) return L('הקובץ ארוך או גדול מהמותר לתמלול אחד', 'The file is longer or larger than one transcription allows');
+    if (status === 429) return L('התור מלא כרגע — נסו שוב בעוד כמה דקות', 'The queue is full right now — try again in a few minutes');
+    if (status === 400 && data && /audio|file/.test(String(data.detail || ''))) return L('הקובץ לא נקרא כשמע', 'The file could not be read as audio');
     return binaSaid(status);
   }
 
@@ -119,7 +133,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   }
 
   // ── the page: five states, the models, the list ──────────────────────────────────────────────
-  let H = null, J = [], C = null, failedAt = 0, lastOk = 0, timer = 0;
+  let H = null, J = [], C = null, N = null, failedAt = 0, lastOk = 0, timer = 0;
   function active() {
     const q = (H && H.jobs) || {};
     return (q.queue_depth || 0) > 0 || !!q.current || J.some((j) => j.status === 'queued' || j.status === 'processing')
@@ -128,9 +142,9 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   async function load() {
     clearTimeout(timer);
     try {
-      const [h, j, c] = await Promise.all([api('GET', 'speechHealth'), api('GET', 'speechJobs?limit=30'),
-        api('GET', 'speechCatalog').catch(() => null)]);
-      H = h; J = j.jobs || []; C = c || C; lastOk = Date.now(); failedAt = 0;
+      const [h, j, c, n] = await Promise.all([api('GET', 'speechHealth'), api('GET', 'speechJobs?limit=30'),
+        api('GET', 'speechCatalog').catch(() => null), api('GET', 'speechLearn').catch(() => null)]);
+      H = h; J = j.jobs || []; C = c || C; N = n || N; lastOk = Date.now(); failedAt = 0;
       draw();
     } catch (e) {
       failedAt = Date.now();
@@ -141,24 +155,25 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   }
   function live() {
     const el = $('live'), t = $('live-t');
-    if (failedAt) { el.dataset.stale = '1'; t.textContent = 'אין תשובה מהשירות — מנסה שוב'; return; }
+    if (failedAt) { el.dataset.stale = '1'; t.textContent = L('אין תשובה מהשירות — מנסה שוב', 'The service did not answer — trying again'); return; }
     delete el.dataset.stale;
-    t.textContent = active() ? 'עובד עכשיו · מתעדכן' : 'עודכן ' + new Date(lastOk).toLocaleTimeString('he-IL', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+    t.textContent = active() ? L('עובד עכשיו · מתעדכן', 'Working now · updating') : L('עודכן ', 'Updated ') + hour(new Date(lastOk));
   }
   function drawFailed(msg) {
     $('kpis').innerHTML = '';
-    $('models').innerHTML = `<div class="pg-empty">לא הצלחנו לקרוא את המודלים: ${esc(msg)}</div>`;
-    $('jobs').innerHTML = `<div class="pg-empty">לא הצלחנו לקרוא את התמלולים: ${esc(msg)}</div>`;
+    $('models').innerHTML = `<div class="pg-empty">${L('לא הצלחנו לקרוא את המודלים', 'The models could not be read')}: ${esc(msg)}</div>`;
+    $('jobs').innerHTML = `<div class="pg-empty">${L('לא הצלחנו לקרוא את התמלולים', 'The transcriptions could not be read')}: ${esc(msg)}</div>`;
   }
   function draw() {
     const counts = (H.jobs && H.jobs.counts) || {};
-    $('kpis').innerHTML = KPIS.map(([k, he, st]) => {
+    $('kpis').innerHTML = KPIS.map(([k, name, st]) => {
       const n = counts[k] || 0;
-      return `<div class="pg-kpi${n ? '' : ' is-zero'}" data-state="${st}" title="ב־30 הימים האחרונים"><span class="pg-kpi-k">${he}</span><span class="pg-kpi-v num">${n}</span></div>`;
+      return `<div class="pg-kpi${n ? '' : ' is-zero'}" data-state="${st}" title="${L('ב־30 הימים האחרונים', 'In the last 30 days')}"><span class="pg-kpi-k">${name}</span><span class="pg-kpi-v num">${n}</span></div>`;
     }).join('');
     drawModels();
     drawLimits();
     drawJobs();
+    drawLearn();
     drawCatalog();
   }
   function drawModels() {
@@ -166,42 +181,43 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     const kept = new Set(['ivrit', 'whisper', 'parakeet']);
     ((C && C.models) || []).forEach((m) => { if (m.runnable && (m.on_disk || (m.roles || []).length || m.state === 'downloading')) kept.add(m.id); });
     const ms = Object.entries(H.models || {}).filter(([k]) => kept.has(k));
-    if (!ms.length) { $('models').innerHTML = '<div class="pg-empty">אין מודל מוגדר בשירות</div>'; return; }
+    if (!ms.length) { $('models').innerHTML = `<div class="pg-empty">${L('אין מודל מוגדר בשירות', 'No model is set up in the service')}</div>`; return; }
     $('models').innerHTML = ms.map(([key, m]) => {
-      const [name, engine] = MODEL_HE[key] || [catName(key) || key, ''];
-      const [stHe, stCls] = MSTATE_HE[m.state] || [m.state, 'cancelled'];
-      const used = m.busy || (m.idle_seconds != null && m.idle_seconds < 60) ? 'עכשיו'
-        : m.idle_seconds == null ? 'לא מאז שהופעל' : 'לפני ' + clock(m.idle_seconds);
+      const [name, engine] = MODEL[key] || [catName(key) || key, ''];
+      const [stName, stCls] = MSTATE[m.state] || [m.state, 'cancelled'];
+      const used = m.busy || (m.idle_seconds != null && m.idle_seconds < 60) ? L('עכשיו', 'now')
+        : m.idle_seconds == null ? L('לא מאז שהופעל', 'Not since it started') : L('לפני ' + clock(m.idle_seconds), clock(m.idle_seconds) + ' ago');
+      const err = plain(m.last_error);
       return `<div class="model" title="${esc(m.repo)} @ ${esc(String(m.revision || '').slice(0, 10))}">
         <div class="model-h"><span class="model-n">${esc(name)}</span>${engine ? `<span class="mono">${esc(engine)}</span>` : ''}
-          <span class="pill ${stCls}"${m.last_error ? ` title="${esc(m.last_error)}"` : ''}>${esc(stHe)}</span></div>
+          <span class="pill ${stCls}"${err ? ` title="${esc(err)}"` : ''}>${esc(stName)}</span></div>
         <div class="facts">
-          <div class="fact"><span class="fact-k">גודל</span><span class="fact-v num">${gb(m.bytes)}</span></div>
-          <div class="fact"><span class="fact-k">נטען</span><span class="fact-v"><span class="num">${m.loads || 0}</span> פעמים</span></div>
-          <div class="fact"><span class="fact-k">זמן טעינה</span><span class="fact-v">${m.load_seconds ? '<span class="num">' + clock(m.load_seconds) + '</span>' : 'עוד לא נטען'}</span></div>
-          <div class="fact"><span class="fact-k">עבד לאחרונה</span><span class="fact-v">${esc(used)}</span></div>
+          <div class="fact"><span class="fact-k">${L('גודל', 'Size')}</span><span class="fact-v num">${gb(m.bytes)}</span></div>
+          <div class="fact"><span class="fact-k">${L('נטען', 'Loaded')}</span><span class="fact-v"><span class="num">${m.loads || 0}</span> ${L('פעמים', m.loads === 1 ? 'time' : 'times')}</span></div>
+          <div class="fact"><span class="fact-k">${L('זמן טעינה', 'Load time')}</span><span class="fact-v">${m.load_seconds ? '<span class="num">' + clock(m.load_seconds) + '</span>' : L('עוד לא נטען', 'Not loaded yet')}</span></div>
+          <div class="fact"><span class="fact-k">${L('עבד לאחרונה', 'Last worked')}</span><span class="fact-v">${esc(used)}</span></div>
         </div></div>`;
     }).join('');
   }
   function drawLimits() {
     const l = (H.jobs && H.jobs.limits) || {};
     const parts = [];
-    if (l.max_duration_seconds) parts.push('עד ' + Math.round(l.max_duration_seconds / 3600) + ' שעות שמע');
-    if (l.max_upload_bytes) parts.push('קובץ עד ' + gb(l.max_upload_bytes));
-    if (H.jobs && H.jobs.queue_limit) parts.push('תור של ' + H.jobs.queue_limit);
+    if (l.max_duration_seconds) { const h = Math.round(l.max_duration_seconds / 3600); parts.push(L('עד ' + h + ' שעות שמע', 'Up to ' + h + (h === 1 ? ' hour' : ' hours') + ' of audio')); }
+    if (l.max_upload_bytes) parts.push(L('קובץ עד ', 'file up to ') + gb(l.max_upload_bytes));
+    if (H.jobs && H.jobs.queue_limit) parts.push(L('תור של ', 'queue of ') + H.jobs.queue_limit);
     $('limits').textContent = parts.join(' · ');
   }
   function jobRow(j) {
     const src = j.source || {}, o = j.options || {}, p = j.progress || {};
     const st = j.status;
-    let stCell = `<span class="pill ${st}">${esc(STATUS_HE[st] || st)}</span>`;
+    let stCell = `<span class="pill ${st}">${esc(STATUS[st] || st)}</span>`;
     if (st === 'processing') {
       const pct = Math.max(2, Math.min(100, Number(p.percent) || 0));
-      stCell = `<span class="pill processing">${p.phase === 'diarization' ? 'מזהה דוברים' : 'בעבודה <span class="num">' + Math.round(p.percent || 0) + '%</span>'}</span><span class="bar" style="--p:${pct}%"><i></i></span>`;
+      stCell = `<span class="pill processing">${p.phase === 'diarization' ? L('מזהה דוברים', 'Telling speakers apart') : L('בעבודה', 'In progress') + ' <span class="num">' + Math.round(p.percent || 0) + '%</span>'}</span><span class="bar" style="--p:${pct}%"><i></i></span>`;
     }
     const meta = hearing(o, null);
-    if (st === 'error' && j.error) meta.push(ERROR_HE[j.error.code] || 'נכשל');
-    return `<button class="job" type="button" role="listitem" data-id="${esc(j.id)}" title="${esc(src.name || '')}">
+    if (st === 'error' && j.error) meta.push(ERRORS[j.error.code] || L('נכשל', 'Failed'));
+    return `<button class="job" type="button" role="listitem" data-id="${esc(j.id)}" title="${esc(src.kind === 'learn' ? sourceLabel(src) : src.name || '')}">
       <span class="c-n"><span class="job-n">${esc(sourceLabel(src))}</span><span class="job-m">${esc(meta.join(' · '))}</span></span>
       <span class="c-dur num">${src.duration ? clock(src.duration) : '—'}</span>
       <span class="c-model job-m num">${st === 'completed' && j.usage && j.usage.wall_seconds ? clock(j.usage.wall_seconds) : ''}</span>
@@ -211,10 +227,10 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   }
   function drawJobs() {
     if (!J.length) {
-      $('jobs').innerHTML = '<div class="pg-empty">עוד לא תומלל כאן כלום. גררו קובץ שמע לתמלול חדש, או הקליטו מהמיקרופון.</div>';
+      $('jobs').innerHTML = `<div class="pg-empty">${L('עוד לא תומלל כאן כלום. גררו קובץ שמע לתמלול חדש, או הקליטו מהמיקרופון.', 'Nothing has been transcribed here yet. Drop an audio file on New transcription, or record from the microphone.')}</div>`;
       return;
     }
-    $('jobs').innerHTML = `<div class="job head" role="presentation"><span>הקלטה</span><span>אורך</span><span>זמן עבודה</span><span>מצב</span><span>מתי</span></div>`
+    $('jobs').innerHTML = `<div class="job head" role="presentation"><span>${L('הקלטה', 'Recording')}</span><span>${L('אורך', 'Length')}</span><span>${L('זמן עבודה', 'Work time')}</span><span>${L('מצב', 'Status')}</span><span>${L('מתי', 'When')}</span></div>`
       + J.map(jobRow).join('');
   }
   $('jobs').addEventListener('click', (ev) => {
@@ -222,31 +238,99 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     if (b) go('j/' + encodeURIComponent(b.dataset.id));
   });
 
+  // ── what the small model learns here (DGO-4187): who agreed, how much there is, what each night gave ────────
+  const RUNS = { better: [L('השתפר ונבחר', 'Better, now in use'), 'completed'], 'no better': [L('לא השתפר, לא הוחלף', 'No better, not replaced'), 'cancelled'],
+    stopped: [L('נעצר לטובת עבודה', 'Stopped to make room for work'), 'queued'], 'goes on': [L('ממשיך בלילה הבא', 'Goes on next night'), 'queued'],
+    forgotten: [L('נעצר, אדם ביקש למחוק', 'Stopped, someone asked to delete'), 'cancelled'] };
+  const pc = (n) => `<span class="num">${n}%</span>`;
+  const count = (n, one, many) => n === 1 ? one : `<span class="num">${n}</span> ${many}`;
+  const minutes = (n) => `<span class="num">${n}</span> ${L('דקות', 'min')}`;
+  function drawLearn() {
+    $('learn').hidden = !N || !N.on;
+    if (!N || !N.on) return;
+    const card = N.hearing && N.hearing.learned, ready = N.ready || {}, needs = N.needs || {}, people = N.people || [];
+    const enough = ready.train >= needs.train && ready.test_words >= needs.test_words;
+    $('learn-st').innerHTML = N.doing ? `<span class="pill processing">${esc(plain(N.doing) || L('לומד עכשיו', 'Learning now'))}</span>`
+      : card ? `<span class="pill completed">${L('שומע המודל של הלשכה', 'Your DGO’s own model is listening')}</span>`
+        : `<span class="pill idle">${people.length ? L('עוד לא הוחלף מודל', 'No model replaced yet') : L('עוד אף אחד לא הסכים', 'Nobody has agreed yet')}</span>`;
+    const of = (n) => ` ${L('מתוך', 'of')} <span class="num">${n}</span>`;
+    const [from, to] = String(N.hours).split('-');
+    const fact = (k, v, t) => `<div class="fact"${t ? ` title="${esc(t)}"` : ''}><span class="fact-k">${k}</span><span class="fact-v">${v}</span></div>`;
+    const facts = [
+      fact(L('שגיאות במילים', 'Word errors'), card ? `${pc(card.after)} ${L('במקום', 'instead of')} ${pc(card.before)}` : L('עוד לא נמדד', 'Not measured yet'), L('על הקלטות של הלשכה שהמודל לא למד מהן', 'On recordings of this DGO the model did not learn from')),
+      fact(L('נאסף ללימוד', 'Collected to learn from'), `${minutes(Math.round(ready.train || 0))}${ready.train < needs.train ? of(needs.train) : ''}`),
+      fact(L('נשמר למבחן', 'Kept for the test'), `<span class="num">${ready.test_words || 0}</span> ${L('מילים', 'words')}${ready.test_words < needs.test_words ? of(needs.test_words) : ''}`),
+      fact(L('האימון הבא', 'Next training'), N.goes_on ? L('ממשיך מהמקום שבו נעצר', 'Goes on from where it stopped') : enough ? L('כשיצטברו הקלטות חדשות', 'When there are new recordings') : L('כשיהיה מספיק', 'When there is enough'), L(`בלילה, בין ${from} ל־${to}`, `At night, between ${from} and ${to}`)),
+    ].join('');
+    const rows = people.map((p) => `<div class="lrow"><div><span class="job-n">${esc(p.name)}</span>
+        <span class="job-m">${count(p.recordings, L('הקלטה אחת', 'One recording'), L('הקלטות', 'recordings'))} · ${minutes(p.minutes)}</span></div>
+        <button class="btn sm danger" type="button" data-learn="forget" data-id="${esc(p.id)}" data-name="${esc(p.name)}" title="${L('מוחק את ההקלטות שנשמרו ואת המודלים שלמדו מהן', 'Deletes the recordings that were kept and the models that learned from them')}">${L('הפסק ומחק', 'Stop and delete')}</button></div>`)
+      .concat((N.not_asked || []).map((p) => `<div class="lrow"><div><span class="job-n">${esc(p.name)}</span>
+        <span class="job-m">${count(p.recordings, L('שלח הקלטה אחת', 'Sent one recording'), L('הקלטות נשמעו', 'recordings heard'))}, ${L('לא נשמרו', 'not kept')}</span></div>
+        <button class="btn sm primary" type="button" data-learn="agree" data-id="${esc(p.id)}" data-name="${esc(p.name)}" title="${L('ההקלטות הבאות יישמרו בלשכה וילמדו את המודל', 'The next recordings will be kept in your DGO and teach the model')}">${L('אישור ללמידה', 'Allow learning')}</button></div>`));
+    const runs = (N.runs || []).slice(-5).reverse().map((r) => {
+      const [name, cls] = RUNS[r.result] || [L('נכשל', 'Failed'), 'error'], was = r.before;
+      return `<div class="lrow"><div><span class="job-n">${esc(when(r.at))}</span>
+        <span class="job-m">${was != null ? L(`${pc(was)} שגיאות לפני, ${pc(r.after)} אחרי`, `${pc(was)} errors before, ${pc(r.after)} after`) : L('לא הגיע למדידה', 'Did not reach the measurement')}</span></div><span class="pill ${cls}">${name}</span></div>`;
+    });
+    $('learn-b').innerHTML = `<div class="facts">${facts}</div>`
+      + (rows.length ? `<div class="lrows">${rows.join('')}</div>` : `<div class="pg-empty">${L('מי ששולח הקלטה קולית יופיע כאן, ואפשר יהיה לאשר ללמוד מהקול שלו', 'Anyone who sends a voice recording appears here, and learning from their voice can be allowed')}</div>`)
+      + (runs.length ? `<div class="lrows">${runs.join('')}</div>` : '')
+      + (N.error ? `<div class="callout" title="${esc(plain(N.error))}">${L('האימון האחרון נעצר בתקלה. הלילה הבא ינסה שוב.', 'The last training stopped on a problem. The next night will try again.')}</div>` : '');
+  }
+  $('learn-b').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-learn]');
+    if (!b) return;
+    const { id, name } = b.dataset, forget = b.dataset.learn === 'forget';
+    const p = ((N && N.people) || []).find((x) => x.id === id) || {};
+    const layer = $('layer');
+    layer.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="lm-h"><div class="scrim" data-x></div><div class="card">
+      <h2 id="lm-h">${forget ? L('להפסיק ללמוד מ־', 'Stop learning from ') : L('ללמוד מהקול של ', 'Learn from the voice of ')}${esc(name)}?</h2>
+      <p>${forget ? `${count(p.recordings || 0, L('הקלטה אחת שנשמרה ללמידה תימחק', 'One recording kept for learning will be deleted'), L('הקלטות שנשמרו ללמידה יימחקו', 'recordings kept for learning will be deleted'))}${L(', וגם כל מודל שלמד מהן. אי אפשר לשחזר.', ', and so will every model that learned from them. This cannot be undone.')}`
+    : L('רק באישור האדם עצמו. ההקלטות הבאות שלו יישמרו בלשכה הזאת וילמדו את המודל הקטן. הטקסט שלהן, בלי הקול, עובר לבינה מלאכותית לניקוי. אפשר להפסיק ולמחוק בכל רגע.', 'Only with that person’s own consent. Their next recordings will be kept in this DGO and teach the small model. The text, without the voice, goes to AI to be cleaned up. You can stop and delete at any moment.')}</p>
+      <div class="foot"><button class="btn sm ${forget ? 'danger' : 'primary'}" type="button" data-ok>${forget ? L('הפסק ומחק', 'Stop and delete') : L('אישור', 'Allow')}</button><button class="btn sm" type="button" data-x>${L('ביטול', 'Cancel')}</button></div></div></div>`;
+    const shut = () => { layer.innerHTML = ''; document.removeEventListener('keydown', key); b.focus(); };
+    const key = (e) => { if (e.key === 'Escape') shut(); };
+    document.addEventListener('keydown', key);
+    layer.querySelectorAll('[data-x]').forEach((x) => x.addEventListener('click', shut));
+    const ok = layer.querySelector('[data-ok]');
+    ok.focus();
+    ok.addEventListener('click', async () => {
+      busy(ok, forget ? L('מוחק…', 'Deleting…') : L('שומר…', 'Saving…'));
+      try {
+        N = await api('POST', (forget ? 'speechLearnForget?id=' : 'speechLearnAgree?id=') + encodeURIComponent(id));
+        toast(forget ? L('מה שנשמר ללמידה נמחק', 'What was kept for learning is deleted') : L('מעכשיו שמע לומד מ', 'From now on Hear learns from ') + name);
+      } catch (e) { toast(e.message); }
+      shut();
+      drawLearn();
+    });
+  });
+
   // ── the catalogue (DGO-4034): every model, its numbers, and the choice of each language's ─────────
-  const ROLE_HE = { he: 'עברית', en: 'אנגלית', live_he: 'זמן אמת בעברית', live_en: 'זמן אמת באנגלית' };
-  const SET_HE = { d1: 'פודקאסט', wa: 'הודעות קוליות', fleurs: 'FLEURS', lb: 'אנגלית', dell16: 'נמדד אצלנו', card: 'לפי המפתח' };
+  const ROLES = { he: L('עברית', 'Hebrew'), en: L('אנגלית', 'English'), live_he: L('זמן אמת בעברית', 'Hebrew live'), live_en: L('זמן אמת באנגלית', 'English live') };
+  const SETS = { d1: L('פודקאסט', 'Podcast'), wa: L('הודעות קוליות', 'Voice messages'), fleurs: 'FLEURS', lb: L('אנגלית', 'English'), dell16: L('נמדד אצלנו', 'Measured here'), card: L('לפי המפתח', 'By its developer') };
   let catFilter = 'he';
   function mb(n) { return n == null ? '' : n >= 1000 ? (n / 1000).toFixed(1) + ' GB' : Math.round(n) + ' MB'; }
   function werLine(m) {
     // the ivrit.ai leaderboard's sets first (the one fair comparison), then the rest; a model's own claim says so
     const ws = (m.wer || []).filter((w) => (catFilter === 'he' || catFilter === 'en') ? w.lang === catFilter : true);
     return ws.map((w) => {
-      const label = w.set === 'lb' ? 'אנגלית' : (SET_HE[w.set] || w.set) + (w.lang === 'en' && w.set !== 'lb' ? ' (אנגלית)' : '');
-      const own = w.src === 'card' ? ' title="מדד שפרסם מי שאימן את המודל, על מערך משלו"' : '';
-      return `<span class="wer"${own}><span class="wer-k">${esc(label)}${w.src === 'card' ? '*' : ''}</span><span class="wer-v num">${w.value}%</span></span>`;
+      const label = w.set === 'lb' ? SETS.lb : (SETS[w.set] || w.set) + (w.lang === 'en' && w.set !== 'lb' ? L(' (אנגלית)', ' (English)') : '');
+      const claim = w.src === 'card' ? ` title="${L('מדד שפרסם מי שאימן את המודל, על מערך משלו', 'A figure published by whoever trained the model, on their own set')}"` : '';
+      return `<span class="wer"${claim}><span class="wer-k">${esc(label)}${w.src === 'card' ? '*' : ''}</span><span class="wer-v num">${w.value}%</span></span>`;
     }).join('');
   }
   function catState(m) {
-    if (!m.runnable) return '<span class="pill cancelled">לא רץ אצלנו</span>';
+    if (!m.runnable) return `<span class="pill cancelled">${L('לא רץ אצלנו', 'Does not run here')}</span>`;
     if (m.state === 'downloading') {
       const p = m.progress && m.progress.percent;
-      return `<span class="pill processing">בהורדה${p != null ? ' <span class="num">' + Math.round(p) + '%</span>' : ''}</span>`
+      return `<span class="pill processing">${L('בהורדה', 'Downloading')}${p != null ? ' <span class="num">' + Math.round(p) + '%</span>' : ''}</span>`
         + (p != null ? `<span class="bar" style="--p:${Math.max(2, p)}%"><i></i></span>` : '');
     }
-    if (m.state === 'error') return `<span class="pill error" title="${esc(m.error || '')}">ההורדה נכשלה</span>`;
-    if (m.loaded) return '<span class="pill processing">בזיכרון</span>';
-    if (m.on_disk) return '<span class="pill completed">על הדיסק</span>';
-    return '<span class="pill idle">לא הורד</span>';
+    if (m.state === 'error') return `<span class="pill error" title="${esc(plain(m.error))}">${L('ההורדה נכשלה', 'The download failed')}</span>`;
+    if (m.loaded) return `<span class="pill processing">${L('בזיכרון', 'In memory')}</span>`;
+    if (m.on_disk) return `<span class="pill completed">${L('על הדיסק', 'On disk')}</span>`;
+    return `<span class="pill idle">${L('לא הורד', 'Not downloaded')}</span>`;
   }
   function catActions(m) {
     if (!m.runnable) return '';
@@ -257,44 +341,45 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     for (const lang of ['he', 'en']) {
       if (!langs.includes(lang) || (catFilter === 'he' && lang === 'en') || (catFilter === 'en' && lang === 'he')) continue;
       out.push(roles.includes(lang)
-        ? `<span class="chip on">✓ ${(m.roles || []).includes(lang) ? 'נבחר' : 'ברירת המחדל'} ל${ROLE_HE[lang]}</span>`
-        : `<button class="btn xs primary" type="button" data-act="choose" data-role="${lang}" data-id="${esc(m.id)}">בחר ל${ROLE_HE[lang]}</button>`);
+        ? `<span class="chip on">✓ ${(m.roles || []).includes(lang) ? L('נבחר ל', 'In use for ') : L('ברירת המחדל ל', 'The default for ')}${ROLES[lang]}</span>`
+        : `<button class="btn xs primary" type="button" data-act="choose" data-role="${lang}" data-id="${esc(m.id)}">${L('בחר ל', 'Use for ')}${ROLES[lang]}</button>`);
       if (m.streaming) {
         const r = 'live_' + lang;
         out.push(roles.includes(r)
-          ? `<span class="chip on">✓ ל${ROLE_HE[r]}</span>`
-          : `<button class="btn xs" type="button" data-act="choose" data-role="${r}" data-id="${esc(m.id)}">ל${ROLE_HE[r]}</button>`);
+          ? `<span class="chip on">✓ ${L('ל', 'For ')}${ROLES[r]}</span>`
+          : `<button class="btn xs" type="button" data-act="choose" data-role="${r}" data-id="${esc(m.id)}">${L('ל', 'For ')}${ROLES[r]}</button>`);
       }
     }
-    if (!m.on_disk && m.state !== 'downloading') out.push(`<button class="btn xs" type="button" data-act="download" data-id="${esc(m.id)}">הורד</button>`);
-    if (m.on_disk && !m.builtin && !roles.length && !m.loaded) out.push(`<button class="btn xs ghost" type="button" data-act="remove" data-id="${esc(m.id)}">הסר מהדיסק</button>`);
+    if (!m.on_disk && m.state !== 'downloading') out.push(`<button class="btn xs" type="button" data-act="download" data-id="${esc(m.id)}">${L('הורד', 'Download')}</button>`);
+    if (m.on_disk && !m.builtin && !roles.length && !m.loaded) out.push(`<button class="btn xs ghost" type="button" data-act="remove" data-id="${esc(m.id)}">${L('הסר מהדיסק', 'Remove from disk')}</button>`);
     return out.join('');
   }
   function catRow(m) {
-    const langs = (m.languages || []).map((l) => `<span class="chip">${esc(LANG_HE[l] || l)}</span>`).join('');
-    const sp = m.speed && m.speed.x_realtime ? `<span class="fact-v">${esc(speed(m.speed.x_realtime))}${m.speed.where === 'dell16' ? ' · נמדד אצלנו' : ''}</span>` : '';
+    const langs = (m.languages || []).map((l) => `<span class="chip">${esc(LANGS[l] || l)}</span>`).join('');
+    const sp = m.speed && m.speed.x_realtime ? `<span class="fact-v">${esc(speed(m.speed.x_realtime))}${m.speed.where === 'dell16' ? L(' · נמדד אצלנו', ' · measured here') : ''}</span>` : '';
+    const by = own(m, 'by'), licence = own(m, 'licence'), why = own(m, 'not_here');
     return `<div class="cm${m.runnable ? '' : ' off'}${(m.roles || []).length ? ' picked' : ''}" role="listitem" title="${esc(m.repo || '')}">
-      <div class="cm-h"><span class="cm-n">${esc(m.name)}</span>${m.streaming ? '<span class="chip live">זורם</span>' : ''}${langs}
+      <div class="cm-h"><span class="cm-n">${esc(own(m, 'name'))}</span>${m.streaming ? `<span class="chip live">${L('זורם', 'Streaming')}</span>` : ''}${langs}
         <span class="cm-st">${catState(m)}</span></div>
-      <div class="cm-m"><span>${esc(m.by || '')}</span>${m.size_mb ? `<span class="num">${mb(m.size_mb)}</span>` : ''}${m.params_m ? `<span><span class="num">${m.params_m}</span>M פרמטרים</span>` : ''}${m.licence ? `<span>${esc(m.licence)}</span>` : ''}</div>
+      <div class="cm-m"><span>${esc(by)}</span>${m.size_mb ? `<span class="num">${mb(m.size_mb)}</span>` : ''}${m.params_m ? `<span><span class="num">${m.params_m}</span>M ${L('פרמטרים', 'parameters')}</span>` : ''}${licence ? `<span>${esc(licence)}</span>` : ''}</div>
       ${(m.wer || []).length ? `<div class="cm-w">${werLine(m)}</div>` : ''}
       ${sp ? `<div class="cm-s">${sp}</div>` : ''}
-      <p class="cm-v">${esc(m.verdict || '')}</p>
-      ${m.not_here ? `<p class="cm-why">${esc(m.not_here)}</p>` : ''}
+      <p class="cm-v">${esc(own(m, 'verdict'))}</p>
+      ${why ? `<p class="cm-why">${esc(why)}</p>` : ''}
       ${m.runnable ? `<div class="cm-a">${catActions(m)}</div>` : ''}
     </div>`;
   }
   function drawCatalog() {
-    if (!C) { $('cat').innerHTML = '<div class="pg-empty">המאגר לא נטען</div>'; return; }
+    if (!C) { $('cat').innerHTML = `<div class="pg-empty">${L('המאגר לא נטען', 'The catalog did not load')}</div>`; return; }
     const ch = C.chosen || {};
     // what hears each role now: the model chosen, else the service's own rule (Hebrew ivrit, English parakeet) — by
-    // the model's own name, never the language's (MODEL_HE says «עברית» for ivrit: right in a job row, not here)
+    // the model's own name, never the language's (MODEL says «עברית» for ivrit: right in a job row, not here)
     const eff = (r) => ch[r] || ({ he: 'ivrit', en: 'parakeet' })[r] || '';
-    $('chosen').innerHTML = (C.roles || []).map((r) => `<span class="ch"><span class="ch-k">${esc(ROLE_HE[r] || r)}</span>`
-      + `<span class="ch-v">${esc(eff(r) ? (catName(eff(r)) || modelName(eff(r))) : 'לא נבחר')}</span></span>`).join('');
-    $('cat-upd').textContent = C.disk_free_mb != null ? 'פנוי בדיסק ' + mb(C.disk_free_mb) : '';
+    $('chosen').innerHTML = (C.roles || []).map((r) => `<span class="ch"><span class="ch-k">${esc(ROLES[r] || r)}</span>`
+      + `<span class="ch-v">${esc(eff(r) ? (catName(eff(r)) || modelName(eff(r))) : L('לא נבחר', 'None'))}</span></span>`).join('');
+    $('cat-upd').textContent = C.disk_free_mb != null ? L('פנוי בדיסק ' + mb(C.disk_free_mb), mb(C.disk_free_mb) + ' free on disk') : '';
     const ms = (C.models || []).filter((m) => catFilter === 'all' || (catFilter === 'live' ? m.streaming : (m.languages || []).includes(catFilter)));
-    $('cat').innerHTML = ms.length ? ms.map(catRow).join('') : '<div class="pg-empty">אין מודלים בסינון הזה</div>';
+    $('cat').innerHTML = ms.length ? ms.map(catRow).join('') : `<div class="pg-empty">${L('אין מודלים בסינון הזה', 'No models match this filter')}</div>`;
   }
   $('cat-filter').addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-f]');
@@ -309,12 +394,13 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     const id = b.dataset.id, act = b.dataset.act;
     const path = act === 'choose' ? 'speechModelChoose?role=' + encodeURIComponent(b.dataset.role) + '&id=' + encodeURIComponent(id)
       : act === 'download' ? 'speechModelDownload?id=' + encodeURIComponent(id) : 'speechModelRemove?id=' + encodeURIComponent(id);
-    busy(b, act === 'remove' ? 'מסיר…' : act === 'download' ? 'מתחיל…' : 'בוחר…');
+    busy(b, act === 'remove' ? L('מסיר…', 'Removing…') : act === 'download' ? L('מתחיל…', 'Starting…') : L('בוחר…', 'Choosing…'));
     try {
       await api('POST', path);
-      const m = (C.models || []).find((x) => x.id === id) || {};
-      toast(act === 'choose' ? (m.on_disk ? 'מעכשיו ' + ROLE_HE[b.dataset.role] + ' ב־' + m.name : 'מוריד את ' + m.name + ' — כשיסיים, ' + ROLE_HE[b.dataset.role] + ' תעבור אליו')
-        : act === 'download' ? 'ההורדה התחילה' : 'הוסר מהדיסק');
+      const m = (C.models || []).find((x) => x.id === id) || {}, role = ROLES[b.dataset.role], name = own(m, 'name');
+      toast(act === 'choose' ? (m.on_disk ? L('מעכשיו ' + role + ' ב־' + name, 'From now on ' + role + ' uses ' + name)
+        : L('מוריד את ' + name + ' — כשיסיים, ' + role + ' תעבור אליו', 'Downloading ' + name + ' — when it finishes, ' + role + ' moves to it'))
+        : act === 'download' ? L('ההורדה התחילה', 'The download started') : L('הוסר מהדיסק', 'Removed from disk'));
     } catch (e) { toast(e.message); }
     busy(b, null);
     load();
@@ -327,8 +413,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     chosen = f || null;
     $('go').disabled = !chosen;
     $('drop').classList.toggle('has', !!chosen);
-    $('drop-t').textContent = chosen ? chosen.name : 'גררו לכאן קובץ שמע או וידאו, או לחצו לבחירה';
-    $('drop-s').innerHTML = chosen ? '<span class="num">' + (chosen.size / 1048576).toFixed(1) + ' MB</span> · לחצו «תמלל»'
+    $('drop-t').textContent = chosen ? chosen.name : L('גררו לכאן קובץ שמע או וידאו, או לחצו לבחירה', 'Drop an audio or video file here, or click to choose one');
+    $('drop-s').innerHTML = chosen ? '<span class="num">' + (chosen.size / 1048576).toFixed(1) + ' MB</span> · ' + L('לחצו «תמלל»', 'press Transcribe')
       : '<span class="mono">mp3 · m4a · ogg · wav · webm · mp4</span>';
   }
   $('file').addEventListener('change', () => choose($('file').files[0]));
@@ -359,19 +445,19 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     let q = 'transcribe?async=1';
     if ($('speakers').value) q += '&num_speakers=' + encodeURIComponent($('speakers').value);
     const btn = $('go');
-    busy(btn, 'שולח…');
+    busy(btn, L('שולח…', 'Sending…'));
     return new Promise((resolve) => {
       const x = new XMLHttpRequest();
       x.open('POST', ROOT + q);
       x.withCredentials = true;
       x.setRequestHeader('accept', 'application/json');
-      x.upload.onprogress = (e) => { if (e.lengthComputable) busy(btn, 'שולח… ' + Math.round(100 * e.loaded / e.total) + '%'); };
+      x.upload.onprogress = (e) => { if (e.lengthComputable) busy(btn, L('שולח… ', 'Sending… ') + Math.round(100 * e.loaded / e.total) + '%'); };
       x.onload = () => {
         let data = {};
         try { data = JSON.parse(x.responseText || '{}'); } catch (e) { data = {}; }
         busy(btn, null);
         if (x.status === 202 || x.status === 200) {
-          toast(data.position ? 'נשלח לתמלול — מקום ' + data.position + ' בתור' : 'נשלח לתמלול');
+          toast(data.position ? L('נשלח לתמלול — מקום ' + data.position + ' בתור', 'Sent — number ' + data.position + ' in the queue') : L('נשלח לתמלול', 'Sent to be transcribed'));
           choose(null); $('file').value = '';
           load();
           if (data.id) go('j/' + encodeURIComponent(data.id));
@@ -404,7 +490,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   function drawDraft() {
     $('draft-x').innerHTML = liveLines.map((l) => `<p>${esc(l)}</p>`).join('')
       + (livePartial ? `<p class="part">${esc(livePartial)}</p>` : '')
-      + (!liveLines.length && !livePartial ? `<p class="part">${liveSid ? 'מקשיב…' : 'לא נשמעו מילים'}</p>` : '');
+      + (!liveLines.length && !livePartial ? `<p class="part">${liveSid ? L('מקשיב…', 'Listening…') : L('לא נשמעו מילים', 'No words were heard')}</p>` : '');
     $('draft-x').scrollTop = $('draft-x').scrollHeight;
   }
   // the microphone's rate (often 48 kHz) to the model's 16 kHz: each output sample is the mean of the input samples
@@ -466,7 +552,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     liveSid = r.id; liveLines = []; livePartial = ''; liveBuf = [];
     liveCtx = ctx; liveSrc = src; liveNode = node; liveRate = ctx.sampleRate;
     $('draft').hidden = false; $('draft').classList.add('on');
-    $('draft-t').textContent = 'טיוטה חיה'; $('draft-m').textContent = modelName(r.model);
+    $('draft-t').textContent = L('טיוטה חיה', 'Live draft'); $('draft-m').textContent = modelName(r.model);
     drawDraft();
     // no stream (the service closed it): the sound is not kept
     node.onaudioprocess = (e) => { if (!liveSid) return; liveBuf.push(new Float32Array(e.inputBuffer.getChannelData(0))); pump(); };
@@ -493,16 +579,21 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     if (d) { liveLines = d.lines || liveLines; livePartial = ''; }
     liveBuf = [];
     $('draft').classList.remove('on');
-    $('draft-t').textContent = 'טיוטה — הנוסח המדויק בדרך';
+    $('draft-t').textContent = L('טיוטה — הנוסח המדויק בדרך', 'Draft — the accurate text is on its way');
     drawDraft();
   }
   const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
-  if (!canRecord) { $('rec').disabled = true; $('rec').title = 'הדפדפן הזה לא מאפשר הקלטה כאן (צריך חיבור מאובטח)'; }
+  if (!canRecord) {
+    $('rec').disabled = true;
+    // the runtime rewrites the attribute it translates once the page is loaded: this title is no longer its to write
+    ['data-lang-attr', 'data-lang-he', 'data-lang-en'].forEach((a) => $('rec').removeAttribute(a));
+    $('rec').title = L('הדפדפן הזה לא מאפשר הקלטה כאן (צריך חיבור מאובטח)', 'This browser does not allow recording here (a secure connection is needed)');
+  }
   $('rec').addEventListener('click', async () => {
     if (rec) { if (rec.state === 'recording') rec.stop(); return; }
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) {
-      toast('אין גישה למיקרופון — אשרו אותה בדפדפן ונסו שוב'); return;
+      toast(L('אין גישה למיקרופון — אשרו אותה בדפדפן ונסו שוב', 'No access to the microphone — allow it in the browser and try again')); return;
     }
     if (rec) { stream.getTracks().forEach((t) => t.stop()); return; }   // a second press while the browser asked
     const chunks = [];
@@ -510,14 +601,14 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     rec.onstop = async () => {
       clearInterval(recTick);
-      $('rec').classList.remove('rec-on'); $('rec-t').textContent = 'הקלטה';
+      $('rec').classList.remove('rec-on'); $('rec-t').textContent = L('הקלטה', 'Record');
       // this recording's own sound and type, before anything waits: a new recording may begin meanwhile
       const type = rec.mimeType || 'audio/webm';
       rec = null;
       stream.getTracks().forEach((t) => t.stop());
       const ext = /ogg/.test(type) ? 'ogg' : /mp4/.test(type) ? 'm4a' : 'webm';
-      const stamp = new Date().toLocaleString('he-IL', { timeZone: TZ, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/[^\d]+/g, '-');
-      const f = new File(chunks, 'הקלטה-' + stamp + '.' + ext, { type });
+      const stamp = new Date().toLocaleString(LOC, { timeZone: TZ, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).replace(/[^\d]+/g, '-');
+      const f = new File(chunks, L('הקלטה-', 'recording-') + stamp + '.' + ext, { type });
       // the accurate text first — the whole recording, to the language's big model, as an ordinary job — so the
       // draft's last piece never holds it back; then the draft's end
       if (f.size) { choose(f); upload(f); }
@@ -528,8 +619,9 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     liveOpen(stream, $('lang').value);
     recStart = Date.now();
     $('rec').classList.add('rec-on');
-    $('rec-t').textContent = 'עצור ושלח · 0:00';
-    recTick = setInterval(() => { $('rec-t').textContent = 'עצור ושלח · ' + clock((Date.now() - recStart) / 1000); }, 500);
+    const stopWord = L('עצור ושלח · ', 'Stop and send · ');
+    $('rec-t').textContent = stopWord + '0:00';
+    recTick = setInterval(() => { $('rec-t').textContent = stopWord + clock((Date.now() - recStart) / 1000); }, 500);
   });
 
   // ── one transcription, over the page (ROOT j/<id>) ─────────────────────────────────────────────
@@ -556,7 +648,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     let j;
     try { j = await api('GET', 'transcriptionStatus?id=' + encodeURIComponent(id)); } catch (e) {
       if (openId !== id) return;
-      drawer(id, 'תמלול', '', `<div class="callout">${esc(/לא מכיר/.test(e.message) ? 'התמלול הזה לא נמצא — תמלולים נשמרים 30 יום' : e.message)}</div>`, '');
+      drawer(id, L('תמלול', 'Transcription'), '', `<div class="callout">${esc(e.status === 404 ? L('התמלול הזה לא נמצא — תמלולים נשמרים 30 יום', 'This transcription was not found — transcriptions are kept for 30 days') : e.message)}</div>`, '');
       return;
     }
     if (openId !== id) return;
@@ -569,7 +661,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     $('layer').innerHTML = `<div class="scrim" data-close></div>
       <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="d-title">
         <div class="d-head"><div><h2 id="d-title">${esc(title)}</h2>${meta ? `<span class="job-m">${esc(meta)}</span>` : ''}</div>
-          <button class="x" type="button" data-close title="סגור (Esc)" aria-label="סגור">×</button></div>
+          <button class="x" type="button" data-close title="${L('סגור (Esc)', 'Close (Esc)')}" aria-label="${L('סגור', 'Close')}">×</button></div>
         <div class="d-body">${body}</div>
         ${foot ? `<div class="d-foot">${foot}</div>` : ''}
       </aside>`;
@@ -585,53 +677,55 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       if (seg.speaker == null) return '';
       const n = names[seg.speaker] || (Object.keys(names).length + 1);
       names[seg.speaker] = n;
-      return `<span class="spk s${((n - 1) % 4) + 1}">דובר ${n}</span>`;
+      return `<span class="spk s${((n - 1) % 4) + 1}">${L('דובר', 'Speaker')} ${n}</span>`;
     };
   }
   function drawJob(j) {
     const src = j.source || {}, o = j.options || {}, u = j.usage || {}, p = j.progress || {}, res = j.result || null;
-    const meta = [src.duration ? clock(src.duration) + ' דק׳' : ''].concat(hearing(o, res), [when(j.created)]).filter(Boolean).join(' · ');
+    const meta = [src.duration ? clock(src.duration) + L(' דק׳', ' min') : ''].concat(hearing(o, res), [when(j.created)]).filter(Boolean).join(' · ');
     const facts = [
-      ['מצב', `<span class="pill ${j.status}">${esc(STATUS_HE[j.status] || j.status)}</span>`],
-      ['אורך השמע', `<span class="num">${src.duration ? clock(src.duration) : '—'}</span>`],
-      ['זמן עבודה', u.wall_seconds ? `<span class="num">${clock(u.wall_seconds)}</span>`
-        : j.status === 'processing' && j.started ? `<span class="num">${clock((Date.now() - new Date(j.started)) / 1000)}</span>` : 'עוד לא התחיל'],
-      ['מהירות', esc(speed(u.rtf) || (j.status === 'completed' || j.status === 'processing' || j.status === 'queued' ? 'תחושב בסוף' : 'לא נמדדה'))],
+      [L('מצב', 'Status'), `<span class="pill ${j.status}">${esc(STATUS[j.status] || j.status)}</span>`],
+      [L('אורך השמע', 'Audio length'), `<span class="num">${src.duration ? clock(src.duration) : '—'}</span>`],
+      [L('זמן עבודה', 'Work time'), u.wall_seconds ? `<span class="num">${clock(u.wall_seconds)}</span>`
+        : j.status === 'processing' && j.started ? `<span class="num">${clock((Date.now() - new Date(j.started)) / 1000)}</span>` : L('עוד לא התחיל', 'Not started yet')],
+      [L('מהירות', 'Speed'), esc(speed(u.rtf) || (j.status === 'completed' || j.status === 'processing' || j.status === 'queued' ? L('תחושב בסוף', 'Worked out at the end') : L('לא נמדדה', 'Not measured')))],
     ];
+    const outOf = L(' מתוך ', ' of ');
     let body = `<div class="facts">${facts.map(([k, v]) => `<div class="fact"><span class="fact-k">${k}</span><span class="fact-v">${v}</span></div>`).join('')}</div>`;
     if (j.status === 'error') {
-      body += `<div class="callout" title="${esc(j.error ? j.error.code + ': ' + j.error.message : '')}">${esc((j.error && ERROR_HE[j.error.code]) || 'התמלול נכשל')}</div>`;
+      body += `<div class="callout" title="${esc(j.error ? j.error.code + ': ' + plain(j.error.message) : '')}">${esc((j.error && ERRORS[j.error.code]) || L('התמלול נכשל', 'The transcription failed'))}</div>`;
     } else if (j.status === 'queued') {
-      body += '<div class="callout info">ממתין בתור. המודל עובד על תמלול אחד בכל פעם; זה יתחיל כשיגיע תורו.</div>';
+      body += `<div class="callout info">${L('ממתין בתור. המודל עובד על תמלול אחד בכל פעם; זה יתחיל כשיגיע תורו.', 'Waiting in the queue. The model works on one transcription at a time; this one starts when its turn comes.')}</div>`;
     } else if (j.status === 'processing') {
       const pct = Math.round(p.percent || 0);
-      body += `<div class="callout info">${p.phase === 'diarization' ? 'המילים מוכנות; עכשיו מזהה מי דיבר.' : `עובד: <span class="num">${pct}%</span> — <span class="num">${clock(p.processed_seconds || 0)}</span> מתוך <span class="num">${clock(p.audio_seconds || src.duration || 0)}</span>`}</div>
+      body += `<div class="callout info">${p.phase === 'diarization' ? L('המילים מוכנות; עכשיו מזהה מי דיבר.', 'The words are ready; now telling who spoke.') : `${L('עובד', 'Working')}: <span class="num">${pct}%</span> — <span class="num">${clock(p.processed_seconds || 0)}</span>${outOf}<span class="num">${clock(p.audio_seconds || src.duration || 0)}</span>`}</div>
         <div class="bar" style="--p:${Math.max(2, pct)}%"><i></i></div>`;
     } else if (j.status === 'cancelled') {
-      body += '<div class="callout info">התמלול בוטל.</div>';
+      body += `<div class="callout info">${L('התמלול בוטל.', 'The transcription was cancelled.')}</div>`;
     }
     if (res) {
       const segs = res.segments || [];
       const spk = speakerOf(res);
+      // what was said keeps its own direction, whatever the screen's language is
       body += segs.length
-        ? `<div class="segs">${segs.map((s) => `<div class="seg"><span class="seg-t num">${clock(s.start)}</span><span class="seg-x">${spk(s)}${esc(s.text)}</span></div>`).join('')}</div>`
-        : '<div class="pg-empty">לא נשמע דיבור בהקלטה הזאת.</div>';
+        ? `<div class="segs">${segs.map((s) => `<div class="seg"><span class="seg-t num">${clock(s.start)}</span><span class="seg-x">${spk(s)}<bdi>${esc(s.text)}</bdi></span></div>`).join('')}</div>`
+        : `<div class="pg-empty">${L('לא נשמע דיבור בהקלטה הזאת.', 'No speech was heard in this recording.')}</div>`;
     }
     const base = (src.name || j.id).replace(/\.[^.]+$/, '');
-    const dl = (fmt, label, ext) => `<a class="btn sm" href="${ROOT}transcriptionResult?id=${encodeURIComponent(j.id)}&amp;format=${fmt}" download="${esc(base)}.${ext}" title="הורדה כקובץ ${label}">${label}</a>`;
+    const dl = (fmt, label, ext) => `<a class="btn sm" href="${ROOT}transcriptionResult?id=${encodeURIComponent(j.id)}&amp;format=${fmt}" download="${esc(base)}.${ext}" title="${L('הורדה כקובץ ' + label, 'Download as ' + label)}">${label}</a>`;
     let foot = '';
     if (j.status === 'completed') {
-      foot = `<button class="btn sm primary" type="button" id="copy" title="מעתיק את כל הטקסט">העתק טקסט</button>`
-        + dl('txt', 'טקסט', 'txt') + dl('docx', 'קובץ Word', 'docx') + dl('srt', 'כתוביות SRT', 'srt') + dl('vtt', 'כתוביות VTT', 'vtt');
+      foot = `<button class="btn sm primary" type="button" id="copy" title="${L('מעתיק את כל הטקסט', 'Copies all of the text')}">${L('העתק טקסט', 'Copy text')}</button>`
+        + dl('txt', L('טקסט', 'Text'), 'txt') + dl('docx', L('קובץ Word', 'Word'), 'docx') + dl('srt', L('כתוביות SRT', 'SRT captions'), 'srt') + dl('vtt', L('כתוביות VTT', 'VTT captions'), 'vtt');
     }
     if (j.status === 'queued' || j.status === 'processing') {
-      foot += `<button class="btn sm danger end" type="button" id="cancel" title="עוצר את התמלול; מה שתומלל עד עכשיו לא יישמר">בטל תמלול</button>`;
+      foot += `<button class="btn sm danger end" type="button" id="cancel" title="${L('עוצר את התמלול; מה שתומלל עד עכשיו לא יישמר', 'Stops the transcription; what was transcribed so far is not kept')}">${L('בטל תמלול', 'Cancel transcription')}</button>`;
     }
     drawer(j.id, sourceLabel(src), meta, body, foot);
     const copy = $('copy');
     if (copy) copy.addEventListener('click', async () => {
       const text = (res && res.text) || '';
-      try { await navigator.clipboard.writeText(text); toast('הטקסט הועתק'); } catch (e) { toast('ההעתקה נחסמה בדפדפן — סמנו את הטקסט והעתיקו'); }
+      try { await navigator.clipboard.writeText(text); toast(L('הטקסט הועתק', 'The text was copied')); } catch (e) { toast(L('ההעתקה נחסמה בדפדפן — סמנו את הטקסט והעתיקו', 'The browser blocked the copy — select the text and copy it')); }
     });
     const cancel = $('cancel');
     if (cancel) cancel.addEventListener('click', () => confirmCancel(j));
@@ -639,25 +733,26 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   // a cancel says what it stops before it stops it, and only says «בוטל» when the service says so
   function confirmCancel(j) {
     const p = j.progress || {}, src = j.source || {};
+    const done = `<span class="num">${clock(p.processed_seconds || 0)}</span>`, all = `<span class="num">${clock(p.audio_seconds || src.duration || 0)}</span>`;
     const fact = j.status === 'processing'
-      ? `תומללו <span class="num">${clock(p.processed_seconds || 0)}</span> מתוך <span class="num">${clock(p.audio_seconds || src.duration || 0)}</span>; הטקסט הזה לא יישמר.`
-      : 'התמלול עוד לא התחיל; הוא יוצא מהתור.';
+      ? L(`תומללו ${done} מתוך ${all}; הטקסט הזה לא יישמר.`, `${done} of ${all} transcribed; that text will not be kept.`)
+      : L('התמלול עוד לא התחיל; הוא יוצא מהתור.', 'The transcription has not started; it leaves the queue.');
     const m = document.createElement('div');
     m.className = 'modal';
     m.innerHTML = `<div class="scrim"></div><div class="card" role="alertdialog" aria-modal="true" aria-labelledby="m-t">
-      <h2 id="m-t">לבטל את התמלול?</h2><p>${esc(sourceLabel(src))} · ${fact}</p>
-      <div class="foot"><button class="btn sm danger" type="button" id="m-yes">בטל תמלול</button>
-      <button class="btn sm" type="button" id="m-no">השאר</button></div></div>`;
+      <h2 id="m-t">${L('לבטל את התמלול?', 'Cancel the transcription?')}</h2><p>${esc(sourceLabel(src))} · ${fact}</p>
+      <div class="foot"><button class="btn sm danger" type="button" id="m-yes">${L('בטל תמלול', 'Cancel transcription')}</button>
+      <button class="btn sm" type="button" id="m-no">${L('השאר', 'Keep it')}</button></div></div>`;
     $('layer').appendChild(m);
     $('m-no').focus();
     m.querySelector('.scrim').addEventListener('click', () => m.remove());
     $('m-no').addEventListener('click', () => m.remove());
     $('m-yes').addEventListener('click', async () => {
-      busy($('m-yes'), 'מבטל…');
+      busy($('m-yes'), L('מבטל…', 'Cancelling…'));
       try {
         const r = await api('POST', 'transcriptionCancel?id=' + encodeURIComponent(j.id));
         m.remove();
-        toast(r.status === 'cancelled' ? 'התמלול בוטל' : 'הבקשה נשלחה — הוא ייעצר בסוף הקטע הנוכחי');
+        toast(r.status === 'cancelled' ? L('התמלול בוטל', 'The transcription was cancelled') : L('הבקשה נשלחה — הוא ייעצר בסוף הקטע הנוכחי', 'Asked — it stops at the end of the current part'));
         load(); openJob(j.id);
       } catch (e) { busy($('m-yes'), null); toast(e.message); }
     });

@@ -94,9 +94,9 @@ fails and names both candidates. Resolve it with `default_provider` on your `use
 preference) or `bindings.<capability>` in `platform.state.yaml` (the operator's, which wins).
 
 **The business and its parties are used, never kept** (`context/private/docs/business-domains.md`). Who the business is
-— its name, number, address, logo, colour, who signs — is `use: brand` (`GET /api/brand` of «זהות»). Who it
+— its name, number, address, logo, colour, who signs — is `use: brand` (`GET /api/brand` of the Identity app). Who it
 works with — a customer, a supplier, a contact person — is `use: entities` (`GET /api/parties`,
-`/api/entities/{id}/party` of «ישויות»). Never a `.env` value, a string in your code, or a table of your own: a
+`/api/entities/{id}/party` of the Entities app). Never a `.env` value, a string in your code, or a table of your own: a
 second copy is the bug those two apps end. A document you issue keeps a snapshot of its parties; that is the
 one copy allowed.
 
@@ -214,19 +214,19 @@ independently installable, so it carries a COPY of that block instead of loading
   script, the file listed under «a question and a notice» in the same lint, `--fix` — and, because
   the gate fails a block with no listing AND a listing with no block, in ONE commit. Then:
   `binaTell(text, "ok" | "warn" | "bad")` and `await binaAsk({ title, body, facts, ok, danger, input })`.
-  Read the service's answer BEFORE saying good news (one screen said «נותק» for a bot that had not
-  logged out, another «ההתראה הוסרה» whatever came back): a
+  Read the service's answer BEFORE saying good news (one screen said «Disconnected» for a bot that had not
+  logged out, another «Alert removed» whatever came back): a
   failure is `bad` — it interrupts a screen reader and stays longer — and a step the person has not
   taken yet is `warn`, not a failure. A notice can carry a way back or the service's own sentence:
   `binaTell(text, kind, { act: ["ביטול", undo], more, stay })`. A removal is asked with its facts
-  and opens on «ביטול»; one that cannot be undone asks for a text to be typed (`input.must`). A
+  and opens on «Cancel»; one that cannot be undone asks for a text to be typed (`input.must`). A
   verb that takes a while, or that the service may well refuse, is handed to the question itself
   (`run: () => api(…)`): the question stays up with its button busy, says the refusal in itself and
   offers the verb again, and answers only once it succeeded — so no screen keeps a dialog of its
   own for that either. If a
   panel of yours keeps its buttons at the bottom, lift the notice above them while the panel is
   open (`body.drawer-open #bina-tell{inset-block-end:…}`): the notice's corner is where those
-  buttons are, and a refusal said on top of «שמירה» hides the button it sends the person back to.
+  buttons are, and a refusal said on top of «Save» hides the button it sends the person back to.
 
 ### The address is the state — your screen must be linkable
 
@@ -267,8 +267,8 @@ it is the only case the rule does not cover.
 
 ### Connections — the secrets you need
 
-**Where the herd's secrets live: in the MacBook's vault, «חיבורים ומפתחות».** The owner's standard (2026-11-03,
-DGO-1330): «סודות (שתמיד שומרים במק)». A secret that belongs to the business — a bot token, a provider key, an
+**Where the herd's secrets live: in the MacBook's vault, «Connections and keys».** The owner's standard (2026-11-03,
+DGO-1330): secrets are always kept on the Mac. A secret that belongs to the business — a bot token, a provider key, an
 account — is kept in the Mac's vault, under the name the owner gave it; an agent looking for one looks there
 first. Every office has its own vault and none writes another's (hos-001), so another office does not get a
 secret by copying it: it is MADE there or PULLED from the Mac over the link, by that office's own process, into
@@ -525,7 +525,7 @@ contract. Worked examples: `apps/sites/store.py` (one call in its event log cove
 group offers them as buttons (DGO-1329). So an app that already posts a notice is on the stream without
 code of its own.
 
-**«כל מקביל» hears every stream by default**: its `flow` lane reads every `dgo:flow:*` it finds (a row
+**Any Concurrency hears every stream by default**: its `flow` lane reads every `dgo:flow:*` it finds (a row
 per app, `apps/any-concurrency/flow_source.py`), so an app that publishes is on the office's timeline
 with nothing more to declare.
 
@@ -541,8 +541,8 @@ python3 platform/manager/reconcile.py plan       # the graph: order, providers, 
 failing on the first, and it is where an ambiguous provider or a dependency cycle shows up, before
 a single container starts.
 
-**`dgo apps up` is the whole of «add an app»** (DGO-3525, msg 5109: «לא אמור להיות כמה שלבים מהוספת
-יישום»). It is the apps screen's own enable: it writes the state, renders, brings up the providers and
+**`dgo apps up` is the whole of «add an app»** (DGO-3525, msg 5109: adding an app
+is one step, not several). It is the apps screen's own enable: it writes the state, renders, brings up the providers and
 the containers, signs the host in, runs `onboard`, imports the automations — and ends in **go-live**:
 every public origin answers with a certificate a browser trusts, the tile is in this office's console,
 and — on an office of the herd — the tile is on the owner's main console (the hub, his phone). A NEW app

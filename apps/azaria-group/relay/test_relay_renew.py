@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -516,6 +517,65 @@ class AnswererTests(unittest.TestCase):
         finally:
             relay_group.urllib.request.urlopen = saved
             os.environ.pop("DGO_AGENT_TOKEN", None)
+
+    def test_a_promise_proven_never_to_have_started_ends_the_run_of_renewals_that_took_nothing(self):
+        """DGO-3982: on the HP 2026-12-23/24 the group was renewed at 18:29, 19:30, 21:33 and 01:34Z, each because the
+        promise before it never started («left-in-composer», no session carries its brief) — the gap doubled to four
+        hours while 127 open records waited. Such a renewal opened nothing: the next one waits the plain gap. Never 0:
+        nothing took a message (0 is ok()'s)."""
+        a = self.make()
+        for n in range(5):
+            a.renew("b", str(n))
+        self.assertEqual(a.gap_now(), 8 * 1800)
+        a.never_started()
+        self.assertEqual((a.unproven, a.gap_now()), (1, 1800))
+        self.assertEqual(self.make().unproven, 1, "written so: a restart keeps it")
+        a.never_started()
+        self.assertEqual(a.unproven, 1, "the same promise read again: unchanged")
+        b = self.make()
+        b.ok()
+        b.never_started()
+        self.assertEqual(b.unproven, 0, "a session that took a message stays proven")
+
+    def test_none_carries_the_brief_is_sure_only_when_every_read_came(self):
+        """DGO-3982, the second reader: never_started acts on «no session carries its brief» only when the door said
+        so — a list or a session that could not be read proves nothing."""
+        import urllib.error
+
+        class R:
+            def __init__(s, doc): s.doc = doc
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+            def read(s): return json.dumps(s.doc).encode()
+
+        made = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(1000.0))
+
+        def door_of(first, broken=()):
+            def door(req, timeout=0):
+                url = req.full_url
+                if "/messages" in url:
+                    sid = url.split("/v1/sessions/")[1].split("/")[0]
+                    if sid in broken:
+                        raise urllib.error.URLError("refused")
+                    return R({"events": [{"type": "user", "text": first[sid]}]})
+                return R({"sessions": [{"id": s, "created_at": made} for s in first]})
+            return door
+
+        saved = relay_group.urllib.request.urlopen
+        os.environ["DGO_AGENT_TOKEN"] = "t"
+        self.addCleanup(setattr, relay_group.urllib.request, "urlopen", saved)
+        self.addCleanup(os.environ.pop, "DGO_AGENT_TOKEN", None)
+        for first, broken, want in (({"local_a": "another brief"}, (), ("", True)),
+                                    ({"local_a": "another brief", "local_b": "x"}, ("local_b",), ("", False)),
+                                    ({"local_a": "MARK-1 brief"}, (), ("local_a", False))):
+            relay_group.urllib.request.urlopen = door_of(first, broken)
+            seen = {}
+            got = relay_group.session_started_since(990.0, "/nonexistent", tries=1, marker="MARK-1", seen=seen)
+            self.assertEqual((got, seen.get("sure")), want, (first, broken))
+        relay_group.urllib.request.urlopen = lambda req, timeout=0: (_ for _ in ()).throw(urllib.error.URLError("down"))
+        seen = {}
+        self.assertEqual((relay_group.session_started_since(990.0, "/nonexistent", tries=1, marker="MARK-1", seen=seen),
+                          seen.get("sure")), ("", False), "no list: not known")
 
     def test_the_gap_never_grows_past_eight_times(self):
         a = self.make()

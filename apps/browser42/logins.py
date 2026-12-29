@@ -139,6 +139,16 @@ _URL_FIELD = re.compile(r"(URL|HOST)$")
 
 # ── output ──────────────────────────────────────────────────────────────────────────────────────
 
+def pick(he: str, en: str) -> str:
+    """A sentence in the office's language, as the compiled registry declares it (locale.json, mounted at /registry): Hebrew
+    when it is not there (DGO-3868)."""
+    try:
+        with open(os.environ.get("OFFICE_LOCALE_FILE") or "/registry/locale.json", encoding="utf-8") as f:
+            return en if json.load(f).get("active") == "en" else he
+    except (OSError, ValueError, AttributeError):
+        return he
+
+
 def fail(code: str, message: str) -> None:
     print(json.dumps({"ok": False, "error": {"code": code, "message": message}}, ensure_ascii=False))
     sys.exit(2)
@@ -568,8 +578,9 @@ def plane_keep_aside(origin: str, username: str, password: str, source: str = "c
     sync — the fifth reader)."""
     base, env_base = custom_id(origin)
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
-    where = "מהכרום" if source == "chrome" else "מהכספת"
-    instead = "בסיסמה מהכספת" if source == "chrome" else "בסיסמה מהכרום"
+    chrome, site = source == "chrome", origin.split("://")[-1]
+    where, instead = ("מהכרום", "בסיסמה מהכספת") if chrome else ("מהכספת", "בסיסמה מהכרום")
+    where_en, instead_en = ("Chrome's", "the vault's") if chrome else ("the vault's", "Chrome's")
     # two kept in one second (two syncs back to back, the real-Chromium run) take the next free id — never one taken
     for n in range(1, 10):
         tail = stamp if n == 1 else f"{stamp}-{n}"
@@ -584,10 +595,12 @@ def plane_keep_aside(origin: str, username: str, password: str, source: str = "c
     try:
         _call("/api/add", {
             "id": cid, "value": password, "kind": "password",
-            "title": f"כניסה ל-{origin.split('://')[-1]} — נשמרה {where} לפני החלפה",
+            "title": pick(f"כניסה ל-{site} — נשמרה {where} לפני החלפה", f"Sign-in to {site} — {where_en}, kept before it was replaced"),
             "env": prefix + "_PASSWORD", "envs_extra": [prefix + "_USER", prefix + "_URL"],
-            "wizard": f"הסיסמה שהייתה {where.replace('מה', 'ב', 1)} לפני שהגשר החליף אותה; אפשר למחוק אחרי שבדקת",
-            "now": f"נשמרה {where} ({origin}) לפני שהוחלפה {instead}",
+            "wizard": pick(f"הסיסמה שהייתה {where.replace('מה', 'ב', 1)} לפני שהגשר החליף אותה; אפשר למחוק אחרי שבדקת",
+                           f"The password from before the bridge replaced it ({where_en}); it can be deleted once you have checked"),
+            "now": pick(f"נשמרה {where} ({origin}) לפני שהוחלפה {instead}",
+                        f"kept from before {instead_en} password replaced {where_en} ({origin})"),
         })
     except SystemExit:                                    # _call's fail(): not kept, so nothing is replaced
         return None
@@ -636,10 +649,12 @@ def plane_create_custom(origin: str, username: str, password: str) -> str:
         raise PlaneIdTaken(cid)
     _call("/api/add", {
         "id": cid, "value": password, "kind": "password",
-        "title": f"כניסה ל-{origin.split('://')[-1]}",
+        "title": pick("כניסה ל-", "Sign-in to ") + origin.split("://")[-1],
         "env": prefix + "_PASSWORD", "envs_extra": [prefix + "_USER", prefix + "_URL"],
-        "wizard": "נשמר אוטומטית מהדפדפן של הלשכה; אפשר לערוך כאן בכל רגע",
-        "now": f"נוסף אוטומטית מהסיסמאות השמורות בכרום של הלשכה ({origin})",
+        "wizard": pick("נשמר אוטומטית מהדפדפן של הלשכה; אפשר לערוך כאן בכל רגע",
+                       "Saved automatically from the DGO's browser; it can be edited here at any time"),
+        "now": pick(f"נוסף אוטומטית מהסיסמאות השמורות בכרום של הלשכה ({origin})",
+                    f"added automatically from the passwords saved in the DGO's Chrome ({origin})"),
     })
     plane_write(cid, prefix + "_USER", username)
     plane_write(cid, prefix + "_URL", url)

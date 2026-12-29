@@ -1,0 +1,130 @@
+{
+  "id": "cura",
+  "title": {
+    "he": "פריסה להדפסה",
+    "en": "UltiMaker Cura"
+  },
+  "summary": {
+    "he": "UltiMaker Cura בדפדפן: פריסת מודלים לשכבות (סלייסינג), פרופיל המדפסת, וקובץ G-code מוכן להדפסה",
+    "en": "UltiMaker Cura in the browser: slicing models into layers, the printer's profile, and a print-ready G-code file"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "services",
+  "version": "0.2.0",
+  "wraps": {
+    "client": "UltiMaker Cura, linuxserver's image (Selkies, :3000)",
+    "headless": "CuraEngine, the slicing engine in the same image — served by cura-api",
+    "signin": "none — cura slices on the office's own machine: there is no account to sign into",
+    "doors": {
+      "slice": {
+        "via": [
+          "headless"
+        ]
+      },
+      "printers": {
+        "via": [
+          "files"
+        ]
+      },
+      "jobs": {
+        "via": [
+          "office"
+        ]
+      },
+      "gcode": {
+        "via": [
+          "office"
+        ]
+      },
+      "state": {
+        "via": [
+          "files"
+        ]
+      }
+    }
+  },
+  "compose": "docker-compose.yml",
+  "capabilities": [
+    {
+      "name": "slicing",
+      "type": "protocol",
+      "interface": "slicing.v1",
+      "endpoint": "http://cura-api:8080",
+      "required_ops": [
+        "slice",
+        "printers",
+        "jobs",
+        "gcode"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "kv",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://cura:3000/",
+      "interval": "30s"
+    }
+  },
+  "resources": {
+    "cpus": "2",
+    "memory": "3G"
+  },
+  "routing": [
+    {
+      "host": "cura",
+      "port": 3000,
+      "service": "cura",
+      "auth": "sso",
+      "emit_labels": true,
+      "on_demand": {
+        "idle": "2h"
+      },
+      "module": {
+        "group": "עבודה וקבצים",
+        "icon": "layers",
+        "embed": true,
+        "external": true,
+        "alias": "cura",
+        "id": "cura",
+        "name": "פריסה להדפסה",
+        "desc": "UltiMaker Cura — סלייסינג והכנת קובץ הדפסה",
+        "order": 39,
+        "url": "http://cura:3000",
+        "url_env": "CURA_URL"
+      },
+      "sso": {
+        "slug": "cura",
+        "display_name": "Cura",
+        "default_host": "cura.localhost",
+        "base_url_env": "CURA_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/cura/config",
+      "data/cura/jobs"
+    ],
+    "moved_from": {
+      "data/cura/config": "cura_config"
+    },
+    "on_uninstall": "keep",
+    "note": "data/cura/config is Cura's own settings (printers, materials, quality profiles, start/end G-code) — the Ender 3 V2 set-up lives here. data/cura/jobs holds the G-code of the last slices cura-api made."
+  },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 73
+  }
+}

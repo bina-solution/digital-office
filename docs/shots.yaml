@@ -23,9 +23,9 @@ shots:
   - {name: first-hour-3-drive-file, page: he/start/first-hour.md, where: "/#/m/drive", size: desktop, fresh: true,
      state: "«קבצים» with the one uploaded file (a demo PDF)", data: "one demo file"}
   - {name: first-hour-4-connections, page: he/start/first-hour.md, where: "/#/m/connections", size: desktop, fresh: true,
-     state: "a language-model key connection for «בינה» (the key itself masked)", data: "a demo key"}
-  - {name: first-hour-5-bina-answer, page: he/start/first-hour.md, where: "/#/m/bina", size: desktop, fresh: true,
-     state: "a conversation where «בינה» answers with the file's path", data: "the demo file; a model key"}
+     state: "a language-model key connection for «עזריה» (the key itself masked)", data: "a demo key"}
+  - {name: first-hour-5-bina-answer, page: he/start/first-hour.md, where: "/#/m/azaria", size: desktop, fresh: true,
+     state: "a conversation where «עזריה» answers with the file's path", data: "the demo file; a model key"}
   - {name: setup-card, page: he/start/after-install.md, where: "forward-auth /setup", size: desktop, fresh: true,
      state: "the card that creates the first administrator", data: none}
   - {name: setup-card-linux, page: he/start/install/linux.md, where: "forward-auth /setup", size: desktop, fresh: true,
@@ -36,8 +36,8 @@ shots:
      state: "the invitation card with the person's name and the password fields", data: "an invitation to a demo person"}
   - {name: files-folder, page: he/use/files.md, where: "/#/m/drive", size: desktop,
      state: "folder /מסמכים open with three demo files", data: "three demo files"}
-  - {name: ask-bina, page: he/use/ask-bina.md, where: "/#/m/bina", size: desktop,
-     state: "«בינה» in the middle of a task (find a file in «קבצים»), its steps shown", data: "demo files; a model key"}
+  - {name: ask-bina, page: he/use/ask-bina.md, where: "/#/m/azaria", size: desktop,
+     state: "«עזריה» in the middle of a task (find a file in «קבצים»), its steps shown", data: "demo files; a model key"}
   - {name: mail-connect, page: he/use/mail.md, where: "/#/m/mail", size: desktop,
      state: "«חיבור חשבון» open over an EMPTY inbox (no real mail behind it)", data: none}
   - {name: apps-list, page: he/apps/index.md, where: "/#/m/app-management", size: desktop,

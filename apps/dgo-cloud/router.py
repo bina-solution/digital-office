@@ -17,7 +17,9 @@ hangs up mid-stream does not stop the upstream read (the final usage still arriv
 mid-answer is charged what was counted, or an estimate from the request's size.
 THE WALLET. The key is checked from the headers BEFORE the body is read. A call's most it can cost (its input by size,
 its max_tokens of output) is HELD against the account while it runs, so parallel calls cannot spend past zero; a call
-that could cost more than is left is refused (402) before anything is sent upstream.
+that could cost more than is left is refused (402) before anything is sent upstream. A key with a weekly budget (member.py)
+is held against it the same way, whatever the wallet still has.
+WITHOUT A PLAN an approved Bina Net account spends its weekly gift, on MEMBER_PROVIDERS' models only.
 WHAT IS PRICED IS WHAT PASSES. prices.json prices tokens: anything the provider bills on top is not forwarded —
 `anthropic-beta` headers, server-side tools (web search…), `service_tier`, `speed`, `inference_geo`.
 The prompt and the answer are never stored — only who, which model, how many tokens, what it cost.
@@ -31,21 +33,28 @@ import urllib.error
 import urllib.request
 
 from accounts import sha
+from member import MEMBER_PROVIDERS, Members
 from store import now
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 #: each provider's address and key are read from the environment at CALL time, never once at import: a value fixed at
 #: import is the one some earlier importer saw (a test's dummy key once went to the real DeepSeek that way)
+#: `key`: a name of the router's own first, then the name the office's vault leases it by (app.json `broker`)
 UPSTREAM = {
-    "deepseek": {"url": ("ROUTER_DEEPSEEK_URL", "https://api.deepseek.com"), "key": "ROUTER_DEEPSEEK_KEY"},
-    "openai": {"url": ("ROUTER_OPENAI_URL", "https://api.openai.com"), "key": "ROUTER_OPENAI_KEY"},
-    "anthropic": {"url": ("ROUTER_ANTHROPIC_URL", "https://api.anthropic.com"), "key": "ROUTER_ANTHROPIC_KEY"},
+    "deepseek": {"url": ("ROUTER_DEEPSEEK_URL", "https://api.deepseek.com"),
+                 "key": ("ROUTER_DEEPSEEK_KEY", "DEEPSEEK_API_KEY")},
+    "openai": {"url": ("ROUTER_OPENAI_URL", "https://api.openai.com"), "key": ("ROUTER_OPENAI_KEY", "OPENAI_API_KEY")},
+    "anthropic": {"url": ("ROUTER_ANTHROPIC_URL", "https://api.anthropic.com"),
+                  "key": ("ROUTER_ANTHROPIC_KEY", "ANTHROPIC_API_KEY")},
 }
 MAX_BODY = 16 * 1048576
 TIMEOUT = 600
 PER_KEY = int(os.environ.get("ROUTER_PER_KEY_CONCURRENCY", "8"))
-DEFAULT_MAX_OUT = 4096          # what a request that names no max_tokens is held for
+DEFAULT_MAX_OUT = 8192          # what a request that names no max_tokens is held for, and capped at
 UNPRICED = ("service_tier", "speed", "inference_geo")
+#: DeepSeek's peak hours, UTC, Monday to Friday, half-open (its price page, 2026-12-27). Its holidays are off-peak too;
+#: we do not follow China's calendar, so on those days a buyer pays the weekday's price.
+PEAK_UTC = ((1, 4), (6, 10))
 
 
 def upstream_url(provider):
@@ -75,14 +84,64 @@ def cost_agorot(price, usd_ils, margin, inp=0, cached=0, write=0, out=0):
     return int(math.ceil(usd * usd_ils * (1 + margin) * 100 - 1e-9)), int(round(usd * 1e6))
 
 
+def price_at(price, at):
+    """A row's price for a call that began at `at` (epoch seconds): its peak price, or `offpeak` of it."""
+    t = time.gmtime(at)
+    if "offpeak" not in price or (t.tm_wday < 5 and any(a <= t.tm_hour < b for a, b in PEAK_UTC)):
+        return price
+    return {**price, **{k: price[k] * price["offpeak"] for k in ("in", "cached", "write", "out") if k in price}}
+
+
+def cap_output(req, prov, path):
+    """The most output this call may be charged for, and the SAME cap sent upstream, in the one field its provider
+    reads: a request that named none, or named two that differ, could otherwise cost more than was held for it."""
+    try:
+        n = max(1, int(req.get("n") or 1))
+    except (TypeError, ValueError, OverflowError):
+        raise RouterError(400, "n is not a number")
+    cap = max_out(req)
+    req.pop("max_completion_tokens", None)
+    req.pop("max_tokens", None)
+    req["max_completion_tokens" if prov == "openai" and not path.endswith("/messages") else "max_tokens"] = cap
+    return cap * n
+
+
 def max_out(req):
     for k in ("max_completion_tokens", "max_tokens"):
+        if req.get(k) is None:
+            continue
         try:
-            if req.get(k):
-                return max(1, int(req[k]))
-        except (TypeError, ValueError):
-            pass
+            most = int(req[k])
+        except (TypeError, ValueError, OverflowError):
+            most = 0
+        if most < 1:
+            raise RouterError(400, f"{k} is a whole number from 1")
+        return most
     return DEFAULT_MAX_OUT
+
+
+#: what one inline image is held for, in tokens: above what a provider counts for the largest it takes, and far below
+#: its base64 read as text (a 1 MB picture would hold half a Zooz of a week's ten)
+IMAGE_TOKENS = 5000
+
+
+def text_bytes(req, body):
+    """The request's size with each inline image's base64 counted as IMAGE_TOKENS, for the hold and the estimate."""
+    size = len(body)
+    stack = [m.get("content") for m in req.get("messages") or [] if isinstance(m, dict)]
+    while stack:
+        for p in (c for c in (stack.pop() or []) if isinstance(c, dict)):
+            data = ""
+            if p.get("type") == "image_url" and isinstance(p.get("image_url"), dict):
+                url = p["image_url"].get("url")
+                data = url if isinstance(url, str) and url.startswith("data:image/") else ""
+            elif p.get("type") == "image" and isinstance(p.get("source"), dict):
+                data = p["source"].get("data")
+            elif p.get("type") == "tool_result":
+                stack.append(p.get("content"))
+            if isinstance(data, str) and data:
+                size += IMAGE_TOKENS * 3 - len(data)
+    return max(size, 0)
 
 
 #: tools the CLIENT runs (its own functions, Anthropic's client-side bash/editor/computer/memory): priced as tokens
@@ -104,16 +163,20 @@ def unpriced_tools(req):
 
 
 class Router:
-    def __init__(self, store, billing, log=print):
+    def __init__(self, store, billing, log=print, members=None):
         self.s = store
         self.b = billing
+        self.m = members or Members(store, log)
         self.log = log
         self._busy = {}
         self._held = {}
+        self._held_key = {}
         self._lock = threading.Lock()
 
     def upstream_key(self, provider):
-        return os.environ.get(UPSTREAM[provider]["key"], "")
+        # «sk-your-…» is an old template's example, leased like any value (vps1, 2026-12-27): no key, nothing to offer
+        return next((os.environ[n] for n in UPSTREAM[provider]["key"]
+                     if os.environ.get(n) and "your-" not in os.environ[n]), "")
 
     def providers(self):
         return {p: bool(self.upstream_key(p)) for p in UPSTREAM}
@@ -123,7 +186,7 @@ class Router:
         tok = (headers.get("Authorization") or "").removeprefix("Bearer ").strip() or \
               (headers.get("x-api-key") or "").strip()
         if not tok.startswith("dk_"):
-            raise RouterError(401, "missing or invalid API key (a DGO cloud key starts with dk_)", "authentication_error")
+            raise RouterError(401, "missing or invalid API key (a Bina Net key starts with dk_)", "authentication_error")
         k = self.s.one("SELECT k.*, a.status AS account_status FROM keys k LEFT JOIN accounts a ON a.id=k.account_id "
                        "WHERE k.hash=?", sha(tok))
         if not k or k["revoked_at"]:
@@ -132,17 +195,35 @@ class Router:
             raise RouterError(402, "this server is not yet assigned to an account", "insufficient_quota")
         if k["account_status"] != "active":
             raise RouterError(403, "the account of this key is disabled", "permission_error")
-        if not self.b.entitled(k["account_id"]):
-            raise RouterError(402, "the DGO cloud subscription of this key is not active", "insufficient_quota")
+        k["plan"] = self.b.entitled(k["account_id"])
+        # a server's own key is the plan's: it never lives on the account's weekly gift
+        if not k["plan"] and (k["node_id"] or not self.m.approved(k["account_id"])):
+            raise RouterError(402, "the Bina Net account of this key has no active plan and is not approved",
+                              "insufficient_quota")
         if self.s.balance(k["account_id"])["total"] <= 0:
-            raise RouterError(402, "the AI credit of this account is used up — top up at the DGO cloud site",
+            raise RouterError(402, "the credit of this account is used up — see your Bina Net account",
                               "insufficient_quota")
         return k
 
     def models(self):
+        """OpenAI's list, with the fields OpenRouter's adds: an office's agent reads a gateway's models from them
+        (apps/azaria/tools/cloud-routes.mjs `liveCatalog`, DGO-4390). The price is what a buyer pays, at peak."""
         p = load_prices(self.s)
-        return {"object": "list", "data": [{"id": m, "object": "model", "owned_by": v["provider"], "created": 0}
-                                           for m, v in p["models"].items() if self.upstream_key(v["provider"])]}
+
+        def row(m, v):
+            usd = {a: f"{v[b] * (1 + p['margin']) / 1e6:.12f}" for a, b in (
+                ("prompt", "in"), ("completion", "out"), ("input_cache_read", "cached"), ("input_cache_write", "write"))
+                if b in v}
+            out = {"id": m, "object": "model", "owned_by": v["provider"], "created": 0, "name": v["label"],
+                   "pricing": usd, "supported_parameters": ["max_tokens", "tools"],
+                   "architecture": {"input_modalities": v.get("sees", ["text"]), "output_modalities": ["text"]}}
+            if "context" in v:
+                out["context_length"] = v["context"]
+                out["top_provider"] = {"max_completion_tokens": v["most"]}
+            if "efforts" in v:                # the thinking levels the model takes
+                out["reasoning"] = {"supported_efforts": v["efforts"]}
+            return out
+        return {"object": "list", "data": [row(m, v) for m, v in p["models"].items() if self.upstream_key(v["provider"])]}
 
     def _price(self, model):
         p = load_prices(self.s)
@@ -170,13 +251,18 @@ class Router:
         model = str(req.get("model") or "")
         price, table = self._price(model)
         prov = price["provider"]
+        if not k["plan"] and prov not in MEMBER_PROVIDERS:
+            raise RouterError(403, f"model {model!r} comes with an office in the cloud; without one this account "
+                                   f"reaches the models of: {', '.join(MEMBER_PROVIDERS)}", "permission_error")
         bad = unpriced_tools(req)
         if bad:
             raise RouterError(400, f"server-side tools are not offered here: {', '.join(bad)}")
         for f in UNPRICED:
             req.pop(f, None)
         aid = k["account_id"]
-        hold, _ = cost_agorot(price, table["usd_ils"], table["margin"], inp=len(body) // 3, out=max_out(req))
+        size = text_bytes(req, body)
+        hold, _ = cost_agorot(price, table["usd_ils"], table["margin"], inp=size // 3,
+                              out=cap_output(req, prov, path))
         with self._lock:
             if self._busy.get(k["id"], 0) >= PER_KEY:
                 raise RouterError(429, "too many requests at once on this key", "rate_limit_error")
@@ -184,8 +270,16 @@ class Router:
             if hold > left:
                 raise RouterError(402, f"this request may cost up to ₪{hold / 100:.2f} and ₪{max(left, 0) / 100:.2f} "
                                        f"is left — lower max_tokens, or top up", "insufficient_quota")
+            if k["budget"] is not None:
+                room = k["budget"] - self.m.spent(k["id"]) - self._held_key.get(k["id"], 0)
+                if hold > room:
+                    raise RouterError(402, f"this request may cost up to {hold / 100:.2f} Zooz and "
+                                           f"{max(room, 0) / 100:.2f} is left of this key's weekly budget — lower "
+                                           f"max_tokens, or raise the budget in your Bina Net account",
+                                      "insufficient_quota")
             self._busy[k["id"]] = self._busy.get(k["id"], 0) + 1
             self._held[aid] = self._held.get(aid, 0) + hold
+            self._held_key[k["id"]] = self._held_key.get(k["id"], 0) + hold
         usage, st = {}, {"status": 0, "bytes": 0}
         try:
             if path.endswith("/messages"):
@@ -197,25 +291,29 @@ class Router:
             else:
                 self._openai_native(prov, req, out, usage, st)
         finally:
-            with self._lock:
-                self._busy[k["id"]] -= 1
-                self._held[aid] = self._held.get(aid, 0) - hold
-            if st["status"] == 200 and not usage:
-                # the upstream died before its usage: charge what the request's size and the bytes sent say
-                usage = {"in": len(body) // 4, "out": st["bytes"] // 4}
-            if st["status"]:
-                self._meter(k, model, prov, price, table, usage, st["status"], int((time.time() - t0) * 1000))
-            self.s.run("UPDATE keys SET last_used=? WHERE id=?", now(), k["id"])
+            try:
+                if st["status"] == 200 and not usage:
+                    # the upstream died before its usage: charge what the request's size and the bytes sent say
+                    usage = {"in": size // 4, "out": st["bytes"] // 4}
+                if st["status"]:
+                    self._meter(k, model, prov, price_at(price, t0), table, usage, st["status"],
+                                int((time.time() - t0) * 1000))
+                self.s.run("UPDATE keys SET last_used=? WHERE id=?", now(), k["id"])
+            finally:                         # released only once the cost is written: no call slips in between the two
+                with self._lock:
+                    self._busy[k["id"]] -= 1
+                    self._held[aid] = self._held.get(aid, 0) - hold
+                    self._held_key[k["id"]] = self._held_key.get(k["id"], 0) - hold
 
     def _meter(self, k, model, prov, price, table, u, status, ms):
         inp, cached, write, outt = (int(u.get(x) or 0) for x in ("in", "cached", "write", "out"))
         agorot, micros = cost_agorot(price, table["usd_ils"], table["margin"], inp, cached, write, outt)
-        uid = self.s.run("INSERT INTO usage(key_id,account_id,model,provider,in_tokens,out_tokens,cached_tokens,"
-                         "usd_micros,cost,status,ms,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                         k["id"], k["account_id"], model, prov, inp + cached + write, outt, cached, micros, agorot,
-                         status, ms, now())
-        if agorot:
-            self.s.debit(k["account_id"], agorot, f"u:{uid}", model)
+        with self.s.tx() as c:               # the count and its price together: neither is ever seen without the other
+            uid = c.execute("INSERT INTO usage(key_id,account_id,model,provider,in_tokens,out_tokens,cached_tokens,"
+                            "usd_micros,cost,status,ms,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (k["id"], k["account_id"], model, prov, inp + cached + write, outt, cached, micros, agorot,
+                             status, ms, now())).lastrowid
+            self.s.debit(k["account_id"], agorot, f"u:{uid}", model, c)
 
     # ── upstream ─────────────────────────────────────────────────────────────────────────────────────
     def _open(self, prov, path, payload, extra=None):
@@ -231,7 +329,12 @@ class Router:
         try:
             return urllib.request.urlopen(req, timeout=TIMEOUT)
         except urllib.error.HTTPError as e:
-            return e          # an upstream refusal is relayed as it is: the client reads the provider's own error
+            if e.code in (401, 402, 403):     # OUR account there (its key, its balance): the client's own is fine
+                self.log(f"router: {prov} refuses Bina's account: HTTP {e.code} "
+                         f"{e.read(300).decode('utf-8', 'replace')}")
+                raise RouterError(503, "this model is not available right now — the fault is ours, and nothing was "
+                                       "charged", "api_error")
+            return e          # any other upstream refusal is relayed as it is: the client reads the provider's error
 
     @staticmethod
     def _send(out, st, b):
@@ -248,7 +351,8 @@ class Router:
     def _openai_native(self, prov, req, out, usage, st):
         stream = bool(req.get("stream"))
         if stream:
-            req.setdefault("stream_options", {})["include_usage"] = True
+            had = req.get("stream_options")                      # a client may send its unset fields as null
+            req["stream_options"] = {**(had if isinstance(had, dict) else {}), "include_usage": True}
         path = "/chat/completions" if prov == "deepseek" else "/v1/chat/completions"
         r = self._open(prov, path, req)
         st["status"] = getattr(r, "status", None) or r.code

@@ -242,7 +242,7 @@ the display turning off by ~7 s (pmset `sleep 1`, on power AND on battery), and 
 28 of 43 hours frozen. No container runtime on macOS (Docker Desktop, OrbStack, Colima, Lima,
 Podman) keeps the Mac awake; OrbStack even pauses containers on sleep.
 
-- **Policy** — the console's settings view (הגדרות מסוף → "חשמל ושינה"): per situation (screen
+- **Policy** — the console's settings («Settings › Computers and network › Power and sleep»): per situation (screen
   locked/display off, lid closed) × power source (AC, battery), "keep working" or "sleep"; plus a
   battery floor and a thermal guard. Stored in `data/power/policy.json` through the machine service
   (`/api/power`, the owner of host facts).

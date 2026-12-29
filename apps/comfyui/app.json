@@ -1,0 +1,150 @@
+{
+  "id": "comfyui",
+  "title": {
+    "he": "ComfyUI",
+    "en": "ComfyUI"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "summary": {
+    "he": "מתכונים לתמונות שרצים אצלנו: מוצר על רקע נקי והגדלה לדפוס, בטופס קצר בטלפון, ובמחשב גם התרשים המלא של ComfyUI",
+    "en": "Image recipes that run on this computer: a product on a clean ground and an enlargement for print, as a short form on a phone, and on a computer ComfyUI's whole node editor too"
+  },
+  "capabilities": [
+    {
+      "name": "image-recipes",
+      "type": "protocol",
+      "endpoint": "http://comfyui:8080",
+      "required_ops": [
+        "run",
+        "job",
+        "status"
+      ],
+      "optional_ops": [
+        "recipes",
+        "images"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "drive",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "recreate": "when-idle",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 44
+  },
+  "ops": [
+    {
+      "id": "run",
+      "method": "POST",
+      "path": "/api/run",
+      "access": "write",
+      "verb": "run",
+      "summary": {
+        "he": "להריץ מתכון על תמונה",
+        "en": "run a recipe over a picture"
+      }
+    },
+    {
+      "id": "recipes",
+      "method": "GET",
+      "path": "/api/recipes",
+      "access": "read",
+      "verb": "recipes",
+      "summary": {
+        "he": "המתכונים והאפשרויות של כל אחד",
+        "en": "the recipes and each one's options"
+      }
+    },
+    {
+      "id": "job",
+      "method": "GET",
+      "path": "/api/jobs/{id}",
+      "access": "read",
+      "verb": "job",
+      "summary": {
+        "he": "איפה עומדת עבודה אחת, והתוצאה שלה",
+        "en": "where one job stands, and its result"
+      }
+    },
+    {
+      "id": "images",
+      "method": "GET",
+      "path": "/api/images",
+      "access": "read",
+      "verb": "images",
+      "summary": {
+        "he": "מה כבר נוצר, החדש ראשון",
+        "en": "what was made, newest first"
+      }
+    },
+    {
+      "id": "status",
+      "method": "GET",
+      "path": "/api/status",
+      "access": "read",
+      "verb": "status",
+      "summary": {
+        "he": "האם המנוע ער או נח, ומה רץ עכשיו",
+        "en": "whether the engine is up or resting, and what is running now"
+      }
+    }
+  ],
+  "routing": [
+    {
+      "host": "comfyui",
+      "port": 8080,
+      "auth": "sso",
+      "emit_labels": true,
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "palette",
+        "embed": true,
+        "alias": "comfyui",
+        "id": "comfyui",
+        "name": "ComfyUI",
+        "desc": "מוצר על רקע נקי, הגדלה לדפוס, והתרשים המלא במחשב",
+        "order": 34,
+        "url": "http://comfyui:8080",
+        "url_env": "COMFYUI_URL"
+      },
+      "sso": {
+        "slug": "comfyui",
+        "display_name": "ComfyUI",
+        "default_host": "comfyui.localhost",
+        "base_url_env": "COMFYUI_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://comfyui:8080/healthz",
+      "interval": "60s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/comfyui"
+    ],
+    "on_uninstall": "prompt",
+    "note": "What was made (output/), the editor's saved graphs (user/) and any model an operator adds (models/). The app's own models are in the image. A picture sent in is removed when its job ends; one opened in the editor, after a month."
+  },
+  "resources": {
+    "cpus": "3.0",
+    "memory": "3g",
+    "note": "Measured on the HP 2026-12-28 (i7-1165G7, 3 cores), on a 512×512 picture: resting under 100 MB, the engine up about 560 MB, an enlargement ×4 in 10 s (the fine model 110 s), a clean ground in 19 s with a peak of 2.98 GB, page cache included. At BiRefNet's own 1024 the clean ground is killed at 3 GB, so it works at 640. The engine is held only during a job or while somebody works in the editor."
+  }
+}

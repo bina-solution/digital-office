@@ -158,6 +158,7 @@ export default defineConfig({
 						{ slug: 'apps/digital-assets' },
 						{ slug: 'apps/entities' },
 						{ slug: 'apps/calendar' },
+						{ slug: 'apps/qa' },
 						{ slug: 'apps/social-list' },
 						{ slug: 'apps/browser42' },
 						{ slug: 'apps/computers' },

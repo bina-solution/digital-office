@@ -8,7 +8,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "Element, הלקוח הרשמי של Matrix, בתוך הלשכה: המסך שלו בקונסול, ו-CLI ו-API על החשבון של הבעלים (chat.v1).",
-    "en": "Element, the official Matrix client, inside the office: its screen in the console, and the CLI and the API on the owner's account (chat.v1)."
+    "en": "Element, the official Matrix client, inside the DGO: its screen in the console, and the CLI and the API on the owner's account (chat.v1)."
   },
   "wraps": {
     "client": "Element Desktop for Linux, from packages.element.io (Dockerfile.desktop)",

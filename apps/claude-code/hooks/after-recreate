@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#: after-recreate — the sessions a recreate cut, each told once to go on (DGO-2907):  run by the office, not by hand
+# Run by lib.sh compose_when_idle_up after this copy's container changed. before-recreate wrote whom.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh" || { echo "scripts/lib.sh cannot be read"; exit 1; }
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+APP="${DGO_INSTANCE_ID:-claude-code}"
+name() { docker ps --filter "label=com.docker.compose.project=$(office_project)" \
+  --filter "label=com.docker.compose.service=${APP}" --format '{{.Names}}' 2>/dev/null | head -1; }
+for _ in $(seq 1 60); do c="$(name)"; [ -z "${c}" ] || break; sleep 5; done
+[ -n "${c:-}" ] || { echo "${APP} did not come up in five minutes: nobody was resumed"; exit 1; }
+docker exec "${c}" node /opt/claude-code/adapter/cli.mjs resume 300 2>&1

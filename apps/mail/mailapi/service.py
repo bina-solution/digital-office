@@ -53,11 +53,13 @@ their endpoints here, unchanged, for mailview to drive.
 import os
 
 from flask import Flask, request, jsonify
+from flask.json.provider import DefaultJSONProvider
 from werkzeug.exceptions import HTTPException
 
 import adapters
 import app as gmail_backend
 import connections_client as cc
+import english
 import extensions
 import mailboxes
 import mailsetup
@@ -70,7 +72,16 @@ from connections_api import bp as connections_bp
 # a message sent or filed through this door is told on the office's event stream, as a count (flowtell.py, DGO-1885)
 from flowtell import tell as _tell  # noqa: E402
 
+
+class _InOfficeWords(DefaultJSONProvider):
+    """Every JSON answer, its sentences in the office's language (english.py, DGO-3868)."""
+
+    def response(self, *args, **kwargs):
+        return super().response(english.answer(self._prepare_response_obj(args, kwargs)))
+
+
 app = Flask(__name__, static_folder=None)
+app.json = _InOfficeWords(app)
 app.register_blueprint(connections_bp)
 
 # The engine bootstrap (context/dgo/app-engine-pattern.md §6). Every profile apps/mail/app.json
@@ -450,7 +461,7 @@ def setup_status():
         except Exception as e:
             return False, "%s: %s" % (type(e).__name__, e)
 
-    return jsonify(mailsetup.status(imap_probe=probe, mailbox_list=mailboxes.summary))
+    return jsonify(english.words(mailsetup.status(imap_probe=probe, mailbox_list=mailboxes.summary)))
 
 
 # ── the domain's mailboxes (§the growth story, step 3) ────────────────────────
@@ -603,7 +614,7 @@ def providers():
     """Provider-first catalog for the guided connect flow (§4b): users pick a PROVIDER, and each
     provider offers auth methods that each map to exactly one protocol. Local is first and is never
     hidden as a fallback."""
-    return jsonify({"providers": [
+    return jsonify({"providers": english.words([
         # The local provider's copy says "connect", never "create". An operator read this card as
         # "add a mail user", clicked through, and found a step that asks for nothing — because the
         # server is inside the deployment and mailapi derives its own credentials. The wording now
@@ -634,7 +645,7 @@ def providers():
               "explain": "דורש אימות דו־שלבי פעיל בחשבון Google, ואז יצירת סיסמת יישום בת 16 "
                          "תווים. הזן את כתובת המייל המלאה ואת הסיסמה שנוצרה.",
               "help_url": "https://myaccount.google.com/apppasswords"}]},
-    ]})
+    ])})
 
 
 # ── extension slots (§4c) — an app registers UI, this service renders it ───────

@@ -1,0 +1,5 @@
+{
+  "checks": [
+    {"run": "tests/test_claude_connect.py", "he": "קלוד מתחבר ללשכה רק עם הרשאה של מנהל"}
+  ]
+}

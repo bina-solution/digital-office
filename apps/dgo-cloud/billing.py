@@ -20,7 +20,7 @@ from store import Refused, NotFound, now, later, parse, add_month, shekels, dt
 
 PLANS = {
     "basic": {
-        "id": "basic", "name": "DGO Cloud בסיסי", "price": int(os.environ.get("DGOCLOUD_PRICE_BASIC", "9900")),
+        "id": "basic", "name": "לשכה בענן", "price": int(os.environ.get("DGOCLOUD_PRICE_BASIC", "9900")),
         "credit": int(os.environ.get("DGOCLOUD_CREDIT_BASIC", "2400")),
         "server": os.environ.get("DGOCLOUD_SERVER_LABEL", "שרת פרטי: 2 מעבדים · 8GB זיכרון · 100GB NVMe"),
         "features": ["לשכה דיגיטלית מלאה משלך, מאובטחת, בכתובת משלך", "שרת פרטי שרק שלך",
@@ -122,8 +122,8 @@ class Billing:
         amount = int(amount)
         if amount not in TOPUPS:
             raise Refused("אפשר לטעון ₪50, ₪100 או ₪200.")
-        if not self.entitled(acc["id"]):
-            raise Refused("טעינת קרדיט פתוחה למנויים פעילים.")
+        if not (self.entitled(acc["id"]) or acc["approved_at"]):
+            raise Refused("הטעינה נפתחת אחרי שהחשבון מאושר.")
         pid = self.s.run("INSERT INTO payments(account_id,kind,amount,status,created_at) VALUES (?,?,?,?,?)",
                          acc["id"], "topup", amount, "pending", now())
         self.s.run("UPDATE payments SET ext_id=? WHERE id=?", f"top{pid}", pid)

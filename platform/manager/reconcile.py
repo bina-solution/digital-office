@@ -99,7 +99,7 @@ MAX_BRIEF_BYTES = 6000
 #     -> COMPANY_SLUG          example
 #        -> DEPLOYMENT_NAME    example                        -> n8n-example, mailserver-example, …
 #        -> DEPLOYMENT_DOMAIN  example.digital-office.co.il   -> console.example…, n8n.example…, …
-#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person87@example.com
+#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person92@example.com
 #        -> MAIL_DKIM_SELECTOR example
 #        -> GLITCHTIP_ORG_SLUG example
 #
@@ -3238,6 +3238,15 @@ def app_admins(manifest):
     return (manifest or {}).get("people") == "admins"
 
 
+def module_url(aid, r, module):
+    """Where the console's door reaches an embedded app: what its tile declares, or the service and the port of the
+    same route. A tile was written without either and its door was not, so the app stood on the desk and answered
+    `unknown_app` (DGO-4480: «מוצרים», «חיפוש»); 75 of the 78 that declare one declare exactly this."""
+    if module.get("url"):
+        return module["url"]
+    return f"http://{r.get('service') or aid}:{r['port']}" if r.get("port") else None
+
+
 def app_base(module, manifest):
     """One entry of console.app_bases.json: where the console's door at /a/<alias>/ sends a request, and — for an
     admins' app — `people: admins`, which the door refuses to a signed-in person who is not an admin (DGO-1755)."""
@@ -4353,6 +4362,12 @@ def render_wildcard_cert():
     2026-11-26), and SNI serves the wildcard. So a new app's address is served the moment it appears, with no order.
     A name two levels down (`n8n.console.<domain>`) is not covered and keeps its own HTTP-01 order, as before.
 
+    THE OTHER NAMES the edge answers get one certificate each: `TRAEFIK_WILDCARD_NAMES`, comma-separated. A linked
+    office's tiles are three levels down (`<app>.<office>.console.<domain>`) and a former name has its own hosts, so
+    neither is under `*.<domain>`: on 2026-12-27 vps1 held 55 certificates for the first kind and 82 for the second, and
+    the 50 a week had run out on 12-25. Each is DECLARED, once `_acme-challenge.<name>` answers from the zone: ordered
+    before that, it fails again on every change of the edge's configuration.
+
     The rule names a host under `.invalid`, which no request carries: the router exists for its `tls.domains`,
     which traefik orders instead of the rule's hosts, and must never answer traffic. Only a server office gets it:
     a `.localhost` office has no public name to certify. Written or removed on every render, so un-declaring the
@@ -4380,8 +4395,24 @@ def render_wildcard_cert():
         "        domains:",
         f"          - main: \"{domain}\"",
         f"            sans: [\"*.{domain}\"]",
+        *(line for name in _wildcard_names(domain)
+          for line in (f"          - main: \"{name}\"", f"            sans: [\"*.{name}\"]")),
     ]) + "\n")
     return 1
+
+
+def _wildcard_names(domain):
+    """`TRAEFIK_WILDCARD_NAMES` as it is ordered: real names, each once, never the office's own (render_wildcard_cert)."""
+    out = []
+    for part in (_envfile_value("TRAEFIK_WILDCARD_NAMES") or "").split(","):
+        name = part.strip().lower().strip(".")
+        if name in ("", domain, *out):
+            continue
+        if _DOMAIN_NAME.match(name) and not name.endswith(".localhost"):
+            out.append(name)
+        else:
+            print(f"  [wildcard] TRAEFIK_WILDCARD_NAMES: '{name}' is not a name to certify — left out", file=sys.stderr)
+    return out
 
 
 def render_published(published):
@@ -4477,15 +4508,14 @@ def _office_apps(cat, order) -> dict:
             row = {
                 "app": aid, "alias": alias,
                 "name": str(m.get("name") or (man.get("title") or {}).get("he") or aid),
-                "name_en": str((man.get("title") or {}).get("en")
-                               or m.get("name_en") or aid),
+                "name_en": str(m.get("name_en") or (man.get("title") or {}).get("en") or aid),
                 "icon": str(m.get("icon") or "external"),
                 "group": str(m.get("group") or "מרוחק"),
                 "desc": str(m.get("desc") or ""),
                 # …and the same row's ENGLISH description (DGO-3003), so a peer whose office reads
                 # English draws this app without falling back to Hebrew: `summary.en`, the same source
                 # the local tile's `desc_en` comes from (tile_en, below).
-                "desc_en": str((man.get("summary") or {}).get("en") or ""),
+                "desc_en": str(m.get("desc_en") or (man.get("summary") or {}).get("en") or ""),
                 "order": m.get("order", 999),
                 "port": port,
                 # HOW A PEER MAY FRAME IT: under a path of its own console (`embedded`), or only on
@@ -5663,12 +5693,21 @@ HERD_NAME = re.compile(r"[a-z0-9][a-z0-9._-]*")
 # can fold exactly (str.lower() makes a final Σ ς, which Go's ToLower never does)
 ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 WG_PUBLIC_KEY = re.compile(r"[A-Za-z0-9+/]{43}=")
+#: how critical an office of the herd is (herd.yaml `tier`, DGO-4045): what its silence means to who reads it
+HERD_TIERS = ("base", "extra", "other")
+
+
+#: a client's link door as herd.yaml writes it: an office's doors are labels on its one address (link., console.)
+CLIENT_DOOR = re.compile(r"https://link\.([a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+)/?")
 
 
 def herd_offices():
-    """computers' registry of the herd (DGO-1800): {"offices": {id: {"wg_public_key", "aliases"}}, "keys": every
-    office's key, sorted}. A door read from an office whose pair key is in `keys` is the owner's own and keeps the
-    whole view; any other linked office is narrowed to what this office gives it (computers' half).
+    """computers' registry of the herd (DGO-1800): {"offices": {id: {"wg_public_key", "aliases", "tier"}}, "keys":
+    every office's key, sorted, "consoles": {a client office's id or alias: its own console's host}} — the last from
+    each `clients:` line's `door`, for the console's `/go/<app>.<office>` of an office whose screen is not here
+    (DGO-4559); the public copy ships no `clients:`, so a client's own office compiles none. `tier` is one of HERD_TIERS, `other` where the file says none or something else.
+    A door read from an office whose pair key is in `keys` is the owner's own and keeps the whole view; any other
+    linked office is narrowed to what this office gives it (computers' half).
 
     By the KEY, never by a name: herd.yaml says an office is the herd's «only when its own key is the one written
     here, never by its name alone (a client's machine may be called `portable`)» — as dgo-extend's give.py
@@ -5692,8 +5731,20 @@ def herd_offices():
         for a in aliases:
             if isinstance(a, str) and HERD_NAME.fullmatch(a) and a not in named:
                 named.append(a)
-        out[oid] = {"wg_public_key": key, "aliases": named}
-    return {"offices": out, "keys": sorted({o["wg_public_key"] for o in out.values()})}
+        tier = o.get("tier")
+        out[oid] = {"wg_public_key": key, "aliases": named,
+                    "tier": tier if isinstance(tier, str) and tier in HERD_TIERS else "other"}
+    clients = doc.get("clients") if isinstance(doc, dict) else None
+    consoles = {}
+    for cid, c in (clients.items() if isinstance(clients, dict) else ()):
+        door = c.get("door") if isinstance(c, dict) else None
+        m = CLIENT_DOOR.fullmatch(door) if isinstance(door, str) else None
+        if not (m and isinstance(cid, str)):
+            continue
+        for name in [cid, *(c["aliases"] if isinstance(c.get("aliases"), list) else [])]:
+            if isinstance(name, str) and HERD_NAME.fullmatch(name) and name not in out:
+                consoles.setdefault(name, "console." + m.group(1))
+    return {"offices": out, "keys": sorted({o["wg_public_key"] for o in out.values()}), "consoles": consoles}
 
 
 def where_you_run():
@@ -6145,13 +6196,14 @@ def tile_en(cat, aid, m) -> dict:
 
     An app that declares no English (`title.en`/`summary.en` absent) keeps its Hebrew: a tile with a
     name is better than a blank row, and the fallback is the manifest's own word rather than a
-    translation table here. `name` is ALWAYS present on the tile, so the fallback needs no lookup.
+    translation table here. A second tile of an app says its own (`module.name_en`/`desc_en`): «הקלטות» of the
+    Files app read «Files» beside «Files» (DGO-3313). `name` is ALWAYS present on the tile, so the fallback needs no lookup.
     """
     man = (cat or {}).get(aid) or {}
     title = man.get("title") if isinstance(man.get("title"), dict) else {}
     summary = man.get("summary") if isinstance(man.get("summary"), dict) else {}
-    return {"name_en": str(title.get("en") or m["name"]).strip(),
-            "desc_en": str(summary.get("en") or "").strip()}
+    return {"name_en": str(m.get("name_en") or title.get("en") or m["name"]).strip(),
+            "desc_en": str(m.get("desc_en") or summary.get("en") or "").strip()}
 
 
 def render_registries(cat, order, served=None, state=None):
@@ -6186,8 +6238,8 @@ def render_registries(cat, order, served=None, state=None):
             # power API is what the console's power card calls), the launcher shows nothing — the
             # app's screen lives in another app (machine's resource view is computers' now).
             if m.get("tile") is False:
-                if embedded and m.get("url"):
-                    bases[alias] = app_base(m, cat[aid])
+                if embedded and module_url(aid, r, m):
+                    bases[alias] = app_base({**m, "url": module_url(aid, r, m)}, cat[aid])
                 continue
             # `external` = the shell FRAMES this app on its own host instead of proxying it under
             # `/a/<alias>/`. It is declared by an app that is EMBEDDED as well as by one that is not,
@@ -6241,8 +6293,8 @@ def render_registries(cat, order, served=None, state=None):
                 if handoffs:
                     ext["handoffs"] = handoffs
                 modules.append((m.get("order", 999), ext))
-                if embedded and m.get("url"):
-                    bases[alias] = app_base(m, cat[aid])
+                if embedded and module_url(aid, r, m):
+                    bases[alias] = app_base({**m, "url": module_url(aid, r, m)}, cat[aid])
                 continue
             if not embedded:
                 # A module with no alias to embed and nothing external to point at is NOT a tile —
@@ -6276,8 +6328,8 @@ def render_registries(cat, order, served=None, state=None):
             if handoffs:
                 e["handoffs"] = handoffs
             modules.append((m.get("order", 999), e))
-            if m.get("url"):
-                bases[m["alias"]] = app_base(m, cat[aid])
+            if module_url(aid, r, m):
+                bases[m["alias"]] = app_base({**m, "url": module_url(aid, r, m)}, cat[aid])
     # The reverse plane's tiles (DGO-30). They are compiled HERE and not merged at runtime like the
     # peer registry is, because a `serve:` entry is a fact of THIS office's desired state: it is
     # rendered from platform.state.yaml, it disappears when the entry does, and the shell must be

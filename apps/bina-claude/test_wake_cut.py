@@ -7,7 +7,8 @@ What these hold: a cut's reset is the API's own resetsAt, and only without it th
 that goes back too; a session is a cut only when its last line of the conversation is the limit's error line
 (bookkeeping after it does not count; an answer, an interruption or another error does); only cut sessions are woken,
 never twice — not even after a round killed mid-send —, not before their reset, never a stopped one, a scheduled task's
-run, a stale cut, one without room or one the owner wrote to since the round began; at most N in ten minutes, the
+run, a stale cut, one without room, one the owner wrote to since the round began, or one Azaria Live let go (by its
+id, or by the promise it began as, after the adapter forgot it); at most N in ten minutes, the
 oldest first, a wake that pressed nothing tried again only after 15 minutes; a stale cut is said once; one odd
 transcript never stops a round; a dry run sends and writes nothing.
 """
@@ -292,6 +293,17 @@ class Choose(unittest.TestCase):
         self.assertIn("adapter's line", whys["line"])
         self.assertIn("app's own queue", whys["q2"])
 
+    def test_one_its_opener_let_go_is_left_for_good(self):
+        # 2026-12-26 20:38: the week's reset woke local_2af694de, replaced on the 12-24 run and told to stand down
+        # 33 hours before, the run switched off by the owner (DGO-4347)
+        r = ("2026-12-05T02:48:00Z", "2026-12-05T03:10:00Z")
+        let_go, mine = session("let-go", *r), session("mine", *r)
+        wake, left = W.choose([let_go, mine], NOW, {}, 0, {},
+                              retired={"let-go": "told to stand down at 2026-12-25T05:25:10+02:00"})
+        self.assertEqual(self.ids(wake), ["mine"])
+        self.assertEqual(left, [(let_go, "left: retired — told to stand down at 2026-12-25T05:25:10+02:00")])
+        self.assertEqual(self.ids(W.choose([let_go], NOW, {}, 0, {})[0]), ["let-go"])   # nobody let it go: woken
+
     def test_a_stale_cut_is_left(self):
         # tonight: the 7:10pm cuts the manager left at 00:12, ten hours before this round
         s = session("old", "2026-12-04T16:18:59Z", "2026-12-04T17:10:00Z")
@@ -366,7 +378,7 @@ class TheAdaptersOwnCodes(unittest.TestCase):
 
 
 class FakeAdapter(BaseHTTPRequestHandler):
-    sessions, posts, answer, live = [], [], (202, {"accepted": True, "queue": 0}), {}
+    sessions, posts, answer, live, promises = [], [], (202, {"accepted": True, "queue": 0}), {}, {}
 
     def log_message(self, *a):
         pass
@@ -385,6 +397,7 @@ class FakeAdapter(BaseHTTPRequestHandler):
         if self.path == "/v1/sessions":
             return self.reply(200, {"sessions": FakeAdapter.sessions})
         sid = self.path.rsplit("/", 1)[-1]
+        sid = FakeAdapter.promises.get(sid, sid)                  # a promise of the line: the session it became
         s = next((x for x in FakeAdapter.sessions if x["id"] == sid), None)
         self.reply(200, dict(s, **FakeAdapter.live.get(sid, {}))) if s else self.reply(404, {"code": "no-session"})
 
@@ -407,7 +420,7 @@ class OneRound(unittest.TestCase):
         self.proj.mkdir(parents=True)
         self.state.mkdir()
         (self.state / "api-token").write_text("tok\n")
-        FakeAdapter.sessions, FakeAdapter.posts, FakeAdapter.live = [], [], {}
+        FakeAdapter.sessions, FakeAdapter.posts, FakeAdapter.live, FakeAdapter.promises = [], [], {}, {}
         FakeAdapter.answer = (202, {"accepted": True, "queue": 0})
         old = cut_record(uuid="k5", ts="2026-12-04T16:18:59Z", resets_at=1796404200)       # 7:10pm: ten hours ago
         # cut (woken), a scheduled run, answered after its cut, archived, stopped by the owner, and a stale cut
@@ -423,7 +436,8 @@ class OneRound(unittest.TestCase):
         self.env = patch.dict(os.environ, {"BINA_CLAUDE_DESKTOP_HOME": str(self.desk),
                                            "BINA_CLAUDE_STATE": str(self.state),
                                            "AGENT_TOKEN_FILE": str(self.state / "api-token"),
-                                           "BINA_CLAUDE_ADAPTER_PORT": str(self.server.server_port)})
+                                           "BINA_CLAUDE_ADAPTER_PORT": str(self.server.server_port),
+                                           "BINA_CLAUDE_LIVE": ""})   # never the checkout's own Live state
         self.env.start()
         self.now = [NOW]
         self.clock = patch.object(W.time, "time", side_effect=lambda: self.now[0])
@@ -456,6 +470,92 @@ class OneRound(unittest.TestCase):
         p = self.state / "wake-cut.log"
         rows = [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
         return [r for r in rows if session is None or r["session"] == session]
+
+    def live(self, body):
+        """A stand-in for scripts/azaria-live.py: its `retired` answer is `body` (python)."""
+        p = Path(self.tmp.name) / "azaria-live.py"
+        p.write_text("import json, sys\nassert sys.argv[1:] == ['retired'], sys.argv\n" + body)
+        os.environ["BINA_CLAUDE_LIVE"] = str(p)
+
+    def test_a_session_azaria_live_let_go_is_never_woken_and_said_once(self):
+        self.live("print(json.dumps({'live': False, 'retired': {'local_cut': 'replaced on the 2026-12-24T18:00 run "
+                  "for never hearing its slot; Azaria Live switched off at 2026-12-25T11:10:56+02:00 by akadmin'}}))\n")
+        self.assertEqual(W.main(["--apply", "--quiet"]), 0)
+        self.assertEqual(FakeAdapter.posts, [])
+        rows = self.log("local_cut")
+        self.assertEqual([x["result"] for x in rows], ["left"])
+        self.assertTrue(rows[0]["code"].startswith("left: retired — replaced on the 2026-12-24T18:00 run"), rows)
+        self.assertIn("local_cut", self.said.getvalue())
+        self.now[0] += 300
+        W.main(["--apply", "--quiet"])
+        self.assertEqual([x["result"] for x in self.log("local_cut")], ["left"])   # said once
+        self.assertEqual(FakeAdapter.posts, [])
+
+    def test_a_promise_live_let_go_leaves_the_session_it_became_after_the_adapter_forgets_it(self):
+        # 12-25 11:10 the last start of the switched-off run was still in the door's line (pending-580d19ed): the
+        # adapter knows what a promise became for a day, a week's reset comes later (the second reader, DGO-4347)
+        self.live("print(json.dumps({'live': False, 'retired': {'pending-q': 'opened by the 2026-12-24T18:00 run', "
+                  "'pending-gone': 'opened by the 2026-12-24T18:00 run'}}))\n")
+        FakeAdapter.promises = {"pending-q": "local_cut"}
+        self.add("local_other", "c7", {}, [cut_record(uuid="k7")])
+        FakeAdapter.answer = (409, {"code": "locked", "error": "another drive"})   # nothing pressed: tried again
+        W.main(["--apply", "--quiet"])
+        cache = json.loads((self.state / "wake-cut-promises.json").read_text())
+        self.assertEqual(cache, {"pending-q": "local_cut", "pending-gone": None})
+        self.assertEqual([x["code"] for x in self.log("local_cut")],
+                         ["left: retired — opened by the 2026-12-24T18:00 run (it began as pending-q)"])
+        self.assertEqual([p for p, _ in FakeAdapter.posts], ["/v1/sessions/local_other/messages"])
+        FakeAdapter.promises = {}                                 # a day on: the adapter forgot it
+        self.now[0] += 960
+        W.main(["--apply", "--quiet"])
+        self.assertEqual([p for p, _ in FakeAdapter.posts], ["/v1/sessions/local_other/messages"] * 2)
+        self.assertEqual(json.loads((self.state / "wake-cut-promises.json").read_text()), cache)
+        self.said.seek(0)
+        self.said.truncate()
+        self.assertEqual(W.main(["--json"]), 0)                   # and the dry run still leaves it
+        whys = {r["session"]: r["why"] for r in json.loads(self.said.getvalue())["left"]}
+        self.assertIn("it began as pending-q", whys["local_cut"])
+
+    def test_a_promise_that_became_lives_manager_is_never_left(self):
+        # a start is marked released also when it becomes the manager: the session it became is Live's `kept`
+        self.live("print(json.dumps({'live': True, 'retired': {'pending-m': 'opened by the 2026-12-23T18:00 run, "
+                  "which is over'}, 'kept': ['local_cut']}))\n")
+        FakeAdapter.promises = {"pending-m": "local_cut"}
+        self.assertEqual(W.main(["--apply", "--quiet"]), 0)
+        self.assertEqual([p for p, _ in FakeAdapter.posts], ["/v1/sessions/local_cut/messages"])
+        self.assertEqual(json.loads((self.state / "wake-cut-promises.json").read_text()),
+                         {"pending-m": "local_cut"})                    # asked, and kept out all the same
+
+    def test_promises_are_asked_the_never_asked_first_then_the_longest_unasked(self):
+        w = W.where()
+        (self.state / "wake-cut-promises.json").write_text(json.dumps({"pending-a": 100.0, "pending-b": 50.0}))
+        for p in ("pending-a", "pending-b", "pending-c"):                 # each still a promise of the line
+            FakeAdapter.sessions.append({"id": p, "title": p, "queued": True})
+        retired = {"pending-a": "x", "pending-b": "x", "pending-c": "x"}
+        W.promised(w, retired, save=True, most=1, now=200.0)
+        read = lambda: json.loads((self.state / "wake-cut-promises.json").read_text())
+        self.assertEqual(read(), {"pending-a": 100.0, "pending-b": 50.0, "pending-c": 200.0})
+        W.promised(w, retired, save=True, most=1, now=300.0)
+        self.assertEqual(read(), {"pending-a": 100.0, "pending-b": 300.0, "pending-c": 200.0})
+
+    def test_piped_in_it_finds_azaria_live_in_the_checkout_it_was_given(self):
+        # `dgo bina-claude wake-cut` pipes this file in: its __file__ is «<stdin>» (the second reader)
+        root = Path(self.tmp.name) / "office"
+        (root / "scripts").mkdir(parents=True)
+        (root / "scripts" / "azaria-live.py").write_text(
+            "import json\nprint(json.dumps({'live': False, 'retired': {'local_cut': 'x'}, 'kept': []}))\n")
+        os.environ.pop("BINA_CLAUDE_LIVE", None)
+        with patch.object(W, "__file__", "<stdin>"), patch.dict(os.environ, {"BBOX_REPO_HOST": str(root)}):
+            self.assertEqual(W.retired_of(), ({"local_cut": "x"}, []))
+        with patch.object(W, "__file__", "<stdin>"), patch.dict(os.environ, {"BBOX_REPO_HOST": str(root / "no")}):
+            self.assertEqual(W.retired_of(), ({}, []))
+        self.assertIn("is not found", self.err.getvalue())
+
+    def test_a_live_that_cannot_be_asked_leaves_nothing_out_and_says_so(self):
+        self.live("sys.exit('Traceback: boom')\n")
+        self.assertEqual(W.main(["--apply", "--quiet"]), 0)
+        self.assertEqual([p for p, _ in FakeAdapter.posts], ["/v1/sessions/local_cut/messages"])
+        self.assertIn("let-go sessions cannot be read", self.err.getvalue())
 
     def test_a_dry_run_sends_and_writes_nothing(self):
         self.assertEqual(W.main(["--json"]), 0)

@@ -33,12 +33,15 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import JSONResponse as PlainJSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 import accounts
 import dnsq
+import english
+import said
 # A provider whose only door is its website is its OWN app now (domain-internic): this app asks it
 # through provider_client, which keeps the names it used to call on the provider's code here.
 import provider_client as portal_mod
@@ -61,7 +64,21 @@ EXPIRY_URGENT_DAYS = int(os.environ.get("DOMAINS_EXPIRY_URGENT_DAYS", "14"))
 PORTAL_PROVIDERS = {"portal": "internic"}
 _STATIC = Path(__file__).parent / "static"
 
-app = FastAPI(title="domains", docs_url=None, redoc_url=None, openapi_url=None)
+
+def in_office_words(v):
+    """`v` (a sentence, or a whole answer) in the office's language: as it is in Hebrew, through english.py in English."""
+    return english.walk(v) if said.office_language(os.environ.get("DOMAINS_REGISTRY_DIR", "/registry")) == "en" else v
+
+
+class JSONResponse(PlainJSONResponse):
+    """Every answer of this app, in the office's language: in an English one its Hebrew sentences go out through the
+    table of english.py (DGO-3868). A Hebrew office's answers are untouched."""
+
+    def render(self, content) -> bytes:
+        return super().render(in_office_words(content))
+
+
+app = FastAPI(title="domains", docs_url=None, redoc_url=None, openapi_url=None, default_response_class=JSONResponse)
 
 
 def _err(message: str, status: int = 400, **extra) -> JSONResponse:
@@ -188,7 +205,7 @@ def api_events(request: Request):
             while True:
                 try:
                     ev = q.get(timeout=15)
-                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                    yield f"data: {json.dumps(in_office_words(ev), ensure_ascii=False)}\n\n"
                 except queue.Empty:
                     yield ": ping\n\n"
         except GeneratorExit:
@@ -229,7 +246,7 @@ def api_job_events(jid: str):
                 return
             snap = {k: j.get(k) for k in ("state", "progress", "message", "error", "ended_at")}
             if snap != last:
-                yield f"data: {json.dumps({**snap, 'id': jid, 'log': j.get('log') or []}, ensure_ascii=False)}\n\n"
+                yield f"data: {json.dumps(in_office_words({**snap, 'id': jid, 'log': j.get('log') or []}), ensure_ascii=False)}\n\n"
                 last = snap
             if j["state"] in ("ok", "error", "cancelled"):
                 return

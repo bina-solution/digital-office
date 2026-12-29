@@ -72,7 +72,7 @@ check("an office running none of the simulation's apps draws an empty launcher, 
 // and every app of its list the office runs inside it, in the list's order; one such app is that app's own tile, none
 // is nothing — never an empty folder
 const mgmt = office.concat([kind("computers", "מחשבים"), kind("security", "אבטחה"), kind("apps", "יישומים"),
-  kind("settings", "הגדרות מסוף"), kind("alerts", "התראות")]);
+  kind("settings", "הגדרות"), kind("alerts", "התראות")]);
 const fh = home(mgmt);
 check("the folder stands in the grid where the demo has it, between the automations and the next tiles",
   [...part(fh, "ph-grid").matchAll(/data-hid="([^"]+)"|class="lt pf-tile"/g)].map((m) => m[1] || "folder"),
@@ -88,7 +88,7 @@ check("one app of the folder's list is that app's own tile, and no folder", [ids
 check("an office running none of the folder's list has no folder", [html.includes("pf-tile"), html.includes('id="phoneFolder"')], [false, false]);
 // «הטלפון» (DGO-3686) is the folder's, beside «מחשבים»: measured on the Android app 2026-12-18, the console's /api/modules
 // listed it and the home did not draw it — only the drawer did
-const core = [kind("computers", "מחשבים"), kind("connections", "סודות"), kind("apps", "יישומים"), kind("settings", "הגדרות מסוף"),
+const core = [kind("computers", "מחשבים"), kind("connections", "סודות"), kind("apps", "יישומים"), kind("settings", "הגדרות"),
   kind("dgo-extend", "הרחבת הלשכה"), kind("alerts", "התראות"), kind("phone", "הטלפון")];
 const ch = home(core);
 check("a phone's own office: «הטלפון» is in the folder, right after the computers",

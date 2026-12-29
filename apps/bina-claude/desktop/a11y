@@ -177,6 +177,35 @@ FIT_KEEPS = 1.0
 _patience = 0.0           # how long ONE call may take in the question being answered (patience); 0: libatspi's 0.8 s
 
 
+# A CALL THAT RAN OUT MAKES ITS QUESTION PATIENT (DGO-3982). The time is named from ONE cheap call at the question's
+# start; the app answers in 13–200 ms between its stalls, so nearly every question began at 0.8 s a call, met the next
+# stall some calls later, and ended — everything it had read lost. So the first call of a question that is not answered
+# gives the calls after it STALL_S (cut, as every patience, to what the question's asker has left), and a read that ran
+# out is asked again. An app that answers never comes here: nothing changes for it. (Named for every question from its
+# start, tried 2026-12-24 01:36Z, it changed the healthy ones too.) What ACTS is never asked twice — and only a
+# question that says so waits (waits): the reads, and Send's press, which reads its clock right before it presses. One
+# that opens a menu or a window does not: it used to end at a stall with nothing pressed, and going on it would press
+# after its asker stopped listening, or open a menu with no time left to close it (the reader).
+STALL_S = 5.5
+_waits = False            # the question being answered waits out a stall (waits)
+
+
+def waits(on):
+    """Whether the question being answered waits out a stall of the app (the tree says it, per question)."""
+    global _waits
+    _waits = bool(on)
+
+
+def stalled():
+    """A call of this question was not answered: the calls after it wait out a stall. A question that does not wait
+    (waits), or one with no end: nothing. True where it does: a read that raised may be asked once more."""
+    global _patience
+    if not _waits or _until is None:
+        return False
+    _patience = max(_patience, STALL_S)
+    return True
+
+
 def unanswered_s():
     """How long a call lasted that libatspi gave up on: the whole wait it was given (call_time), a little under it for
     the clock's own grain — UNANSWERED_S for libatspi's own 0.8 s."""
@@ -241,7 +270,7 @@ FITTED = {"Accessible": ("get_name", "get_description", "get_state_set", "get_pa
                          "get_child_at_index", "get_role", "get_role_name", "get_attributes", "get_action_iface"),
           "Collection": ("get_matches", "get_matches_to", "get_matches_from"),
           "Action": ("do_action", "get_n_actions", "get_action_name"),
-          "Component": ("grab_focus",), "Document": ("get_document_attribute_value",)}
+          "Component": ("grab_focus",), "Text": ("get_text",), "Document": ("get_document_attribute_value",)}
 ACTS = ("do_action", "grab_focus")
 _calls = 0                # how many wrapped calls went to the app since this module was loaded (calls)
 
@@ -267,7 +296,7 @@ def fit_calls():
     process: wrapped already by an earlier copy of THIS module (a second tree in one process loads its own), they
     follow the copy that asked last — its patience, its question's end, its count (the reader: else every read of
     the second was judged by the first one's, long over)."""
-    done, mine = 0, {"over": over, "went": _went, "error": Error}
+    done, mine = 0, {"over": over, "went": _went, "error": Error, "stalled": stalled}
     for cls_name, names in FITTED.items():
         cls = getattr(Atspi, cls_name, None)
         for name in names:
@@ -284,6 +313,14 @@ def fit_calls():
                     if not _acts and _use["over"]():
                         raise _use["error"](OVER)
                     _use["went"](_press)
+                    try:
+                        return _real(*a, **kw)
+                    except Exception as e:        # noqa: BLE001 — a read that RAISES its timeout (a role, an address)
+                        if _acts or "timeout" not in str(e).lower() or "stalled" not in _use:
+                            raise
+                        if not _use["stalled"]() or _use["over"]():
+                            raise
+                    _use["went"](False)
                     return _real(*a, **kw)
                 fitted.fitted = use
                 try:
@@ -310,6 +347,7 @@ def asked(read, nothing=("", None), until=None):
         # page's word»
         if not none(got) or time.monotonic() - t < unanswered_s():
             return got
+        stalled()
         # asked again only while its asker still listens — and, with a patience named, only while another call can end
         # inside that: the first ask was cut to FIT_KEEPS before the end, and two more at libatspi's least ended 0.6 s
         # PAST it — a press then read «unknown» for a stall that used to say «not pressed» with seconds to spare (the
@@ -426,6 +464,7 @@ class Reader:
         self.candidates = 0
         self.error = ""
         self.scope, self.scope_key = None, None   # the window searched (DGO-3303): None is the whole app, as before
+        self.row = None                           # the composer's row as the last read took it: [(button, its name)]
         try:
             self._app()
         except Exception as exc:
@@ -466,6 +505,7 @@ class Reader:
         session window has its own composer beside the main window's). None: the whole app."""
         if key != self.scope_key or frame is not self.scope:   # another window — or another object for the same key
             self.scope, self.scope_key, self.box = frame, key, None
+            self.row = None                       # …and its row is not this window's
 
     def _search(self):
         self.page, self.box, self.candidates = find_composer(self.scope or self.app, self.name)
@@ -494,6 +534,7 @@ class Reader:
                              "there is not known" % (n, DRAWN))
 
     def _read(self, count):
+        self.row = None                           # kept only from a read that ended: a failed one leaves none
         t = time.perf_counter()
         c = self._kept()
         searched = c is None
@@ -519,10 +560,16 @@ class Reader:
         t_state = _ms(t)
         t = time.perf_counter()
         # a button's name not answered is not a row without that button («Send», the model's): asked
-        bs = [{"name": asked(b.get_name)} for b in buttons_after(self.page, c, count)]
+        # …and the buttons themselves are KEPT with the names they just gave (`row`), for the question that reads this
+        # page: its «Model: …» and its «Folder: …» are two of them, and each was looked for again in the whole window —
+        # every showing button's name asked — four to six times a question (tree._row_button; DGO-3982: 113 calls to
+        # read a model that was already set, 24 s of an app that answers between its stalls)
+        row = [(b, asked(b.get_name)) for b in buttons_after(self.page, c, count)]
+        bs = [{"name": said} for _, said in row]
         page = asked(self.page.get_name)
         t_b = _ms(t)
         self.error = ""
+        self.row = row
         return {"page": page, "composer": box, "buttons": bs,
                 "ms": {"searched": searched, "find": t_find, "state": t_state, "buttons": t_b,
                        "read": round(t_find + t_state + t_b, 1)}}

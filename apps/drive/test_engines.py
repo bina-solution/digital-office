@@ -82,6 +82,7 @@ FILES = {"lf1": {"id": "lf1", "name": "חוזה.pdf", "folder": "", "size": 11, 
 BYTES = {"lf1": b"%PDF-hello!"}
 FREE_NAMES = False       # free_name as drive-local answers it (the C30 cases turn it on)
 RENAME_FAILS = False     # a rename that renames nothing (the C30 case)
+TAKE_FAILS = False       # two files that do not trade their contents (DGO-4184)
 SEEN = {"keys": [], "acting": []}
 KEYS = {"key-admin": "admin", "key-user2": "user2"}
 
@@ -127,6 +128,14 @@ class FakeDrive:
             return 0
         FILES[fid]["name"] = name
         return 1
+
+    def take_content(self, fid, new_id):
+        # as drive-local (DGO-4184): the file stays, its content and the new one's trade places
+        if TAKE_FAILS:
+            raise rpc.EngineError("the two did not trade", 503)
+        BYTES[fid], BYTES[new_id] = BYTES[new_id], BYTES[fid]
+        FILES[new_id].update(name=FILES[fid]["name"], trashed=True)
+        return FILES[fid]
 
     def resolve_path(self, path):
         if path in ("/", ""):
@@ -327,6 +336,13 @@ import app  # noqa: E402
 import engines  # noqa: E402
 
 c = app.app.test_client()
+# the page's own policy is a header on every way the page is served, and never a tag inside it: a <meta> policy stops
+# Chrome from fetching the page's scripts ahead, and they came one after the other (DGO-2989)
+for where in ("/", "/open/abc", "/index.html", "/rec/"):
+    got = c.get(where, follow_redirects=True)
+    check(got.status_code == 200 and got.headers.get("Content-Security-Policy") == "frame-src 'self'"
+          and b'http-equiv="Content-Security-Policy"' not in got.data, f"the page at {where}: its frame policy is a header")
+check("Content-Security-Policy" not in c.get("/js/core.js").headers, "…and only the page's")
 HOSTS["drive:8975"] = c
 
 
@@ -427,10 +443,27 @@ def main() -> int:
           "a body over the limit is refused before anything is trashed")
 
     # ── C30: mode=replace trashes nothing until the new copy is stored (DGO-2623) ──
-    global FREE_NAMES, RENAME_FAILS
+    global FREE_NAMES, RENAME_FAILS, TAKE_FAILS
     live = lambda name: [f for f in FILES.values() if f["name"] == name and not f.get("trashed")]  # noqa: E731
-    FREE_NAMES = True
+    FREE_NAMES, methods = True, rpc.METHODS
     try:
+        # DGO-4184: the engine trades the contents, so the file is the same file — a link sent before opens the new content
+        old = kept_file(c.put("/api/fs/content?path=/link.html", data=b"first", headers={"Content-Type": "text/html"}))["id"]
+        r = c.put("/api/fs/content?path=/link.html&mode=replace", data=b"second", headers={"Content-Type": "text/html"})
+        gone = [f["id"] for f in FILES.values() if f["name"] == "link.html" and f.get("trashed")]
+        check(r.status_code == 201 and kept_file(r).get("id") == old and BYTES[old] == b"second" and len(live("link.html")) == 1
+              and [BYTES[i] for i in gone] == [b"first"] and not live("link (2).html"),
+              "a replace keeps the file's id, so its link opens the new content, and the old content is in the trash")
+        TAKE_FAILS = True
+        try:
+            r = c.put("/api/fs/content?path=/link.html&mode=replace", data=b"third", headers={"Content-Type": "text/html"})
+        finally:
+            TAKE_FAILS = False
+        check(r.status_code >= 400 and BYTES[old] == b"second" and not live("link (2).html"),
+              "a trade that fails leaves the file and its link as they were, and the new copy in the trash")
+        # an engine that cannot (Google's): the old way, below
+        rpc.METHODS = tuple(m for m in rpc.METHODS if m != "take_content")
+        app.engines.invalidate()
         c.put("/api/fs/content?path=/c30.txt", data=b"first", headers={"Content-Type": "text/plain"})
         r = c.put("/api/fs/content?path=/c30.txt&mode=replace", data=b"second", headers={"Content-Type": "text/plain"})
         check(r.status_code == 201 and kept_file(r).get("name") == "c30.txt" and len(live("c30.txt")) == 1
@@ -456,7 +489,8 @@ def main() -> int:
               and not live("c30 (2).txt"),
               "C30: a rename that fails puts the old copy back under its name and the new one in the trash")
     finally:
-        FREE_NAMES = False
+        FREE_NAMES, rpc.METHODS = False, methods
+        app.engines.invalidate()
     r = c.post("/api/upload", data={"files": (io.BytesIO(b"abc"), "a.txt"), "folder": ""},
                content_type="multipart/form-data")
     check(r.status_code == 200 and r.get_json()["uploaded"][0]["name"] == "a.txt", "a small upload")

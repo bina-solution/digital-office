@@ -120,6 +120,7 @@
   };
   // the short names app.js reads
   window.t = t;
+  window.L = t;               // the name the shared question and failure words look for (bina-ui: bina-ask, bina-said)
   window.modName = modName;
   window.modDesc = modDesc;
   window.groupName = groupName;

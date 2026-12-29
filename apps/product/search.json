@@ -1,0 +1,20 @@
+{
+  "search": "search-source.v1",
+  "app": "product",
+  "title": { "he": "מוצרים", "en": "Products" },
+  "note": "What «מוצרים» gives «חיפוש» (DGO-4345): every item of every product — a line, a file, a link, a work item — by its text, its product and section, its pointer and its state; a result opens on its product's section. Handed to the search by app.json's contributes (the file, and the token its door asks for); the contract is apps/search/server/core.py's docstring.",
+  "sources": [
+    {
+      "id": "items",
+      "title": { "he": "פריטי המוצרים", "en": "Product items" },
+      "url": "http://product:8080/api/items",
+      "items": "data.items",
+      "fields": { "id": "{key}", "title": "{t}", "text": "{product_name} {section_name} {ref} {u} {state_he}", "at": "{at}" },
+      "link": { "module": "product", "route": "{product}/{section}" },
+      "audience": "office",
+      "auth": { "bearer": "SEARCH_TOKEN_PRODUCT" },
+      "every": 900,
+      "note": "office: «מוצרים»'s door reads every product to whoever is signed in to this DGO."
+    }
+  ]
+}

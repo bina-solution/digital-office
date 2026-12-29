@@ -155,6 +155,8 @@ select,input[type=month],input[type=date],input[type=number],input[type=text]{
   font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);
   border-radius:9px;padding:7px 9px;min-height:36px
 }
+/* a phone writes the month's whole name into the field, in its own language, and gives it no width for that */
+input[type=month]{min-width:11.5em}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:14px}
 .tabs a{padding:9px 14px;color:var(--muted);text-decoration:none;border-radius:9px 9px 0 0;font-weight:600}
 .tabs a.on{color:var(--accent-d);background:var(--surface);border:1px solid var(--line);border-bottom-color:var(--surface);margin-bottom:-1px}
@@ -185,12 +187,21 @@ td.num,th.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .day .h{font-weight:700;color:var(--accent-d);font-size:13px}
 .day.has{background:var(--accent-soft)}
 .day.empty{background:transparent;border-color:transparent;cursor:default}
+.list{list-style:none;margin:0;padding:0}
+.list li{padding:7px 0;border-bottom:1px solid var(--line)}
+.list li.row{align-items:center}
+.list li:last-child{border-bottom:0}
+.grow{flex:1;min-width:0}
+.list input,.grow input{width:100%}
+.list li.row input{flex:1;min-width:0;width:auto}
 .tot{font-size:15px}
 .tot b{font-size:18px}
 .msg{position:fixed;bottom:14px;inset-inline-start:50%;transform:translateX(50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:10px;box-shadow:var(--shadow-lg);z-index:5}
 .muted{color:var(--muted)}
 @media (max-width:600px){
   body{padding:10px 10px 40px}
+  .tabs{gap:2px}
+  .tabs a{padding:9px 7px;font-size:14px}
   th,td{padding:6px 5px;font-size:13px}
   .hide-sm{display:none}
 }

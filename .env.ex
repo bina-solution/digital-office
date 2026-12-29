@@ -145,6 +145,10 @@ EDGE_TRUSTED_PROXIES=
 TRAEFIK_WILDCARD_ENDPOINT=
 TRAEFIK_WILDCARD_USER=
 TRAEFIK_WILDCARD_SECRET=
+# The other names this edge answers, one certificate each, comma-separated: a former name of the office
+# (staging.example.com) and a linked office's tiles (<office>.console.<domain>). Add a name only once
+# `_acme-challenge.<name>` answers from the zone.
+TRAEFIK_WILDCARD_NAMES=
 
 
 # Portainer configuration
@@ -862,6 +866,10 @@ MACHINE_BASE_URL=machine.${DEPLOYMENT_DOMAIN}
 # newest rollback tag kept: `dgo machine prune`) is on without being listed; `-docker_prune_keep_rollback` turns it
 # off. Empty: that one only (DGO-2874).
 MACHINE_CLEANUP_ALLOWED_ACTIONS=
+# Which of the storage index's actions `POST /api/storage/apply` may run (DGO-4073): storage-rules.yaml's defaults
+# (image_remove, build_cache_prune, container_tmp_clean, dir_remove, volume_remove, sessions_archive), then each `id`
+# here turns one on and each `-id` off — e.g. `-dir_remove`. It holds through the link too. Empty: the defaults.
+MACHINE_STORAGE_ACTIONS=
 
 # Security («אבטחה», platform-base/security): who reaches the office and what it calls, with a built-in
 # fail2ban. Behind the office's sign-in like every app.
@@ -952,6 +960,34 @@ LOANS_API_TOKEN=
 # its own CLI needs none (loopback inside its container). Empty = only the CLI and an admin's screen write.
 # minted per office by scripts/env-secrets.py: 64 random hex characters
 CALENDAR_API_TOKEN=
+# product («מוצרים»): the bearer token a service reads the products with — «חיפוש» reads every item with it
+# (apps/product/search.json); its own CLI needs none (loopback inside its container). Empty = only the CLI and a
+# person signed in to the DGO read, and «חיפוש» finds no product's item.
+# minted per office by scripts/env-secrets.py: 64 random hex characters
+PRODUCT_API_TOKEN=
+# zooz («מטבע זוז», the coin): the linked DGO that keeps the coin's book, by the name `dgo link` says (this DGO then keeps
+# its own checked copy of it, signs it, and its wallets are the same wallets). Empty = this DGO keeps the book.
+ZOOZ_HOME=
+# zoozcoin.com (zooz's public page, DGO-4178), on the DGO that keeps the book: the name it is served at, and the names
+# sent on to it. Empty = zoozcoin.com, and www.zoozcoin.com sent on to it.
+ZOOZ_SITE_HOST=
+ZOOZ_SITE_WWW_HOST=
+ZOOZ_ORG_HOST=
+ZOOZ_ORG_WWW_HOST=
+# its sign-up code: empty = 019's own code by SMS or WhatsApp, through the sms-019 app (its key is that app's slot in
+# «סודות»); `simulate` keeps the code in the app and logs it — a throwaway's only, never a live DGO. ZOOZ_SMS_URL: where
+# sms-019 answers (empty = http://sms-019:8019). ZOOZ_CARDCOM_SIMULATE=1 answers the card page locally: a throwaway's only.
+ZOOZ_CODES=
+ZOOZ_SMS_URL=
+ZOOZ_CARDCOM_SIMULATE=
+# docs-morning-api-client («מורנינג»): which account of morning — sandbox (its trial account; nothing issued there is a real
+# document) or production — and who may approve a document on the real one: names, with commas. Empty = nothing is issued
+# there. The key itself is a row of «חיבורים ומפתחות», never a line here.
+DOCS_MORNING_ENV=sandbox
+DOCS_MORNING_APPROVERS=
+# accounting («הנהלת חשבונות»): which app issues the business's documents, when more than one here can (./dgo accounting
+# issuers names them). Empty = the only one there is.
+ACCOUNTING_ISSUER=
 # entities («ישויות», everyone the business works with): the bearer token a service — the documents' ledger, a flow —
 # calls its API with; its own CLI needs none (loopback inside its container). Empty = only the CLI and an admin's
 # screen answer.

@@ -1,0 +1,19 @@
+{
+  "checks": [
+    {"run": "tests/test_bootstrap_check.py", "he": "החיבור לשרת הקוד נוצר רק כשבטוח שהוא חסר"},
+    {"run": "tests/test_cancel_run.py", "he": "אפשר לעצור בדיקה שרצה"},
+    {"run": "tests/test_dispatch_workflow.py", "he": "אפשר להפעיל בדיקה בלי לשלוח קוד"},
+    {"run": "tests/test_list_runs.py", "he": "לכל בדיקה רואים על איזה קוד היא רצה"},
+    {"run": "tests/test_office_accounts.py", "he": "כל אדם בלשכה נכנס לשרת הקוד בשם שלו"},
+    {"run": "tests/test_publish_release.py", "he": "טיוטה של גרסה מתפרסמת פעם אחת"},
+    {"run": "tests/test_release_assets.py", "he": "הקבצים של הגרסה עולים בשלמותם"},
+    {"run": "tests/test_release_publish.py", "he": "פרסום גרסה שנכשל אפשר להמשיך"},
+    {"run": "tests/test_repo_settings.py", "he": "הגדרות של מאגר נשמרות נכון"},
+    {"run": "tests/test_update_repo.py", "he": "עדכון מאגר משנה רק את מה שביקשו"},
+    {"run": "tests/test_vault_cache.py", "he": "החיבור לגיטהאב לא עמוס בקריאות לכספת"},
+    {"run": "tests/test_webhooks.py", "he": "הודעה מגיטהאב מתקבלת רק אם היא אמיתית"},
+    {"run": "tests/test_write_pacing.py", "he": "הכתיבה לגיטהאב נשארת בתוך המגבלה שלו"},
+    {"run": "tools/repoindex-selfcheck.py", "he": "רשימת המאגרים נאספת מכל החשבונות"},
+    {"run": "tools/ui-selfcheck.mjs", "he": "המסך של הקוד מציג נכון"}
+  ]
+}

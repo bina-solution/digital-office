@@ -206,6 +206,9 @@ func TestAGivenAppIsAnsweredOverThePairAndNothingElseIs(t *testing.T) {
 	if a["alias"] != "phone" || a["app"] != "phone" || a["host"] != "phone.localhost" || a["port"] != float64(DoorBase+slot) {
 		t.Fatalf("the tile: %v", a)
 	}
+	if m, _ := a["module"].(map[string]any); m["id"] != "phone" {
+		t.Fatalf("the tile's module does not name it: %v", a)
+	}
 	accepted(t, body)
 
 	// …and the app answers there: where a tile opens it, as the office of the pair and as nobody else

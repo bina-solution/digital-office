@@ -42,6 +42,9 @@ local is_jibri = util.is_jibri;
 local is_healthcheck_room = util.is_healthcheck_room;
 
 local SECRET = os.getenv("MEET_RECORDER_WATCH_SECRET") or "";
+local lang = module:require "meet_language";
+local said = lang.said;
+local SOMEONE, RECORDER = "משתתף" .. lang.OR .. "Participant", "הקלטה" .. lang.OR .. "Recording";
 local DIR = (os.getenv("MEET_CAPTIONS_DIR") or "/var/lib/prosody/meet-captions"):gsub("/+$", "");
 local KEEP_DAYS = tonumber(os.getenv("MEET_CAPTIONS_KEEP_DAYS") or "") or 30;
 local NS = "http://jitsi.org/jitmeet";
@@ -54,10 +57,10 @@ lfs.mkdir(DIR);
 
 local function round1(x) return math.floor(x * 10 + 0.5) / 10; end
 
-local function name_of(occupant)
+local function name_of(room, occupant)
     local presence = occupant:get_presence();
     local nick = presence and presence:get_child_text("nick", "http://jabber.org/protocol/nick");
-    return (nick and nick ~= "") and nick or "משתתף";
+    return (nick and nick ~= "") and nick or said(SOMEONE, room);
 end
 
 local function words(text)
@@ -151,7 +154,7 @@ module:hook("muc-occupant-groupchat", function (event)
     if not rate or rate.second ~= second then rate = { second = second, n = 0 }; m.rate[occupant.nick] = rate; end
     rate.n = rate.n + 1;
     if rate.n > MAX_RATE then return; end           -- relayed, not written: a broken page cannot fill the disk
-    local name = name_of(occupant);
+    local name = name_of(room, occupant);
     m.people[name] = true;
     local key = occupant.nick .. "|" .. data.sid .. "|" .. math.floor(data.seq);
     local seg = m.segs[key];
@@ -192,7 +195,7 @@ module:hook("muc-broadcast-presence", function (event)
         room.meet_attendees = room.meet_attendees or {};
         local a = room.meet_attendees[occupant.nick] or {};
         local nick = stanza:get_child_text("nick", "http://jabber.org/protocol/nick");
-        a.name = (nick and nick ~= "") and nick or a.name or "משתתף";
+        a.name = (nick and nick ~= "") and nick or a.name or said(SOMEONE, room);
         a.captions = stanza:get_child_text("jitsi_participant_dgo_captions") or a.captions;
         room.meet_attendees[occupant.nick] = a;
         return;
@@ -230,7 +233,7 @@ local function recover()
                 if type(row) == "table" and row.k then
                     if not m.segs[row.k] then m.order[#m.order + 1] = row.k; end
                     m.segs[row.k] = { t = row.t, name = row.name, text = row.text, final = row.final };
-                    m.people[row.name or "משתתף"] = true;
+                    m.people[row.name or said(SOMEONE)] = true;
                     first = first and math.min(first, row.t) or row.t;
                     last = last and math.max(last, row.t) or row.t;
                 end
@@ -300,7 +303,7 @@ local function rooms_now()
                     people = people + 1;
                     if occupant.role == "moderator" then hosts = hosts + 1; end
                     local presence = occupant:get_presence();
-                    local nick = presence and presence:get_child_text("nick", "http://jabber.org/protocol/nick") or "משתתף";
+                    local nick = presence and presence:get_child_text("nick", "http://jabber.org/protocol/nick") or said(SOMEONE, room);
                     names[#names + 1] = nick;
                     captions[nick] = presence and presence:get_child_text("jitsi_participant_dgo_captions") or "none";
                 end
@@ -331,17 +334,18 @@ module:provides("http", {
             if not authorized(event.request) then return answer(event.response, SECRET == "" and 503 or 401, { error = "unauthorized" }); end
             local body = json.decode(event.request.body or "");
             if type(body) ~= "table" or type(body.node) ~= "string" or type(body.text) ~= "string" or body.text == "" or #body.text > 2000 then
-                return answer(event.response, 400, { error = "{node, text} with a text of at most 2000 characters" });
+                return answer(event.response, 400, { error = "{node, text, text_en?} with a text of at most 2000 characters" });
             end
             local sent = 0;
+            local text = body.text .. (type(body.text_en) == "string" and body.text_en ~= "" and #body.text_en <= 2000 and lang.OR .. body.text_en or "");
             for room in each_room() do
                 if jid_split(room.jid) == body.node then
                     for _, occupant in room:each_occupant() do
                         if not is_focus(occupant.nick) and not is_jibri(occupant) then
                             for real_jid in occupant:each_session() do
                                 room:route_stanza(st.message({ from = room.jid, to = real_jid, type = "groupchat" })
-                                    :tag("body"):text(body.text):up()
-                                    :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text("הקלטה"):up());
+                                    :tag("body"):text(said(text, room)):up()
+                                    :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text(said(RECORDER, room)):up());
                                 sent = sent + 1;
                             end
                         end

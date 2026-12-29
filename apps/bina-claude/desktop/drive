@@ -33,8 +33,10 @@ Rules it keeps (the second reader's findings on the first cut are why most of th
 """
 import calendar
 import contextlib
+import ctypes
 import fcntl
 import glob
+import hashlib
 import json
 import os
 import re
@@ -58,7 +60,12 @@ MAIN_LOG = os.path.join(APPDIR, "logs", "main.log")
 SINGLETON = os.path.join(APPDIR, "SingletonSocket")
 LOCK = os.path.join(HOME, ".bina-claude-drive.lock")
 LEFT = os.path.join(HOME, ".bina-claude-drive.left")   # the text this driver pasted and did not send (see left_text)
-Q_MAX = 14336     # the app's own cap on ?q=, compared with the ENCODED query (Hebrew grows ~6×)
+# The app's own two caps on a link that carries a text (read in its code, 2026-12-24): `searchParams.get("q")` — DECODED —
+# is cut at 14,336 characters, and a command line over 26,624 bytes has its link cut. The first was compared here with
+# the ENCODED text, six times as long in Hebrew: 8 of the 95 first messages of three days (6,500–9,200 characters)
+# were pasted for nothing, and a paste is what the app's stalled main process loses (DGO-3982).
+Q_MAX = 14336
+LINK_MAX = 25600         # …the link's own bytes, 1 KiB left for the rest of that command line
 DROP_WINDOW = 12  # the app waits ≤10 s for its view before it drops a link; a drop is logged by then
 DEADLINE = 150    # the whole call, lock included; the adapter gives it 200 s
 LANDED = 60       # how long an idle session with a transcript nobody wrote in shows that Return sent nothing (not_landed)
@@ -178,6 +185,12 @@ def app_env(proc="/proc"):
         if started > newest:
             best, newest = got, started
     return best
+
+
+def link_carries(text, q):
+    """Does the New page's link carry all of `text` (`q`: it, encoded)? (Q_MAX, LINK_MAX: the app counts characters as
+    JavaScript does, an emoji two.) What the box then holds is read back all the same, before anything is sent."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2 <= Q_MAX and len("claude://code/new?q=") + len(q) <= LINK_MAX
 
 
 def handed(url, path=None, timeout=5):
@@ -340,7 +353,7 @@ _tree = False   # desktop/tree, the app's accessibility tree read and pressed by
 def tree(op, **kw):
     """desktop/tree's answer, or None when the tree is not here (an office whose app has none open, a checkout the app's
     user cannot read): then every caller goes the pixel and clipboard way, as before. Asked once more per call at most."""
-    global _tree, _tree_answered, _tree_silent, _tree_late, _out_of_time
+    global _tree, _tree_answered, _tree_silent, _tree_late, _out_of_time, _asked_id
     if _tree is None:
         try:
             import importlib.machinery, importlib.util   # noqa: E401
@@ -360,6 +373,9 @@ def tree(op, **kw):
         # server answers one that came to it too late — nothing asked, nothing pressed — and the call ends on its clock
         _tree_late = _out_of_time = True
         return {"ok": False, "why": "late", **({"pressed": False} if op == "press" else {})}
+    if op in NAMED:                               # an act names itself, so that what became of it can be asked of the
+        kw.setdefault("id", os.urandom(16).hex())   # server when its answer is not heard (what_became)
+        _asked_id = kw["id"]
     a = _tree.ask(op, **kw) if _tree else None
     if _tree:                                     # a question was put: did it end with a word about the page?
         _tree_late = no_verdict(a)
@@ -381,6 +397,8 @@ def tree(op, **kw):
     return a
 
 
+NAMED = ("set_model", "set_effort", "set_folder")   # the acts whose question is given a name here (Send's: enter)
+_asked_id = None         # the name of the last such act this call asked of the tree
 _tree_answered = False   # the tree answered in this call (DGO-3491): covered_by then fails CLOSED when it goes silent
 _tree_silent = False     # …and it gave no answer to this call's LAST question (None, «bus», «app»)
 TREE_BACK_S = 60.0       # with this much of the call left or less, a tree gone silent is off for the rest of it, as
@@ -465,7 +483,8 @@ def app_unheard():
 def ends_late():
     """Is a start's refusal no verdict about the page — the tree's last word, the clipboard's, or the clock's (a
     verdict with too little of the call left for its undo is the clock's: UNDO_KEEPS)?"""
-    return _resumes and (_tree_late or _copy_silent or _out_of_time or left() < UNDO_KEEPS)
+    return _resumes and (_tree_late or _copy_silent or _out_of_time or _page_was_behind or _toast_behind
+                         or left() < UNDO_KEEPS)
 
 
 def out_of_time(step, keep):
@@ -549,10 +568,67 @@ def late_page(page, pos):
     # a link that names no page (page_of: None) has none to wait for
     while _filling and pid and left() > LINK_KEEPS and not dropped_since(pos):
         t = tree("state", page=pid)
-        if not (t and t.get("ok") and not t.get("page_ok")):
+        # a read the stalled app did not answer says nothing: the app's own log does — another page still up, and the
+        # link is waited for all the same (the HP 2026-12-24 11:05–11:07Z and 13:45–13:55Z, below: moved_away)
+        stalled = t and not t.get("ok") and re.search(r"read failed twice|atspi_error", str(t.get("why") or ""))
+        if not (t and t.get("ok") and not t.get("page_ok")) and not (stalled and focused(page) is False and not moved_away(page)):
             break
         time.sleep(0.5)
     return not dropped_since(pos)
+
+
+# this call's link (moved_away): (its page, the end of the app's log before it, the page of the link before it, was its
+# page up already?, when the driver last sent a start)
+_linked = None
+LINKED = os.path.join(HOME, ".bina-claude-drive.link")   # the page the last link named and when — an id, never a text
+LINK_LATE_S = 600.0      # a link this old is no longer coming up
+NEW_LATE_S = 1200.0      # …nor a session of the driver's own start (13.5 min from «Send» to its beginning, 2026-12-24 15:01Z)
+
+
+def last_link(page):
+    """The page the driver's last link to ANOTHER page named, if it may still be coming up late, and when it last sent a
+    start, if that one's own session may be; `page` is noted now. A page asked for again and again keeps the one
+    before it, with that one's own time (the reader)."""
+    was, at, new = None, 0.0, None
+    try:
+        with open(LINKED, encoding="utf-8") as f:
+            d = json.load(f)
+        was, at = (d["page"], float(d["at"])) if d["page"] != page else (d.get("was"), float(d.get("was_at") or 0.0))
+        if not 0 <= time.time() - at < LINK_LATE_S:
+            was, at = None, 0.0
+        new = float(d.get("new") or 0.0)
+        new = new if 0 <= time.time() - new < NEW_LATE_S else None
+    except (OSError, ValueError, KeyError, TypeError):
+        was, at = None, 0.0
+    try:
+        with open(os.open(LINKED, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump({"at": time.time(), "page": page, "was": was, "was_at": at, "new": new}, f)
+    except OSError:
+        pass
+    return was, new
+
+
+def start_sent():
+    """A start's «Send» is pressed: noted beside the last link, from before the press — its session, shown when it begins,
+    is the driver's own (moved_away). Noted by the press alone: the New page is opened for other things too (the reader)."""
+    try:
+        with open(LINKED, encoding="utf-8") as f:
+            d = json.load(f)
+        with open(os.open(LINKED, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump({**d, "new": _sent_at}, f)
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def born_since(sid, at):
+    """Did the app make this session after `at`? By its own record; one it has not written, or cannot be read: no."""
+    for p in glob.glob(os.path.join(os.path.dirname(RECORDS), glob.escape(sid) + ".json")):
+        try:
+            with open(p, encoding="utf-8") as f:
+                return float(json.load(f)["createdAt"]) / 1000 >= at
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    return False
 
 
 _filling = False   # this call puts a text in a composer after its link (new, send): only such a call waits in late_page
@@ -561,6 +637,101 @@ _filling = False   # this call puts a text in a composer after its link (new, se
 def filling():
     global _filling
     _filling = True
+
+
+# A START THE APP HAS NOT BEGUN YET (DGO-3982). «Send» on the New page is the page's own work first: the app writes
+# «LocalSessions.start» only once it gets to it — 33 s after the press in the median, 101 s and 278 s twice (the HP,
+# 2026-12-24, 11 presses). A link followed in that time replaces the page, and the start with it: two of the eleven, their
+# next link 59 s and 128 s after the press, never became conversations — the message was gone, answered «not-confirmed».
+# So a press is noted (when, and where the app's log stood — never a word of the text), and no link is followed until the
+# log says the start began, or START_HOLD_S passed.
+SENT = os.path.join(HOME, ".bina-claude-drive.sent")
+START_HOLD_S = 300.0     # the longest a pressed start is held to be still coming
+START_SETTLE_S = 10.0    # …and once begun, its message's own line is waited for this long (not every start writes one)
+START_WAIT_S = 6.0       # a call waits this long for it, the app's hand held: then «locked», and its caller asks again
+START_KEEPS = 95.0       # …and never into the time of a start's own steps
+START_BEGAN, START_SAID = b"LocalSessions.start:", b"Sending message to session"
+# …and one the app HAS begun is read on for past the call's time, its hand long free: the HP, 2026-12-24, 8 starts ended
+# «not-confirmed», 4 of them begun by then — one session was on the screen 12 s after its sender had read that it failed.
+READ_ON_S = 35.0         # the call ends itself at DEADLINE + this (185 s), under the 200 s of its caller
+
+
+_sent_at = 0.0           # when this call last noted a press of a start's «Send» (start_sent)
+_sent_log = None         # …and where the app's log stood before it (has_begun)
+
+
+def note_sent(pos):
+    """«Send» is pressed on the New page now: `pos`, the end of the app's log before it. Noted BEFORE the press — a
+    driver that ends in the middle of one leaves the note — and taken back where nothing was pressed (unsent)."""
+    global _sent_at, _sent_log
+    _sent_at, _sent_log = time.time(), pos
+    try:
+        with open(os.open(SENT, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump({"at": time.time(), "log": pos}, f)
+    except OSError:
+        pass
+
+
+def unsent():
+    try:
+        os.unlink(SENT)
+    except OSError:
+        pass
+
+
+def start_pending():
+    """Seconds since a start was sent that the app has not begun yet, else None (the note is dropped with it)."""
+    try:
+        with open(SENT, encoding="utf-8") as f:
+            j = json.load(f)
+        age, pos = time.time() - float(j["at"]), int(j["log"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if 0 <= age < START_HOLD_S:
+        try:
+            with open(MAIN_LOG, "rb") as f:
+                f.seek(pos if pos <= os.path.getsize(MAIN_LOG) else 0)   # (a log begun anew since: all of it)
+                log = f.read()
+        except OSError:
+            log = b""
+        began = log.find(START_BEGAN)
+        if began < 0:
+            return age
+        if log.find(START_SAID, began) < 0 and age_of_line(log, began) < START_SETTLE_S:
+            return age
+    unsent()
+    return None
+
+
+def has_begun():
+    """Does the app's log say that a conversation began since this call's own «Send»? (Its line names none: a person's
+    own counts too — the cost is a longer reading.) No, where it cannot be read."""
+    try:
+        with open(MAIN_LOG, "rb") as f:
+            f.seek(_sent_log if _sent_log <= os.path.getsize(MAIN_LOG) else 0)
+            return START_BEGAN in f.read()
+    except (OSError, TypeError):
+        return False
+
+
+def age_of_line(log, at):
+    """How long ago the app wrote the line that holds `at` (its local time); long ago when it does not say."""
+    line = log[log.rfind(b"\n", 0, at) + 1:at].decode("utf-8", "replace")
+    try:
+        return time.time() - time.mktime(time.strptime(line[:19], "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return START_SETTLE_S
+
+
+def held_by_start():
+    """Why the page may not be replaced now: a start sent before is not begun yet (the note above), waited for while
+    this call has the time. None: it may."""
+    age, until = start_pending(), time.monotonic() + START_WAIT_S
+    while age is not None and left() > START_KEEPS and time.monotonic() < until:
+        time.sleep(0.5)
+        age = start_pending()
+    return None if age is None else (f"a conversation sent {age:.0f} s ago has not begun in the app yet, and another page "
+                                     f"would drop it; nothing was sent — send again in a moment")
 
 
 def delivered_link(url, want=None):
@@ -576,8 +747,14 @@ def delivered_link(url, want=None):
     t = tree("state", page=page) if page not in (None, "null") else None
     if page not in (None, "null") and (prompt_ready(page) or (t and t.get("page_ok") and focused(page) is not False)):
         return True                               # the tree shows this very page and its composer (DGO-3301)
+    held = held_by_start()                        # (a start asked this before it noted its own text)
+    if held:
+        sys.exit(out(False, code="locked", error=held))
+    global _linked
+    before, new = last_link(page)                 # what the driver itself asked for before this: it may come up late
     while left() > DROP_WINDOW + 30:
         pos = log_end()
+        _linked = (page, pos, before, page not in (None, "null") and focused(page) is True, new)
         until = time.monotonic() + DROP_WINDOW
         link(url)
         r = tree_ready(page, pos, until, want)
@@ -714,13 +891,321 @@ def window():
     return found[0]
 
 
+# NO KEY AND NO CLICK GOES INTO A PAGE THAT IS BEHIND ON ITS OWN WORK (DGO-3982, 2026-12-24). The app kills its page
+# and loads it again when the page does not acknowledge an INPUT EVENT in time: its kill begins at Electron's
+# «unresponsive» event and nowhere else (read in its own code, resources/app.asar: on("unresponsive") → «Main webview
+# is unresponsive, will kill it»), and that event is the browser side's wait for the page's answer to a key, a click
+# or a pointer move running out. Reads and acts by name (the tree) are no input events and start nothing. On the HP,
+# 2026-12-24 01:58:56Z, the tree had read the box («5889 characters, «Send» shown»: a verdict, so app_unheard was
+# false), fill pressed select-all and copy to read it once more its own way, and at 01:59:22Z the app killed the
+# page — whose main thread, two minutes earlier, had been on a processor 1.3 s of 30 and queued for one the other 29,
+# while the app's main process answered the tree's reads in 72 ms each: the tree's speed says nothing of the page.
+# So the page itself is looked at before any key or click: its main thread's schedstat (seconds on a processor,
+# seconds queued for one). Busy or queued PAGE_BEHIND of every look for PAGE_BEHIND_S on end: behind — it will not
+# acknowledge a key soon, and none is pressed (PageBehind, a refused click as any other: Covered). A page working
+# off a burst passes at a later look; a free look is kept PAGE_FREE_KEPT_S, so a run of keys looks once. A page
+# nobody can look at (no such process, no /proc, no display — a test's) is pressed as before. After Send's press
+# nothing is refused: its answer stands. Whatever the processors are busy with, a page that is behind gets no key
+# and one that is not gets it at once.
+# WHAT A REFUSED KEY MUST NOT LEAVE BEHIND (the second reader): the driver's record of a text is written only once
+# the gate has let that text's paste through — a paste's caller looks itself, with the clipboard already set, writes
+# the record, and its keys follow with no second look (keys_looked: that one press only); a draft that may be the
+# owner's is never left selected — the End after this call's own select-all is never refused, and a paste refused
+# over a text that is not known to be the driver's own presses it (his next key would replace a selected draft);
+# and the looks of one call wait PAGE_WAITS_S in all: after that a page not free at a look is behind at once.
+# WHAT THE COUNTERS ALONE DID NOT SEE (2026-12-24 07:32:57Z: a page killed 15 s after a paste this gate let through).
+# The kernel adds a thread's time «queued for a processor» only at the moment it gets one: a thread that waits a
+# WHOLE look shows nothing at all in that look, and reads as free — the worst a page can be, read as the best. On the
+# HP that morning, 24 looks in a row (/proc alone): the page's main thread stood asking for a processor (state R) at
+# 23 of them, was on one 0–23 % of a look, and one look read «on 4 %, queued 20 %»: free by the counters. So a look
+# is free only when, besides the counters, the thread is ASLEEP (state S: nothing to do) at both its ends — R (on a
+# processor or asking for one) or D (held by the disk) at either is a page with work it has not done.
+# With the thread asleep at the look's end its counters are whole — every wait inside the look was added when it ran —
+# so such a look says what it seems to: the page had nothing to do for half of it, and is idle now.
+# Each verdict and each key or click made is a line in INPUTS (the time, the look's numbers, the keys' names, a
+# paste's length — never a text): what a kill of the page is read against — that morning's keys had to be inferred
+# from the tree's rows. A free look is written with the key it let through, AFTER that key went out: nothing but the
+# key itself stands between the look and the press.
+# BEFORE A LONG PASTE, THE APP'S MAIN PROCESS TOO (2026-12-24 19:22:35Z and 19:41:42Z: two pages killed after a paste into a
+# page that was asleep and idle). It is the main process that waits for the page's answer: one that stands still itself hears
+# it late, or begins its 15 s again when it wakes. Of the day's ten long pastes, the main process had stood still 23, 40 and
+# 42 s of the minute BEFORE the three that ended in a kill, and 0–11.5 s before the seven that landed. The app writes each such
+# stall in its own log as it ends: their sum over the last minute is read there. No waiting on it — a minute is longer than a
+# call may stand between what it read and its key: refused at once, and the line asks again. For a long paste ALONE (the
+# reader): a short one above the limit was never measured, so it goes as before; and the keys that take the driver's own
+# text back out must go in when they can — a text left in a box is a message lost.
+STALL_IN, STALL_MOST_S, LONG_PASTE = 60.0, 18.0, 1000
+STALL_LINE = re.compile(rb"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) .*\[event-loop-stall\] main process blocked for (\d+)ms", re.M)
+PROC = "/proc"
+PAGE_LOOK_S, PAGE_BEHIND, PAGE_BEHIND_S, PAGE_FREE_KEPT_S, PAGE_WAITS_S = 0.25, 0.5, 3.0, 1.5, 10.0
+_page_look = None            # the last free look's numbers, for the line of the key it lets through
+INPUTS = os.path.join(HOME, ".bina-claude-drive.inputs")
+INPUTS_MAX = 256 * 1024
+KEY_NAMES = ("ctrl+a", "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+l", "End", "Home", "Return", "Escape", "Tab", "shift+Tab",
+             "BackSpace", "Delete", "Up", "Down", "space")
+_clip_len = None             # the length of what this call last put on the clipboard (a paste's line in INPUTS)
+_page_stat = None            # the schedstat file of the shown page's main thread; False: looked for, none
+_page_free_at = None         # when a look last found the page free (the clock's monotonic time)
+_page_was_behind = False     # this call refused a key or a click for a page behind: no verdict about the box (ends_late)
+_toast_behind = False        # a toast stayed up over the box for a page behind: what is read there next is no verdict
+#                              either — until a fill reads and fills the box all the same (fill)
+_page_waited = 0.0           # what this call's looks waited on a page that was not free, in all (PAGE_WAITS_S)
+_selected = False            # a select-all of this call's stands in the box: the End that collapses it is never refused
+_looked = False              # the next press — that one only — was looked for by its caller (keys_looked)
+
+
+def find_page_stat():
+    """The schedstat file of the main thread of the app's shown page: among the app's own page processes (a command
+    line with --type=renderer, a binary named for the app) the one holding the most memory — the page that shows; the
+    app's other pages are small. None where there is none, or no display (no app of this drive to press)."""
+    if not os.environ.get("DISPLAY"):
+        return None
+    best = None
+    try:
+        pids = [d for d in os.listdir(PROC) if d.isdigit()]
+    except OSError:
+        return None
+    for pid in pids:
+        base = os.path.join(PROC, pid)
+        try:
+            with open(os.path.join(base, "cmdline"), "rb") as f:
+                if b"--type=renderer" not in f.read():
+                    continue
+            if "claude" not in os.path.basename(os.readlink(os.path.join(base, "exe"))).lower():
+                continue
+            with open(os.path.join(base, "statm")) as f:
+                held = int(f.read().split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        if best is None or held > best[0]:
+            best = (held, os.path.join(base, "schedstat"))
+    return best[1] if best else None
+
+
+def page_schedstat():
+    """(seconds on a processor, seconds queued for one, whose) of the shown page's main thread, or None. A page that
+    went away (the app loaded it anew) is looked for once more."""
+    global _page_stat
+    for _ in range(2):
+        if _page_stat is None:
+            _page_stat = find_page_stat() or False
+        if _page_stat is False:
+            return None
+        try:
+            with open(_page_stat) as f:
+                on, queued = f.read().split()[:2]
+            return int(on) / 1e9, int(queued) / 1e9, _page_stat
+        except (OSError, ValueError):
+            _page_stat = None
+    return None
+
+
+def page_state(whose):
+    """The scheduler's state of the thread whose schedstat file `whose` is — R: on a processor or asking for one; S:
+    asleep, nothing to do; D: held by the disk — or None where it cannot be read. Only of the file this drive itself
+    found (_page_stat): another's is nobody's to read here."""
+    if not whose or whose != _page_stat:
+        return None
+    try:
+        with open(os.path.join(os.path.dirname(whose), "stat")) as f:
+            return f.read().rsplit(")", 1)[1].split()[0]     # (the name before it may hold spaces and brackets)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def input_row(**row):
+    """A line in INPUTS — a verdict of the look, or a key or click made: numbers and fixed names, never a text. The
+    file is its user's own (0600); past INPUTS_MAX the older half goes first. Never a call's failure."""
+    try:
+        try:
+            if os.path.getsize(INPUTS) > INPUTS_MAX:
+                with open(INPUTS, "rb") as f:
+                    kept = f.read()[-INPUTS_MAX // 2:]
+                fd = os.open(INPUTS + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(kept[kept.find(b"\n") + 1:])
+                os.replace(INPUTS + ".new", INPUTS)
+        except FileNotFoundError:
+            pass
+        fd = os.open(INPUTS, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "call": os.getpid(), **row})
+                    + "\n")
+    except Exception:                             # noqa: BLE001 — a log's line, never a call's failure
+        pass
+
+
+def main_stalled():
+    """How many seconds of the last STALL_IN the app's main process stood still, by its own log. 0.0 where it says nothing."""
+    try:
+        with open(MAIN_LOG, "rb") as f:
+            f.seek(max(0, os.path.getsize(MAIN_LOG) - 524288))
+            tail = f.read()
+    except OSError:
+        return 0.0
+    now, total = time.time(), 0.0
+    for at, ms in reversed(STALL_LINE.findall(tail)):   # (the newest first: what is older than a minute ends it)
+        try:
+            age = now - time.mktime(time.strptime(at.decode(), "%Y-%m-%d %H:%M:%S"))
+        except (ValueError, OverflowError):
+            continue
+        if age > STALL_IN:
+            break
+        total += int(ms) / 1000 if age > -5 else 0   # (a line of a clock set back since: not this minute's)
+    return total
+
+
+def main_behind(text):
+    """Why a paste of `text` may not be made now for the app's main process (the note above), or None."""
+    stood = main_stalled() if len(text) >= LONG_PASTE else 0.0
+    if stood <= STALL_MOST_S:
+        return None
+    input_row(look="main", stood=round(stood, 1), chars=len(text))
+    return ("the app's page is behind on its own work (the app's main process stood still %.0f s of the last minute): a long "
+            "paste would not be acknowledged in time, and the app kills a page that does not — nothing is pressed" % stood)
+
+
+def paste_behind(text):
+    """page_behind(), asked by a caller about to paste `text`: the main process first, the page's own look then, and its
+    window in front last — a look of a hundredth of a second, all that stands between the page's look and the keys."""
+    global _page_was_behind
+    why = main_behind(text)
+    if why:
+        _page_was_behind = True
+        return why
+    return page_behind() or not_in_front()
+
+
+def page_behind(toast=False):
+    """Why no key and no click may go into the app's page now (the note above), or None: free, or nobody can tell.
+    `toast`: its caller goes on without the click, a toast left up — marked as that (_toast_behind), not as a key of
+    the call's refused."""
+    global _page_free_at, _page_was_behind, _page_waited, _toast_behind, _page_look
+    if _page_free_at is not None and time.monotonic() - _page_free_at < PAGE_FREE_KEPT_S:
+        return None
+    began = time.monotonic()
+    end, share, first, states = began + PAGE_BEHIND_S, None, None, ""
+    while True:
+        a, t = page_schedstat(), time.monotonic()
+        if a is None:
+            return None
+        was = page_state(a[2])
+        time.sleep(PAGE_LOOK_S)
+        now = page_state(a[2])                    # BEFORE the counters: asleep here, every wait it had is in them
+        b, wall = page_schedstat(), time.monotonic() - t
+        if b is None:
+            return None
+        if first is None:
+            first = time.monotonic()              # (the first look is no wait, however long the clock made it)
+        if b[2] == a[2] and wall > 0 and b[0] >= a[0] and b[1] >= a[1]:   # (else: another page by now — looked at again)
+            share = ((b[0] - a[0]) + (b[1] - a[1])) / wall
+            # asleep at both ends of the look, or not read («?»): a thread that waits a whole look counts nothing
+            states = (was or "?") + (now or "?")
+            if share < PAGE_BEHIND and not states.strip("S?"):
+                _page_free_at = time.monotonic()
+                _page_waited += _page_free_at - first
+                _page_look = {"share": round(share, 2), "states": states, "s": round(_page_free_at - began, 1)}
+                return None
+        if time.monotonic() >= end or left() <= 0 or _page_waited + (time.monotonic() - first) >= PAGE_WAITS_S:
+            _page_waited += time.monotonic() - first
+            if toast:
+                _toast_behind = True
+            else:
+                _page_was_behind = True
+            took = time.monotonic() - began
+            if share is None:
+                seen = "the app was loading it anew: no one page process stood for a look"
+            elif share >= PAGE_BEHIND:
+                seen = ("its main thread was busy or queued for a processor %d%% of its last look, and no look in "
+                        "the %.1f s found it free" % (round(min(share, 1.0) * 100), took))
+            else:
+                seen = ("its main thread had work it had not done at an end of its last look (state %s: R asks for a "
+                        "processor, D is held by the disk), and no look in the %.1f s found it free" % (states, took))
+            input_row(look="behind", share=None if share is None else round(share, 2), states=states,
+                      s=round(took, 1), toast=bool(toast))
+            return ("the app's page is behind on its own work (%s): it would not acknowledge a key in time, and the "
+                    "app kills a page that does not — nothing is pressed" % seen)
+
+
+# NO KEY, NO CLICK AND NO «SEND» WHILE ANOTHER WINDOW IS IN FRONT (DGO-3982; the HP, 2026-12-26 21:50:18–22:39:10Z).
+# `xdotool windowactivate --sync` waits 15 s for its window to come to the front, and then types ALL THE SAME, into whatever
+# is there. The app's file chooser had opened and attach() had not seen it; a modal dialog cannot be passed: for 49 minutes
+# every paste, select-all and BackSpace went into its location box, each 16 s late; no menu of the page opened; «Send»
+# pressed by name answered that it was made and began nothing — and the tree, reading the page behind it, saw nothing up.
+# So the window a key is meant for is SEEN in front first. When it is not, nothing is pressed (NotInFront: a refusal as
+# PageBehind is — nothing went in, and it says nothing of the page). Where nobody can tell — no display, no window
+# manager, a test's — it is as it was.
+FRONT_S = 3.0            # how long the window manager is given to bring it there
+
+
+def in_front():
+    """The id of the window in front, a number; None when nobody can tell."""
+    w = run("xdotool", "getactivewindow").stdout.decode().strip()
+    return int(w) if w.isdigit() and int(w) else None
+
+
+def not_in_front(w=None, mark=True):
+    """Why no key may go to window `w` (this call's own: a pop-out's, else the app's main one) now, or None. A file chooser the
+    driver itself opened, up only now, is closed on the spot (chooser_over). `mark`: False for a caller that goes on without
+    the press: the call's own refusals are then not read as a page behind."""
+    global _page_was_behind, _covered
+    try:
+        w = w or _win or (app_window(patience=0.0, viewable=False) or (None,))[0]
+        front = in_front() if w else None
+        if front is None or front == int(str(w), 0):
+            return None
+        if str(front) in choosers():
+            why = chooser_over()
+            if why:
+                _page_was_behind, _covered = _page_was_behind or mark, True
+                return why
+        run("xdotool", "windowactivate", str(w))   # (never --sync: it waits 15 s for what a modal dialog will not give)
+        end = time.monotonic() + FRONT_S
+        while time.monotonic() < end:
+            time.sleep(0.1)
+            front = in_front()
+            if front is None or front == int(str(w), 0):
+                return None
+        name = run("xdotool", "getwindowname", str(front)).stdout.decode(errors="replace").strip()[:40]
+    except Exception:                             # noqa: BLE001 — a look that fails is never what ends a call
+        return None
+    _covered = True                                # (a window does not pass as a page does: free_again)
+    _page_was_behind = _page_was_behind or mark    # (no verdict about the page or its box, as a page behind: ends_late)
+    input_row(look="covered")
+    return "another window («%s») stands in front of the app and does not make way — nothing is pressed" % name
+
+
+def keys_looked():
+    """The look of the next press — that press only — was its caller's own: page_behind() said None just before, and
+    what the caller wrote between its look and its keys (the record's note) must not be left written by a refusal."""
+    global _looked
+    _looked = True
+
+
 def press(*keys, settle=0.3):
     """Keys, in order (the app takes them in the order sent); then `settle` for what reads the app's answer OUTSIDE its
-    key queue — the clipboard. A read that re-asks with patience may settle shorter (DGO-3302)."""
-    run("xdotool", "windowactivate", "--sync", _win or window(), "key", *keys)   # a pop-out's own window (DGO-3303)
+    key queue — the clipboard. A read that re-asks with patience may settle shorter (DGO-3302). None goes into a page
+    that is behind (page_behind): PageBehind — but for the End that collapses this call's own select-all, and where
+    its caller looked itself (keys_looked)."""
+    global _selected, _looked
+    looked, _looked = _looked, False
+    w = _win or window()                          # a pop-out's own window (DGO-3303)
+    free = pressed or looked or (_selected and keys == ("End",))
+    why = None if free else page_behind()
+    if why:
+        raise PageBehind(why)
+    why = None if free else not_in_front(w)
+    if why:
+        raise NotInFront(why)
+    run("xdotool", "windowactivate", "--sync", w, "key", *keys)
+    input_row(keys=[k if k in KEY_NAMES else "other" for k in keys], clip=_clip_len if "ctrl+v" in keys else None,
+              look=_page_look)
+    _selected = keys[-1:] in (("ctrl+a",), ("ctrl+c",)) and "ctrl+a" in keys   # (a paste or an End leaves none)
     time.sleep(settle)
 
 
+_sending_model = None   # the name of the model a start chose: enter's press checks the page still shows it
 _sending = None   # the message this call is about to send (new, send, send_popout): enter's press checks the box holds it
 
 
@@ -735,6 +1220,35 @@ ENTER_KEEPS = 70.0   # what such an ask leaves of the call: the app's record of 
 # ends 15 s before the 200 s the adapter gives the call (the model's step is not kept for: the reader). Later than
 # that an unheard press stays «unknown», as it was.
 OUTCOME_S, OUTCOME_KEEPS, OUTCOME_KEEPS_NEW = 8.0, 27.0, 42.0
+OUTCOME_ASKS = 3     # how often a server still at that question («busy») is asked what became of it
+
+
+def what_became(t, keep):
+    """An ACT the server was asked and did not answer inside its asker's wait («unknown»: it may still be at it): what
+    became of THAT question, asked of the server by the name the question was given (tree(): NAMED; tree.outcome), as
+    Send's press is asked about (enter). The server takes one question at a time, so this one is read the moment
+    that one is answered, and what it gives is the act's own answer, as if it had been heard: nothing is pressed for
+    it and nothing is asked of the app. Asked while the call keeps `keep` behind the ask, OUTCOME_ASKS times at most
+    (a server still at the act says «busy»); whatever is not its own answer to that very question leaves «unknown»
+    as it was.
+    The HP, 2026-12-24 05:18:07Z: a set_model of 113 calls took 24.1 s of an app whose main process stood blocked
+    30–70 s of every minute (its own log), and was answered «set» 0.1 s after its asker's 24 s — «the model Opus 5.5
+    could not be set (unknown)», and the start ended there: its folder, its model and its text for nothing
+    (DGO-3982)."""
+    global _tree_late
+    asks, ask_id = 0, _asked_id                   # (the name of the act just asked: the next ask names its own)
+    while (ask_id and t and not t.get("ok") and t.get("why") == "unknown" and asks < OUTCOME_ASKS
+           and left() >= keep + OUTCOME_S + 4.0):   # (the tree's client waits its question's time and 4 s more)
+        asks += 1
+        was = tree("outcome", of=ask_id, timeout=OUTCOME_S)
+        if was and was.get("ok") and isinstance(was.get("was"), dict):
+            _tree_late = no_verdict(was["was"])   # the act's own answer is the last word about the page, not this ask's
+            return was["was"]
+        if not (was and was.get("why") == "busy"):
+            break                                 # no such question, no server: nobody can say what became of it
+    if asks:
+        _tree_late = True                         # still «unknown»: nothing was said about the page, whatever the
+    return t                                      # ask about it answered (tree() read ITS answer)
 
 
 def enter(sid=None):
@@ -750,12 +1264,16 @@ def enter(sid=None):
     # (a start that leaves what it reached asks more often, and down to what the press itself needs: keeps, DGO-3982)
     asks = SEND_ASKS if _resumes else PRESS_ASKS
     for n in range(asks):
+        why = not_in_front() if _tree and not _win else None   # a press by name is answered «made» there too, and begins nothing
+        if why:                                   # (an ask before this one was answered «not pressed»: `again` below)
+            return f"«Send» was not pressed: {why}; nothing was sent — try again"
         # asked with PRESS_ASK_S of wait, not the tree's bare 4 s: the server reads the page, the box and its row before
         # it presses — 8.7 s on the HP 2026-12-23 07:55:17Z, when its answer («timeout from dbind», nothing pressed)
         # left after the 4 s and was read here as «unknown»: the message rested in the box, never to be sent again
         ask_id = os.urandom(16).hex()             # this question's own name: what became of it can be asked (below)
         t = tree("press", name="Send", page=pid_of(sid), timeout=PRESS_ASK_S, id=ask_id,
-                 **({"text": text} if text is not None else {})) if _tree else None
+                 **({"text": text} if text is not None else {}),
+                 **({"model": _sending_model} if _sending_model and not sid else {})) if _tree else None
         if t and not t.get("ok") and t.get("why") == "unknown" and left() >= (OUTCOME_KEEPS if sid else OUTCOME_KEEPS_NEW):
             # not heard in its wait: the server is asked what became of THAT question, and says it the moment it has
             # answered it — 08:19:39Z the same day, 16.7 s of reads and nothing pressed, read here as «may have been
@@ -772,6 +1290,9 @@ def enter(sid=None):
         time.sleep(0.4)
     if t and t.get("why") in ("page", "window"):  # another page — or, for a pop-out, not its window (DGO-3303)
         return "the app shows another page than this session; nothing was sent — try again"
+    if t and t.get("why") == "model":
+        return (f"the page no longer shows the model chosen for this message ({_sending_model}); nothing was sent on "
+                "another — try again")
     if t and t.get("why") == "text":
         return "the composer does not hold this message as it was typed; nothing was sent — try again"
     if not (t and (t.get("ok") or t.get("why") == "unknown")):
@@ -783,11 +1304,14 @@ def enter(sid=None):
             ok_return = why.startswith("no button") and covered_by() is None
             # (…and a start that goes on from the page an earlier call left opened no link: the focus is where that call
             # left it — a menu's button, the model's: `_went_on`, the reader of DGO-3982)
-            if ok_return and (_closed_menu or _went_on):   # a menu closed by its button holds the focus: Return would reopen it —
+            if ok_return and (_closed_menu or _went_on or _focus_unread):   # a menu closed by its button holds the focus: Return would reopen it —
                 f = tree("focus", page=pid_of(sid))   # the box focused by name and read first (the fourth reader)
                 ok_return = bool(f and f.get("ok") and f.get("focused"))
             if not ok_return:
                 return f"«Send» could not be pressed by name ({why[:120]}); nothing was sent — try again"
+        behind = page_behind() or not_in_front()  # asked BEFORE `pressed` is set: a Return that is not pressed must
+        if behind:                                # never read «a key was pressed» (DGO-3982)
+            return f"«Send» was not pressed by name, and no Return goes in its place: {behind}; nothing was sent — try again"
         pressed = True
         forget_left()
         press("Return")
@@ -802,6 +1326,10 @@ _middle = None    # ((window, width, height), x): the main column's middle, meas
 
 class Covered(Exception):
     """A click on a place of the screen refused: something is up over it (DGO-3491)."""
+
+
+class PageBehind(Covered):
+    """A key or a click refused: the app's page is behind on its own work (page_behind, DGO-3982)."""
 
 
 # THE APP'S MODE CONFIRMATION (the conductor, DGO-3347's 3+1 trial 22:05–22:07Z; read from the app's own code,
@@ -826,6 +1354,10 @@ MODE_STEP = ("only its person can say yes, once, on his own screen: in Claude De
              "button → the office's folder (or «Open a folder» → the office's checkout); when the app asks «Bypass all "
              "permissions?» for that folder, its own yes in that dialog (the app keeps it for the account and the folder; "
              "with «Start from scratch» it asks every time)")
+
+
+class NotInFront(PageBehind):
+    """A key or a click refused: another window stands in front of the app (not_in_front, DGO-3982)."""
 
 
 class ModeUnconfirmed(Covered):
@@ -860,6 +1392,7 @@ def covered_by():
     if not o.get("ok"):
         return f"the screen could not be read ({o.get('why')}) — nothing clicked"
     if o.get("dialog"):
+        note_dialog(time.time())                  # the next call looks before it types (dialog_over)
         return "a dialog is up over the app («" + "», «".join(o["dialog"]) + "») — nothing clicked"
     if o.get("menu"):
         # its close is waited for as long as this call can give it (DGO-3979, the reader of 05958dcfe): asked with 4 s
@@ -873,10 +1406,54 @@ def covered_by():
     return None
 
 
+# A DIALOG THAT STANDS IS MET BEFORE ANYTHING IS TYPED (DGO-3982, DGO-4341). Read only at the first click, it refused a start
+# whose text the link had put in the box already: «left-in-composer», which the line types again six times and then gives
+# up — 90 starts on the HP, 2026-12-25 08:00 → 12-26 20:57Z. The call that meets one notes it; from then on every call asks
+# the tree first: one with a known way out is closed (tree KNOWN_DIALOGS) and the call goes on; under any other a START answers
+# «locked» with nothing typed, which the line asks again (a message to a session goes its way: it types into no box before
+# it has read the page, and its refusal goes back to its sender). With no note nothing is asked.
+DIALOG_NOTE = os.path.join(HOME, ".bina-claude-drive.dialog")   # when one was last seen; never what it says
+DIALOG_KEEPS = 60.0      # what the question about it leaves of the call
+DIALOG_FRESH_S = 300.0   # one last seen this long ago, on a screen that cannot be read since, keeps no start waiting
+
+
+def note_dialog(at):
+    """A dialog was seen over the app `at`, or (0) none is up any more. Never a call's failure."""
+    try:
+        write_json(DIALOG_NOTE, {"at": at} if at else {})
+    except OSError:
+        pass
+
+
+def dialog_over():
+    """Why a start may not type now, a dialog an earlier call met still standing over the app — or None."""
+    global _tree
+    at = read_json(DIALOG_NOTE).get("at")
+    if not at:
+        return None
+    # (never late in a call that waited for another: a server that must start first may take COVER_ASK_S, and what follows its
+    # refusal reads no clock — the reader)
+    d = tree("dismiss_dialog", timeout=8) if left() > COVER_ASK_S + DIALOG_KEEPS else None
+    if d and d.get("ok"):
+        note_dialog(0)
+        input_row(look="dialog", closed=bool(d.get("closed")))
+        return None
+    if d and d.get("dialog"):
+        note_dialog(time.time())
+        input_row(look="dialog", closed=False)
+        return "a dialog is up over the app («" + "», «".join(d["dialog"]) + "») — nothing was typed; try again in a moment"
+    _tree = None                                  # the call's first question, not answered, is no word that no tree is here:
+    if 0 <= time.time() - at < DIALOG_FRESH_S:    # what follows asks it anew, and never clicks blind (the reader)
+        return "a dialog stood over the app just now, and its screen could not be read — nothing was typed; try again in a moment"
+    return None
+
+
 COVER_ASKS = 8           # how often a screen that could not be read is read again (covered_by), a second apart
 COVER_KEEPS = 45.0       # …what the last of those asks leaves of the call: the click, the paste, the model, Send
 COVER_ASK_S = 48.0       # …and what ONE of them may cost: a server that ended is started afresh (tree.START_WAIT),
                          # then the read's own 6 s and a read's grace (the reader)
+_focus_unread = False    # a start's focus after a menu was not answered, and it went on (refocus): Return reads it first
+_ready_late = 0          # how many of this call's one-question Sends the app did not answer in time (send_ready)
 _closed_menu = False     # covered_by closed a menu in this call (DGO-3491): the focus is on that menu's button
 _was_effort = None       # …and the effort it showed, when this call changed it (DGO-3976): on every answer too
 _was = None              # the model the New page showed before this call changed it (DGO-3491): on every answer
@@ -893,10 +1470,18 @@ def click_composer():
     The window is raised before it is measured (its pixels are the screen's: a window over it would be measured). A
     window that cannot be read is clicked in its middle, as before, and measured again at the next click: a miss is
     never kept (the second reader). Nothing is clicked while a menu or a dialog is up over it (covered_by)."""
-    global _middle
+    global _middle, _selected
     why = covered_by()
     if why:
         raise Covered(why)
+    # a click is an input event as a key is (the note at page_behind) — looked at AFTER the screen was read, which can
+    # take its seconds: the look is the click's own (the second reader)
+    why = None if pressed else page_behind()
+    if why:
+        raise PageBehind(why)
+    why = None if pressed else not_in_front()
+    if why:
+        raise NotInFront(why)
     w = window()
     geo = dict(kv.split("=", 1) for kv in run("xdotool", "getwindowgeometry", "--shell", w).stdout.decode().split())
     key = (w, geo.get("WIDTH"), geo.get("HEIGHT"))
@@ -914,6 +1499,8 @@ def click_composer():
                   file=sys.stderr)
     run("xdotool", "windowactivate", "--sync", w, "mousemove", "--window", w,
         str(x), str(int(geo["HEIGHT"]) - 62), "click", "1")
+    input_row(click="composer", look=_page_look)
+    _selected = False        # (a click in the box collapses what was selected there)
     time.sleep(0.1)          # the keys that follow are queued after the click (X's own order); no clipboard waits on it
 
 
@@ -944,11 +1531,12 @@ def toasts_closed(most=8):
         if not box or not line or words_here == before:
             break
         before = words_here
-        if covered_by():                          # a menu or a dialog over it: nothing clicked (DGO-3491)
-            break
+        if covered_by() or (not pressed and page_behind(toast=True)):   # a menu or a dialog over it — or a page
+            break                                 # behind (the toast stays up): nothing clicked (DGO-3491, DGO-3982)
         w = window()
         run("xdotool", "windowactivate", "--sync", w, "mousemove", "--window", w,
             str(box[2] - 40), str(line["box"][1] + line["box"][3] // 2), "click", "1")
+        input_row(click="toast", look=_page_look)
         time.sleep(0.5)
         closed += 1
     if closed:
@@ -959,6 +1547,8 @@ def toasts_closed(most=8):
 def clip_set(data: bytes):
     """Own the clipboard. xclip stays alive to serve it: its output must not be captured (a captured
     pipe it holds open hangs the caller)."""
+    global _clip_len
+    _clip_len = len(data)                         # (its length alone, for a paste's line in INPUTS)
     subprocess.run(["xclip", "-i", "-selection", "clipboard"], input=data, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, timeout=10)
 
@@ -1027,6 +1617,7 @@ def hand_free():
     global _hand, _restore
     if _hand is None:
         return
+    _hung.clear()                                 # its files went with it, and none is taken out without the hand
     clipboard_again()
     _restore = None
     fcntl.flock(_hand, fcntl.LOCK_UN)
@@ -1072,19 +1663,87 @@ def _left_places():
     return {str(j.get("id") or NEW_PAGE): str(j.get("text") or "")} if "text" in j else {}
 
 
-def _left_keep(places, noted=None, at=None, was=None):
+#: WHAT A NOTE REPLACED MAY STILL REST IN THE BOX — AND THE RECORD KEPT ONLY THE NEWEST NOTE (DGO-3982). A start notes
+#: its text for the New page before its link, and a link fills only an EMPTY box. Ended with nothing read back (an app
+#: that answers no copy), the record named THAT call's text — which never got into the box — and the text that really
+#: rested there was in no record from the next call on: «a draft of the owner's» to every start after it, for as long
+#: as nobody emptied the box. The HP, 2026-12-24 00:45–03:58Z: the tree read the New page's box 16 times and 16 times
+#: it held another start's text (1,206 characters against a start of 6,211, three times running; two starts leaving
+#: theirs for each other, 1,209 and 6,241; from 02:45Z the pool's 136-character brief, against the next primings' own
+#: — the same brief with another mark — and against a start of 2,786). No start's link filled the box all night.
+#: So each place keeps a MARK of every text noted there before its newest one — a digest of its words and its length,
+#: never the words — until its box is seen without them: Return pressed there (forget_left), the box read holding
+#: exactly one text (earlier_gone, keep_left), or emptied by this driver and read empty (take_back). A box whose text
+#: has one of those marks holds this driver's own (ours_here): no person types a brief again letter for letter — and
+#: a text shorter than EARLIER_MIN is never told so (a word anyone might type). When a place's marks are full the
+#: OLDEST stays: later links filled nothing, so it is the one that rests — and the list is long, a mark is a line: a
+#: night of refused starts does not push out the one whose paste landed unseen (the reader). A mark kept for
+#: EARLIER_AGE_S is dropped, read or written.
+EARLIER_KEEP, EARLIER_MIN, EARLIER_AGE_S = 200, 24, 86400.0
+
+
+def mark_of(text):
+    """What the record keeps of a text noted before a place's newest one: a digest of its words (words()), never them."""
+    return hashlib.sha256(words(text).encode("utf-8", "replace")).hexdigest()[:32]
+
+
+def _left_earlier():
+    """{place: [{"h": mark, "n": characters, "at": seconds, "by": the call, "kept": seconds}]} — the texts this driver
+    noted for a place BEFORE the one its record names now and never saw leave that place's box (the note above), oldest
+    first: when and by which call each was noted, and since when it is kept as a mark."""
+    try:
+        with open(LEFT, encoding="utf-8") as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    e = j.get("earlier") if isinstance(j, dict) else None
+    if not isinstance(e, dict):
+        return {}
+    young = time.time() - EARLIER_AGE_S           # (a mark that does not say since when it is kept stays)
+    return {str(k): [m for m in v if isinstance(m, dict) and isinstance(m.get("h"), str)
+                     and not (isinstance(m.get("kept"), (int, float)) and m["kept"] < young)]
+            for k, v in e.items() if isinstance(v, list)}
+
+
+def left_earlier(sid):
+    """The marks of the texts noted for this place (a session's composer, the New page's for `sid` None) before its
+    newest one, which may still rest in its box ([] when none)."""
+    return _left_earlier().get(sid or NEW_PAGE, [])
+
+
+def own_earlier(sid, here):
+    """Is this text one the driver noted for this place before its newest — by its mark, and never a short one?"""
+    return len(words(here)) >= EARLIER_MIN and mark_of(here) in {m.get("h") for m in left_earlier(sid)}
+
+
+def earlier_gone(sid):
+    """This place's box was SEEN without what earlier calls left there — read holding exactly one text, or emptied by
+    this driver and read empty: no mark of an earlier text is kept for it."""
+    with _left_locked():
+        earlier = _left_earlier()
+        if earlier.pop(sid or NEW_PAGE, None):
+            _left_keep(_left_places(), earlier=earlier)
+
+
+def _left_keep(places, noted=None, at=None, was=None, earlier=None):
     # written aside and renamed: a call killed mid-write never leaves a file that loses every place at once (the reader)
     # `noted`: the place written now — noted by this call, at this time, or at `at` (an earlier note's, kept: keep_left)
     # `was`: the New page's own model and effort (keep_was) — carried as the file has them unless given here ({}: none)
+    # `earlier`: each place's marks of what its notes replaced (_left_earlier) — carried as the file has them unless given
     kept = dict(list(places.items())[-LEFT_KEEP:])
     since = {k: v for k, v in _left_since().items() if k in kept}
     if noted:
         since[noted] = at if at is not None else {"at": round(time.time(), 1), "by": _call}
     was = left_was() if was is None else was
+    young = time.time() - EARLIER_AGE_S           # (aged ones go here too: a caller may hand in what it read earlier)
+    earlier = {k: [m for m in v if not isinstance(m.get("kept"), (int, float)) or m["kept"] >= young]
+               for k, v in (_left_earlier() if earlier is None else earlier).items()}
+    earlier = dict(list({k: v for k, v in earlier.items() if v}.items())[-LEFT_KEEP:])
     tmp = "%s.%d" % (LEFT, os.getpid())
     try:
         with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-            json.dump({"places": kept, "since": since, **({"was": was} if was else {})}, f, ensure_ascii=False)
+            json.dump({"places": kept, "since": since, **({"was": was} if was else {}),
+                       **({"earlier": earlier} if earlier else {})}, f, ensure_ascii=False)
         os.replace(tmp, LEFT)
     except OSError:
         pass                                      # only the recovery is lost: the next call refuses, as before
@@ -1118,7 +1777,7 @@ def drop_was():
         if not left_was():
             return
         places = _left_places()
-        if places:
+        if places or _left_earlier():             # (a place's marks are a record too: never lost with the file)
             _left_keep(places, was={})
         else:
             try:
@@ -1172,22 +1831,39 @@ def note_left(sid, text):
         if old != text:                           # this call's own text noted again (new() before the link, then fill)
             _before = {_place: old} if old else {}   # keeps what its first note replaced (the reader, DGO-3711)
             _before_at = {_place: _left_since().get(_place) or {}} if _before else {}
+        # …and the RECORD keeps a mark of it, for the calls after this one (the note at EARLIER_KEEP). Nothing is taken
+        # out here — this text's own mark neither, if an earlier call noted it: only a read of the box takes one out
+        earlier = _left_earlier()
+        if old and words(old) != words(text):
+            # (its place is written last, as the newest text's is: the trim keeps the places changed last — the reader)
+            marks, h, t = earlier.pop(_place, []), mark_of(old), round(time.time(), 1)
+            mine = next((m for m in marks if m.get("h") == h), None)
+            if mine:
+                mine["kept"] = t                  # noted before, and here again: where it stood, kept from now
+            else:
+                marks.append({"h": h, "n": len(old), **(_left_since().get(_place) or {}), "kept": t})
+            earlier[_place] = marks[:1] + marks[1:][-(EARLIER_KEEP - 1):]   # full: the OLDEST stays (it is what rests)
         places[_place] = text
-        _left_keep(places, noted=_place)
+        _left_keep(places, noted=_place, earlier=earlier)
 
 
-def keep_left(sid, old):
+def keep_left(sid, old, read=False):
     """The box still holds `old`, the earlier call's text this call's note replaced, and this call's paste never landed
     over it (read back exactly, the app answering): the record names `old` again, with its own time and call. It is
     the driver's own, and the next call replaces it. Without this the record named this call's text — which is nowhere
     — and `old` rested as «a draft of the owner's» that refused every start after it: the HP, 2026-12-19, a desk brief
-    left at 23:05:16Z behind the start of 23:08:24Z, every start refused until a person emptied the box (DGO-3711)."""
+    left at 23:05:16Z behind the start of 23:08:24Z, every start refused until a person emptied the box (DGO-3711).
+    `read`: the box was read holding exactly `old` — then nothing else rests there, and the place's marks go; a link
+    that was dropped read nothing, and they stay."""
     place = sid or NEW_PAGE
     with _left_locked():
         places = _left_places()
         places.pop(place, None)
         places[place] = old
-        _left_keep(places, noted=place, at=_before_at.get(place) or {})
+        earlier = _left_earlier()
+        if read:
+            earlier.pop(place, None)
+        _left_keep(places, noted=place, at=_before_at.get(place) or {}, earlier=earlier)
     _before.pop(place, None)
     _before_at.pop(place, None)
 
@@ -1233,9 +1909,11 @@ def forget_left():
         return
     with _left_locked():
         places = _left_places()
-        if places.pop(_place, None) is not None:
-            if places:
-                _left_keep(places)
+        earlier = _left_earlier()                 # Return emptied that box: what earlier calls left there went with it
+        had, were = places.pop(_place, None) is not None, bool(earlier.pop(_place, None))
+        if had or were:
+            if places or earlier:
+                _left_keep(places, earlier=earlier)
             else:
                 try:
                     os.unlink(LEFT)
@@ -1266,13 +1944,18 @@ def read_back(want=None, patience=None):
 
 def fill(text, prefilled, sid=None):
     """Leave the composer holding exactly `text`, focused; or say why not. The clipboard is put back."""
-    global _restore, typed, _copy_silent
+    global _restore, typed, _copy_silent, _toast_behind
     old = clip_get()
     _restore = old
+    pasted = False                                # this fill's own way pasted the text (said by a refusal after it)
+    foreign = False                               # what this fill's last read selected is not known to be the driver's
     try:
         got = tree_fill(text, prefilled, sid)
         if got is not False:
             return got
+        if _again and left() < CLICK_KEEPS:
+            return ("the composer was not filled by name%s, and this call, begun again, has no time for another way%s"
+                    % (tree_said(), "" if typed else "; nothing was pasted"))
         if app_unheard():
             # THE TREE IS HERE AND THE APP DID NOT ANSWER IT: NO KEY AND NO CLICK GOES INTO SUCH AN APP (DGO-3982).
             # What follows is the clipboard's way — a click by measure, select-all and a copy, twice, a paste — and
@@ -1289,26 +1972,38 @@ def fill(text, prefilled, sid=None):
         if not prefilled:
             click_composer()
             left_here = resting_text(sid)
+            foreign = True                        # until it is read: a key refused in the midst of it leaves nothing selected
             here = selection(want=left_here or None)
             # exactly this text, or exactly what an earlier call pasted here and did not send: ours, never his
-            ours = ours_here(here, text, left_here)
+            ours = ours_here(here, text, left_here, left_earlier(sid))
+            foreign = not ours                    # (a read that gave nothing may be a late copy hiding his draft)
             if here and not ours and toasts_closed():   # the click landed on a toast of the app: once more, on the box
                 click_composer()
                 here = selection(want=left_here or None)
-                ours = ours_here(here, text, left_here)
+                ours = ours_here(here, text, left_here, left_earlier(sid))
+                foreign = not ours
             if here and not ours:
                 press("End")                      # leave his draft as it was: not selected, not replaced
                 return "the composer is not empty (a draft of the owner's, or the click did not land in it)" + others(sid, text)
             clip_set(text.encode())
+            # the page is looked at with the clipboard ready and BEFORE the record names this text (note_left): a
+            # paste that is not made leaves the record as it was, and the keys follow the look by the note alone
+            # (the reader, DGO-3982)
+            behind = paste_behind(text)
+            if behind:
+                raise PageBehind(behind)
             # collapse what select-all selected first: if a stalled app answered the copy late, a draft of the
             # owner's read as «empty», and a paste over its selection would have replaced it (second reader)
             # (what was read and IS ours stays selected: the paste replaces it, never adds to it)
             note_left(sid, text)
+            keys_looked()
             press("ctrl+a" if ours else "End", "ctrl+v")   # one call: the app takes them in this order (DGO-3302)
+            pasted, foreign = True, False         # it went in: a later key refused says the text may rest there
             # the paste is served before the read-back puts its marker on the clipboard: a stalled app that pasted
             # LATE would paste the marker (second reader) — the margin a stall measured on the HP needed
             time.sleep(0.6)
         got, answered = read_back(want=text, patience=COPY_PATIENCE / 2 if prefilled else None)
+        foreign = prefilled and words(got) != words(text)   # (a link fills no box that holds a draft: it may be his)
         if prefilled and words(got) != words(text):
             # The link fills the box but gives it no focus of its own: with the focus outside it, Ctrl+A takes the PAGE,
             # whose copy holds the text and the sidebar around it, and a Delete there does nothing (measured on the HP
@@ -1318,7 +2013,10 @@ def fill(text, prefilled, sid=None):
             click_composer()
             got, answered = read_back(want=text, patience=COPY_PATIENCE / 2)
             resting = resting_text(sid)
-            if words(got) != words(text) and resting and words(got) == words(resting) and take_back(resting):
+            # the driver's own: what this call's note replaced, or any text the record keeps a mark of for this place
+            mine = bool(words(got)) and ((bool(resting) and words(got) == words(resting)) or own_earlier(sid, got))
+            foreign = words(got) != words(text) and not mine
+            if words(got) != words(text) and mine and take_back(got):
                 # A draft the driver ITSELF left here, resting from an earlier refused start, is what a link cannot
                 # pass: the app fills an empty composer, so every later send read the OLD text back and refused.
                 # The owner's msg 4403 (2026-12-11): the same draft came back as 4768 / 4156 / 4003 characters and
@@ -1326,13 +2024,19 @@ def fill(text, prefilled, sid=None):
                 # taken back — never a draft of anyone else's. Then the text goes in by paste, which the link's own
                 # chance cannot repeat.
                 print("drive: took back the driver's own draft (%d characters) that the link could not pass"
-                      % len(resting), file=sys.stderr)
+                      % len(got), file=sys.stderr)
                 _before.pop(sid or NEW_PAGE, None)    # taken back: it rests there no more
+                typed = True                      # (the box is empty now, and a link still out may yet fill it: the reader)
                 click_composer()
                 clip_set(text.encode())
                 press("ctrl+a")
+                behind = paste_behind(text)       # before the record names this text, as above (what is selected
+                if behind:                        # here was taken back to nothing a moment ago: nothing to collapse)
+                    raise PageBehind(behind)
                 note_left(sid, text)
+                keys_looked()
                 press("ctrl+v")
+                pasted = True
                 time.sleep(0.6)
                 got, answered = read_back(want=text, patience=COPY_PATIENCE / 2)
         if words(got) != words(text):
@@ -1347,10 +2051,16 @@ def fill(text, prefilled, sid=None):
                 # The box gives back exactly the EARLIER call's text that this call's note replaced: the paste never
                 # landed over it, so this text is nowhere — never `left`, it may be sent again — and that one rests
                 # there still, the driver's own: the record names it again, with its own time and call (DGO-3711)
-                keep_left(sid, was)
+                keep_left(sid, was, read=True)
                 typed = False
                 return (f"the text is not in the composer: it still holds the driver's own earlier text "
                         f"({left_said(sid)}), kept as such — the next call replaces it")
+            if answered and words(got) != words(text) and own_earlier(sid, got):
+                # …or exactly a text an OLDER call noted there (its mark, the note at EARLIER_KEEP): the same — this
+                # text is nowhere, that one is the driver's own and rests there, its mark kept for the next call
+                typed = False
+                return (f"the text is not in the composer: it still holds an earlier text of the driver's own "
+                        f"({len(got)} characters, by the record's mark) — the next call replaces it")
             if not answered and marker_only(sid) is not None:
                 # a copy that never answered, because the box holds the driver's own marker — never the text (marker_only)
                 typed = False
@@ -1361,8 +2071,26 @@ def fill(text, prefilled, sid=None):
             return (f"the composer the link filled did not give the text back — {gave(got, answered, text)}{tree_said()}"
                     if prefilled else "the text is not in the composer (the click did not land in it)")
         typed = True                              # the text IS there: from here a refusal may leave it, unsent
+        _toast_behind = False                     # (the box was read and filled all the same: a toast left up cost nothing)
         press("End", settle=0.1)                  # collapse the selection: Return then sends (after it, in key order)
         return None
+    except PageBehind as e:
+        # A KEY OR A CLICK OF THIS FILL WAS NOT MADE: THE PAGE IS BEHIND (page_behind, DGO-3982). Said as the refusal
+        # it is. A text this fill pasted before the page fell behind may rest in the box (`typed`: tree_fill says its
+        # own, the clipboard's way through `pasted`); and nothing is said of the box itself — a start ends «left as
+        # reached» (ends_late), the next call goes on from there. One key may follow a refusal: the End over a
+        # selection of this fill's that is NOT known to be the driver's own text (`foreign`: a read that gave nothing
+        # — a late copy may hide his draft — or, after a link, something other than the text) — his next key would
+        # replace a draft left selected. Over the driver's own text (a read-back of its paste) nothing is pressed.
+        if foreign and _selected:
+            try:
+                press("End", settle=0.1)          # (never refused: press)
+            except Exception:                     # noqa: BLE001 — the refusal's own words stand
+                pass
+        if pasted:
+            typed = True
+        return ("a key or a click for the composer%s was not made — %s%s"
+                % (" the link filled" if prefilled else "", e, tree_said()))
     finally:
         clip_set(old)
 
@@ -1380,7 +2108,38 @@ def tree_fill(text, prefilled, sid):
     back out of the box it HAD arrived in) — three of the four were refused «the text is not in the composer»."""
     global typed
     page, gone = pid_of(sid), "the app shows another page than this session; nothing was sent — try again"
-    if not prefilled:
+    over = False
+    if prefilled:
+        t = link_text(text, page)
+        if t and t.get("ok"):
+            earlier_gone(sid)                     # the box holds exactly this text: nothing earlier rests there
+            typed = True
+            return None
+        if t and t.get("why") == "page":
+            return gone
+        # A LINK FILLS ONLY AN EMPTY BOX, AND THE TREE HAS READ WHAT IS IN THIS ONE (DGO-3982, the note at
+        # EARLIER_KEEP). Whose text it is was asked of the CLIPBOARD alone (fill's own way: a click, select-all, a copy,
+        # compared) — keys a slow app does not answer, and then keys this driver no longer presses into a page that is
+        # behind (page_behind). The tree's read IS the box's text: one of the driver's own — what this call's note
+        # replaced, or a text the record keeps a mark of — is replaced the paste's way below: the box focused and read
+        # again by name, the page looked at, all of it selected and this text pasted over it in one input, its arrival
+        # read from the box. No click, no copy. Any other text, a box the tree did not read, an empty one: fill's own
+        # way decides, as it did.
+        # WHAT THE TREE DOES NOT SEE (the reader): a nested block or a picture reads as no words (marker_only), so a
+        # quote, a code block or a picture a PERSON added beneath the driver's own leftover, on this screen, reads as
+        # that leftover and goes with it — where the clipboard's copy would have shown it. The same holds wherever the
+        # tree's read decides already (a session's paste below, take_back). Open: the tree saying that its read was whole.
+        here = (t or {}).get("text") or ""
+        if not (t and t.get("why") == "not yet" and words(here) and words(here) != words(text)
+                and ours_here(here, text, resting_text(sid), left_earlier(sid))):
+            return False
+        over = True
+        # the tree read the box on its page, whole, holding ANOTHER text, and a link fills only an empty box: this
+        # call's text is nowhere until the paste below is pressed — said so by every refusal before it (the reader).
+        # Not where it is this very text beside the read-back's marker: that one IS in the box, as its caller said
+        if words(here.replace(SENTINEL, "")) != words(text):
+            typed = False
+    if over or not prefilled:
         t = focus_named(page, keeps=PASTE_UNTIL)
         if t and t.get("ok") and t.get("page_ok") is False:   # a focus answered on ANOTHER page: never pasted into
             return gone
@@ -1394,21 +2153,39 @@ def tree_fill(text, prefilled, sid):
                 return f"the composer did not take the focus by name ({(t or {}).get('why') or 'not focused'}); nothing was pasted"
             return False
         here, left_here = t["text"], resting_text(sid)
-        if words(here) and not ours_here(here, text, left_here):
+        if words(here) and not ours_here(here, text, left_here, left_earlier(sid)):
             return "the composer is not empty (a draft of the owner's, or the click did not land in it)" + others(sid, text)
-        clip_set(text.encode())
+        if over and words(here) and words(here.replace(SENTINEL, "")) == words(text):
+            typed = True                          # (the link's text got into that box between the two reads: it is there)
+        if over and not words(here):
+            # the box emptied between the two reads, and this call's link is still out: the app may fill it yet, and a
+            # paste beside it is the text twice (the reader) — nothing is pasted, fill's own way decides, as it did
+            typed = True                          # (the link's text may be on its way into that box: as new() said it)
+            return False
+        if over and words(here.replace(SENTINEL, "")) != words(text):
+            print("drive: the box holds an earlier text of the driver's own (%d characters), which a link cannot pass — "
+                  "this text is pasted over it, by name" % len(here), file=sys.stderr)
+        clip_set(text.encode())                   # (fill puts his clipboard back, whatever follows)
+        behind = paste_behind(text)               # asked BEFORE the record names this text (note_left): a paste that
+        if behind:                                # is not made leaves the record as it was (the reader, DGO-3982)
+            raise PageBehind(behind)
         note_left(sid, text)
+        keys_looked()
         press("ctrl+a" if words(here) else "End", "ctrl+v", settle=0)
         typed = True                              # pasted: from here it may rest in that box, never pasted blind again
-    t = link_text(text, page) if prefilled else link_text(text, page, was=here)
+    t = link_text(text, page, was=here)           # (a link's own text, read whole, ended this above)
     if not (t and t.get("ok")):
         if t and t.get("why") == "page":
             return gone
-        if not prefilled and left() < CLICK_KEEPS:
+        if left() < CLICK_KEEPS:
             # too late in the call for fill's own way — its reads and its refusal need CLICK_KEEPS — and its paste beside
             # one still on its way is the message twice: said as it is, and the text is taken back by the caller
             return f"the text was pasted and the composer does not show it yet{tree_said()}"
         return False
+    earlier_gone(sid)                             # the box holds exactly this text: nothing earlier rests there
+    if over:
+        _before.pop(sid or NEW_PAGE, None)        # (pasted over: what this call's note replaced rests there no more)
+        _before_at.pop(sid or NEW_PAGE, None)
     typed = True
     return None
 
@@ -1495,15 +2272,19 @@ def tree_said():
     return f"; the tree could not read the box ({t.get('why')})"
 
 
-def ours_here(here, text, left_here):
-    """Is what the composer holds this driver's own — this text, or what an earlier call pasted and did not send? The
+def ours_here(here, text, left_here, earlier=()):
+    """Is what the composer holds this driver's own — this text, or what an earlier call pasted and did not send
+    (`left_here`; and `earlier`, the marks the record keeps for that place of the texts noted before its newest:
+    left_earlier — never for a text shorter than EARLIER_MIN)? The
     read-back's own marker counts as ours too, and only with nothing else or exactly that text beside it: a paste the
     app took late, after the marker was put on the clipboard, left «⁣drive-nothing-selected⁣DGO-3302 …» in a box on the
     Dell (2026-12-14 03:0xZ), and every send after it was refused «not empty» (DGO-3302). No person types the marker."""
     if not here:
         return False
     mine = (words(text), words(left_here))
-    return words(here) in mine or (SENTINEL in here and words(here.replace(SENTINEL, "")) in mine + ("",))
+    if words(here) in mine or (SENTINEL in here and words(here.replace(SENTINEL, "")) in mine + ("",)):
+        return True
+    return len(words(here)) >= EARLIER_MIN and mark_of(here) in {m.get("h") for m in earlier}
 
 
 def gave(got, answered, text):
@@ -1536,6 +2317,8 @@ def take_back(text, sid=None):
             time.sleep(0.4)
             press("BackSpace")
             t = tree("wait", text="", page=page, timeout=2)
+            if t and t.get("ok"):
+                earlier_gone(sid)                 # emptied by this driver and read empty: no earlier text rests there
             return bool(t and t.get("ok"))
         if app_unheard():
             # the app did not answer the tree: no click by measure and no copy goes into it (fill, DGO-3982) — the
@@ -1554,7 +2337,10 @@ def take_back(text, sid=None):
         got, answered = read_back()
         press("End")
         return not words(got)
-    except subprocess.TimeoutExpired:
+    except (Covered, subprocess.TimeoutExpired):
+        # (a click or a key refused — something up over the box, or a page that is behind (page_behind): the text
+        # stays where it is and the refusal's own reason stands, as where its callers caught it themselves; a
+        # send's did not, and its answer read «the driver failed» — DGO-3982)
         return False
 
 
@@ -1662,6 +2448,19 @@ def text_of(r):
     return re.sub(r"</?pasted_content\b[^<>]*>", "", c)
 
 
+# the files of a message, as the app writes them before its words: `@"/a/b.txt" @"/a/c.png"` on a line of their own
+FILES_LINE = re.compile(r'\A\s*(?:@"[^"\n]*"[ \t]*)+\n')
+
+
+def is_said(r, want):
+    """Is this transcript row a message of exactly these words (`want`: words() of them), its files beside them or not?
+    2026-12-27 02:23:13Z: a message with a file was in the transcript the second «Send» was pressed and answered 3 s
+    later, and the call read on for 150 s and said «not-confirmed» — the file's name stood before its words."""
+    got = text_of(r)
+    files = FILES_LINE.match(got)
+    return words(got) == want or bool(files) and words(got[files.end():]) == want
+
+
 def stamp(ts):
     """ISO-8601 UTC ('2026-11-03T15:29:00.986Z') → epoch ms."""
     try:
@@ -1684,7 +2483,8 @@ def said(path, text, since_ms):
                     continue
                 if r.get("type") not in ("user", "queue-operation") or r.get("isMeta"):
                     continue
-                if words(text_of(r)) == want and stamp(r.get("timestamp")) >= since_ms - 2000:
+                # (its time first: a long conversation's old rows are not worth reading, the reader)
+                if stamp(r.get("timestamp")) >= since_ms - 2000 and is_said(r, want):
                     return True
     except OSError:
         pass
@@ -1928,7 +2728,7 @@ def refused_after(path, since_ms, said_text=None):
         if not isinstance(r, dict) or stamp(r.get("timestamp")) < since_ms - 2000:
             continue
         if not seen:                              # the answer looked at is the one AFTER this send's own line
-            if r.get("type") in ("user", "queue-operation") and not r.get("isMeta") and words(text_of(r)) == want:
+            if r.get("type") in ("user", "queue-operation") and not r.get("isMeta") and is_said(r, want):
                 seen = True
             continue
         if r.get("type") != "assistant":
@@ -1970,7 +2770,7 @@ def limit_answer(sid, rec, t0, said_text=None, **extra):
     if not near_limit():
         return None
     end = time.monotonic() + LIMIT_WAIT_S
-    while time.monotonic() < end and left() > 0:
+    while time.monotonic() < end and left() > -READ_ON_S:   # (a start read on for is looked at too: the reader)
         r = refused_after(transcript(rec), t0, said_text)
         if r and r.get("normal"):
             return None
@@ -2023,12 +2823,15 @@ def mode_first(want, ours):
     return None
 
 
-def ready_to_send(text, meta, mode_set=False):
+def ready_to_send(text, meta, mode_set=False, sid=None):
     """Between a composer that holds the text and Return: the settings a new session asked for, then its files; the
     text read back again after them. None, or why nothing may be sent.
 
     Only the MODE is set here (its own key, Ctrl+Shift+M): the model and the effort are chosen by name after it
-    (choose_model, choose_effort). `mode_set`: mode_first already set it, before the text."""
+    (choose_model, choose_effort). `mode_set`: mode_first already set it, before the text. `sid`: the session whose page
+    this is, None for the New page — read on the New page, every message with a file to a session was refused «the app
+    shows another page» once its file was in (the first attach the app took, 2026-12-27 02:13Z)."""
+    global _closed_menu
     if not meta or not any(meta.values()):        # a plain message: nothing read, nothing pressed beyond the text's own
         return None
     want = {} if mode_set else {k: v for k, v in want_of(meta).items() if k == "mode"}
@@ -2040,12 +2843,29 @@ def ready_to_send(text, meta, mode_set=False):
         if why:
             return why
     if want or files:
+        if sid and _tree:
+            # a session's box is where its person types: read by name, and no key and no click after the file — fill's
+            # own way selects all to copy it, and words typed meanwhile stayed selected under their next key (the reader)
+            t = link_text(text, pid_of(sid), was=text)   # (it was read there before the file: a late read is asked again)
+            if t and t.get("ok"):
+                _closed_menu = True               # the chooser had the focus: Send that follows asks for the box's by name
+                return None
+            if t and t.get("why") == "page":
+                return "the app shows another page than this session; nothing was sent — try again"
+            return f"the text did not read back from the composer after its file ({(t or {}).get('why') or 'no answer'})"
         click_composer()
-        return fill(text, True)
+        return fill(text, True, sid)
     return None
 
 
 SET_FOLDER_S = 16        # set_folder's own wait (FOLDER_DEADLINE 12 s in the tree) and a margin
+
+
+def start_path(meta):
+    """(the folder a start names, or None; the folder it is to start in: that one, else the office's checkout)."""
+    s = meta.get("set") if isinstance(meta.get("set"), dict) else meta   # where a start's settings are (choose_model's)
+    own = s.get("folder") if isinstance(s.get("folder"), str) and s["folder"].startswith("/") else None
+    return own, own or OFFICE
 
 
 def start_folder(meta):
@@ -2056,9 +2876,7 @@ def start_folder(meta):
     per folder — a scratch one is asked every time. → the tree's answer ({ok, folder, pressed, already, why}). One that
     could not be set: the start goes on where the app put it, and its answer says so — never a `folder=` link, whose
     «Trust this workspace?» is its person's."""
-    s = meta.get("set") if isinstance(meta.get("set"), dict) else meta   # where a start's settings are (choose_model's)
-    own = s.get("folder") if isinstance(s.get("folder"), str) and s["folder"].startswith("/") else None
-    want = own or OFFICE
+    own, want = start_path(meta)
     global _out_of_time
     t, sticky = {}, {}
     for n in range(FOLDER_TRIES if _resumes else 1):
@@ -2067,6 +2885,7 @@ def start_folder(meta):
             _out_of_time = _resumes               # the clock's word, not the page's: a folder the start NAMED and could
             break                                 # not have for that leaves what was reached (ends_late; the reader)
         t = tree("set_folder", path=os.path.realpath(want), page="new", timeout=SET_FOLDER_S)
+        t = what_became(t, keeps(30))             # not heard in its wait: its own answer, the moment the server has it
         t = t if t is not None else {"ok": False, "why": "no tree"}
         if t.get("why") == "unknown":             # asked, its answer lost: it may have opened its menu and pressed the
             t = {**t, "pressed": want, "opened": True}   # item — read as both (the reader, round 2)
@@ -2106,7 +2925,7 @@ def tree_late(t):
     return bool(t) and not t.get("ok") and (why == "busy" or why.startswith(TREE_LATE))
 
 
-def focus_named(page, keeps=None):
+def focus_named(page, keeps=None, late_ends=False):
     """The box's focus BY NAME (never a click), asked until it reads focused — the tree's last answer, or None.
     `keeps`: what an ask must leave of the call behind it — a message to a session names PASTE_UNTIL: its paste
     and the wait for it come after, and every ask of its focus, a late server's or not, is begun only with that and
@@ -2127,7 +2946,8 @@ def focus_named(page, keeps=None):
       same gate.
     A server that looked again ITSELF for FOCUS_HELD_S or more (its answer says `hold`: tree.focus takes and reads
     the focus for as long as its question has time) is not asked a second round for «not focused»: its one answer
-    already was that wait. One whose hold was cut short — its question came to it late — is asked again, as before.
+    already was that wait. (`late_ends`: its caller can go on without an answer (refocus): one that was late is not asked
+    again.) One whose hold was cut short — its question came to it late — is asked again, as before.
     Every other answer that is not ok is said at once, as before."""
     global _focus_asks
     f, quiet, keeps = None, 30 if keeps is None else keeps + FOCUS_ASK_S, FOCUS_KEEPS if keeps is None else keeps
@@ -2135,6 +2955,8 @@ def focus_named(page, keeps=None):
         _focus_asks = n + 1
         f = tree("focus", page=page)
         busy = tree_late(f)
+        if busy and late_ends:
+            break
         # never past the call's time — and the gate is read BEFORE an ask that costs FOCUS_ASK_S (the reader)
         if n == 4 or left() < (keeps + FOCUS_ASK_S if busy else quiet):
             break
@@ -2145,8 +2967,90 @@ def focus_named(page, keeps=None):
     return f
 
 
+def refocus():
+    """The New page's box focused by name after a menu closed, before Send — the tree's answer where the PAGE said it is
+    not (a reason not to send), or None: focused, or not answered. Not answered is no reason: Send is pressed by NAME,
+    after its own read of the page, the box and its whole text (tree.press), and needs no focus. Only a Return in its
+    place does, and enter() then reads the focus itself first (_focus_unread). Measured on the HP 2026-12-24 12:20Z and
+    12:24Z: folder and model set, the text in the box, and both starts refused for this one read (DGO-3982)."""
+    global _focus_unread
+    f = focus_named("new", late_ends=_resumes)    # (a start that undoes what it reached keeps the time of that: as it was)
+    if _resumes and tree_late(f):
+        _focus_unread = True
+        return None
+    return None if f and f.get("ok") and f.get("focused") else (f or {})
+
+
+# SEND IN ONE QUESTION (DGO-3982). A start asked its page eight questions one after another — the folder, the text, the
+# model read, the model set, the effort, the focus, the screen, Send — and each met a stall of the app of its own: on
+# the HP 2026-12-24 13:15–13:25Z the 150 s of a call ran out before Send, and the next call began them all again on a
+# page that already held most of them. So the page is asked ONCE, by the question that presses: are the text, the
+# folder, the model and the effort this start's own, and nothing up over the app — all read by the server from the page
+# itself in the same question, right before the press. All so: pressed. Not so: nothing pressed, and the answer names
+# what is not — the only steps then taken. Asked before the first step on a page that holds an earlier call's work, and
+# after each step that may have been the last one missing. Refused or late, every step goes on as it always did.
+READY = True             # (a test of the steps themselves turns it off)
+READY_LATE = 2           # late this often in one call, it is not asked again: the steps have the time
+
+
+def send_ready(text, meta):
+    """The start's Send, if the New page holds ALL of it (the note above). → True: pressed — or perhaps pressed, its
+    answer lost: as enter() takes it, the app's own record decides — else what the page said is not so, a set of
+    «folder», «model», «effort», «menu», «dialog»; or None: nothing known (late, another text, no tree, a start it is
+    not for: files, a priming, a mode this screen would have to press)."""
+    global pressed, _sending, _ready_late
+    if not (READY and _resumes and _tree) or _ready_late >= READY_LATE or left() < PRESS_ASK_S + 4 + OUTCOME_KEEPS_NEW:
+        return None
+    if not_in_front(mark=False):                  # (enter says so)
+        return None
+    s = meta.get("set") if isinstance(meta.get("set"), dict) else meta
+    asked = s.get("model") if isinstance(s.get("model"), str) and s.get("model") else None
+    level = s.get("effort") if s.get("effort") in EFFORTS else None
+    name, effort = model_name(asked) if asked else None, effort_name(level) if level else None
+    if (asked and not name) or (level and not effort) or (left_was().get("model") and not asked):
+        return None                               # a name not known, or a model the page must first be put back from
+    ask_id = os.urandom(16).hex()
+    t = tree("press", name="Send", page="new", timeout=PRESS_ASK_S, id=ask_id, text=text,
+             ready={"folder": os.path.realpath(start_path(meta)[1]), **({"effort": effort} if effort else {})},
+             **({"model": name} if name else {}))
+    for _ in range(OUTCOME_ASKS):                 # not heard in its wait: what became of it (as enter and what_became ask)
+        if not t or t.get("ok") or t.get("why") != "unknown" or left() < OUTCOME_S + 4 + 15:
+            break
+        was = tree("outcome", of=ask_id, timeout=OUTCOME_S)
+        if was and was.get("ok") and isinstance(was.get("was"), dict):
+            t = was["was"]
+        elif not (was and was.get("why") == "busy"):
+            break
+    if t and (t.get("ok") or t.get("why") == "unknown"):
+        _sending, pressed = text, True
+        forget_left()
+        return True
+    if tree_late(t) or (t or {}).get("why") == "late":
+        _ready_late += 1
+    return set(t["off"]) if t and t.get("why") == "not ready" and isinstance(t.get("off"), list) else None
+
+
+def folder_verdict(folder, asked_mode):
+    """What a folder step's answer means for the start → (why nothing may be sent, or None; is it a mode its person
+    must confirm?; the name of a dialog that came with it, or None)."""
+    fd = folder.get("dialog") if isinstance(folder.get("dialog"), str) else None   # a dialog's name, said by set_folder
+    if folder.get("asked") and not folder.get("ok"):   # a folder the start NAMED is kept, or nothing is sent (the reader)
+        return f"the folder this start asked for, {folder['asked']}, could not be set ({folder.get('why')})", False, fd
+    if fd and folder.get("dialog_up"):
+        # a dialog that came with the folder and is STILL UP after its own Cancel (said so by the tree, never guessed from
+        # a not-ok answer — one cancelled and gone may have undone the choice; the reader, round 3): nothing pressed
+        return f"choosing the folder made the app ask «{fd}», and it is still up after its own «Cancel»", False, fd
+    if fd in MODE_OF_DIALOG and MODE_OF_DIALOG[fd] == asked_mode:
+        # `asked_mode`, not `mode`: on a screen with no mode key a bypass start goes on with `mode` emptied (756c9a07f)
+        # the app keeps a mode per folder, and choosing this one asked its person to confirm THE mode this start asks
+        # for: refused as such a start is (DGO-3347's trial), its dialog left by its own Cancel (the reader, rounds 1–2)
+        return (f"choosing the office folder made the app ask «{fd}» for this workspace — "
+                f"cancelled by its own «Cancel»; {MODE_STEP}"), True, fd
+    return None, False, fd
+
+
 def new(text, meta=None):
-    global typed, _sending, _resumes, _went_on, _was, _was_effort, _tree_late, _copy_silent, _out_of_time
+    global typed, _sending, _resumes, _went_on, _was, _was_effort, _tree_late, _copy_silent, _out_of_time, _sending_model, _sent_at
     meta = meta or {}
     # a start that ends late leaves what it reached, and the same text asked again goes on from there (DGO-3982, the
     # note above keeps()). Never the warm pool's priming (`nowait`): nobody asks its text again, so it is undone as ever.
@@ -2172,11 +3076,21 @@ def new(text, meta=None):
         if asked_mode != "bypassPermissions":
             return out(False, code="mode-unconfirmed", error=MODE_OFF)
         mode = {}                                 # nothing pressed for it: the page's own mode, checked after the start
-    prefilled = len(q) <= Q_MAX
+        # the app's own record for the folder, before the session exists (DGO-3863): the page's own mode IS that record
+        fm = folder_mode_ensure(start_path(meta)[1], "bypassPermissions")
+        if not fm.get("ok"):
+            print(f"[drive] the app's own mode for its folder was not set: {fm.get('why')} (DGO-3863)", file=sys.stderr)
+        elif fm.get("set"):
+            print(f"[drive] the app's mode for {fm.get('folder')} was «{fm.get('was') or 'not recorded'}» — set to "
+                  f"bypassPermissions (DGO-3863)", file=sys.stderr)
+    prefilled = link_carries(text, q)
     # No `folder=`: the app asks «Trust this workspace?» for EVERY folder a link hands it, trusted or not
     # (measured on Exampleu 2026-11-09, DGO-1684). Nor does the New page keep a folder: the app clears it at every
     # mount and shows «Start from scratch» (read in its code, 2026-12-15) — 120 of the app's 125 sessions here had
     # started in a scratch folder. So the folder is chosen on the page itself, by its path (start_folder), below.
+    held = held_by_start()                        # before anything of this start is noted or typed
+    if held:
+        return out(False, code="locked", error=held)
     # this very text, noted for the New page by an earlier call that left it there: its record is that call's, and a
     # link this call could not deliver never drops it (dropped, the text rested on as «a draft of the owner's»: DGO-3711)
     had = bool(words(left_text(None))) and words(left_text(None)) == words(text)
@@ -2197,25 +3111,31 @@ def new(text, meta=None):
         return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
     prefilled = prefilled or goes_on              # the box holds it already, as after a link: read, never pasted again
     typed = typed or prefilled                   # the link it followed put the text in the New page's composer
-    folder = start_folder(meta)                   # the office's folder (or the start's own), before the text is read
+    # Send in one question where the page may hold all of it already (send_ready); `off`: what it said is not so
+    def fine(k):
+        return isinstance(off, set) and not off & {k, "menu", "dialog"}
+    whole = prefilled and not mode                # its text is on the page, and no mode is to be pressed for it
+    off, sent, lost = None, False, False          # `lost`: the page's last word on the folder chosen is that it is not so
+
+    def ask():
+        nonlocal off, sent, lost
+        note_sent(log_end())                      # (as before enter, below)
+        off = send_ready(text, meta)
+        sent = off is True
+        if not sent:
+            unsent()
+        lost = "folder" in off if isinstance(off, set) else lost and not sent   # (a late answer unsays nothing)
+    if whole and goes_on:
+        ask()
+    # the office's folder (or the start's own), before the text is read — unless the page was just read to have it
+    folder = ({"ok": True, "already": True, "folder": "Folder: " + os.path.basename(os.path.realpath(start_path(meta)[1]))}
+              if sent or fine("folder") else start_folder(meta))
+    if not (sent or fine("folder")):              # (read before the folder was chosen: nothing of it is kept)
+        off, lost = None, False
     global _closed_menu
     if folder.get("opened"):                      # its menu was up: the box is focused again by name before Send
         _closed_menu = True
-    unconfirmed = False
-    why = None
-    fd = folder.get("dialog") if isinstance(folder.get("dialog"), str) else None   # a dialog's name, said by set_folder
-    if folder.get("asked") and not folder.get("ok"):   # a folder the start NAMED is kept, or nothing is sent (the reader)
-        why = f"the folder this start asked for, {folder['asked']}, could not be set ({folder.get('why')})"
-    elif fd and folder.get("dialog_up"):
-        # a dialog that came with the folder and is STILL UP after its own Cancel (said so by the tree, never guessed from
-        # a not-ok answer — one cancelled and gone may have undone the choice; the reader, round 3): nothing pressed
-        why = f"choosing the folder made the app ask «{fd}», and it is still up after its own «Cancel»"
-    elif fd in MODE_OF_DIALOG and MODE_OF_DIALOG[fd] == asked_mode:
-        # `asked_mode`, not `mode`: on a screen with no mode key a bypass start goes on with `mode` emptied (756c9a07f)
-        # the app keeps a mode per folder, and choosing this one asked its person to confirm THE mode this start asks
-        # for: refused as such a start is (DGO-3347's trial), its dialog left by its own Cancel (the reader, rounds 1–2)
-        why, unconfirmed = f"choosing the office folder made the app ask «{fd}» for this workspace — " \
-                           f"cancelled by its own «Cancel»; {MODE_STEP}", True
+    why, unconfirmed, fd = folder_verdict(folder, asked_mode)
     if not why and not folder.get("ok"):
         # nothing pasted under a dialog or a menu a folder step that did not end cleanly may have left — an answer lost,
         # an error after its press, a dialog up before it (the reader, round 4): the screen read first, as before every
@@ -2224,7 +3144,10 @@ def new(text, meta=None):
     # the link's text replaces whatever an earlier start left on the New page; a mode asked for is then set on the
     # EMPTY composer (mode_first) and the text pasted again — never a mode key over the text. A folder chosen just now
     # may have redrawn the box: the text is then read as any other (pasted again unless it reads back whole)
-    why = why or fill(text, prefilled and not folder.get("pressed"))
+    if whole and not sent and not why and folder.get("ok") and not fine("folder"):   # (else: asked a moment ago)
+        ask()
+    if not sent:                                  # (sent: every step below is one the page was read to need no more)
+        why = why or fill(text, prefilled and not folder.get("pressed"))
     if not why and mode:
         try:
             why = mode_first(mode, text) or fill(text, False)
@@ -2234,7 +3157,8 @@ def new(text, meta=None):
             why = str(e)
     # `mode_set` also when the mode is the page's own (no key on this screen): ready_to_send would read the asked mode
     # from `meta` again and press its key (caught by its test)
-    why = why or ready_to_send(text, meta, mode_set=bool(mode) or bool(asked_mode))
+    if not sent:
+        why = why or ready_to_send(text, meta, mode_set=bool(mode) or bool(asked_mode))
     # the model asked, as asked — never through want_of, which drops one its catalog read (mid-write) does not list and
     # would start the session on the app's default, the very switch DGO-3491 ends (the reader)
     s = meta.get("set") if isinstance(meta.get("set"), dict) else meta
@@ -2251,29 +3175,58 @@ def new(text, meta=None):
         else:
             why = (f"the model {was}, which this page had before an earlier start changed it, could not be put back "
                    f"({r.get('why')}) — nothing was sent on another")
-    if not why and asked:                         # its model, chosen by name and read back BEFORE Send (DGO-3491)
+    if not why and asked and (sent or fine("model")):   # the page was read to have it: nothing changed by this call
+        was = None if was == model_name(asked) else was
+        _sending_model = model_name(asked)        # …and Send is held to it all the same (enter)
+    elif not why and asked:                       # its model, chosen by name and read back BEFORE Send (DGO-3491)
         why, changed = choose_model(asked)
         # with one kept, the page's own model is THAT one, whatever this call read on the button — and none at all once
         # this call has set the page to it again
         was = (None if not why and was == model_name(asked) else was) if was else changed
+        off = None                                # (each model shows its own effort: what was read before says nothing of it)
+        # the last step missing, perhaps: asked before any other — unless that would take the effort's own time
+        if not why and whole and (not s.get("effort") or left() >= 75 + PRESS_ASK_S + OUTCOME_S + 8):
+            ask()
     _was = was                                    # on every answer of this call from here, the failed ones too
     # its effort, after the model (each model shows its own) and never a reason to lose the message: one that could not
     # be set is said in the answer, with what the session was recorded on (DGO-3976)
     asked_effort = s.get("effort") if s.get("effort") in EFFORTS else None
     effort_why = None
-    if not why and asked_effort:
+    if not why and asked_effort and (sent or fine("effort")):
+        _was_effort = None if _was_effort == asked_effort else _was_effort
+    elif not why and asked_effort:
         effort_why, changed = choose_effort(asked_effort)
         _was_effort = ((None if not effort_why and _was_effort == asked_effort else _was_effort) if _was_effort
                        else changed)              # a kept one, as the model's
-    if not why:                                   # right before Send: nothing up over the app (the reader, DGO-3491)
+        if not why and not effort_why and whole:
+            ask()
+    if not why and not sent and lost:
+        # chosen, and the page's last word is that it is not so: the app drew the page anew since. Once more, then
+        # (DGO-3982, the reader), judged as the first time; a folder the start NAMED is kept or nothing is sent
+        folder, lost = start_folder(meta), False
+        _closed_menu = _closed_menu or bool(folder.get("opened"))
+        why, unconfirmed, again = folder_verdict(folder, asked_mode)
+        fd = again or fd
+        if not why and folder.get("ok"):
+            ask()
+            if lost:
+                folder = {"ok": False, "why": "the page lost it again"}
+                if start_path(meta)[0]:
+                    why = f"the page did not keep the folder this start asked for, {start_path(meta)[0]}"
+            elif not sent:                        # what this second choice may have undone, as after the first
+                if folder.get("pressed"):
+                    why = fill(text, False)
+                if not why and asked_effort and isinstance(off, set) and "effort" in off:
+                    effort_why, _ = choose_effort(asked_effort)
+    if not why and not sent:                                   # right before Send: nothing up over the app (the reader, DGO-3491)
         why = covered_by()
-    if not why and _closed_menu:                  # it closed a menu: the focus back in the box by name, and read
+    if not why and not sent and _closed_menu:     # it closed a menu: the focus back in the box by name, and read
         # asked again for a while: on the app's screen of 2026-12-15 a menu's close settles ~1 s late, and the focus read
         # in that time said «not focused» — 1 s later, focused (measured; the 03:07:46Z priming refused on it). Taking
         # the focus by name presses nothing (focus_named: a server too busy to answer is asked again as well)
-        f = focus_named("new")
-        if not (f and f.get("ok") and f.get("focused")):
-            why = f"a menu was closed and the box could not be focused again by name ({(f or {}).get('why') or 'not focused'})"
+        f = refocus()
+        if f is not None:
+            why = f"a menu was closed and the box could not be focused again by name ({f.get('why') or 'not focused'})"
     if why and not unconfirmed and ends_late():   # no verdict about the page: left as it was reached (DGO-3982)
         return left_as_reached(why)
     if why:
@@ -2293,11 +3246,19 @@ def new(text, meta=None):
             drop_left(None)                       # …so its record goes too: no later call waits on it (the reader)
         return out(False, code="mode-unconfirmed" if unconfirmed else "not-sent", error=f"nothing was sent: {why}"
                    + ("; the text was taken back out of the New page's composer" if back else ""), **put_back(restored, was))
-    why = out_of_time("Send", ASK_UNTIL)          # ready, and too late for the press itself: the next call's first act
+    why = None if sent else out_of_time("Send", ASK_UNTIL)   # ready, and too late for the press itself: the next call's first act
     if why:
         return left_as_reached(why)
     _sending = text
-    why = enter()
+    # no link replaces this page until the app has begun what is sent (start_pending); a priming's text is nobody's
+    _sent_at = _sent_at if sent else time.time()
+    if not sent and not meta.get("nowait"):
+        note_sent(log_end())
+    why = None if sent else enter()
+    if why:
+        unsent()
+    else:
+        start_sent()
     if why and ends_late():                       # «Send» not pressed for an answer that never came: left as reached
         return left_as_reached(why.replace("this session", "the New page").replace("; nothing was sent — try again", ""))
     if why:                                       # another page shown, or a box that is not the text: nothing pressed
@@ -2334,7 +3295,12 @@ def new(text, meta=None):
         extra["folder_dialog"] = fd
     if meta.get("nowait"):                        # the warm pool (DGO-3349): the door finds it by its words
         return out(True, started=True, **extra)
-    while left() > 0:                             # the app writes the record when the session starts
+    on = False                                    # read on for, past the call's time (READ_ON_S)
+    while True:                                   # the app writes the record when the session starts
+        if left() <= 0:
+            on = on or has_begun()                # (by the call's own start: «Send» may be pressed as late as 165 s into it)
+            if not on or left() <= -READ_ON_S:
+                break
         time.sleep(1)
         for sid, rec in records().items():
             if sid not in before and said(transcript(rec), text, t0):
@@ -2353,8 +3319,46 @@ def new(text, meta=None):
                 if asked_mode and got.get("mode") != asked_mode:
                     return out(True, id=sid, **got, mode_mismatch={"asked": asked_mode, "got": got.get("mode")}, **extra)
                 return out(True, id=sid, **got, **extra)
-    return out(False, code="not-confirmed", error="Return pressed, but no new session shows the text yet — look at the app's screen",
-               **extra)
+    began = has_begun()
+    return out(False, code="not-confirmed", error="Return pressed, but no new session shows the text yet — "
+               + ("the app's log says that a conversation began since; " if began else "") + "look at the app's screen", began=began, **extra)
+
+
+# What a message begun again leaves of its call, by the file's own maxima (the reader): the look that lets it begin 3.5 s, the
+# focus by name 24, the look before its paste 3, the paste read back 16, the text taken back out 64.5,
+# and what stands before its keys (a second ask for the focus 6, a window in front 3, a chooser closed 6) — begun at 90 s left
+# it ends about 187 s in, of the 200 its caller waits. Never by fill's own way, which needs CLICK_KEEPS (fill).
+AGAIN_KEEPS = 90.0
+_again = False           # this call's message was begun again (free_again)
+_covered = False         # this call met another window in front of the app's (not_in_front)
+
+
+def free_again(text):
+    """A key of this message was refused for a page behind (page_behind), and nothing of its text went in: is the page free
+    again, with time for the whole of it once more? The wait stands BEFORE the reads — its caller reads everything anew,
+    and the key still follows its own look: never a wait between what was read and the key that it allowed (the reader).
+    The HP, 2026-12-24 18–21:30Z: 22 looks refused, 13 pastes made; a message given back after one try of 3 s had used
+    13–47 of its 150 s. Played on the page's samples of that evening: 23 % in at the first try, 42 % with this (56 → 75 %
+    in its better hour) — DGO-3982. While it waits its person's clipboard is their own again, and forgotten: what they copy
+    meanwhile is never written over by what was there before; and the box is found anew by its next click (the reader).
+    Only for a page: under another window (_covered) each try ends at once, dozens of them in one call, every one taking the
+    clipboard of the person who opened that window — such a refusal ends the call, as it always did (the reader)."""
+    global _page_was_behind, _page_waited, _restore, _middle, _again
+    if typed or _covered or not _page_was_behind or left() <= AGAIN_KEEPS:
+        return False
+    clipboard_again()
+    _restore, _middle, _again = None, None, True
+    began = time.monotonic()
+    while left() > AGAIN_KEEPS:
+        if main_behind(text):
+            time.sleep(2.0)
+            continue
+        _page_was_behind, _page_waited = False, 0.0
+        if page_behind() is None:
+            input_row(look="again", s=round(time.monotonic() - began, 1))
+            return True
+    _page_was_behind = True
+    return False
 
 
 def send(sid, text, meta=None):
@@ -2370,6 +3374,9 @@ def send(sid, text, meta=None):
     refused = not_idle(sid, steer=steer)
     if refused is not None:
         return refused
+    behind = main_behind(text)                    # a message always pastes: no link and no read into an app that stands still
+    if behind:
+        return out(False, code="not-sent", id=sid, error=f"nothing was sent: {behind}")
     t0 = int(time.time() * 1000)
     # its own window (DGO-3303): no link, no page — strictly by name through the tree. A message with files keeps the
     # main window's way (its «add files» is driven there).
@@ -2386,7 +3393,14 @@ def send(sid, text, meta=None):
     refused = not_idle(sid, steer=steer) or not_shown(sid, "sent")   # a turn begun meanwhile, or another page up
     if refused is not None:
         return refused
-    why = fill(text, False, sid) or ready_to_send(text, meta)
+    why = fill(text, False, sid) or ready_to_send(text, meta, False, sid)
+    while why and not meta["files"] and free_again(text):   # (files: attaching them has no room in what is kept — the reader)
+        refused = not_idle(sid, steer=steer)
+        if refused is not None:
+            return refused
+        if focused(sid) is False:                 # another page meanwhile: ends as the page behind it was — sent again, and
+            break                                 # then opened anew and said whose work it is (the reader)
+        why = fill(text, False, sid) or ready_to_send(text, meta)
     if why:
         # as new() does: a text THIS call pasted and could not send is taken back out of the session's composer —
         # never left resting where the owner sees it and the next message meets it (DGO-3244, queue C2)
@@ -2403,9 +3417,50 @@ def send(sid, text, meta=None):
     _sending = text
     why = enter(sid)
     if why:
-        return out(False, code="not-focused", id=sid, error=why)
+        return not_pressed(sid, rec, text, t0, was, why, steer)
     hand_free()                                   # its line in the transcript is waited for with the hand free (DGO-3303)
     return confirm(sid, rec, text, t0, was)
+
+
+UNPRESSED_S = 5.0        # how long the session's record is asked whether its person sent the text himself (not_pressed)
+
+
+def not_pressed(sid, rec, text, t0, was, why, steer):
+    """«Send» was not pressed in a going session (enter's `why`). The text left in its box was answered «left-in-composer»,
+    which the line never sends again: the message was lost to its session. Taken back out, it is «not-sent» and goes again
+    (DGO-3982). By NAME only, and only a box read to hold exactly this text: where its person wrote more meanwhile, or
+    nothing can be read, no key goes in — the clipboard's way selects whatever the box holds in order to read it, and their
+    next key would replace it (the reader). A box their own Send emptied meanwhile is told by the session's record, which a
+    stalled app writes late; a session in its turn (`steer`) writes there by itself, and only this text tells. Begun with
+    time left, all of it ends within what the adapter gives a call over DEADLINE."""
+    global typed
+    back = False
+    try:
+        t = tree("focus", page=pid_of(sid)) if typed and left() > UNPRESSED_S else None
+        if t and t.get("ok") and t.get("focused") and words(t.get("text")) == words(text):
+            press("ctrl+a")
+            time.sleep(0.4)
+            press("BackSpace")
+            t = tree("wait", text="", page=pid_of(sid), timeout=2)
+            back = bool(t and t.get("ok"))
+    except (Covered, subprocess.TimeoutExpired):  # a key refused, the text stays: never left selected
+        if _selected:
+            try:
+                press("End")
+            except (Covered, subprocess.TimeoutExpired):
+                pass
+    if not back:
+        return out(False, code="not-focused", id=sid, error=why)
+    typed = False
+    earlier_gone(sid)
+    drop_left(sid)
+    until = time.monotonic() + UNPRESSED_S
+    while not said(transcript(rec), text, t0) and time.monotonic() < until:
+        time.sleep(0.5)
+    if said(transcript(rec), text, t0) or (not steer and size(transcript(rec)) != was):   # never «again» blind
+        hand_free()
+        return confirm(sid, rec, text, t0, was)
+    return out(False, code="not-sent", id=sid, error=why + "; the text was taken back out of the session's composer")
 
 
 # ── pop-out session windows (DGO-3303) ──────────────────────────────────────────────────────────────────────────
@@ -2591,11 +3646,15 @@ def send_popout(sid, rec, text, steer, xid, t0):
         # the paste (the reader: «not focused», «no composer», «no tree» would have made the same storm)
         return popout_unusable(sid, (t or {}).get("why") or ("not focused" if t else "no tree"))
     here = t["text"]
-    if words(here) and not ours_here(here, text, resting_text(sid)):
+    if words(here) and not ours_here(here, text, resting_text(sid), left_earlier(sid)):
         return out(False, code="not-sent", id=sid, error="nothing was sent: the composer is not empty (a draft of the owner's)")
     _restore = clip_get()                         # his clipboard, put back by hand_free (or at the call's end)
     clip_set(text.encode())
+    behind = paste_behind(text)                   # asked before the record names this text (note_left): a paste that
+    if behind:                                    # is not made leaves the record as it was (his clipboard: the call's end)
+        return out(False, code="not-sent", id=sid, error=f"nothing was sent: {behind}")
     note_left(sid, text)
+    keys_looked()
     press("ctrl+a" if words(here) else "End", "ctrl+v", settle=0)
     typed = True
     t = tree("wait", text=text, page=sid, timeout=COPY_PATIENCE)
@@ -2610,7 +3669,7 @@ def send_popout(sid, rec, text, steer, xid, t0):
     _sending = text
     why = enter(sid)
     if why:
-        return out(False, code="not-focused", id=sid, error=why)
+        return not_pressed(sid, rec, text, t0, was, why, steer)
     hand_free()
     return confirm(sid, rec, text, t0, was)
 
@@ -2940,6 +3999,7 @@ def choose_model(mid):
     was recorded on claude-opus-5-5, the composer's default — the drive never set it, and «היי הייקו» answered on Opus,
     a switch the owner forbade (msg 4613). A model not set is refused here: nothing is sent, never answered.
     → (why or None, the name of the model the New page showed BEFORE, when this changed it — for restore_model)."""
+    global _sending_model
     name = model_name(mid)
     if not name:                                  # the catalog caught mid-write reads as none: once more
         time.sleep(0.5)
@@ -2958,7 +4018,8 @@ def choose_model(mid):
     # on the HP 2026-12-23). A model already set presses nothing; never after «unknown», as below
     tries = MODEL_TRIES if _resumes else 2
     for attempt in range(tries):
-        t = tree("set_model", name=name, more=mid not in main, page="new", timeout=SET_MODEL_S)
+        heard = tree("set_model", name=name, more=mid not in main, page="new", timeout=SET_MODEL_S)
+        t = what_became(heard, OUTCOME_KEEPS_NEW)   # not heard in its wait: its own answer, once the server has it
         if t is None:
             return f"the model {name} could not be set: the app's tree is not here — nothing was sent on another", before
         was = was or model_on(t.get("was"))
@@ -2969,10 +4030,15 @@ def choose_model(mid):
             # Asked again for a while, as after a closed menu below: the picker's close settles late, and one read right
             # after it said «not focused» on every start at Examplef 2026-12-22 while the same read by hand a moment
             # later said focused (DGO-3971) — and a server too busy to answer is asked again (focus_named)
-            f = focus_named("new")
-            if not (f and f.get("ok") and f.get("focused")):
+            # (not in a start that asks its Send in one question: that one is by name, and a Return in its place reads
+            # the focus itself first — send_ready, enter)
+            global _focus_unread
+            _focus_unread = _focus_unread or (READY and _resumes)
+            f = None if READY and _resumes else refocus()
+            if f is not None:
                 return (f"the model {name} was set, but the box could not be focused by name "
-                        f"({(f or {}).get('why') or 'not focused'}) — nothing was sent"), was
+                        f"({f.get('why') or 'not focused'}) — nothing was sent"), was
+            _sending_model = name                 # what Send is pressed on, and nothing else (enter)
             return None, was
         why = str(t.get("why") or "not read back")
         # an error on the way (the bus timing out under load) is asked once more: a model already set presses nothing.
@@ -2980,9 +4046,12 @@ def choose_model(mid):
         if why == "unknown":
             global _set_unknown
             _set_unknown = True                   # its server may still be at it: nothing more asked of it in this call
+        # …nor, its answer read only after its wait (what_became: the call is that much further on), in a start that
+        # undoes what it reached, without the time of one more ask AND of that undo (OUTCOME_KEEPS_NEW; the reader)
         if (attempt == tries - 1 or why == "unknown" or why.startswith("no ") or why.startswith("a dialog")
                 or why in ("page", "composer") or _out_of_time
-                or (attempt and not (_tree_late and left() > SET_MODEL_S))):
+                or (attempt and not (_tree_late and left() > SET_MODEL_S))
+                or (t is not heard and not _resumes and left() < OUTCOME_KEEPS_NEW + SET_MODEL_S + 5.0)):
             break
         time.sleep(1.0)
     return f"the model {name} could not be set ({why}) — nothing was sent on another", was
@@ -3023,6 +4092,9 @@ def choose_effort(eid, page="new"):
     before = before if before != eid else None
     for attempt in (0, 1):
         t = tree("set_effort", name=name, page=page, timeout=SET_MODEL_S)
+        # (kept behind the ask: what the rest of the call needs after a try, as `need` counts it — never less than a
+        # refusal's own; the reader)
+        t = what_became(t, max(OUTCOME_KEEPS_NEW if page == "new" else OUTCOME_KEEPS, need - (SET_MODEL_S + 4.0)))
         if t is None:
             return "the app's tree is not here", was or before
         if t.get("pressed") or not t.get("ok"):   # its menu was up: the box is focused again by name before Send
@@ -3076,6 +4148,8 @@ def restore_model(name, here=False, effort=None):
     back — same rules, no click; then `effort`, the level the page is put back on (DGO-3976). `name` "": the model stays
     as it is. → {model, ok, why?}"""
     if not here:
+        if start_pending() is not None:           # the New page is a sent start's until the app has begun it (DGO-3982)
+            return {"model": name, "ok": False, "why": "a conversation sent has not begun in the app yet — left as it is"}
         # a call of its own, perhaps a minute later, when the owner may be at the app: a menu or a dialog up is HIS —
         # never closed, never pressed through; the put-back waits for another try (the sixth reader)
         over = tree("overlay", timeout=6)
@@ -3191,45 +4265,248 @@ def as_set(rec):
     return {"model": rec.get("model"), "effort": rec.get("effort"), "mode": rec.get("permissionMode")}
 
 
+# THE APP'S OWN MODE FOR A FOLDER (DGO-3863; the owner's word of 2026-12-27, msg 6397: «חייב להתחיל תמיד על bypass
+# permissions ושאף פעם לא יצתרכו להכנס לקלוד»). The New page has no mode control to press (MODE_SETTABLE), and the app
+# keeps a permission mode per workspace folder in its own preferences: `epitaxyPrefs` «epitaxy-folder-permission-mode-v2.
+# <account>» → {<folder>: <mode>} in claude_desktop_config.json. Measured on Examplex 2026-12-27: the office's folder stood
+# at «auto» and every session started there stopped at its first permission prompt; set to bypassPermissions, the next
+# session recorded bypassPermissions and answered with no prompt (local_4d69a832, local_8b03fb86). So a start asking
+# bypassPermissions records that mode for the folder itself first — the app's own record, written whole after a copy of
+# the file is kept beside it, only when the value differs. Nothing is pressed on the app's screen.
+DESKTOP_PREFS = os.path.join(APPDIR, "claude_desktop_config.json")   # the app's own preferences (its mode per folder)
+FOLDER_MODE = "epitaxy-folder-permission-mode-v2."
+
+
+def folder_mode_ensure(folder, mode="bypassPermissions"):
+    """The app's recorded permission mode for `folder` set to `mode`. → {"ok", "folder", "was", "set"} or {"ok": False,
+    "why"}. `was`: what the app recorded before (None: not recorded). `set`: this call wrote it (else it was there)."""
+    folder, acct = os.path.realpath(folder), account()
+    if not acct:
+        return {"ok": False, "why": "the app's signed-in account is not known"}
+    try:
+        with open(DESKTOP_PREFS, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return {"ok": False, "why": "the app's preferences could not be read"}
+    prefs = doc.get("preferences") if isinstance(doc, dict) else None
+    ep = prefs.get("epitaxyPrefs") if isinstance(prefs, dict) else None
+    if not isinstance(ep, dict):
+        return {"ok": False, "why": "the app's preferences carry no epitaxyPrefs"}
+    key = FOLDER_MODE + acct
+    modes = ep.get(key)
+    if not isinstance(modes, dict):
+        modes = ep[key] = {}
+    was = modes.get(folder)
+    if was == mode:
+        return {"ok": True, "folder": folder, "was": was, "set": False}
+    try:
+        import shutil
+        shutil.copy2(DESKTOP_PREFS, DESKTOP_PREFS + ".bina-bak")
+        modes[folder] = mode
+        tmp = DESKTOP_PREFS + ".bina-tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(doc, f, ensure_ascii=False)
+        os.replace(tmp, DESKTOP_PREFS)
+    except OSError as e:                          # (a file the app's user cannot write: said, never hidden)
+        return {"ok": False, "why": f"its preferences could not be written ({e})"}
+    try:
+        with open(DESKTOP_PREFS, encoding="utf-8") as f:
+            back = json.load(f)
+        got = back["preferences"]["epitaxyPrefs"][key].get(folder)
+    except (OSError, ValueError, KeyError, AttributeError):
+        got = None
+    if got != mode:
+        return {"ok": False, "why": f"its preferences were written and read back «{got}», not «{mode}»"}
+    return {"ok": True, "folder": folder, "was": was, "set": True}
+
+
 UPLOADED = os.path.realpath(os.path.join(HOME, ".claude", "uploads", "bina-door"))
+
+
+CHOOSER = os.path.join(HOME, ".bina-claude-drive.chooser")   # when the driver last asked for one, and which it saw up since when
+CHOOSER_ROLE = '"GtkFileChooserDialog"'   # the role GTK itself gives it
+CHOOSER_OPENS_S = 20.0   # how long one is waited for after Ctrl+U: the app's main process, which draws it, stands still for seconds
+CHOOSER_OURS_S = 300.0   # one that is up this long after a Ctrl+U of the driver's that nothing came of yet is taken for its own
+CHOOSER_OLD_S = 300.0    # …and any other is its person's, until it has stood this long: it keeps every message from going out
+
+
+def choosers():
+    """The ids of the app's file choosers that are up, as xdotool says ids: drawn by the app's own process, or by the
+    desktop's file service for the app — then the process is that service's, and the window says it stands over the app's."""
+    main = app_window(patience=0.0, viewable=False)
+    if not main:
+        return []
+    owner = re.compile(r"^_NET_WM_PID\(CARDINAL\) = (\d+)$", re.M)
+    over = re.compile(r"^WM_TRANSIENT_FOR\(WINDOW\): window id # (0x[0-9a-fA-F]+)$", re.M)
+    seen = {}                                     # window → its properties
+    for wid in re.findall(r"0x[0-9a-fA-F]+", run("xprop", "-root", "_NET_CLIENT_LIST").stdout.decode()):
+        seen[int(wid, 16)] = run("xprop", "-id", wid, "WM_WINDOW_ROLE", "_NET_WM_PID", "WM_TRANSIENT_FOR").stdout.decode()
+    pid = owner.search(seen.get(int(main[0]), ""))
+    its = {w for w, props in seen.items() if pid and owner.findall(props) == [pid[1]]} | {int(main[0])}   # the app's windows
+    return [str(w) for w, props in seen.items()
+            if CHOOSER_ROLE in props and (w in its or any(int(o, 16) in its for o in over.findall(props)))]
+
+
+class _ClientMessage(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
+                ("window", ctypes.c_ulong), ("message_type", ctypes.c_ulong), ("format", ctypes.c_int), ("data", ctypes.c_long * 5)]
+
+
+class _XEvent(ctypes.Union):
+    _fields_ = [("client", _ClientMessage), ("pad", ctypes.c_long * 24)]
+
+
+_XErrorHandler = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+_no_window = _XErrorHandler(lambda display, error: 0)
+
+
+def ask_to_close(w):
+    """Window `w` asked to close, as a window manager's own «×» asks it (WM_DELETE_WINDOW). It is said to THAT window and no
+    other can take it — a key goes to whatever is in front, and in the app's main window an Escape stops a turn; a key
+    handed to a window by its id (`xdotool key --window`) is one GTK never hears (measured on a display of its own)."""
+    x = ctypes.CDLL("libX11.so.6")
+    x.XSetErrorHandler.argtypes, x.XSetErrorHandler.restype = [_XErrorHandler], ctypes.c_void_p
+    x.XSetErrorHandler(_no_window)                # one that is gone by now is no error of this call's (Xlib's own way ends it)
+    x.XOpenDisplay.restype, x.XOpenDisplay.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
+    x.XInternAtom.restype, x.XInternAtom.argtypes = ctypes.c_ulong, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    x.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.POINTER(_XEvent)]
+    x.XSync.argtypes, x.XCloseDisplay.argtypes = [ctypes.c_void_p, ctypes.c_int], [ctypes.c_void_p]
+    display = x.XOpenDisplay(None)
+    if not display:
+        return
+    e = _XEvent()
+    e.client.type, e.client.window, e.client.format = 33, int(w), 32   # 33: ClientMessage
+    e.client.message_type = x.XInternAtom(display, b"WM_PROTOCOLS", 0)
+    e.client.data[0] = x.XInternAtom(display, b"WM_DELETE_WINDOW", 0)
+    x.XSendEvent(display, int(w), 0, 0, ctypes.byref(e))
+    x.XSync(display, 0)
+    x.XCloseDisplay(display)
+
+
+def close_chooser(w):
+    """A file chooser closed, no file chosen: the app hears what its «Cancel» says. Is it gone?"""
+    for _ in range(3):
+        ask_to_close(w)
+        end = time.monotonic() + 2.0
+        while time.monotonic() < end:
+            time.sleep(0.2)
+            if w not in choosers():
+                return True
+    return False
+
+
+def chooser_keys(w, *keys):
+    """Keys typed into file chooser `w`, only while it is SEEN in front. Were they typed?"""
+    for _ in range(20):
+        if in_front() == int(w):
+            run("xdotool", "key", *keys)
+            time.sleep(0.4)
+            return True
+        run("xdotool", "windowactivate", w)
+        time.sleep(0.1)
+    return False
+
+
+def chooser_over():
+    """Why nothing may be pressed in this call, a file chooser of the app standing over its window — or None: none is up, or it
+    was closed. The driver's own at once; a person's is left to them, for CHOOSER_OLD_S."""
+    try:
+        up = choosers()
+        kept = read_json(CHOOSER)
+        if not up:
+            if kept.get("seen"):
+                write_json(CHOOSER, {**kept, "seen": {}})
+            return None
+        now, seen = time.time(), kept.get("seen") or {}
+        seen = {w: seen.get(w, now) for w in up}
+        ours = 0 <= now - (kept.get("asked") or 0) < CHOOSER_OURS_S
+        still = [w for w in up if not ((ours or now - seen[w] >= CHOOSER_OLD_S) and close_chooser(w))]
+        # (one Ctrl+U opens one chooser: with it closed, the next one up is a person's — the reader)
+        write_json(CHOOSER, {**kept, "seen": {w: seen[w] for w in still}, **({"asked": 0} if len(still) < len(up) else {})})
+        input_row(look="chooser", up=len(up), closed=len(up) - len(still), ours=ours)
+    except Exception:                             # noqa: BLE001 — (the same)
+        return None
+    if not still:
+        return None
+    return "a file chooser of the app stands over its window, and it takes every key — nothing was pressed; try again in a moment"
+
+
+ATTACH_KEEPS = 60.0      # what the files leave of the call: the text filled again, the model, Send, the app's record
+ATTACH_ONE_S = 5.0       # …and what one of them takes when its chooser comes at once (3.5 s, measured)
+
+
+def asked_chooser(at):
+    """When the driver last asked for a chooser that has not come yet, or 0: nothing is owed."""
+    write_json(CHOOSER, {**read_json(CHOOSER), "asked": at})
+
+
+_hung = []               # the files this call put in the box, as the door named them; none once its message went (hand_free)
+DROP_ASK_S, DROP_UNTIL = 6.0, 0.0     # …a tree's server that must first come up costs more, and the adapter ends a call at left() == -50
+
+
+def drop_files(sid=None):
+    """The files this call put in the box and did not send, out of it again: a refused message's file stayed, and the next
+    one sent from that page — another start's, on the New page — carried it (2026-12-27 02:23Z: a file refused at 02:13
+    went again, twice in one message). Asked once, at the call's end, however it ends (main): its text's own undo is over
+    by then. By the tree and by their own names only; where they cannot be taken out they stay, and a row says so."""
+    names, _hung[:] = list(_hung), []
+    if not names or not _tree or pressed or left() < DROP_UNTIL:   # (`pressed`: «Send» may be on its way — its files go with it)
+        return
+    try:
+        t = tree("drop_files", names=names, page=pid_of(sid), timeout=DROP_ASK_S) or {}
+        input_row(look="files", of=len(names), gone=t.get("gone"), left=len(t.get("left") or []), ok=bool(t.get("ok")))
+    except Exception as e:                        # noqa: BLE001 — the answer is out: nothing here changes it
+        print(f"drive: the files of a message that was not sent are not known to be out of the box ({type(e).__name__})", file=sys.stderr)
 
 
 def attach(paths):
     """Each file through the app's own «Add files or photos» (Ctrl+U): its file chooser, the path typed in its location
-    box. Nothing is typed until that chooser is SHOWN to be up: a NEW window of the app's own process, named, not its
-    main window, raised with --sync — a key meant for it would otherwise land in the composer (second reader). Only a
-    file the door took is attached (under .claude/uploads/bina-door/), and the clipboard is put back after each."""
-    main = window()
-    pid = run("xdotool", "getwindowpid", main).stdout.decode().strip()
-    for p in paths:
+    box. Nothing is typed until that chooser is SHOWN to be up: a NEW window of the app's own process that GTK itself calls
+    a file chooser — a key meant for it would otherwise land in the composer (second reader). Only a file the door took is
+    attached (under .claude/uploads/bina-door/), and the clipboard is put back after each. None is left up: one that comes
+    after this stopped looking is closed by the next call (chooser_over: CHOOSER says when it was asked for)."""
+    for n, p in enumerate(paths):
         full = os.path.realpath(os.path.join(HOME, p))
         if not full.startswith(UPLOADED + os.sep) or not os.path.isfile(full):
             return f"the file {p} is not one the door took"
-        before = set(run("xdotool", "search", "--pid", pid, "--name", ".").stdout.decode().split()) if pid else set()
-        press("ctrl+u")
-        dlg, end = "", time.monotonic() + 6
+        if left() < ATTACH_KEEPS + ATTACH_ONE_S * (len(paths) - n):   # (all that remain: none goes in when the last cannot)
+            return "there was no time left in this call for the app's file chooser"
+        why = not_in_front()                      # (before the note: a person's chooser is never taken for this one)
+        if why:
+            return why
+        before = choosers()
+        asked_chooser(time.time())                # …before the key: a call that ends in it leaves the note
+        try:
+            press("ctrl+u")
+        except PageBehind:                        # not made: nothing was asked for
+            asked_chooser(0)
+            raise
+        dlg, end = "", time.monotonic() + min(CHOOSER_OPENS_S, left() - ATTACH_KEEPS)
         while not dlg:
             if time.monotonic() > end:
                 return "the app's file chooser did not open (Ctrl+U)"
             time.sleep(0.3)
-            w = run("xdotool", "getactivewindow").stdout.decode().strip()
-            if (w and w != "0" and w != main and w not in before and pid
-                    and run("xdotool", "getwindowpid", w).stdout.decode().strip() == pid
-                    and run("xdotool", "getwindowname", w).stdout.decode().strip() not in ("", "Claude")):
-                dlg = w
+            dlg = next((w for w in choosers() if w not in before), "")
         old = clip_get()
         try:
             clip_set(full.encode())
-            run("xdotool", "windowactivate", "--sync", dlg, "key", "--window", dlg, "ctrl+l"); time.sleep(0.3)
-            run("xdotool", "windowactivate", "--sync", dlg, "key", "--window", dlg, "ctrl+a", "ctrl+v"); time.sleep(0.4)
-            run("xdotool", "windowactivate", "--sync", dlg, "key", "--window", dlg, "Return")
+            took = all(chooser_keys(dlg, *keys) for keys in (("ctrl+l",), ("ctrl+a", "ctrl+v"), ("Return",)))
         finally:
             clip_set(old)
+        if not took:
+            if close_chooser(dlg):
+                asked_chooser(0)
+            return f"the file chooser did not take {p}"
         end = time.monotonic() + 8
-        while run("xdotool", "getactivewindow").stdout.decode().strip() == dlg:
+        while dlg in choosers():
             if time.monotonic() > end:
+                if close_chooser(dlg):
+                    asked_chooser(0)
                 return f"the file chooser did not take {p}"
             time.sleep(0.3)
+        asked_chooser(0)
+        _hung.append(os.path.basename(full))
         time.sleep(0.8)
     return None
 
@@ -3362,9 +4639,33 @@ def shown_session():
     return last
 
 
+def moved_away(sid):
+    """The app shows another page than `sid`: did somebody GO there — or has it only not got to this call's link yet?
+    By its log since the link: another session shown, or `sid` shown and left again, is somebody (the New page alone is
+    a step on the app's own way; the page of the driver's link before this one is that link, come up late; a session made
+    since the driver sent a start is that start's, shown as it began — 20:18:54 that day, minutes after). No link
+    followed: the page was up, and is not. The HP, 2026-12-24: two messages of the owner's to a going conversation (msgs
+    7971, 7973) and one more were refused «not-focused … the owner may be working in the app», twice each, and the line
+    gives such a message up at the second (OWNER_TRIES) — the app, stalled, had not shown their page yet, and by its own
+    record nobody had touched it for an hour (DGO-3982)."""
+    if not _linked or _linked[0] != sid or _linked[3]:   # (…or it was up already as its link was handed, and is not now)
+        return True
+    try:
+        with open(MAIN_LOG, "rb") as f:
+            f.seek(_linked[1] if _linked[1] <= os.path.getsize(MAIN_LOG) else 0)
+            went = [m.decode("utf-8", "replace") for m in re.findall(rb"setFocusedSession: sessionId=([^\s,]+)", f.read())]
+    except OSError:
+        return True
+    return sid in went or any(not (_linked[4] and born_since(w, _linked[4]))
+                              for w in went if w not in ("null", _linked[2]))
+
+
 def not_shown(sid, what):
     """Why a key may not go into this session's page now, or None."""
     if focused(sid) is False:
+        if not moved_away(sid):                   # nobody's work in the app: tried again until it goes in
+            return out(False, code="locked", id=sid, error=f"the app has not shown this session's page yet; nothing was {what} "
+                       "— try again")
         return out(False, code="not-focused", id=sid, error=f"the app shows another page than this session; nothing was {what} "
                    "— the link was not followed (the owner may be working in the app): try again")
     return None
@@ -3419,6 +4720,41 @@ def approval(sid, now="", seen=None):
     return None
 
 
+STOP_SIGN_S = 4.0        # how long a stop looks for its page by name; then the old way, its link and the whole window
+STOP_KEEPS = 100.0       # …and what the call must still have for that look: its worst — a tree server started cold (30 s),
+                         # one read not answered (12.5 s), its link (8 s) — and the old way after it (DROP_WINDOW + 30)
+
+
+def stop_page(sid, url, st):
+    """True once the app shows THIS session's page and its box holds the keyboard: Esc may go now. False: nobody said
+    so — the caller goes the old way, whole (delivered_link).
+
+    A stop always cost DROP_WINDOW: its link's own sign is a still picture (page_ready), and the page of a turn that
+    runs is never still. The HP's own app log, 2026-12-19…27: every one of its four stops was pressed 12 s after its
+    link or later, their page up within the second — Claude went on working for 12 s after it was told to stop
+    (DGO-3982). A page the app's log already names gets no link (it would change nothing); the box is focused by name,
+    so Esc goes where a person's would. Only into a turn that RUNS: the page of one that waits on a question may have no
+    box, and goes the old way. The tree is off again at the end: all that follows is as it was."""
+    global _tree
+    try:
+        if _tree is False or st != "busy" or left() < STOP_KEEPS:
+            return False
+        if focused(sid) is not True:
+            last_link(sid)                        # (noted, as every link: a later call may see it come up late)
+            link(url)
+        until = time.monotonic() + STOP_SIGN_S
+        while time.monotonic() < until:
+            f = tree("focus", page=sid, timeout=0.5)
+            if no_verdict(f):
+                return False                      # no tree, or an app that does not answer: not asked again
+            if f.get("ok") and f.get("focused") and focused(sid) is True:
+                return True
+            time.sleep(PAGE_POLL)
+        return False
+    finally:
+        _tree = False
+
+
 def cancel(sid, only_question=False):
     """Esc on the session's page — the owner's own way to stop a turn (DGO-1684). Into a turn that runs, or one that
     waits on a QUESTION (DGO-3597: it guards nothing, and a session nobody answers holds its turn for hours); never into
@@ -3439,7 +4775,10 @@ def cancel(sid, only_question=False):
     if st not in wanted:
         return gone()
     t0 = int(time.time() * 1000)
-    if not delivered_link("claude://code/continue?" + urllib.parse.urlencode({"session": sid})):
+    if held_by_start():                           # a stop is a person's: START_WAIT_S for a start just sent, and it goes
+        unsent()
+    url = "claude://code/continue?" + urllib.parse.urlencode({"session": sid})
+    if not stop_page(sid, url, st) and not delivered_link(url):
         return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
     refused = approval(sid, "now ")               # it asked for an approval while the link went in
     if refused is not None:
@@ -3456,6 +4795,9 @@ def cancel(sid, only_question=False):
     if other and focused(sid) is not True:
         return out(False, code="busy", id=sid, error=f"another session ({other}) is mid-turn too, and the app's log does not "
                    "say this session's page is the one on screen; nothing was pressed — stop it on its screen")
+    why = not_in_front()                          # (before that read: the look may take its seconds, and an approval may come)
+    if why:
+        return out(False, code="locked", id=sid, error=why)
     seen = status(sid)                            # ONE read, judged as it is, the moment before Esc
     refused = not_shown(sid, "pressed") or approval(sid, "now ", seen)
     if refused is not None:
@@ -4480,6 +5822,7 @@ def act(verb, query, area=None, nth=1, force=False, amount=3):
     elif verb in ("scroll-up", "scroll-down"):
         run("xdotool", *moves, "click", "--repeat", str(max(1, amount)), "--delay", "60", "4" if verb == "scroll-up" else "5")
     pressed = verb != "hover" or pressed
+    input_row(hand=verb)
     time.sleep(SETTLE)
     return looked_again(f"{stamp_now()}-{verb}-{query}", before, did=verb, target=el, at=[x, y])
 
@@ -4679,7 +6022,11 @@ def main(argv):
                 time.sleep(1)
         try:
             global _tree, _hand, _call
+            over = chooser_over()                 # before any key, any link and any question to the page behind it
+            if over:
+                return out(False, code="locked", error=over)
             if argv[0] == "cancel":               # `cancel <id> question`: the door's decline of a question (DGO-3597)
+                _tree = None                      # its page's own sign (stop_page), and off again after it
                 return cancel(argv[1], only_question=argv[2:3] == ["question"])
             if argv[0] in ("question", "answer"):   # a question on the session's page (DGO-3597)
                 _tree = None                      # the page's own sign after its link (delivered_link)
@@ -4688,6 +6035,9 @@ def main(argv):
             # a going session's model|mode too, whose menus are walked by keys and closed by a click (DGO-3491, the third
             # reader). Tests call parts, never this
             _tree = None
+            over = dialog_over()
+            if over and argv[0] == "new":
+                return out(False, code="locked", error=over)
             if argv[0] in ("model", "mode"):
                 return settings(argv[1], want)
             if argv[0] == "restore":              # the New page put back as found, asked by the door (DGO-3491)
@@ -4699,15 +6049,18 @@ def main(argv):
             _call = "drive " + " ".join(argv[:2])   # what the record names as the call that left a text (DGO-3711)
             return new(text, meta) if argv[0] == "new" else send(argv[1], text, meta)
         except Exception as e:                    # an answer, never a bare traceback: was it sent or not?
+            # (a key or a click REFUSED is no failure of the driver: a page behind says its own words — page_behind)
+            said = str(e) if isinstance(e, PageBehind) else f"the driver failed ({e!r})"
             if argv[0] == "new" and not pressed and ends_late():   # a start's late end, as its own refusals (DGO-3982):
-                return left_as_reached(f"the driver failed ({e!r})")   # a click refused over a screen nobody read
+                return left_as_reached(said)      # a click refused over a screen nobody read
             if argv[0] == "new":
                 drop_was()                        # said in this answer (`was`): no later start says it again
             extra = {**({"was": _was} if _was else {}), **({"was_effort": _was_effort} if _was_effort else {})}   # a New page it changed is put back all the same (DGO-3491)
             if pressed:
                 return out(False, code="not-confirmed", error=f"a key was pressed, then the driver failed ({e!r}) — look at the app's screen", **extra)
-            return out(False, code="not-sent", error=f"nothing was sent: the driver failed ({e!r})", **extra)
+            return out(False, code="not-sent", error=f"nothing was sent: {said}", **extra)
         finally:
+            drop_files(argv[1] if argv[0] == "send" else None)   # (nothing where no file was put in, or it went)
             clipboard_again()                     # after every key of the call, Return included (the answer is out)
 
 

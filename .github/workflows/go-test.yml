@@ -33,7 +33,6 @@ on:
     # stay in. GitHub skips the run only when EVERY changed file matches.
     paths-ignore:
       - 'context/private/**'       # the office's own notes and documents (DGO-2683); no Go file reads them
-      - 'issues/**'
       - 'apps/project-pln/plans/**'
       - 'apps/digital-assets/content/**'
       # the public exporter's rules and its selftest (2026-11-13, DGO-1838: eight pushes of only these in one night,
@@ -99,7 +98,7 @@ jobs:
     # own checkout, Go, Python and pip, for four modules whose tests take under a minute together. Every module still
     # gets its vet, gofmt and test, and a red one does not stop the others: the job fails at the end, naming each.
     env:
-      MODULES: packaging/trust packaging/installer packaging/relsign platform-base/forward-auth platform/golib platform-base/traefik/core platform-base/console/core platform-base/app-management/core apps/phone/core apps/dgo-extend/core packaging/dgo
+      MODULES: platform-base/updates/core/trust packaging/installer packaging/relsign platform-base/forward-auth platform/golib platform-base/traefik/core platform-base/console/core platform-base/app-management/core platform-base/updates/core platform-base/containers apps/ci/core apps/phone/core apps/dgo-extend/core packaging/dgo
     steps:
       # A VERSION'S PROOF GOES FIRST (DGO-1819): the price above, measured — on 2026-11-11 a version's proof stood
       # 45 minutes behind office-branch jobs; on 2026-11-19 batch 84's proof waited behind its own go-test and 85's, so
@@ -157,7 +156,7 @@ jobs:
       # it cannot prove less — no record, the commit not fetchable, the module or a module it replaces changed, this file
       # changed, a git that cannot answer — and nothing is selected unless the selector's own code is the line's green's.
       # dgo-stable and a hand-run test everything, and record. What a test's child process alone reads is declared,
-      # widely, in internal/ci (Extra), since no action log sees it.
+      # widely, in apps/ci/core (Extra), since no action log sees it.
       - name: What each package's tests read, and the last green (dgo ci go-inputs, go-affected)
         env:
           FETCH_TOKEN: ${{ github.token }}
@@ -165,6 +164,11 @@ jobs:
           set +e -uo pipefail
           cache="${RUNNER_TOOL_CACHE:-${HOME}/.cache}/dgo-ci/go-inputs"   # the records: a folder per branch, a file per module
           echo "DGO_CI_CACHE=${cache}" >> "${GITHUB_ENV}"
+          # this selector's own code, by its content: the test step writes the file once every package passed with it
+          if selector="$(git rev-parse HEAD:apps/ci/core HEAD:packaging/dgo/main.go HEAD:packaging/dgo/go.mod)"; then
+            proven="${RUNNER_TOOL_CACHE:-${HOME}/.cache}/dgo-ci/selector/$(sha256sum <<< "${selector}" | cut -c1-40)"
+            echo "DGO_SELECTOR_PROVEN=${proven}" >> "${GITHUB_ENV}"
+          fi
           # a branch deleted leaves its records: one not written for two weeks proves nothing anyone still runs
           find "${cache}" -type f -name '*.json' -mtime +14 -delete 2>/dev/null || true
           if [ "${GITHUB_EVENT_NAME}" = push ] && [ "${GITHUB_REF}" != refs/heads/dgo-stable ] && [[ "${GITHUB_REF}" == refs/heads/* ]]; then
@@ -181,8 +185,11 @@ jobs:
               || echo "refs/green/dgo-stable could not be fetched: every package runs"
             green="$(git rev-parse -q --verify 'refs/remotes/origin/green/dgo-stable^{commit}' || true)"
             # the selector judges this push only when it is the one the line proved: its own code as green has it
-            if [ -n "${green}" ] && git diff --quiet "${green}" HEAD -- packaging/dgo/internal/ci packaging/dgo/main.go \
-                 packaging/dgo/go.mod packaging/trust; then
+            # …or when this very code already tested everything here, itself among it, and passed (DGO-3654): a selector
+            # changed after the line's last green selected nothing until the next version — from 2026-12-24, when it moved
+            # folder, every push of the HP's branch ran every package. dgo-stable's own run still tests everything.
+            if { [ -n "${green}" ] && git diff --quiet "${green}" HEAD -- apps/ci/core packaging/dgo/main.go \
+                 packaging/dgo/go.mod; } || [ -f "${proven:-/nowhere}" ]; then
               # each package is measured from the commit it passed on: those commits, from every branch's record (40 hex
               # only), each file read on its own; -I, so no module of the checkout is imported while the token is here
               heads="$(python3 -I -c '
@@ -212,7 +219,7 @@ jobs:
               fi
               echo "DGO_SELECT=1" >> "${GITHUB_ENV}"
             else
-              echo "no selection: the selector's own code differs from the line's green (${green:-none fetched}) — every package runs"
+              echo "no selection: the selector's own code differs from the line's green (${green:-none fetched}) and has not passed a whole run here — every package runs"
             fi
           fi
           unset FETCH_TOKEN   # before any of the repository's code runs
@@ -249,6 +256,16 @@ jobs:
         run: |
           # GitHub starts a step as `bash -e`: +e, so a red module is counted and the next one still runs
           set +e -uo pipefail
+          # ONCE A DAY FOR THE SAME CODE (DGO-3654): the answer moves with Go's advisory database and with the Go files, and
+          # neither moves between two pushes of an hour. The key is every module's Go files and requirements, this Go,
+          # this file (the tool's pin) and the day. 130 runner-minutes in 2026-12-24…27 asked the same question again.
+          key="$({ git ls-files -s -- '*.go' '*go.mod' '*go.sum' .github/workflows/go-test.yml; go version; date -u +%F; } | sha256sum | cut -c1-40)"
+          seen="${RUNNER_TOOL_CACHE:-${HOME}/.cache}/dgo-ci/govulncheck"
+          find "${seen}" -type f -mtime +3 -delete 2>/dev/null || true
+          if [ "${GITHUB_EVENT_NAME}" = push ] && [ -f "${seen}/${key}" ]; then
+            echo "govulncheck: passed today on these very Go files, with this Go: not asked again"
+            exit 0
+          fi
           red=()
           for m in ${MODULES}; do
             echo "::group::govulncheck — ${m}"
@@ -256,6 +273,7 @@ jobs:
             echo "::endgroup::"
           done
           if [ "${#red[@]}" -gt 0 ]; then printf '::error::%s\n' "${red[@]}"; exit 1; fi
+          [ "${GITHUB_EVENT_NAME}" = pull_request ] || { mkdir -p "${seen}" && : > "${seen}/${key}"; }
 
       - name: test — every module
         env:
@@ -287,7 +305,7 @@ jobs:
           # what a verdict is had with — the Go, the Python, the shell and git the oracles run, and the recorder itself
           # (the selector's own tree, which is green's whenever anything is selected): a record made with others
           # proves nothing here
-          ci_env="$(go version) | $(python3 -VV 2>&1 | tr '\n' ' ') | $(bash --version | head -1) | $(git --version) | recorder $(git rev-parse HEAD:packaging/dgo/internal/ci 2>/dev/null)"
+          ci_env="$(go version) | $(python3 -VV 2>&1 | tr '\n' ' ') | $(bash --version | head -1) | $(git --version) | recorder $(git rev-parse HEAD:apps/ci/core 2>/dev/null)"
           for m in ${MODULES}; do
             log="${RUNNER_TEMP}/go-test-${m//\//_}.log"
             # one record per branch (each sound on its own: a package passed there, reading this), this branch's written
@@ -317,9 +335,41 @@ jobs:
             # beside -p 2 on two cores (run 45599562171).
             # The limit is written once, for the three workflows that run these tests: scripts/ci/go-test-limit.
             t="$(bash scripts/ci/go-test-limit "${m}")" || exit 1
-            # shellcheck disable=SC2086  # the packages, one word each
-            (cd "${m}" && DGO_TESTLOG_DIR="${actions}" go test -p 2 -count=1 -timeout "${t}" -v "${through[@]}" ${pkgs}) 2>&1 | tee "${log}"
-            rc="${PIPESTATUS[0]}"
+            # WHAT A CHILD PROCESS READS (DGO-3654, apps/ci/core/childreads.go). A package whose tests run python or bash on
+            # the checkout runs by itself, first, with the files' access times watched: what they read is recorded with
+            # it, and the next push that changes none of it does not run it. Where reads do not show, or the package is
+            # not among those asked, it is as it was. trustctime: an access time set is a file's change time moved, and
+            # a git command of the tests would read every file again to see that none changed.
+            children="" childreads="${RUNNER_TEMP}/childreads-${m//\//_}.json"
+            rm -f "${childreads}"
+            : > "${log}"
+            rc=0 rest="${pkgs}"
+            if [ -x "${dgo_ci}" ]; then
+              for c in $("${dgo_ci}" ci go-children --module "${m}"); do
+                [ "${pkgs}" = "./..." ] || [[ " ${pkgs} " == *" ${c} "* ]] && children="${children} ${c}"
+              done
+            fi
+            if [ -n "${children}" ]; then
+              watched=1
+              git config core.trustctime false
+              # built before the watch: what the build walks is no child's read
+              # shellcheck disable=SC2086
+              (cd "${m}" && go test -count=1 -run '^$' ${children}) > /dev/null 2>&1 || true
+              "${dgo_ci}" ci go-reads --begin || { watched=""; echo "${m}: what its children read is not watched here"; }
+              # shellcheck disable=SC2086  # the packages, one word each
+              (cd "${m}" && DGO_TESTLOG_DIR="${actions}" go test -p 2 -count=1 -timeout "${t}" -v "${through[@]}" ${children}) 2>&1 | tee -a "${log}"
+              rc="${PIPESTATUS[0]}"
+              [ -z "${watched}" ] || "${dgo_ci}" ci go-reads --end --out "${childreads}" || rm -f "${childreads}"
+              # shellcheck disable=SC2086
+              if listed="$(cd "${m}" && go list ${pkgs})" && alone="$(cd "${m}" && go list ${children})"; then
+                rest="$(grep -vxF "${alone}" <<< "${listed}")"
+              fi   # else go cannot name them: all of them are asked again, and `go test` says why itself
+            fi
+            if [ -n "${rest}" ]; then
+              # shellcheck disable=SC2086
+              (cd "${m}" && DGO_TESTLOG_DIR="${actions}" go test -p 2 -count=1 -timeout "${t}" -v "${through[@]}" ${rest}) 2>&1 | tee -a "${log}"
+              rc2="${PIPESTATUS[0]}"; [ "${rc2}" = 0 ] || rc="${rc2}"
+            fi
             [ "${rc}" = 0 ] || red+=("${m}: go test")
             echo "::endgroup::"
             # An oracle that skipped proved nothing: the job fails instead of reading as green — known by
@@ -339,6 +389,7 @@ jobs:
             if [ "${rc}" = 0 ] && [ "${GITHUB_EVENT_NAME}" != pull_request ] && [ -z "${DGO_ORACLE_PROCESS:-}" ] \
                && [ -x "${dgo_ci}" ] && [ -n "$(ls -A "${actions}" 2>/dev/null)" ]; then
               "${dgo_ci}" ci go-inputs --module "${m}" --logs "${actions}" --out "${record}" --env "${ci_env}" --merge \
+                $([ -s "${childreads}" ] && echo "--children ${childreads}") \
                 || echo "::warning::${m}: what its tests read was not recorded"
             fi
           done
@@ -347,4 +398,5 @@ jobs:
           # (vet, gofmt and govulncheck passed in the steps before — a red there ends the job before this one)
           if [ -n "${full}" ] && [ "${GITHUB_EVENT_NAME}" != pull_request ] && [ -z "${DGO_ORACLE_PROCESS:-}" ]; then
             bash scripts/ci/tree-green record go-tests
+            [ -z "${DGO_SELECTOR_PROVEN:-}" ] || { mkdir -p "$(dirname "${DGO_SELECTOR_PROVEN}")" && : > "${DGO_SELECTOR_PROVEN}"; }
           fi

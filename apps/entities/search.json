@@ -1,0 +1,20 @@
+{
+  "search": "search-source.v1",
+  "app": "entities",
+  "title": { "he": "ישויות", "en": "Entities" },
+  "note": "What «ישויות» gives «חיפוש» (DGO-4127): every entity the business works with — a person, a company — by its name, phone, e-mail and number (its roles are left out: they are ids in English, «company customer» on a Hebrew line, not words a person searches by). Handed to the search by app.json's contributes (the file, and the token its door asks for); the contract is apps/search/server/core.py's docstring.",
+  "sources": [
+    {
+      "id": "entities",
+      "title": { "he": "ישויות", "en": "Entities" },
+      "url": "http://entities:8999/api/entities",
+      "items": "entities",
+      "fields": { "id": "{id}", "title": "{name}", "text": "{phone} {email} {key}", "at": "{updated_at}" },
+      "link": { "module": "entities", "route": "e/{id}" },
+      "audience": "admins",
+      "auth": { "bearer": "SEARCH_TOKEN_ENTITIES" },
+      "every": 900,
+      "note": "admins: «ישויות»'s door is its admins' (people: admins)."
+    }
+  ]
+}

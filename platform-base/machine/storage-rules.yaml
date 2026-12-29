@@ -1,0 +1,272 @@
+# storage-rules.yaml — what every byte of a computer's disks is, and what may be done with it (DGO-4071, DGO-4073).
+#
+# The storage index (storage_index.py) walks the computer's disks as root and gives each folder, volume, image layer
+# and container layer to ONE kind below, an owner (an app, a work item and its state, a copy or backup and whose, a
+# person, the system), and the facts that keep it («in use», «protected»). What it may offer is the kind's action,
+# and only when nothing keeps it. No AI: every decision is a line of this file.
+#
+# Placeholders in a path: {checkout} the office's checkout, {docker} the engine's root, {claude-projects} every
+# `.claude/projects` folder the walk found. A path is the host's (as the machine's own shell would type it). A Windows path is matched against the
+# survey's (platform-disk-facts.ps1 -Survey), with `*` for one folder and `**` for any number.
+version: 1
+
+settings:
+  floor_gb: 20               # under this, the floor disk is red (the owner's rule, 2026-12-23)
+  warn_gb: 40                # orange under this
+  fresh_hours: 24            # a folder written in the last day is in use
+  item_closed_days: 7        # a closed work item's folder is offered this long after it closed
+  temp_days: 2               # an app's temporary files older than this are offered
+  build_cache_days: 7        # build cache not used for this long is offered
+  sessions_days: 30          # Claude conversations older than this are archived (compressed in place)
+  survey_every_hours: 20     # ask Windows to measure C: again when its survey is older (it walks ~1 h at idle)
+  scan_hour: 3               # the nightly pass, the machine's local hour
+  sum_tolerance_pct: 1       # the index's sum against the disk's used, both ways
+  trim_wait_s: 420           # after an apply on a VM's disk: how long to wait for the guest's trim before measuring
+
+# The kinds, in the bar's order. `action` is what may be offered for an item of the kind (none = shown only);
+# `risk` and `kept` are the plan's two lines, word for word.
+kinds:
+  windows-system:
+    he: מערכת Windows
+    en: Windows system
+    action: none
+    risk: {he: "אין פעולה: רק מוצג", en: "No action: shown only"}
+    kept: {he: "הכל", en: "Everything"}
+  programs:
+    he: תוכנות
+    en: Programs
+    action: none
+    risk: {he: "אין פעולה: רק מוצג", en: "No action: shown only"}
+    kept: {he: "הכל", en: "Everything"}
+  personal:
+    he: קבצים אישיים
+    en: Personal files
+    action: none
+    risk: {he: "אין ניקוי אוטומטי של קבצים אישיים", en: "Personal files are never cleaned automatically"}
+    kept: {he: "הכל", en: "Everything"}
+  office-disk:
+    he: הדיסק של הלשכה
+    en: The DGO's disk
+    action: none
+    risk: {he: "הדיסק הווירטואלי של הלשכה: נפתח לקטגוריות שלו", en: "The DGO's virtual disk: opens into its own kinds"}
+    kept: {he: "הכל", en: "Everything"}
+  app-data:
+    he: נתוני יישומים
+    en: App data
+    action: none
+    risk: {he: "נתונים של יישום לא נמחקים מכאן", en: "An app's data is never deleted from here"}
+    kept: {he: "הכל", en: "Everything"}
+  app-versions:
+    he: גרסאות של יישומים
+    en: App versions
+    action: image_remove
+    risk: {he: "חזרה לגרסה הזאת תצטרך למשוך או לבנות אותה מחדש", en: "Going back to this version means pulling or building it again"}
+    kept: {he: "גרסת ה-rollback האחרונה של כל יישום, וכל גרסה שקונטיינר משתמש בה", en: "Each app's newest rollback version, and every version a container uses"}
+  app-temp:
+    he: קבצים זמניים של יישומים
+    en: Apps' temporary files
+    action: container_tmp_clean
+    risk: {he: "קובץ זמני ישן שתוכנה עוד צריכה ייבנה מחדש", en: "An old temporary file a program still wants is made again"}
+    kept: {he: "קבצים זמניים מהיומיים האחרונים, וכל השאר של הקונטיינר", en: "Temporary files from the last two days, and the rest of the container"}
+  build-cache:
+    he: מטמון בנייה
+    en: Build cache
+    action: build_cache_prune
+    risk: {he: "הבנייה הבאה של יישום תיקח יותר זמן", en: "The next build of an app takes longer"}
+    kept: {he: "מטמון שהשתמשו בו ב-7 הימים האחרונים", en: "Cache used in the last 7 days"}
+  work-items:
+    he: עבודה של משימות
+    en: Work items' files
+    action: dir_remove
+    risk: {he: "הקבצים של משימה סגורה נמחקים; הדיווח על המשימה נשאר", en: "A closed item's files are deleted; the report on the item stays"}
+    kept: {he: "תיקיות של משימות פתוחות, ומה שנכתב ביום האחרון", en: "Folders of open items, and whatever was written in the last day"}
+  copies:
+    he: עותקים וגיבויים
+    en: Copies and backups
+    red: true                # a copy or a backup on our own computer is a finding (the owner, 2026-12-23)
+    action: dir_remove
+    risk: {he: "עותק שנמחק לא חוזר; גיבוי באותו מחשב לא מגן על כלום", en: "A deleted copy does not come back; a backup on the same computer protects nothing"}
+    kept: {he: "המקור עצמו, במקום שלו", en: "The original itself, where it lives"}
+  claude-sessions:
+    he: שיחות קלוד
+    en: Claude conversations
+    action: sessions_archive
+    risk: {he: "שיחה ישנה לא תופיע ברשימת ההמשך; היא נשמרת דחוסה", en: "An old conversation leaves the resume list; it is kept compressed"}
+    kept: {he: "שיחות מ-30 הימים האחרונים, והזיכרון", en: "Conversations of the last 30 days, and the memory"}
+  office-code:
+    he: הקוד של הלשכה
+    en: The DGO's code
+    action: none
+    risk: {he: "אין פעולה: רק מוצג", en: "No action: shown only"}
+    kept: {he: "הכל", en: "Everything"}
+  engine:
+    he: מנוע היישומים
+    en: The app engine
+    action: none
+    risk: {he: "אין פעולה: רק מוצג", en: "No action: shown only"}
+    kept: {he: "הכל", en: "Everything"}
+  linux-system:
+    he: מערכת לינוקס
+    en: Linux system
+    action: none
+    risk: {he: "אין פעולה: רק מוצג", en: "No action: shown only"}
+    kept: {he: "הכל", en: "Everything"}
+  held:
+    he: תפוס בדיסק הווירטואלי
+    en: Held by the virtual disk
+    action: none
+    risk: {he: "מקום שהדיסק הווירטואלי מחזיק מעבר לנתונים שלו; רק דחיסה כשהלשכה כבויה מחזירה אותו (DGO-3876)", en: "Room the virtual disk holds beyond its data; only a compaction with the DGO stopped gives it back (DGO-3876)"}
+    kept: {he: "הכל", en: "Everything"}
+  other:
+    he: לא משויך
+    en: Not attributed
+    action: none
+    risk: {he: "אף כלל לא אומר של מי זה: נבדק ביד", en: "No rule says whose it is: checked by hand"}
+    kept: {he: "הכל", en: "Everything"}
+  unmeasured:
+    he: לא נמדד
+    en: Not measured
+    action: none
+    risk: {he: "", en: ""}
+    kept: {he: "", en: ""}
+  free:
+    he: פנוי
+    en: Free
+    action: none
+    risk: {he: "", en: ""}
+    kept: {he: "", en: ""}
+
+# Why a part was not measured — each shown with its bytes.
+unmeasured:
+  permission: {he: "אין הרשאה לקרוא", en: "Not readable (permission)"}
+  deleted-open: {he: "קבצים שנמחקו ועדיין פתוחים, ומה שלא נראה בסריקה", en: "Deleted files still open, and what the walk could not see"}
+  survey-age: {he: "השתנה מאז הסקר של Windows (בן יותר מיום), ומה שהוא לא קורא", en: "Changed since Windows' survey (over a day old), and what it cannot read"}
+  survey-rest: {he: "מה שהסקר של Windows לא קורא (מערכת, עותקי צל), ומה שהשתנה ב-C: בזמן הסקר ואחריו", en: "What Windows' survey cannot read (system, shadow copies), and what changed on C: while it ran and since"}
+  survey-unread: {he: "קבצים שהסקר של Windows לא קורא (מערכת, עותקי צל)", en: "Files Windows' survey cannot read (system, shadow copies)"}
+  no-survey: {he: "Windows עוד לא מדד את עצמו", en: "Windows has not measured itself yet"}
+  trim-pending: {he: "נמחק בלשכה ועוד לא הוחזר לדיסק (trim)", en: "Deleted in the DGO, not yet given back to the disk (trim)"}
+  processes: {he: "תהליכים שהמכונה לא רשאית לקרוא (תיקייה ופתיחת קבצים)", en: "Processes the machine may not read (folder and open files)"}
+
+# Where a path's kind comes from: the first line that matches, deepest first. `layer` is the engine's: an overlay2
+# folder is an image's (app-versions), a container's (app-temp), or neither (build-cache).
+classify:
+  - {path: "{docker}/volumes/*", kind: app-data}
+  - {path: "{docker}/overlay2/*", kind: layer}
+  - {path: "{docker}/buildkit", kind: build-cache}
+  - {path: "{docker}", kind: engine}
+  - {path: "**/.claude/projects", kind: claude-sessions}
+  - {path: "{checkout}/ci-artifacts/*", kind: work-items}
+  - {path: "{checkout}/data/*", kind: app-data}
+  - {path: "{checkout}", kind: office-code}
+  - {path: "home", kind: personal}
+  - {path: "root", kind: personal}
+  - {path: "mnt", kind: other}
+  - {path: "srv", kind: other}
+  - {path: "usr", kind: linux-system}
+  - {path: "var", kind: linux-system}
+  - {path: "opt", kind: linux-system}
+  - {path: "snap", kind: linux-system}
+  - {path: "boot", kind: linux-system}
+  - {path: "etc", kind: linux-system}
+  - {path: "tmp", kind: linux-system}
+  - {path: "lib*", kind: linux-system}
+  - {path: "bin", kind: linux-system}
+  - {path: "sbin", kind: linux-system}
+  - {path: "lost+found", kind: linux-system}
+  # C:'s own rows keep windows_disk.py's category (below); a `windows` line here only re-names a folder by its name
+  - {windows: 'C:\Users\*\.claude', kind: claude-sessions}
+
+# Windows' C: is read by windows_disk.py, the one reader of what Windows wrote (DGO-4072): its category is the kind.
+windows_kinds:
+  windows: windows-system
+  programs: programs
+  personal: personal
+  office_disk: office-disk
+  other: other
+
+# Which folders the index lists as items of their own (beside every folder a rule above names, two levels of every
+# disk, and the worktrees and bind sources it finds). Deeper folders are summed into these.
+expand:
+  - "home/*/*"
+  - "root/*"
+  - "mnt/*/*"
+  - "{checkout}/*"
+  - "{checkout}/data/*"
+  - "{checkout}/data/.moves/*"
+  - "{checkout}/data/.moves/aside/*"
+  - "{docker}/*"
+  - "**/.claude/projects/*"
+
+# Copies and backups, by name. Checked on every folder the index lists (and every volume's name) outside the system;
+# `of` is whose copy it is: a client or DGO of herd.yaml, `self` for this DGO's own, or left out — then the name says
+# it (a client's `words`, a DGO's key or alias), else «unknown».
+copies:
+  - {match: "exw-whole-*", of: exw}
+  - {match: "exw-bak-*", of: exw}
+  - {match: "c21-export*"}
+  - {match: "dh-restore*", of: self}
+  - {match: "*-backup*"}
+  - {match: "offload-*"}
+  - {match: "offsite"}
+  - {match: "*.bundle"}
+  - {match: "*-set-aside-*", of: self}
+  - {match: "release-v0*"}
+  - {match: "aza-probe*", of: self}
+  - {match: "dgo-backups", of: self}
+  # …and by its place: what the data move set aside (a copy that differed, or one cut short — 15 GB of supabase's on
+  # 2026-12-23), the app's own data, named for its folder under aside/
+  - {at: "{checkout}/data/.moves/aside/*/*", of: self, app: parent}
+
+# Who owns a path its folder's name does not say. `**` is any depth, none included.
+owners:
+  - {path: "{checkout}/data/.moves/**", owner: {type: system, id: data-move}}
+
+# Never offered, whatever else is true. A `path` keeps the folder and everything in it; `only: true` keeps just that
+# folder (what is inside it is judged by its own kind).
+protect:
+  - {path: "{checkout}/ci-artifacts/dgo-3520-hp-486021", why: {he: "ה-release", en: "the release"}}
+  - {path: "{checkout}/data/release-publish/*", why: {he: "פרסום ה-release", en: "the release's publication"}}
+  - {path: "{checkout}", only: true, why: {he: "הקוד של הלשכה", en: "the DGO's checkout"}}
+  - {path: "{checkout}/ci-artifacts", only: true, why: {he: "התיקייה של העבודה עצמה", en: "the work folder itself"}}
+  - {path: "{checkout}/.git", why: {he: "ההיסטוריה של הלשכה", en: "the DGO's history"}}
+  - {windows: '**\swap.vhdx', why: {he: "ה-swap של WSL", en: "WSL's swap"}}
+  - {windows: '**\ext4.vhdx', why: {he: "הדיסק של הלשכה", en: "the DGO's disk"}}
+
+# A work item's folder: its name begins with a Plane project's code and the item's number (`dgo-4071`, `DGO-4071`,
+# `dgo4071-notes`, `bs-65`). The state is Plane's; a project Plane does not know, or no answer, is «unknown».
+work_items:
+  roots: ["{checkout}/ci-artifacts"]
+  name: '^(?P<project>[A-Za-z]{2,5})-?(?P<number>\d{1,6})(?![0-9])'
+  closed: [completed, cancelled]
+
+# What else makes a thing «in use».
+in_use:
+  # text the office keeps: a path written in one keeps the folder that holds it (a memory's recipe, a skill)
+  named_by:
+    - "{checkout}/AGENTS.md"
+    - "{checkout}/.claude/skills/*/SKILL.md"
+    - "{claude-projects}/*/memory/*.md"
+  # scheduled work on the Linux side: a path its command names is live
+  scheduled:
+    - "etc/crontab"
+    - "etc/cron.d/*"
+    - "var/spool/cron/crontabs/*"
+    - "etc/systemd/system/*.service"
+  # the Windows tasks run a checkout's scripts\windows; the guest cannot read the task store, so a Windows folder that
+  # holds this file is a checkout they may run — live (the HP's run C:\Users\user\Desktop\Desktop\MyDGO, DGO-4054)
+  windows_task_marker: 'scripts\windows\platform-keepalive.ps1'
+
+# The age splits: the part of a folder older than `days`, measured file by file, which is what its kind's action
+# frees. `files` limits it to a name pattern.
+age:
+  - {path: "{docker}/overlay2/*/diff/tmp", days: temp_days}
+  - {path: "**/.claude/projects", days: sessions_days, files: "*.jsonl"}
+
+# The actions apply may run, and whether each is on by default; MACHINE_STORAGE_ACTIONS turns one off (`-id`) or on.
+actions:
+  image_remove: {default: true}
+  build_cache_prune: {default: true}
+  container_tmp_clean: {default: true}
+  dir_remove: {default: true}
+  volume_remove: {default: true}
+  sessions_archive: {default: true}

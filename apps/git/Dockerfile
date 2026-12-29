@@ -25,7 +25,7 @@ RUN apt-get update \
  && apt-get update && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/*
 
-COPY app.py accounts.py proxy.py credentials.py mirrors.py bootstrap.py repoindex.py webhooks.py github_login.py ./
+COPY app.py english.py said.py words.py accounts.py proxy.py credentials.py mirrors.py bootstrap.py repoindex.py webhooks.py github_login.py ./
 COPY adapters/ ./adapters/
 # The end-to-end proof lives in the image so the owner can run it against the live service:
 #   docker exec -it git-<DEPLOYMENT_NAME> python3 /app/selftest.py [--read-only]

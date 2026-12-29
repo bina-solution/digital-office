@@ -183,7 +183,8 @@ def main(argv, out=None, token_fn=None, redis_fn=None, bot_fn=None) -> int:
                 raise Refused("message %s in %s carries no file (read through a forwarded copy)" % (msg, chat))
         if not f:
             raise Refused("no file kept for message %s in %s (heard before the bot kept files, or not a file) — "
-                          "`--forward` reads an older one through a copy the bot deletes at once" % (msg, chat))
+                          "`--forward` reads an older one through a copy the bot deletes at once: "
+                          "./dgo azaria-group media %s %s --forward" % (msg, chat, chat, msg))
         n = bot.fetch(f["file_id"], out)
         out.flush()
         if not n:

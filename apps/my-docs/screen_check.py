@@ -876,7 +876,7 @@ def run_shots(ws, ev, wait):
         ev("document.querySelector('#dNext [data-act=\"share\"]').click()")
         wait("!!document.querySelector('form.lcard')", 5)
         ev("document.querySelector('form.lcard').requestSubmit()")
-        wait("!!document.querySelector('.ss-scrim.on')", 5)
+        wait("!!document.querySelector('.ss.bs')", 5)
         shot(tag + '-send-sheet.png')
         ev("document.querySelector('.ss [data-s=close]').click()")
         time.sleep(0.3)

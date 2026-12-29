@@ -47,9 +47,9 @@ function shipped(MODULES, run) {
   const document = { querySelector: () => null, body: { appendChild: (b) => { bar = b; } } };
   // `modName` and `t` are shell-lang.js's (loaded before app.js): in Hebrew, the tile's own name and the Hebrew words
   const out = new Function("MODULES", "el", "document", "mIcon", "esc", "remoteCls", "remoteTip", "location",
-               "renderSwitcher", "openPalette", "modName", "t", `${Object.values(parts).join("\n")}\nreturn (${run})();`)(
+               "renderSwitcher", "openPalette", "modName", "t", "officeName", `${Object.values(parts).join("\n")}\nreturn (${run})();`)(
     MODULES, el, document, () => "", (s) => String(s), () => "", () => "", {}, () => {}, () => {}, (m) => (m && m.name) || "",
-    (he) => he);
+    (he) => he, (r) => (r && r.label) || "");
   return run.includes("buildBottomNav") ? bar : out;
 }
 const build = (MODULES) => shipped(MODULES, "() => buildBottomNav()");

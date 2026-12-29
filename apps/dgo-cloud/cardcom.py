@@ -31,8 +31,39 @@ class PayError(Exception):
     """Cardcom refused or did not answer — the text is for the log and the admin, not the buyer."""
 
 
-def configured():
-    return simulated() or bool(os.environ.get("CARDCOM_TERMINAL") and os.environ.get("CARDCOM_API_NAME"))
+#: Where the terminal's names come from. None: the environment. An app that leases them from «חיבורים ומפתחות» at the
+#: moment of a call sets a function answering {"CARDCOM_TERMINAL": …, "CARDCOM_API_NAME": …, "CARDCOM_API_PASSWORD": …};
+#: it is asked once per call here and nothing it answers is kept (zooz, DGO-4178). When it answers any of the names,
+#: its answer is used alone, never pieced out here with this container's environment (what the vault itself falls back
+#: to for an empty field is the vault's chain: the DGO's .env).
+SOURCE = None
+NAMES = ("CARDCOM_TERMINAL", "CARDCOM_API_NAME", "CARDCOM_API_PASSWORD")
+
+
+def _names():
+    got = {}
+    if SOURCE is not None:
+        try:
+            got = SOURCE() or {}
+        except Exception:                                    # noqa: BLE001 — a vault that did not answer is «not set»
+            got = {}
+        if not isinstance(got, dict):
+            got = {}
+    src = got if any(got.get(k) for k in NAMES) else os.environ
+    return {k: str(src.get(k) or "").strip() for k in NAMES}
+
+
+def configured(names=None):
+    if simulated():
+        return True
+    n = names or _names()
+    # a terminal is a number: anything else is a value typed in the wrong field (a key, perhaps), so it is «off» and
+    # it is never quoted, in a log or an error
+    return bool(_number(n["CARDCOM_TERMINAL"]) and n["CARDCOM_API_NAME"])
+
+
+def _number(t):
+    return t.isascii() and t.isdigit()                       # 0-9 only: int() takes «١٠٠٠», and isdigit() takes «²»
 
 
 def simulated():
@@ -42,14 +73,18 @@ def simulated():
 def mode():
     if simulated():
         return "simulate"
-    if not configured():
+    n = _names()
+    if not configured(n):
         return "off"
-    return "test" if os.environ.get("CARDCOM_TERMINAL") == "1000" else "live"
+    return "test" if n["CARDCOM_TERMINAL"] == "1000" else "live"
 
 
 def _creds():
-    return {"TerminalNumber": int(os.environ.get("CARDCOM_TERMINAL", "0") or 0),
-            "ApiName": os.environ.get("CARDCOM_API_NAME", "")}
+    n = _names()
+    t = n["CARDCOM_TERMINAL"]
+    if t and not _number(t):
+        raise PayError("the terminal number is not a number")   # never the value itself
+    return {"TerminalNumber": int(t or 0), "ApiName": n["CARDCOM_API_NAME"]}
 
 
 def _post(path, body, timeout=30):
@@ -209,10 +244,11 @@ def lookup_ext(ext_id):
 def refund(tran_id, amount_agorot=None):
     if simulated():
         return {"ok": True, "new_tran_id": "simref" + str(tran_id)}
-    pw = os.environ.get("CARDCOM_API_PASSWORD", "")
+    n = _names()
+    pw = n["CARDCOM_API_PASSWORD"]
     if not pw:
         raise PayError("refund needs CARDCOM_API_PASSWORD")
-    body = {"ApiName": os.environ.get("CARDCOM_API_NAME", ""), "ApiPassword": pw, "TransactionId": int(tran_id)}
+    body = {"ApiName": n["CARDCOM_API_NAME"], "ApiPassword": pw, "TransactionId": int(tran_id)}
     if amount_agorot:
         body["PartialSum"] = round(amount_agorot / 100, 2)
     r = _post("/api/v11/Transactions/RefundByTransactionId", body)

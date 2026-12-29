@@ -141,16 +141,22 @@ const handed = [];                                       // the round each figur
 const fig = () => ({ el: el("svg"), stop() { stopped++; } });
 const watched = [];                                      // what a page asked a MutationObserver to watch, and how
 class Watcher { constructor(cb) { this.cb = cb; } observe(target, opts) { watched.push({ cb: this.cb, target, opts }); } }
-const pageOf = (engineObj, body, watcher = Watcher, doc = { createElement: (t) => el(t) }) => vm.runInNewContext(`${code}; ({ work, seatLineman, man: () => lineman })`, {
-  el: { body }, document: doc, MutationObserver: watcher,
+const pageOf = (engineObj, body, watcher = Watcher, doc = { createElement: (t) => el(t) }, HOST = "") => vm.runInNewContext(`${code}; ({ work, seatLineman, man: () => lineman })`, {
+  el: { body }, document: doc, MutationObserver: watcher, HOST,
   window: Object.assign({}, engineObj ? { Lineman: engineObj } : {}, watcher ? { MutationObserver: watcher } : {}) });
 const counting = { mount: (_, o) => { mounted++; handed.push(o && o.round); return fig(); } };
 const oneSeat = { querySelector: (q) => (q === ".lm" ? seat : null) };
 const p = pageOf(counting, oneSeat);
-check("Azaria's working row carries the seat", p.work(true) === `<span class="lm" aria-hidden="true"></span>`, p.work(true));
-check("Claude's row keeps the dot", p.work(false) === `<span class="dot run"></span>`, p.work(false));
-check("a page without the engine keeps the dot", pageOf(null, oneSeat).work(true) === `<span class="dot run"></span>`);
-check("a page that cannot watch its redraws keeps the dot too: nobody would seat him", pageOf(counting, oneSeat, null).work(true) === `<span class="dot run"></span>`);
+check("Azaria's working row carries the seat", p.work() === `<span class="lm" aria-hidden="true"></span>`, p.work());
+// DGO-4140, msg 7810: «למה פה אני לא רואה את ההנפשה של עזריה?» on a conversation that ran on a Claude model
+check("…on whatever model he runs: no row asks which engine it is", !/\bwork\([^)\s]/.test(app), app.match(/\bwork\([^)\s][^\n]{0,60}/));
+check("a page without the engine keeps the dot", pageOf(null, oneSeat).work() === `<span class="dot run"></span>`);
+check("a page that cannot watch its redraws keeps the dot too: nobody would seat him", pageOf(counting, oneSeat, null).work() === `<span class="dot run"></span>`);
+// DGO-4441, msg 8714: «עדיין יש שתי הנפשות של עזריה בווידגט». The bubble's bar is him at work (the console's
+// azaria-bubble.js); the conversation it frames says it in words, with no second figure and no dot in his place
+const held2 = watched.length, framed = pageOf(counting, oneSeat, Watcher, undefined, "https://console.example");
+check("inside the bubble the rows draw no figure and no dot: the bar's own is the one", framed.work() === "" && pageOf(null, oneSeat, null, undefined, "https://console.example").work() === "", framed.work());
+watched.length = held2;
 check("the screen watches the conversation's body for redraws, and only where rows are added or taken", watched.length === 1 && watched[0].target === oneSeat
   && watched[0].opts.childList === true && watched[0].opts.subtree === true && Object.keys(watched[0].opts).length === 2, watched.length);
 p.seatLineman();
@@ -167,10 +173,11 @@ check("the turn ended: he is stopped", stopped === 1 && p.man() === null, { stop
 seat = el("span"); p.seatLineman();
 check("the next turn: a new figure, from the mark", mounted === 2 && seat.childNodes[0] !== born);
 check("…and it is handed the round the first one had", handed.length === 2 && handed[0] && typeof handed[0] === "object" && handed[0] === handed[1]);
-check("his status rows use it: thinking, working, sending (twice)", (app.match(/\$\{work\(/g) || []).length === 4, (app.match(/\$\{work\(/g) || []).length);
+check("his status rows use it: thinking, working, sending (twice), listening to a recording, and handing over to the official app", (app.match(/\$\{work\(/g) || []).length === 6, (app.match(/\$\{work\(/g) || []).length);
 // the row that stands for most of a working turn is the live work block's header (a real turn showed it, DGO-4096's
 // fifth proof run: a tool ran for 13 s with the dot still there). Only the LIVE block takes him; a finished one keeps its icon
-check("the live work block's header carries him, a finished one keeps its tool icon", app.includes('${b.live ? work((cur() || {}).engine === "azaria") : ic("tool", "sm")}<span class="wl">'));
+// — and in the bubble, where work() is nothing, a live one has that icon too, so its words do not jump when it ends (DGO-4441)
+check("the live work block's header carries him, a finished one keeps its tool icon", app.includes('${b.live ? work() || ic("tool", "sm") : ic("tool", "sm")}<span class="wl">'));
 
 // ── 4b. the same lines with the REAL engine, called as the browser calls them: after every change in the body
 const body = { seats: [], querySelector: (q) => (q === ".lm" ? body.seats[0] || null : null) };
@@ -251,11 +258,11 @@ check("he comes down onto his box's bottom edge by what the engine's box leaves 
 const held = rules.filter((r) => r.sel.some((s) => s.includes(":has(") && s.includes(".lm")));
 check("a status row and the thinking row go by the baseline when they hold him — those two, and no other row",
   held.length === 1 && held[0].sel.join(",") === ".typing:has(>.lm),.thinking .wl:has(>.lm)" && held[0].body === "align-items:baseline;align-items:last baseline", held);
-check("a row with the dot (Claude's) keeps its centre: one rule aligns each bare row, and to the centre",
+check("a row with the dot (no engine on the page) keeps its centre: one rule aligns each bare row, and to the centre",
   HELD.every((s) => { const a = rules.filter((r) => r.sel.includes(s) && /(^|;)align-items:/.test(r.body)); return a.length === 1 && /(^|;)align-items:center(;|$)/.test(a[0].body); }));
 const calls = (app.match(/\bwork\(/g) || []).length;                                // every call, however it is written
 const inRows = (app.match(/<div class="typing" role="status">\$\{work\(/g) || []).length + (app.match(/<div class="thinking" role="status"><span class="wl">\$\{work\(/g) || []).length + (app.match(/<div class="tools work[^\n]*?<button [^\n]*?>\$\{b\.live \? work\(/g) || []).length;
-check("every place that seats him is the first child of one of those rows", calls === 5 && inRows === calls, { calls, inRows });
+check("every place that seats him is the first child of one of those rows", calls === 7 && inRows === calls, { calls, inRows });
 // a work header is the same row live and finished, in any face: only he and the label leave the centre
 const base = ruleOf(".tools>button"), hdr = base[0]?.body || "";                    // ONE rule gives the header its box, at-rules included
 const minH = px(hdr, "min-height"), pad = Number((/(?:^|;)padding:([\d.]+)px 0(?:;|$)/.exec(hdr) || [])[1]), inner = minH - 2 * pad;   // its height less its padding
@@ -274,8 +281,13 @@ check("no other rule names him: the «+N» and the chevron have no rule of his",
 const MOVE = /^(align-(items|self|content)|display|position|top|bottom|left|right|inset[\w-]*|translate|scale|rotate|zoom|transform|margin[\w-]*|padding[\w-]*|(min-|max-)?(height|width)|line-height|font|font-size|vertical-align|flex[\w-]*|gap|order|float):/;
 const placing = rules.filter((r) => r.sel.some((s) => s.includes(".tools") && /(>button|\.live(?![\w-]))/.test(s)))
   .map((r) => [r.sel.join(","), r.body.split(";").filter((d) => MOVE.test(d.trim())).join(";")]).filter(([, d]) => d);
+// The thumb's area (DGO-4534, G132) reaches a header too and lays out nothing in it: the header is only made the box its
+// ::after is measured from, and that ::after is out of the row (absolute). These two and no other; anything more is placing.
+const thumb = ([sel, d]) => d === "position:relative"
+  || (sel.split(",").every((s) => s.endsWith("::after")) && d === "position:absolute;inset-inline:0;inset-block:min(0px,calc((100% - 44px)/2))");
+check("the thumb's area of a work header is its two rules, and neither is in the row", placing.filter(thumb).length === 2, placing.filter(thumb));
 check("nothing else places anything in a work header: the same rules lay out the live one and the finished one",
-  JSON.stringify(placing) === JSON.stringify([
+  JSON.stringify(placing.filter((r) => !thumb(r))) === JSON.stringify([
     [".tools>button", `display:inline-flex;align-items:center;gap:6px;padding:${pad}px 0;min-height:${minH}px`],
     [".tools.open>button .chev", "transform:rotate(-90deg)"],                       // the chevron's turn, by the block's state, not by him
     ['[dir="ltr"] .tools:not(.open)>button .chev', "transform:scaleX(-1)"],

@@ -14,7 +14,10 @@ The real `sync` and `books` and the real documents index, over a stand-in for it
   9. an invoice cancelled by its credit note is posted, and so is the note: together they are zero, in either order;
  10. an entry the sync asked a person to reverse is posted again, right, once the document stands — and one they reversed
      unasked never is, whatever the document says later;
- 11. a negative receipt is money back, and an entry that has it as money in is shown.
+ 11. a negative receipt is money back, and an entry that has it as money in is shown;
+ 12. a replacement the books refuse (its month closed) is not lost;
+ 13. an amount is shekels however it is written: a whole number is not agorot;
+ 14. an invoice-receipt is a sale and its payment: the customer owes nothing after it.
 """
 import os
 import sqlite3
@@ -24,7 +27,7 @@ import unittest
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "server"))
+sys.path.insert(0, os.path.join(HERE, "core", "server"))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "documents", "server"))
 import books  # noqa: E402
 import documents_core as core  # noqa: E402
@@ -196,6 +199,16 @@ class Sync(unittest.TestCase):
         sheet = self.book.balance_sheet()
         self.assertEqual((sheet["result_he"], sheet["balanced"]), (0, True))
 
+    def test_14_an_invoice_receipt_is_a_sale_and_its_payment(self):
+        self.give(ledger(1, doc_type="INVOICE_RECEIPT"))
+        sync.run(self.book)
+        left = {r["code"]: r["balance"] for r in self.book.trial_balance()["rows"]}
+        self.assertEqual({k: v for k, v in left.items() if v}, {"1020": 118000, "4010": 100000, "2100": 18000})     # the customer owes nothing
+        self.assertEqual(sync.run(self.book)["attention"], [])
+        paid = sync.classify({"id": "indox:1", "direction": "in", "type": "INVOICE_RECEIPT", "state": "completed", "date": "2026-11-02", "total": 118, "vat": 18})
+        self.assertEqual({(x["account"], x["side"]): x["amount"] for x in paid["lines"]},
+                         {("6090", "debit"): 100.0, ("1320", "debit"): 18.0, ("2010", "credit"): 118.0, ("2010", "debit"): 118.0, ("1020", "credit"): 118.0})
+
     def test_11_a_negative_receipt_is_money_back(self):
         paid = ledger(1, "cancelled", doc_type="RECEIPT", vat=None, cancelled_by="2")
         back = ledger(2, doc_type="RECEIPT", total=-1180.0, vat=None)
@@ -211,6 +224,17 @@ class Sync(unittest.TestCase):
         self.book.reverse(res["attention"][0]["entry"])
         sync.run(self.book)
         self.assertEqual(self.balances(), {})
+
+    def test_13_a_whole_amount_is_shekels(self):
+        for amount in (1000, 1000.0, "1000", "1,000", "₪1000.00"):
+            kept = self.book.post({"date": "2026-11-03", "lines": [
+                {"account": "1010", "side": "debit", "amount": amount},
+                {"account": "1011", "side": "credit", "amount_agorot": 100000}]})["entry"]
+            self.assertEqual((kept["total"], kept["total_he"]), (100000, 1000.0), repr(amount))
+        for amount in (0, "", None):
+            with self.assertRaises(books.Refused):
+                self.book.post({"date": "2026-11-03", "lines": [{"account": "1010", "side": "debit", "amount": amount},
+                                                                {"account": "1011", "side": "credit", "amount": amount}]})
 
 
 if __name__ == "__main__":

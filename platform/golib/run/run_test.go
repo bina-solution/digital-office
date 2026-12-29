@@ -2,6 +2,7 @@ package run
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -135,9 +136,26 @@ func TestAnAppRunsWithNoContainerAndNoPort(t *testing.T) {
 			if code, m = ask(t, h, "/"); code != 502 || !strings.Contains(m["error"].(string), "ended") {
 				t.Errorf("right after it fell: %d %v", code, m)
 			}
+			if why, _ := r.Status()[0]["why"].(string); !strings.Contains(why, "ended") {
+				t.Errorf("fallen, the office says %q", why)
+			}
 			time.Sleep(rest)
 			if code, m = ask(t, h, "/"); code != 200 || m["pid"] == pid {
 				t.Errorf("it did not come back: %d %v", code, m)
+			}
+			// killed by the system for room, as Android does: no failure of the app's, and it comes back too
+			if err := syscall.Kill(int(m["pid"].(float64)), syscall.SIGKILL); err != nil {
+				t.Fatal(err)
+			}
+			for end := time.Now().Add(8 * time.Second); r.Status()[0]["running"] == true && time.Now().Before(end); {
+				time.Sleep(20 * time.Millisecond)
+			}
+			if st := r.Status()[0]; st["running"] != false || st["why"] != nil {
+				t.Errorf("killed for room, the office says %v", st)
+			}
+			time.Sleep(rest)
+			if code, m = ask(t, h, "/"); code != 200 {
+				t.Errorf("killed for room, it did not come back: %d %v", code, m)
 			}
 			// closed: the process is gone, and nothing starts it again
 			p := int(m["pid"].(float64))
@@ -186,6 +204,46 @@ func TestAnAppThatCannotStartSaysWhy(t *testing.T) {
 		if code, m := ask(t, h, "/"); code != 502 || !strings.Contains(m["error"].(string), want) {
 			t.Errorf("%s: %d %v", entry, code, m)
 		}
+		if why, _ := r.Status()[0]["why"].(string); !strings.Contains(why, want) {
+			t.Errorf("%s: the office says %q", entry, why)
+		}
+		r.Stop(strings.TrimSuffix(entry, ".py"), "switched off")
+		if why := r.Status()[0]["why"]; why != nil {
+			t.Errorf("%s: switched off, the office still says %v", entry, why)
+		}
+	}
+}
+
+// TestWhatThePhoneLacks: compiled Python is kept in the core's folder and never beside an app's code, and a system that
+// names only the folder of its trusted roots has them handed to the app as one file.
+func TestWhatThePhoneLacks(t *testing.T) {
+	const pem = "-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----"
+	roots := files(t, map[string]string{"1.0": fmt.Sprintf(pem, "one"), "2.0": fmt.Sprintf(pem, "two"), "README": "no root"})
+	t.Setenv("SSL_CERT_FILE", "")
+	t.Setenv("SSL_CERT_DIR", filepath.Join(roots, "none")+string(filepath.ListSeparator)+roots)
+	r := runner(t, Config{Engines: map[string]string{"python": engine(t, "python3")}})
+	d := files(t, map[string]string{"app.py": strings.Replace(pyApp, `"path": self.path`, `"path": self.path, "roots": open(os.environ["SSL_CERT_FILE"]).read()`, 1), "helper.py": "WORD=1"})
+	h, err := r.Door(App{ID: "a", Dir: d, Engine: "python", Entry: "app.py", Port: 8123, Env: map[string]string{"APP_DATA": "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, m := ask(t, h, "/")
+	if got, _ := m["roots"].(string); code != 200 || got != fmt.Sprintf(pem+"\n"+pem+"\n", "one", "two") {
+		t.Errorf("%d, the roots: %q", code, got)
+	}
+	if _, err := os.Stat(filepath.Join(d, "__pycache__")); err == nil {
+		t.Error("compiled Python beside the app's code")
+	}
+	t.Setenv("SSL_CERT_FILE", filepath.Join(roots, "1.0"))
+	r2 := runner(t, Config{Engines: map[string]string{"python": engine(t, "python3")}})
+	if h, err = r2.Door(App{ID: "a", Dir: d, Engine: "python", Entry: "app.py", Port: 8123, Env: map[string]string{"APP_DATA": "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, m = ask(t, h, "/"); m["roots"] != fmt.Sprintf(pem, "one") {
+		t.Errorf("a system that names its file has it handed on: %v", m["roots"])
+	}
+	if kept, _ := filepath.Glob(filepath.Join(r.cfg.Dir, "pyc", "*")); len(kept) == 0 {
+		t.Error("no compiled Python in the core's folder")
 	}
 }
 

@@ -74,7 +74,7 @@ check(perMinuteCap(`${TWO} {"quotaId":"GenerateRequestsPerDayPerProjectPerModel"
 // ── 3. the screen's words and its fallback (web/app.js, read out of the file) ────────────────────────────────────
 const app = readFileSync(path.join(here, "..", "web", "app.js"), "utf8");
 const fnOf = (name) => new RegExp(`\\n  function ${name}\\([\\s\\S]*?\\n  }\\n`).exec(app)?.[0];
-for (const n of ["capOf", "capHe", "reasonHe", "engineChoice", "places"]) if (!fnOf(n)) { console.error(`FAIL could not find function ${n} in web/app.js`); process.exit(1); }
+for (const n of ["capOf", "capHe", "reasonHe", "engineChoice"]) if (!fnOf(n)) { console.error(`FAIL could not find function ${n} in web/app.js`); process.exit(1); }
 const NAMES = { "gemma-4-31b-it": "Gemma 4 31B IT", "gemini-pro-latest": "Gemini Pro Latest" };
 const screen = (st) => new Function("st", "L", "modelName", "routable", "claudeOk", "claudes",
   `${fnOf("capOf")}${fnOf("capHe")}${fnOf("reasonHe")}${fnOf("engineChoice")} return { capOf, capHe, reasonHe, engineChoice };`)(
@@ -129,16 +129,6 @@ for (const n of ["modelOfChoice", "levelsOf", "levelOf", "keepLevel", "choiceOf"
   check([choiceOf({ model: { provider: "anthropic", model: "opus", reasoningEffort: "low" } }), choiceOf({ model: null }), choiceOf(null)], [low, null, null], "a conversation's own model and level, as a choice");
 }
 
-{
-  const pl = (st) => new Function("st", "L", "modelName", "routable", "claudeOk", "claudes", "remoteClaudes", "isLocal", "computerName", "claudeName", "claudeState",
-    `${lineOf("keepLevel")}${fnOf("engineChoice")}${fnOf("places")} return places;`)(st, (he) => he, (c) => c.model,
-    (p) => st.models.azaria.routableProviders.includes(p), () => true, () => [], () => [], (p) => /^dgo-ollama-/.test(p || ""), (p) => p, (id) => id, () => "running");
-  const st2 = { pick: null, models: { office_engine: { engine: "claude", app: "bina-claude" },
-    azaria: { default: { provider: "openai", model: "gpt-5.3-codex" }, groups, routableProviders: ["google"] } } };
-  check(pl(st2)()[0].pick, { engine: "azaria", provider: "google", model: "gemini-pro-latest" },
-    "the cloud card of a provider the person and the default did not name starts on its pick, never its first");
-}
-
 // ── 4. /ui/models carries each provider's pick (adapter/ui.mjs) ──────────────────────────────────────────────────
 process.env.BINA_CLAUDE_API = "http://127.0.0.1:9";
 process.env.BINA_DS_UI_PEERS = "none.invalid";
@@ -167,29 +157,30 @@ m = await get("/ui/models");
 check(m.azaria.groups[0].pick, "gemini-3.8-flash", "/ui/models: the declared default is its provider's pick");
 check(m.azaria.default, { provider: "google", model: "gemini-3.8-flash" }, "…and the harness's default is passed on as it is");
 
-// ── 5. the door goes on once, on the provider's next model (server.mjs, read out of the file) ────────────────────
+// ── 5. the door goes on once from a passing fault, and never on another model (server.mjs, read out of the file) ──────
+// (until 2026-12-27 it moved a conversation over one model's cap to the provider's next model by itself; the owner's rule is
+// no automatic move between models on a failure: msgs 3979, 4613, DGO-4489)
 const srv = readFileSync(path.join(here, "server.mjs"), "utf8");
 const sfn = (name) => new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`).exec(srv)?.[0];
 const sline = (name) => new RegExp(`const ${name} = [^\\n]*\\n`).exec(srv)?.[0];
-for (const n of ["goOnAfterFailure", "nextModelAfterCap"]) if (!sfn(n)) { console.error(`FAIL could not find function ${n} in server.mjs`); process.exit(1); }
-for (const n of ["PASSING", "wentOn", "contd", "wentOnModel", "CAP_SWITCH_MS"]) if (!sline(n)) { console.error(`FAIL could not find ${n} in server.mjs`); process.exit(1); }
-function door({ events, model, chosen = null, pressure, cat, continuation = true, selectFails = false, catalogMs = 0 }) {
+if (!sfn("goOnAfterFailure")) { console.error("FAIL could not find function goOnAfterFailure in server.mjs"); process.exit(1); }
+for (const n of ["PASSING", "wentOn", "contd"]) if (!sline(n)) { console.error(`FAIL could not find ${n} in server.mjs`); process.exit(1); }
+// `did` holds everything the door asked of the harness: a model selected, a catalog read, a turn continued
+function door({ events, model, cat, continuation = true }) {
   const did = [];
   const pending = [];
-  const values = { conversationContinuation: continuation, modelSelection: { lastUsed: model, next: chosen }, ...(pressure ? { contextPressure: pressure } : {}) };
+  const values = { conversationContinuation: continuation, modelSelection: { lastUsed: model, next: null } };
   const live = { items: new Map([["s1", { projections: { values } }]]), noteSelection: (id, mm) => did.push(["note", id, mm]) };
   const rpc = async (method, args) => {
-    if (method === "session/modelCatalog") { if (catalogMs) await new Promise((r) => setTimeout(r, catalogMs)); return cat; }
-    did.push([method, args.request.sessionId, args.request.content]);
-    return {};
+    did.push([method, args?.request?.sessionId, args?.request?.content]);
+    return method === "session/modelCatalog" ? cat : {};
   };
-  const selectSessionModel = async (_call, id, sel) => { if (selectFails) throw new Error("the harness's settings are being written"); did.push(["select", id, sel]); return {}; };
-  const api = new Function("snapshotEvents", "live", "rpc", "selectSessionModel", "randomUUID", "setTimeout", "console",
-    "perMinuteCap", "flagship", "isOpen",
-    `${sline("PASSING")}${sline("wentOn")}${sline("contd")}${sline("wentOnModel")}${sline("CAP_SWITCH_MS")}${sfn("nextModelAfterCap")}${sfn("goOnAfterFailure")}
-     return { goOnAfterFailure, wentOnModel };`)(
+  const selectSessionModel = async (_call, id, sel) => { did.push(["select", id, sel]); return {}; };
+  const api = new Function("snapshotEvents", "live", "rpc", "selectSessionModel", "randomUUID", "setTimeout", "console", "perMinuteCap",
+    `${sline("PASSING")}${sline("wentOn")}${sline("contd")}${sfn("goOnAfterFailure")}
+     return { goOnAfterFailure };`)(
     async () => events, live, rpc, selectSessionModel, () => "r", (f) => { pending.push(f()); return { unref() {} }; },
-    { error: () => {} }, perMinuteCap, flagship, isOpen);
+    { error: () => {} }, perMinuteCap);
   return { did, api, live, values, run: async (n = 1) => { for (let i = 0; i < n; i += 1) api.goOnAfterFailure("s1"); await Promise.all(pending.splice(0)); } };
 }
 // ONCE (DGO-3673): the continuation comes back to life with the live model, and a provider that is down is not asked all night
@@ -210,70 +201,17 @@ const failedTurn = (err, seq = 29) => [{ seq: 21, type: "turn.end", reason: { ki
 const gemma = { provider: "google", model: "gemma-4-31b-it" };
 const xcat = { default: { provider: "openai", model: "gpt-5.3-codex" }, groups: [{ id: "google", models: EXAMPLEX_GOOGLE.map((id) => ({ id })) }] };
 {
-  const d = door({ events: failedTurn(EXAMPLEX_429), model: gemma, pressure: { pressureTokens: 15702, projectedTokens: 15790 }, cat: xcat });
-  await d.run();
-  check(d.did, [["select", "s1", { provider: "google", model: "gemini-pro-latest" }], ["note", "s1", { provider: "google", model: "gemini-pro-latest" }],
-                ["session/prompt", "s1", []]],
-    "Examplex's QUOTA on Gemma's cap: this conversation goes on Gemini Pro Latest (through the guard), then the turn goes on");
-  const { at: _at, ...kept } = d.api.wentOnModel.get("s1");
-  check(kept, { seq: 29, from: gemma, to: { provider: "google", model: "gemini-pro-latest" }, cap: 16000, size: 15790 },
-    "…and the door keeps what happened for the screen: the cap, the turn's size, the model it went on with");
-  d.did.length = 0;
-  await d.run();
-  check(d.did, [], "…once: the same failed turn is not gone on twice");
-}
-{
-  const d = door({ events: failedTurn(EXAMPLEX_429), model: gemma, cat: { ...xcat, default: { provider: "google", model: "gemini-3.8-flash" } } });
-  await d.run();
-  check(d.did[0], ["select", "s1", { provider: "google", model: "gemini-3.8-flash" }], "the office's declared default, when it is this provider's, is the next model");
-}
-{
-  const d = door({ events: failedTurn(EXAMPLEX_429), model: gemma, cat: xcat, catalogMs: 30 });
-  await d.run(2);
-  check(d.did.filter((x) => x[0] !== "note").map((x) => x[0]), ["select", "session/prompt"],
-    "two items for the same failed turn at once (a second screen, a replayed projection): one selection, one continuation");
-}
-{
-  const d = door({ events: failedTurn(EXAMPLEX_429), model: gemma, cat: { ...xcat, default: { provider: "google", model: "gemma-4-26b-a4b-it" } } });
-  await d.run();
-  check(d.did[0], ["select", "s1", { provider: "google", model: "gemini-pro-latest" }], "an open model declared the office's default does not block the next model");
-}
-{
-  const d = door({ events: failedTurn(EXAMPLEX_429), model: gemma, chosen: { provider: "google", model: "gemini-flash-latest" }, cat: xcat });
-  await d.run();
-  check(d.did, [], "a model the person chose in the seconds after the failure is never overridden: the door leaves the turn to them");
-}
-{
-  const d = door({ events: failedTurn(EXAMPLEX_429), model: gemma, cat: xcat, selectFails: true });
-  await d.run();
-  check(d.did, [], "a selection the harness refused: a QUOTA stays as it is");
-  const r = door({ events: failedTurn({ code: "RATE_LIMIT", message: EXAMPLEX_429.message }), model: gemma, cat: xcat, selectFails: true });
-  await r.run();
-  check(r.did, [["session/prompt", "s1", []]], "…a RATE_LIMIT still goes on, as before, on its own model");
-}
-{
   const d = door({ events: failedTurn(EXAMPLEX_429), model: gemma, cat: xcat });
   await d.run();
-  // a later failed turn, on the model the door moved it to, minutes after
-  const later = door({ events: failedTurn(EXAMPLEX_429, 40), model: { provider: "google", model: "gemini-pro-latest" }, cat: xcat });
-  later.api.wentOnModel.set("s1", d.api.wentOnModel.get("s1"));
-  await later.run();
-  check(later.did, [], "a conversation moved minutes ago is not moved again: two capped models never hand it back and forth");
+  check(d.did, [], "Examplex's QUOTA on Gemma's cap: no other model is selected and nothing is sent — the turn stays, and he chooses");
+  const r = door({ events: failedTurn({ code: "RATE_LIMIT", message: EXAMPLEX_429.message }), model: gemma, cat: xcat });
+  await r.run(2);
+  check(r.did, [["session/prompt", "s1", []]], "…a RATE_LIMIT passes: it goes on once, on its own model, with other models there to pick");
 }
 {
   const d = door({ events: failedTurn({ code: "QUOTA", message: DAILY }), model: gemma, cat: xcat });
   await d.run();
   check(d.did, [], "a quota that ran out stays a refusal: nothing selected, nothing sent");
-}
-{
-  const d = door({ events: failedTurn(EXAMPLEX_429), model: gemma, cat: { default: null, groups: [{ id: "google", models: [{ id: "gemma-4-26b-a4b-it" }, { id: "gemma-4-31b-it" }] }] } });
-  await d.run();
-  check(d.did, [], "a provider with no model but open ones: never another provider, never another open model — the turn stays");
-}
-{
-  const d = door({ events: failedTurn({ code: "RATE_LIMIT", message: EXAMPLEX_429.message }), model: gemma, cat: { default: null, groups: [{ id: "google", models: [{ id: "gemma-4-31b-it" }] }] } });
-  await d.run();
-  check(d.did, [["session/prompt", "s1", []]], "a RATE_LIMIT with no other model still passes as before: continued on its own model");
 }
 {
   const d = door({ events: failedTurn({ code: "TIMEOUT", message: "timed out" }), model: gemma, cat: xcat });

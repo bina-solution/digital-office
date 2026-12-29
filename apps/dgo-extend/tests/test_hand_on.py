@@ -68,6 +68,12 @@ give:
     vps1: [git]
 """ % KEY
 HANDING = HERD + "hand_on: herd\n"
+#: the owner's phone as the herd file writes it once it joined (msg 7990): its key, the id it joined by, and a line for
+#: it in the HP's block and in the Dell's
+PHONE_KEY = "BAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+PHONE_HERD = HANDING.replace(
+    "  phone: {label: Phone}", "  phone: {label: Phone, aliases: [%s], wg_public_key: '%s'}" % (PHONE, PHONE_KEY)
+).replace("    vps1: [git]\n", "    vps1: [git]\n    phone: [computers, git]\n  dell:\n    phone: [machine, bina-claude-third]\n")
 #: vps1's records of its peers, as `link status` showed them (the phone has no key in the herd file) — and the HP's
 #: record of vps1, for the HP in the middle; an office's record of itself is never written (`setup`)
 RECORDS = {"hp-laptop": KEY["hp-laptop"], "portable-ubuntu": KEY["dell"], "macbook": KEY["macbook"], PHONE: OTHER,
@@ -211,9 +217,54 @@ def main() -> int:
     setup({"*": {}, "shared": "*"})
     check(handed(PHONE) == star, f"…and hands on what `*` always did: {handed(PHONE)} / {star}")
 
+    # ── the owner's phone, the herd's by its key: each ORIGIN's own `give:` line lets its admin apps through (7990) ──
+    # the HP names computers and git for the phone, the Dell names machine and one Claude Desktop instance; the phone
+    # links vps1 alone, which hands the HP on by `serve.shared` and the Dell by the herd
+    keyed = dict(RECORDS, **{PHONE: PHONE_KEY})
+    setup(measured, records=keyed)                      # no line for the phone yet: what the hand-on alone gives
+    plain = {o: handed(o) for o in (PHONE, "macbook")}
+    setup(measured, herd=PHONE_HERD, records=keyed)
+    got = handed(PHONE)
+    check(got.get("hp-laptop") == sorted(before["hp-laptop"] + ["computers"]),
+          f"the HP's computers reaches the phone by the HP's own line, through vps1's `shared`: {got} / {before}")
+    check(got.get("portable-ubuntu") == ["bina-claude-third", "draw", "hear", "machine"],
+          f"…the Dell's machine and its named instance by the Dell's line, through the herd's hand-on; its git, which "
+          f"only the HP's line names, and its bina-claude, which no line names, stay back: {got}")
+    table = door_mod.Door._table(app.build_catalog(office=PHONE))
+    check({"computers.hp-laptop", "machine.portable-ubuntu"} <= set(table) and "git.portable-ubuntu" not in table,
+          f"…and vps1's door routes exactly those: {sorted(table)}")
+    setup(measured, herd=PHONE_HERD.replace("give:\n", "give:\n  vps1:\n    phone: [git]\n"), records=keyed)
+    check("git" not in (handed(PHONE).get("portable-ubuntu") or []),
+          f"vps1's own line for the phone names its own git, never the Dell's (the herd's route): {handed(PHONE)}")
+    setup(measured, herd=PHONE_HERD.replace("    phone: [machine, bina-claude-third]\n",
+                                            "    phone: [machine, bina-claude-third]\n    macbook: [machine]\n"),
+          records=keyed)
+    check("machine" not in (handed("macbook").get("portable-ubuntu") or []),
+          f"a computer is carried no admin app through the hub, whatever its origin's line names: {handed('macbook')}")
+    setup(measured, herd=PHONE_HERD, records=keyed)
+    check(handed("macbook") == plain["macbook"], f"another office gets nothing new by the phone's lines: "
+          f"{handed('macbook')} / {plain['macbook']}")
+    home, recs = cv.home_office(), cv.declarations()
+    check(give.given_between(give.load_herd(), home, recs, "hp-laptop", PHONE) == {"computers", "git"}
+          and give.given_between(give.load_herd(), home, recs, "portable-ubuntu", PHONE) == {"machine", "bina-claude-third"}
+          and give.given_between(give.load_herd(), home, recs, PHONE, PHONE) == set(),
+          "given_between reads each origin's line for the phone, by the names the records carry")
+    setup(measured, herd=PHONE_HERD)                    # the phone's record holds a key that is not the herd file's
+    check(handed(PHONE) == plain[PHONE], f"a phone by another key is named nothing: {handed(PHONE)} / {plain[PHONE]}")
+    setup(measured, herd=PHONE_HERD, records=keyed, my_key=OTHER)
+    check("computers" not in (handed(PHONE).get("hp-laptop") or []),
+          f"…and an office in the middle whose key is not the herd's names nothing: {handed(PHONE)}")
+
     # ── the real herd file says it ────────────────────────────────────────────────────────────────────────────────
     real = give.load_herd(HERE.parents[1] / "computers" / "herd.yaml")
     check(str(real.get("hand_on")) == "herd", f"apps/computers/herd.yaml hands on the herd: {real.get('hand_on')!r}")
+    phone = (real.get("offices") or {}).get("phone") or {}
+    check(PHONE in (phone.get("aliases") or []) and phone.get("wg_public_key"),
+          f"the owner's phone is the herd's by its key, under the id it joined by: {phone}")
+    every = {a for a in real.get("admin_apps") or []} - set(real.get("retired") or [])
+    short = {o: sorted(every - give._names((real["give"].get(o) or {}).get("phone"))) for o in
+             ("hp-laptop", "vps1", "dell", "macbook")}
+    check(not any(short.values()), f"each office gives the phone every admin app, by name (msg 7990): missing {short}")
 
     for f in FAIL:
         print("FAIL:", f)

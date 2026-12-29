@@ -15,13 +15,14 @@
 # NOTE: the "install" view (business details + the connections' rows) is gone (core-003). A fresh
 # office meets the install wizard — static/install.html, served by app.py instead of the shell until
 # the control plane's office record carries installed_at — and connections have their own app.
-# The console's own display settings: today, the switch for desktop mode (static/desktop.js).
+# «הגדרות»: the DGO's ONE settings app (static/settings-app.js, DGO-2686) — accounts, connections, apps, computers, the
+# look with its language and colour, updates. Every row reads and writes where that setting already lives.
 - id: settings
-  name: הגדרות מסוף
-  name_en: Console settings
+  name: הגדרות
+  name_en: Settings
   icon: settings
   group: ניהול הלשכה
   view: settings
-  desc: תצוגה ומצב שולחן עבודה
-  desc_en: Display and desktop mode
+  desc: חשבונות, חיבורים, יישומים, מחשבים, מראה ושפה, ועדכונים
+  desc_en: Accounts, connections, apps, computers, look and language, and updates
   order: 13

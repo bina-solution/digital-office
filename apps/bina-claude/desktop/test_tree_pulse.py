@@ -214,23 +214,99 @@ class Gate(Base):
             self.assertAlmostEqual(self.patiences[-1], want, places=6, msg=took)
             self.assertGreaterEqual(self.fits, 1, "…and the reader fits it to what the asker has left")
 
-    def test_answered_slowly_nothing_else_is_asked_of_it(self):
-        # the HP, 2026-12-23: 20:40–22:37Z a slow app was asked nothing after this call and its page stood (one kill
-        # in 110 minutes, by the app's own log); 22:37–23:58Z its questions went on with patience, and what the
-        # driver pressed after them — the app killed its page 12 times in 80 minutes («Main webview is
-        # unresponsive, will kill it»), 24–103 s to load it again each time
-        for took in (0.6, 1.0, 3.6, 11.3):
+    def test_answered_slowly_the_question_goes_on_with_the_time_it_took(self):
+        # the HP, 2026-12-23: 22:37–23:58Z questions went on to a slow app with patience, and what the DRIVER pressed
+        # after them — keys into a page that could not acknowledge them — had the app kill its page 12 times in 80
+        # minutes; a slow app was then asked nothing after this call (0.6 s). 2026-12-24: what arms that kill is an
+        # input event (read in the app's code), the drive looks at the page before each (page_behind), and under the
+        # rule 93 of 160 questions ended at this call ANSWERED (03:00–06:10Z), 60 of them within 3 s
+        for took, want in ((0.6, 2.3), (1.0, 3.5), (3.6, 8.0), (11.3, 8.0)):
             self.setUp()
             t = self.a_tree()
             t._unheard = 1.0
             self.app_takes = took
-            got = self.ask(t)
-            self.assertEqual(got["why"], "read failed twice: the app answered one call only after %.1f s — nothing "
+            self.assertEqual(self.ask(t), {"ok": True, "menu": 0, "dialog": []}, took)
+            self.assertEqual((self.counts, self.heavy, t._unheard), (1, 1, None), "the question itself was asked")
+            self.assertAlmostEqual(t._lat, took, places=6)
+            self.assertAlmostEqual(self.patiences[-1], want, places=6, msg=took)
+            self.ask(t)
+            self.assertEqual((self.counts, self.heavy), (1, 2), "open: the next one asks no cheap call first")
+
+    def test_answered_only_as_its_wait_ran_out_nothing_else_is_asked_of_it(self):
+        for left, took in ((18.0, 11.96), (9.0, 7.46), (3.0, 1.46)):
+            self.setUp()
+            t = self.a_tree()
+            t._unheard = 1.0
+            self.app_takes = took
+            got = self.ask(t, left=left)
+            self.assertEqual(got["why"], "read failed twice: the app did not answer one call in %.1f s — nothing "
                                          "else was asked of it" % took)
             self.assertEqual((self.counts, self.heavy), (1, 0), "the question itself was not asked")
             self.assertIsNotNone(t._unheard, "…and the next question asks the one call again")
-            self.assertAlmostEqual(t._lat, took, places=6)     # (for the log's line)
             self.assertEqual(self.patiences, [], "no patience is named for a question that is not asked")
+
+    def test_answered_just_inside_its_wait_the_question_goes_on(self):
+        # (the other side of the edge above: PULSE_EDGE under the wait it was given is «answered»)
+        for left, took in ((18.0, 11.94), (9.0, 7.44), (3.0, 1.44)):
+            self.setUp()
+            t = self.a_tree()
+            t._unheard = 1.0
+            self.app_takes = took
+            self.assertEqual(self.ask(t, left=left), {"ok": True, "menu": 0, "dialog": []}, (left, took))
+            self.assertEqual((self.counts, self.heavy, t._unheard), (1, 1, None))
+
+    def test_its_callers_own_look_at_a_slow_app_says_how_long_it_took(self):
+        t = self.a_tree()
+        t._unheard = 1.0
+        self.app_takes = 2.1
+        self.assertEqual(self.ask(t, op="pulse"), {"ok": True, "took": 2.1})
+        self.assertIsNone(t._unheard)
+
+    def test_its_callers_own_look_with_the_four_seconds_a_plain_ask_gives_it(self):
+        # the adapter asks `pulse` with no wait of its own: the client gives it 4 s, the one call 2.5 of them
+        for took, ok in ((2.1, True), (2.44, True), (2.46, False)):
+            self.setUp()
+            t = self.a_tree()
+            self.app_takes = took
+            got = self.ask(t, op="pulse", left=4.0)
+            self.assertEqual(got.get("ok"), ok, took)
+            self.assertEqual(self.named[1], 2500)
+            if not ok:
+                self.assertIn("did not answer one call in 2.5 s", got["why"])
+
+    def test_the_cheap_call_of_a_question_that_acts_leaves_the_act_its_own_time(self):
+        # the drive's waits and the 4 s its client adds: set_folder 20 s, set_model and set_effort 24, open_window 24,
+        # Send's press 16 — and what each act's steps need of that (ACT_KEEPS); a read and a single press keep 1.5 s
+        for op, left, want in (("set_folder", 20.0, 9000), ("set_model", 24.0, 12000), ("set_effort", 24.0, 12000),
+                               ("open_window", 24.0, 7000), ("press", 16.0, 12000), ("press", 4.0, 1000),
+                               ("close_menu", 8.0, 6500), ("overlay", 18.0, 12000), ("set_folder", 9.0, 800)):
+            self.setUp()
+            t = self.a_tree()
+            t._unheard = 1.0
+            self.app_takes = None
+            got = self.ask(t, op=op, left=left)
+            self.assertEqual(self.named[1], want, (op, left))
+            self.assertTrue(got["why"].startswith(LATE), got)
+            self.assertEqual(got.get("pressed"), False if op == "press" else None, op)
+            self.assertEqual(self.heavy, 0, "the question itself was not asked")
+
+    def test_an_act_begins_behind_its_cheap_call_only_with_the_time_its_steps_need(self):
+        # the reader of the begin rule: a cheap call that waited 12 s of a set_folder's 20 began it with its own end
+        # already past — its menu was pressed open with no time to read an item, and came up after the answer
+        for took, begins in ((8.9, True), (9.5, False)):
+            self.setUp()
+            t = self.a_tree()
+            t._unheard = 1.0
+            began = []
+            t.set_folder = lambda *a, **k: began.append(self.clock.now) or {"ok": True, "folder": "Folder: x"}
+            start, self.app_takes = self.clock.now, took
+            got = self.ask(t, op="set_folder", left=20.0, path="/x", page="new")
+            self.assertEqual(bool(began), begins, took)
+            if begins:
+                self.assertTrue(got["ok"])
+                self.assertGreaterEqual(start + 20.0 - began[0], tree_mod.ACT_KEEPS["set_folder"])
+            else:
+                self.assertIn("did not answer one call in 9.5 s", got["why"])
 
     def test_no_patience_is_named_when_no_call_could_be_wrapped(self):
         # the reader: a patience with nothing wrapped is every plain call's, uncut, in a chain — libatspi's own 0.8 s

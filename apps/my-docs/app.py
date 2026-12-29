@@ -9,6 +9,7 @@ exposes them at /api/me. No business logic here; the source of truth is apitools
 import json
 import os
 import re
+import sys
 import threading
 import time
 
@@ -46,6 +47,15 @@ STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 SIGNABLE = {'PROPOSAL', 'QUOTE', 'SERVICE_AGREEMENT', 'NDA', 'WORK_ORDER', 'ORDER'}
 
 app = Flask(__name__, static_folder=None)
+
+# the page names its scripts and styles by their content, and the browser keeps those a year (DGO-4402). Mounted from the
+# platform (docker-compose.yml); without it they are asked about on every opening, as before.
+sys.path.insert(0, '/opt/dgo')
+try:
+    import asset_version
+    asset_version.flask(app, 'static', pages={'spa'})
+except Exception as _e:            # not mounted, or broken: the app starts all the same, and says so
+    print('[my-docs] its files are asked for on every opening:', _e, file=sys.stderr, flush=True)
 
 # ── idempotent document creation (bank-standard: a document must never be created twice) ──
 # The SPA sends a stable Idempotency-Key per create session. We serialize same-key requests on a

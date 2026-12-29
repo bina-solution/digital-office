@@ -36,7 +36,10 @@ databases, the sign-in — for an app that had nothing to do with them (measured
 is enforced by the kernel and must follow the running set; that makes it runtime state OF THE SET.
 What stays in the overlay's `services:` is the one thing creation itself needs: a cap this machine
 cannot give at all (more cores than it has — docker refuses to create such a container) is lowered
-to the machine's cores. That is a function of the service and the machine, never of its neighbours.
+to the machine's cores. That is a function of the service and the machine, never of its neighbours — so it is said
+for every app of the checkout, the switched-off ones too (the compile drops what it does not hold): an app switched on
+after this was rendered is created as well (project-pln on a one-core server: «range of CPUs is from 0.01 to 1.00»,
+DGO-4102).
 On an emulated CPU it holds every capped service instead, uncapped (`cpus: '0'`): a function of the
 machine alone, and not of how many cores it boots with.
 
@@ -107,7 +110,7 @@ def floor_of(svc, env):
 
 
 def declared(env, enabled, skip=frozenset()):
-    """[(cpus, service, app, raw, floor)] for every capped service of every enabled app.
+    """[(cpus, service, app, raw, floor)] for every capped service of every enabled app (`enabled` None: of every app).
 
     `floor` is the service's OWN declared floor (`floor_of`: its `deploy.resources.reservations.cpus`,
     compose's word for "at least this much", or its `x-cpu-floor`) — the one number in this file a
@@ -120,9 +123,15 @@ def declared(env, enabled, skip=frozenset()):
     for root in ROOTS:
         for app_dir in sorted((REPO / root).iterdir()):
             cf = app_dir / "docker-compose.yml"
-            if not cf.exists() or app_dir.name not in enabled:
+            if not cf.exists() or (enabled is not None and app_dir.name not in enabled):
                 continue
-            cfg = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
+            try:
+                cfg = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
+            except yaml.YAMLError:
+                if enabled is not None:
+                    raise
+                print(f"      {app_dir.name}: its docker-compose.yml does not parse — left out of the overlay")
+                continue                          # an app that may be off is no reason to leave the others uncapped
             for sname, svc in (cfg.get("services") or {}).items():
                 if not isinstance(svc, dict) or (app_dir.name, sname) in skip:
                     continue
@@ -228,12 +237,13 @@ def emulated():
     return r.stdout.strip() == "qemu"
 
 
-def render_overlay(rows, budget, path, cores=None, slow=None):
+def render_overlay(rows, budget, path, cores=None, slow=None, every=None):
     """Write the plan. Scale = min(1, budget/sum): a cap is scaled DOWN, and never planned under floor_for().
 
     Two parts, read by two readers (see the module docstring for why they are apart):
       `services:`  what a container is CREATED with when its own cap is more than this machine has
-                   cores — merged by compose (reconcile.compose_files), and usually empty;
+                   cores — of `every` app's services, on or off; merged by compose
+                   (reconcile.compose_files, which drops a service it does not hold), and usually empty;
       PLAN         what every enabled cap is at this scale — applied to the running set (`apply`).
 
     On an emulated CPU (`slow`, default `emulated()`) no service is capped: every capped one is created
@@ -245,23 +255,22 @@ def render_overlay(rows, budget, path, cores=None, slow=None):
     machine with as many as it spares that day, and a container created above them would not start.
     """
     if emulated() if slow is None else slow:
-        return _render_uncapped(rows, budget, path)
+        return _render_uncapped(rows, budget, path, every)
     cores = float(cores if cores is not None else os.cpu_count() or 0)
     total = sum(c for c, *_ in rows)
     # `fits` FIRST: a cap this machine cannot create at all is lowered before the budget is divided
-    # (docker refuses to create a container capped above the host's cores), and the last field keeps
-    # the fact that creation itself needs it — that is what the overlay's `services:` is for.
+    # (docker refuses to create a container capped above the host's cores: the overlay's `services:`).
     capped = []
     for c, sname, app, raw, floor in rows:
         fits = min(c, cores) if cores else c
-        capped.append((fits, sname, app, raw, min(floor, fits), fits < c))
+        capped.append((fits, sname, app, raw, min(floor, fits)))
     scale = scale_for(capped, budget)
     created = {s: {"deploy": {"resources": {"limits": {"cpus": f"{cores:g}"}}}}
-               for _c, s, _a, _r, _f, over in capped if over}
+               for c, s, *_ in [*(every or ()), *rows] if cores and c > cores}
     least = floor_for(budget, len(capped), cores)
-    plan = {s: max(least, round(c * scale, 2), round(floor, 2)) for c, s, _, _, floor, _o in capped}
+    plan = {s: max(least, round(c * scale, 2), round(floor, 2)) for c, s, _, _, floor in capped}
     # (a declared floor under `least` is not what holds its service: the least is — the head does not name it)
-    held = [(s, floor) for c, s, _, _, floor, _o in capped if floor and c * scale < floor and floor >= least]
+    held = [(s, floor) for c, s, _, _, floor in capped if floor and c * scale < floor and floor >= least]
     head = ("# GENERATED by scripts/perf-profile-apply — do not edit. Gate G65 (cpu-budget-lint.py).\n"
             f"# Enabled services declare {total:.2f} vCPU of caps; the profile's budget is {budget:.2f}\n"
             f"# (host_cpus x cpu_overcommit), so the caps are scaled by {scale:.3f} (floor {least:g}).\n"
@@ -286,11 +295,11 @@ def render_overlay(rows, budget, path, cores=None, slow=None):
 EMULATED = "this machine's CPU is emulated"   # the uncapped plan's header says it; G65 reads it
 
 
-def _render_uncapped(rows, budget, path):
+def _render_uncapped(rows, budget, path, every=None):
     """render_overlay on an emulated CPU: every capped service created uncapped, and no plan."""
     total = sum(c for c, *_ in rows)
     # one dict each: a shared one would be written as YAML anchors and aliases
-    created = {s: {"deploy": {"resources": {"limits": {"cpus": "0"}}}} for _c, s, *_ in rows}
+    created = {s: {"deploy": {"resources": {"limits": {"cpus": "0"}}}} for _c, s, *_ in [*(every or ()), *rows]}
     # the first two lines as render_overlay writes them: G65 reads them to tell a current plan
     head = ("# GENERATED by scripts/perf-profile-apply — do not edit. Gate G65 (cpu-budget-lint.py).\n"
             f"# Enabled services declare {total:.2f} vCPU of caps; the profile's budget is {budget:.2f}\n"
@@ -301,7 +310,7 @@ def _render_uncapped(rows, budget, path):
     body = yaml.safe_dump({"services": created, PLAN: {}}, sort_keys=True, allow_unicode=True)
     pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)
     pathlib.Path(path).write_text(head + body, encoding="utf-8", newline="\n")
-    print(f"      emulated CPU: {len(rows)} cap(s) lifted")
+    print(f"      emulated CPU: {len(created)} cap(s) lifted")
     return 1.0, 0
 
 
@@ -386,6 +395,13 @@ def self_test():
         checks.append(("native: only a cap above the cores is created at the cores",
                        y["services"] == {"big": {"deploy": {"resources": {"limits": {"cpus": "4"}}}}}))
         checks.append(("native: over budget, the plan scales the caps down", y[PLAN]["big"] < 4))
+        render_overlay(rows, 2.0, pathlib.Path(d) / "off.yml", cores=1, slow=False,
+                       every=[*rows, (2.0, "plane", "project-pln", "2", 0.0), (0.5, "small", "z", "0.5", 0.0)])
+        yo = yaml.safe_load((pathlib.Path(d) / "off.yml").read_text(encoding="utf-8"))
+        checks.append(("native: an app that is off is created at the cores too, the day it is switched on",
+                       yo["services"]["plane"]["deploy"]["resources"]["limits"]["cpus"] == "1"
+                       and set(yo["services"]) == {"big", "plane"}))
+        checks.append(("native: …and takes nothing of the budget while it is off", set(yo[PLAN]) == {"proxy", "pg", "big"}))
         checks.append(("native: a declared floor holds", y[PLAN]["pg"] >= 0.25))
         # the least any service is planned at (floor_for, DGO-2818): the budget's even share, FLOOR..FLOOR_MAX
         checks.append(("native: no service is planned under what the budget affords each (2.0 over 3: a quarter)",
@@ -458,10 +474,14 @@ def self_test():
                 "    x-cpu-floor: ${AGENTS_FLOOR:-0}\n", encoding="utf-8")
             got = declared({"AGENTS_FLOOR": "2"}, {"agents"})
             unset = declared({}, {"agents"})
+            (REPO / "apps" / "torn").mkdir()
+            (REPO / "apps" / "torn" / "docker-compose.yml").write_text("services: {a: [\n", encoding="utf-8")
+            every = declared({"AGENTS_FLOOR": "2"}, None)
         finally:
             REPO = saved
         checks.append(("declared: a service's x-cpu-floor from .env is its floor",
                        got == [(2.0, "agents", "agents", "${AGENTS_CPUS:-2}", 2.0)] and unset[0][4] == 0.0))
+        checks.append(("declared: every app's caps, and a file that does not parse leaves only itself out", every == got))
         # the HP's case: the agents' container declares 2, the rest is far over a budget of 4 — its floor holds it
         p = pathlib.Path(d) / "agents.yml"
         render_overlay(got + [(6.0, "rest", "x", "6", 0.0)], 4.0, p, cores=6, slow=False)
@@ -547,7 +567,7 @@ def main():
             print(f"        {c:5.2f}  {app}/{sname:30} {raw}")
     if "--render" in sys.argv:
         out = sys.argv[sys.argv.index("--render") + 1]
-        scale, n = render_overlay(rows, budget, out)
+        scale, n = render_overlay(rows, budget, out, every=declared(env, None))
         print(f"      rendered {out}: {n} cap(s) scaled by {scale:.3f}")
         return 0        # the render IS the remedy: the caps scaled to the budget, none under floor_for()
     # The rendered plan IS the remedy: when .generated/cpu-budget.yml exists and was rendered for

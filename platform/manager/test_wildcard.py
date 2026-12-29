@@ -45,6 +45,22 @@ def test_the_router_never_answers_a_request(tmp_path, monkeypatch):
     assert "service: noop@internal" in doc
 
 
+def test_each_declared_name_is_one_certificate_and_nothing_else_is_ordered(tmp_path, monkeypatch, capsys):
+    d = "bina.digital-office.co.il"
+    env = {"DEPLOYMENT_DOMAIN": d, "TRAEFIK_WILDCARD_ENDPOINT": "https://f/api/acme", "TRAEFIK_WILDCARD_NAMES":
+           f" staging.digital-office.co.il , HP-laptop.console.{d}., {d}, staging.digital-office.co.il,, *.x.com, a b, x.localhost"}
+    _, doc = _render(tmp_path, monkeypatch, env)
+    ordered = [line.split(": ", 1)[1] for line in doc.splitlines() if "main: " in line or "sans: " in line]
+    assert ordered == [f'"{d}"', f'["*.{d}"]', '"staging.digital-office.co.il"', '["*.staging.digital-office.co.il"]',
+                       f'"hp-laptop.console.{d}"', f'["*.hp-laptop.console.{d}"]']
+    said = capsys.readouterr().err
+    assert all(f"'{bad}'" in said for bad in ("*.x.com", "a b", "x.localhost")) and said.count("[wildcard]") == 3
+    # a linked office's tiles that nobody declared are not ordered: its challenge name may not answer yet
+    (tmp_path / "platform-base/traefik/config/zz-serve.yaml").write_text(
+        "".join(f"      rule: Host(`{a}.dell.console.{d}`)\n" for a in ("chat", "mail")), encoding="utf-8")
+    assert "dell" not in _render(tmp_path, monkeypatch, env)[1]
+
+
 def test_no_endpoint_means_no_file_and_nothing_changes(tmp_path, monkeypatch):
     n, doc = _render(tmp_path, monkeypatch, {"DEPLOYMENT_DOMAIN": "office.example.com"})
     assert n == 0 and doc is None

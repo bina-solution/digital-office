@@ -3,7 +3,189 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>שמע</title>
+<title data-lang-he="שמע" data-lang-en="Hear">שמע</title>
+<!-- the office's language: `L(he, en)` and data-lang-he/en, before every script that calls them (DGO-3313) -->
+<script>/* @bina-lang:start */
+/* bina-lang.js — the office's language, in the browser.
+ *
+ * WHY THIS EXISTS
+ * The office is bilingual by construction: every manifest carries `title`/`summary` as `{he, en}`,
+ * and every screen was written in Hebrew only. Nothing ever asked WHICH language to show, so a
+ * second language was impossible in practice — the shell, the rail and each app UI each hardcoded
+ * Hebrew, and there was no single place that could answer "what language is this office in".
+ *
+ * The office's answer is one variable (`language:` in platform.state.yaml, compiled to
+ * .generated/registry/locale.json) and one switcher (the console's top bar). This file is how a
+ * PAGE learns that variable and swaps its own strings. It is deliberately tiny and dependency-free,
+ * because it is bundled into every surface — the console's own shell and every app it frames.
+ *
+ * HOW A PAGE GETS ITS LANGUAGE (first hit wins)
+ *   1. `?lang=xx`           — explicit, and what a link or a screenshot link can pin.
+ *   2. `<meta name="bina-lang" content="xx">` — what the CONSOLE injects into every app it proxies
+ *      under /a/<alias>/. It is the reason a framed app needs no fetch, no cookie and no CORS: the
+ *      shell already knows the office's language, and it says so in the document it hands over.
+ *   3. `localStorage["bina.lang"]` — a per-browser memory, so an app opened on its OWN host
+ *      (`computers.localhost`) still remembers the last switch instead of snapping back.
+ *   4. the document's own `<html lang>` — the value the app was compiled with.
+ *   5. `he` — the office's original language and the only one every screen was written in first.
+ *
+ * HOW A STRING GETS TRANSLATED
+ *   · Markup: put both languages on the element and the runtime keeps it right, forever —
+ *         <h1 data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
+ *     Any attribute can be translated instead of the text, with data-lang-attr="title|placeholder|
+ *     aria-label|…". The Hebrew stays visible in the file as the source text, so a translator reads
+ *     the page it is translating rather than a key.
+ *   · Script: `L("מחשבים", "Computers")` for one-off strings, `BinaLang.pick(he, en)` verbatim.
+ *   Both are the same function; `L` is the shorthand because it appears hundreds of times.
+ *
+ * An element added by ANY renderer is translated without that renderer knowing about languages: a
+ * MutationObserver picks up new nodes and applies the attributes to them. That is deliberate — the
+ * alternative is calling apply() after every innerHTML assignment in every app, and the one place
+ * somebody forgets is a screen that stays Hebrew in an English office.
+ */
+(function (global) {
+  "use strict";
+
+  /* The languages this office has. Extending the office means a row here and a row in
+     reconcile.LANGUAGES — the two lists are the artifact and its compiler, not two opinions. */
+  var DIRS = { he: "rtl", en: "ltr" };
+  var ORDER = ["he", "en"];
+  var DEFAULT_LANG = "he";
+  var STORE_KEY = "bina.lang";
+
+  function known(code) {
+    return typeof code === "string" && code && DIRS.hasOwnProperty(code.toLowerCase())
+      ? code.toLowerCase() : "";
+  }
+
+  function fromQuery() {
+    try {
+      return known(new URLSearchParams(global.location.search).get("lang"));
+    } catch (e) { return ""; }
+  }
+
+  function fromMeta() {
+    var m = document.querySelector('meta[name="bina-lang"]');
+    return m ? known(m.getAttribute("content")) : "";
+  }
+
+  function fromStore() {
+    try { return known(global.localStorage.getItem(STORE_KEY)); } catch (e) { return ""; }
+  }
+
+  function fromDocument() {
+    return known(document.documentElement.getAttribute("lang"));
+  }
+
+  var lang = fromQuery() || fromMeta() || fromStore() || fromDocument() || DEFAULT_LANG;
+  var listeners = [];
+
+  function pick(he, en) {
+    /* The whole translation API in one expression. `en` may be omitted, and then Hebrew serves both
+       — a name that is the same in both languages should not have to be written twice. */
+    return lang === "en" ? (en == null || en === "" ? he : en) : he;
+  }
+
+  function value(el, code) {
+    var v = el.getAttribute("data-lang-" + code);
+    return v == null ? "" : v;
+  }
+
+  function applyOne(el) {
+    var he = value(el, "he"), en = value(el, "en");
+    if (!he && !en) return;
+    var out = pick(he || en, en || he);
+    var attr = el.getAttribute("data-lang-attr");
+    if (attr) {
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
+    } else if (el.textContent !== out) {
+      el.textContent = out;
+    }
+  }
+
+  function apply(root) {
+    root = root || document;
+    // A DOCUMENT IS NOT AN ELEMENT, and this guard used to skip it: `document.nodeType` is 9, so
+    // `apply(document)` — the call this file makes on load — did nothing at all. Static markup
+    // carrying `data-lang-he/en` was therefore never translated, and only elements a renderer added
+    // LATER were (the MutationObserver passes elements). The symptom is the one this whole feature
+    // exists to remove: a page whose JS-built strings are English and whose own buttons are Hebrew —
+    // measured on the live server for `sites` and `domains` (2026-10-11), and it is why the first
+    // browser screenshot showed "New site"/"Adopt an existing site" in Hebrew under an English header.
+    if (root.nodeType === 9) root = root.documentElement || document.body;
+    if (!root || root.nodeType !== 1) return;
+    if (root.hasAttribute("data-lang-he") || root.hasAttribute("data-lang-en")) applyOne(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll("[data-lang-he],[data-lang-en]");
+      for (var i = 0; i < list.length; i++) applyOne(list[i]);
+    }
+  }
+
+  function direction() {
+    document.documentElement.setAttribute("lang", lang);
+    document.documentElement.setAttribute("dir", DIRS[lang]);
+  }
+
+  function set(code, opts) {
+    var next = known(code);
+    if (!next) return false;
+    if ((opts && opts.store) !== false) {
+      try { global.localStorage.setItem(STORE_KEY, next); } catch (e) { /* private mode: fine */ }
+    }
+    if (next === lang) { direction(); apply(document); return false; }
+    lang = next;
+    direction();
+    apply(document);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](lang, DIRS[lang]); } catch (e) { /* a listener may not break the switch */ }
+    }
+    return true;
+  }
+
+  direction();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  } else {
+    apply(document);
+  }
+
+  /* New nodes, translated as they arrive. `apply` is idempotent and cheap (it only walks elements
+     that carry the attributes), and the observer is attached once for the whole document. */
+  if (global.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) apply(added[j]);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  global.BinaLang = {
+    /* read */
+    get lang() { return lang; },
+    get dir() { return DIRS[lang]; },
+    ORDER: ORDER,
+    DIRS: DIRS,
+    pick: pick,
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
+    set: set,
+    apply: apply,
+    /* called after a switch, for a renderer that builds its own markup without the attributes */
+    onChange: function (fn) { listeners.push(fn); }
+  };
+  /* The shorthand. Every UI string in the office compares two languages and takes one; spelling
+     `BinaLang.pick` at each of ~600 sites would be noise around the thing being translated. */
+  global.L = pick;
+})(window);
+/* @bina-lang:end */</script>
 <script>
 /* The app's root, from its own address: under the console it is /a/<alias>/, alone it is /. A route is the rest —
    j/<id> (one transcription, open over the page) — so a link to it opens that screen (G83). */
@@ -18,92 +200,95 @@
 <main class="pg">
   <header class="pg-head">
     <div class="head-text">
-      <h1>שמע</h1>
-      <div class="pg-sub">דיבור לטקסט, בעברית ובאנגלית, במחשב של הלשכה עצמה. כל יישום בלשכה ששומע — הודעה קולית, פגישה,
-        הכתבה — שומע דרך כאן.</div>
+      <h1 data-lang-he="שמע" data-lang-en="Hear">שמע</h1>
+      <div class="pg-sub" data-lang-he="דיבור לטקסט, בעברית ובאנגלית, במחשב של הלשכה עצמה. כל יישום בלשכה ששומע — הודעה קולית, פגישה, הכתבה — שומע דרך כאן." data-lang-en="Speech to text, in Hebrew and English, on your DGO's own computer. Every app that listens — a voice message, a meeting, dictation — listens through here.">דיבור לטקסט, בעברית ובאנגלית, במחשב של הלשכה עצמה. כל יישום בלשכה ששומע — הודעה קולית, פגישה, הכתבה — שומע דרך כאן.</div>
     </div>
     <div class="pg-actions">
-      <button class="pg-live" type="button" id="live" title="רענן עכשיו"><span class="beat" aria-hidden="true"></span><span id="live-t">טוען…</span></button>
+      <button class="pg-live" type="button" id="live" title="רענן עכשיו" data-lang-attr="title" data-lang-he="רענן עכשיו" data-lang-en="Refresh now"><span class="beat" aria-hidden="true"></span><span id="live-t" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</span></button>
     </div>
   </header>
 
-  <section class="pg-kpis kpis5" id="kpis" aria-label="תמלולים לפי מצב"></section>
+  <section class="pg-kpis kpis5" id="kpis" aria-label="תמלולים לפי מצב" data-lang-attr="aria-label" data-lang-he="תמלולים לפי מצב" data-lang-en="Transcriptions by status"></section>
 
   <div class="two">
     <section class="pg-card" aria-labelledby="new-h">
-      <div class="pg-cardhead"><h2 id="new-h">תמלול חדש</h2></div>
+      <div class="pg-cardhead"><h2 id="new-h" data-lang-he="תמלול חדש" data-lang-en="New transcription">תמלול חדש</h2></div>
       <form id="form" class="newjob" novalidate>
         <label class="drop" id="drop" for="file">
           <span class="drop-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
-          <span class="drop-t" id="drop-t">גררו לכאן קובץ שמע או וידאו, או לחצו לבחירה</span>
+          <span class="drop-t" id="drop-t" data-lang-he="גררו לכאן קובץ שמע או וידאו, או לחצו לבחירה" data-lang-en="Drop an audio or video file here, or click to choose one">גררו לכאן קובץ שמע או וידאו, או לחצו לבחירה</span>
           <span class="drop-s" id="drop-s"><span class="mono">mp3 · m4a · ogg · wav · webm · mp4</span></span>
           <input type="file" id="file" accept="audio/*,video/*,.ogg,.opus,.m4a,.mp3,.wav,.webm,.mp4,.mkv,.flac,.aac" hidden>
         </label>
         <div class="opts">
           <div class="field">
-            <label for="lang">שפה</label>
+            <label for="lang" data-lang-he="שפה" data-lang-en="Language">שפה</label>
             <select id="lang">
-              <option value="he">עברית</option>
-              <option value="en">אנגלית</option>
-              <option value="auto">זיהוי אוטומטי</option>
+              <option value="he" data-lang-he="עברית" data-lang-en="Hebrew">עברית</option>
+              <option value="en" data-lang-he="אנגלית" data-lang-en="English">אנגלית</option>
+              <option value="auto" data-lang-he="זיהוי אוטומטי" data-lang-en="Detect automatically">זיהוי אוטומטי</option>
             </select>
           </div>
           <div class="field">
-            <label for="speakers">דוברים</label>
+            <label for="speakers" data-lang-he="דוברים" data-lang-en="Speakers">דוברים</label>
             <select id="speakers">
-              <option value="">זיהוי אוטומטי</option>
-              <option value="1">דובר אחד</option>
+              <option value="" data-lang-he="זיהוי אוטומטי" data-lang-en="Detect automatically">זיהוי אוטומטי</option>
+              <option value="1" data-lang-he="דובר אחד" data-lang-en="One speaker">דובר אחד</option>
               <option value="2">2</option><option value="3">3</option><option value="4">4</option>
               <option value="5">5</option><option value="6">6</option>
             </select>
           </div>
           <div class="field wide">
-            <label for="prompt">מילים צפויות <span class="opt">(רשות)</span></label>
-            <input id="prompt" type="text" maxlength="600" placeholder="שמות ומונחים שיופיעו בהקלטה, למשל: DGO, בינה, n8n">
+            <label for="prompt"><span data-lang-he="מילים צפויות" data-lang-en="Expected words">מילים צפויות</span> <span class="opt" data-lang-he="(רשות)" data-lang-en="(optional)">(רשות)</span></label>
+            <input id="prompt" type="text" maxlength="600" placeholder="שמות ומונחים שיופיעו בהקלטה, למשל: DGO, בינה, n8n" data-lang-attr="placeholder" data-lang-he="שמות ומונחים שיופיעו בהקלטה, למשל: DGO, בינה, n8n" data-lang-en="Names and terms in the recording, for example: DGO, n8n">
           </div>
         </div>
         <div class="foot">
-          <button class="btn sm primary" type="submit" id="go" title="שולח את הקובץ לתמלול; הוא ייכנס לתור ויופיע ברשימה למטה" disabled>תמלל</button>
-          <button class="btn sm" type="button" id="rec" title="מקליט מהמיקרופון; לחיצה נוספת עוצרת ושולחת לתמלול">
+          <button class="btn sm primary" type="submit" id="go" title="שולח את הקובץ לתמלול; הוא ייכנס לתור ויופיע ברשימה למטה" data-lang-attr="title" data-lang-he="שולח את הקובץ לתמלול; הוא ייכנס לתור ויופיע ברשימה למטה" data-lang-en="Sends the file to be transcribed; it joins the queue and appears in the list below" disabled><span data-lang-he="תמלל" data-lang-en="Transcribe">תמלל</span></button>
+          <button class="btn sm" type="button" id="rec" title="מקליט מהמיקרופון; לחיצה נוספת עוצרת ושולחת לתמלול" data-lang-attr="title" data-lang-he="מקליט מהמיקרופון; לחיצה נוספת עוצרת ושולחת לתמלול" data-lang-en="Records from the microphone; press again to stop and transcribe">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
-            <span id="rec-t">הקלטה</span>
+            <span id="rec-t" data-lang-he="הקלטה" data-lang-en="Record">הקלטה</span>
           </button>
           <span class="foot-note" id="limits"></span>
         </div>
         <div class="draft" id="draft" hidden aria-live="polite">
-          <div class="draft-h"><span class="draft-dot" aria-hidden="true"></span><span id="draft-t">טיוטה חיה</span><span class="mono" id="draft-m"></span></div>
+          <div class="draft-h"><span class="draft-dot" aria-hidden="true"></span><span id="draft-t" data-lang-he="טיוטה חיה" data-lang-en="Live draft">טיוטה חיה</span><span class="mono" id="draft-m"></span></div>
           <div class="draft-x" id="draft-x"></div>
         </div>
       </form>
     </section>
 
     <section class="pg-card" aria-labelledby="models-h">
-      <div class="pg-cardhead"><h2 id="models-h">מודלים</h2></div>
+      <div class="pg-cardhead"><h2 id="models-h" data-lang-he="מודלים" data-lang-en="Models">מודלים</h2></div>
       <div class="models" id="models" aria-live="polite"></div>
-      <p class="pg-hint">מודל נטען לזיכרון כשמגיעה עבודה, ומשתחרר אחרי כמה דקות בלי עבודה. רק אחד עובד בכל רגע; השאר מחכים בתור.</p>
+      <p class="pg-hint" data-lang-he="מודל נטען לזיכרון כשמגיעה עבודה, ומשתחרר אחרי כמה דקות בלי עבודה. רק אחד עובד בכל רגע; השאר מחכים בתור." data-lang-en="A model loads into memory when work arrives, and is released after a few minutes without any. Only one works at a time; the rest wait in the queue.">מודל נטען לזיכרון כשמגיעה עבודה, ומשתחרר אחרי כמה דקות בלי עבודה. רק אחד עובד בכל רגע; השאר מחכים בתור.</p>
     </section>
   </div>
 
+  <section class="pg-card" aria-labelledby="learn-h" id="learn" hidden>
+    <div class="pg-cardhead"><h2 id="learn-h" data-lang-he="לומד מהלשכה" data-lang-en="Learning from your DGO">לומד מהלשכה</h2><span id="learn-st"></span></div>
+    <p class="cat-sub" data-lang-he="המודל הקטן לומד בלילה מההקלטות של מי שהסכים, אחרי שהמודל הגדול שמע אותן ובינה מלאכותית ניקתה את הטקסט. ההקלטות נשארות בלשכה. מודל חדש נבחר רק אם טעה פחות בהקלטות שלא למד מהן." data-lang-en="At night the small model learns from the recordings of people who agreed, after the large model has heard them and AI has cleaned up the text. The recordings stay in your DGO. A new model is chosen only if it made fewer mistakes on recordings it did not learn from.">המודל הקטן לומד בלילה מההקלטות של מי שהסכים, אחרי שהמודל הגדול שמע אותן ובינה מלאכותית ניקתה את הטקסט. ההקלטות נשארות בלשכה. מודל חדש נבחר רק אם טעה פחות בהקלטות שלא למד מהן.</p>
+    <div class="learn" id="learn-b" aria-live="polite"></div>
+  </section>
+
   <section class="pg-card" aria-labelledby="cat-h" id="catalog">
-    <div class="pg-cardhead"><h2 id="cat-h">מאגר המודלים</h2><span class="cat-upd" id="cat-upd"></span></div>
-    <p class="cat-sub">כל מודלי התמלול הפתוחים לעברית ולאנגלית, עם גודל, דיוק ומהירות. «בחר» מוריד את המודל ומעביר אליו את
-      השפה; הגדולים נשארים. מודל זורם כותב את המילים בזמן ההקלטה, והמודל המדויק כותב את הנוסח הסופי אחריו.</p>
+    <div class="pg-cardhead"><h2 id="cat-h" data-lang-he="מאגר המודלים" data-lang-en="Model catalog">מאגר המודלים</h2><span class="cat-upd" id="cat-upd"></span></div>
+    <p class="cat-sub" data-lang-he="כל מודלי התמלול הפתוחים לעברית ולאנגלית, עם גודל, דיוק ומהירות. «בחר» מוריד את המודל ומעביר אליו את השפה; הגדולים נשארים. מודל זורם כותב את המילים בזמן ההקלטה, והמודל המדויק כותב את הנוסח הסופי אחריו." data-lang-en="Every open transcription model for Hebrew and English, with its size, accuracy and speed. “Use” downloads the model and moves the language to it; the large ones stay. A streaming model writes the words while you record, and the accurate model writes the final text after it.">כל מודלי התמלול הפתוחים לעברית ולאנגלית, עם גודל, דיוק ומהירות. «בחר» מוריד את המודל ומעביר אליו את השפה; הגדולים נשארים. מודל זורם כותב את המילים בזמן ההקלטה, והמודל המדויק כותב את הנוסח הסופי אחריו.</p>
     <div class="chosen" id="chosen" aria-live="polite"></div>
-    <div class="cat-filter" role="tablist" aria-label="סינון המאגר" id="cat-filter">
-      <button type="button" role="tab" data-f="he" aria-selected="true">עברית</button>
-      <button type="button" role="tab" data-f="en" aria-selected="false">אנגלית</button>
-      <button type="button" role="tab" data-f="live" aria-selected="false">זמן אמת</button>
-      <button type="button" role="tab" data-f="all" aria-selected="false">הכול</button>
+    <div class="cat-filter" role="tablist" aria-label="סינון המאגר" data-lang-attr="aria-label" data-lang-he="סינון המאגר" data-lang-en="Filter the catalog" id="cat-filter">
+      <button type="button" role="tab" data-f="he" aria-selected="true" data-lang-he="עברית" data-lang-en="Hebrew">עברית</button>
+      <button type="button" role="tab" data-f="en" aria-selected="false" data-lang-he="אנגלית" data-lang-en="English">אנגלית</button>
+      <button type="button" role="tab" data-f="live" aria-selected="false" data-lang-he="זמן אמת" data-lang-en="Live">זמן אמת</button>
+      <button type="button" role="tab" data-f="all" aria-selected="false" data-lang-he="הכול" data-lang-en="All">הכול</button>
     </div>
     <div class="cat" id="cat" role="list" aria-live="polite"></div>
-    <p class="pg-hint">אחוז שגיאות במילים (WER) — כמה מהמילים יצאו שגויות, פחות זה טוב. «פודקאסט» ו«הודעות קוליות» הם
-      מערכי הבדיקה של ivrit.ai; מהירות «נמדד אצלנו» היא על ליבה אחת של המחשב שמתמלל.</p>
+    <p class="pg-hint" data-lang-he="אחוז שגיאות במילים (WER) — כמה מהמילים יצאו שגויות, פחות זה טוב. «פודקאסט» ו«הודעות קוליות» הם מערכי הבדיקה של ivrit.ai; מהירות «נמדד אצלנו» היא על ליבה אחת של המחשב שמתמלל." data-lang-en="Word error rate (WER) — how many of the words came out wrong; lower is better. “Podcast” and “Voice messages” are ivrit.ai's test sets; a speed marked “measured here” is on one core of the computer that transcribes.">אחוז שגיאות במילים (WER) — כמה מהמילים יצאו שגויות, פחות זה טוב. «פודקאסט» ו«הודעות קוליות» הם מערכי הבדיקה של ivrit.ai; מהירות «נמדד אצלנו» היא על ליבה אחת של המחשב שמתמלל.</p>
   </section>
 
   <section class="pg-card" aria-labelledby="jobs-h">
-    <div class="pg-cardhead"><h2 id="jobs-h">תמלולים אחרונים</h2></div>
+    <div class="pg-cardhead"><h2 id="jobs-h" data-lang-he="תמלולים אחרונים" data-lang-en="Recent transcriptions">תמלולים אחרונים</h2></div>
     <div class="jobs" id="jobs" role="list" aria-live="polite"></div>
-    <p class="pg-hint">תמלול נשמר כאן 30 יום, והקובץ שנשלח — שבוע. היישום ששלח אותו שומר את הטקסט אצלו.</p>
+    <p class="pg-hint" data-lang-he="תמלול נשמר כאן 30 יום, והקובץ שנשלח — שבוע. היישום ששלח אותו שומר את הטקסט אצלו." data-lang-en="A transcription is kept here for 30 days, and the file that was sent for a week. The app that sent it keeps its own copy of the text.">תמלול נשמר כאן 30 יום, והקובץ שנשלח — שבוע. היישום ששלח אותו שומר את הטקסט אצלו.</p>
   </section>
 </main>
 <div id="layer"></div>

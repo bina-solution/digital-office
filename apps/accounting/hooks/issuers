@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#: issuers — which services issue the business's documents from this DGO, and which one is in use:  ./dgo accounting issuers [--json]
+#: They are the apps of the interface docs-provider.v1 (docs-morning-api-client is morning). ACCOUNTING_ISSUER in .env chooses when there are two.
+#: Exit: 0 done, 1 refused, 2 usage, 3 not reachable.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${REPO_ROOT}/scripts/lib.sh"
+. "${SCRIPT_DIR}/../issuer.sh"
+in_use="$(issuer 2>/dev/null || true)"
+if [ "${1:-}" = --json ]; then
+  printf '{"ok": true, "op": "issuers", "data": {"in_use": %s, "rows": [' "$([ -n "${in_use}" ] && printf '"%s"' "${in_use}" || echo null)"
+  issuers | sed 's/.*/"&"/' | paste -sd, - | tr -d '\n'; echo ']}}'; exit 0
+fi
+issuers | while read -r id; do echo "${id}$([ "${id}" = "${in_use}" ] && echo '  in use')"; done
+[ -n "${in_use}" ] || issuer >/dev/null

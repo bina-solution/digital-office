@@ -177,11 +177,15 @@ def jibri():
 
 # ── the room and the notice centre ───────────────────────────────────────────────────────────────
 
-def tell_room(kind, text, room=None):
-    """kind: recorder (a pop-up, from «הקלטה») or caption (a quiet chat line, from «כתוביות»)."""
+def tell_room(kind, text, room=None, en=None):
+    """kind: recorder (a pop-up, from «הקלטה») or caption (a quiet chat line, from «כתוביות»). `en`: the English twin of
+    the watchdog's own words; prosody sends the one the room speaks (mod_meet_recorder_watch, meet_language)."""
     if not SECRET:
         return False
-    body = json.dumps({"text": text, "room": room}, ensure_ascii=False).encode("utf-8")
+    doc = {"text": text, "room": room}
+    if en:
+        doc["text_en"] = en
+    body = json.dumps(doc, ensure_ascii=False).encode("utf-8")
     code, got = http(f"{PROSODY}/meet-recorder-watch/{kind}", body,
                      {"Host": PROSODY_HOST, "Authorization": "Bearer " + SECRET, "Content-Type": "application/json"}, timeout=10)
     if code != 200:
@@ -498,7 +502,8 @@ class Captions:
                 log(f"captions lag: dropped {len(dropped)} segment(s) — the transcriber is slower than the meeting")
                 if not self.warned_lag:
                     self.warned_lag = True
-                    tell_room("caption", "⚠️ המתמלל לא עומד בקצב הפגישה — חלק מהכתוביות יחסרו. · The transcriber is slower than the meeting — some captions will be missing.", self.rec.room)
+                    tell_room("caption", "⚠️ המתמלל לא עומד בקצב הפגישה — חלק מהכתוביות יחסרו.", self.rec.room,
+                              en="⚠️ The transcriber is slower than the meeting — some captions will be missing.")
             f = ready[0]
             index = int(f[:5])
             self.sent = index
@@ -746,10 +751,11 @@ def main():
             lag_he = f" ההקלטה כבר מפגרת ב-{lag:.0f} שניות אחרי השעון." if lag and lag >= 2 else ""
             lag_en = f" The recording is already {lag:.0f} s behind the clock." if lag and lag >= 2 else ""
             text = (f"⚠️ ההקלטה מאבדת קול/תמונה — המקליט לא עומד בקצב ({he_why(why)}).{lag_he} מה שנאמר עכשיו עלול לא להיכנס להקלטה — "
-                    f"כדאי לחזור על הדברים החשובים כשתגיע ההודעה שההקלטה תקינה. · ⚠️ The recording is losing sound/video — the recorder "
-                    f"is falling behind ({why}).{lag_en} What is said now may be missing from the recording; repeat what matters once it says it is back.")
+                    f"כדאי לחזור על הדברים החשובים כשתגיע ההודעה שההקלטה תקינה.")
+            text_en = (f"⚠️ The recording is losing sound/video — the recorder is falling behind ({why}).{lag_en} What is said now may be "
+                       f"missing from the recording; repeat what matters once it says it is back.")
             log(f"DEGRADED: {why} {numbers}")
-            tell_room("recorder", text, rec.room)
+            tell_room("recorder", text, rec.room, en=text_en)
             notify("degraded", f"⚠️ ההקלטה של {rec.room} מאבדת קול/תמונה", f"{why}. {json.dumps(numbers)}", rec.session, rec.room,
                    en=(f"⚠️ The recording of {rec.room} is losing sound/video", f"{why}. {json.dumps(numbers)}"))
             capture_json(rec, stat)
@@ -757,10 +763,9 @@ def main():
             for_s = time.time() - rec.degraded_at
             rec.state = "ok"
             rec.events.append({"at": int(time.time()), "state": "ok", "for": round(for_s, 1), **numbers})
-            text = (f"✅ ההקלטה חזרה לקצב מלא (אחרי {for_s:.0f} שניות של תקלה). · ✅ The recording is back at full speed "
-                    f"(after {for_s:.0f} s of trouble).")
             log(f"OK again after {for_s:.0f} s {numbers}")
-            tell_room("recorder", text, rec.room)
+            tell_room("recorder", f"✅ ההקלטה חזרה לקצב מלא (אחרי {for_s:.0f} שניות של תקלה).", rec.room,
+                      en=f"✅ The recording is back at full speed (after {for_s:.0f} s of trouble).")
             notify("ok", f"✅ ההקלטה של {rec.room} חזרה לתקינות", f"degraded for {for_s:.0f} s; {json.dumps(numbers)}", rec.session, rec.room,
                    en=(f"✅ The recording of {rec.room} is healthy again", f"degraded for {for_s:.0f} s; {json.dumps(numbers)}"))
             capture_json(rec, stat)
@@ -783,8 +788,8 @@ def main():
             rec.events.append({"at": int(time.time()), "state": "captions-paused", "why": reason})
             if not told_paused:
                 told_paused = True
-                tell_room("caption", "⏸️ הכתוביות החיות הושהו — לשרת חסר זיכרון, וההקלטה קודמת. הן יחזרו לבד. · Live captions are paused — "
-                          "the server is short of memory and the recording comes first. They will come back by themselves.", rec.room)
+                tell_room("caption", "⏸️ הכתוביות החיות הושהו — לשרת חסר זיכרון, וההקלטה קודמת. הן יחזרו לבד.", rec.room,
+                          en="⏸️ Live captions are paused — the server is short of memory and the recording comes first. They will come back by themselves.")
         elif want and caps is None and rec.stem:
             caps = Captions(rec)
             try:

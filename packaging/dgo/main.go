@@ -29,16 +29,16 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/adb"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/ci"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/engine"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/machine"
+	ci "github.com/bina-solution/digital-office/apps/ci/core"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/native"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/store"
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/versions"
 	serve "github.com/bina-solution/digital-office/platform-base/app-management/core"
 	console "github.com/bina-solution/digital-office/platform-base/console/core"
+	"github.com/bina-solution/digital-office/platform-base/containers/android/adb"
+	"github.com/bina-solution/digital-office/platform-base/containers/android/machine"
+	engine "github.com/bina-solution/digital-office/platform-base/containers/core"
 	edge "github.com/bina-solution/digital-office/platform-base/traefik/core"
+	"github.com/bina-solution/digital-office/platform-base/updates/core/store"
+	"github.com/bina-solution/digital-office/platform-base/updates/core/versions"
 	"github.com/bina-solution/digital-office/platform/golib/compiler"
 )
 
@@ -189,14 +189,14 @@ func plan(root string, args []string, goos string) (invocation, error) {
 	if verb == "be-child" { // before the WSL hand-off below: the office's own processes run on the host
 		return child(root, args[1:])
 	}
-	if sv, ok := store.Verbs[verb]; ok { // the store (internal/store): native on every OS, before the WSL hand-off
+	if sv, ok := store.Verbs[verb]; ok { // the store (platform-base/updates/core/store): native on every OS, before the WSL hand-off
 		return invocation{native: func(out, errw io.Writer) int { return sv(root, args[1:], out, errw) }, why: "store verb, native"}, nil
 	}
-	if verb == "versions" { // «ניהול גרסאות» (internal/versions, DGO-2138): reads git on every OS, so before the hand-off
+	if verb == "versions" { // «ניהול גרסאות» (platform-base/updates/core/versions, DGO-2138): reads git on every OS, so before the hand-off
 		return invocation{native: func(out, errw io.Writer) int { return versions.Main(root, args[1:], out, errw) },
 			why: "versions verb, native"}, nil
 	}
-	// the office's CI decided natively (internal/ci, DGO-2582): reads git on every OS, before the hand-off. Its other
+	// the office's CI decided natively (apps/ci/core, DGO-2582): reads git on every OS, before the hand-off. Its other
 	// verbs are the CI app's hooks (apps/ci, DGO-3855), routed below as any app's.
 	if verb == "ci" && (len(args) < 2 || ci.Owns(args[1])) {
 		return invocation{native: func(out, errw io.Writer) int { return ci.Main(root, args[1:], out, errw) },

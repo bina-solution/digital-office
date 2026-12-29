@@ -79,6 +79,29 @@ class WriteTests(Quiet):
             app.write_record({**CREATE, "consented_by": "owner"})
             self.assertFalse(portal.verified("internic", "create"), answer)
 
+    def test_several_records_in_one_save_are_one_event_and_an_action_of_their_own(self):
+        rows = [{"type": "A", "name": "console", "value": "93.184.216.4"}, {"type": "A", "name": "*.console", "value": "93.184.216.4"}]
+        body = {"action": "create_set", "domain": "digital-office.co.il", "records": rows}
+        real = portal.ZONE_WRITERS[("internic", "create_set")]
+        portal.ZONE_WRITERS[("internic", "create_set")] = self.writer
+        self.addCleanup(portal.ZONE_WRITERS.__setitem__, ("internic", "create_set"), real)
+        portal.mark_verified("internic", "create", "owner", {})
+        self.assertEqual(app.write_record(dict(body))["state"], "needs_verification")   # create's mark is not its own
+        self.assertEqual(self.calls, [])
+        self.published.clear()
+        self.answer = {"ok": True, "state": "ok", "guard": "checked", "records": [{"name": "a"}, {"name": "b"}], "written": 1}
+        self.assertNotIn("marked_verified", app.write_record({**body, "consented_by": "owner"}), "one new row vouches for one")
+        self.published.clear()
+        self.answer["written"] = 2
+        self.assertTrue(app.write_record({**body, "consented_by": "owner"}).get("marked_verified"))
+        self.assertEqual(self.calls[0]["records"], rows)
+        (kind, title, data), = self.published
+        self.assertEqual((kind, len(data["record"])), ("record.created", 2))
+        self.assertIn("2 רשומות ב-digital-office.co.il נכתבו", title)
+        self.answer = {"ok": False, "state": "conflict", "error": "x"}
+        app.write_record(dict(body))
+        self.assertEqual(self.published[-1][0], "record.create_failed")
+
     def test_a_write_without_a_domain_is_invalid(self):
         self.assertEqual(app.write_record({"type": "A"})["state"], "invalid")
 
@@ -307,6 +330,16 @@ class SignInTests(Quiet):
         self.assertIsInstance(res.get("seconds"), float)
         self.assertEqual(len([a for a in s.actions if a[0] == "browser_type"]), 1, "the code was not typed once")
         self.assertNotIn(("cleared", {}), s.actions, "a signed-in page was cleared")
+
+    def test_a_browser_that_did_not_answer_is_not_a_missing_field(self):
+        s = FakeSession([{"authenticated": False, "state": "needs_human_login"}], [page()])
+        call = s.call
+        s.call = lambda tool, args=None: ({"text": "Unexpected status 502", "is_error": True}
+                                          if tool == "browser_click" else call(tool, args))
+        res = self.run_with(s)
+        self.assertEqual((res["state"], res["detail"]), ("unknown_error", "Unexpected status 502"))
+        self.assertTrue(app.browser_unavailable(res), "a create would not be kept for when it is back")
+        self.assertNotIn(("submit", {}), s.actions)
 
     def test_a_missing_user_name_is_named_too(self):
         self.cred = {"known": True, "declared": True, "status": "healthy", "user": False, "rows": []}

@@ -64,5 +64,9 @@
     "note": "The DGO's calendars and entries, and what each wake came to: one SQLite file, calendar.db. `shabbat-start` beside it is the request of an entry that starts the DGO's own run."
   },
   "cli": { "alias": "calendar", "fallback": "cli" },
-  "agent": { "context": "AGENT.md", "order": 40 }
+  "agent": { "context": "AGENT.md", "order": 40 },
+  "contributes": {
+    "volumes": { "search": ["./apps/calendar/search.json:/sources/calendar.json:ro"] },
+    "env": { "search": { "SEARCH_TOKEN_CALENDAR": "${CALENDAR_API_TOKEN:-}" } }
+  }
 }

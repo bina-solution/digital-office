@@ -24,6 +24,7 @@ func (absentMachine) Want() error       { return nil }
 func (m absentMachine) Refused() string { return m.refused }
 func (absentMachine) Forget()           {}
 func (m absentMachine) Step() string    { return m.step }
+func (m absentMachine) None() bool      { return false }
 
 // The owner's taps on a phone with no machine (DGO-1084, android-0.1.54): a page for a navigation or a
 // frame, JSON for a script's call — 503 either way, never the proxy's error — with the app's own reason.

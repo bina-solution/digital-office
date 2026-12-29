@@ -33,6 +33,8 @@ os.environ["HOME"] = tempfile.mkdtemp()
 _loader = importlib.machinery.SourceFileLoader("drive", str(Path(__file__).with_name("drive")))
 drive = importlib.util.module_from_spec(importlib.util.spec_from_loader("drive", _loader))
 _loader.exec_module(drive)
+drive.held_by_start, drive.note_sent, drive.unsent = lambda: None, lambda pos: None, lambda: None   # (the hold on a start sent: test_drive_sent)
+drive.READY = False        # the steps one by one, as a start takes them where one question is not answered (test_drive_send_ready)
 _tl = importlib.machinery.SourceFileLoader("tree", str(Path(__file__).with_name("tree")))   # its waits (focus_named)
 tree_mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("tree", _tl))
 _tl.exec_module(tree_mod)
@@ -59,6 +61,8 @@ def restore():
     drive._tree_answered = False
     drive._closed_menu = False
     drive._set_unknown = False
+    drive._focus_unread = False
+    drive._sending_model = None
     drive._was = None
     drive._middle = None
 
@@ -157,6 +161,29 @@ class NewOnItsModel(unittest.TestCase):
         self.assertEqual([j["ok"], j["id"], j["model"], "mismatch" in j, "restored" in j],
                          [True, SID, "claude-haiku-5-5", False, False], "already so: nothing to put back")
 
+    def model_at_send(self, mid):
+        seen, real = [], drive.enter
+        drive.enter = lambda *a: seen.append(drive._sending_model) or real(*a)
+        self.start(mid)                           # (restore() puts enter back)
+        return seen
+
+    def test_send_is_told_the_model_the_start_chose(self):
+        self.assertEqual(self.model_at_send("claude-haiku-5-5"), ["Haiku 5.5"])
+
+    def test_send_is_told_no_model_where_the_start_chose_none(self):
+        self.assertEqual(self.model_at_send(None), [None])
+
+    def test_another_model_at_send_takes_the_text_back_and_restores_the_page(self):
+        self.replies = [dict(SET_FROM_OPUS), {"ok": True, "pressed": "Opus 5.5"}]
+        why = "the page no longer shows the model chosen for this message (Haiku 5.5); nothing was sent on another — try again"
+        real, drive.enter = drive.enter, lambda *a: why
+        try:
+            j = self.start("claude-haiku-5-5")
+        finally:
+            drive.enter = real
+        self.assertEqual([j["ok"], j["code"], j["restored"]["ok"]], [False, "not-sent", True])
+        self.assertEqual(self.ops_said()[-2:], ["set_model", "take_back"])
+
     def test_a_model_under_more_models_is_chosen_there(self):
         self.recorded = "claude-opus-5"
         self.start("claude-opus-5")
@@ -206,39 +233,37 @@ class NewOnItsModel(unittest.TestCase):
     def focus_asks(self):
         return self.ops_said().count("focus")
 
-    def test_a_focus_its_server_was_too_busy_to_answer_is_asked_again_and_the_start_goes_on(self):
-        # 2026-12-22 16:47Z, msg 7223 (DGO-3982): «the model Opus 5.5 was set, but the box could not be focused by name
-        # (busy)» ended the owner's message at once, with most of its call unused, and the start after it failed too
-        self.busy_then(2, {"ok": True, "focused": True})
-        j = self.start("claude-haiku-5-5")
-        self.assertEqual(self.ops_said(), ["set_folder", "state", "set_model"] + ["focus"] * 3 + ["overlay", "enter"],
-                         "asked until it answered, then Send — nothing else pressed for it")
-        self.assertTrue(j["ok"])
+    # TESTS CHANGED (DGO-3982, 2026-12-24): a start's focus that was not ANSWERED refused it, after 1–5 asks. «Send» is
+    # pressed by name after its own read of the page and the whole text and needs no focus: the start goes on after one ask
+    def test_a_focus_nobody_answered_is_no_reason_not_to_send(self):
+        for why in ("busy", "read failed twice: a read of the app was not answered", "Error: atspi_error: timeout from dbind (1)"):
+            with self.subTest(why=why):
+                self.events.clear()
+                self.reads, drive._focus_unread = 0, False
+                self.ops["focus"] = {"ok": False, "why": why}
+                j = self.start("claude-haiku-5-5")
+                self.assertEqual(self.ops_said(), ["set_folder", "state", "set_model", "focus", "overlay", "enter"])
+                self.assertTrue(j["ok"])
+                self.assertTrue(drive._focus_unread, "a Return in Send's place reads the focus itself first")
 
-    def test_after_a_closed_menu_too_a_busy_focus_is_asked_again(self):
+    def test_a_start_that_undoes_what_it_reached_asks_and_refuses_as_ever(self):
+        # its refusal needs up to 84 s of its own (the reader): with files, or a priming
+        real, drive.focus_named = drive.focus_named, lambda page, late_ends=False: {"ok": False, "why": "busy", "l": late_ends}
+        was, drive._resumes = drive._resumes, False
+        try:
+            self.assertEqual(drive.refocus(), {"ok": False, "why": "busy", "l": False})
+            drive._resumes = True
+            self.assertIsNone(drive.refocus())
+        finally:
+            drive.focus_named, drive._resumes = real, was
+
+    def test_after_a_closed_menu_too(self):
         self.ops["overlay"] = {"ok": True, "menu": 6, "dialog": []}
         self.ops["close_menu"] = {"ok": True, "closed": "Model: Opus 5.5 Extra"}
-        self.busy_then(1, {"ok": True, "focused": True})
+        self.busy_then(9, {"ok": True, "focused": True})
         j = self.start(None)
-        self.assertEqual(self.ops_said(), ["set_folder", "overlay", "close_menu", "focus", "focus", "enter"])
+        self.assertEqual(self.ops_said(), ["set_folder", "overlay", "close_menu", "focus", "enter"])
         self.assertTrue(j["ok"])
-
-    def test_a_server_busy_to_the_end_is_asked_only_while_the_ask_itself_leaves_what_the_call_keeps(self):
-        # a «busy» costs its client FOCUS_ASK_S (24 s). The gate is read BEFORE the next ask, so it counts that ask too
-        # (the reader: read without it, a refusal's own steps ran past the 200 s the adapter gives the call, the call
-        # was ended there, and what the New page showed before was lost with its answer)
-        for spent, asks in ((40, 2), (33, 2), (12, 3), (80, 1)):
-            with self.subTest(spent=spent):
-                self.events.clear()
-                self.reads = 0
-                self.busy_then(9, {"ok": True, "focused": True})
-                drive.left = lambda: drive.DEADLINE - spent - drive.FOCUS_ASK_S * self.focus_asks()
-                j = self.start("claude-haiku-5-5")
-                self.assertEqual(self.focus_asks(), asks)
-                if asks > 1:
-                    self.assertGreaterEqual(drive.left(), drive.FOCUS_KEEPS, "what every ask asked AGAIN left behind it")
-                self.assertNotIn("enter", self.ops_said(), "nothing sent")
-                self.assertIn("could not be focused by name (busy)", j["error"])
 
     def test_what_a_busy_focus_keeps_covers_the_refusals_own_steps_inside_the_adapters_time(self):
         grace = tree_mod.READ_GRACE
@@ -250,18 +275,11 @@ class NewOnItsModel(unittest.TestCase):
         ends = drive.DEADLINE - drive.FOCUS_KEEPS + refusal
         self.assertLessEqual(ends + 15, 200, "the adapter ends a call at 200 s (server.mjs `kill`): 15 s of margin")
 
-    def test_a_server_busy_every_time_is_asked_five_times_at_most(self):
-        self.busy_then(9, {"ok": True, "focused": True})
-        j = self.start("claude-haiku-5-5")
-        self.assertEqual(self.focus_asks(), 5, "as a box that reads «not focused»: five, whatever the time left")
-        self.assertNotIn("enter", self.ops_said())
-        self.assertIn("(busy)", j["error"])
-
-    def test_a_busy_answer_and_then_a_box_not_focused_yet_are_one_five(self):
-        said = [{"ok": False, "why": "busy"}, {"ok": True, "focused": False}, {"ok": True, "focused": False}]
+    def test_a_box_that_reads_not_focused_yet_is_asked_as_ever(self):
+        said = [{"ok": True, "focused": False}, {"ok": True, "focused": False}]
         self.ops["focus"] = lambda: said.pop(0) if said else {"ok": True, "focused": True}
         j = self.start("claude-haiku-5-5")
-        self.assertEqual(self.focus_asks(), 4)
+        self.assertEqual(self.focus_asks(), 3)
         self.assertTrue(j["ok"])
 
     def test_what_did_not_change_every_other_answer_is_said_at_once(self):
@@ -467,6 +485,17 @@ class EnterReturn(unittest.TestCase):
         self.assertIn("could not be pressed by name (busy)", drive.enter())
         self.assertEqual([self.keys, drive.pressed], [[], False])
 
+    def test_another_model_on_the_page_at_send_sends_nothing(self):
+        drive._tree_answered, drive._sending_model = True, "Opus 5.5"
+        asked = []
+        real, drive.tree = drive.tree, lambda op, **kw: asked.append((op, kw.get("model"))) or {
+            "ok": False, "why": "model", "pressed": False}
+        try:
+            self.assertIn("no longer shows the model chosen for this message (Opus 5.5)", drive.enter())
+        finally:
+            drive.tree = real
+        self.assertEqual([asked, self.keys, drive.pressed], [[("press", "Opus 5.5")], [], False])
+
     def test_a_tree_blind_to_the_composer_refuses(self):
         drive._tree_answered = True
         self.answers = {"press": {"ok": False, "why": "composer"}}
@@ -502,6 +531,15 @@ class EnterReturn(unittest.TestCase):
         self.answers["focus"] = {"ok": True, "focused": True}
         self.assertIsNone(drive.enter())
         self.assertEqual(self.keys, ["Return"])
+
+    def test_after_a_focus_nobody_answered_return_only_once_the_box_is_focused_by_name(self):
+        for says, keys in (({"ok": False, "why": "busy"}, []), ({"ok": True, "focused": False}, []),
+                           ({"ok": True, "focused": True}, ["Return"])):
+            drive._tree_answered, drive._focus_unread, drive.pressed = True, True, False
+            self.answers = {"press": {"ok": False, "why": "no button 'Send' in the composer's row"},
+                            "overlay": {"ok": True, "menu": 0, "dialog": []}, "focus": says}
+            self.assertEqual(drive.enter() is None, bool(keys), says)
+            self.assertEqual(self.keys, keys)
 
 
 class GoingSession(unittest.TestCase):

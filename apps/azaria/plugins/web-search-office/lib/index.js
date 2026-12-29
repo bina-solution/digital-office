@@ -7,14 +7,20 @@
  * provider "deepseek-search-api" is not registered» — measured 04:11Z, the agent then guessed a URL to fetch.
  *
  * This provider registers in the `ctx.web` seam as `office-search` (the Bina profile selects it). No key, no
- * account, no model provider — two of the office's own ways, in order:
- *   1. DuckDuckGo's HTML results page, asked by the harness itself: under a second when it answers. Measured from the
- *      HP 12-18 04:2xZ it blocks a server that searched a few times (202, «bots use DuckDuckGo too»), as do Bing,
- *      Mojeek, Brave and Yahoo — so it is only the fast first try;
- *   2. the office browser (browser42): Google in the office's own Chrome, over its agent door with the runner's token
- *      from the vault (browser42 names azaria a token reader). Measured from inside azaria 04:4xZ: «ענן הכנסת» → 8
- *      results, knesset.cloud first, in 38 s. One search at a time: it is one shared browser.
- * A way that answers nothing usable is said with the other's reason, never an empty «no results».
+ * account, no model provider — the office's own ways, in order, all inside ONE budget (DGO-4351):
+ *   1. the DGO's web search, the app web-search (SearXNG, apps/web-search): several engines at once, an answer in about
+ *      a second, and when every engine refused it says which and why. Measured from inside azaria 2026-12-27: the
+ *      owner's «בורסה תל אביב חדשות היום מדדים שיא» → 45 results from 5 engines in 2.6 s;
+ *   2. DuckDuckGo's HTML results page, asked by the harness itself — for an office that does not run web-search yet.
+ *      It blocks a server that searched a few times (202, «bots use DuckDuckGo too»: measured again 12-27);
+ *   3. the office browser (browser42): Google in the office's own Chrome, over its agent door with the runner's token
+ *      from the vault (browser42 names azaria a token reader). 38 s for one search at its best (12-18), and one at a
+ *      time: it is one shared browser. Only with the time left in the budget, and never queued behind another search.
+ * Why the budget (msg 8272, «Error: tool call timed out after 60000ms» twice): the harness's web_search allows 60 s
+ * (the preset's searchTimeoutMs) and runs a call's queries AT ONCE. Before, each query waited 15 s on a blocked
+ * DuckDuckGo and then queued for the one browser, so three queries were 3 × 38 s in a line and the call died with no
+ * reason. Now each way has its own cap, the whole fits in BUDGET_MS, and a search that finds nothing says every way's
+ * reason, never an empty «no results» and never a timeout.
  */
 
 import { readFileSync } from 'node:fs'
@@ -24,12 +30,21 @@ export const name = '@bina/dsh-web-search-office'
 export const inject = ['web']
 
 export const PROVIDER_ID = 'office-search'
+/** The DGO's web search (apps/web-search): SearXNG's JSON. */
+export const DOOR = (process.env.WEB_SEARCH_URL || 'http://web-search:8080').replace(/\/+$/, '')
+/** SearXNG gives every engine 3 s and a whole search 6 s (settings.yml): 10 s is its answer plus a loaded host. */
+const DOOR_MS = 10000
 const ENDPOINT = 'https://html.duckduckgo.com/html/'
-const TIMEOUT_MS = 15000
+const TIMEOUT_MS = 6000
 const VAULT = (process.env.CONNECTIONS_URL || 'http://connections:8990').replace(/\/+$/, '')
 const BROWSER = (process.env.BROWSER42_URL || 'http://browser42:8766').replace(/\/+$/, '')
 const RUNNER = 'browser42-task-runner'
-const BROWSER_MS = 120000
+/** One search's whole time, every way included: under the 60 s the harness gives web_search, with room to say why. */
+export const BUDGET_MS = 55000
+/** The office browser is started only with this much of the budget left: one Google search took 38 s (12-18). */
+const BROWSER_MIN_MS = 30000
+/** The moment the browser waits before it opens a tab, so a sibling query's abort comes first. */
+const PAUSE_MS = 250
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
 
 const ENTITIES = {
@@ -44,7 +59,7 @@ export function text(html) {
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (m, e) => {
       if (e[0] === '#') {
         const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
-        return Number.isFinite(n) ? String.fromCodePoint(n) : m
+        return Number.isFinite(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m
       }
       return ENTITIES[e.toLowerCase()] ?? m
     })
@@ -140,6 +155,44 @@ export function googleSources(rows) {
   return out
 }
 
+/** SearXNG's JSON → the seam's sources, each address once, in its order (its score: several engines agreeing first).
+ * Its titles and contents are plain text already: whitespace folded, nothing decoded or stripped («vector<int>» stays). */
+export function doorSources(data) {
+  const plain = (v) => String(v ?? '').replace(/\s+/g, ' ').trim()
+  const out = []
+  const seen = new Set()
+  for (const r of Array.isArray(data?.results) ? data.results : []) {
+    const url = String(r?.url || '').trim()
+    if (!/^https?:\/\//.test(url) || seen.has(url)) continue
+    seen.add(url)
+    const title = plain(r?.title)
+    const snippet = plain(r?.content)
+    out.push({ url, ...(title ? { title } : {}), ...(snippet ? { snippet } : {}) })
+  }
+  return out
+}
+
+/** The engines that did not answer, as SearXNG names them ([[engine, why], …]). */
+export function refused(data) {
+  const pairs = Array.isArray(data?.unresponsive_engines) ? data.unresponsive_engines : []
+  return pairs.filter(p => Array.isArray(p) && p.length >= 2).map(p => [String(p[0]), String(p[1])])
+}
+
+/** …as one line: «duckduckgo: CAPTCHA; bing: timeout». */
+export function refusals(data) {
+  return refused(data).map(([e, why]) => `${e}: ${why}`).join('; ')
+}
+
+/** No results is a failure only when EVERY engine the door asks refused (the second reader, DGO-4351: duckduckgo
+ * refuses on every search, so «some engine refused» would turn each true «nothing found» into a fall to the browser).
+ * `engines` is the door's own list of web engines; unknown (its /config did not answer) counts any refusal. */
+export function everyEngineRefused(data, engines) {
+  const out = new Set(refused(data).map(([e]) => e))
+  if (!out.size) return false
+  if (!Array.isArray(engines) || !engines.length) return true
+  return engines.every(e => out.has(e))
+}
+
 /** This container's id, as the vault knows a caller (X-Conn-Container — newsflow's way, DGO-1152). */
 export function ownContainer(read = (p) => readFileSync(p, 'utf8')) {
   for (const [path, re] of [['/proc/self/cgroup', /\/docker\/([0-9a-f]{64})/], ['/proc/self/mountinfo', /\/containers\/([0-9a-f]{64})\//]]) {
@@ -152,60 +205,128 @@ export function ownContainer(read = (p) => readFileSync(p, 'utf8')) {
 }
 
 export class OfficeSearchProvider {
-  constructor(fetchImpl = globalThis.fetch) {
+  constructor(fetchImpl = globalThis.fetch, now = Date.now) {
     this.id = PROVIDER_ID
     this.title = 'חיפוש של הלשכה'
     this.description = {
-      en: 'The harness searches by itself: a search engine\'s public results page, else Google in the office browser. No key, no model provider\'s balance.',
-      he: 'ההרנס מחפש בעצמו: בדף התוצאות של מנוע חיפוש, ואם לא — ב-Google בדפדפן הלשכה. בלי מפתח ובלי יתרה של ספק מודל.',
+      en: 'The harness searches by itself: the DGO\'s web search (SearXNG, several engines at once), else a search engine\'s public results page, else Google in the office browser. No key, no model provider\'s balance.',
+      he: 'ההרנס מחפש בעצמו: בחיפוש ברשת של הלשכה (SearXNG, כמה מנועים בבת אחת), ואם לא — בדף התוצאות של מנוע חיפוש, ואם לא — ב-Google בדפדפן הלשכה. בלי מפתח ובלי יתרה של ספק מודל.',
     }
     this.fetchImpl = fetchImpl
-    this.queue = Promise.resolve()      // the office browser is one: its searches go one after another
+    this.now = now
+    this.browserBusy = false            // the office browser is one: a second search is told so, never queued
+    this.closing = Promise.resolve()    // the last browser tab's finish, running behind its answer
     this.token = ''
+    this.engines = { at: -Infinity, names: null }   // the door's web engines, read from its /config
   }
 
   available() {
     return typeof this.fetchImpl === 'function'
   }
 
+  /** Every way in order, inside BUDGET_MS; the first that answers wins, and none answering is said with each reason. */
   async search(request, signal) {
     const query = String(request?.query || '').trim()
     if (!query) return { sources: [], truncated: false }
-    let first
-    try {
-      return await this.searchPage(query, signal)
-    } catch (e) {
-      if (signal?.aborted) throw e
-      first = e
+    const now = this.now
+    const start = now()
+    const why = []
+    const ways = [
+      ['the DGO\'s web search', () => this.searchDoor(query, signal)],
+      ['DuckDuckGo', () => this.searchPage(query, signal)],
+      ['the office browser', () => {
+        const left = BUDGET_MS - (now() - start)
+        if (this.browserBusy) throw new Error('busy with another search (one shared browser)')
+        if (left < BROWSER_MIN_MS) throw new Error(`not tried: ${Math.max(0, Math.round(left / 1000))} s left of the search's ${BUDGET_MS / 1000} s, and one Google search there takes ~38 s`)
+        return this.searchBrowser(query, signal, left)
+      }],
+    ]
+    for (const [name, way] of ways) {
+      try {
+        return await way()
+      } catch (e) {
+        if (signal?.aborted) throw e
+        why.push(`${name}: ${e.message}`)
+      }
     }
-    try {
-      return await this.searchBrowser(query, signal)
-    } catch (e) {
-      if (signal?.aborted) throw e
-      throw Object.assign(new Error(`${first.message}; and the office browser: ${e.message}`), { code: 'WEB_PROVIDER_FAILED' })
-    }
+    throw Object.assign(new Error(`office-search found nothing usable — ${why.join('; ')}`), { code: 'WEB_PROVIDER_FAILED' })
   }
 
-  /** One search in the office browser's Google: start → js → finish, one at a time. */
-  searchBrowser(query, signal) {
-    const run = this.queue.then(() => this.browserOnce(query, signal))
-    this.queue = run.catch(() => {})
-    return run
+  /** The DGO's web search: SearXNG's JSON. No results with engines refusing is a failure that names them; no results
+   * with every engine answering is the true answer «nothing found». */
+  async searchDoor(query, signal) {
+    const timeout = AbortSignal.timeout(DOOR_MS)
+    const url = `${DOOR}/search?${new URLSearchParams({ q: query, format: 'json' })}`
+    let res
+    try {
+      res = await this.fetchImpl(url, { headers: { Accept: 'application/json' }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
+    } catch (e) {
+      if (signal?.aborted) throw e
+      throw new Error(timeout.aborted ? `no answer in ${DOOR_MS / 1000} s` : `not reachable (${e.cause?.code || e.message}) — is the app web-search up on this DGO?`)
+    }
+    if (!res.ok) throw new Error(`answered ${res.status}`)
+    const data = await Promise.resolve().then(() => res.json()).catch(() => null)
+    if (!data || !Array.isArray(data.results)) throw new Error('answered something that is not its JSON')
+    const sources = doorSources(data)
+    if (!sources.length && refused(data).length && everyEngineRefused(data, await this.doorEngines(signal))) {
+      throw new Error(`every engine refused (${refusals(data)})`)
+    }
+    return { sources, truncated: false }
   }
 
-  async browserOnce(query, signal) {
-    const deadline = AbortSignal.timeout(BROWSER_MS)
-    const sig = signal ? AbortSignal.any([signal, deadline]) : deadline
+  /** The door's web engines (its /config: enabled, category general), read again every 10 minutes; null when it does
+   * not say — then any refusal of an empty answer counts as all (everyEngineRefused). */
+  async doorEngines(signal) {
+    if (this.now() - this.engines.at < 600000) return this.engines.names
+    let names = null
+    try {
+      const timeout = AbortSignal.timeout(3000)
+      const res = await this.fetchImpl(`${DOOR}/config`, { headers: { Accept: 'application/json' }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
+      const conf = res.ok ? await res.json() : null
+      const list = (Array.isArray(conf?.engines) ? conf.engines : [])
+        .filter(e => e?.enabled && Array.isArray(e.categories) && e.categories.includes('general')).map(e => String(e.name))
+      names = list.length ? list : null
+    } catch {
+      if (signal?.aborted) throw signal.reason
+    }
+    this.engines = { at: this.now(), names }
+    return names
+  }
+
+  /** One search in the office browser's Google: start → js, never two at once. The answer (or its reason) goes back
+   * the moment it is known; the tab is finished behind it (up to 3 × 20 s), and the browser stays busy until then —
+   * awaiting that close is what would spend the budget a second time. */
+  async searchBrowser(query, signal, ms = BUDGET_MS) {
+    this.browserBusy = true
     const slug = 'office-search-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+    const tab = { opened: false }
     try {
+      // a moment before the tab: the sibling queries of one call reach this step together, and one told «busy» aborts
+      // the call — then no tab is opened only to be closed (the second reader, DGO-4351)
+      await new Promise(r => setTimeout(r, PAUSE_MS))
+      if (signal?.aborted) throw signal.reason ?? new Error('aborted')
+      return await this.browserOnce(query, slug, signal, ms - PAUSE_MS, tab)
+    } finally {
+      // a tab never opened has nothing to finish: the browser is free at once
+      if (tab.opened) this.closing = this.close(slug).finally(() => { this.browserBusy = false })
+      else this.browserBusy = false
+    }
+  }
+
+  async browserOnce(query, slug, signal, ms = BUDGET_MS, tab = {}) {
+    const deadline = AbortSignal.timeout(ms)
+    const sig = signal ? AbortSignal.any([signal, deadline]) : deadline
+    try {
+      tab.opened = true
       await this.task(['start', slug, 'https://www.google.com/search?hl=he&num=10&q=' + encodeURIComponent(query)], sig)
       const got = await this.task(['js', slug, GOOGLE_EXPR], sig)
       const rows = JSON.parse(got.result ?? got.value ?? '[]')
       const sources = googleSources(rows)
-      if (!sources.length) throw new Error('Google in the office browser showed no results')
+      if (!sources.length) throw new Error('Google there showed no results')
       return { sources, truncated: false }
-    } finally {
-      await this.close(slug)
+    } catch (e) {
+      if (deadline.aborted && !signal?.aborted) throw new Error(`no answer in the ${Math.round(ms / 1000)} s left`)
+      throw e
     }
   }
 
@@ -267,7 +388,7 @@ export class OfficeSearchProvider {
     const html = await res.text()
     if (!res.ok || !isResultsPage(html)) {
       // a block or a changed page is said as itself: the model then fetches a known page instead of trusting «nothing»
-      throw Object.assign(new Error(`office-search: the search engine answered ${res.status} without a results page (${text(html).slice(0, 160)})`),
+      throw Object.assign(new Error(`answered ${res.status} without a results page (${text(html).slice(0, 160)})`),
         { code: 'WEB_PROVIDER_FAILED' })
     }
     // every result: the seam caps them to maxResults and says so (tool-web's «Refine the query for more»)

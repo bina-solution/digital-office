@@ -123,8 +123,8 @@ def _entity_type(text):
 
 
 def _address(text):
-    """«זהות»'s address (one free text) as the ledger's street, city and zip: «אסף שמחוני 19, פתח תקווה» →
-    street «אסף שמחוני 19», city «פתח תקווה». A trailing country goes; a 5- or 7-digit part is the zip."""
+    """«זהות»'s address (one free text) as the ledger's street, city and zip: «הרצל 1, פתח תקווה» →
+    street «הרצל 1», city «פתח תקווה». A trailing country goes; a 5- or 7-digit part is the zip."""
     parts = [p.strip() for p in re.split(r'[,\n،]', text or '') if p.strip()]
     if len(parts) > 1 and parts[-1].lower() in ('ישראל', 'israel', 'il'):
         parts.pop()

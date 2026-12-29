@@ -26,6 +26,7 @@ from urllib.parse import urljoin, urlparse
 import requests
 
 import blueprints
+import english
 import store
 
 ROLES = ("name", "alternate", "title", "description", "url", "logo", "founder", "profiles")
@@ -37,7 +38,7 @@ def _value(key: str, actives: dict) -> dict:
     s = store.get_slot(key) if key else None
     a = actives.get(key) if key else None
     asset = store.get_asset(a["asset_id"]) if a else None
-    out = {"key": key, "known": bool(s), "label": ((s or {}).get("label") or {}).get("he") or key,
+    out = {"key": key, "known": bool(s), "label": english.name((s or {}).get("label"), key),
            "kind": (s or {}).get("kind") or "", "text": None, "file": None,
            "max": ((s or {}).get("constraints") or {}).get("max_len")}
     if asset:
@@ -221,7 +222,7 @@ def profile(bid: str, b: dict, live: bool = True) -> dict:
         shown = p["live"].get("title") if p["live"].get("status") == 200 else ""
         p["short"] = short_title(shown or p["title"] or p["path"])
         p["description"] = p["live"].get("description") or ""
-    return {"id": bid, "label": (b.get("name") or {}).get("he") or bid, "host": urlparse(home).netloc,
+    return {"id": bid, "label": english.name(b.get("name"), bid), "host": urlparse(home).netloc,
             "url": home, "fields": [f[r] for r in ROLES], "pages": pages, "live": got,
             "checks": checks(f, got, pages) if live else []}
 

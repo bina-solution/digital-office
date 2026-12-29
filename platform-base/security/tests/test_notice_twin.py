@@ -76,7 +76,7 @@ n = sent()
 acts = (n[0].get("meta") or {}).get("actions") or [] if n else []
 check("a request for approval: its twin, in English, and the Hebrew as it was",
       len(n) == 1 and n[0]["title"] == f"מבקשים אישור להיכנס ללשכה: {ip}"
-      and n[0]["title_en"] == f"Asking for approval to enter the office: {ip}"
+      and n[0]["title_en"] == f"Asking for approval to enter the DGO: {ip}"
       and not HEBREW.search(n[0]["title_en"] + n[0]["body_en"]), n)
 check("a request for approval: both answers carry label_en beside their label",
       [(x["label"], x.get("label_en")) for x in acts] == [("אשר ל-24 שעות", "Allow for 24 hours"), ("חסום", "Block")], acts)
@@ -87,7 +87,7 @@ day = app.store.get("digest_day")
 n = [x for x in sent() if str(x.get("source_id")).startswith("daily:")]
 d = n[0] if n else {}
 check("the day's account: sent with its English twin, no Hebrew letter in it",
-      len(n) == 1 and d.get("title_en", "").startswith("Office entry summary · ") and "Needs you: " in d.get("body_en", "")
+      len(n) == 1 and d.get("title_en", "").startswith("DGO entry summary · ") and "Needs you: " in d.get("body_en", "")
       and not HEBREW.search(d.get("title_en", "") + d.get("body_en", "")) and HEBREW.search(d.get("body", "")), n)
 kept = (app.store.get("report_en") or {}).get(day) or {}
 check("the day's account: its English kept beside the Hebrew report",

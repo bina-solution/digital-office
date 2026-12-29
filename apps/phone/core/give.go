@@ -107,8 +107,13 @@ func (s *server) give(office string, on bool) error {
 	if err != nil {
 		return err
 	}
+	return writeWhole(s.c.Grants, raw)
+}
+
+// writeWhole puts a file where a power cut leaves the old one or the new one.
+func writeWhole(to string, raw []byte) error {
 	// written beside, synced, then renamed: a power loss leaves the old decision or the new one, never half of one
-	part := s.c.Grants + ".part"
+	part := to + ".part"
 	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
@@ -121,7 +126,7 @@ func (s *server) give(office string, on bool) error {
 		err = e
 	}
 	if err == nil {
-		err = os.Rename(part, s.c.Grants)
+		err = os.Rename(part, to)
 	}
 	if err != nil {
 		os.Remove(part)
@@ -129,7 +134,7 @@ func (s *server) give(office string, on bool) error {
 	}
 	// The new name is on disk only once its folder is: without this a power cut after «saved» could bring the
 	// old file back — a phone still given to an office its owner had just taken it from (the second reader).
-	if dir, derr := os.Open(filepath.Dir(s.c.Grants)); derr == nil {
+	if dir, derr := os.Open(filepath.Dir(to)); derr == nil {
 		err = dir.Sync()
 		dir.Close()
 	}

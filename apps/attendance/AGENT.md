@@ -8,7 +8,7 @@ Solutions' own work, the digital office) — DGO-3503.
 ## What it holds
 - One SQLite file: `$ATTENDANCE_DATA/attendance.db` (volume `data/attendance/state`): `entries`
   (person, project, date `YYYY-MM-DD`, minutes, note, paid, started_at/ended_at for the timer),
-  `projects` (fixed list, DGO-3503), `people` (a cache of «חשבונות»).
+  `projects` (the office's own rows, DGO-4149), `people` (a cache of «חשבונות»).
 - People come live from «חשבונות»: `GET http://accounts:8974/api/accounts` with `ACCOUNTS_API_TOKEN`
   (refreshed every 10 minutes, cache in the people table). An account is `admin` (הרשאות מלאות) or
   `member`; only an admin may look at or write for another person.
@@ -22,19 +22,20 @@ Solutions' own work, the digital office) — DGO-3503.
 - `journal` — every entry of the month, editable (date, project, hours+minutes, note, paid), delete.
 - `calendar` — the month grid with the day's total hours; click a day for its entries.
 - `reports` — total / paid / unpaid by person and by project; «סמן את כל החודש כשולם» (admin).
+- `projects` — the office's projects; an admin adds one and renames one.
 - `people` — the office's accounts and entities: name, account, role, state; «השעות» opens that person.
 
 ## API (JSON, same origin)
 `GET /api/state?view=all|me|<account>&month=YYYY-MM` → `me`, `people`, `projects`, `month`, `today`,
 `now`, `entries`, `running` (list of open timers). `POST /api/timer {action: start|stop, project}`.
 `POST /api/entries {id?, person?, project, date, minutes, note?, paid?}`. `DELETE /api/entries/<id>`.
-`POST /api/paid {month, person?}` (all as admin, own as member). `GET /api/people` (forces a refresh).
+`POST /api/projects {id?, name}` (admin: adds, or with an id renames). `POST /api/paid {month, person?}` (all as admin, own as member). `GET /api/people` (forces a refresh).
 
 ## Traps
-- The seed (msg 4979) wrote Examplen's initial hours once: an hour in November (unpaid), the three-hour
-  meeting on 1.12, and 1h30m on 15.12 — in `exampleu` (the client project). The `meta.seeded` flag makes
-  the seed run once; a second run must not duplicate them.
+- No name of a person, a client or a project is written in the code (DGO-4149): a new office opens with one
+  project, «הלשכה», and no hours. An office that was opened before 2026-12-24 has its projects in its database.
+- An admin is an account «חשבונות» calls `admin`, or one the sign-in puts in the admins' group — the only word
+  an office with no «חשבונות» (a phone) has.
 - `start` on a person who already has an open timer returns the open timer, never a second one.
 - A manual entry has `started_at` NULL; `running` = `ended_at IS NULL AND started_at IS NOT NULL`.
-- The projects list is `PROJECTS` in `server.py`; the row's name is the display name, the id is the
-  stable key stored on entries.
+- A project's name is what is shown; its id is the stable key stored on entries, so a new name reaches every hour.

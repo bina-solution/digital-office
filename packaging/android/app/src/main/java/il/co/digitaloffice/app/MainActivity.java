@@ -123,6 +123,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        WakeService.resume(this);   // «היי עזריה», stopped since a restart while its switch is on (DGO-4180)
         ready = false;
         // its notification again, if it was swiped away (Android 14+ lets an ongoing one go): the start of a
         // running engine only posts it — both, while the machine runs behind the core

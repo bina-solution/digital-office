@@ -20,6 +20,15 @@
 # differ (or when --force), wait for the container's own healthcheck, and put the previous image back
 # if it never gets healthy. One line per app, and it either says what changed or says why not.
 #
+# AN APP IS MORE THAN THE SERVICE OF ITS NAME, and some services run no image of their own (DGO-4206, 2026-12-24).
+# `dgo update browser42` waited 1800 s for memory to build a service called browser42, which there is not; `dgo update
+# dashboard` waited as long to «build» stock images, said «nothing to apply», and left dashboard-feed, which runs
+# apps/dashboard/feed.py from the checkout, on the code it had read 26 hours before. So: an app with no service of its
+# name is updated through all of its services; a service that builds nothing is not built, nor waited for; one whose
+# process started before the program it runs from the checkout was written is recreated, and so are the app's other
+# services in that state, unless the app says it is at work; the app's other services that have an image to build are
+# named, not passed over in silence.
+#
 # BEFORE ANY OF THAT, the compile follows the checkout and a provider the checkout newly requires is brought
 # up (DGO-1583, below the helpers): an update of an app that now needs an app this office never ran used to
 # leave it without that provider until a whole `dgo run`.
@@ -73,6 +82,121 @@ container_image_name() { docker inspect -f '{{.Config.Image}}' "$1" 2>/dev/null;
 health_of() {
   local cid="$1"
   docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "${cid}" 2>/dev/null
+}
+
+# code_behind <cid…> — the services among these running containers whose process started before the PROGRAM it runs from
+# this checkout was written, one per line. The program: a file its entrypoint or command names (`python3 /app/feed.py`,
+# `gunicorn app:app` in /app), read through a read-only mount of the checkout, with the files of its kind beside it, which
+# it loads at its start. Nothing else that is mounted counts: a page is read at every request, and a script somebody keeps
+# in a mounted folder of notes is not this service's (the reader: it recreated azaria's model routes for one).
+code_behind() {
+  [ "$#" -gt 0 ] || return 0
+  docker inspect "$@" 2>/dev/null | python3 -c '
+import datetime, json, os, posixpath, re, sys
+KINDS = (".py", ".mjs", ".cjs", ".js", ".sh")
+root = os.path.realpath(sys.argv[1])
+def on_host(path, mounts):
+    """The file of this checkout a path of the container is, or None: the deepest mount that holds it decides."""
+    held = [m for m in mounts if path == m["Destination"] or path.startswith(m["Destination"].rstrip("/") + "/")]
+    if not held:
+        return None
+    m = max(held, key=lambda m: len(m["Destination"]))
+    src = os.path.realpath(m.get("Source") or "/")
+    if m.get("Type") != "bind" or m.get("RW") or not (src + os.sep).startswith(root + os.sep):
+        return None
+    return os.path.join(src, path[len(m["Destination"].rstrip("/")):].lstrip("/")).rstrip("/")
+def written(f):
+    try:
+        return os.path.getmtime(f)
+    except OSError:
+        return 0.0
+def beside(f):
+    kind = os.path.splitext(f)[1]
+    if kind not in KINDS:
+        return [f]
+    d = os.path.dirname(f)
+    return [f] + [os.path.join(d, n) for n in os.listdir(d) if n.endswith(kind) and not n.startswith("test_")]
+try:
+    rows = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+for c in rows:
+    st, conf = c.get("State") or {}, c.get("Config") or {}
+    if not st.get("Running"):
+        continue
+    try:
+        started = datetime.datetime.fromisoformat(st.get("StartedAt", "")[:19]).replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+    except ValueError:
+        continue
+    at = conf.get("WorkingDir") or "/"
+    mounts = [m for m in c.get("Mounts") or [] if m.get("Destination")]
+    program = set()
+    for word in (conf.get("Entrypoint") or []) + (conf.get("Cmd") or []):
+        names = re.findall(r"(?<![\w./-])/[\w./@+-]+", word) if " " in word or word.startswith("/") else [
+            posixpath.join(at, word), posixpath.join(at, word.split(":")[0] + ".py")]
+        for n in names:
+            f = on_host(posixpath.normpath(n), mounts)
+            if f and os.path.isfile(f):
+                program.update(beside(f))
+    if program and max(map(written, program)) > started + 1:
+        print((conf.get("Labels") or {}).get("com.docker.compose.service", ""))' "${REPO}" 2>/dev/null
+}
+
+# at_work <root> <app> — the app's own hooks/busy says it is in use right now (a call), as follow.sh's busy_apps asks it
+at_work() {
+  local hook="${REPO}/$1/$2/hooks/busy" cap=""
+  [ -x "${hook}" ] || return 1
+  command -v timeout >/dev/null 2>&1 && cap="timeout -k 5 30"
+  ${cap} bash "${hook}" </dev/null >/dev/null 2>&1
+}
+
+# service_facts <svc…> — what compose's config says of each, a line per service: its name, «build» or «-» (it builds an
+# image, or runs one it did not make), and the name of its image. Fails, with compose's words on stderr, when compose has
+# no such service.
+service_facts() {
+  local out
+  out="$(dc config --format json "$@")" || return 1
+  printf '%s' "${out}" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+for svc in sys.argv[1:]:
+    s = (d.get("services") or {}).get(svc) or {}
+    b = s.get("build") is not None
+    print(svc, "build" if b else "-", s.get("image") or ("%s-%s" % (d.get("name"), svc) if b and d.get("name") else ""))' "$@" 2>/dev/null
+}
+
+# build_is_the_same <svc> <image> — true only when a build can give nothing but the image it already gave: its Dockerfile
+# has one stage and takes nothing from the checkout (no COPY, ADD, ARG or mount) nor from the network (no RUN), the service names no build option of its
+# own, and the image was made after the Dockerfile was last written, on the base image this machine holds. Such an app's
+# code is mounted, so its update is a recreate — and its build waited half an hour for 1500 MB of the host's memory that the
+# HP had free in 52 minutes of a day (DGO-4517). Anything unread or unsure is false: it builds, as before.
+build_is_the_same() {
+  local conf img base
+  conf="$(dc config --format json "$1" 2>/dev/null)" && img="$(docker image inspect "$2" 2>/dev/null)" || return 1
+  base="$(printf '%s' "${conf}" | python3 -c '
+import json, os, re, sys
+b = json.load(sys.stdin)["services"][sys.argv[1]]["build"]
+if set(b) - {"context", "dockerfile"}:
+    sys.exit(1)
+f = os.path.join(b["context"], b.get("dockerfile") or "Dockerfile")
+lines = [ln for ln in open(f, encoding="utf-8").read().splitlines() if not ln.lstrip().startswith("#")]
+stages = [ln.split() for ln in lines if re.match(r"\s*FROM\s", ln, re.I)]
+if len(stages) != 1 or len(stages[0]) != 2 or any(re.match(r"\s*(COPY|ADD|ARG|RUN|ONBUILD)\b", ln, re.I) for ln in lines):
+    sys.exit(1)
+print(os.path.getmtime(f), stages[0][1])' "$1" 2>/dev/null)" || return 1
+  { printf '%s\n' "${img}"; docker image inspect "${base#* }" 2>/dev/null; } | python3 -c '
+import datetime, json, sys
+dec, text = json.JSONDecoder(), sys.stdin.read().strip()
+rows, at = dec.raw_decode(text)
+rest = text[at:].strip()
+made = datetime.datetime.fromisoformat(rows[0]["Created"][:19] + "+00:00")
+off = rows[0]["Created"][-6:]                     # «Z», or the machine own offset («+02:00»), as docker prints it
+if off[0] in "+-":
+    made -= datetime.timedelta(hours=int(off[0] + off[1:3]), minutes=int(off[0] + off[4:6]))
+layers = rows[0]["RootFS"]["Layers"]
+held = json.loads(rest)[0]["RootFS"]["Layers"]   # not held here: a build would fetch one, maybe newer
+sys.exit(0 if made.timestamp() > float(sys.argv[1]) and layers[:len(held)] == held else 1)' "${base%% *}" 2>/dev/null
 }
 
 wait_healthy() {   # → 0 healthy (or running with no healthcheck), 1 unhealthy/gone
@@ -327,6 +451,45 @@ pinned_back() {   # svc ref before — true, and said, when the service's image 
   return 1
 }
 
+
+# THE APP'S OTHER SERVICES (the header): what is updated is the services, in the plan's order
+every=(); wholes=()
+want() { case " ${every[*]-} " in *" $1 "*) ;; *) every+=("$1") ;; esac; }
+for svc in "$@"; do
+  row="$(printf '%s\n' "${plan:-}" | awk -v s="${svc}" '$1 == "named" && $2 == s {print; exit}')"
+  read -r _ _ aid root others <<<"${row}"
+  rest=()
+  if [ -n "${row}" ] && [ "${aid}" = "${svc}" ]; then
+    for s in ${others}; do [ "${s}" = "${svc}" ] || [[ "${declared:-}" != *" ${s} "* ]] || rest+=("${s}"); done
+  fi
+  # a service named by itself, an app of one service, one that is disabled here, or a plan or a list of services that
+  # could not be read: that name alone, as always — the loop below says so when compose has no such service
+  [ "${#rest[@]}" -gt 0 ] || { want "${svc}"; continue; }
+  if [[ "${declared}" != *" ${svc} "* ]]; then
+    wholes+=("${svc}"); for s in "${rest[@]}"; do want "${s}"; done; continue
+  fi
+  builds=""; plain=""; cids=(); mine=""; stale=""
+  while read -r s kind img; do
+    if [ "${s}" = "${svc}" ]; then mine="${img}"
+    elif [ "${kind}" = build ] || { [ -n "${img}" ] && [ "${img}" = "${mine}" ]; }; then builds="${builds} ${s}"
+    else plain="${plain} ${s}"; fi
+  done < <(service_facts "${svc}" "${rest[@]}" 2>/dev/null)
+  while read -r c s; do
+    [ -n "${s}" ] && [[ "${plain} " == *" ${s} "* ]] && cids+=("${c}")
+  done < <([ -z "${plain}" ] || dc ps -a --format '{{.ID}} {{.Service}}' 2>/dev/null)
+  if [ "${#cids[@]}" -gt 0 ]; then stale="$(code_behind "${cids[@]}" | tr '\n' ' ')"; fi
+  if [ -n "${stale// /}" ] && at_work "${root}" "${aid}"; then
+    say "${svc} is at work: ${stale% } goes on with older code than the checkout's until an update when it is idle"
+    bad=1; stale=""
+  fi
+  # an app with its own recreate door may take this very process down with it: the others first
+  if [ -x "${REPO}/${root}/${aid}/hooks/self-update" ]; then for s in ${stale}; do want "${s}"; done; fi
+  want "${svc}"
+  for s in ${stale}; do want "${s}"; done
+  [ -z "${builds}" ] || say "${svc} has other services with an image to build, not updated here:${builds} — each is updated by its name"
+done
+set -- "${every[@]}"
+
 for svc in "$@"; do
   cid="$(dc ps -a -q "${svc}" 2>/dev/null | head -n1)"
   before=""; ref=""
@@ -336,7 +499,18 @@ for svc in "$@"; do
   fi
   say "== ${svc}"
   log="$(mktemp)"
-  if ! waits_said "${log}" dc build "${svc}"; then
+  facts="$(service_facts "${svc}" 2>"${log}")" || facts=""
+  if [ -z "${facts}" ] && grep -qi 'no such service' "${log}"; then
+    # asked before the build, which would wait half an hour for memory first
+    say "  no such service: ${svc}"; bad=1; rm -f "${log}"; continue
+  fi
+  read -r _ kind built <<<"${facts}"; just="the build just made"
+  if [ "${kind}" = "-" ]; then
+    :   # it builds nothing: no build, and no wait for the memory one takes
+  elif [ "${FORCE}" -eq 0 ] && [ -n "${built:-}" ] && build_is_the_same "${svc}" "${built}"; then
+    just="the image a build would give"
+    say "  nothing to build — its Dockerfile takes nothing from this checkout, and the image was made after it was written"
+  elif ! waits_said "${log}" dc build "${svc}"; then
     say "  build FAILED — last lines:"; tail -5 "${log}" | sed 's/^/    /'; bad=1; rm -f "${log}"; continue
   fi
   rm -f "${log}"
@@ -350,18 +524,25 @@ for svc in "$@"; do
   # too, in no fixed order, and its first line was the edge's socket proxy, or bina-claude-desktop's terminal, in
   # measured runs (issues/bbox-update-takes-a-dependency-s-image-name-for-a-service-with-depends-on.yaml). A
   # service that only builds is compose's `<project>-<service>`.
-  built="$(dc config --format json "${svc}" 2>/dev/null | python3 -c '
-import json, sys
-d = json.load(sys.stdin); svc = sys.argv[1]; s = (d.get("services") or {}).get(svc) or {}
-print(s.get("image") or ("%s-%s" % (d.get("name"), svc) if s.get("build") and d.get("name") else ""))' "${svc}" 2>/dev/null || true)"
   [ -n "${built}" ] && ref="${built}"
   after="$(docker image inspect -f '{{.Id}}' "${ref}" 2>/dev/null || true)"
   if [ -n "${before}" ] && [ -n "${after}" ] && [ "${before}" = "${after}" ] && [ "${FORCE}" -eq 0 ]; then
-    say "  nothing to apply — ${svc} already runs the build just made (${after:7:12})"
-    named_up "${svc}"
-    continue
+    if [ -z "$(code_behind "${cid}")" ]; then
+      if [ "${kind}" = "-" ]; then
+        st="$(health_of "${cid}")"
+        case "${st}" in
+          running*) say "  nothing to apply — ${svc} builds no image, and its process is as new as the program it runs (${after:7:12})" ;;
+          *)        say "  nothing to apply — ${svc} builds no image; it is not running (${st% })" ;;
+        esac
+      else
+        say "  nothing to apply — ${svc} already runs ${just} (${after:7:12})"
+      fi
+      named_up "${svc}"
+      continue
+    fi
+    say "  the image is the same; the program it runs from this checkout is newer than its process — recreating it"
   fi
-  [ -n "${before}" ] && docker tag "${before}" "${ref%%:*}:previous" 2>/dev/null || true
+  [ -n "${before}" ] && [ "${before}" != "${after}" ] && docker tag "${before}" "${ref%%:*}:previous" 2>/dev/null || true
   # A SERVICE THAT SHIPS ITS OWN RECREATE DOOR IS REPLACED THROUGH IT — from the host too.
   # `<root>/<id>/hooks/self-update` is that door ("recreate ME, from outside myself") and it is the
   # only path that snapshots the conversations working at that moment and sends each of them its
@@ -410,6 +591,10 @@ print(s.get("image") or ("%s-%s" % (d.get("name"), svc) if s.get("build") and d.
     say "  data/azaria/self-update.log"
     continue
   fi
+  # the same image: a container that was not replaced is healthy too, and nothing else would tell
+  if [ "${urc}" -ne 0 ] && [ -n "${before}" ] && [ "${before}" = "${after}" ]; then
+    say "  the recreate FAILED (exit ${urc}) — ${svc} was not replaced"; bad=1; continue
+  fi
   if wait_healthy "${svc}"; then
     cid="$(dc ps -a -q "${svc}" | head -n1)"
     # #63: FRAME_GATE=refuse and the app forbids the console's frame -> the previous image goes back, as for
@@ -443,4 +628,6 @@ print(s.get("image") or ("%s-%s" % (d.get("name"), svc) if s.get("build") and d.
     say "  ${svc} did not come back on the previous image either — this is the environment, not the build"; bad=1
   fi
 done
+# an app with no service of its name was updated through its services: pending no longer once every one is up
+for svc in ${wholes[@]+"${wholes[@]}"}; do named_up "${svc}"; done
 exit "${bad}"

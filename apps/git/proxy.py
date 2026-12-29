@@ -32,10 +32,12 @@ import re
 
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 import accounts
+import english
 from credentials import CredentialError, credential_for
+from words import JSONResponse
 
 log = logging.getLogger("git.proxy")
 
@@ -176,7 +178,7 @@ async def _proxy(request: Request, code: str, account_id: str, repo_path: str,
     if kind == "receive" and sec.get("readonly"):
         # Refuse BEFORE contacting the provider, so a read-only account cannot be pushed to even by
         # a client that ignored the advertisement.
-        return Response("החשבון מוגדר לקריאה בלבד — דחיפה נדחתה.", status_code=403,
+        return Response(english.words("החשבון מוגדר לקריאה בלבד — דחיפה נדחתה."), status_code=403,
                         media_type="text/plain; charset=utf-8")
 
     # The tail is the git verb, and the query (for `info/refs`) carries the service. Both are
@@ -198,13 +200,13 @@ async def _proxy(request: Request, code: str, account_id: str, repo_path: str,
         if bad is not None:
             return bad
         if kind == "receive" and sec.get("readonly"):
-            return Response("החשבון מוגדר לקריאה בלבד — דחיפה נדחתה.", status_code=403,
+            return Response(english.words("החשבון מוגדר לקריאה בלבד — דחיפה נדחתה."), status_code=403,
                             media_type="text/plain; charset=utf-8")
         url = target(sec)                                # the host too is the re-read secret's
         try:
             headers = _headers_for(provider, sec, request, inst.get("id"))
         except GitProxyError as e:
-            return Response(e.he_message, status_code=e.status,
+            return Response(english.words(e.he_message), status_code=e.status,
                             media_type="text/plain; charset=utf-8")
 
     client = httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=15.0),
@@ -227,7 +229,7 @@ async def _proxy(request: Request, code: str, account_id: str, repo_path: str,
         accounts.forget_secret(inst.get("id"))           # a token replaced in the vault is read on the next try
         # No WWW-Authenticate on purpose: with one, git stops and PROMPTS for a username, and a
         # prompt inside a container is a hang, not a question. Fail loudly instead.
-        return Response(f"הספק דחה את האימות (HTTP {resp.status_code}) עבור {path}.",
+        return Response(english.words(f"הספק דחה את האימות (HTTP {resp.status_code}) עבור {path}."),
                         status_code=403, media_type="text/plain; charset=utf-8")
     if resp.status_code >= 400:
         body = await resp.aread()

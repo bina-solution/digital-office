@@ -202,6 +202,13 @@ def test_the_vocabulary_is_reconciles_own_list():
     serve = _serve()
     assert serve.language_codes() == sorted(rc.LANGUAGES), (serve.language_codes(), sorted(rc.LANGUAGES))
 
+def test_a_second_tile_says_its_own_english_name():
+    """DGO-3313: the Files app's «הקלטות» read «Files» beside «Files» on an English DGO."""
+    cat = {"drive": {"title": {"he": "קבצים", "en": "Files"}, "summary": {"en": "The files"}}}
+    assert rc.tile_en(cat, "drive", {"name": "קבצים"}) == {"name_en": "Files", "desc_en": "The files"}
+    own = {"name": "הקלטות", "name_en": "Recordings", "desc_en": "Record"}
+    assert rc.tile_en(cat, "drive", own) == {"name_en": "Recordings", "desc_en": "Record"}
+
 
 def main():
     fails = 0

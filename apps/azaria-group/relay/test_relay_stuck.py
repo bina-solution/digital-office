@@ -123,6 +123,23 @@ class NoticeTests(unittest.TestCase):
         # an ANSWER that quotes the dialog is no limit: never in LIMITS, which renews a session on an answer's words
         self.assertFalse(any("need more usage" in k for k in relay_group.Answerer.LIMITS))
 
+    def test_a_sign_in_too_old_is_named_as_the_cause_and_is_no_limit(self):
+        # DGO-3526: the group's own session renewed on a Claude app whose sign-in claude.ai refuses as too old — the
+        # door's words cut at 200 characters, before its code: the app's own word names it. Never a limit: a limit
+        # moves the session to another Claude Desktop's account (limit_doors), and this sign-in is his to renew
+        why = ('the agent door: HTTP 409 {"error": "nothing was sent: claude.ai refuses this app\'s sign-in as too old '
+               '(session_stale_relogin, since 2026-12-15 16:07:46 in the app\'s log) — sign in again from «קלוד דסקטופ» '
+               'in the con')
+        text = relay_group.stuck_text(1_763_536_000, why)
+        self.assertIn("הסיבה: claude.ai דוחה את ההתחברות של קלוד דסקטופ כישנה מדי", text)
+        self.assertNotIn("אנחנו מטפלים בזה", text)
+        for english in ("HTTP", "409", "error", "door", "nothing was sent", "session_stale_relogin"):
+            self.assertNotIn(english, text)
+        self.assertEqual(relay_group.limit_of(why), "", "no move to another account's door")
+        tests_offline.speak(self, "en")
+        self.assertIn("The cause: claude.ai refuses Claude Desktop's sign-in as too old",
+                      relay_group.stuck_text(1_763_536_000, why))
+
     def test_the_stuck_counter_keeps_the_last_real_cause(self):
         s = relay_group.Stuck(tell_after=0, clock=lambda: 100.0)
         s.failed("e1", "«Need more usage?» — nothing clicked")

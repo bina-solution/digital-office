@@ -73,7 +73,7 @@ SKIP_SUFFIX = (".pyc", ".pyo")
 SKIP_NAMES = {"portainer_password.txt", ".DS_Store", "Thumbs.db"}
 
 # An id and a version name the artifact's file, and a third-party manifest writes both. An app id is
-# the schema's character class for one, as the store's Go twin checks it (internal/store appID): no
+# the schema's character class for one, as the store's Go twin checks it (platform-base/updates/core/store appID): no
 # separator, no dot, one case. The schema's length and leading letter are documentation to both
 # compilers' validators, which publish `a` (appinstall.ID_RE holds an install to them). A version is
 # SemVer 2.0.0, ASCII digits only (`\d` is any script's). Always fullmatch: `$` also matches before

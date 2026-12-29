@@ -90,6 +90,10 @@ services:
       - /etc/os-release:/host/os-release:ro
       # the office's ONE flow.v1 publisher, read-only (store.py `event`, DGO-1885)
       - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+      # the office's Shabbat clock (scripts/shabbat.py), read-only: what this app says in the DGO's group through the
+      # group's lent bot goes out silent inside Shabbat, the group's rule (app.py in_shabbat, DGO-2619). The folder,
+      # not the file: a file's bind keeps the inode git replaces (G119)
+      - ../../scripts:/opt/dgo/scripts:ro
     networks:
       - traefik-network
     read_only: true

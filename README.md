@@ -4,6 +4,43 @@
 
 **A self-hosted AI agent, and everything it needs to run your business: installed together, on your own computers.**
 
+The Digital Office is a lovable open AI setup and a base for individuals and organizations. Bina Solutions has
+reinvented the human compute experience from the ground up, re-giving the public all the love open source has created
+in this world, ready to run in your digital office at the click of a button.
+
+Azaria is the one and only DGO agent, giving you the freedom to be superior on the intelligent models that are
+evolving today faster than ever.
+
+Azaria Chat is giving you the full Azaria experience right in your favorite chat apps (Telegram, WhatsApp (coming),
+Discord\* (coming)). \*May be subject to provider policies. Azaria Chat is clawing everything you drop on him without
+the annoying synchronous lag of working in sessions. You can drop in the chat an extreme load (and believe us, we took
+it to the edge) of tasks, and it just does them all, replying to your message with updates on everything happening.
+
+Today we introduce Azaria Live: switching it on gives you an infinite agent living in your DGO and working on all your
+tasks through the apps sitting right next to him on the same machine.
+
+Running on any models you choose, through local and remote providers like Bina Net (coming), OpenRouter, Z.ai,
+AI Studio, etc.
+
+In the DGO you get mail, drive, automations, and local document processing in Hebrew and English.
+
+You can get Plane task management; we use it as our only business log, and we love it.
+
+You get abilities to create new apps, images and talking voice.
+
+You get Bina's full document and accounting solutions, tailored specifically for Israel's accounting and tax style.
+
+Basically, giving you the best fully free, one-click-install business suite for any average Israeli business
+(research and compare to other solutions).
+
+DGO can run on your Mac, your Windows laptop and your phone, with only your OS's limits.
+
+It can also run directly on your hardware with the Linux-based DGO ISO image (coming).
+
+The entire DGO source code is released to the public every few days.
+
+Together we want to offer a better way to compute, to organise and to operate in the digital ocean.
+
 [הלשכה הדיגיטלית בעברית](README.he.md)
 
 **DGO, the digital office: one operating system for people and agents, built so an agent can do a business's work

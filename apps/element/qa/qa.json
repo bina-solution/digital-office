@@ -1,0 +1,7 @@
+{
+  "checks": [
+    {"run": "adapter/test_server.py", "he": "הודעות מאלמנט נקראות ונשלחות"},
+    {"run": "test_signin_browser.sh", "he": "הכניסה לאלמנט חוזרת ללשכה"},
+    {"run": "tools/test_cli.py", "he": "אלמנט עובד גם משורת הפקודה"}
+  ]
+}

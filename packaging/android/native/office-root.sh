@@ -15,9 +15,16 @@
 #                     catalog  every app of the catalog — the core's, and each one the install wizard may offer
 #                              to an APK that also carries the machine (containers on the phone). The default,
 #                              and what an APK built before this switch carried.
-#                     core     the core's own apps and nothing else: an APK with no machine can run nothing
-#                              else, so it offers nothing else, lists no app of a client, and holds only what
-#                              it runs («רק יישומי הליבה», the owner, msg 5982).
+#                     core     the core's own apps, and those the core runs itself (below): an APK with no
+#                              machine can run nothing else, so it offers nothing else and holds only what it runs
+#                              («רק יישומי הליבה», the owner, msg 5982). Every other app of the public edition is
+#                              named — what it is called, what it is for, its version and icon (`be-child native
+#                              --cards`), and nothing else of it — and shown as one that waits for a virtual machine
+#                              («הכל צריך להופיע», the owner, 2026-12-23); an app the edition holds back, a client's
+#                              among them, is not.
+#   DGO_ROOT_ENGINES  the engines the APK carries, as `dgo be-child native` is started with them on the phone
+#                     (--python <path>, --js <path>; none by default). With them the core itself says which apps
+#                     it runs with no container (app.json `runtime`, DGO-4049), and their code is carried.
 set -euo pipefail
 out="${1:?usage: office-root.sh <out>}"
 apps="${DGO_ROOT_APPS:-catalog}"
@@ -69,6 +76,32 @@ else
     cp "${m}" "${root}/${m}"
   done
 fi
+# …and the apps the core runs itself: the manifest, and the app's core/ whole — its code and its screen, one copy for
+# every system (context/dgo/app-folder-standard.md). Installed or not is the office's to say, on the phone.
+# shellcheck disable=SC2086  # the engines are flags of their own, and their paths hold no space
+"${dgo}" be-child native --list ${DGO_ROOT_ENGINES:-} > runs.txt 2> runs.err || { cat runs.err >&2; exit 1; }
+while read -r dir id; do
+  [ -d "${dir}/${id}/core" ] || { echo "office-root.sh: ${id} runs in the core, and has no ${dir}/${id}/core" >&2; exit 1; }
+  mkdir -p "${root}/${dir}/${id}"
+  cp "${dir}/${id}/app.json" "${root}/${dir}/${id}/app.json"
+  cp -R "${dir}/${id}/core" "${root}/${dir}/${id}/core"
+done < runs.txt
+# …and the other apps' names. A public tree holds no such list, and no app that is on it.
+: > named.txt
+if [ "${apps}" = core ]; then
+  held=scripts/release/public/exclude.txt
+  : > held.txt
+  [ ! -e "${held}" ] || grep -E '^apps/[^/]+/$' "${held}" > held.txt \
+    || { echo "office-root.sh: ${held} holds back no app, or cannot be read — no app is named by guess" >&2; exit 1; }
+  "${dgo}" be-child native --cards > cards.txt 2> cards.err || { cat cards.err >&2; exit 1; }
+  while read -r dir id card; do
+    [ "${dir}" = apps ] && [ ! -f "${root}/apps/${id}/app.json" ] || continue
+    if grep -qxF "apps/${id}/" held.txt; then continue; fi
+    mkdir -p "${root}/apps/${id}"
+    printf '%s\n' "${card}" > "${root}/apps/${id}/app.json"
+    echo "apps ${id}" >> named.txt
+  done < cards.txt
+fi
 mkdir -p "${root}/.generated/registry"
 cp .generated/registry/console.modules.yaml "${root}/.generated/registry/"
 # the office record's vocabulary: the install wizard's hue and animal are checked against the palette and
@@ -94,9 +127,10 @@ cp apps/dgo-extend/identity.py "${root}/apps/dgo-extend/identity.py"
 
 manifests="$(find "${root}" -name app.json | wc -l | tr -d ' ')"
 if [ "${apps}" = core ]; then
-  # exactly the core's apps: one more is an app the phone cannot run. `|| true`: grep answers 1 when it counts
-  # nothing, and under `set -e` that ended the script here without a word — the line below says it instead
-  catalog="$(grep -c . enabled.txt || true)"
+  # exactly the core's apps, those it runs itself and those it names: one more came from nowhere. `|| true`: grep
+  # answers 1 when it counts nothing, and under `set -e` that ended the script here without a word — the line below
+  # says it
+  catalog="$(cat enabled.txt runs.txt named.txt | sort -u | grep -c . || true)"
 else
   catalog="$(ls platform-base/*/app.json apps/*/app.json | wc -l | tr -d ' ')"
 fi
@@ -105,6 +139,11 @@ fi
 while read -r dir id; do   # and every app the core runs among them
   [ -f "${root}/${dir}/${id}/app.json" ] || { echo "office-root.sh: the core's ${id} has no manifest in the root" >&2; exit 1; }
 done < enabled.txt
+# …and the core, asked again of what was packed, runs the same apps: one whose entry stayed behind would be offered on
+# the phone, and never open
+# shellcheck disable=SC2086
+DGO_OFFICE_ROOT="${root}" "${dgo}" be-child native --list ${DGO_ROOT_ENGINES:-} | diff runs.txt - >&2 \
+  || { echo "office-root.sh: the root does not hold every app the core runs with no container (above)" >&2; exit 1; }
 [ -s "${root}/.generated/registry/console.modules.yaml" ] || { echo "office-root.sh: the console's registry is empty" >&2; exit 1; }
 # no value this run minted is in it — whatever its name; said by name only, never the value. Not minted: one of
 # .env.ex's own, one ci-env.sh writes from its own text (a service's URL, as supabase's manifest names it too —
@@ -121,4 +160,4 @@ done < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' .env)
 
 printf 'dgo office root\ncommit %s\n' "${commit}" > "${root}/.dgo-office-root"
 cp -R "${root}/." "${out}/"
-echo "office root ${commit::8}: ${manifests} apps, $(find "${out}" -type f | wc -l | tr -d ' ') files, $(du -sk "${out}" | cut -f1) KB"
+echo "office root ${commit::8}: ${manifests} apps ($(grep -c . runs.txt || true) the core runs with no container, $(grep -c . named.txt || true) only named), $(find "${out}" -type f | wc -l | tr -d ' ') files, $(du -sk "${out}" | cut -f1) KB"

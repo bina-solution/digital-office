@@ -757,7 +757,7 @@ def mail_flows(pg, errs):
         gap = w.evaluate('e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right), innerWidth]; }')
         check("mail/the compose sheet is the screen's width on a phone, and inset from the reading side on a wider screen",
               gap[:2] == [0, 0] if gap[2] <= 640 else gap[1] == 24, gap)
-        w.locator('[data-to]').fill('person60@example.com')
+        w.locator('[data-to]').fill('person65@example.com')
         w.locator('[data-subj]').fill('בדיקת QA — הודעה חדשה')
         w.locator('[data-body]').fill('גוף ההודעה לבדיקה.')
         if target_url().startswith('http'):
@@ -2144,7 +2144,8 @@ FINGER_PROBE = r"""(sel) => {
   const p = document.querySelector(sel);
   if (!p || !p.getBoundingClientRect().width) return ['the panel did not open'];
   const name = (e) => (e.id || (typeof e.className === 'string' && e.className) || e.title || e.textContent.trim() || e.tagName).toString().slice(0, 24);
-  const ctl = [...p.querySelectorAll('button, input, select, textarea, a[href]')].filter((e) => e.getBoundingClientRect().width);
+  // (the platform's sheet gives a hand no X: its drag is the way out, and the X left for a screen reader is 1px)
+  const ctl = [...p.querySelectorAll('button, input, select, textarea, a[href]')].filter((e) => e.getBoundingClientRect().width > (e.matches('.bs-x') ? 1 : 0));
   // sideways first, and before anything is scrolled: a finger brings a control UP — a row of buttons wider
   // than its panel is not "reached" because the panel's body can be dragged sideways to it
   const past = ctl.filter((e) => { const r = e.getBoundingClientRect(); return r.left < -1 || r.right > innerWidth + 1; });
@@ -2496,7 +2497,7 @@ def layout_flows(pg, errs):
                 try:                                       # a dead panel cannot be closed by its own button
                     fr.locator(closer).first.click(timeout=1500); pg.wait_for_timeout(300)
                 except Exception:
-                    pass
+                    pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
             check(f'layout/{m} every control of the panel it opens ({panel}) is what a finger hits', not dead, dead[:3])
             # 10 — …and each of its fields shows what is typed in it. A row of fixed columns left a
             #      line's description what remained of a phone's width: 35 pixels, under the same flows.
@@ -3127,6 +3128,7 @@ TAP_PROBE = r"""(a) => {
     .filter((e) => { if (!e.checkVisibility({ checkVisibilityCSS: true }) || e.disabled) return false;
       const r = e.getBoundingClientRect();
       if (!r.width || !r.height || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) return false;
+      if (e.matches('.bs-x') && r.width <= 1) return false;                 // the sheet's X a hand is not given
       // a link inside running text is read, not aimed at
       return !(e.matches('a[href]') && getComputedStyle(e).display === 'inline' && e.closest('p, li, .desc, td, .muted, small')); });
   const kinds = new Map(), stolen = new Set();
@@ -3890,7 +3892,8 @@ ASK_PROBE = r"""async () => {
 # -> null when a panel's way out is what a touch at its centre hits right now, else a sentence. Asked once the panel
 #    has been walked to its last control: a form taller than its window ended there with its title and its «סגירה»
 #    scrolled away, and «הוספת סוד חדש» - as tall as its form, in a frame that does not scroll - never had them.
-WAY_OUT_PROBE = r"""(sel) => { const e = document.querySelector(sel); if (!e) return 'nothing answers to ' + sel;
+WAY_OUT_PROBE = r"""(sel) => { let e = document.querySelector(sel); if (!e) return 'nothing answers to ' + sel;
+  if (e.matches('.bs-x') && e.getBoundingClientRect().width <= 1) e = e.closest('.bs').querySelector('.bs-grab');   // a hand drags the sheet shut
   const r = e.getBoundingClientRect(), top = r.width ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
   return top && (top === e || e.contains(top)) ? null : 'at ' + Math.round(r.top) + '..' + Math.round(r.bottom) + ' of ' + innerHeight + ', under ' + (top ? (top.id || top.className || top.tagName).toString().slice(0, 24) : 'nothing'); }"""
 
@@ -4017,7 +4020,7 @@ def window_flows(pg, errs):
                         try:
                             frame.locator(closer).first.click(timeout=1500); pg.wait_for_timeout(300)
                         except Exception:
-                            pass
+                            pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
                         check(f'windows/{m} every control of the panel it opens ({panel}) can be reached in {at}', not dead, dead[:3])
                         check(f'windows/{m} at the end of the panel it opens ({panel}) its way out is still in sight in {at}', not away, away)
             win.query_selector('[data-a="close"]').click(); pg.wait_for_timeout(250)

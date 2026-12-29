@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#: busy — exit 0 and a line while a recipe runs or the editor is open, exit 1 when it is idle:  ./dgo comfyui busy
+# Asked before comfyui is recreated (app.json "recreate": "when-idle"). One that runs and cannot be asked is taken as
+# busy; one that does not run cuts nothing.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh" || { echo "scripts/lib.sh cannot be read, so comfyui is taken as busy"; exit 0; }
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+BOX="comfyui-$(read_env_value DEPLOYMENT_NAME)"
+[ "$(docker inspect -f '{{.State.Running}}' "${BOX}" 2>/dev/null)" = true ] || exit 1
+out="$(docker exec "${BOX}" python -c 'import json,urllib.request as u
+s=json.load(u.urlopen("http://127.0.0.1:8080/api/status",timeout=8))
+print("busy" if s["busy"] or s["editors"] else "idle")' 2>&1)"
+[ "${out}" = idle ] && exit 1
+echo "comfyui: a recipe runs or the editor is open (${out})"

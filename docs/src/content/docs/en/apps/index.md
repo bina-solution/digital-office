@@ -63,6 +63,7 @@ description: Every app of the office, by layer, with its id and what is on in a 
 | Identity | `digital-assets` | yes | yes |
 | Entities | `entities` | yes | yes |
 | Calendar | `calendar` | no | yes |
+| Quality | `qa` | no | yes |
 | Sites | `sites` | no | yes |
 | Domains | `domains` | no | yes |
 | InterNIC | `domain-internic` | no | yes |

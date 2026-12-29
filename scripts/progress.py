@@ -37,6 +37,10 @@ closed; «started» falls; no «started» item with a commit newer than its last
 ≥ 80 % of the commits name their item; and no FADE — an hour
 that closes fewer than 90 % of the hour before. The first target missed, in that order, is the ONE correction; the
 next hour says whether it was applied. Plane is read for counts and item numbers only, never a secret.
+
+THE PACE FLOOR (DGO-3658): every hour also counts the commits on the office's own branch in the last 3 hours, against
+that branch's floor (PACE_FLOORS, or DGO_PROGRESS_PACE_FLOOR). With `--record`, an hour below it puts one row on the
+office's board at level `error` — it rings — and the first hour back above it closes that row.
 """
 from __future__ import annotations
 
@@ -48,6 +52,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -73,18 +78,33 @@ ORDER = ("closed", "proof", "opened", "started", "unclosed", "cells", "naming", 
 CLOSES_DIR = ROOT / "context/private/daily/progress-closes"   # the close comments' text (git-ignored, like HISTORY)
 LOOKBACK_DAYS = 14                                            # how far back a commit names a «started» item
 CLOSE_DAYS = 2                                                # how far back a `Closes:` trailer is still acted on
+# THE PACE FLOOR (DGO-3658). The owner reads the office's pace as commits per hour on its own branch: ~15 at its best,
+# and on 12-17 it fell to ~3 from 16:00Z for nine hours before he saw it himself (msg 5825 «תדווח באג שהקצב ירד שוב»).
+# Below the floor over the window, the office's board says so at level `error` (it rings), on one row per branch; the
+# first hour back above it closes that row. The floor is declared per office branch, here: the HP is where the
+# organisation's lanes run (apps/computers/herd.yaml, THE SPLIT), so an office not listed is never judged — vps1 or
+# the MacBook would ring for ever. `DGO_PROGRESS_PACE_FLOOR` (environment, else the office's .env) sets it on any
+# office, 0 turns it off. 5/h over 3 h is a third of the best pace and above the fallen one: on hp-dgo on 12-17,
+# 13–16Z had 49 commits, 16–19Z had 6 and 19–22Z had 10.
+PACE_FLOORS = {"hp-dgo": 5.0}
+PACE_HOURS = 3.0
 
 
 # ── what happened ─────────────────────────────────────────────────────────────────────────────────────────────
-def deployment() -> str:
+def env_file(key: str, default=None):
+    """A value of this office's .env, or `default` when it has no such line (the hourly unit runs with none of it)."""
     try:
         for ln in open(ROOT / ".env", encoding="utf-8", errors="replace"):
             ln = re.sub(r"^\s*export\s+", "", ln)
-            if ln.startswith("DEPLOYMENT_NAME="):
+            if ln.startswith(key + "="):
                 return re.sub(r"\s+#.*$", "", ln.split("=", 1)[1]).strip().strip("'\"")
     except OSError:
         pass
-    return "hp"
+    return default
+
+
+def deployment() -> str:
+    return env_file("DEPLOYMENT_NAME", "hp")
 
 
 def socks() -> list:
@@ -201,6 +221,161 @@ def commits(since: dt.datetime, until: dt.datetime, parents: set) -> dict:
         if set(ITEM.findall(subject)) - parents:
             named += 1
     return {"git": True, "commits": total, "naming": named}
+
+
+def office_branch() -> str:
+    """The office's own branch: its declared DGO_BRANCH, else the checkout's (the branch rule, office-branch.py)."""
+    b = (os.environ.get("DGO_BRANCH") or env_file("DGO_BRANCH", "") or "").strip()
+    if not b:
+        try:
+            r = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD"],
+                               capture_output=True, text=True, timeout=30)
+            b = r.stdout.strip() if r.returncode == 0 else ""
+        except (OSError, subprocess.TimeoutExpired):
+            b = ""
+    return b if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", b) and b != "HEAD" else ""
+
+
+def pace_floor(branch: str) -> float:
+    raw = os.environ.get("DGO_PROGRESS_PACE_FLOOR") or env_file("DGO_PROGRESS_PACE_FLOOR", "")
+    try:
+        return max(0.0, float(raw)) if str(raw).strip() else PACE_FLOORS.get(branch, 0.0)
+    except ValueError:
+        return PACE_FLOORS.get(branch, 0.0)
+
+
+def pace(now: dt.datetime, hours: float = PACE_HOURS) -> dict:
+    """The commits on the office's own branch in the last `hours`, against its floor. --first-parent: the office's own
+    line, never what a merge of dgo-stable brought in with its old dates. A silent git is said, never a zero."""
+    branch = office_branch()
+    floor = pace_floor(branch)
+    out = {"pace_branch": branch, "pace_hours": hours, "pace_floor": floor}
+    if not branch or floor <= 0:
+        return out
+    since = now - dt.timedelta(hours=hours)
+    try:
+        r = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(ROOT), "--no-optional-locks", "log",
+                            "--first-parent", "--no-merges", f"--since={since.isoformat()}",
+                            f"--until={now.isoformat()}", "--format=%H", f"refs/heads/{branch}", "--"],
+                           capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return {**out, "pace_git": False}
+    if r.returncode != 0:
+        return {**out, "pace_git": False}
+    n = len({h for h in r.stdout.split() if h})
+    # back = a commit an hour above the floor: on 12-17/18 the line went 16 → 14 → 16 around it, and a close at the floor
+    # itself rang the phones twice for one fall (replayed on hp-dgo's real history)
+    return {**out, "pace_git": True, "pace_commits": n, "pace_rate": round(n / hours, 2), "pace_low": n < floor * hours,
+            "pace_back": n >= (floor + 1) * hours}
+
+
+_POST = """import sys, urllib.request
+r = urllib.request.Request("http://127.0.0.1:8977/api/notifications", data=sys.stdin.buffer.read(), method="POST",
+                           headers={"Content-Type": "application/json"})
+sys.exit(0 if urllib.request.urlopen(r, timeout=30).status in (200, 201) else 1)"""
+
+
+def notice(n: dict) -> bool:
+    """One notice on the office's board: its own (notifications-<deployment>), else the relay that carries it to the
+    herd's board (notify-relay-<deployment>, an office with no board of its own: the MacBook, the Dell). Both answer
+    the same POST on 127.0.0.1:8977 inside their container. True only when one of them took it."""
+    data = json.dumps(n, ensure_ascii=False)
+    for c in (f"notifications-{deployment()}", f"notify-relay-{deployment()}"):
+        try:
+            r = subprocess.run(["docker", "exec", "-i", c, "python3", "-c", _POST], input=data, capture_output=True,
+                               text=True, timeout=60, env=engine())
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if r.returncode == 0:
+            return True
+    return False
+
+
+def pace_notice(m: dict) -> dict:
+    """The board's row for this branch's pace: «below the floor» at `error` (the board rings it, and again only after
+    its PUSH_REPEAT_MIN while it lasts), or the «back above» that closes it (`meta.state: resolved`)."""
+    b, n, h, f, rate = m["pace_branch"], m["pace_commits"], m["pace_hours"], m["pace_floor"], m["pace_rate"]
+    # no `office` here: the board writes it itself on a notice carried from another office, and its screen reads it so
+    meta = {"branch": b, "commits": n, "hours": h, "floor": f}
+    base = {"source": "progress", "source_id": f"pace:{b}"}
+    if m["pace_low"]:
+        return {**base, "level": "error",
+                "title": f"הקצב ירד מתחת לרצפה — {b}",
+                "body": f"{n} קומיטים ב-{b} ב-{h:g} השעות האחרונות ({rate:g} לשעה); הרצפה {f:g} לשעה. מי עובד עכשיו: "
+                        f"./dgo azaria --app bina-claude list · scripts/progress.py (DGO-3658)",
+                "title_en": f"The pace fell below its floor — {b}",
+                "body_en": f"{n} commits on {b} in the last {h:g} hours ({rate:g}/hour); the floor is {f:g}/hour. Who "
+                           f"works now: ./dgo azaria --app bina-claude list · scripts/progress.py (DGO-3658)",
+                "meta": meta}
+    return {**base, "level": "info",
+            "title": f"הקצב חזר מעל הרצפה — {b}",
+            "body": f"{n} קומיטים ב-{b} ב-{h:g} השעות האחרונות ({rate:g} לשעה); הרצפה {f:g} לשעה · scripts/progress.py",
+            "title_en": f"The pace is back above its floor — {b}",
+            "body_en": f"{n} commits on {b} in the last {h:g} hours ({rate:g}/hour); the floor is {f:g}/hour",
+            "meta": {**meta, "state": "resolved"}}
+
+
+def shabbat_quiet(now: dt.datetime) -> bool:
+    """From candle lighting to three stars nothing reaches the owner's phone unasked (the Shabbat protocol): the window
+    the group's relay keeps (scripts/shabbat.py window(), its first two). A clock that cannot say is not quiet, as the
+    relay reads it (apps/azaria-group/relay/reports.py in_shabbat)."""
+    try:
+        start, end = clock.window(now)[:2]
+        return start <= now < end
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def tell_pace(m: dict, was_open: bool, quiet: bool = False) -> dict:
+    """Post what the hour says, and whether a «below» row stays open on the board: a low hour posts (and the row is open
+    once one was taken); the first hour clearly back (`pace_back`) posts the close (and the row stays open until a close
+    is taken); an hour between the two, or one git could not read, changes nothing. A floor turned off (0, or a branch
+    no longer listed) while a row is open closes it: nothing would ever judge it again.
+    While `quiet` (Shabbat) nothing is posted at all: a low hour would ring, a refresh rings again once PUSH_REPEAT_MIN
+    has passed, and even a close replaces the phone's notice. The hour is `pace_held` and the row's state stays as it
+    was, so the first hour after Shabbat posts what holds then: still low rings once (a new row, or again: its last ring
+    is a whole Shabbat old, past PUSH_REPEAT_MIN's 240 min), back above closes it."""
+    held = {"pace_open": was_open, "pace_held": True}
+    if not m.get("pace_floor"):
+        if not was_open:
+            return {"pace_open": False}
+        if quiet:
+            return held
+        b = m.get("pace_branch", "")
+        told = notice({"source": "progress", "source_id": f"pace:{b}", "level": "info",
+                       "title": f"רצפת הקצב כובתה — {b}", "body": "השורה נסגרת: אין רצפה לשפוט מולה · scripts/progress.py",
+                       "title_en": f"The pace floor was turned off — {b}",
+                       "body_en": "The row is closed: there is no floor to judge against · scripts/progress.py",
+                       "meta": {"branch": b, "state": "resolved"}})
+        return {"pace_open": not told, "pace_told": told}
+    if not m.get("pace_git"):
+        return {"pace_open": was_open}
+    if m["pace_low"]:
+        if quiet:
+            return held
+        told = notice(pace_notice(m))
+        return {"pace_open": was_open or told, "pace_told": told}
+    if was_open and not m.get("pace_back", True):
+        return {"pace_open": True}
+    if was_open:
+        if quiet:
+            return held
+        told = notice(pace_notice(m))
+        return {"pace_open": not told, "pace_told": told}
+    return {"pace_open": False}
+
+
+def record_pace(m: dict, past: list, now: dt.datetime) -> str:
+    """The pace's row on the board for this hour (DGO-3658), held on Shabbat: updates `m` with what the history keeps,
+    and answers what the hour's line adds."""
+    was_open = next((bool(h.get("pace_open")) for h in reversed(past) if "pace_open" in h), False)
+    m.update(tell_pace(m, was_open, shabbat_quiet(now)))
+    if m.get("pace_held"):
+        return " / held for Shabbat: the board is told in the first hour after it"
+    if "pace_told" in m:
+        return (" / the board was told" if m["pace_told"] else
+                " / the board could not be told (no notifications or notify-relay answered)")
+    return ""
 
 
 def run_of(now: dt.datetime):
@@ -427,6 +602,46 @@ def queued(ref: str) -> bool:
     return False
 
 
+BOARD_S = 120                   # a reading of the board takes half a minute on a loaded machine
+CI_S = 150                      # and the CI history, a minute and a half (measured on the HP, 2026-12-28)
+HOUR_S = 280                    # what this may take in all: the unit ends it at five minutes, and calls that a failure
+BEGAN = time.monotonic()
+
+
+def board() -> str:
+    """`dgo azaria board --record`, with the hour. → "" when it kept its reading, else why not. What it said aside (a
+    row whose probe broke, a notice the notice board did not take) goes to this unit's own log."""
+    return verb(["azaria", "board", "--record"], BOARD_S)
+
+
+def ci_history() -> str:
+    """`dgo ci pull`, with the hour: the screen «CI/CD» showed what somebody last pulled by hand, six days old once
+    (DGO-3855). Only where the history was ever pulled: a client's office has no CI, and none is started here."""
+    if not (ROOT / "data" / "ci" / "pulled.json").is_file():
+        return ""
+    left = int(min(CI_S, HOUR_S - (time.monotonic() - BEGAN)))
+    return verb(["ci", "pull"], left) if left >= 30 else "the hour's own work took its time, the next hour reads it"
+
+
+def verb(words: list, seconds: int) -> str:
+    """One `dgo` verb, bounded. → "" when it ended well, else why not. A timeout ends its whole process group: the
+    reader is a grandchild of `dgo`, and would keep and tell after this said «not written»."""
+    try:
+        proc = subprocess.Popen([str(ROOT / "dgo"), *words], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, text=True, start_new_session=True)
+    except OSError as e:
+        return str(e)
+    try:
+        said = proc.communicate(timeout=seconds)[1].strip()
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, 9)
+        proc.communicate()
+        return f"no answer in {seconds} s"
+    if said:
+        print(said, file=sys.stderr)
+    return "" if proc.returncode == 0 else (said.splitlines() or [f"exit {proc.returncode}"])[-1][:200]
+
+
 def closes(write: bool) -> dict:
     """The items this office's commits close (DGO-3116), written to Plane only with `write` (the hourly `--record`).
     A close is tried once per (item, commit) — its comment file is the mark — for as long as it WAITS in the outbox:
@@ -642,6 +857,10 @@ def line(m: dict, j: dict, prev, now: dt.datetime) -> str:
         out.append("Plane did not answer — its targets not judged")
     out.append(f"commits {m['commits']} (naming their item {m['naming']})" if m.get("git", True)
                else "git did not answer — commits not judged")
+    if m.get("pace_floor"):
+        out.append((f"pace on {m['pace_branch']} {m['pace_commits']} in {m['pace_hours']:g} h ({m['pace_rate']:g}/h, "
+                    f"floor {m['pace_floor']:g}/h)" + (" BELOW THE FLOOR" if m["pace_low"] else ""))
+                   if m.get("pace_git") else f"pace on {m['pace_branch']}: git did not answer — not judged")
     if m.get("likely"):
         out.append(f"likely done, not closed {len(m['likely'])} ({' '.join(m['likely'][:5])})")
     if m.get("cells_ended"):
@@ -704,7 +923,7 @@ def measure(now: dt.datetime, hours: float) -> tuple:
     notes, all_cells = run_of(now)
     parents = parents_of(notes)
     m = {"at": now.isoformat(timespec="minutes"), "since": since.isoformat(timespec="minutes"), "hours": hours,
-         **plane(since, now), **commits(since, now, parents), **unclosed(parents),
+         **plane(since, now), **commits(since, now, parents), **pace(now), **unclosed(parents),
          **(cells(notes, all_cells, since, now) if notes else {}), "trim": trim_failed(), "groups": groups_down(), **plans_unapplied()}
     return m, notes
 
@@ -808,6 +1027,8 @@ def main(argv: list) -> int:
     fix = correction(j["correction"], {**m, "best": j["best"]}, prev)
     skipped = []
     if "--record" in argv:
+        # the pace's row on the board (DGO-3658) — before the hour is kept, so the history says whether it stays open
+        text += record_pace(m, past, now)
         keep(HISTORY, json.dumps({**m, "missed": j["missed"], "correction": j["correction"]}, ensure_ascii=False),
              skipped)
         if notes is not None and notes.is_dir():
@@ -826,11 +1047,22 @@ def main(argv: list) -> int:
                 + " — scripts/progress.py (DGO-3116)")
         if notes is not None and notes.is_dir():
             keep(notes / "log.md", f"- {said}", skipped)
+    # The board of Azaria as a product is read with the hour (apps/azaria/board, DGO-4430): its own verb keeps the
+    # reading and tells the notice board a row that stopped being green. Last, so it never costs the measure.
+    if "--record" in argv and (ROOT / "apps" / "azaria" / "hooks" / "board").is_file():
+        why = board()
+        if why:
+            skipped.append(f"the board of Azaria (dgo azaria board --record: {why})")
     if "--json" in argv:
         print(json.dumps({**m, **j, "line": text, "fix": fix, "closes": shut, "skipped": skipped}, ensure_ascii=False))
     else:
         print(text + (f"\n  → {fix}" if fix else "") + (f"\n  {said}" if said else "")
-              + (f"\n  not written: {', '.join(skipped)}" if skipped else ""))
+              + (f"\n  not written: {', '.join(skipped)}" if skipped else ""), flush=True)
+    # After the hour is kept and said, and inside what is left of the unit's five minutes
+    if "--record" in argv:
+        why = ci_history()
+        if why:
+            print(f"progress: the CI history was not read (dgo ci pull: {why})", file=sys.stderr)
     return 1 if skipped else 0
 
 

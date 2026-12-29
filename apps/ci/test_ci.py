@@ -13,7 +13,9 @@ history beside it in the shape the git app's listRuns / listRunJobs / jobLog giv
   * a log GitHub says it lacks is asked again until it is old or said three times, and a 404 of the hop's own never
     marks it gone;
   * gates_report() counts a gate run again on a tree that gate had passed on, and a held gate as held, not ran;
-  * inert_folders() reads packaging/dgo/internal/ci/affected.go's `Inert` from this checkout (one list, not two).
+  * inert_folders() reads packaging/dgo/internal/ci/affected.go's `Inert` from this checkout (one list, not two);
+  * write_report() puts every answer the screen draws into ONE file (the tests counted by owner), and none without
+    a history; server.py serves it as written, says why when there is none, and lets only the console frame it.
 
     python3 apps/ci/test_ci.py
 """
@@ -148,6 +150,28 @@ class Engine(unittest.TestCase):
         r = self.ci.recent(5)["runs"][0]
         self.assertEqual([j["name"] for j in r["jobs"]], ["gates"])
 
+    def test_our_runner_standing_at_its_door_is_said_apart(self):
+        a = self.ago
+
+        def at_door(start, end, done, verdict="success", runner=None):
+            j = job("test", a(start), a(done), verdict)
+            j["steps"] = [{"name": "Set up job", "started_at": a(start), "completed_at": a(start - 1), "conclusion": "success"},
+                          {"name": "Set up runner", "started_at": a(start - 1), "completed_at": a(end),
+                           "conclusion": "success" if verdict == "success" else "failure"}]
+            j["runner"] = runner or j["runner"]
+            return j
+        self.history([
+            (1, self.A, "success", a(400), a(400), 1, [at_door(400, 379, 350)]),               # 20 at the door, 29 work
+            (2, self.B, "failure", a(300), a(300), 1, [at_door(300, 254, 254, "failure")]),    # refused there: 45
+            (3, self.B, "cancelled", a(200), a(200), 1, [at_door(200, 189, 189, "cancelled")]),   # 10, filed as cancelled
+            (4, self.A, "success", a(100), a(100), 1, [at_door(100, 98, 90, runner="GitHub Actions 7")]),
+        ])
+        w = self.ci.waste(7)
+        self.assertEqual((w["door_min"], w["door_apart_min"], w["door_refused"]), (75.0, 65.0, 1))
+        self.assertEqual(w["setup_min"], 4 + 1, "the set-up of a job, and GitHub's own machine's — never our door")
+        self.assertEqual(sum(d["door_min"] for d in w["by_day"]), 75.0)
+        self.assertEqual(sum(d["total_min"] for d in w["by_day"]), w["total_min"])
+
     def test_a_job_carried_from_an_earlier_attempt(self):
         a = self.ago
         old = job("decide", a(400), a(395))                       # attempt 1's, not run again
@@ -250,12 +274,145 @@ class Engine(unittest.TestCase):
             self.ci.waste(7)
         self.assertEqual(self.ci.main(["runs"]), 2)
 
+    def _small_inventory(self):
+        # the throwaway repo has no gates or workflows to read: the report's own work is what is under test
+        self.ci.inventory = lambda: {"gates": [], "workflows": [], "tools": [], "lanes": {},
+                                     "tests": [{"path": "apps/a/t1.py", "owner": "apps/a"},
+                                               {"path": "apps/a/t2.py", "owner": "apps/a"},
+                                               {"path": "apps/b/t.py", "owner": "apps/b"}]}
+
+    def test_the_report_is_one_file_with_every_answer(self):
+        self._small_inventory()
+        # every pull writes all three files (pull_gate_logs writes gates.json even when it read no gates job)
+        self.history([(1, self.A, "success", "2026-12-20T10:00:00Z", "2026-12-20T10:00:00Z", 1,
+                       [job("gates", "2026-12-20T10:01:00Z", "2026-12-20T10:11:00Z")])], gates={})
+        path = self.ci.write_report()
+        self.assertEqual(path, self.data / "report.json")
+        rep = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(set(rep), {"measured_at", "days", "inventory", "runs", "gates", "waste", "recent", "tree"})
+        # the screen gets the tests counted by their owner, never 795 paths
+        self.assertEqual((rep["inventory"]["tests"], rep["inventory"]["tests_by_owner"]), (3, {"apps/a": 2, "apps/b": 1}))
+        self.assertEqual(len(rep["recent"]["runs"]), 1)
+        self.assertEqual(self.ci.main(["report"]), 0)
+
+    def test_the_tree_counts_tracked_code_and_the_apps_by_layer(self):
+        self._small_inventory()
+        (self.repo / "x.py").write_text("a = 1\nb = 2\n")
+        (self.repo / "apps" / "x").mkdir(parents=True)
+        (self.repo / "apps" / "x" / "app.json").write_text(json.dumps({"id": "x", "layer": 3, "core": True}))
+        (self.repo / "untracked.py").write_text("c = 3\n")            # not in git: not the DGO's code
+        git(self.repo, "add", "x.py", "apps/x/app.json")
+        # a.txt and app.json are no code suffix: (root) is x.py's two lines alone
+        self.assertEqual(self.ci.tree(), {"lines": {"(root)": 2}, "layers": {"apps:3": 1}, "core": ["x"]})
+
+    def test_runs_without_gate_lines_still_report(self):
+        # a first pull cut short after runs.json: the runs are there, the gates section is empty — never «no history»
+        self._small_inventory()
+        self.history([(1, self.A, "success", "2026-12-20T10:00:00Z", "2026-12-20T10:00:00Z", 1,
+                       [job("gates", "2026-12-20T10:01:00Z", "2026-12-20T10:11:00Z")])])
+        rep = self.ci.report()
+        self.assertEqual((rep["gates"]["jobs"], rep["gates"]["gates"]), (0, {}))
+        self.assertEqual(len(rep["recent"]["runs"]), 1)
+
+    def test_no_history_writes_no_report(self):
+        self._small_inventory()
+        asked = []
+        self.ci.inventory = lambda: asked.append(1) or {}           # the slow reading is not done for nothing
+        self.assertIsNone(self.ci.write_report())
+        self.assertEqual(asked, [])
+        self.assertFalse((self.data / "report.json").exists())
+        self.assertEqual(self.ci.main(["report"]), 2)
+
+    def test_a_pull_that_cannot_write_asks_github_nothing(self):
+        self.data.mkdir(parents=True)
+        self.data.chmod(0o555)                                      # as a daemon-made root folder is to this user
+        asked = []
+        self.ci.git_app = lambda: asked.append(1) or ("http://x", "a", "r")
+        try:
+            if os.access(self.data, os.W_OK):
+                self.skipTest("this user writes anywhere (root): the case cannot be made here")
+            self.assertEqual(self.ci.pull(10), 1)
+            self.assertEqual(asked, [])
+        finally:
+            self.data.chmod(0o755)
+
+
+class Screen(unittest.TestCase):
+    """server.py serves the page, the report as the engine wrote it, and a sentence — never a guess — without one."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data = pathlib.Path(self.tmp.name)
+        os.environ["CI_DATA"] = str(self.data)
+        spec = importlib.util.spec_from_file_location("ci_screen_under_test", HERE / "server.py")
+        self.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mod)
+        import threading
+        from http.server import ThreadingHTTPServer
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), self.mod.Screen)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        os.environ.pop("CI_DATA", None)
+        self.tmp.cleanup()
+
+    def get(self, path: str):
+        import urllib.error
+        import urllib.request
+        try:
+            with urllib.request.urlopen(self.base + path, timeout=5) as r:
+                return r.status, dict(r.headers), r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers), e.read()
+
+    def test_without_a_report_it_says_why(self):
+        code, _, body = self.get("/api/report")
+        rep = json.loads(body)
+        self.assertEqual((code, rep["ok"], rep["data"]), (200, True, None))
+        self.assertIn("./dgo ci pull", rep["said"])
+        self.assertEqual(json.loads(self.get("/healthz")[2])["data"]["report"], False)
+
+    def test_the_report_as_written_and_framed_by_the_console_only(self):
+        (self.data / "report.json").write_text(json.dumps({"measured_at": "2026-12-20T18:40+00:00", "days": 7}))
+        code, headers, body = self.get("/api/report")
+        self.assertEqual((code, json.loads(body)["data"]["days"]), (200, 7))
+        self.assertEqual(headers.get("Content-Security-Policy"), "frame-ancestors 'self'")
+        self.assertEqual(json.loads(self.get("/healthz")[2])["data"]["measured_at"], "2026-12-20T18:40+00:00")
+        code, headers, body = self.get("/")
+        self.assertEqual((code, headers.get("Content-Type")), (200, "text/html; charset=utf-8"))
+        self.assertIn(b"api/report", body)
+        self.assertEqual(self.get("/nope")[0], 404)
+
+    def test_a_broken_request_or_report_is_answered_not_crashed(self):
+        import socket
+        with socket.create_connection(("127.0.0.1", self.srv.server_address[1]), timeout=5) as s:
+            s.sendall(b"GARBAGE\r\n\r\n")
+            self.assertIn(b"400", s.recv(200))                          # the stdlib's 400, not a dropped connection
+        (self.data / "report.json").write_text("[1, 2]")                # JSON, but not the engine's object
+        rep = json.loads(self.get("/api/report")[2])
+        self.assertEqual(rep["data"], None)
+        self.assertEqual(json.loads(self.get("/healthz")[2])["data"]["report"], False)
+
+    def test_the_hubs_console_may_frame_it(self):
+        # vps1's console frames the HP's tile on ci.hp-laptop.console.<domain>, another origin: 'self' alone refused it
+        os.environ["CI_FRAME_ANCESTORS"] = "https://console.localhost, javascript:alert(1)"
+        os.environ["CI_CONSOLE_URL"] = "https://console.bina-solutions.digital-office.co.il/"
+        try:
+            self.assertEqual(self.mod.frame_ancestors(), "frame-ancestors 'self' https://console.localhost "
+                                                         "https://console.bina-solutions.digital-office.co.il")
+        finally:
+            os.environ.pop("CI_FRAME_ANCESTORS", None)
+            os.environ.pop("CI_CONSOLE_URL", None)
+
 
 class ReadsWhereItIsHeld(unittest.TestCase):
     def test_inert_is_affected_go_s(self):
         ci = load(None, pathlib.Path(tempfile.gettempdir()) / "ci-test-unused")
         inert = ci.inert_folders()
-        self.assertIsNotNone(inert, "packaging/dgo/internal/ci/affected.go's Inert could not be read")
+        self.assertIsNotNone(inert, "apps/ci/core/affected.go's Inert could not be read")
         self.assertIn("issues/", inert)
 
 

@@ -696,7 +696,7 @@ def shared_host(alias: str, origin: str) -> str:
 
 
 def reshare(serve_map, office: str, home_id: str, fetched: dict, doors: dict,
-            hidden: dict | None = None, withheld=frozenset(), tileless=None) -> list[dict]:
+            hidden: dict | None = None, withheld=frozenset(), tileless=None, named=None) -> list[dict]:
     """The `shared` sections this office publishes to `office`. Pure.
 
     `fetched` — `{origin: catalog}` as this office pulled them (what each origin GAVE it); `doors` —
@@ -714,6 +714,12 @@ def reshare(serve_map, office: str, home_id: str, fetched: dict, doors: dict,
     `tileless` — given for a PHONE alone: the apps to leave out because their screen lives in another app (`machine`'s
     in computers). A phone draws every row it is given and reads none, so there such a row is a tile that repeats
     another (DGO-4097). An origin whose catalog predates the flag is judged by this office's own registry.
+
+    `named` — `{origin: names}`, what the herd file's `give:` writes from that origin to `office` (give.given_between,
+    DGO-4050): a row `withheld` holds back passes from THAT origin when every name it is held by — its app's id, its
+    alias — is named there: the origin's own word, by key. Another origin's name lets nothing through; `"*"` stays
+    `"*"`. What `withheld` itself leaves out is the caller's (app._reshared: on the `serve.shared` route
+    `_admin_withheld`, which takes this office's own `give:` names off it as DGO-1433 always has; on the herd's, all).
 
     Only an app that names its AUTHORITY is handed on. `host: ""` says the app trusts the consuming
     office's own authority and wants the browser's Host passed through (`converge._serve_block`) —
@@ -741,6 +747,8 @@ def reshare(serve_map, office: str, home_id: str, fetched: dict, doors: dict,
             port = 0
         if not 1 <= port <= 65535:
             continue
+        by_origin = set((named or {}).get(oid) or ())
+        held = withheld if not by_origin or "*" in set(withheld or ()) else frozenset(withheld or ()) - by_origin
         rows = []
         for app in doc.get("apps") or []:
             if not isinstance(app, dict):
@@ -759,7 +767,7 @@ def reshare(serve_map, office: str, home_id: str, fetched: dict, doors: dict,
             host = shared_host(alias, oid)
             if only is not None and host not in only:
                 continue
-            if only is None and given_by_name({alias, aid}, None, withheld):
+            if only is None and given_by_name({alias, aid}, None, held):
                 continue             # another office's admin surface: handed on only by name (DGO-1360)
             row = {k: app[k] for k in ("app", "title", "icon", "group", "desc", "order", "module",
                                        "health", "tile") if k in app}

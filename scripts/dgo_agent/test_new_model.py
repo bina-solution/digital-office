@@ -66,13 +66,13 @@ class NewModel(unittest.TestCase):
         door = Door(CLAUDE_MODELS)
         self.assertEqual(new(door, "claude/claude-haiku-5-5@low"), 0)
         self.assertEqual(self.posts(door), [
-            ("/v1/sessions", {"provider": "claude", "model": "claude-haiku-5-5", "effort": "low"}),
+            ("/v1/sessions", {"provider": "claude", "model": "claude-haiku-5-5", "effort": "low", "mode": "bypassPermissions"}),
             ("/v1/sessions/pending-1/messages", {"text": "hello", "files": []})])
 
     def test_no_model_sends_none_and_asks_no_catalog(self):
         door = Door(CLAUDE_MODELS)
         self.assertEqual(new(door, None), 0)
-        self.assertEqual(door.calls[0], ("POST", "/v1/sessions", {}), "the door's — the office's — model")
+        self.assertEqual(door.calls[0], ("POST", "/v1/sessions", {"mode": "bypassPermissions"}), "the door's — the office's — model")
         self.assertNotIn("/v1/models", [p for _, p, _ in door.calls])
 
     def test_a_session_that_exists_at_once_has_it_selected_before_its_first_message(self):
@@ -95,6 +95,16 @@ class NewModel(unittest.TestCase):
         self.assertIn("opens the session in the Claude app", str(e.exception))
         self.assertEqual([p for p, _ in self.posts(door)], ["/v1/sessions"], "no message: nothing was sent")
 
+    def test_a_harness_model_names_its_engine_and_the_apps_own_does_not(self):
+        # the HP, 2026-12-27: `--model deepseek-official/deepseek-flash` opened in the Claude app and ended «model_not_found»
+        both = {"models": CLAUDE_MODELS["models"], "groups": HARNESS_MODELS["groups"]}
+        door = Door(both, opens="session-7")
+        self.assertEqual(new(door, "deepseek-official/deepseek-flash"), 0)
+        self.assertEqual(self.posts(door)[0][1]["engine"], "azaria")
+        door = Door(both)
+        self.assertEqual(new(door, "claude/claude-haiku-5-5"), 0)
+        self.assertNotIn("engine", self.posts(door)[0][1])
+
     def test_the_spelling_is_model_sets(self):
         with self.assertRaises(cli.AgentError) as e:
             new(Door(CLAUDE_MODELS), "claude-opus-5-5")
@@ -112,12 +122,31 @@ class NewModel(unittest.TestCase):
         self.assertNotIn("lane", self.posts(door)[-1][1])
         self.assertEqual(cli.build_parser().parse_args(["new", "--lane", "owner", "hi"]).lane, "owner")
 
+    def test_a_session_opens_on_bypass_permissions_and_never_waits_at_a_prompt(self):
+        # DGO-3863; the owner, msg 6397: «חייב להתחיל תמיד על bypass permissions ושאף פעם לא יצתרכו להכנס לקלוד»
+        door = Door(CLAUDE_MODELS)
+        self.assertEqual(new(door, None), 0)
+        self.assertEqual(door.calls[0][2], {"mode": "bypassPermissions"})
+        import os
+        old = os.environ.get("DGO_AGENT_MODE")
+        os.environ["DGO_AGENT_MODE"] = ""
+        try:
+            door = Door(CLAUDE_MODELS)
+            self.assertEqual(new(door, None), 0)
+            self.assertEqual(door.calls[0][2], {}, "DGO_AGENT_MODE=\"\" asks none")
+        finally:
+            if old is None:
+                os.environ.pop("DGO_AGENT_MODE", None)
+            else:
+                os.environ["DGO_AGENT_MODE"] = old
+
     def test_do_opens_its_item_on_the_model_named(self):
         door = Door(CLAUDE_MODELS)
         rc = run(cli.cmd_do, door, ref="DGO-12", text=[], session=None, preset=None, model="claude/claude-opus-5-5",
                  json=False, follow=False, thinking=False, verbose=False)
         self.assertEqual(rc, 0)
-        self.assertEqual(self.posts(door)[0], ("/v1/sessions", {"title": "DGO-12", "provider": "claude", "model": "claude-opus-5-5"}))
+        self.assertEqual(self.posts(door)[0], ("/v1/sessions", {"title": "DGO-12", "provider": "claude", "model": "claude-opus-5-5",
+                                                                  "mode": "bypassPermissions"}))
 
     def test_do_into_a_going_session_takes_no_model(self):
         with self.assertRaises(cli.AgentError) as e:

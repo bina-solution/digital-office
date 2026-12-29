@@ -54,6 +54,8 @@ class Panel:
         self.openers = 0                  # how often the dashboard opener ran (round ten keeps a zone's address)
         self.redirected = False           # the zone's address now lands on the dashboard (re-created elsewhere)
         self.landed_at = None             # …or on this address instead (another zone id), with no rows
+        self.last_fill_clears = False     # filling a later new row empties an earlier one (DGO-2614)
+        self.keeps_new = None             # how many of the new rows the server keeps (None: all)
         self.unreadable = False           # every read of the editor answers no JSON (the MCP's own error)
 
     # the transport
@@ -126,6 +128,11 @@ class Panel:
             row.pop("marked")
             return {"text": json.dumps({"ok": True, "row": {"name": row["name"], "ttl": row["ttl"],
                                                             "type": row["type"], "value": row["content"]}})}
+        if "new_rows" in src:                                    # _JS_NEW_ROWS: the form's new rows, before the save
+            if self.last_fill_clears:
+                self.fresh[0]["content"] = ""
+            return {"text": json.dumps({"new_rows": [{"name": r["name"], "ttl": r["ttl"], "type": r["type"],
+                                                      "value": r["content"]} for r in self.fresh]})}
         if "שמור שינויים" in src:
             self.clicks.append("save")
             self.dialog = {"open": True, "title": "האם לשמור את השינויים?",
@@ -150,7 +157,7 @@ class Panel:
             if confirm and self.saves:
                 # the WHOLE form is written: whatever the server got meanwhile is gone, as on the panel
                 self.saved = [dict(r) for r in self.form] + [
-                    {k: v for k, v in r.items() if k != "marked"} for r in self.fresh]
+                    {k: v for k, v in r.items() if k != "marked"} for r in self.fresh[:self.keeps_new]]
                 if self.kept_ttl:
                     self.saved[-1]["ttl"] = self.kept_ttl
             self.dialog = None
@@ -240,6 +247,129 @@ class InternicWriteTests(unittest.TestCase):
         res = upd(name="@", **{"from": "93.184.216.2"})
         self.assertEqual(res["state"], "conflict", res)
         self.assertEqual(self.panel.clicks, [])
+
+    def test_a_record_that_takes_names_off_a_star_is_refused(self):
+        """DGO-2614, 2026-12-27: a `*` answers only for names that do not exist, and a deep record makes the names above
+        it exist. The certificate name below would have taken the owner's console off `*.bina-solutions`."""
+        star = {"name": f"*.office.{DOMAIN}.", "type": "A", "content": "93.184.216.2", "ttl": "3600"}
+        cname = lambda name: self.write(type="CNAME", name=name, value="t.acme.example.com.")
+        self.panel.saved.append(dict(star)), self.panel.form.append(dict(star))
+        for name, lost in (("_acme-challenge.hp.console.office", "hp.console.office"), ("*.console.office", "console.office")):
+            res = cname(name)
+            self.assertEqual(res["state"], "conflict", res)
+            self.assertIn(f"{lost}.{DOMAIN}.", res["error"])
+            self.assertIn(f"*.office.{DOMAIN}.", res["error"])
+        self.assertEqual(self.panel.clicks, [], "the form was touched")
+        # right under the star: only what is under the name itself changes, and an underscore name has nothing under it
+        res = cname("_acme-challenge.office")
+        self.assertTrue(res["ok"], res)
+        self.assertNotIn("*.", res["note"])
+
+    def test_a_host_beside_a_star_is_written_and_what_it_uncovers_is_said(self):
+        star = {"name": f"*.office.{DOMAIN}.", "type": "A", "content": "93.184.216.2", "ttl": "3600"}
+        self.panel.saved.append(dict(star)), self.panel.form.append(dict(star))
+        res = self.write(name="console.office")
+        self.assertTrue(res["ok"], res)
+        self.assertIn(f"console.office.{DOMAIN}. כבר אינם מכוסים ב-*.office.{DOMAIN}.", res["note"])
+        # the name exists now: a record under it takes nothing more off the star
+        self.panel.form = [dict(r) for r in self.panel.saved]
+        self.panel.fresh = []
+        res = self.write(type="TXT", name="x.console.office", value="a")
+        self.assertTrue(res["ok"], res)
+        self.assertNotIn("*.", res["note"])
+
+    # ── several records in one save (DGO-2614) ──
+    IP, OFFICE = "93.184.216.2", "hp.console.office"
+    TILES = [{"type": "A", "name": "console.office", "value": IP}, {"type": "A", "name": "*.console.office", "value": IP},
+             {"type": "A", "name": OFFICE, "value": IP}, {"type": "A", "name": f"*.{OFFICE}", "value": IP},
+             {"type": "CNAME", "name": f"_acme-challenge.{OFFICE}", "value": "t.acme.example.com."}]
+
+    def write_set(self, records, allow=True):
+        return portal.run_write("internic", "create_set", {"domain": DOMAIN, "records": records}, None, allow)
+
+    def starred(self):
+        star = {"name": f"*.office.{DOMAIN}.", "type": "A", "content": self.IP, "ttl": "3600"}
+        self.panel.saved.append(dict(star)), self.panel.form.append(dict(star))
+        return [dict(r) for r in self.panel.saved]
+
+    def test_a_set_under_a_star_lands_in_one_save_with_every_other_record_as_it_was(self):
+        before = self.starred()
+        res = self.write_set(self.TILES)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(self.panel.clicks.count("save"), 1, self.panel.clicks)
+        self.assertEqual(self.panel.clicks.count("add"), 5)
+        self.assertEqual(self.panel.saved[:len(before)], before, "an existing record changed")
+        self.assertEqual([r["name"] for r in res["records"]], [portal.fqdn(r["name"], DOMAIN) for r in self.TILES])
+        self.assertEqual((res["records_before"], res["records_after"]), (4, 9))
+        self.assertNotIn("record", res)
+        self.assertEqual(res["written"], 5)
+        self.assertNotIn("אינם מכוסים", res["note"])
+        # asked again, nothing is written
+        self.panel.form, self.panel.fresh = [dict(r) for r in self.panel.saved], []
+        again = self.write_set(self.TILES)
+        self.assertTrue(again.get("unchanged"), again)
+        self.assertEqual(self.panel.clicks.count("save"), 1)
+
+    def test_a_set_that_leaves_a_name_between_uncovered_is_refused_whole(self):
+        self.starred()
+        for gone in range(4):                          # each of the four names above the certificate's
+            res = self.write_set([r for i, r in enumerate(self.TILES) if i != gone])
+            self.assertEqual(res["state"], "conflict", (self.TILES[gone], res))
+        self.assertEqual(self.panel.clicks, [], "the form was touched")
+
+    def test_a_set_is_all_or_nothing_and_a_way_of_its_own(self):
+        bad = [*self.TILES, {"type": "NS", "name": "x", "value": "ns1.example.com"}]
+        self.assertEqual(self.write_set(bad)["state"], "not_scripted")
+        for rows in (self.TILES[:1], self.TILES * 3, "x", [self.TILES[0], self.TILES[0]],
+                     [self.TILES[0], {"type": "CNAME", "name": "console.office", "value": "a.example.com"}]):
+            self.assertEqual(self.write_set(rows)["state"], "invalid", rows)
+        portal.mark_verified("internic", "create", "owner@office", {"name": "x"})
+        res = self.write_set(self.TILES, allow=False)  # one record watched says nothing of a set
+        self.assertEqual(res["state"], "needs_verification", res)
+        self.assertEqual(self.panel.clicks, [])
+
+    def test_a_name_that_only_gets_a_text_loses_the_address_the_star_gave(self):
+        self.starred()
+        for record in ({"type": "TXT", "value": "a"}, {"type": "AAAA", "value": "2001:db8::1"}):
+            res = self.write(name="shop.office", **record)
+            self.assertEqual(res["state"], "conflict", res)
+            self.assertIn(f"shop.office.{DOMAIN}. (דרך *.office.{DOMAIN}.)", res["error"])
+        texts = [{**r, "type": "TXT", "value": "a"} if i < 2 else r for i, r in enumerate(self.TILES)]
+        self.assertEqual(self.write_set(texts)["state"], "conflict")
+        self.assertEqual(self.panel.clicks, [], "the form was touched")
+        res = self.write(type="TXT", name="mail._domainkey.office", value="k=rsa")     # no host has an underscore
+        self.assertTrue(res["ok"], res)
+
+    def test_each_name_is_told_its_own_star(self):
+        self.starred()
+        for form in (self.panel.saved, self.panel.form):
+            form.append({"name": f"*.q.{DOMAIN}.", "type": "A", "content": self.IP, "ttl": "3600"})
+        res = self.write_set([{"type": "A", "name": "x.q", "value": self.IP}, {"type": "A", "name": "c.b.office", "value": self.IP}])
+        self.assertIn(f"b.office.{DOMAIN}. (דרך *.office.{DOMAIN}.)", res["error"])
+        self.assertNotIn("*.q.", res["error"])
+
+    def test_a_set_whose_earlier_row_changed_is_not_saved(self):
+        self.starred()
+        self.panel.last_fill_clears = True
+        res = self.write_set(self.TILES)
+        self.assertEqual(res["state"], "assert_failed", res)
+        self.assertNotIn("save", self.panel.clicks)
+
+    def test_a_set_the_server_kept_in_part_names_what_is_absent(self):
+        self.starred()
+        self.panel.keeps_new = 3
+        res = self.write_set(self.TILES)
+        self.assertEqual((res["state"], res["saved"]), ("assert_failed", True), res)
+        self.assertIn("רק חלק", res["error"])
+        self.assertIn(f"_acme-challenge.{self.OFFICE}.{DOMAIN}.", res["error"])
+        self.assertNotIn(f" console.office.{DOMAIN}.", res["error"])
+
+    def test_a_set_the_server_did_not_keep_is_not_reported_as_written(self):
+        self.starred()
+        self.panel.saves = False                       # the save is confirmed and the server keeps the old zone
+        res = self.write_set(self.TILES)
+        self.assertEqual(res["state"], "assert_failed", res)
+        self.assertEqual(len(self.panel.saved), 4)
 
     def test_a_name_is_written_as_the_panel_writes_it(self):
         self.assertEqual(portal.fqdn("exf", DOMAIN), "exf.digital-office.co.il.")

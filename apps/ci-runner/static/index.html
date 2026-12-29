@@ -236,6 +236,11 @@ const AGENT = { running: ["פעיל", "on"], paused: ["מושהה — לא לו�
 const api = (p) => fetch(new URL(p, location.href)).then((r) => r.json());
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const when = (iso) => (iso || "").replace("T", " ").replace("Z", "");
+// who, why and until, as the pause wrote them (DGO-4148) — a pause from before says none of it, and so says that
+const pauseLine = (p) => (p && (p.by || p.why || p.until))
+  ? `מושהה מאז <span class="ltr">${esc(when(p.at))}</span>, על ידי ${esc(p.by || "לא ידוע")}: ${esc(p.why || "לא נכתבה סיבה")}` +
+    ` — חוזר לבד ב־<span class="ltr">${esc(when(p.until))}</span>`
+  : `מושהה מאז <span class="ltr">${esc(when(p && p.at))}</span> — לא נרשם מי, למה ועד מתי, ולכן ההשהיה לא נגמרת לבד: ./dgo ci-runner resume`;
 
 async function load() {
   try {
@@ -243,7 +248,8 @@ async function load() {
     const [word, cls] = AGENT[st.agent] || [st.agent, "off"];
     document.getElementById("state").innerHTML =
       `<span class="pill ${cls}">${esc(word)}</span>` +
-      (st.heartbeat ? ` <span class="muted">דופק אחרון ${esc(when(st.heartbeat))}</span>` : "");
+      (st.heartbeat ? ` <span class="muted">דופק אחרון ${esc(when(st.heartbeat))}</span>` : "") +
+      (st.paused ? `<div class="muted">${pauseLine(st.pause)}</div>` : "");
     document.getElementById("labels").textContent = st.labels
       ? "התוויות שלו ב־GitHub: " + st.labels.join(", ") + (st.warning ? " — " + st.warning : "")
       : "התוויות: לא ידוע" + (st.labels_why ? " (" + st.labels_why + ")" : "");

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""dgo-cloud — DGO net's first product: a managed DGO of your own in a minute (DGO-1893).
+"""dgo-cloud — «בינה נט | Bina Net»: an account with Bina, and what it opens (DGO-4078; the plan of all of it:
+context/private/docs/bina-net.md). The account: approved by us, 10 Zooz a week, router keys with budgets (member.py).
+Its first product: «לשכה בענן», a managed DGO of your own in a minute (DGO-1893).
 
 The owner, 2026-11-14: sign up (Google or e-mail) → pay ₪99 a month (Cardcom) → a secured DGO on a Hostinger server
 in seconds, with ₪24 a month of tokens in our LLM router on any model → Bina manages every client DGO and the network
@@ -36,6 +38,7 @@ import hostinger  # noqa: E402
 import provision as prov_mod  # noqa: E402
 from accounts import Accounts, sha, throttle  # noqa: E402
 from billing import Billing  # noqa: E402
+from member import GIFT, MEMBER_PROVIDERS, Members  # noqa: E402
 from provision import Provisioner  # noqa: E402
 import router as router_mod  # noqa: E402
 from router import Router, RouterError, load_prices  # noqa: E402
@@ -50,7 +53,7 @@ LLM_HOSTS = [h.strip().lower() for h in os.environ.get("DGOCLOUD_LLM_HOSTS", "ll
 #: DGOCLOUD_ROLE=acme: the herd's own DNS-01 and nothing else (DGO-3523, the owner's msg 5104: «שנקבל אחת על כל הלשכה
 #: וכל היישומים שלא יצטרכו להתעסק עם זה»). Each office's one wildcard needs only the zone's name server, /api/acme/…
 #: and the office grant; the shop, the LLM router and the scheduler (the pool BUYS servers, billing charges cards) stay
-#: off, so the door (vps1) serves the wildcard without opening DGO Cloud's storefront. Anything else answers 404.
+#: off, so the door (vps1) serves the wildcard without opening Bina Net to the public. Anything else answers 404.
 ACME_ONLY = os.environ.get("DGOCLOUD_ROLE", "").strip().lower() == "acme"
 COOKIE = "dgc_session"
 SECURE = PUBLIC_URL.startswith("https://")
@@ -67,7 +70,8 @@ def log(*a):
 
 prov = Provisioner(store, provider, PUBLIC_URL, LLM_URL, log=log)
 billing = Billing(store, PUBLIC_URL, on_paid=prov.on_paid, on_stopped=prov.on_stopped, log=log)
-router = Router(store, billing, log=log)
+members = Members(store, log=log)
+router = Router(store, billing, log=log, members=members)
 
 
 class Out:
@@ -148,6 +152,21 @@ def pay_view(p):
             "card_last4": p["card_last4"], "error": p["error"], "account_id": p["account_id"]}
 
 
+def person(a):
+    """An account as its screens read it: who, and how far its approval is (member.py)."""
+    return dict(accounts.public(a), member=Members.state(a), approved_at=a["approved_at"], gift_next=a["gift_next"],
+                cloud_wait=bool(a["cloud_wait_at"]))
+
+
+def ask_approval(a):
+    """A mailbox was just proven: the admins hear of a new account that waits for them, once."""
+    if members.ask(a["id"]):
+        for r in store.all("SELECT email FROM accounts WHERE admin=1 AND status='active'"):
+            acc_mod.send_mail(r["email"], "חשבון חדש בבינה נט מחכה לאישור",
+                              f"{a['name']} ({a['email']}) פתח חשבון ואימת את המייל.",
+                              f"{PUBLIC_URL}/#/admin/accounts/{a['id']}", "לחשבון ולאישור")
+
+
 def dashboard(aid):
     a = accounts.get(aid)
     sub = billing.current(aid)
@@ -160,8 +179,12 @@ def dashboard(aid):
                          month + "-01")
     pays = store.all("SELECT * FROM payments WHERE account_id=? AND status<>'abandoned' ORDER BY id DESC LIMIT 24", aid)
     waiting = bool(sub and sub["status"] in ("active", "past_due") and not node)
-    return {"account": accounts.public(a), "subscription": sub_view(sub), "node": node_view(node), "waiting": waiting,
-            "wallet": {"plan": bal["plan"], "topup": bal["topup"], "total": bal["total"],
+    plan = billing.entitled(aid)
+    models = [{"id": m["id"], "label": m["label"]} for m in _prices_public()["models"]
+              if router.upstream_key(m["provider"]) and (plan or m["provider"] in MEMBER_PROVIDERS)]
+    return {"account": person(a), "subscription": sub_view(sub), "node": node_view(node), "waiting": waiting,
+            "keys": members.keys(aid), "models": models, "gift": GIFT,
+            "wallet": {"gift": bal["gift"], "plan": bal["plan"], "topup": bal["topup"], "total": bal["total"],
                        "total_he": shekels(bal["total"]), "plan_he": shekels(bal["plan"]),
                        "topup_he": shekels(bal["topup"])},
             "usage": [dict(r, cost_he=shekels(r["cost"] or 0)) for r in by_model],
@@ -186,6 +209,9 @@ def admin_overview():
             "nodes": {r["state"]: r["n"] for r in nodes}, "pool": {"target": prov.pool_target(),
                                                                    "paused": bool(store.setting("pool_paused", False))},
             "waiting": len(prov.waiting()),
+            "to_approve": store.one("SELECT COUNT(*) n FROM accounts WHERE proven=1 AND approved_at IS NULL AND "
+                                    "status='active'")["n"],
+            "cloud_wait": store.one("SELECT COUNT(*) n FROM accounts WHERE cloud_wait_at IS NOT NULL")["n"],
             "to_refund": store.one("SELECT COUNT(*) n FROM payments WHERE status='paid' AND error LIKE '%להחזיר%'")["n"],
             "pool_paused_why": _json((store.one("SELECT detail FROM audit WHERE action='pool.paused' ORDER BY id DESC "
                                                 "LIMIT 1") or {}).get("detail")).get("why", ""),
@@ -210,14 +236,14 @@ def admin_accounts(q=""):
     for a in rows:
         s = billing.current(a["id"])
         n = store.one("SELECT * FROM nodes WHERE account_id=? AND state<>'destroyed' ORDER BY id DESC LIMIT 1", a["id"])
-        out.append(dict(accounts.public(a), last_seen=a["last_seen"], subscription=sub_view(s), node=node_view(n),
+        out.append(dict(person(a), last_seen=a["last_seen"], subscription=sub_view(s), node=node_view(n),
                         balance_he=shekels(store.balance(a["id"])["total"])))
     return out
 
 
 def admin_account(aid):
     a = accounts.get(aid)
-    return {"account": dict(accounts.public(a), last_seen=a["last_seen"], last_ip=a["last_ip"]),
+    return {"account": dict(person(a), last_seen=a["last_seen"], last_ip=a["last_ip"]),
             "subscriptions": [sub_view(s) for s in billing.subs(aid)],
             "payments": [pay_view(p) for p in store.all("SELECT * FROM payments WHERE account_id=? ORDER BY id DESC",
                                                         aid)],
@@ -339,7 +365,7 @@ class H(BaseHTTPRequestHandler):
     def admin(self):
         a, _, _ = self.me()
         if not a["admin"]:
-            raise PermissionError("למנהלי DGO Cloud בלבד.")
+            raise PermissionError("למנהלי בינה נט בלבד.")
         return a
 
     def browser_write(self):
@@ -552,6 +578,7 @@ class H(BaseHTTPRequestHandler):
                 a = accounts.google_account(info, self.ip())
             except Refused:
                 return self.redirect("/#/signin?error=google")
+            ask_approval(a)
             tok = accounts.open_session(a["id"], self.ip(), self.headers.get("User-Agent", ""))
             return self.redirect("/#/app", {"Set-Cookie": [self.set_cookie(COOKIE, tok, 30 * 86400),
                                                            self.set_cookie("dgc_g", "", 0)]})
@@ -605,7 +632,7 @@ class H(BaseHTTPRequestHandler):
             a = accounts.signup(d.get("email"), d.get("name"), d.get("password"), ip)
             tok = accounts.open_session(a["id"], ip, self.headers.get("User-Agent", ""))
             link = f"{PUBLIC_URL}/#/verify/{accounts.link(a['id'], 'verify')}"
-            acc_mod.send_mail(a["email"], "ברוכים הבאים ל-DGO Cloud — אישור המייל",
+            acc_mod.send_mail(a["email"], "ברוכים הבאים לבינה נט — אישור המייל",
                               f"שלום {a['name']}, נשאר רק לאשר שהמייל שלך.", link, "לאישור המייל",
                               "הקישור תקף שלושה ימים.")
             return self.ok(accounts.public(a), {"Set-Cookie": self.set_cookie(COOKIE, tok, 30 * 86400)})
@@ -624,16 +651,19 @@ class H(BaseHTTPRequestHandler):
             a = store.one("SELECT * FROM accounts WHERE email=? AND status='active'", (d.get("email") or "").strip())
             if a:
                 link = f"{PUBLIC_URL}/#/reset/{accounts.link(a['id'], 'reset')}"
-                acc_mod.send_mail(a["email"], "סיסמה חדשה ל-DGO Cloud", "ביקשת סיסמה חדשה.", link,
+                acc_mod.send_mail(a["email"], "סיסמה חדשה לבינה נט", "ביקשת סיסמה חדשה.", link,
                                   "לבחירת סיסמה חדשה", "הקישור תקף שעתיים. לא ביקשת? אפשר להתעלם.")
             return self.ok()               # the same answer either way: nobody learns who has an account
         if p == "auth/reset":
             a = accounts.use_link(d.get("token"), "reset")
             accounts.set_password(a["id"], d.get("password"))
+            ask_approval(a)
             tok = accounts.open_session(a["id"], ip, self.headers.get("User-Agent", ""))
             return self.ok(accounts.public(a), {"Set-Cookie": self.set_cookie(COOKIE, tok, 30 * 86400)})
         if p == "auth/verify":
-            return self.ok(accounts.public(accounts.use_link(d.get("token"), "verify")))
+            a = accounts.use_link(d.get("token"), "verify")
+            ask_approval(a)
+            return self.ok(accounts.public(a))
         a, eff, viewing = self.me()
         if p == "view-as/stop":
             accounts.stop_view(a["id"])
@@ -653,8 +683,20 @@ class H(BaseHTTPRequestHandler):
             return self.ok()
         if p == "account/verify-again":
             link = f"{PUBLIC_URL}/#/verify/{accounts.link(a['id'], 'verify')}"
-            sent = acc_mod.send_mail(a["email"], "אישור המייל ל-DGO Cloud", "לאישור המייל שלך:", link, "לאישור")
+            sent = acc_mod.send_mail(a["email"], "אישור המייל לבינה נט", "לאישור המייל שלך:", link, "לאישור")
             return self.ok({"sent": sent})
+        if p == "account/cloud-wait":
+            members.cloud_wait(a["id"])
+            return self.ok()
+        if p == "keys":
+            return self.ok({"key": members.new_key(a["id"], d.get("name"), d.get("budget")), "llm_url": LLM_URL})
+        m = re.fullmatch(r"keys/(\d+)/(budget|revoke)", p)
+        if m:
+            if m.group(2) == "budget":
+                members.set_budget(a["id"], int(m.group(1)), d.get("budget"))
+            else:
+                members.revoke(a["id"], int(m.group(1)))
+            return self.ok()
         if p == "checkout":
             return self.ok(billing.checkout(a, d.get("plan") or "basic"))
         if p == "topup":
@@ -692,11 +734,16 @@ class H(BaseHTTPRequestHandler):
         if p == "view-as":
             accounts.view(me["id"], int(d.get("account") or 0))
             return self.ok()
-        m = re.fullmatch(r"account/(\d+)/(status|credit|admin|cancel)", p)
+        m = re.fullmatch(r"account/(\d+)/(approve|status|credit|admin|cancel)", p)
         if m:
             aid, what = int(m.group(1)), m.group(2)
-            accounts.get(aid)
-            if what == "status":
+            who = accounts.get(aid)
+            if what == "approve":
+                if members.approve(aid, actor):
+                    acc_mod.send_mail(who["email"], "החשבון שלך בבינה נט אושר",
+                                      f"שלום {who['name']}, החשבון שלך פתוח, ומחכים בו {GIFT // 100} זוזים לשבוע הזה.",
+                                      PUBLIC_URL + "/#/app", "לחשבון שלי")
+            elif what == "status":
                 st = "disabled" if d.get("status") == "disabled" else "active"
                 with store.tx() as c:
                     c.execute("UPDATE accounts SET status=? WHERE id=?", (st, aid))
@@ -808,11 +855,15 @@ def scheduler():
                 billing.renew_due()
             except Exception:
                 log("billing:", traceback.format_exc())
+            try:
+                members.give_due()
+            except Exception:
+                log("gift:", traceback.format_exc())
         time.sleep(int(os.environ.get("DGOCLOUD_TICK_S", "20")))
 
 
 def first_admin():
-    """DGOCLOUD_ADMINS names who administers DGO Cloud — granted to an account whose mailbox is PROVEN only (a verify or
+    """DGOCLOUD_ADMINS names who administers Bina Net — granted to an account whose mailbox is PROVEN only (a verify or
     reset link, or Google): here at start, for one proven before the address was named."""
     for e in acc_mod.admin_emails():
         store.run("UPDATE accounts SET admin=1 WHERE email=? AND admin=0 AND proven=1", e)

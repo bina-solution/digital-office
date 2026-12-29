@@ -10,7 +10,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "הקונסול של הלשכה בכתובת ה-IP שלה, לטלפון ולמחשבים באותה רשת, עם אותה התחברות",
-    "en": "This office's console at its LAN address, for a phone on the same Wi-Fi, with the same sign-in"
+    "en": "This DGO's console at its LAN address, for a phone on the same Wi-Fi, with the same sign-in"
   },
   "capabilities": [],
   "use": [

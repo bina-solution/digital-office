@@ -3,7 +3,7 @@
   "title": { "he": "עזריה בקבוצה", "en": "Azaria chat" },
   "summary": {
     "he": "הקבוצה של הלשכה בטלגרם (ובהמשך וואטסאפ): רואים אותה, עזריה קבועה בה ועונה, ניהול גישה ודוחות מתוזמנים — אותו יישום בכל לשכה",
-    "en": "The office's group on Telegram (WhatsApp next): see it, keep Azaria in it answering, manage who may speak and the door's requests, and scheduled reports — the same app in every office"
+    "en": "The DGO's group on Telegram (WhatsApp next): see it, keep Azaria in it answering, manage who may speak and the door's requests, and scheduled reports — the same app in every DGO"
   },
   "layer": 3,
   "people": "admins",
@@ -32,6 +32,14 @@
     { "capability": "browser", "strength": "wants", "after": false, "dependency": "weak" }
   ],
   "connections": [],
+  "contributes": {
+    "env": {
+      "security": {
+        "SECURITY_GROUP_APP_URL": "http://azaria-group:8080",
+        "SECURITY_GROUP_BOT_TOKEN": "${AZARIA_GROUP_BOT_TOKEN:-}"
+      }
+    }
+  },
   "compose": "docker-compose.yml",
   "routing": [
     {

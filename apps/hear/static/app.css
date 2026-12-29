@@ -466,6 +466,16 @@ button,input,select,textarea{ font:inherit; color:inherit; }
 .draft-x p{ margin:0 0 4px; }
 .draft-x p.part{ color:var(--muted); }
 
+/* what the small model learned here (DGO-4187): four facts, who agreed, and the last nights — .facts and .job's own look */
+.learn{ display:flex; flex-direction:column; gap:10px; }
+.learn .facts{ border:1px solid var(--line); border-radius:var(--r-sm); overflow:hidden; }
+.lrows{ border:1px solid var(--line); border-radius:var(--r-sm); overflow:hidden; }
+.lrow{ display:flex; align-items:center; gap:10px; min-height:44px; padding:6px 12px; border-bottom:1px solid var(--line); }
+.lrow:last-child{ border-bottom:0; }
+.lrow>div{ min-width:0; flex:1; }
+.learn .callout{ overflow-wrap:anywhere; }
+@media (max-width:640px){ .learn .facts{ grid-template-columns:repeat(2,minmax(0,1fr)); } .learn .fact-v{ white-space:normal; } }
+
 /* the catalogue (DGO-4034): every model, its numbers, and the choice */
 .pg-cardhead .cat-upd{ margin-inline-start:auto; color:var(--muted); font-size:12px; }
 .cat-sub{ margin:0 0 10px; color:var(--muted); font-size:13px; line-height:20px; max-width:80ch; }

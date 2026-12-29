@@ -13,9 +13,11 @@
     config.websocket = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/' + dir + 'xmpp-websocket';
 })();
 
-// Hebrew is the office's language. interface_config sets LANG_DETECTION off, so a browser set to
-// English still opens in Hebrew; a person who picks another language keeps it (Jitsi stores it).
-config.defaultLanguage = 'he';
+// The room speaks the DGO's language (DGO-3313: an American client's guests were met in Hebrew). nginx writes it here as
+// it serves this file (SSI; web/nginx-custom/dgo-language.conf); with no answer it is Hebrew. interface_config sets
+// LANG_DETECTION off, so the DGO's language wins over the browser's; a person who picks another keeps it (Jitsi stores it).
+// <!--# include virtual="/dgo-locale.json" set="dgo_locale" wait="yes" -->
+config.defaultLanguage = '<!--# if expr="$dgo_locale = /active.: .en/" -->en<!--# else -->he<!--# endif -->';
 // …but a room the services app opened (svc-…, EXF-566) is its English-speaking owner's: English there. It must be
 // config.js itself: this release (1.0.9442) re-applies config.defaultLanguage on SET_CONFIG over ?lang= and the stored
 // pick, and does not take #config.defaultLanguage from the address (not in its URL whitelist). Pages only (the phone

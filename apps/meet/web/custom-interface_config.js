@@ -1,8 +1,10 @@
 
 // ── apps/meet: the office's additions, appended by the web image after interface_config.js ──
 
-interfaceConfig.APP_NAME = 'פגישות לשכה';
-interfaceConfig.PROVIDER_NAME = 'בינה';
+// the room's language is config.js's (custom-config.js), which every page loads before this file
+var dgoEnglish = typeof config !== 'undefined' && config.defaultLanguage === 'en';
+interfaceConfig.APP_NAME = dgoEnglish ? 'DGO Meetings' : 'פגישות לשכה';
+interfaceConfig.PROVIDER_NAME = dgoEnglish ? 'BINA' : 'בינה';
 
 // The office's default language wins over the browser's (see config.defaultLanguage).
 interfaceConfig.LANG_DETECTION = false;
@@ -17,8 +19,8 @@ interfaceConfig.SUPPORT_URL = '';
 // The welcome page's own extension point: the card in welcomePageAdditionalCard.html.
 interfaceConfig.DISPLAY_WELCOME_PAGE_ADDITIONAL_CARD = true;
 
-interfaceConfig.DEFAULT_LOCAL_DISPLAY_NAME = 'אני';
-interfaceConfig.DEFAULT_REMOTE_DISPLAY_NAME = 'משתתף';
+interfaceConfig.DEFAULT_LOCAL_DISPLAY_NAME = dgoEnglish ? 'Me' : 'אני';
+interfaceConfig.DEFAULT_REMOTE_DISPLAY_NAME = dgoEnglish ? 'Participant' : 'משתתף';
 
 // The recorder's page draws no blurred copy of the big video behind it (examplef, 2026-10-27, load ramps): in a box
 // with no GPU that CSS blur is redrawn in software every frame, and the recorder spent ~1.25 cores drawing a meeting

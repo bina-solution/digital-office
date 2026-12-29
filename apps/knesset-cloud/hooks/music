@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#: music — the private index of artists and songs: find <words> · top [N] · size · map [--artists 500] [--budget 540] · history <watch-history.json>:  ./dgo knesset-cloud music find הנני זושא
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in ''|-h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../../../scripts/lib.sh"   # npath, and python writes Hebrew as UTF-8
+PYTHONDONTWRITEBYTECODE=1 exec python3 "$(npath "${SCRIPT_DIR}")/../kc/music.py" "$@"

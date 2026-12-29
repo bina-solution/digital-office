@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Azaria as the phone's assistant (AzariaVoice, DGO-4180): what Android's assistant settings read of it.
+     supportsAssist: a long press of the power (or home) key opens it. The recognition service is a pass-through
+     to the phone's own recognizer (AzariaVoice.Recognizer). -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="il.co.digitaloffice.app.AzariaVoice$Sessions"
+    android:recognitionService="il.co.digitaloffice.app.AzariaVoice$Recognizer"
+    android:settingsActivity="il.co.digitaloffice.app.PhoneActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true"
+    android:supportsLocalInteraction="false" />

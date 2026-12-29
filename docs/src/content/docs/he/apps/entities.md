@@ -49,4 +49,4 @@ description: "כל מי שהעסק עובד איתו — אנשים וארגונ
 ## איפה זה כתוב
 
 - חלוקת הדומיינים (זהות · ישויות · מסמכים): `context/private/docs/business-domains.md`
-- התדריך לסוכנים: `apps/entities/AGENT.md`
+- התדריך ל«עזריה»: `apps/entities/AGENT.md`

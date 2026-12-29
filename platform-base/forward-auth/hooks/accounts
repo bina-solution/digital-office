@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#: accounts — who has an account in this office: name, groups, and whether it signs in with a password:  ./dgo forward-auth accounts
+#
+# The users file holds each person's password hash and e-mail beside the name, so nobody reads it to learn who is here:
+# on 2026-12-28 an agent's own filter missed the file's shape and six offices' hashes went into its transcript (DGO-4554).
+# This prints three of the file's facts and never another field, whatever a line looks like. The image is `scratch` — no
+# shell to run inside — so the file is read out with `docker cp`, as hooks/state does.
+set -uo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/scripts/lib.sh"
+c="$(cn forward-auth)"
+running "${c}" || { echo "forward-auth accounts: ${c} is not running" >&2; exit 1; }
+e="$(mktemp)"; trap 'rm -f "${e}"' EXIT
+docker cp "${c}:/etc/forward-auth/users" - 2>"${e}" | tar -xO 2>/dev/null | awk '
+  /^[[:space:]]*(#|$)/ { next }
+  # name email display uid groups hash (users.go loadUsers): any other shape is counted and never shown
+  NF != 6 { bad++; next }
+  { n++; printf "%s\t%s\t%s\n", $1, ($5 == "-" ? "-" : $5), (substr($6, 1, 1) == "!" ? "no-password" : "password") }
+  END { if (bad) printf "forward-auth accounts: %d line(s) of another shape, not shown\n", bad > "/dev/stderr"; exit (n ? 0 : 3) }'
+rc=$?
+if [ "${rc}" = 3 ]; then
+  if grep -qiE 'could not find|no such file' "${e}"; then echo "forward-auth accounts: nobody yet — the office's owner has not opened it (dgo forward-auth owner-link)" >&2; exit 0; fi
+  echo "forward-auth accounts: no account could be read" >&2; cut -c1-200 "${e}" >&2; exit 1
+fi
+exit "${rc}"

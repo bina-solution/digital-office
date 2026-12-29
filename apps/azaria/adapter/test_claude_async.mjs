@@ -2,8 +2,9 @@
 // app in the background: the app's own screen takes seconds (24 s measured on Exampleu), and the owner asked for
 // «מילי שניות». A conversation opened here is the app's promise (`pending-…`) until its first message starts it;
 // its read then names the id it goes on under (`resolved`). A message still on its way says so (`sending`); one the
-// app did not take says why in Hebrew and gives its words back (`failed`); the next message of a conversation waits
-// until the one before it is in (409); and the app is handed one message at a time. A message the app's line holds
+// app did not take says why in Hebrew and gives its words back (`failed`); the next message of a conversation is taken
+// at once and waits in the door's own line until the one before it is in (msg 8572: «אין שום הגבלה על התור»); and the
+// app is handed one message at a time. A message the app's line holds
 // (its cap of running turns, DGO-2126) is on its way until the line sends it, and one the line gave up on says why.
 // A fake agent.v1 app that keeps a promise as bina-claude does stands in for the real one. Run: node test_claude_async.mjs
 import http from "node:http";
@@ -164,14 +165,17 @@ const listed = await call("GET", "/ui/sessions");
 const row = listed.data.sessions.find((s) => s.id === pid);
 check([row && row.sending, row && row.running, row && row.title, row && row.app], [true, true, "שלום", "bina-claude"],
   "the list has it at once: working, titled by its message, in its app");
+// msg 8572: the message on its way is no reason to refuse the next one — it waits in the door's own line
 const again = await call("POST", `/ui/sessions/${pid}/messages`, { text: "ועוד" });
-check([again.status, posts(`/v1/sessions/${pid}/messages`)], [409, 1], "a second message while the first is handed over waits (409): nothing more is sent");
+check([again.status, again.data.background, again.data.queue, posts(`/v1/sessions/${pid}/messages`)], [202, true, 1, 1],
+  "a second message while the first is handed over: taken at once, said to be 1 in the door's line, the app not asked yet");
 app.state.held = null; letGo();
 await until(async () => !(await read(pid)).data.sending);
 r = await read(pid);
 const real = r.data.resolved;
-check([/^local_started-/.test(String(real)), r.data.sending, r.data.failed], [true, undefined, undefined], "once the app started it, its read names the id it goes on under");
-check(posts(`/v1/sessions/${pid}/messages`), 1, "the message was handed to the app once");
+check([/^local_started-/.test(String(real)), r.data.failed], [true, undefined], "once the app started it, its read names the id it goes on under");
+check([posts(`/v1/sessions/${pid}/messages`), posts(`/v1/sessions/${real}/messages`)], [1, 1],
+  "the message was handed to the app once, and the one behind it went after it, under the started id");
 const after = await call("GET", "/ui/sessions");
 check([after.data.sessions.some((s) => s.id === pid), after.data.sessions.some((s) => s.id === real)], [false, true],
   "the list then names the started conversation, not its promise");
@@ -181,12 +185,10 @@ check([r.status, r.data.events.length], [200, 1], "read under the promise's id: 
 app.state.slow = 0;
 const next = await call("POST", `/ui/sessions/${pid}/messages`, { text: "המשך" });
 check([next.status, next.data.id, next.data.background], [202, real, true], "a message under the promise's id is taken at once and names the started id");
-await until(() => posts(`/v1/sessions/${real}/messages`) === 1);
-check([posts(`/v1/sessions/${real}/messages`), posts(`/v1/sessions/${pid}/messages`)], [1, 1], "…and is handed to the app under the started id");
-// a stop while a message is still being handed over is refused (409, by design): the app having RECEIVED it is not
-// the door having heard its answer — wait for what the stop itself checks (the message's `sending`, under the started
-// id). Without this the stop raced the hand-off on a loaded runner: «got [409,0]» in CI at load 26–28 on the Dell
-// (v0.4.3's seventh candidate, 2026-12-20) and 2 runs in 6 at a quarter of a CPU on the HP (DGO-3520).
+await until(() => posts(`/v1/sessions/${real}/messages`) === 2);
+check([posts(`/v1/sessions/${real}/messages`), posts(`/v1/sessions/${pid}/messages`)], [2, 1], "…and is handed to the app under the started id");
+// a stop under the promise's id stops the conversation it started (msg 8572: a stop goes whether or not a message is
+// still being handed over — wait for the hand-over to be in so the count below is the stop's own)
 await until(async () => !(await read(real)).data.sending);
 const stop = await call("POST", `/ui/sessions/${pid}/cancel`, {});
 check([stop.status, posts(`/v1/sessions/${real}/cancel`)], [202, 1], "stopping under the promise's id stops the started conversation");
@@ -229,7 +231,7 @@ const lost = await call("POST", "/ui/sessions/local_nobody/messages", { text: "x
 await until(async () => !(await read("local_nobody")).data?.sending);
 const lr = await read("local_nobody");
 check([lost.status, lr.status, lr.data.failed && lr.data.failed.error, lr.data.failed && lr.data.failed.text, lr.data.events],
-  [202, 200, "השיחה הזאת לא נמצאה ביישום Claude.", "x", undefined],
+  [202, 200, "השיחה הזאת לא נמצאה ביישום קלוד.", "x", undefined],
   "a message the app could not take, in a conversation it cannot read: said, with its words, and no events");
 const never = await read("local_never");
 check(never.status, 404, "a conversation nobody has and nothing was handed to: a 404");
@@ -262,7 +264,7 @@ const ar = await call("POST", "/ui/sessions", { engine: "claude", text: "חשב�
 await until(async () => !(await read(ar.data.id)).data.sending);
 rf = (await read(ar.data.id)).data.failed || {};
 check([rf.maybe, rf.code, rf.error, rf.text],
-  [undefined, "account-refused", "Anthropic דחתה את החשבון שמחובר ליישום Claude (missing_client_attestation), ולכן השיחה לא נפתחה. לא נשלח דבר — אפשר לשלוח שוב.", "חשבון נדחה"],
+  [undefined, "account-refused", "Anthropic דחתה את החשבון שמחובר ליישום קלוד (missing_client_attestation), ולכן השיחה לא נפתחה. לא נשלח דבר — אפשר לשלוח שוב.", "חשבון נדחה"],
   "account-refused: Anthropic's code in the Hebrew words, said as not sent, with its words back");
 app.state.refusedAs = null;
 app.state.refuse = null;
@@ -303,12 +305,17 @@ const fail = await read(pid);
 check([fail.status, fail.data.resolved, fail.data.events], [200, real, undefined], "the app unreadable after the start: the started id is still said, without events");
 app.state.failReads = false;
 
-// 8. a stop while the message is handed over is refused in plain words; the list names the promise a conversation
-// started from
+// 8. a stop while the message is handed over goes through (msg 8572: «תמיד צריך לאפשר לי לכבות»), and what the door
+// held behind it is dropped, not sent after his stop; the list names the promise a conversation started from
 app.state.slow = 800;
 const mh = await call("POST", "/ui/sessions", { engine: "claude", text: "עצירה מוקדמת" });
+const mh2 = await call("POST", `/ui/sessions/${mh.data.id}/messages`, { text: "שתישאר בתור" });
+check([mh2.status, mh2.data.queue], [202, 1], "a second message in the door's line behind it");
 const early = await call("POST", `/ui/sessions/${mh.data.id}/cancel`, {});
-check([early.status, /עוד נמסרת/.test((early.data && early.data.error) || "")], [409, true], "a stop while the message is handed over: 409, said plainly");
+check([early.status, early.data.accepted], [202, true], "a stop while the message is handed over: taken, said so");
+await until(async () => typeof (await read(mh.data.id)).data.resolved === "string");
+await sleep(60);
+check(posts(`/v1/sessions/${mh.data.id}/messages`), 1, "…and the message the door held for him is dropped, not sent after his stop");
 await until(async () => typeof (await read(mh.data.id)).data.resolved === "string");
 const startedRow = (await call("GET", "/ui/sessions")).data.sessions.find((s) => s.from === mh.data.id);
 check(!!(startedRow && /^local_started-/.test(startedRow.id)), true, "the list's row of a started promise says which promise it was (`from`)");
@@ -349,6 +356,13 @@ const twice = (await readOn(doorBack, idle.id)).data.failed || {};
 const listedBack = (await on(doorBack, "GET", "/ui/sessions")).data.sessions.find((s) => s.id === idle.id);
 check([once.error === twice.error && once.at === twice.at, !!(listedBack && listedBack.failed)], [true, true],
   "a failure learned from the app is kept: the same on every read, and the list carries the row");
+// opened with no words yet, for a recording that is being heard (DGO-3816; live, the bubble said «the message did not reach
+// the Claude app» over a recording he had just made): nothing is lost and nothing is said, until its words go in
+const doorHeld = fresh();
+const waits = (await on(doorHeld, "POST", "/ui/sessions", { engine: "claude", hold: true })).data;
+const quiet = (await readOn(doorHeld, waits.id)).data;
+check([waits.held, quiet.failed, quiet.sending], [true, undefined, undefined], "a conversation waiting for his recording is not «not sent»");
+check((await readOn(fresh(), waits.id)).data.failed?.code, "never-started", "…and one nobody is bringing words to still says so");
 // a promise no app keeps any more (bina-claude restarted, or a day went by): not «on its way» forever — not known,
 // kept, and the list carries it (the second reader, round three)
 const doorForgot = fresh();
@@ -390,9 +404,6 @@ r = await read(real);
 check(r.data.queued, 3, "…its own place in the line, not the session's first message's");
 app.state.linePlace = 1;
 app.state.line.set(real, [app.state.lastQid]);
-const sentSoFar = posts(`/v1/sessions/${real}/messages`);
-const behind = await call("POST", `/ui/sessions/${real}/messages`, { text: "עוד אחת" });
-check([behind.status, posts(`/v1/sessions/${real}/messages`)], [409, sentSoFar], "…and the next one waits for it (409): nothing more is sent");
 app.state.summary404 = 1;                                         // the app's record caught mid-write: one 404
 r = await read(real);
 check([r.data.sending, r.data.failed], [true, undefined], "one 404 alone is not «gone»: still on its way");
@@ -432,7 +443,24 @@ app.state.line.set(real, []);
 app.state.lineFailed.set(real, [{ qid: "another-senders-qid", code: "not-sent", maybe: false, at: Date.now() }]);
 r = await read(real);
 check([r.data.sending, r.data.failed], [undefined, undefined], "another message's failure is not this one's: it was sent");
+// msg 8572: while one message is in the app's line another is taken at once, waits in the door's own line, and goes
+// to the app by itself when the line lets the first go — nothing of his is ever refused for a busy conversation
+app.state.linePlace = null;
+await toLine("עוד אחת");
+const beforeIt = posts(`/v1/sessions/${real}/messages`);
+const nextIn = await call("POST", `/ui/sessions/${real}/messages`, { text: "אחרי עוד אחת" });
+check([nextIn.status, nextIn.data.queue, posts(`/v1/sessions/${real}/messages`)], [202, 1, beforeIt],
+  "a message while another one is in the app's line: taken, said to be 1 in the door's line, the app not asked yet");
+r = await read(real);
+check([r.data.sending, r.data.behind], [true, 1], "…and the conversation's read says on its way, 1 behind it");
+app.state.line.set(real, []);                                     // the app's line let the first one go
+await read(real);
+await until(() => posts(`/v1/sessions/${real}/messages`) === beforeIt + 1);
+await sleep(30);
+check(posts(`/v1/sessions/${real}/messages`), beforeIt + 1, "…and the one behind it went to the app by itself");
 app.state.lineMode = false;
+app.state.line.set(real, []);
+await read(real);
 
 // 11. a new conversation at the app's cap: its first message waits in the app's line — the conversation is in the
 // list at once and stays there, on its way, until the line starts it; then it is listed under the id it started as

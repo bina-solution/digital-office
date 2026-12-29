@@ -1,0 +1,11 @@
+{
+  "checks": [
+    {"run": "tests/test_agent_reads_with_the_read_token.py", "he": "עזריה קורא את הצ׳אט עם הרשאת קריאה בלבד"},
+    {"run": "tests/test_edge_caller.mjs", "he": "הצ׳אט מאמין רק לזהות שהלשכה אימתה"},
+    {"run": "tests/test_indox_instance.mjs", "he": "פעולה מהצ׳אט מגיעה למופע הנכון"},
+    {"run": "tests/test_key_guard.mjs", "he": "מפתח שבוטל לא פותח את הצ׳אט"},
+    {"run": "tests/test_office_identity.mjs", "he": "לכל אדם בלשכה יש פרופיל משלו בצ׳אט"},
+    {"run": "tests/test_office_token_is_minted.py", "he": "לכל לשכה מפתח צ׳אט משלה"},
+    {"run": "tests/test_whatsapp_api_sends_auth.py", "he": "הודעת וואטסאפ יוצאת עם ההרשאה הנכונה"}
+  ]
+}

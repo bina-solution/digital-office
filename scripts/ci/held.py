@@ -16,7 +16,7 @@ been cut by its clock. A unit — a gate, a gate's self-test, one of G72's tests
      the checkout the tracer cannot follow — always runs on a new tree. Measured in shadow on 24 proofs since 12-05.
      A record counts only if it was made with the same tools (G72_TRACE_ENV is `held.py trace-env`: the Python and
      the hash of the same tools as case 1 — a test does not trace the pip packages it imports) and holds nothing from
-     before a change to the selector itself (SELF: this file, dgo's internal/ci).
+     before a change to the selector itself (SELF: this file, dgo's apps/ci/core).
 
 Everything else runs, and every doubt runs it: no store (DGO_HELD_STORE unset — a hand-run, `dgo baseline`), a
 checkout with changes or untracked files, a git that cannot answer, a store that cannot be read, a checkout other than
@@ -59,7 +59,7 @@ KEEP_FILES = 60                           # ledgers kept: one per tree and tools
 #: these holds nothing, or a slip here would hold its own test and, from then on, everything. dgo's G72Always is the
 #: same for the gate, the tracer and the workflow; the exit guard judges what a test left (test_guard.py), so a test
 #: held from before a change to it would never meet the new rule.
-SELF = ("scripts/ci/held.py", "packaging/dgo/internal/ci", "scripts/ci/test_guard.py")
+SELF = ("scripts/ci/held.py", "apps/ci/core", "scripts/ci/test_guard.py")
 _TOOLS: dict = {}
 
 

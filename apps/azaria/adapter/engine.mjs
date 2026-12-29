@@ -20,12 +20,20 @@
 // `http://<app>:3091`; its action token read from its own container as ui.mjs and `dgo agent --app` read it, held in
 // memory, read again once when the app answers 401. A permission mode is never set here: a conversation runs in the
 // mode the Claude app gives it.
+//
+// EVERY FACE OF AZARIA HAS A MODEL (DGO-4344; the owner, 2026-12-27: «לקבוע בכל רגע נתון בהגדרות על איזה מודל כל אחד
+// מהפנים של עזריה»). The same file holds it: the default's Claude `model` and `effort`, and `faces`, one entry for each
+// of FACES that was ever set — {"follow": true} (as the default) or a choice of its own: {engine: "azaria", provider,
+// model, effort?} | {engine: "claude", app, model?, effort?}. What a face means, and who writes it, is faces.mjs.
 import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
 export const ENGINES = ["azaria", "claude"];
+export const FACES = ["chat", "widget", "press", "group", "live"];
+const EFFORT = /^[a-z][a-z0-9-]{0,20}$/;
+const CLAUDE_MODEL = /^claude-[a-z0-9-]{1,60}$/;
 const APP_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const CLAUDE_ID = /^(local_|pending-)[A-Za-z0-9_.-]{1,96}$/;
 const CLAUDE_DEFAULT = "bina-claude";
@@ -53,32 +61,62 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
   const file = path.join(home, "default-engine.json");
   const tokens = new Map();
 
+  const kept = () => { try { return JSON.parse(readFileSync(file, "utf8")) || {}; } catch { return {}; } };   // no choice made: Azaria's own
+  function keep(doc) {
+    mkdirSync(home, { recursive: true });
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(doc) + "\n", { mode: 0o644 });
+    renameSync(tmp, file);
+  }
+  // a choice in Claude, by its shape: the app, and the model and level when they are named
+  function inClaude(b) {
+    const app = String(b.app || CLAUDE_DEFAULT);
+    if (!APP_ID.test(app)) throw new EngineFail(400, "app", "app is a Claude app's id, e.g. bina-claude");
+    if (b.model && !CLAUDE_MODEL.test(String(b.model))) throw new EngineFail(400, "model", "model is a Claude model's id, e.g. claude-opus-5-6");
+    if (b.effort && !EFFORT.test(String(b.effort))) throw new EngineFail(400, "effort", "effort is a thinking level, e.g. xhigh");
+    return { engine: "claude", app, ...(b.model ? { model: String(b.model) } : {}), ...(b.effort ? { effort: String(b.effort) } : {}) };
+  }
+
   function current() {
-    try {
-      const d = JSON.parse(readFileSync(file, "utf8"));
-      if (d && d.engine === "claude") return { engine: "claude", app: APP_ID.test(String(d.app || "")) ? d.app : CLAUDE_DEFAULT };
-    } catch { /* no choice made: Azaria's own */ }
+    const d = kept();
+    if (d.engine === "claude") { try { return inClaude(d); } catch { return { engine: "claude", app: CLAUDE_DEFAULT }; } }
     return { engine: "azaria", app: null };
   }
 
   function choose(b) {
     const engine = String((b && b.engine) || "");
     if (!ENGINES.includes(engine)) throw new EngineFail(400, "engine", `engine is one of ${ENGINES.join(", ")}`);
-    const app = engine === "claude" ? String((b && b.app) || CLAUDE_DEFAULT) : null;
-    if (app !== null && !APP_ID.test(app)) throw new EngineFail(400, "app", "app is a Claude app's id, e.g. bina-claude");
-    mkdirSync(home, { recursive: true });
-    const tmp = `${file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(engine === "claude" ? { engine, app } : { engine }) + "\n", { mode: 0o644 });
-    renameSync(tmp, file);
+    const { faces } = kept();
+    keep({ ...(engine === "claude" ? inClaude(b) : { engine }), ...(faces ? { faces } : {}) });
     return current();
   }
+
+  // what was set for a face, as kept → {follow: true} | a choice | null (never set)
+  const face = (name) => { const f = kept().faces?.[name]; return f && typeof f === "object" ? f : null; };
+  function setFace(name, b) {
+    if (!FACES.includes(name)) throw new EngineFail(400, "face", `face is one of ${FACES.join(", ")}`);
+    let f = { follow: true };
+    if (!b.follow) {
+      if (!ENGINES.includes(b.engine)) throw new EngineFail(400, "engine", `engine is one of ${ENGINES.join(", ")}`);
+      if (b.engine === "azaria" && !(b.provider && b.model)) throw new EngineFail(400, "model", "provider and model are required");
+      f = b.engine === "claude" ? inClaude(b)
+        : { engine: "azaria", provider: String(b.provider), model: String(b.model), ...(b.effort ? { effort: String(b.effort) } : {}) };
+    }
+    const d = kept();
+    keep({ engine: "azaria", ...d, faces: { ...d.faces, [name]: f } });
+    return f;
+  }
+
+  // the Claude app of a caller who asks for Claude and names no app — azaria-group, whose own setting names a model
+  // alone: the app chosen for the group, else the default's
+  const askedApp = () => { const g = face("group"); return g?.engine === "claude" ? g.app : current().app || CLAUDE_DEFAULT; };
 
   // the Claude app a NEW conversation goes to, or null for the harness
   function claudeFor(b) {
     const asked = String((b && b.engine) || "");
     if (asked === "azaria" || (b && b.preset && asked !== "claude")) return null;
     const cur = current();
-    if (asked === "claude") return APP_ID.test(String((b && b.app) || "")) ? b.app : cur.app || CLAUDE_DEFAULT;
+    if (asked === "claude") return APP_ID.test(String((b && b.app) || "")) ? b.app : askedApp();
     return cur.engine === "claude" ? cur.app : null;
   }
 
@@ -167,28 +205,52 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
         try { b = raw.length ? JSON.parse(raw.toString("utf8")) : {}; } catch { throw new EngineFail(400, "bad-json", "body is not JSON"); }
         write(res, { status: 200, type: "application/json; charset=utf-8", body: Buffer.from(JSON.stringify(choose(b))) });
       } else if (req.method === "GET") {
-        write(res, { status: 200, type: "application/json; charset=utf-8", body: Buffer.from(JSON.stringify({ ...current(), engines: ENGINES })) });
+        // ?engine=claude: where a caller who asks for Claude and names no app would open (the group's relay)
+        const claude = new URL(req.url, "http://x").searchParams.get("engine") === "claude";
+        write(res, { status: 200, type: "application/json; charset=utf-8", body: Buffer.from(JSON.stringify({ ...(claude ? { engine: "claude", app: askedApp() } : current()), engines: ENGINES })) });
       } else throw new EngineFail(405, "method", "GET or PUT");
     } catch (e) { failTo(res, e); }
     return true;
   }
 
   // which Claude app each conversation is in (its id → the app), so a request goes to the app that holds it, whatever
-  // the default is now; one not known here (opened before a restart of this door) goes to the default's app
+  // the default is now; one not known here goes to the default's app. KEPT in a file beside the engine's choice
+  // (DGO-4336): with two Claude apps both naming conversations `local_…`, a map lost at a restart of this door sent
+  // «קלוד קוד»'s conversation to the desktop, which answered «no such session». The newest OWNERS_KEEP are kept.
+  const ownersFile = path.join(home, "claude-owners.json"), OWNERS_KEEP = 5000;
   const owner = new Map();
+  try {
+    const kept = JSON.parse(readFileSync(ownersFile, "utf8"));
+    for (const [id, app] of Object.entries(kept || {})) if (CLAUDE_ID.test(id) && APP_ID.test(String(app))) owner.set(id, String(app));
+  } catch { /* none kept yet */ }
+  let ownersT = null;
+  const keepOwners = () => {
+    if (ownersT) return;
+    ownersT = setTimeout(() => {
+      ownersT = null;
+      while (owner.size > OWNERS_KEEP) owner.delete(owner.keys().next().value);
+      try { mkdirSync(home, { recursive: true }); writeFileSync(`${ownersFile}.tmp`, JSON.stringify(Object.fromEntries(owner)) + "\n"); renameSync(`${ownersFile}.tmp`, ownersFile); }
+      catch { /* the map still holds them for this run */ }
+    }, 500);
+    if (ownersT.unref) ownersT.unref();
+  };
+  const own = (id, app) => { if (owner.get(id) !== app) { owner.delete(id); owner.set(id, app); keepOwners(); } };
   const appFor = (id) => owner.get(id) || current().app || CLAUDE_DEFAULT;
 
   // a new conversation in the Claude app `app`, from the body POST /v1/sessions already read → [status, body]; a door
   // that could not open it answers in the words above (502 nothing sent / 504 maybe), never as this door's own fault
   async function create(app, b) {
-    const { engine: _e, app: _a, ...rest } = b || {};
+    const { engine: _e, app: _a, ...asked } = b || {};
+    // a caller who names no model gets the default's, when the default is this app
+    const cur = current(), rest = asked.model || cur.app !== app || !cur.model ? asked
+      : { ...asked, model: cur.model, ...(!asked.effort && cur.effort ? { effort: cur.effort } : {}) };
     let got;
     try { got = await call(app, "POST", "/v1/sessions", Buffer.from(JSON.stringify(rest))); }
     catch (e) { return [e instanceof EngineFail ? e.status : 502, { error: e.message, code: e.code || "no-app" }]; }
     let doc = null;
     try { doc = JSON.parse(got.body.toString("utf8")); } catch { doc = { error: got.body.toString("utf8").slice(0, 300) }; }
     if (doc && typeof doc === "object" && !Array.isArray(doc) && typeof doc.id === "string" && isClaudeId(doc.id)) {
-      owner.set(doc.id, app);
+      own(doc.id, app);
       return [got.status, { ...doc, engine: "claude", app }];
     }
     return [got.status, doc];
@@ -202,7 +264,7 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
       const got = await call(app, req.method, p + (search || ""), body, req.headers.accept, res);
       // a promise that became a conversation keeps its app under its new id (only that answer is read for it)
       if (got && got.status < 300 && req.method === "POST" && String(id || "").startsWith("pending-")) {
-        try { const d = JSON.parse(got.body.toString("utf8")); if (d && isClaudeId(d.id)) owner.set(d.id, app); } catch { /* not JSON */ }
+        try { const d = JSON.parse(got.body.toString("utf8")); if (d && isClaudeId(d.id)) own(d.id, app); } catch { /* not JSON */ }
       }
       write(res, got);
     } catch (e) { failTo(res, e); }
@@ -217,13 +279,13 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
     const cur = current();
     const asked = new URLSearchParams(search || "").get("engine") === "claude";
     if (cur.engine !== "claude" && !asked) return { sessions: [], ok: true };
-    const app = cur.app || CLAUDE_DEFAULT;
+    const app = asked ? askedApp() : cur.app;
     try {
       const got = await call(app, "GET", "/v1/sessions" + (search || ""), null, undefined, undefined, LIST_MS);
       if (got.status !== 200) return { sessions: [], ok: false };
       const rows = (JSON.parse(got.body.toString("utf8")) || {}).sessions;
       if (!Array.isArray(rows)) return { sessions: [], ok: false };
-      for (const s of rows) if (s && isClaudeId(s.id) && !owner.has(s.id)) owner.set(s.id, app);
+      for (const s of rows) if (s && isClaudeId(s.id) && !owner.has(s.id)) own(s.id, app);
       return { sessions: rows.map((s) => ({ ...s, engine: "claude", app })), ok: true };
     } catch { return { sessions: [], ok: false }; }
   }
@@ -247,7 +309,11 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
   async function models(engine = "") {
     const cur = current();
     if (cur.engine !== "claude" && engine !== "claude") return null;
-    const d = json(await within(modelsMs, call(cur.app || CLAUDE_DEFAULT, "GET", "/v1/models", null, undefined, undefined, modelsMs)));
+    return catalogOf(engine === "claude" ? askedApp() : cur.app);
+  }
+  // one Claude app's model list, null when it does not say
+  async function catalogOf(app) {
+    const d = json(await within(modelsMs, call(app, "GET", "/v1/models", null, undefined, undefined, modelsMs)));
     return d && Array.isArray(d.models) && d.models.length ? d.models : null;
   }
   async function turns(engine = "") {
@@ -255,7 +321,7 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
     if (cur.engine !== "claude" && engine !== "claude") return null;
     // the app answers its health before its token gate (apps/bina-claude), so it is asked without one: a health of this
     // door, which nobody signs, never starts a `docker exec` for a token
-    const d = json(await within(turnsMs, send(cur.app || CLAUDE_DEFAULT, "", "GET", "/v1/health", null, undefined, undefined, turnsMs)));
+    const d = json(await within(turnsMs, send(engine === "claude" ? askedApp() : cur.app, "", "GET", "/v1/health", null, undefined, undefined, turnsMs)));
     const cap = Number(d && d.max_turns);
     // `owner_outside` (DGO-3169): the app counts only the workers' turns, never the owner's — the relay then keeps no
     // slot for his group's answerer
@@ -263,5 +329,5 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
                        ...(d.owner_outside === true ? { owner_outside: true } : {}) } : null;
   }
 
-  return { current, choose, claudeFor, isClaudeId, handle, create, forward, list, models, turns, file };
+  return { current, choose, face, setFace, catalogOf, claudeFor, isClaudeId, handle, create, forward, list, models, turns, file, appFor };
 }

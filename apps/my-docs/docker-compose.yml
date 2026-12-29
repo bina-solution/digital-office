@@ -24,6 +24,8 @@ services:
       - ESIGN_MAX_UPLOAD=${ESIGN_MAX_UPLOAD:-41943040}
       # the documents index: «ארכיון» — issued, incoming and the office's files, one search (DGO-2029)
       - DOCUMENTS_URL=${MY_DOCS_DOCUMENTS_URL:-http://documents:8080}
+    volumes:
+      - ../../platform-base/bina-ui/asset_version.py:/opt/dgo/asset_version.py:ro   # its files kept by version (DGO-4402)
     networks:
       - traefik-network
     deploy:

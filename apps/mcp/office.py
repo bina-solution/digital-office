@@ -28,6 +28,8 @@ DRIVE = (os.environ.get("DRIVE_URL") or "http://drive:8975").rstrip("/")
 PLANE = (os.environ.get("PLANE_API_URL") or "http://project-pln:80").rstrip("/")
 WORKSPACE = os.environ.get("PLANE_WORKSPACE") or "bina"
 CONNECTIONS = (os.environ.get("CONNECTIONS_URL") or "http://connections:8990").rstrip("/")
+# the DGO's web search (apps/web-search, SearXNG, DGO-4351): every engine gets 3 s there and a whole search 6 s
+WEB_SEARCH = (os.environ.get("WEB_SEARCH_URL") or "http://web-search:8080").rstrip("/")
 TIMEOUT = float(os.environ.get("MCP_BACKEND_TIMEOUT") or 25)
 
 
@@ -233,6 +235,55 @@ def drive_search(query: str, limit: int = 30) -> dict:
     rows += [{"name": f.get("name"), "kind": "folder", "path": f.get("path") or "", "size": ""}
              for f in out.get("folders") or []]
     return {"query": query, "rows": rows[:limit], "count": len(rows)}
+
+
+def web_search(query: str, limit: int = 10) -> dict:
+    """A web search through the DGO's own engine (SearXNG's JSON). The engines that did not answer come back with
+    why ([[engine, why], …]); no results while engines refused is an error that names them, never a bare «nothing»."""
+    q = urllib.parse.urlencode({"q": query, "format": "json"})
+    t = time.time()
+    try:
+        out = _request("GET", f"{WEB_SEARCH}/search?{q}", timeout=12) or {}
+    except OfficeError as e:
+        # only a door that is not there gets the hint; an HTTP answer (414, 429, 500) is said as itself
+        hint = " — is the app web-search up on this DGO?" if "did not answer" in str(e) else ""
+        raise OfficeError(f"the DGO's web search: {e}{hint}")
+    seen, rows = set(), []
+    for r in out.get("results") or []:
+        url = str(r.get("url") or "")
+        if not url.startswith(("http://", "https://")) or url in seen:
+            continue
+        seen.add(url)
+        rows.append({"url": url, "title": r.get("title") or "", "snippet": (r.get("content") or "")[:400],
+                     "engines": r.get("engines") or []})
+    refused = [p for p in out.get("unresponsive_engines") or [] if isinstance(p, list) and len(p) >= 2]
+    # nothing found is an error only when EVERY web engine of the door refused: duckduckgo refuses on each search, so
+    # «some engine refused» would make each true «nothing found» an error (the second reader, DGO-4351)
+    if not rows and refused:
+        engines = _web_engines()
+        if not engines or {str(p[0]) for p in refused} >= set(engines):
+            raise OfficeError("the DGO's web search found nothing: every engine refused ("
+                              + "; ".join(f"{p[0]}: {p[1]}" for p in refused) + ")")
+    return {"query": query, "rows": rows[:limit], "count": len(rows), "took_ms": int((time.time() - t) * 1000),
+            "unresponsive": refused}
+
+
+_ENGINES = {"at": 0.0, "names": None}
+
+
+def _web_engines():
+    """The door's web engines (its /config: enabled, category general), read again every 10 minutes; None when it
+    does not say — then any refusal of an empty answer counts as all."""
+    if time.time() - _ENGINES["at"] < 600:
+        return _ENGINES["names"]
+    try:
+        conf = _request("GET", f"{WEB_SEARCH}/config", timeout=4) or {}
+        names = [str(e.get("name")) for e in conf.get("engines") or []
+                 if isinstance(e, dict) and e.get("enabled") and "general" in (e.get("categories") or [])] or None
+    except OfficeError:
+        names = None
+    _ENGINES.update(at=time.time(), names=names)
+    return names
 
 
 # ── Plane: the work items ───────────────────────────────────────────────────────────────────────

@@ -100,7 +100,7 @@
     "connection_providers": [
       {
         "id": "telegram-accounts",
-        "title": "Telegram accounts — the office film library",
+        "title": "Telegram accounts — the DGO's film library",
         "title_he": "חשבונות טלגרם — ספריית הסרטים של הלשכה",
         "kind": "config",
         "optional": true,

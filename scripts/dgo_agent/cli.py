@@ -124,6 +124,10 @@ def waited(s: dict) -> str:
 
 
 def state_of(s: dict) -> str:
+    stopped = s.get("stopped") if isinstance(s.get("stopped"), dict) else None
+    if stopped:                            # cut by the account's limit, or killed mid-turn — even when a killed
+        # process's file still says «busy» (process_gone): never running, never idle (bina-claude, DGO-3646)
+        return yellow(f"stopped ({stopped.get('kind') or '?'})")
     hung = s.get("hung") or {}
     if s.get("running") and hung:          # no step for a while (bina-claude, DGO-3169): not counted, cancelled later
         return yellow(f"hung {fmt_dur(60 * (hung.get('idle_min') or 0))}")
@@ -393,7 +397,16 @@ def _open(c: Client, body: dict, spec) -> dict:
                        for m in g.get("models") or [] if isinstance(m, dict)} - {None}
         if (app_ids or harness_ids) and want["model"] not in app_ids | harness_ids:
             raise AgentError(f"{want['model']!r} is not a model of this door (`dgo azaria models` lists them)", 2)
-    r = c.call("POST", "/v1/sessions", body | want)
+        if want["model"] in harness_ids - app_ids:
+            # a harness's model is said with its engine: a door whose default engine is the Claude app opened the
+            # session there, on a model that app does not have, and its first turn ended «model_not_found» (DGO-4396)
+            body = {"engine": "azaria"} | body
+    # A session the office opens starts on bypassPermissions and never waits at the app's permission prompt
+    # (DGO-3863; the owner, msg 6397: «חייב להתחיל תמיד על bypass permissions ושאף פעם לא יצתרכו להכנס לקלוד»).
+    # A door whose screen cannot set a mode keeps the app's own record for the folder (desktop/drive
+    # folder_mode_ensure). DGO_AGENT_MODE="" asks none.
+    mode = os.environ.get("DGO_AGENT_MODE", "bypassPermissions")
+    r = c.call("POST", "/v1/sessions", body | want | ({"mode": mode} if mode else {}))
     if want and str(r.get("id") or "").startswith("pending-"):
         # a promise: the Claude app opens it at its first message, and drops a model it does not have — a harness's, on a
         # door whose engine is the Claude app (the reader). Refused here: nothing was sent
@@ -412,6 +425,8 @@ def cmd_new(c: Client, a) -> int:
         body["title"] = a.title
     if a.preset:
         body["preset"] = a.preset
+    if getattr(a, "engine", None):
+        body["engine"] = a.engine
     r = _open(c, body, a.model)
     sid = r["id"]
     files = _upload_all(c, sid, a.file)
@@ -766,6 +781,39 @@ def cmd_timeline(c: Client, a) -> int:
     return 0
 
 
+FACES = ("default", "chat", "widget", "press", "group", "live")
+
+
+def face_choice(words: list) -> dict:
+    """`provider/model[@effort]` on the harness, `<claude app>/claude-…[@effort]` or a Claude app alone, or `default`."""
+    spec = " ".join(words)
+    if spec == "default":
+        return {"follow": True}
+    app, _, rest = spec.partition("/")
+    if re.fullmatch(r"(bina-claude|claude-code)(-[A-Za-z0-9_.-]+)?", app):
+        model, _, effort = rest.partition("@")
+        return {"engine": "claude", "app": app, **({"model": model} if model else {}), **({"effort": effort} if effort else {})}
+    return {"engine": "azaria", **model_spec(spec, "faces")}
+
+
+def cmd_faces(c: Client, a) -> int:
+    """The model of each face of Azaria (DGO-4344), as her settings show it; `faces <face> <choice>` sets one."""
+    if a.choice:
+        doc = c.call("PUT", "/v1/faces", {"face": a.face} | face_choice(a.choice))
+    else:
+        doc = c.call("GET", "/v1/faces")
+    if a.face:
+        doc = {a.face: doc.get(a.face)}
+    if a.json:
+        jout(doc); return 0
+    for name, f in doc.items():
+        if not f:
+            out(f"{name:<8} {dim('not here')}"); continue
+        said = "/".join(x for x in (f.get("app") or f.get("provider"), f.get("model")) if x)
+        out(f"{name:<8} {said}{'@' + f['effort'] if f.get('effort') else ''}{dim('  (as the default)') if f.get('follow') else ''}")
+    return 0
+
+
 def cmd_presets(c: Client, a) -> int:
     r = c.call("GET", "/v1/presets")
     if a.json:
@@ -834,6 +882,19 @@ def cmd_tasks(c: Client, a) -> int:
         return subprocess.run(cmd).returncode
     except FileNotFoundError:
         raise AgentError("dgo is not runnable from here", 3)
+
+
+def cmd_board(c: Client, a) -> int:
+    """`dgo azaria board`: the board of Azaria as a product, read by the app's own verb (apps/azaria/hooks/board,
+    DGO-4430) — every row from its source, now."""
+    cmd = [str(REPO / "apps/azaria/hooks/board")]
+    if a.aspect is not None:
+        cmd += ["--aspect", str(a.aspect)]
+    cmd += [flag for flag, on in (("--json", a.json), ("--record", a.record)) if on]
+    try:
+        return subprocess.run(cmd).returncode
+    except FileNotFoundError:
+        raise AgentError("this checkout has no board (apps/azaria/hooks/board)", 3)
 
 
 def cmd_do(c: Client, a) -> int:
@@ -985,6 +1046,8 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, aliases=aliases, help="a new session, first message sent")
         p.add_argument("-t", "--title"); p.add_argument("-p", "--preset"); p.add_argument("--cwd")
         p.add_argument("--model", help="provider/model[@effort] — else the office's model (DGO-3700)")
+        p.add_argument("--engine", choices=["azaria", "claude"],
+                       help="who runs it: Azaria's own harness, or a Claude app — else the DGO's default (DGO-4344)")
         p.add_argument("--lane", choices=["owner", "group"],
                        help="the door's lane for the first turn: owner/group never wait behind workers' turns (DGO-3703)")
         p.add_argument("-f", "--file", action="append", default=[], help="attach a file (repeatable)")
@@ -1018,6 +1081,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("model", help="a session's model (--set provider/model[@effort]; --default makes it the office's too)"); sid(p)
     p.add_argument("--set"); p.add_argument("--default", action="store_true", help="with --set: the office's default model too"); p.set_defaults(fn=cmd_model)
     p = sub.add_parser("models", help="the model catalog"); p.set_defaults(fn=cmd_models)
+    p = sub.add_parser("faces", help="the model of each face of Azaria: default, chat, widget, press, group, live; "
+                                     "`faces live claude-code/claude-opus-5-6@xhigh`, `faces widget default`")
+    p.add_argument("face", nargs="?", choices=FACES); p.add_argument("choice", nargs="*", help="provider/model[@effort] | <claude app>[/model[@effort]] | default")
+    p.set_defaults(fn=cmd_faces)
     p = sub.add_parser("presets", help="the agent presets"); p.set_defaults(fn=cmd_presets)
     p = sub.add_parser("timeline", help="the agent's spans, as «כל מקביל» draws them (DGO-1250)")
     p.add_argument("--hours", type=float, default=0, help="the last H hours (0: the route's own default window)")
@@ -1029,6 +1096,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("search", help="search sessions"); p.add_argument("query", nargs="+"); p.set_defaults(fn=cmd_search)
     p = sub.add_parser("tasks", help="the agent's work items in the project tool (list|show|start|done|comment|take …)")
     p.add_argument("--agent", default=DEFAULT_AGENT, help=argparse.SUPPRESS); p.add_argument("words", nargs=argparse.REMAINDER); p.set_defaults(fn=cmd_tasks)
+    p = sub.add_parser("board", help="the board of Azaria as a product: every row read from its source now, by aspect")
+    p.add_argument("--aspect", type=int, help="one aspect, by its number")
+    p.add_argument("--record", action="store_true", help="keep the reading; a row that stopped being green is notified")
+    p.set_defaults(fn=cmd_board)
     p = sub.add_parser("do", help="hand the agent a work item: complete task @project-pln/<REF>")
     p.add_argument("ref", help="the work item, like DGO-12"); p.add_argument("-s", "--session", help="into this session instead of a new one")
     p.add_argument("-p", "--preset"); p.add_argument("-F", "--follow", action="store_true"); p.add_argument("--thinking", action="store_true"); p.add_argument("-v", "--verbose", action="store_true")

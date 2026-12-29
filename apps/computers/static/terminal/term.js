@@ -18,7 +18,7 @@ const shellUrl = (id, rest = "") => `api/computers/${encodeURIComponent(id)}/she
 
 const $ = (id) => document.getElementById(id);
 const S = { machines: [], machine: null, session: null, cursor: 0, term: null, fit: null,
-            sending: false, polling: false, timer: null, alive: false, last: "" };
+            sending: false, polling: false, timer: null, alive: false, opening: false, last: "" };
 
 function alertBox(kind, text) {
   const el = $("mAlert");
@@ -36,7 +36,7 @@ function stateLabel(m) {
   if (m.state === "error" || m.state === "missing") return { he: L("שגיאה", "Error"), cls: "bad" };
   return { he: L("לא ידוע", "Unknown"), cls: "muted" };
 }
-const NOT_YET = L("הלשכה הזו עדיין לא תומכת בטרמינל מרחוק — צריך לעדכן אותה", "This office does not support a remote terminal yet — it needs an update");
+const NOT_YET = L("הלשכה הזו עדיין לא תומכת בטרמינל מרחוק — צריך לעדכן אותה", "This DGO does not support a remote terminal yet — it needs an update");
 
 function paintMachine() {
   const m = S.machine;
@@ -50,7 +50,7 @@ function paintMachine() {
   else if (S.alive) hint.textContent = L("מחובר — הקלד כדי לעבוד", "Connected — type to work");
   else if (S.note) hint.textContent = S.note;                  // how the last session ended, or that one is opening
   else if (m.state === "no_ssh") hint.textContent = L("אין SSH במחשב הזה — שרת SSH לא מותקן או לא מאזין", "No SSH on this computer — an SSH server is not installed or not listening");
-  else if (m.state === "needs_action") hint.textContent = L("מפתח הלשכה טרם אושר במחשב — «אישור המפתח» במסך מחשבים", "The office's key is not approved on the computer yet — “Approve the key” on the Computers screen");
+  else if (m.state === "needs_action") hint.textContent = L("מפתח הלשכה טרם אושר במחשב — «אישור המפתח» במסך מחשבים", "The DGO's key is not approved on the computer yet — “Approve the key” on the Computers screen");
   else if (m.shell === false) hint.textContent = NOT_YET;
   else hint.textContent = L("לחץ «התחברות» כדי לפתוח שורה", "Press “Connect” to open a line");
   $("btnConn").disabled = !m || m.shell === false || !!S.session;   // no machine yet: nothing to connect to
@@ -70,24 +70,32 @@ async function api(path, opt) {
 const postJson = (p, b) => api(p, { method: "POST", headers: { "Content-Type": "application/json" },
                                     body: JSON.stringify(b || {}) });
 
+let drawn = "";
 function fillSelect() {
   const sel = $("mSel");
-  sel.innerHTML = "";
   if (!S.machines.length) {
     sel.innerHTML = `<option value="">${L("אין מחשבים ברשימה", "No computers in the list")}</option>`;
+    paintMachine();
     return;
   }
-  for (const m of S.machines) {
-    const o = document.createElement("option");
-    o.value = m.id;
-    const st = stateLabel(m);
-    o.textContent = `${m.label || m.host} — ${st.he}`;
-    sel.appendChild(o);
+  const said = S.machines.map((m) => [m.id, `${m.label || m.host} — ${stateLabel(m).he}`]);
+  if (JSON.stringify(said) !== drawn) {                      // the list may be open under a finger: untouched when it says the same
+    drawn = JSON.stringify(said);
+    sel.innerHTML = "";
+    for (const [id, words] of said) {
+      const o = document.createElement("option");
+      o.value = id;
+      o.textContent = words;
+      sel.appendChild(o);
+    }
   }
   const want = S.machine && S.machines.some((m) => m.id === S.machine.id) ? S.machine.id
     : (S.machines.find((m) => m.ok) || S.machines[0]).id;
   sel.value = want;
-  pick(want);
+  if (!S.machine || S.machine.id !== want) return pick(want);
+  // the same machine, said again (the whole list came after the last one): its terminal, open or opening, goes on
+  S.machine = S.machines.find((m) => m.id === want);
+  if (!S.opening) paintMachine();
 }
 
 function pick(id) {
@@ -97,31 +105,48 @@ function pick(id) {
   paintMachine();
 }
 
-async function loadMachines() {
-  // `probe=0`: the screen opens in a fraction of a second even when a machine far away does not answer; each row's
-  // state is the probe cache's. Mapped here as apps/terminal's server did before the screen moved.
+async function loadMachines(show) {
+  // `last=1`: every row as it was last said, at once — the list itself waits for the slowest linked office, 4 s when
+  // one is asleep (DGO-2989). It is asked for beside it, and drawn over it when it comes.
+  let whole = false;
+  api("api/computers?probe=0&last=1").then((r) => { if (!whole && r.ok && (r.d.computers || []).length) show(r.d); });
+  // `probe=0`: no machine is asked, so one far away that does not answer holds nothing; each row's state is the
+  // probe cache's.
   const r = await api("api/computers?probe=0");
+  whole = true;
   if (!r.ok) {
     // escaped: through the door this sentence is another office's computers' (the page runs on the console's origin)
     alertBox("bad", `<b>${L("רשימת המחשבים לא נטענה.", "The list of computers did not load.")}</b> ${esc((r.d && r.d.error) || "")}`);
+    if (!S.machines.length) paintMachine();
     return;
   }
-  S.machines = (r.d.computers || []).map((c) => ({
+  show(r.d);
+}
+
+/** A list of machines as computers answers it → the picker. Mapped here as apps/terminal's server did before the screen moved. */
+function takeMachines(d) {
+  const at = S.machine;
+  S.machines = (d.computers || []).map((c) => ({
     id: c.id, label: c.label || c.host, host: c.host, user: c.user, port: c.port, state: c.state,
     ok: !!c.ok, builtin: !!c.builtin, note: c.note || "", reason: c.reason || "", action: c.action || "",
     ssh: c.state !== "no_ssh",
     // a machine of a linked office whose app is older than `shell` cannot take a terminal: said, not offered
     shell: c.remote ? (c.remote.shell ?? null) : null,
   }));
-  if (r.d.office_key && r.d.office_key.fingerprint) S.last = r.d.office_key.fingerprint;
+  // the machine that is chosen stays the one chosen, though its office did not answer this time: a press on «התחברות»
+  // must not go to another machine than the one a person read
+  if (at && !S.machines.some((m) => m.id === at.id)) {
+    S.machines.push(S.session || S.opening ? at : Object.assign({}, at, { ok: false, state: "" }));
+  }
+  if (d.office_key && d.office_key.fingerprint) S.last = d.office_key.fingerprint;
   // WHOSE MACHINES THESE ARE — and which sharing office did not answer. Without it a link that
   // blipped simply removes a peer's machines from the picker, which reads as "sharing was withdrawn"
   // (apps/computers draws the same line, for the same reason).
-  const shared = (r.d.shared_from || []).map((s) =>
+  const shared = (d.shared_from || []).map((s) =>
     (s.ok === false ? `${s.label} (${s.why || L("אין תשובה", "no answer")})` : s.label));
   const sub = $("ttSub");
   if (sub) {
-    sub.textContent = L("שורת פקודה על מחשבי הלשכה", "A command line on the office's computers")
+    sub.textContent = L("שורת פקודה על מחשבי הלשכה", "A command line on the DGO's computers")
       + (shared.length ? ` · ${L("משותף עם", "shared with")} ${shared.join(" · ")}` : "");
   }
   fillSelect();
@@ -185,12 +210,14 @@ async function connect() {
   }
   const btn = $("btnConn");
   btn.disabled = true; btn.textContent = L("מתחבר…", "Connecting…");
+  S.opening = true;
   const term = makeTerm();
   term.reset();
   // said on the hint line only: paintMachine() here, before the session exists, would put «אין טרמינל פתוח» over
   // the terminal just mounted (seen in the DGO-1800 demo)
   $("mHint").textContent = L("מתחבר…", "Connecting…");
   const r = await postJson(shellUrl(S.machine.id), { cols: term.cols, rows: term.rows });
+  S.opening = false;
   btn.disabled = false; btn.textContent = L("התחברות", "Connect");
   if (!r.ok) {
     S.session = null; S.alive = false;
@@ -320,11 +347,12 @@ $("mSel").addEventListener("change", (e) => pick(e.target.value));
 
 (async function boot() {
   const want = new URLSearchParams(location.search).get("machine");
-  await loadMachines();
-  if (want) {
-    const sel = $("mSel");
-    if (S.machines.some((m) => m.id === want)) { sel.value = want; pick(want); connect(); }
-  } else {
-    paintMachine();
-  }
+  let went = false;                                          // once: the list is drawn twice
+  await loadMachines((d) => {
+    takeMachines(d);
+    if (want && !went && !S.session && !S.opening && S.machines.some((m) => m.id === want)) {
+      went = true;
+      $("mSel").value = want; pick(want); connect();
+    }
+  });
 })();

@@ -3,9 +3,9 @@ package il.co.digitaloffice.app;
 import java.util.Locale;
 
 /**
- * Which pages get the camera (DGO-3799): this DGO's own, and no other. Plain Java, no Android class, so its test
- * runs with javac alone (CameraOriginsTest); OfficeActivity.camera() asks it with the parts of the page's origin and
- * of the address the screen was opened on.
+ * Which pages get the camera (DGO-3799) and the microphone (DGO-4247): this DGO's own, and no other without the owner's
+ * yes. Plain Java, no Android class, so its test runs with javac alone (CameraOriginsTest); OfficeActivity.media() asks
+ * it with the parts of the page's origin and of the address the screen was opened on.
  *
  * <ul>
  *   <li>The phone's own core: any {@code *.localhost} at the core's port, 8080, over http or https — the WebView
@@ -32,6 +32,20 @@ final class CameraOrigins {
     static final String LINKED = ".console.localhost";
 
     private CameraOrigins() {
+    }
+
+    /**
+     * The name of a page under the phone's console host, or null when it is not one (DGO-4247): {@code hear.vps1} for
+     * http://hear.vps1.console.localhost:8080, an app of an office the phone is linked to, and {@code n8n} for a tile
+     * of the phone's own (packaging/dgo native_test: «its console tile's own host»). Only the phone's own core serves
+     * those names, the linked ones only for the offices the owner linked. Such a page is not {@link #ours}, and
+     * OfficeActivity asks the owner before it gets the camera or the microphone, as a browser asks for each site.
+     */
+    static String nested(String scheme, String host, int port) {
+        if (host == null || port != CORE_PORT || !("http".equals(scheme) || "https".equals(scheme))) return null;
+        String h = host.toLowerCase(Locale.ROOT);
+        if (!h.endsWith(LINKED) || h.length() == LINKED.length()) return null;
+        return h.substring(0, h.length() - LINKED.length());
     }
 
     static boolean ours(String scheme, String host, int port, String openedScheme, String openedHost) {

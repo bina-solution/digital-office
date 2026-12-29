@@ -30,7 +30,7 @@ if _on forward-auth && ! _on authentik; then IDENTITY=forward-auth; fi
 OVR='BUSINESS_NAME|DEPLOYMENT_NAME|DEPLOYMENT_DOMAIN|DEV_DOMAIN|AUTH_EXTERNAL_URL|AUTH_PROTOCOL|AUTHENTIK_SECRET_KEY|AUTHENTIK_POSTGRES_PASSWORD|AUTHENTIK_BOOTSTRAP_USER|AUTHENTIK_BOOTSTRAP_PASSWORD|AUTHENTIK_BOOTSTRAP_TOKEN|AUTHENTIK_BOOTSTRAP_EMAIL|POSTGRES_PASSWORD|REDIS_PASSWORD|N8N_USER_MANAGEMENT_JWT_SECRET|N8N_ENCRYPTION_KEY|N8N_OWNER_EMAIL|N8N_OWNER_PASSWORD|N8N_RUNNERS_AUTH_TOKEN|N8N_SECURE_COOKIE|GLITCHTIP_SECRET_KEY|GLITCHTIP_DB_PASSWORD|GLITCHTIP_ENABLE_ORG_CREATION|GLITCHTIP_ADMIN_EMAIL|GLITCHTIP_ADMIN_PASSWORD|PORTAINER_ADMIN_PASSWORD|BROWSER42_MCP_TOKEN|BROWSER42_VNC_PASSWORD|DRIVE_BACKEND|GMAIL_BACKEND|GMAIL_IMAP_MODE|LOCALMAIL_USER|LOCALMAIL_PW|SUPABASE_JWT_SECRET|SUPABASE_ANON_KEY|SUPABASE_SERVICE_KEY|SUPABASE_DB_PASSWORD|SUPABASE_DASHBOARD_PASSWORD|SUPABASE_COOKIE_KEY|PLANE_DB_PASSWORD|PLANE_S3_SECRET_KEY|PLANE_OWNER_EMAIL|PLANE_OWNER_PASSWORD|PLANE_OWNER_FIRSTNAME|PLANE_OWNER_LASTNAME|PERFORMANCE_PROFILE|INCOMING_DOCS_SUPABASE_URL|APITOOLS_DB_HOST|FORWARD_AUTH_SECRET|DGO_IDENTITY|CHAT_AUTH_PASS|BS_WEBHOOK_PASS|N8N_WEBHOOK_PASS|SETTINGS_AUTH_PASS|MCP_AUTH_TOKEN|AGENT_RUNNER_TOKEN|DISPATCHER_TOKEN|N8N_API_KEY|CONNECTIONS_ROOT_KEY|OPENHANDS_JWT_SECRET'
 # OVR is every key the block's echo lines write (the *_BASE_URL/*_ROOT_URL/FORGE_* lines it derives
 # have filters of their own): .env.ex's line for it is dropped, or the key is in .env twice
-# and a reader that takes the FIRST line (perf-profile-apply) gets the template's empty value. 5b663f1d
+# and a reader that takes the FIRST line (perf-profile-apply did, until DGO-4102) gets the template's empty value. 5b663f1d
 # put PERFORMANCE_PROFILE= in .env.ex, and from then on no .env made here applied its profile — the
 # phone's machine ran every native CPU cap and 10 s probes under emulation (DGO-1084). Checked below.
 {
@@ -178,7 +178,9 @@ if [ -n "${OFFICE_DOMAIN:-}" ]; then echo "LOCALMAIL_PW=$(rnd)"; else echo "LOCA
   # so a fresh instance is unusable until an admin exists: the hook creates one from these values on
   # the first `dgo run`, which is what makes Plane work out of the box like every other app here.
   # The email is the same human as everywhere else, so it defaults to n8n's owner.
-  echo "PLANE_OWNER_EMAIL=${ADMIN:-person5@example.com}"
+  # no domain = left empty: Plane gives its owner the office's own address. An example written here was refused
+  # there, and a local office's Plane had no workspace and no account for anybody (DGO-4552).
+  echo "PLANE_OWNER_EMAIL=${ADMIN}"
   echo "PLANE_OWNER_PASSWORD=Pl$(rnd)9X"
   echo "PLANE_OWNER_FIRSTNAME=${ADMIN:+Admin}"
   echo "PLANE_OWNER_LASTNAME="

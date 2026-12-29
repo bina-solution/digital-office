@@ -332,7 +332,7 @@ func (l *Links) catalog(office string) http.Handler {
 			apps = append(apps, map[string]any{
 				"alias": a.Alias, "app": a.ID, "title": a.Title, "icon": a.Icon, "group": a.Group,
 				"desc": a.Desc, "desc_en": a.DescEn, "order": a.Order, "port": DoorBase + l.slotOf(office),
-				"module": map[string]string{"kind": "embedded", "path": "/a/" + a.Alias + "/"},
+				"module": map[string]string{"kind": "embedded", "path": "/a/" + a.Alias + "/", "id": a.Alias},
 				"health": "/healthz", "host": a.Alias + ".localhost",
 			})
 		}

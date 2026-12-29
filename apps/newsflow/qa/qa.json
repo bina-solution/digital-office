@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {"run": "test_efficiency.py", "he": "איסוף החדשות לא מבזבז משאבים"},
+    {"run": "test_headlines.py", "he": "כותרת היא כותרת, לא טקסט של כפתורים"},
+    {"run": "test_host_floor.py", "he": "איסוף החדשות מחכה כשהמחשב עמוס"},
+    {"run": "test_runner_token.py", "he": "איסוף החדשות מזדהה מול הדפדפן"},
+    {"run": "test_speech_tab.py", "he": "חדשות על קול ודיבור מרוכזות בלשונית אחת"}
+  ]
+}

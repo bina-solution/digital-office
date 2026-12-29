@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#: flow — the app's events (document prepared, issued, refused, with no answer), the last 10 and then live:  ./dgo morning flow [-n N] [--once] [--json]
+# The app's stream on the DGO's event stream (flow.v1): the platform's reader, for `dgo:flow:docs-morning-api-client`.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "${SCRIPT_DIR}/../../../platform-base/redis/hooks/flow" docs-morning-api-client "$@"

@@ -14,8 +14,21 @@
 #   ./dgo project-pln tasks new DGO "name" [--comment "description" | --comment @<file>] [--priority high]
 #   ./dgo project-pln tasks edit DGO-12 [--name "…"] [--priority p] [--comment "new description" | --comment @<file>]
 #   ./dgo project-pln tasks rm DGO-12 --comment "why"         # cancelled with its reason, never deleted
-#   …add `--as azaria` to act as that office agent (its own vault account).
+#   ./dgo project-pln tasks park DGO-12 --comment "why"       # out of «started», back to the queue
+#   ./dgo project-pln tasks label|unlabel DGO-12 <label>[,<label>…]
+#   ./dgo project-pln tasks link DGO-12 DGO-13 [EXF-2 …]      # related, both ways
+#   ./dgo project-pln tasks module DGO-12 "<module name>"     # into an existing module of its project
+#   ./dgo project-pln tasks batch @<actions.jsonl>            # one JSON object per line: {"verb","ref","comment"?,"words"?[]};
+#                                                              # verb is one of done|start|comment|take|label|unlabel|module|link|rm|park
+#   ./dgo project-pln tasks item new|edit|rm …                # the same as `new|edit|rm` (the noun of `dgo <app> <noun> <verb>`)
+#   ./dgo project-pln tasks flush                              # send what a lost link kept waiting, now
+#   …`new` takes --module "<name>"; add `--as azaria` to act as that office agent (its own vault account).
+#   `new` and `edit` take --due YYYY-MM-DD, the day it is due: «יומן» shows it (`edit … --due none` takes it off).
+#   A priority is changed with `edit DGO-12 --priority urgent|high|medium|low|none` (there is no `priority` verb).
 set -uo pipefail
+# `--help`, and a run with no arguments, print this whole header (DGO-4077: the help printed one line, no verb of it,
+# and a session that guessed `tasks priority` was told «unknown verb … see --help» and filed that none can change one).
+usage() { sed -n '2,/^set -uo pipefail/{/^set -uo pipefail/d;s/^#: \{0,1\}//;s/^# \{0,1\}//;p;}' "${BASH_SOURCE[0]}"; }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"   # say, colors, dcx, read_env
@@ -25,13 +38,14 @@ APP_DIR="${REPO_ROOT}/apps/project-pln"
 APPLIER="${APP_DIR}/tasks.py"
 AS_SLUG=""
 PASSTHRU=()
+[ "${1:-}" = help ] && { usage; exit 0; }   # as the first word only: «help» later on is a word of a comment or a name
 for a in "$@"; do
   case "${a}" in
-    -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) PASSTHRU+=("${a}") ;;
   esac
 done
-[ ${#PASSTHRU[@]} -gt 0 ] || { sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 2; }
+[ ${#PASSTHRU[@]} -gt 0 ] || { usage; exit 2; }
 # `-F <file>` is `--comment @<file>`: it is how `./dgo agent new -F` takes a file, so agents type it here too. It went
 # in as the words «-F <path>» and answered «commented» — five reports lost on 2026-12-17 alone (DGO-3486, DGO-3572 ×3,
 # DGO-3530; issues/tasks-comment-posts-a-short-flag-and-its-file-path-as-the-comment.yaml). A missing file is refused,
@@ -62,7 +76,7 @@ if [ "${V0}" = new ] && [ -z "${PLN_OUTBOX_REPLAY:-}" ]; then
     if [ -n "${skip}" ]; then skip=""; continue; fi
     case "${PASSTHRU[$i]}" in
       --comment) HAS_C=1; skip=1 ;;
-      --project|--assignee|--state|--as|--name|--priority) skip=1 ;;
+      --project|--assignee|--state|--as|--name|--priority|--module|--due) skip=1 ;;   # --module: tasks.py's, DGO-3753
       --*) ;;
       *) POS+=("${i}") ;;
     esac
@@ -113,7 +127,7 @@ if [ "${ARGS[0]:-}" = comment ]; then
     [ "${i}" -ge 1 ] || continue
     if [ -n "${skip}" ]; then skip=""; continue; fi
     case "${ARGS[$i]}" in
-      --project|--assignee|--state|--comment|--as|--name|--priority) skip=1 ;;
+      --project|--assignee|--state|--comment|--as|--name|--priority|--module|--due) skip=1 ;;
       --*) ;;
       *) POS+=("${i}") ;;
     esac
@@ -362,8 +376,10 @@ RC=$?
 grep -v '^\[project-pln\]' "${OUT}" >"${OUT}.json"
 # A write that died on the NETWORK is no different from one that found no path a second ago: the words
 # are kept instead of lost. A refusal FROM Plane (401/404/500) is an answer, and is reported as it always
-# was — only "we could not talk to it" is queued.
-if [ "${RC}" -ne 0 ] && [ "${WRITES}" = 1 ] && [ -z "${PLN_OUTBOX_REPLAY:-}" ] \
+# was — only "we could not talk to it" is queued. Exit 4, 6 and 7 are answers whatever words they carry (tasks.py
+# ANSWERED_REFUSED, the language's refusal, the command's own words): `new --module` whose item was made but whose placement timed out exits 4
+# with «timed out» in its line, and a queued replay would make a twin of the item (DGO-3753's second reader).
+if [ "${RC}" -ne 0 ] && [ "${RC}" -ne 4 ] && [ "${RC}" -ne 6 ] && [ "${RC}" -ne 7 ] && [ "${WRITES}" = 1 ] && [ -z "${PLN_OUTBOX_REPLAY:-}" ] \
    && grep -qiE 'urlerror|gave up|connection refused|timed out|name or service not known' "${OUT}"; then
   N="$(obx queue --verb "${VERB}" ${COPY_FILES[@]+"${COPY_FILES[@]}"} -- "${TYPED[@]}")"
   say "${cy}[project-pln] Plane לא ענה — הכתיבה נשמרה, ותישלח כשתהיה דרך: בתור, ${N} ממתין${c0}"

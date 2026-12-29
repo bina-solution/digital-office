@@ -203,7 +203,7 @@ func apps(v any, up bool) []map[string]any {
 	out := []map[string]any{}
 	for _, e := range list {
 		a, _ := e.(map[string]any)
-		if a == nil {
+		if tile, said := a["tile"].(bool); a == nil || said && !tile { // no tile of its own: its screen is inside another app
 			continue
 		}
 		out = append(out, map[string]any{"alias": a["alias"], "app": a["app"], "title": a["title"], "icon": a["icon"], "desc": a["desc"],

@@ -58,9 +58,22 @@ REPO = os.environ.get("MEET_VERIFY_REPO") or os.path.abspath(os.path.join(HERE, 
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "scripts"))
 from shared_network import office_network  # noqa: E402
 USER, USER_NAME = "meet-verify", "בדיקת שיחה"
-SENDER = "פגישות לשכה"                      # mod_meet_silent_mic's sender
-CAPTIONER = "כתוביות"                       # the recorder's captions
+# the senders in the DGO's two languages (prosody/meet_language.lib.lua)
+SENDER = ("פגישות לשכה", "DGO Meetings")    # mod_meet_silent_mic's sender
+CAPTIONER = ("כתוביות", "Captions")         # the recorder's captions
+# what the guard says on an English DGO, beside the Hebrew words the checks below look for
+GUARD_EN = {"You have no working microphone": "אין לך מיקרופון פעיל", "has no working microphone": "אין מיקרופון פעיל",
+            "Your voice reaches the meeting.": "✅ הקול שלך מגיע לפגישה",
+            "no audio has arrived since you joined": "הקול שלך לא מגיע לפגישה מאז ההצטרפות שניות",
+            "Your voice stopped reaching the meeting": "הקול שלך לא מגיע לפגישה שניות",
+            "voice has not reached the meeting": "לא מגיע לפגישה", "voice is not reaching the meeting": "לא מגיע לפגישה"}
 GUEST_NAME = "Verify No Mic"
+
+
+def in_hebrew(text):
+    """An English line of the guard, with the Hebrew words the checks look for beside it; any other text as it is."""
+    text = text or ""
+    return text + "".join(f" [{he}]" for en, he in GUARD_EN.items() if en in text)
 
 
 # ── small tools ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -621,10 +634,10 @@ def main():
 
     # ── 5. the silent-mic guard ─────────────────────────────────────────────────────────────────────────────────
     def lines_of(v, sender):
-        return sorted(((x.get("t") or 0) / 1000.0, x.get("text") or "") for x in (v.get("chat") or {}).values() if x.get("from") == sender)
+        return sorted(((x.get("t") or 0) / 1000.0, in_hebrew(x.get("text"))) for x in (v.get("chat") or {}).values() if x.get("from") in sender)
 
     def popped(v, needle):
-        return [n for n in (v.get("notes") or {}).values() if needle in (n.get("text") or "")]
+        return [n for n in (v.get("notes") or {}).values() if needle in in_hebrew(n.get("text"))]
 
     host_guard, guest_guard = lines_of(hv, SENDER), lines_of(gv, SENDER)
     rep.facts["guard"] = {"host": host_guard, "guest": guest_guard}
@@ -644,7 +657,7 @@ def main():
     unm = T.get("host_unmuted") or next((t for t, x in host_guard if "✅ הקול שלך מגיע לפגישה" in x), None)
     if args.silent:
         never = [(t, x) for t, x in host_guard if "מאז ההצטרפות" in x and "הקול שלך" in x]
-        pop = [n for n in (hv.get("notes") or {}).values() if "מאז ההצטרפות" in (n.get("text") or "")]
+        pop = [n for n in (hv.get("notes") or {}).values() if "מאז ההצטרפות" in in_hebrew(n.get("text"))]
         rep.add("mic.never-heard", bool(never) and bool(pop), "the host whose open microphone gives nothing is told, as a pop-up",
                 f"{round(never[0][0] - T['host_joined'], 1)} s after joining; pop-up {'yes' if pop else 'NO'}" if never else "never told")
         unm = None                                                # no speech: the speaking checks below do not apply
@@ -657,7 +670,7 @@ def main():
                 (false_alarm + nomic_host)[0][:120] if (false_alarm or nomic_host) else f"{said:.0f} s of speech, no warning")
         gone = [(t, x) for t, x in host_guard if t > speech_end and "לא מגיע לפגישה" in x and "שניות" in x and "הקול שלך" in x]
         gone_pop = popped(hv, "לא מגיע לפגישה")
-        gone_pop = [n for n in gone_pop if "הקול שלך" in (n.get("text") or "") and (n.get("t") or 0) / 1000.0 > speech_end]
+        gone_pop = [n for n in gone_pop if "הקול שלך" in in_hebrew(n.get("text")) and (n.get("t") or 0) / 1000.0 > speech_end]
         others = [x for t, x in guest_guard if t > speech_end and USER_NAME in x and "לא מגיע" in x]
         if T.get("host_left") and T["host_left"] - speech_end < 40:
             rep.add("mic.silent-quiet", None, "the host's microphone went silent: told quietly, to the host only",
@@ -694,7 +707,7 @@ def main():
     # ── 7. the transcripts, the MEET item, meet-flow, Drive — they take minutes ───────────────────────────────
     deadline = time.time() + args.wait
     jobs, item, body, flow_row, flow_doc, drive_names, flow_txt, drive_folder = {}, None, "", None, None, [], "", None
-    flow_link = [x for _, x in lines_of(hv, "הקלטה") + lines_of(hv, "פגישות") if "meet-flow" in x] + \
+    flow_link = [x for _, x in lines_of(hv, ("הקלטה", "Recording", "פגישות", "Meetings")) if "meet-flow" in x] + \
                 [x.get("text") for x in (hv.get("chat") or {}).values() if "meet-flow" in (x.get("text") or "")]
     rep.add("flow.link", bool(flow_link), "the room was told where its meet-flow is", (flow_link[0] or "")[:140] if flow_link else "no link line in the room's chat")
     last_item_look = 0.0
@@ -762,7 +775,7 @@ def main():
                 drive_names, drive_folder = d.get("names") or [], d.get("folder")
             except ValueError:
                 drive_folder = None
-        want_drive = [n for n in drive_names if n.endswith((".mp4", ".ogg")) or n.startswith(("תמלול", "כתוביות"))]
+        want_drive = [n for n in drive_names if n.endswith((".mp4", ".ogg")) or n.startswith(("תמלול", "כתוביות", "Transcript", "Captions"))]
         done = (len([j for j in jobs.values() if j.get("status") == "completed"]) >= 2 and body and "faster-whisper" in body
                 and flow_txt and len(want_drive) >= 4) or (args.silent and item is not None and len(want_drive) >= 2)
         if done:
@@ -831,7 +844,7 @@ def main():
     else:
         rep.add("flow.list", False, "«פגישות» lists the meeting", "not in /flow/api/meetings" + ("" if door.pid else " (no trusted peer to ask through)"))
     need = {"the video": any(n.endswith(".mp4") for n in drive_names), "the sound": any(n.endswith(".ogg") for n in drive_names),
-            "the transcript": any(n.startswith("תמלול") for n in drive_names), "the subtitles": any(n.startswith("כתוביות") for n in drive_names)}
+            "the transcript": any(n.startswith(("תמלול", "Transcript")) for n in drive_names), "the subtitles": any(n.startswith(("כתוביות", "Captions")) for n in drive_names)}
     rep.add("drive.folder", all(need.values()), "Drive «פגישות» holds the meeting's folder",
             ", ".join(f"{k} {'✓' if v else '✗'}" for k, v in need.items()))
     return finish(rep, out, tl, {"room": room, "since": since, "facts": rep.facts})

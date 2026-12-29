@@ -1,6 +1,6 @@
 ---
 title: Agent
-description: What the office's agent, «Bina», is — how it learns every app, how you talk to it, where its tasks are, and why you check what it did and not what it said.
+description: What the office's agent, «Azaria», is — how it learns every app, how you talk to it, where its tasks are, and why you check what it did and not what it said.
 ---
 
 ## The problem
@@ -41,6 +41,6 @@ The agent's answer is text. What it did, you check in the system itself: in the 
 
 ## Going further
 
-- [Ask Bina](/en/use/ask-bina)
+- [Ask Azaria](/en/use/ask-bina)
 - [App](/en/concepts/app)
 - [The concepts](/en/concepts)

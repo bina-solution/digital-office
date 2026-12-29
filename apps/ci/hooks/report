@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: report — write data/ci/report.json, everything the screen draws (pull writes it too; this one re-measures without asking GitHub):  ./dgo ci report [--json]
+# The engine is apps/ci/ci.py (DGO-3855): it reads, and runs nothing. The screen's container reads only that file.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+# npath: this path is handed to a NATIVE python3, so a Windows host needs its own form of it (G10)
+exec python3 "$(npath "${SCRIPT_DIR}/../ci.py")" report "$@"

@@ -41,6 +41,7 @@ from imapclient import IMAPClient
 # attachment name/mime/size out of BODYSTRUCTURE exactly the way the Gmail backend does, and a
 # second BODYSTRUCTURE walker is a second place for the two backends' `attachments` to disagree.
 from app import imap_since_date, decode_part, _bs_leaves
+import label_language
 import snippets
 
 _START = time.time()
@@ -85,7 +86,7 @@ _u = os.environ.get("LOCALMAIL_USER", "indox")
 # which is right on a laptop and wrong on every real deployment — and wrong in the most confusing
 # possible way, because BOTH halves looked correct in isolation:
 #
-#   mailserver-init provisioned  person40@example.com   (it appends MAIL_DOMAIN)
+#   mailserver-init provisioned  person45@example.com   (it appends MAIL_DOMAIN)
 #   this backend logged in as    indox@local.test                          (it appended local.test)
 #
 # so a freshly deployed company got `[AUTHENTICATIONFAILED] Authentication failed` against a mailbox
@@ -285,6 +286,7 @@ def _decode_atoms(reg_path, flags):
     here means "no flags", not "not asked".
     """
     reg = _load_reg(reg_path)
+    twins = label_language.view()[0]        # a label the product wrote is read in the office's language (DGO-3868)
     out, seen = [], False
     for f in flags or ():
         f = f.decode() if isinstance(f, (bytes, bytearray)) else str(f)
@@ -295,7 +297,10 @@ def _decode_atoms(reg_path, flags):
             elif low == "\\flagged":
                 out.append("STARRED")
             continue                        # \Recent, \Answered, \Draft, \Deleted: no API meaning
-        out.append(reg.get(f, f))
+        name = reg.get(f, f)
+        name = twins.get(name, name)
+        if name not in out:                 # a message may carry a label's atom in both languages
+            out.append(name)
     if not seen:
         out.append("UNREAD")
     return out
@@ -333,7 +338,13 @@ def _resolve_atoms(reg_path, name):
     if name.upper() in SYSTEM:
         return [name.upper()]
     reg = _load_reg(reg_path)
-    hits = [a for a, rname in reg.items() if rname == name or _gmail_form(rname) == name]
+    # «labels-processed» finds what was stamped «תוויות-טופל» before the DGO's language changed, and the other way
+    twins = {_gmail_form(old): _gmail_form(new) for old, new in label_language.view()[0].items()}
+    asked = _gmail_form(name)
+    asked = twins.get(asked) or (asked if asked in twins.values() else None)
+    hits = [a for a, rname in reg.items()
+            if rname == name or _gmail_form(rname) == name
+            or (asked and twins.get(_gmail_form(rname), _gmail_form(rname)) == asked)]
     return hits or [_atom(name)]
 
 
@@ -500,7 +511,7 @@ class BadMessageId(ValueError):
     """`id`/`ids` was not a message id. Carries the offending value so the caller can be fixed.
 
     MEASURED 2026-08-06: the live pipeline called POST /labels/add with
-    {"id": "person43@example.com", "labelIds": ["אינדוקס - חשבונית נשמרה"]} — a MAILBOX ADDRESS
+    {"id": "person48@example.com", "labelIds": ["אינדוקס - חשבונית נשמרה"]} — a MAILBOX ADDRESS
     where a hex message id belongs (`incoming_documents.SOURCE_ID` holds the sender address on 2,298
     GMAIL rows). `int(addr, 16)` raised a bare ValueError, Flask answered 500 with its default HTML
     page ("the server is overloaded or there is an error in the application"), and the defect was
@@ -1135,6 +1146,9 @@ class LocalBackend:
         _kw_raw, sys_flags = _split_flag_labels(raw)
         labels = [_reg_label(self.reg_path, l) for l in _kw_raw]
         labels = [l for l in labels if l and l not in SYSTEM]
+        # …and the atom of the same label in the other language, or it would still be read on the message
+        same = {n for l in _kw_raw for n in label_language.also(str(l).strip().strip('"'))}
+        labels += [a for a, n in _load_reg(self.reg_path).items() if n in same and a not in labels]
         labels += sys_flags
         try:
             uids = _uid_of(b)
@@ -1145,7 +1159,9 @@ class LocalBackend:
             c.select_folder("INBOX")
             if uids and labels:
                 c.remove_flags(uids, labels)
-                self._mirror_remove(c, uids, _human_labels(b))
+                held = set(_load_reg(self.reg_path).values())
+                self._mirror_remove(c, uids, [x for l in _human_labels(b) for x in label_language.also(l)
+                                              if x == l or x in held])
             # …and removing UNREAD is SETTING \Seen. This is what "open a message" writes.
             if uids and _wants_unread(raw):
                 c.add_flags(uids, [_SEEN])
@@ -1155,7 +1171,18 @@ class LocalBackend:
 
     def labels_list(self):
         reg = _load_reg(self.reg_path)
-        return {"labels": sorted(set(reg.values())) + sorted(SYSTEM)}
+        twins, idle = label_language.view()
+        unused = {a for a, n in reg.items() if n in idle}
+        if unused:
+            try:
+                with self._lock:
+                    c = self._conn()
+                    c.select_folder("INBOX")
+                    unused = {a for a in unused if not c.search(["KEYWORD", a])}
+            except Exception as e:                  # the list never needed the mailbox: it is whole without it
+                self._warn("labels: %s — INDOX's labels are listed uncounted", e)
+                unused = set()
+        return {"labels": sorted({twins.get(n, n) for a, n in reg.items() if a not in unused}) + sorted(SYSTEM)}
 
     def labels_rename(self, b):
         """{from, to} — show the SAME label (same keyword atom, same tagged mail) under another name.
@@ -1172,19 +1199,20 @@ class LocalBackend:
         if dst.upper() in SYSTEM or dst.upper() in FLAG_LABELS:
             return {"ok": False, "error": f"{dst!r} is a system label"}, 400
         reg = _load_reg(self.reg_path)
-        atom = _atom(src)
-        hit = next((a for a, n in reg.items() if n == src), None)
-        if hit:
-            atom = hit
+        names = label_language.also(src)            # what the screen shows as `src` may be registered in the other language
+        hits = sorted((a for a, n in reg.items() if n in names), key=lambda a: reg[a] != src)
+        atom = hits[0] if hits else _atom(src)
         reg = dict(reg)
-        reg[atom] = dst
+        for a in hits or [atom]:
+            reg[a] = dst
         _save_reg(self.reg_path, reg)
         moved = False
         with self._lock:
             c = self._conn()
             try:
-                if c.folder_exists(src):
-                    c.rename_folder(src, dst)
+                folder = next((n for n in sorted(names, key=lambda n: n != src) if c.folder_exists(n)), None)
+                if folder and folder != dst:
+                    c.rename_folder(folder, dst)
                     moved = True
             except Exception as e:
                 self._warn("labels_rename: folder %r -> %r failed: %s", src, dst, e)

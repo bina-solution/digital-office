@@ -275,6 +275,26 @@ class SurvivingTests(unittest.TestCase):
                 self.assertEqual(MODULE.restore_tabs(browser), 1)
             self.assertEqual(json.loads(path.read_text())["urls"], ["https://two.example/"])
 
+    def test_a_restore_opens_the_newest_up_to_the_cap_and_never_leaves_without_a_list(self):
+        """19 tabs reopened together are what choked the Chrome that had them (the HP, 2026-12-24, DGO-4212)."""
+        opened = []
+        pages = [types.SimpleNamespace(url="about:blank"), types.SimpleNamespace(url="https://9.example/")]
+        browser = types.SimpleNamespace(contexts=[types.SimpleNamespace(
+            pages=pages, new_page=lambda: types.SimpleNamespace(url="about:blank", goto=lambda u, **k: opened.append(u)))])
+        urls = [f"https://{n}.example/" for n in range(19)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path, before = Path(tmp) / "last-tabs.json", Path(tmp) / "last-tabs.before.json"
+            path.write_text(json.dumps({"saved_at": 1, "urls": urls}))
+            with patch.object(MODULE, "LAST_TABS", path), patch.object(MODULE, "BEFORE_TABS", before), \
+                    patch.object(MODULE, "MAX_TABS", 6):
+                self.assertEqual(MODULE.restore_tabs(browser), 4)
+                self.assertEqual(opened, urls[-4:])
+                self.assertEqual(json.loads(before.read_text())["urls"], urls)
+                self.assertEqual(json.loads(path.read_text())["urls"], ["https://9.example/"] + urls[-4:])
+                pages.extend(types.SimpleNamespace(url=u) for u in opened)      # …and a second one opens nothing more
+                self.assertEqual(MODULE.restore_tabs(browser), 0)
+                self.assertEqual(len(opened), 4)
+
     def test_the_watchdog_clock_is_armed_only_while_driver_work_runs(self):
         """A sweep in flight past SWEEP_TIMEOUT is a dead driver; the idle-sleep wait must never look
         like one (that wait is hours long and legitimate)."""
@@ -371,6 +391,218 @@ class ReaperGiveUpTests(unittest.TestCase):
             self.run_connect(tmp)
             self.assertEqual(self.run_connect(tmp, fails=False), "browser")
             self.assertFalse((Path(tmp) / ".reaper-gave-up").exists())
+
+
+class FakeChrome:
+    """The browser's websocket: pages by target id; the ones in `silent` never answer an evaluate."""
+
+    def __init__(self, pages, silent=()):
+        self.pages, self.silent, self.closed, self.out = dict(pages), set(silent), [], []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_a):
+        return False
+
+    def send(self, text):
+        m = json.loads(text)
+        n, method, params = m["id"], m["method"], m["params"]
+        if method == "Target.getTargets":
+            infos = [{"targetId": t, "type": "page", "url": u} for t, u in self.pages.items()]
+            result = {"targetInfos": infos + [{"targetId": "w", "type": "service_worker", "url": ""}]}
+        elif method == "Target.attachToTarget":
+            self.out.append({"method": "Target.attachedToTarget", "params": {}})      # an event is not an answer
+            result = {"sessionId": "s-" + params["targetId"]}
+        elif method == "Runtime.evaluate":
+            if m["sessionId"][2:] in self.silent:
+                return
+            result = {"result": {"value": 1}}
+        elif method == "Target.closeTarget":
+            self.closed.append(params["targetId"])
+            self.pages.pop(params["targetId"])
+            result = {"success": True}
+        self.out.append({"id": n, "result": result})
+
+    def recv(self, timeout=None):
+        if not self.out:
+            raise TimeoutError
+        return json.dumps(self.out.pop(0))
+
+
+class SilentPageTests(unittest.TestCase):
+    """One page that answers nobody keeps every playwright client out (the HP, 2026-12-24: four pages on a Cloudflare
+    challenge, every connect ended at its 120 s) — DGO-4212."""
+
+    PAGES = {"a": "https://a.example/", "b": "https://b.example/", "c": "https://c.example/?code=secret"}
+
+    def setUp(self):
+        MODULE._silent.clear()
+        self.addCleanup(MODULE._silent.clear)
+
+    def rounds(self, chrome, times, tmp, state=None, task=False, viewed=None):
+        activity = Path(tmp) / ".activity"
+        activity.mkdir(exist_ok=True)
+        if viewed is not None:
+            (activity / "viewer").touch()
+            MODULE.os.utime(activity / "viewer", (MODULE.time.time() - viewed,) * 2)
+        handoffs = Path(tmp) / "handoffs"
+        handoffs.mkdir(exist_ok=True)
+        if state:
+            (handoffs / "x.json").write_text(json.dumps({"state": state}))
+        client = types.ModuleType("websockets.sync.client")
+        client.connect = lambda *_a, **_k: chrome
+        said = types.SimpleNamespace(read=lambda *_a: b'{"webSocketDebuggerUrl": "ws://x/devtools/browser/1"}')
+
+        class Answer:
+            def __enter__(self):
+                return said
+
+            def __exit__(self, *_a):
+                return False
+
+        modules = {"websockets": types.ModuleType("websockets"), "websockets.sync": types.ModuleType("websockets.sync"),
+                   "websockets.sync.client": client}
+        with patch.dict("sys.modules", modules), patch.object(MODULE, "urlopen", lambda *_a, **_k: Answer()), \
+                patch.object(MODULE, "HANDOFFS_DIR", handoffs), patch.object(MODULE, "ACTIVITY_DIR", activity), \
+                patch.object(MODULE, "LAST_TABS", Path(tmp) / "last-tabs.json"), \
+                patch.object(MODULE, "live_task_exists", lambda: task):
+            return [MODULE.drop_silent_pages() for _ in range(times)]
+
+    def test_a_page_silent_after_two_failed_connects_is_closed_and_not_reopened(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "last-tabs.json").write_text(json.dumps({"urls": ["https://a.example/", "https://b.example/"]}))
+            chrome = FakeChrome(self.PAGES, silent={"b"})
+            self.assertEqual(self.rounds(chrome, 2, tmp), [0, 1])
+            self.assertEqual(chrome.closed, ["b"])
+            self.assertEqual(json.loads((Path(tmp) / "last-tabs.json").read_text())["urls"], ["https://a.example/"])
+
+    def test_the_tabs_are_written_down_while_no_connect_holds_and_nothing_listed_is_lost(self):
+        listed = [{"type": "page", "url": u} for u in ("https://a.example/", "about:blank", "https://a.example/",
+                                                        "https://b.example/cb?code=secret")] + [{"type": "iframe", "url": "https://x/"}]
+
+        class Answer:
+            def __enter__(self):
+                return types.SimpleNamespace(read=lambda: json.dumps(listed).encode())
+
+            def __exit__(self, *_a):
+                return False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            last = Path(tmp) / "last-tabs.json"
+            with patch.object(MODULE, "LAST_TABS", last), patch.object(MODULE, "urlopen", lambda *_a, **_k: Answer()):
+                MODULE.note_tabs()
+                self.assertEqual(json.loads(last.read_text())["urls"], ["https://b.example/cb", "https://a.example/"])
+                last.write_text('{"urls": ["https://kept.example/", "https://a.example/"]}')
+                MODULE.note_tabs()
+                self.assertEqual(json.loads(last.read_text())["urls"], ["https://kept.example/", "https://a.example/", "https://b.example/cb"])
+
+    def test_a_page_that_answers_the_second_time_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            chrome = FakeChrome(self.PAGES, silent={"b"})
+            self.rounds(chrome, 1, tmp)
+            chrome.silent = {"c"}
+            self.assertEqual(self.rounds(chrome, 1, tmp), [0])
+            self.assertEqual(chrome.closed, [])
+
+    def test_when_most_pages_are_silent_it_is_the_browser_and_none_is_closed(self):
+        for silent in (set(self.PAGES), {"a", "b"}):
+            with tempfile.TemporaryDirectory() as tmp:
+                chrome = FakeChrome(self.PAGES, silent=silent)
+                self.assertEqual(self.rounds(chrome, 4, tmp), [0, 0, 0, 0])
+                self.assertEqual(chrome.closed, [])
+
+    def test_a_live_view_keeps_every_page_and_an_old_one_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            chrome = FakeChrome(self.PAGES, silent={"b"})
+            self.assertEqual(self.rounds(chrome, 3, tmp, viewed=10), [0, 0, 0])
+            self.assertEqual(self.rounds(chrome, 2, tmp, viewed=600), [0, 1])
+
+    def test_a_driven_task_or_a_person_at_a_sign_in_keeps_every_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            chrome = FakeChrome(self.PAGES, silent={"b"})
+            self.assertEqual(self.rounds(chrome, 3, tmp, task=True), [0, 0, 0])
+            self.assertEqual(self.rounds(chrome, 3, tmp, state="needed"), [0, 0, 0])
+            self.assertEqual(self.rounds(chrome, 2, tmp, state="done"), [0, 1])
+
+    def test_a_connect_that_waited_asks_the_pages_and_one_refused_at_once_or_a_sleeping_browser_does_not(self):
+        for asleep, slow, expected in ((False, 0, 1), (True, 0, 0), (False, 60, 0)):
+            with tempfile.TemporaryDirectory() as tmp:
+                marker = Path(tmp) / ".sleeping"
+                answers, asked = [TimeoutError("x"), "browser"], []
+
+                def connect(*_a, _answers=answers, _asleep=asleep, _marker=marker, **_k):
+                    self.assertFalse(_marker.exists(), "a connect is a launch: never of a browser that sleeps")
+                    if _asleep:
+                        _marker.write_text("1")             # it was put to sleep while this connect waited
+                    said = _answers.pop(0)
+                    if isinstance(said, Exception):
+                        raise said
+                    return said
+
+                p = types.SimpleNamespace(chromium=types.SimpleNamespace(connect_over_cdp=connect))
+                with patch.object(MODULE, "GAVE_UP", Path(tmp) / "g"), patch.object(MODULE, "SLEEPING", Path(tmp) / ".sleeping"), \
+                        patch.object(MODULE, "SLEEP_REQUEST", Path(tmp) / ".sleep-request"), \
+                        patch.object(MODULE.time, "sleep", lambda s, m=marker: m.unlink(missing_ok=True) if s == 5 else None), \
+                        patch.object(MODULE, "SLOW_CONNECT_S", slow), patch.dict(MODULE._silent, {"b": 1}), \
+                        patch.object(MODULE, "note_tabs", lambda: None), \
+                        patch.object(MODULE, "drop_silent_pages", lambda: asked.append(1)):
+                    self.assertEqual(MODULE._connect(p), "browser")
+                    self.assertEqual(MODULE._silent, {})       # «in a row» ends with a connect that holds
+                self.assertEqual(len(asked), expected)
+
+
+class DifferentChromeTests(unittest.TestCase):
+    """A Chrome that restarted behind the websocket is connected to anew: on the old connection every sweep read the
+    dead one's pages (the HP, 2026-12-24: seven restarts, no tab closed, 19 against a cap of six) — DGO-4212."""
+
+    def drive(self, ids, sweeps, drop_after=0):
+        """main() with browsers «old» and «new»: → (which browser each sweep read, connects and closes in order)."""
+        class Stop(BaseException):
+            pass
+
+        order, dropped, swept, made = [], set(), [], ["old", "new"]
+
+        def connect(_p):
+            name = made.pop(0)
+            order.append(f"connect {name}")
+            return types.SimpleNamespace(name=name, contexts=[], close=lambda: order.append(f"close {name}"),
+                                         is_connected=lambda: name not in dropped)
+
+        def reap(b):
+            swept.append(b.name)
+            if len(swept) == drop_after:
+                dropped.add(b.name)
+            if len(swept) == sweeps:
+                raise Stop
+            return set()
+
+        api = types.ModuleType("playwright.sync_api")
+        api.sync_playwright = lambda: types.SimpleNamespace(start=lambda: None)
+        said = iter(ids)
+        nowhere = Path(tempfile.gettempdir()) / "no-such-marker"
+        with patch.dict("sys.modules", {"playwright": types.ModuleType("playwright"), "playwright.sync_api": api}), \
+                patch.object(MODULE, "_connect", connect), patch.object(MODULE, "reap", reap), \
+                patch.object(MODULE, "chrome_identity", lambda: next(said)), patch.object(MODULE, "restore_tabs", lambda _b: 0), \
+                patch.object(MODULE, "remove_dead_artifacts", lambda: 0), patch.object(MODULE, "load_lanes_closed", lambda: 0), \
+                patch.object(MODULE, "reconcile_lanes", lambda _s: None), patch.object(MODULE, "span_push", lambda _p: True), \
+                patch.object(MODULE, "idle_sleep_s", lambda: 0), patch.object(MODULE, "live_task_exists", lambda: False), \
+                patch.object(MODULE, "SLEEPING", nowhere), patch.object(MODULE, "SLEEP_REQUEST", nowhere), \
+                patch.object(MODULE.threading, "Thread", lambda **_k: types.SimpleNamespace(start=lambda: None)), \
+                patch.object(MODULE.time, "sleep", lambda _s: None):
+            with self.assertRaises(Stop):
+                MODULE.main()
+        return swept, order
+
+    def test_the_sweep_goes_on_with_a_connection_to_the_new_chrome(self):
+        swept, order = self.drive(["one", "two", "two", "two", "two"], sweeps=3)
+        self.assertEqual(swept, ["old", "new", "new"])      # one sweep sees the new id, the next one acts on it
+        self.assertEqual(order, ["connect old", "connect new", "close old"])
+
+    def test_a_dropped_connection_is_made_again_though_a_sweep_of_nothing_succeeds(self):
+        swept, order = self.drive(["one"] * 9, sweeps=3, drop_after=1)
+        self.assertEqual(swept, ["old", "new", "new"])
+        self.assertEqual(order, ["connect old", "connect new"])
 
 
 if __name__ == "__main__":

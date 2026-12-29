@@ -64,7 +64,7 @@
       const io = new IntersectionObserver((ents) => {
         if (!ents[0].isIntersecting) return;
         io.disconnect();
-        F.api("api/file/" + encodeURIComponent(it.id) + "/peaks?cached=1").then((r) => r.peaks || null).catch(() => null)
+        F.api("api/file/" + encodeURIComponent(it.id) + "/peaks?cached=1&" + F.contentMark(it)).then((r) => r.peaks || null).catch(() => null)
           .then((v) => { waves.set(it.id, { at: Date.now(), vals: v }); if (!off && v) setVals(v); });
       }, { rootMargin: "200px" });
       io.observe(el);

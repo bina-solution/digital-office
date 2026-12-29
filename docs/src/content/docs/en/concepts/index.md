@@ -56,7 +56,7 @@ One office serves several instances. The word is «instance», not «tenancy».
 ### Connection
 
 A key or a sign-in for an outside service. Connections are kept in the «Connections» app (`connections`), and an app gets permission to use them, not the secret itself.
-Example: the key for the language model that «Bina» uses.
+Example: the key for the language model that «Azaria» uses.
 
 ## What this makes possible
 

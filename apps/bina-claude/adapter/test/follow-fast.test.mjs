@@ -71,6 +71,15 @@ test("an answer the transcript took reaches a follower of a running turn within 
     lags.push(got[got.length - 1].at - t0);
     await sleep(700 + k * 97);                                        // not in step with any round
   }
+  // THE LINE BETWEEN COMMANDS (DGO-4537): the model's progress update comes inside a thinking block and is words to the
+  // person; reasoning shown with its text (display «summarized») is not, and never reaches them as such
+  const thought = (text, display) => JSON.stringify({ type: "assistant", uuid: `a${n++}`, timestamp: at(), thinkingDisplay: display,
+    message: { id: `m${n}`, role: "assistant", model: "claude-opus-5-6", content: [{ type: "thinking", thinking: text }] } });
+  const had = got.length;
+  fs.appendFileSync(tx, [thought("", "updates"), thought("private", "summarized"), thought("found it", "updates")].join("\n") + "\n");
+  for (let i = 0; i < 300 && got.length === had; i++) await sleep(10);
+  await sleep(300);
+  assert.deepEqual(got.slice(had).map((x) => x.text), ["found it"]);
   // once a second (before DGO-3349) gives 0–1000 ms: all eight under 400 by chance is under 0.1%
   assert.ok(Math.max(...lags) < 400, `each within 400 ms of the transcript (FOLLOW_MS 150): ${lags.join(", ")} ms`);
 });

@@ -240,6 +240,22 @@ check("priceBook: the live price first, the installed one for an id the live cat
   same(Object.keys(book), ["openrouter"]) && same(book.openrouter["meta/muse-glimmer-1.5"], { input: 0.3, output: 1.2, cacheRead: 0.04 })
   && book.openrouter["meta/muse-glimmer-30b"].input === 1 && book.openrouter["openai/gpt-retired"].input === 9, book);
 
+// 8 — Bina Net (DGO-4390): a live row with no catalog of pi-ai's. The card is dgo-cloud/router.py's `models()` shape
+const NET = { "bina-net": CLOUD["bina-net"] };
+const net = liveCatalog({ object: "list", data: [{ id: "deepseek-v4-pro", object: "model", owned_by: "deepseek", name: "DeepSeek V4 Pro",
+  pricing: { prompt: "0.000001452000", completion: "0.000004356000", input_cache_read: "0.000000048400" },
+  supported_parameters: ["max_tokens", "tools"], architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+  context_length: 1000000, top_provider: { max_completion_tokens: 384000 }, reasoning: { supported_efforts: ["high", "max"] } }] });
+check("bina-net: until its live catalog was read there is no route", !planSize(plan({}, models, NET, () => null)));
+const netPlan = plan({}, models, NET, () => net);
+check("bina-net: read, the route carries its address, its key's reference, DeepSeek's thinking on the wire, and the model whole",
+  same(netPlan.create["bina-net"], { displayName: "Bina Net", apiKeyEnv: "BINA_NET_API_KEY", api: "openai-completions",
+    baseURL: CLOUD["bina-net"].live.replace(/\/models$/, ""), maxRequestImageBytes: 8388608, compat: CLOUD["bina-net"].compat,
+    models: [{ id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", contextWindow: 1000000, maxTokens: 65536, input: ["text"],
+               reasoningEfforts: { high: "high", max: "max" } }] })
+  && CLOUD["bina-net"].compat.thinkingFormat === "deepseek", netPlan);
+check("bina-net: applied once, nothing is left to do", !planSize(plan(applyJson({}, netPlan), models, NET, () => net)));
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? `${failed} FAILED` : "all passed");
 process.exit(failed ? 1 : 0);

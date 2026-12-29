@@ -1,0 +1,19 @@
+{
+  "checks": [
+    {"run": "tests/test_brand.py", "he": "פרטי העסק מוגדרים במקום אחד"},
+    {"run": "tests/test_group_names.py", "he": "לכל קבוצה במסך יש שם בעברית"},
+    {"run": "tests/test_search_result.py", "he": "מה שגוגל רואה באתר זהה למה שהוגדר"},
+    {"run": "tests/test_site_kit.py", "he": "עדכון של אתר משנה רק את מה שהוגדר"},
+    {"run": "tests/test_where.py", "he": "לכל פרט חסר יש קישור למקום שממלאים אותו"},
+    {"run": "operatives/test_slots.py", "he": "לוח התוכן מראה מה יש בכל משבצת"},
+    {"run": "tests/test_aeo_report.py", "he": "הדוח על מנועי הבינה נספר נכון"},
+    {"run": "tests/test_clients.py", "he": "שירות שלא ענה מוסבר במילים פשוטות"},
+    {"run": "tests/test_craft_age.py", "he": "כלל כתיבה שהתיישן נבדק מחדש"},
+    {"run": "tests/test_interfaces.py", "he": "הקישורים לרשתות נבדקים כל חודש"},
+    {"run": "tests/test_layer_gate.py", "he": "שלב בקידום האתר נסגר רק כשהכל נעשה"},
+    {"run": "tests/test_library.py", "he": "תוכנית התוכן מתאימה ללקוח"},
+    {"run": "tests/test_linkmap.py", "he": "קישור שבור באתר מתגלה"},
+    {"run": "tests/test_recheck.py", "he": "תוכן ישן נבדק כל רבעון"},
+    {"run": "tests/test_topics.py", "he": "נושא שביקשתם נשמר במילים שלכם"}
+  ]
+}

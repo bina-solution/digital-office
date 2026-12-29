@@ -61,8 +61,9 @@ func TestTheFirstScreenOverTheCoresSockets(t *testing.T) {
 	root := t.TempDir()
 	files(t, root, map[string]string{
 		".dgo-office-root":                         "dgo office root\n",
-		"platform.state.yaml":                      "schema_version: 1\napps:\n  console: { enabled: true }\n  dgo-extend: { enabled: true }\n",
+		"platform.state.yaml":                      "schema_version: 1\napps:\n  console: { enabled: true }\n  dgo-extend: { enabled: true }\n  crates: { enabled: true }\n",
 		"platform-base/console/app.json":           `{"id": "console", "layer": 2}`,
+		"apps/crates/app.json":                     `{"id": "crates", "layer": 3, "core": true}`,
 		"apps/dgo-extend/app.json":                 `{"id": "dgo-extend", "layer": 3, "core": true}`,
 		"apps/dgo-extend/static/index.html":        "<!doctype html><html><head><title>הרחבת הלשכה</title></head></html>",
 		"apps/dgo-extend/static/connect.html":      "<!doctype html><title>צימוד לשכה</title>",
@@ -152,7 +153,7 @@ func TestTheFirstScreenOverTheCoresSockets(t *testing.T) {
 		return res.StatusCode, string(b)
 	}
 	if code, body := send("GET", "/a/app-management/api/apps", ""); code != http.StatusOK || !strings.Contains(body, `"id":"dgo-extend"`) ||
-		!strings.Contains(body, `"reason":"DockerUnavailable"`) {
+		!strings.Contains(body, `"reason":"DockerUnavailable"`) || !strings.Contains(body, `"running":2,"total":3`) { // the console and dgo-extend are this process
 		t.Fatalf("the wizard's apps = %d %s", code, body)
 	}
 	if code, body := send("PUT", "/a/app-management/api/office", `{"name": "the phone", "installed_at": "2026-11-01T20:01:00Z"}`); code != http.StatusOK ||

@@ -75,6 +75,10 @@ ANSWERED_REFUSED = 4
 #: office's own replay only warns, but a replay sent through the hub is refused there — the hub does not know it is one
 #: (the second reader) — and so is one where the rule or the language differs: never sendable, set aside like the above.
 LANGUAGE_REFUSED = 6
+#: The exit of a write whose own words are wrong (tasks.py's USAGE_REFUSED: a flag it does not know). A write kept while
+#: another run was sending is kept unread, so the refusal comes at the replay — exit 1 there read as «maybe next time»,
+#: and one `done … --proof` held every Plane write of the HP behind it for twenty minutes (2026-12-27, DGO-4511).
+USAGE_REFUSED = 7
 #: flush's exit when another run is sending the queue right now: the hooks keep a write behind it (above)
 BUSY = 5
 
@@ -527,6 +531,10 @@ def flush(d: str, quiet: bool = False) -> int:
                 continue
             if rc == LANGUAGE_REFUSED:
                 if not _set_aside(d, entry, e, "נדחה: הטקסט אינו בשפת הלשכה (נאמר למעלה, DGO-3486)"):
+                    return 3
+                continue
+            if rc == USAGE_REFUSED:
+                if not _set_aside(d, entry, e, "הפקודה עצמה שגויה (נאמר למעלה), ושליחה חוזרת לא תשנה זאת"):
                     return 3
                 continue
             if rc != 0:

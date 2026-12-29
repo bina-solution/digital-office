@@ -18,6 +18,8 @@ automations work on), and a command that writes says so on stderr.
     put <path> [--replace] [--empty]    stdin into the file at <path>: folders are made on the way, an
                                         existing name is kept and this one is «name (2)» unless --replace;
                                         an empty stdin is refused unless --empty (alias: upload)
+                                        prints the path, the size and the link that opens it (a page
+                                        with scripts too: a simulation is sent by this link)
     mkdir <path>                        get-or-create a folder path
     mv <path> <folder path>             move a file or a folder into another folder
     rename <path> <new name>
@@ -52,6 +54,23 @@ DRIVE = {"cid": None}           # the connection every call names, once -p resol
 
 def note(msg):
     print(msg, file=sys.stderr)
+
+
+def opens(fid):
+    """The console's address that opens this file on a phone — the one link to send for it; "" where no console has a public name,
+    and for a linked DGO's drive (DRIVE_API), whose files are not under this one's name."""
+    if os.environ.get("DRIVE_API"):
+        return ""
+    hub, own = ((os.environ.get(k) or "").strip().rstrip("/") for k in ("CONSOLE_PUBLIC_URL", "CONSOLE_BASE_URL"))
+    office = os.environ.get("DGO_OFFICE_ID") or ""
+    if hub and office:                                 # its own console is a name only this machine knows: the hub's opens it
+        at, name = hub, f"drive.{office}"
+    elif own and not own.endswith("localhost"):
+        at, name = own, "drive"
+    else:
+        return ""
+    drive = "?drive=" + urllib.parse.quote(str(DRIVE["cid"]), safe="") if DRIVE["cid"] else ""
+    return f"{at if '://' in at else 'https://' + at}/go/{name}/open/{fid}{drive}" if fid else ""
 
 
 def call(method, path, params=None, body=None, headers=None, stream=False, scoped=True):
@@ -256,7 +275,7 @@ def main(argv):
             d = call("PUT", "/api/fs/content", {"path": rest[0], "mode": "replace" if "--replace" in rest else "new",
                                                 **({"empty": "1"} if "--empty" in rest else {})},
                      body=tmp, headers={"Content-Length": str(size), "Content-Type": "application/octet-stream"})
-        print(f"{d['path']}\t{human(d['file'].get('size'))}")
+        print("\t".join(x for x in (d["path"], human(d["file"].get("size")), opens(d["file"].get("id"))) if x))
         return 0
     if verb == "mkdir":
         say_default("mkdir")

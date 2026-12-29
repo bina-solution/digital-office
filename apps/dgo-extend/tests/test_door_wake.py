@@ -41,7 +41,7 @@ def _closed_port() -> int:
     return port
 
 
-def asked(state: str, shared: bool = False) -> tuple[bytes, list, dict]:
+def asked(state: str, shared: bool = False, path: bytes = b"/") -> tuple[bytes, list, dict]:
     """One page request for `notes.hp-laptop` through a door whose app refuses the connection, with the control
     plane answering `state`: (the answer, what the door asked it, the access record)."""
     calls, recs = [], []
@@ -61,7 +61,7 @@ def asked(state: str, shared: bool = False) -> tuple[bytes, list, dict]:
     a, b = socket.socketpair()
     t = threading.Thread(target=door._serve, args=(a, "10.79.5.2"), daemon=True)
     t.start()
-    b.sendall(b"GET / HTTP/1.1\r\nHost: notes.hp-laptop\r\nAccept: text/html\r\n\r\n")
+    b.sendall(b"GET " + path + b" HTTP/1.1\r\nHost: notes.hp-laptop\r\nAccept: text/html\r\n\r\n")
     b.settimeout(5)
     out = b""
     try:
@@ -101,10 +101,16 @@ def test_a_reshared_app_is_never_asked_for():
     check(calls == [] and b"X-Dgo-Door: app-down" in out, "a re-shared app's upstream is another door: not asked")
 
 
+def test_a_question_about_an_app_starts_nothing():            # the calendar asks every linked app for one (DGO-4175)
+    out, calls, _ = asked("starting", path=b"/.well-known/calendar.json")
+    check(calls == [] and b"X-Dgo-Door: app-down" in out, "/.well-known/ asks about the app: it is not started for it")
+
+
 def main() -> int:
     test_a_stopped_app_is_asked_to_start_and_the_answer_says_so()
     test_an_app_held_off_by_hand_says_so_and_anything_else_is_app_down()
     test_a_reshared_app_is_never_asked_for()
+    test_a_question_about_an_app_starts_nothing()
     print(f"\n{'FAILED: ' + str(len(FAIL)) if FAIL else 'all passed'}")
     return 1 if FAIL else 0
 

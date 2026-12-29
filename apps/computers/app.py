@@ -53,8 +53,12 @@ from pathlib import Path
 import requests
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
+from fastapi.responses import JSONResponse as PlainJSONResponse
 from fastapi.staticfiles import StaticFiles
+
+import english
+import said
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("computers")
@@ -98,9 +102,14 @@ def _first_word(command: str) -> str:
     return "sh"
 
 
+def in_office_words(v):
+    """`v` (a sentence, or a whole answer) in the office's language: as it is in Hebrew, through english.py in English."""
+    return english.walk(v) if said.office_language(os.environ.get("COMPUTERS_REGISTRY", "/registry")) == "en" else v
+
+
 def _flow(type_: str, title: str, data: dict) -> None:
     if flowpub is not None:
-        flowpub.emit("computers", type_, title, data)
+        flowpub.emit("computers", type_, in_office_words(title), data)
 
 
 class _RedactDoorPath(logging.Filter):
@@ -945,7 +954,24 @@ if _SENTRY_DSN:
         pass
 
 # ── HTTP ────────────────────────────────────────────────────────────────────────
-app = FastAPI(title="computers", docs_url=None, redoc_url=None, openapi_url=None)
+
+class JSONResponse(PlainJSONResponse):
+    """Every answer of this app, in the office's language: in an English one its Hebrew sentences go out through the
+    table of english.py (DGO-3868). A Hebrew office's answers are untouched."""
+
+    def render(self, content) -> bytes:
+        return super().render(in_office_words(content))
+
+
+app = FastAPI(title="computers", docs_url=None, redoc_url=None, openapi_url=None, default_response_class=JSONResponse)
+
+# the page names its scripts and styles by their content, and the browser keeps those a year (DGO-4402); the page itself is
+# asked again on every load, as _screen_revalidates says. Mounted from the platform, like flowpub.
+try:
+    import asset_version
+    asset_version.asgi(app, str(_STATIC), pages={"index", "page", "terminal_page"}, prefix="static/")
+except Exception as _e:            # not mounted, or broken: the app starts all the same, and says so
+    print("[computers] its files are asked for on every opening:", _e, file=sys.stderr, flush=True)
 
 
 def _err(message: str, status: int, **extra) -> JSONResponse:
@@ -1207,7 +1233,15 @@ async def _who_is_asking(request: Request, call_next):
         return await call_next(request)               # reads stay open; a share's door has its own token
     who = await run_in_threadpool(identify_request, request)   # a signature may read the vault
     lp = _log_path(path)
-    if who.ok and who.way == "door" and not callermod.door_allows(request.method, path):
+    if who.ok and who.way == "door" and path == callermod.STORAGE_APPLY:
+        # the ONE other write a linked office may make here: a storage cleanup of this computer, signed and the herd's
+        # only — every node is then this computer's machine's to vet (DGO-4073; dgo-security.md §3.11)
+        why = callermod.door_may_clean(request.method, path, who,
+                                       (request.headers.get(linkid.HERD_HEADER) or "").strip() == "1")
+        if why:
+            log.warning("REFUSED %s %s for %s: %s", request.method, lp, who.who, why)
+            return _err(why, 403, action="את השאר מנהלים בלשכה עצמה.")
+    elif who.ok and who.way == "door" and not callermod.door_allows(request.method, path):
         # A linked office was given THIS computer to run on — not the fleet, not its management. Refused in
         # EVERY mode: `warn` exists to find callers with no identity, and this one is identified; there is no
         # legacy caller to discover, only a door to keep shut (the second reader, round 2).
@@ -1264,7 +1298,8 @@ def api_callers():
 # The resource view and the network view of a computer are what its own `machine` and `security`
 # services say, read through `herd.Herd` — here, or through the door when it belongs to a linked
 # office. Both are BASE services this app USES (app.json `use`), reached at their own addresses.
-from herd import ALLOW as HERD_ALLOW, Herd  # noqa: E402 — the routes below are the only users
+from herd import ALLOW as HERD_ALLOW, Herd, phone_facts  # noqa: E402 — the routes below are the only users
+from phone_flow import PhoneFlow  # noqa: E402 — what was asked of a phone, on dgo:flow:phone
 
 MACHINE_URL = os.environ.get("MACHINE_URL", "http://machine:8080").rstrip("/")
 HERD = Herd(os.environ.get("COMPUTERS_REGISTRY", "/registry"),
@@ -1332,7 +1367,10 @@ async def api_host_read(where: str, svc: str, path: str, request: Request):
         if (svc, path.strip("/")) in (("machine", "api/overview"), ("security", "api/host/overview")) and isinstance(body, dict):
             body = _lean_overview(body, brief=request.query_params.get("brief") == "1",
                                   res=request.query_params.get("res") == "1")
-        return JSONResponse(body, headers={"Cache-Control": "no-store"})
+        if svc == "phone":
+            body = phone_facts(body)
+        # another service's words, a folder's and a phone's names among them: as they came (DGO-3868)
+        return PlainJSONResponse(body, headers={"Cache-Control": "no-store"})
     return _err(why or "הקריאה נכשלה", status if status >= 400 else 502, where=where, service=svc)
 
 
@@ -1358,6 +1396,88 @@ async def api_host_cleanup(action_id: str):
     except ValueError:
         body = {"error": (r.text or "")[:300]}
     return JSONResponse(body, status_code=r.status_code)
+
+
+# ── the storage index's cleanup: here, or on a computer of the herd through the link (DGO-4073) ─────────────────────
+#: how long a cleanup's START may take — machine vets the selection and answers 202 with the job; the work runs on
+STORAGE_START_S = 60
+_NODE_ID = re.compile(r"^[0-9a-f]{12}$")
+
+
+async def _storage_nodes(request: Request) -> tuple[list | None, JSONResponse | None]:
+    """The selection a cleanup is asked for: node ids of the storage index and nothing else, at most 500."""
+    try:
+        payload = json.loads(await request.body() or b"{}")
+    except ValueError:
+        return None, _err("גוף הבקשה חייב להיות JSON", 400)
+    nodes = (payload or {}).get("nodes") if isinstance(payload, dict) else None
+    if not isinstance(nodes, list) or not nodes or len(nodes) > 500 or \
+            not all(isinstance(n, str) and _NODE_ID.match(n) for n in nodes):
+        return None, _err('בקשה: {"nodes": ["<מזהה של 12 תווים>", …]}, עד 500', 400)
+    return nodes, None
+
+
+def _machine_apply(nodes: list, by: dict) -> JSONResponse:
+    try:
+        r = requests.post(f"{MACHINE_URL}/api/storage/apply", json={"nodes": nodes, "by": by}, timeout=STORAGE_START_S)
+    except requests.RequestException:
+        return _err("שירות המכונה אינו זמין כרגע", 502)
+    try:
+        body = r.json()
+    except ValueError:
+        body = {"error": (r.text or "")[:300]}
+    return JSONResponse(body if isinstance(body, dict) else {"answer": body}, status_code=r.status_code)
+
+
+@app.post("/api/hosts/{where}/machine/storage/apply")
+async def api_host_storage_apply(where: str, request: Request):
+    """A cleanup of the storage index's nodes, asked from this screen: on THIS computer (`local`), or on a computer of
+    the herd through the link — where that office's computers checks the door's signed identity and the herd, and its
+    machine vets every node against its own index. Who asked is logged here; who it was there is logged there."""
+    who = getattr(request.state, "caller", None)
+    if who is None or not who.ok or who.way == "door":
+        # an identified caller of THIS office only, in every mode — and a request that came through a door does not go
+        # on to a third office
+        return _err("ניקוי מתבקש רק ממסך «מחשבים» של הלשכה הזו, על ידי מתקשר מזוהה", 403)
+    nodes, bad = await _storage_nodes(request)
+    if bad is not None:
+        return bad
+    if where == "local":
+        log.info("STORAGE APPLY here asked by %s: %d nodes", who.who, len(nodes))
+        resp = await run_in_threadpool(_machine_apply, nodes, {"user": who.who, "via": "local"})
+        log.info("STORAGE APPLY here asked by %s → %s", who.who, resp.status_code)
+        return resp
+    if not linkid.OFFICE_RE.match(where or ""):
+        return _err("לשכה לא מוכרת", 400)
+    office_app = next((a for a in await run_in_threadpool(remote.apps) if a.get("office") == where), None)
+    if office_app is None:
+        return _err(f"הלשכה {where} אינה מקושרת לכאן או אינה נותנת את «מחשבים»", 404)
+    log.info("STORAGE APPLY on %s asked by %s: %d nodes %s", where, who.who, len(nodes), ",".join(nodes[:20]))
+    code, data = await run_in_threadpool(remote.fetch, office_app, "POST", callermod.STORAGE_APPLY, {"nodes": nodes},
+                                         STORAGE_START_S)
+    log.info("STORAGE APPLY on %s asked by %s → %s %s", where, who.who, code, str(data.get("error") or "")[:160])
+    return JSONResponse(data, status_code=code)
+
+
+@app.post(callermod.STORAGE_APPLY)
+async def api_storage_apply_from_link(request: Request):
+    """A cleanup of THIS computer, asked by a computer of the herd through the link (dgo-security.md §3.11): the middleware
+    let only a signed door caller of the herd through; machine records it as that office and user, `via: link`."""
+    who = getattr(request.state, "caller", None)
+    why = callermod.door_may_clean(request.method, request.url.path,
+                                   who or callermod.Caller(False, "none", "?"),
+                                   (request.headers.get(linkid.HERD_HEADER) or "").strip() == "1")
+    if why:                                  # in `warn` an unknown caller reaches here: refused all the same
+        log.warning("REFUSED %s %s for %s: %s", request.method, request.url.path, who.who if who else "?", why)
+        return _err(why, 403)
+    nodes, bad = await _storage_nodes(request)
+    if bad is not None:
+        return bad
+    office, _, user = who.who.removeprefix("office:").partition("/")
+    log.info("STORAGE APPLY via link by %s: %d nodes %s", who.who, len(nodes), ",".join(nodes[:20]))
+    resp = await run_in_threadpool(_machine_apply, nodes, {"office": office, "user": user, "verified": "true", "via": "link"})
+    log.info("STORAGE APPLY via link by %s → %s", who.who, resp.status_code)
+    return resp
 
 
 def _resolve_now(cid: str, host: str) -> tuple[dict | None, JSONResponse | None]:
@@ -1511,13 +1631,15 @@ def _computer_ctx(rec: dict, host: str) -> tuple[dict, dict]:
 
 
 @app.get("/api/computers")
-def api_computers(request: Request = None, probe: int = 1, shared: int = 1):   # FastAPI injects it; a direct call may not
+def api_computers(request: Request = None, probe: int = 1, shared: int = 1, last: int = 0):   # FastAPI injects it; a direct call may not
     """The fleet. `?probe=0` skips the SSH round trip (fast, for a background refresh). `?shared=0` leaves out the
     machines linked offices share — what one office asks of another, so two offices never ask each other in a loop.
+    `?last=1` waits for nobody: every row as it was last said, a linked office's too. A screen draws it first and asks
+    for the list itself beside it: with one linked office asleep `?probe=0` takes that office's 4 s (DGO-2989).
 
     (DGO-553's rows are asked only for a person's screen: never when the request came through a door, whatever its
     `shared` says — an older peer does not send it — or each office would ask the other back, every 15 s, at once.)"""
-    return _fleet(probe, bool(shared) and not (request is not None and _declares_office(request)))
+    return _fleet(probe, bool(shared) and not (request is not None and _declares_office(request)), bool(last))
 
 
 def _last_said(rec: dict) -> dict:
@@ -1534,13 +1656,14 @@ def _last_said(rec: dict) -> dict:
     return {**rec, **{k: v for k, v in hit[1].items() if k != "id"}, "cached": True}
 
 
-def _fleet(probe: int, with_shared: bool) -> dict:
+def _fleet(probe: int, with_shared: bool, last: bool = False) -> dict:
     """The fleet. `?probe=0` skips the SSH round trip (fast, for a background refresh).
 
     The machines are probed AT ONCE, not in turn (DGO-1359): each probe waits up to ssh's 8 s for a machine
     that does not answer, so in turn the fleet took the sum — the MacBook away from home, its two LAN machines
     out of reach, answered in 17–20 s, and every reader with a shorter patience read «did not answer». At once
-    it takes the slowest one. Each probe keeps its own cache and timeout (`probe`)."""
+    it takes the slowest one. Each probe keeps its own cache and timeout (`probe`). The linked offices are asked beside
+    the probes, not after them: the two waits were one behind the other, 2 s and then 4 (DGO-2989)."""
     host = local_gateway()
     insts, err = vault_list()
     if err:
@@ -1552,14 +1675,16 @@ def _fleet(probe: int, with_shared: bool) -> dict:
         st = probe_computer(rec, sec, max_age=PROBE_TTL)
         return {**rec, **{k: v for k, v in st.items() if k != "id"}}
 
-    if probe and recs:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(PROBE_WORKERS, len(recs)),
-                                                   thread_name_prefix="probe") as pool:
-            out = list(pool.map(probed, recs))
-    else:
-        out = [_last_said(rec) for rec in recs]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="peers") as beside:
+        asked = beside.submit(_shared_last if last else _shared_machines) if with_shared else None
+        if probe and recs and not last:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(PROBE_WORKERS, len(recs)),
+                                                       thread_name_prefix="probe") as pool:
+                out = list(pool.map(probed, recs))
+        else:
+            out = [_last_said(rec) for rec in recs]
+        shared, shared_from = asked.result() if asked else ([], [])
     out.sort(key=lambda c: (not c.get("builtin"), not c.get("ok"), c.get("label") or ""))
-    shared, shared_from = _shared_machines() if with_shared else ([], [])
     return {"computers": out + shared, "count": len(out) + len(shared), "builtin": LOCAL_INSTANCE,
             "office_key": {"public_key": public_key(), "fingerprint": key_fingerprint(),
                            "user": LOCAL_USER, "local_host": host},
@@ -1571,6 +1696,14 @@ def _fleet(probe: int, with_shared: bool) -> dict:
 REMOTE_LIST_S = float(os.environ.get("COMPUTERS_REMOTE_LIST_S", "4"))
 _SHARED: dict = {"at": 0.0, "rows": [], "from": []}
 _SHARED_LOCK = threading.Lock()
+
+
+def _shared_last() -> tuple[list[dict], list[dict]]:
+    """What the linked offices last said, whatever its age, nobody asked — of the offices that are still linked."""
+    linked = {office_app["office"] for office_app in remote.apps()}
+    with _SHARED_LOCK:
+        return ([r for r in _SHARED["rows"] if r["remote"]["office"] in linked],
+                [s for s in _SHARED["from"] if s["office"] in linked])
 
 
 def _shared_machines() -> tuple[list[dict], list[dict]]:
@@ -1590,7 +1723,8 @@ def _shared_machines() -> tuple[list[dict], list[dict]]:
     def ask(office_app: dict):
         return office_app, *remote.fetch(office_app, "GET", "/api/computers?probe=0&shared=0", timeout=REMOTE_LIST_S)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(offices)), thread_name_prefix="peer") as pool:
+    # every one of them at once: four at a time was enough for four offices, and with nine, two asleep in turn took 8 s
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(32, len(offices)), thread_name_prefix="peer") as pool:
         answers = list(pool.map(ask, offices))
     rows, said = [], []
     for office_app, code, data in answers:
@@ -2580,6 +2714,8 @@ def _startup() -> None:
     vault_ensure_local(host, LOCAL_USER, LOCAL_PORT)
     log.info("computers ready — built-in machine %s@%s:%s, office key %s",
              LOCAL_USER, host, LOCAL_PORT, key_fingerprint() or "(none)")
+    if flowpub is not None:
+        PhoneFlow(HERD, flowpub.emit, str(STATE_DIR / "phone-flow.json")).start()
 
 
 if __name__ == "__main__":

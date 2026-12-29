@@ -1,0 +1,21 @@
+{
+  "search": "search-source.v1",
+  "app": "n8n",
+  "title": { "he": "אוטומציות", "en": "Automations" },
+  "note": "What n8n gives «חיפוש» (DGO-4127): every automation (workflow) by its name, its steps' names and its tags — never a step's code or a credential. Its public API, with the DGO's key handed by app.json's contributes.env.search. n8n has no tile, so a result opens nowhere in the console. The contract is apps/search/server/core.py's docstring.",
+  "sources": [
+    {
+      "id": "workflows",
+      "title": { "he": "אוטומציות", "en": "Automations" },
+      "url": "http://n8n:5678/api/v1/workflows?excludePinnedData=true",
+      "page": { "size": 100, "size_param": "limit", "cursor_param": "cursor", "next": "nextCursor" },
+      "items": "data",
+      "fields": { "id": "{id}", "title": "{name}", "text": "{nodes} {tags}", "at": "{updatedAt}" },
+      "audience": "admins",
+      "auth": { "header": "X-N8N-API-KEY", "env": "SEARCH_TOKEN_N8N" },
+      "every": 900,
+      "timeout": 240,
+      "note": "admins: n8n's door is its admins' (people: admins). Every 15 minutes, and four minutes for a page: one read of the list took 38 s on the HP under load, and one of two workflows did not answer in 60 (2026-12-24)."
+    }
+  ]
+}

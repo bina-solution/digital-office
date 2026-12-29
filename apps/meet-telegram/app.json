@@ -11,7 +11,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "ספק הפגישות טלגרם — הקלטה שנשלחת לקבוצה של הלשכה ונאמר עליה «פגישה» נכנסת ל«פגישות»: התמלול, ציר הזמן והמשימה, והבוט עונה בקבוצה עם הקישור",
-    "en": "The Telegram meeting provider — a recording sent to the office's group and said to be a meeting enters the office's meetings: the transcript, the timeline and the work item, and the bot answers in the group with the link"
+    "en": "The Telegram meeting provider — a recording sent to the DGO's group and said to be a meeting enters the DGO's meetings: the transcript, the timeline and the work item, and the bot answers in the group with the link"
   },
   "capabilities": [
     {

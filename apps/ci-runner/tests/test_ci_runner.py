@@ -21,6 +21,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
 os.environ.setdefault("CONNECTIONS_URL", "http://127.0.0.1:9")      # a vault that does not answer
+import cli      # noqa: E402
 import record   # noqa: E402
 import server   # noqa: E402
 
@@ -140,6 +141,103 @@ with tempfile.TemporaryDirectory() as d:
     check("pausing twice changes nothing", body["data"]["changed"] is False, body)
     code, body = call("POST", "/api/resume")
     check("resume takes the flag away", code == 200 and not (state / "paused").exists(), body)
+
+    # DGO-4148: a pause says who, why and until, and ends by itself — the Dell's stood 6 h 46 m on a timestamp alone
+    def post(path, obj):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method="POST", data=json.dumps(obj).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+    code, body = post("/api/pause", {"by": "session s1", "why": "the release export holds the Dell", "until": "3h"})
+    p = server.pause_info(state)
+    left = datetime.strptime(p["until"], server.UTC_FMT).replace(tzinfo=timezone.utc).timestamp() - time.time()
+    check("a pause writes by, why and until (3h from now)", code == 200 and p["by"] == "session s1"
+          and p["why"] == "the release export holds the Dell" and 3 * 3600 - 60 < left <= 3 * 3600
+          and body["data"]["pause"] == p, (body, p, left))
+    code, body = call("GET", "/api/status")
+    check("status carries the pause's words", body["data"]["paused"] is True and body["data"]["pause"] == p, body)
+    check("…the CLI's line names who, why and when it ends", "session s1" in cli.show_pause(p)
+          and "the release export" in cli.show_pause(p) and p["until"] in cli.show_pause(p), cli.show_pause(p))
+    check("not expired before its until", server.expire_pause(state) is False and (state / "paused").exists())
+    check("expired at its until: the flag goes by itself", server.expire_pause(state, now=time.time() + 3 * 3600 + 1)
+          is True and not (state / "paused").exists())
+    code, body = call("POST", "/api/pause")
+    p = server.pause_info(state)
+    left = datetime.strptime(p["until"], server.UTC_FMT).replace(tzinfo=timezone.utc).timestamp() - time.time()
+    check("a pause that names no end ends in two hours", code == 200 and 2 * 3600 - 60 < left <= 2 * 3600, (p, left))
+    call("POST", "/api/resume")
+    code, body = post("/api/pause", {"until": "whenever"})
+    check("an until nobody can read is refused, nothing written", code == 400 and "until" in body["error"]
+          and not (state / "paused").exists(), (code, body))
+    code, body = post("/api/pause", {"until": "2020-01-01T00:00Z"})
+    check("an until already past is refused", code == 400 and "past" in body["error"]
+          and not (state / "paused").exists(), (code, body))
+    code, body = post("/api/pause", {"why": "two\nlines", "until": "90m"})
+    check("a why of two lines is written as one (the file is line-based)", server.pause_info(state)["why"] == "two lines"
+          and server.pause_info(state)["until"], server.pause_info(state))
+    call("POST", "/api/resume")
+    # the second reader's corners (DGO-4148): each was a way for a pause to stand forever again
+    code, body = post("/api/pause", {"why": "caf\udce9"})                       # cannot be encoded as UTF-8
+    p = server.pause_info(state)
+    check("a why that cannot be encoded never leaves an empty flag: written, replaced, with its until",
+          code == 200 and p and p["until"] and p["why"].startswith("caf"), (code, body, p))
+    call("POST", "/api/resume")
+    code, body = post("/api/pause", {"until": "2h"})
+    first = server.pause_info(state)["until"]
+    code, body = post("/api/pause", {"until": "5h", "by": "session s2"})
+    p = server.pause_info(state)
+    check("a second pause with a later end extends it, and says so", body["data"]["extended"] is True
+          and p["until"] > first and p["by"] == "session s2", (body, first, p))
+    code, body = post("/api/pause", {"until": "1h"})
+    check("…a shorter one never shortens it", server.pause_info(state)["until"] == p["until"], server.pause_info(state))
+    code, body = post("/api/pause", {"until": "whenever"})
+    check("…and an unreadable one is refused there too", code == 400, (code, body))
+    code, body = post("/api/pause", {"by": "session s3"})                       # what a bare CLI re-pause sends
+    check("a bare re-pause (by alone, as every CLI call) changes nothing, nor whom the pause is credited to",
+          body["data"]["extended"] is False and server.pause_info(state) == p, (body, server.pause_info(state)))
+    call("POST", "/api/resume")
+    (state / "paused").write_text("2026-12-23T19:56:30Z\nby=a\nwhy=b\nuntil=zzz\u00ff\n", encoding="utf-8")
+    code, body = post("/api/pause", {"until": "2h"})
+    check("an unreadable old end never wins the later-end choice: the new one stands, and expires",
+          server.pause_info(state)["until"] != "zzz\u00ff" and server.expire_pause(state, now=time.time() + 3 * 3600)
+          is True, server.pause_info(state))
+    code, body = post("/api/pause", {"until": "9" * 400 + "h"})
+    check("an hour count of 400 digits is refused, never an overflow", code == 400, (code, body))
+    call("POST", "/api/resume")
+    for said, why in (("0m", "under a minute"), ("200h", "more than a week")):
+        code, body = post("/api/pause", {"until": said})
+        check(f"until {said} is refused ({why})", code == 400 and not (state / "paused").exists(), (code, body))
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/pause", method="POST", data=b"{}",
+                                 headers={"Content-Type": "application/json", "Content-Length": "999999"})
+    try:
+        urllib.request.urlopen(req, timeout=10)
+        big = None
+    except urllib.error.HTTPError as e:
+        big = e.code
+    except OSError:
+        big = "no answer"
+    check("a body over 16 KB is refused at once, never waited on", big == 400 and not (state / "paused").exists(), big)
+    (state / "paused").write_bytes(b"2026-12-23T19:56:30Z\nwhy=caf\xe9\nuntil=2020-01-01T00:00:00Z\n")  # not UTF-8
+    code, body = call("GET", "/api/status")
+    check("a flag that is not UTF-8 never breaks status", code == 200 and body["data"]["paused"] is True, (code, body))
+    check("…and is still expired at its until", server.expire_pause(state) is True and not (state / "paused").exists())
+    (state / "paused").write_text("2026-12-23T19:56:30Z\n", encoding="utf-8")     # a flag from before DGO-4148
+    old = server.pause_info(state)
+    check("a timestamp-only flag reads as no who/why/until, and is never expired here",
+          old == {"at": "2026-12-23T19:56:30Z", "by": None, "why": None, "until": None}
+          and server.expire_pause(state, now=time.time() + 10 ** 6) is False and (state / "paused").exists(), old)
+    check("…and the CLI says nothing was recorded, with the way out", "לא נרשם" in cli.show_pause(old)
+          and "resume" in cli.show_pause(old), cli.show_pause(old))
+    post("/api/pause", {"by": "session s4"})
+    check("…a bare re-pause leaves it as it was (still no end)", server.pause_info(state) == old, server.pause_info(state))
+    post("/api/pause", {"until": "3h", "by": "session s4"})
+    p = server.pause_info(state)
+    check("…an explicit --until gives it an end, its first stamp kept", p["at"] == old["at"] and p["until"]
+          and p["by"] == "session s4", p)
+    call("POST", "/api/resume")
     code, body = call("GET", "/nope")
     check("an unknown route is a 404 that says so", code == 404 and body["ok"] is False, (code, body))
     httpd.shutdown()
@@ -200,8 +298,9 @@ else:
                     CI_RUNNER_LOCKS=str(Path(d) / "no-locks"), CI_RUNNER_HOLD_PIDFILE=str(Path(d) / "no.pid"),
                     # under a REAL runner this test is a descendant of the job's worker: name one no process has
                     CI_RUNNER_WORKER_COMM="no-such-worker")
+        # …and that job's own workflow: inside a version's proof every case here stood a day ahead in the line
         for k in ("CI_WAITFREE_GB", "HEAVY_LOCKS", "HEAVY_HOLD_PIDFILE", "HEAVY_HOLD_WHILE", "HEAVY_DESK",
-                  "HEAVY_HOLD_MAX_S", "CI_RUNNER_SLOT"):
+                  "HEAVY_HOLD_MAX_S", "CI_RUNNER_SLOT", "GITHUB_WORKFLOW_REF", "GITHUB_EVENT_NAME"):
             base.pop(k, None)
         hook = ["bash", "-e"]
         for wf, want in (("go-test", "need 2 GB, class light"), ("gates-hosted", "need 2 GB, class light"),
@@ -285,6 +384,31 @@ else:
                   got.returncode == 1 and "heavy-job slot never freed" in got.stderr
                   and "dgo run apitools" in got.stderr and refused["kind"] == "refused", (got.stdout + got.stderr,
                                                                                           refused))
+            # while it waits it holds the machine's only runner: its place in line is dated 30 min back (DGO-3654), and a
+            # version's proof a day more, so it is still ahead of every other job
+            import time as _tm
+
+            def place(**more):
+                """How long before now the waiting job's ticket is dated, in seconds; None when it took no ticket."""
+                p = subprocess.Popen([*hook, str(APP / "prejob.sh")], env=dict(slot, CI_WAITFREE_TIMEOUT="8", **more),
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                got_s, until = None, _tm.time() + 20
+                while got_s is None and _tm.time() < until and p.poll() is None:
+                    for t in (locks / "heavy.queue").glob("[0-9]*.*"):
+                        got_s = _tm.time() - int(t.name.split(".")[0]) / 1e9
+                    _tm.sleep(0.2)
+                p.wait(timeout=60)
+                return got_s
+            back = place()
+            check("a job that waits at the door stands 30 min ahead of its arrival",
+                  back is not None and 1800 <= back < 1830, back)
+            back = place(GITHUB_WORKFLOW_REF="o/r/.github/workflows/gates-hosted.yml@refs/heads/dgo-stable")
+            check("…and a version's proof ahead of that", back is not None and back >= 86400, back)
+            apk = "o/r/.github/workflows/android-app.yml@refs/heads/dgo-stable"
+            back = place(GITHUB_WORKFLOW_REF=apk, GITHUB_EVENT_NAME="workflow_dispatch")
+            check("…and so is a version's APK asked for by hand", back is not None and back >= 86400, back)
+            back = place(GITHUB_WORKFLOW_REF=apk, GITHUB_EVENT_NAME="push")
+            check("…but not the APK of a push", back is not None and 1800 <= back < 1830, back)
             subprocess.run(["bash", str(hh), "stop"], env=other, capture_output=True, timeout=30)
             check("…and the door that refused holds nothing", status() == "free", status())
             nosha = {k: v for k, v in slot.items() if k != "GITHUB_SHA"}

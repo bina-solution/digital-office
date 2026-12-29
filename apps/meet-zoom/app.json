@@ -22,7 +22,7 @@
   },
   "summary": {
     "he": "ספק הפגישות Zoom — כל פגישת Zoom מוקלטת של החשבון נכנסת ל«פגישות» של הלשכה: ההקלטה, התמלול והמשימה, כמו כל פגישה אחרת",
-    "en": "The Zoom meeting provider — every recorded Zoom meeting of the account enters the office's own meetings: the recording, the transcript and the work item, as any other meeting"
+    "en": "The Zoom meeting provider — every recorded Zoom meeting of the account enters the DGO's own meetings: the recording, the transcript and the work item, as any other meeting"
   },
   "capabilities": [
     {
@@ -113,7 +113,9 @@
         "alias": "zoom-desktop",
         "id": "zoom-desktop",
         "name": "זום דסקטופ",
+        "name_en": "Zoom desktop",
         "desc": "תוכנת Zoom עצמה, בלשכה — להיכנס לפגישה, לארח ולהקליט",
+        "desc_en": "Zoom's own program, inside the DGO — join, host and record a meeting",
         "order": 38,
         "url": "http://meet-zoom-desktop:3000",
         "url_env": "MEET_ZOOM_DESKTOP_URL"
@@ -155,7 +157,7 @@
     "connection_providers": [
       {
         "id": "meet-zoom-s2s",
-        "title": "Zoom Server-to-Server OAuth app — the office reads the account's cloud recordings with this",
+        "title": "Zoom Server-to-Server OAuth app — the DGO reads the account's cloud recordings with this",
         "title_he": "יישום Server-to-Server של Zoom — בזה הלשכה קוראת את ההקלטות שבענן של החשבון",
         "kind": "password",
         "env": "ZOOM_CLIENT_SECRET",

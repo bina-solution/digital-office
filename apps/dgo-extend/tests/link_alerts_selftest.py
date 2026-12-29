@@ -187,6 +187,66 @@ if early != ["warning"] or [s["level"] for s in sent] != ["warning", "error"]:
     problems.append(f"an alert time of 1200 s: stuck is told at 2400 s, not at LINK_SLOW_IS_DOWN; got {sent}")
 app._alert_link_drops(item(True), now=S1 + 2520, notify=told)
 app._LINK_ALERT_ENV, app.LINK_ALERT_AFTER = keep
+
+# DGO-4045 (the owner's msg 7401): how critical the office is says what its silence is — «other» is told to nobody,
+# however long; «extra» is one warning on the board that neither the group's link rule (`link-down-`) nor a phone takes,
+# and its return ends it; «base», and an office with no tier (a client's), is told as before
+def tiered(tier, ok=False, hop="tunnel"):
+    return [{"office": "mac", "label": "MacBook", "tier": tier, "verdict": {"ok": ok, "hop": "" if ok else hop, "why": "x"}}]
+
+
+for n, (tier, want) in enumerate((("other", []), ("extra", ["warning", "info"]), ("base", ["error", "info"]), ("", ["error", "info"]))):
+    sent.clear()
+    B = T0 + (500 + 100 * n) * AFTER
+    for dt in (0, AFTER - 1, AFTER, 2 * AFTER, 50 * AFTER):
+        app._alert_link_drops(tiered(tier), now=B + dt, notify=told)
+    app._alert_link_drops(tiered(tier, ok=True), now=B + 51 * AFTER, notify=told)
+    if [s["level"] for s in sent] != want:
+        problems.append(f"tier {tier!r}: want {want}, got {sent}")
+    if tier == "extra" and (not sent[0]["sid"].startswith("link-slow-") or "פחות משאבים" not in sent[0]["body"]
+                            or sent[1]["sid"].split("-")[-1] != sent[0]["sid"].split("-")[-1]):
+        problems.append(f"an extra office's silence is a board notice of its own episode; got {sent}")
+app._alert_link_drops(tiered("other", hop="office"), now=T0 + 990 * AFTER, notify=told)
+sent.clear()
+app._alert_link_drops(tiered("other", hop="office"), now=T0 + 999 * AFTER, notify=told)
+if sent:
+    problems.append(f"an office mostly off, its tunnel alive and its check silent: told to nobody; got {sent}")
+
+# …read by KEY on both ends (give.herd_peer): the herd's own MacBook, never a client's machine called the same
+key = {c: c * 43 + "=" for c in "ABC"}
+doc = {"offices": {"hub2": {"wg_public_key": key["A"], "tier": "base"}, "mac": {"wg_public_key": key["B"], "tier": "other"},
+                   "new": {"wg_public_key": key["C"]}}}
+me = {"id": "hub2", "identity": {"wg": key["A"]}}
+peer = lambda oid, k: {"id": oid, "identity": {"wg": key[k]}}  # noqa: E731
+got = [app._link_tier(peer("mac", "B"), (doc, "hub2", me)), app._link_tier(peer("mac", "C"), (doc, "hub2", me)),
+       app._link_tier(peer("new", "C"), (doc, "hub2", me)), app._link_tier(peer("client", "B"), (doc, "hub2", me)),
+       app._link_tier(peer("mac", "B"), (doc, "", {"id": "hub2", "identity": {"wg": key["C"]}})),
+       app._link_tier(peer("mac", "B"), ({}, "", {})),
+       app._link_tier(peer("hub2", "A"), (doc, "mac", {"id": "mac", "identity": {"wg": key["B"]}}))]
+if got != ["other", "", "other", "", "", None, "other"]:
+    problems.append("the tier is by the herd file and the key, and the less critical end's: want other, '', other (none "
+                    f"declared), '', '', None (no file read), other (the MacBook's own view of the base); got {got}")
+
+# …it changes while the office is silent (the second reader): days that were nobody's are not an outage the moment the
+# tier is another, a herd file that cannot be read changes nothing, and «fewer resources» that became the base is told
+def run(tiers, t0):
+    sent.clear()
+    for dt, tier in tiers:
+        app._alert_link_drops(tiered(tier), now=t0 + dt, notify=told)
+    app._alert_link_drops(tiered(tiers[-1][1], ok=True), now=t0 + tiers[-1][0] + 1, notify=told)
+    return [s["level"] for s in sent]
+
+
+for n, (tiers, want) in enumerate((
+        ([(0, "other"), (400 * AFTER, "other"), (400 * AFTER + 60, None), (402 * AFTER, None), (403 * AFTER, "other")], []),
+        ([(0, "other"), (400 * AFTER, "other"), (400 * AFTER + 60, ""), (401 * AFTER, "")], []),
+        ([(0, "other"), (400 * AFTER, "base"), (401 * AFTER, "base")], ["error", "info"]),
+        ([(0, "extra"), (2 * AFTER, "extra"), (3 * AFTER, "base"), (4 * AFTER, "base")], ["warning", "error", "info"]),
+        ([(0, None), (2 * AFTER, None)], ["error", "info"]))):
+    got = run(tiers, T0 + (2000 + 1000 * n) * AFTER)
+    if got != want:
+        problems.append(f"the tier changes during a silence, {tiers}: want {want}, got {got} {sent}")
+
 # every notice told above carries its English twin, with no Hebrew letter in it (DGO-3313)
 untwinned = [s for s in every if not (s["en"] and s["en"][0] and not re.search(r"[֐-׿]", s["en"][0] + s["en"][1]))]
 if len(every) < 10 or untwinned:

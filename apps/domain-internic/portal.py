@@ -287,7 +287,7 @@ WRITE_OPS: dict[str, tuple[str, ...]] = {
 
 #: What each record action is called when the owner reads about it. One vocabulary, used by every
 #: refusal below — the screens show these words and nothing else.
-ACTION_HE = {"create": "הוספת רשומה", "update": "עריכת רשומה", "delete": "מחיקת רשומה"}
+ACTION_HE = {"create": "הוספת רשומה", "create_set": "הוספת כמה רשומות בשמירה אחת", "update": "עריכת רשומה", "delete": "מחיקת רשומה"}
 
 #: The one explanation for "the office will not write in your panel yet", reused everywhere so the
 #: same situation never produces two different sentences on two different screens.
@@ -556,7 +556,9 @@ _JS_DOMAINS = """() => {
       const name = cells.find(c => /^[a-z0-9.-]+\\.[a-z]{2,}$/i.test(c));
       if (!name) return;
       const expiry = cells.find(c => /^\\d{2}\\/\\d{2}\\/\\d{4}$/.test(c)) || '';
-      const ns = (cells.find(c => /ns\\d|dns/i.test(c)) || '').split(/\\s+/).filter(Boolean);
+      // never the name's own cell: a domain named «…dns…» or «…ns1…» was read as its own nameserver, and the registry's
+      // set beside it would never match (DGO-4364's second reader)
+      const ns = (cells.find(c => c !== name && /ns\\d|dns/i.test(c)) || '').split(/\\s+/).filter(Boolean);
       const contact = cells.slice(-1)[0] || '';
       out.push({name: name.toLowerCase(), expiry: expiry, nameservers: ns, contact: contact});
     });
@@ -1193,6 +1195,17 @@ _JS_FILL_EXISTING = """(spec) => {
                                          type: typeOf(sel), value: v.value}});
 }"""
 
+#: Every new row as it stands in the form, in its order: the rows whose name field the panel has not named yet.
+_JS_NEW_ROWS = """() => {
+  const rows = Array.from(document.querySelectorAll('tr')).filter(tr =>
+      tr.querySelector('select') && tr.offsetParent && tr.getClientRects().length);
+  const fresh = rows.filter(tr => { const i = tr.querySelector('input'); return i && !i.name; });
+  return JSON.stringify({new_rows: fresh.map(tr => {
+    const ins = tr.querySelectorAll('input'), sel = tr.querySelector('select');
+    const v = tr.querySelector('input[name^="specs_"], textarea[name^="specs_"]');
+    return {name: ins[0].value, ttl: ins[1] ? ins[1].value : '', type: sel.value, value: v ? v.value : ''}; })});
+}"""
+
 _JS_SAVE = """() => {
   const b = Array.from(document.querySelectorAll('button'))
       .find(e => /שמור שינויים/.test(e.innerText || ''));
@@ -1346,6 +1359,41 @@ def _clash(records: list, want: dict, domain: str) -> str | None:
     return None
 
 
+def _uncovered(records: list, wants: list, domain: str) -> tuple:
+    """→ ({name that would stop answering: its `*`}, {host whose names below leave a `*`: that `*`}), the new records
+    taken together.
+
+    A `*.p` answers only for names that do not exist (RFC 4592). A record at `c.b.p` makes `b.p` exist, with nothing in
+    it: `b.p` and every name under it stop answering, although nobody touched them. Measured 2026-12-27 (DGO-2614):
+    `_acme-challenge.hp-laptop.console.bina-solutions` would have taken the owner's console and every tile of the HP off
+    `*.bina-solutions`. The new name itself leaves the `*` too: a TXT alone at `shop` takes away the address it had.
+    A name between is safe when the same save gives it, and its own `*`, what the `*` gave (internic_create_set). A name
+    the zone holds already loses nothing new, and a name with an underscore label is no host (DKIM, ACME)."""
+    kinds = {}
+    for r in records:
+        kinds.setdefault(fqdn(r.get("name"), domain), set()).add((r.get("type") or "").upper())
+    stars = {n[2:]: {"A", "CNAME"} if t & {"A", "CNAME"} else t | {"CNAME"} for n, t in kinds.items() if n.startswith("*.")}
+    held = {n.split(".", i)[i] for n in kinds for i in range(n.count("."))}
+    for w in wants:
+        kinds.setdefault(w["name"], set()).add(w["type"])
+    lost, beside = {}, {}
+    for want in wants:
+        labels = want["name"].split(".")
+        above = [".".join(labels[i:]) for i in range(len(labels) - 1)]      # the name itself first, then up
+        up = next((n for n in above[1:] if n in stars or n in held), None)
+        if want["name"] in held or up not in stars:
+            continue                                   # it exists, or what is above it does: lost before today
+        for n in above[:above.index(up)]:
+            if n.startswith("*.") or any(label.startswith("_") for label in n.split(".")):
+                continue
+            own, under = (bool(kinds.get(x, set()) & stars[up]) for x in (n, f"*.{n}"))
+            if not own or n != want["name"] and not under:
+                lost[n] = f"*.{up}"
+            elif not under:
+                beside[n] = f"*.{up}"
+    return lost, beside
+
+
 def _zone_from_server(sess: "bs.Session", s: dict, zone_id: str | None, domain: str) -> dict:
     """The zone as the SERVER has it now: the editor loaded afresh, by its own URL — not the page the
     write was typed into, whose DOM shows the row whether or not it was saved."""
@@ -1362,47 +1410,88 @@ def _zone_from_server(sess: "bs.Session", s: dict, zone_id: str | None, domain: 
     return {"ok": bool(rows), "records": rows, "zone_id": zone_id}
 
 
-def internic_create(portal: str, params: dict, endpoint: str | None = None) -> dict:
-    """Create ONE record in an InterNIC zone, proved by reading the zone back. Never another row."""
+def _wanted(portal: str, domain: str, params: dict) -> tuple:
+    """→ (the record as the zone would hold it, None), or (None, why it is refused): nothing is opened for it."""
     s = SCRIPTS.get(portal) or {}
-    domain = (params.get("domain") or "").strip().rstrip(".").lower()
     rtype = (params.get("type") or "").strip().upper()
     value = str(params.get("value") or "").strip()
     if not domain or not rtype or not value:
-        return {"ok": False, "state": "invalid", "error": "חסרים דומיין, סוג או ערך לרשומה"}
+        return None, {"ok": False, "state": "invalid", "error": "חסרים דומיין, סוג או ערך לרשומה"}
     if rtype not in WRITABLE_TYPES:
-        return {"ok": False, "state": "not_scripted", "portal": portal,
-                "title": f"רשומת {rtype} — עוד לא ממופה לפורטל הזה",
-                "error": f"הלשכה כותבת כאן רק {', '.join(WRITABLE_TYPES)}: לרשומת {rtype} יש שדות נוספים "
-                         f"שלא נצפו נכתבים, וחצי רשומה אינה רשומה.",
-                "how": "אפשר לעשות אותה ידנית בפורטל (קישור למטה).", "portal_url": s.get("origin") or ""}
+        return None, {"ok": False, "state": "not_scripted", "portal": portal,
+                      "title": f"רשומת {rtype} — עוד לא ממופה לפורטל הזה",
+                      "error": f"הלשכה כותבת כאן רק {', '.join(WRITABLE_TYPES)}: לרשומת {rtype} יש שדות נוספים "
+                               f"שלא נצפו נכתבים, וחצי רשומה אינה רשומה.",
+                      "how": "אפשר לעשות אותה ידנית בפורטל (קישור למטה).", "portal_url": s.get("origin") or ""}
     want = {"name": fqdn(params.get("name"), domain), "type": rtype,
             "content": txt_value(value) if rtype == "TXT" else target(value, rtype, domain),
             "ttl": _ttl(params.get("ttl") if params.get("ttl") not in (None, "") else 3600)}
     if not in_zone(want["name"], domain):
-        return {"ok": False, "state": "invalid", "error": f"השם {want['name']} אינו בתוך {domain} — לא נכתב דבר"}
+        return None, {"ok": False, "state": "invalid",
+                      "error": f"השם {want['name']} אינו בתוך {domain} — לא נכתב דבר"}
     bad = _invalid_name(params.get("name"), domain) or _invalid_value(rtype, value)
     if bad:
-        return {"ok": False, "state": "invalid", "error": bad + " לא נכתב דבר."}
+        return None, {"ok": False, "state": "invalid", "error": bad + " לא נכתב דבר."}
     if rtype == "TXT" and len(_txt(value).encode("utf-8")) > TXT_MAX:
         # octets, as DNS counts them: 200 Hebrew letters are 400 (the third reader)
-        return {"ok": False, "state": "not_scripted", "portal": portal,
-                "title": "רשומת TXT ארוכה — עוד לא ממופה לפורטל הזה",
-                "error": f"ערך TXT של יותר מ-{TXT_MAX} בתים נכתב בכמה חלקים, וזה לא נצפה עובד בפורטל הזה.",
-                "how": "אפשר להוסיף אותה ידנית בפורטל (קישור למטה).", "portal_url": s.get("origin") or ""}
+        return None, {"ok": False, "state": "not_scripted", "portal": portal,
+                      "title": "רשומת TXT ארוכה — עוד לא ממופה לפורטל הזה",
+                      "error": f"ערך TXT של יותר מ-{TXT_MAX} בתים נכתב בכמה חלקים, וזה לא נצפה עובד בפורטל הזה.",
+                      "how": "אפשר להוסיף אותה ידנית בפורטל (קישור למטה).", "portal_url": s.get("origin") or ""}
+    return want, None
+
+
+def internic_create(portal: str, params: dict, endpoint: str | None = None) -> dict:
+    """Create ONE record in an InterNIC zone, proved by reading the zone back. Never another row."""
+    domain = (params.get("domain") or "").strip().rstrip(".").lower()
+    want, refused = _wanted(portal, domain, params)
+    return refused or _create(portal, domain, [want], endpoint)
+
+
+#: A save writes the whole zone, and its dialog is held to an exact count: a set stays small enough to read.
+SET_MAX = 12
+
+
+def internic_create_set(portal: str, params: dict, endpoint: str | None = None) -> dict:
+    """Create SEVERAL records in one save (DGO-2614). Under a `*`, a deep name is only safe together with the names above
+    it: written one save at a time, each step takes the others off the `*` until the last one lands. All or nothing: one
+    record refused, and nothing is opened. Its own action, watched once by a person like create was."""
+    domain = (params.get("domain") or "").strip().rstrip(".").lower()
+    rows = params.get("records")
+    if not isinstance(rows, list) or not 1 < len(rows) <= SET_MAX or not all(isinstance(r, dict) for r in rows):
+        return {"ok": False, "state": "invalid", "error": f"צריך בין 2 ל-{SET_MAX} רשומות. לא נכתב דבר."}
+    wants = []
+    for r in rows:
+        want, refused = _wanted(portal, domain, r)
+        if refused:
+            return {**refused, "refused": r}
+        # as the zone will stand after the ones before it: the same record twice, or a CNAME beside another
+        clash = "אותה רשומה פעמיים." if any(_same(want, w, domain) for w in wants) else _clash(wants, want, domain)
+        if clash:
+            return {"ok": False, "state": "invalid", "error": clash + " לא נכתב דבר.", "refused": r}
+        wants.append(want)
+    return _create(portal, domain, wants, endpoint)
+
+
+def _create(portal: str, domain: str, wants: list, endpoint: str | None) -> dict:
     stage = {"confirmed": False}
     try:
         sess = session_for(portal, endpoint)
         with own_tab(sess):
-            return _internic_create_in_tab(sess, s, domain, want, stage)
+            return _internic_create_in_tab(sess, SCRIPTS.get(portal) or {}, domain, wants, stage)
     except bs.SessionError as e:
         if stage["confirmed"]:
             # the browser went (its heap, a restart) AFTER the save was confirmed: the record may well be
             # there — said as unknown, with what was written, never as a plain failure (the third reader)
             return {"ok": False, "state": "unverified", "saved": True,
                     "error": "השמירה אושרה, ואז הדפדפן של הלשכה נפל — לא ידוע אם הרשומה נכתבה; בדקו בפורטל",
-                    "detail": json.dumps({"written": want, "browser": e.state}, ensure_ascii=False)[:400]}
+                    "detail": json.dumps({"written": _one(wants), "browser": e.state}, ensure_ascii=False)[:400]}
         return {"ok": False, "state": e.state, "error": e.message, "detail": e.detail}
+
+
+def _one(rows: list):
+    """What a caller of one record always read — the record itself; a set is a list."""
+    return rows[0] if len(rows) == 1 else rows
 
 
 def _invalid_name(name: str | None, domain: str) -> str | None:
@@ -1440,20 +1529,28 @@ def _invalid_value(rtype: str, value: str) -> str | None:
     return None
 
 
-def _internic_create_in_tab(sess: "bs.Session", s: dict, domain: str, want: dict, stage: dict) -> dict:
+def _internic_create_in_tab(sess: "bs.Session", s: dict, domain: str, wants: list, stage: dict) -> dict:
     before = _read_zone_in_tab(sess, s, domain)
     if not before.get("ok"):
         return before
     records = before.get("records") or []        # this domain's editor: _read_zone_in_tab checked it
-    existing = next((r for r in records if _same(r, want, domain)), None)
-    if existing:
-        # what the ZONE holds, its TTL too — the TTL asked for was reported (the third reader)
-        return {"ok": True, "state": bs.OK, "unchanged": True,
-                "record": {**want, "ttl": _ttl(existing.get("ttl")) or want["ttl"]},
-                "note": "הרשומה כבר קיימת באזור — לא נכתב דבר"}
-    clash = _clash(records, want, domain)
+    def held(w):                                 # what the ZONE holds, its TTL too — the TTL asked for was reported
+        r = next((r for r in records if _same(r, w, domain)), None)              # (the third reader)
+        return r and {**w, "ttl": _ttl(r.get("ttl")) or w["ttl"]}
+    whole = lambda rows: {"record": rows[0]} if len(wants) == 1 else {"records": rows, "written": len(new)}
+    new = [w for w in wants if not held(w)]
+    if not new:
+        return {"ok": True, "state": bs.OK, "unchanged": True, **whole([held(w) for w in wants]),
+                "note": "הרשומה כבר קיימת באזור — לא נכתב דבר" if len(wants) == 1 else
+                        "כל הרשומות כבר קיימות באזור — לא נכתב דבר"}
+    clash = next(filter(None, (_clash(records, w, domain) for w in new)), None)
     if clash:
         return {"ok": False, "state": "conflict", "error": clash + " לא נכתב דבר."}
+    lost, beside = _uncovered(records, new, domain)
+    if lost:
+        return {"ok": False, "state": "conflict",
+                "error": "שמות שעונים היום דרך * יפסיקו לענות, הם וכל מה שמתחתיהם: "
+                         + ", ".join(f"{n} (דרך {star})" for n, star in lost.items()) + ". לא נכתב דבר."}
     # The guard's FIRST read, before the form is touched: the editor's own address, served again. It is
     # compared with the editor as it shows itself — a page whose fields its own script fills serves
     # something else, and comparing that with the live form just before the save said "the zone changed"
@@ -1465,26 +1562,33 @@ def _internic_create_in_tab(sess: "bs.Session", s: dict, domain: str, want: dict
                          "השמירה — לא נכתב דבר.",
                 "detail": json.dumps({"guard": str(served.get("unavailable") or "served rows differ from the "
                                                    "editor's")[:120]}, ensure_ascii=False)}
-    if not _js(sess, _JS_ADD_ROW).get("found"):
-        return {"ok": False, "state": "selector_missing", "error": "לא נמצא הכפתור «הוסף רשומה ריקה»"}
-    sess.call("browser_wait_for", {"time": 0.8})
-    filled = _js(sess, _JS_FILL_NEW, {"name": want["name"], "ttl": want["ttl"], "type": want["type"]})
-    if not filled.get("ok"):
-        return {"ok": False, "state": "selector_missing",
-                "error": ("לא נמצאה שורה חדשה אחת וריקה למילוי — לא נכתב דבר" if "fresh" in filled
-                          else f"הסוג {want['type']} אינו ברשימת הסוגים של הפורטל — לא נכתב דבר"),
-                "detail": json.dumps(filled, ensure_ascii=False)[:300]}
-    sess.call("browser_wait_for", {"time": 0.8})       # record_change() rebuilds the value cell
-    filled = _js(sess, _JS_FILL_VALUE, {"value": want["content"]})
-    if not filled.get("ok"):
-        return {"ok": False, "state": "selector_missing", "error": "לא נמצא שדה הערך בשורה החדשה"}
-    # The row as it stands before anything is saved: if the type's rebuild reset more than the value
-    # cell, the count below would still pass and a wrong row would be written (the second reader).
-    row = filled.get("row") or {}
-    if (fqdn(row.get("name"), domain) != want["name"] or (row.get("type") or "").upper() != want["type"]
-            or (row.get("value") or "").strip() != want["content"] or str(row.get("ttl") or "") != want["ttl"]):
-        return {"ok": False, "state": "assert_failed", "error": "השורה החדשה אינה מה שנכתב בה — לא נשמר דבר",
-                "detail": json.dumps({"row": row, "wanted": want}, ensure_ascii=False)[:300]}
+    for want in new:
+        if not _js(sess, _JS_ADD_ROW).get("found"):
+            return {"ok": False, "state": "selector_missing", "error": "לא נמצא הכפתור «הוסף רשומה ריקה»"}
+        sess.call("browser_wait_for", {"time": 0.8})
+        filled = _js(sess, _JS_FILL_NEW, {"name": want["name"], "ttl": want["ttl"], "type": want["type"]})
+        if not filled.get("ok"):
+            return {"ok": False, "state": "selector_missing",
+                    "error": ("לא נמצאה שורה חדשה אחת וריקה למילוי — לא נכתב דבר" if "fresh" in filled
+                              else f"הסוג {want['type']} אינו ברשימת הסוגים של הפורטל — לא נכתב דבר"),
+                    "detail": json.dumps(filled, ensure_ascii=False)[:300]}
+        sess.call("browser_wait_for", {"time": 0.8})       # record_change() rebuilds the value cell
+        filled = _js(sess, _JS_FILL_VALUE, {"value": want["content"]})
+        if not filled.get("ok"):
+            return {"ok": False, "state": "selector_missing", "error": "לא נמצא שדה הערך בשורה החדשה"}
+        # The row as it stands before anything is saved: if the type's rebuild reset more than the value
+        # cell, the count below would still pass and a wrong row would be written (the second reader).
+        row = filled.get("row") or {}
+        if (fqdn(row.get("name"), domain) != want["name"] or (row.get("type") or "").upper() != want["type"]
+                or (row.get("value") or "").strip() != want["content"] or str(row.get("ttl") or "") != want["ttl"]):
+            return {"ok": False, "state": "assert_failed", "error": "השורה החדשה אינה מה שנכתב בה — לא נשמר דבר",
+                    "detail": json.dumps({"row": row, "wanted": want}, ensure_ascii=False)[:300]}
+    if len(new) > 1:                                   # a later row's fill may have changed an earlier one
+        rows = _js(sess, _JS_NEW_ROWS).get("new_rows")
+        typed = [{"name": w["name"], "ttl": w["ttl"], "type": w["type"], "value": w["content"]} for w in new]
+        if rows != typed:
+            return {"ok": False, "state": "assert_failed", "error": "השורות החדשות אינן מה שנכתב בהן — לא נשמר דבר",
+                    "detail": json.dumps({"rows": rows, "wanted": typed}, ensure_ascii=False)[:600]}
     # The save writes the WHOLE zone from this form: the server's zone must still be the one the form
     # loaded, or a change made meanwhile is undone (_JS_SERVER_ZONE). Read again just before the click and
     # compared with the FIRST served read — the same parser on both sides. A read that did not come back
@@ -1503,7 +1607,7 @@ def _internic_create_in_tab(sess: "bs.Session", s: dict, domain: str, want: dict
                          "נסו שוב.",
                 "detail": json.dumps({"loaded": len(served["rows"]), "on_server": len(server["rows"])})}
     guard = "checked"
-    expect = f"{len(records) + 1} רשומות"
+    expect = f"{len(records) + len(new)} רשומות"
     if not _js(sess, _JS_SAVE).get("found"):
         return {"ok": False, "state": "selector_missing", "error": "לא נמצא הכפתור «שמור שינויים»"}
     dialog = {}
@@ -1519,7 +1623,7 @@ def _internic_create_in_tab(sess: "bs.Session", s: dict, domain: str, want: dict
         # zone that could not be read back is said as unknown, never as "not there" (the third).
         sess.call("browser_wait_for", {"time": 1})
         after = _zone_from_server(sess, s, before.get("zone_id"), domain)
-        landed = any(_same(want, g, domain) for g in after.get("records") or [])
+        landed = any(_same(w, g, domain) for w in new for g in after.get("records") or [])
         return {"ok": False, "state": "assert_failed" if after.get("ok") else "unverified", "saved": landed,
                 "error": (f"חלון השמירה לא אמר «{expect}», והשמירה בוטלה — אבל הרשומה נמצאת באזור בשרת"
                           if landed else
@@ -1541,7 +1645,7 @@ def _internic_create_in_tab(sess: "bs.Session", s: dict, domain: str, want: dict
         _js(sess, _JS_ANSWER, {"confirm": False})
         sess.call("browser_wait_for", {"time": 1})
         after = _zone_from_server(sess, s, before.get("zone_id"), domain)
-        landed = any(_same(want, g, domain) for g in after.get("records") or [])
+        landed = any(_same(w, g, domain) for w in new for g in after.get("records") or [])
         return {"ok": False, "state": "assert_failed" if after.get("ok") else "unverified", "saved": landed,
                 "error": ("לא נמצא כפתור האישור בחלון השמירה — אבל הרשומה נמצאת באזור בשרת" if landed else
                           "לא נמצא כפתור האישור בחלון השמירה, והרשומה אינה באזור בשרת"
@@ -1563,31 +1667,38 @@ def _internic_create_in_tab(sess: "bs.Session", s: dict, domain: str, want: dict
         sess.call("browser_wait_for", {"time": 2})
         after = _zone_from_server(sess, s, before.get("zone_id"), domain)
         got = after.get("records") or []
-        landed = any(_same(want, g, domain) for g in got)
+        landed = all(any(_same(w, g, domain) for g in got) for w in new)
         if landed:
             break
     if not after.get("ok"):
         return {"ok": False, "state": "unverified", "saved": True,
                 "error": "השמירה אושרה, אבל האזור לא נקרא חזרה מהשרת — לא ידוע אם הרשומה נכתבה; בדקו בפורטל",
-                "detail": json.dumps({"written": want, "records_before": len(records)}, ensure_ascii=False)[:400]}
+                "detail": json.dumps({"written": _one(new), "records_before": len(records)}, ensure_ascii=False)[:400]}
     missing = [r for r in records if not any(_same(r, g, domain) for g in got)]
     if not landed or missing:
-        return {"ok": False, "state": "assert_failed", "saved": True,
-                "error": ("הרשומה אינה באזור בשרת אחרי לחיצת האישור — ייתכן שהשמירה לא התבצעה כלל"
-                          if not landed else
-                          f"הרשומה נכתבה, אבל {len(missing)} רשומות שהיו באזור חסרות בו עכשיו — בדקו בפורטל"),
-                "detail": json.dumps({"written": want, "found": landed, "records_before": len(records),
-                                      "records_after": len(got), "missing": missing[:5],
+        absent = [w["name"] for w in new if not any(_same(w, g, domain) for g in got)]
+        said_he = ("הרשומה אינה באזור בשרת אחרי לחיצת האישור — ייתכן שהשמירה לא התבצעה כלל"
+                   if len(absent) == len(new) else
+                   f"רק חלק מהרשומות נכתבו; אינן באזור: {', '.join(absent)}" if absent else
+                   f"הרשומה נכתבה, אבל {len(missing)} רשומות שהיו באזור חסרות בו עכשיו — בדקו בפורטל")
+        if absent and missing and len(new) > 1:
+            said_he += f"; ועוד {len(missing)} רשומות שהיו באזור חסרות בו עכשיו"
+        return {"ok": False, "state": "assert_failed", "saved": True, "error": said_he,
+                "detail": json.dumps({"found": landed, "records_before": len(records), "records_after": len(got),
+                                      "missing": missing[:5], "written": _one(new),
                                       "panel_said": {k: said.get(k) for k in ("title", "text")} if said else None},
                                      ensure_ascii=False)[:800]}
     # what the SERVER holds is what is reported — its TTL too: a panel that keeps its own TTL must not be
     # logged as having taken the one asked for (the second reader)
-    stored = next(g for g in got if _same(want, g, domain))
-    record = {**want, "ttl": _ttl(stored.get("ttl")) or want["ttl"]}
-    note = "הרשומה נכתבה, ונקראה חזרה מהאזור בשרת"
-    if record["ttl"] != want["ttl"]:
-        note += f" — הפורטל שמר TTL {record['ttl']} ולא {want['ttl']} שנתבקש"
-    return {"ok": True, "state": bs.OK, "record": record, "ttl_asked": want["ttl"], "guard": guard,
+    rows = [{**w, "ttl": _ttl(next(g for g in got if _same(w, g, domain)).get("ttl")) or w["ttl"]} for w in wants]
+    note = "הרשומה נכתבה, ונקראה חזרה מהאזור בשרת" if len(wants) == 1 else \
+           f"{len(new)} רשומות נכתבו בשמירה אחת, ונקראו חזרה מהאזור בשרת"
+    for row, w in zip(rows, wants):
+        if w in new and row["ttl"] != w["ttl"]:
+            note += f" — הפורטל שמר TTL {row['ttl']} ולא {w['ttl']} שנתבקש"
+    for name, star in beside.items():
+        note += f" — שמות מתחת ל-{name} כבר אינם מכוסים ב-{star}"
+    return {"ok": True, "state": bs.OK, **whole(rows), "ttl_asked": wants[0]["ttl"], "guard": guard,
             "records_before": len(records), "records_after": len(got), "note": note}
 
 
@@ -1773,9 +1884,11 @@ CONSENT_EVERY_TIME = {"update", "delete"}
 
 #: Writes done by code, per (portal, action). What is not here is not scripted, and says so: delete waits
 #: until it is seen working on the panel once, as create (2026-10) and update (2026-11-12, EXX-29) were.
-ZONE_WRITERS = {("internic", "create"): internic_create, ("internic", "update"): internic_update}
+ZONE_WRITERS = {("internic", "create"): internic_create, ("internic", "update"): internic_update,
+                ("internic", "create_set"): internic_create_set}
 #: What a watched success vouches for (`verified`): bump it when the writer changes how it writes, and
 #: the next write is watched again. 5: the editor is reached by its kept address (_zones), a route no
 #: watched write took (the tenth reader).
 WRITER_VERSIONS = {("internic", "create"): "internic-create-5 (2026-10-23)",
-                   ("internic", "update"): "internic-update-1 (2026-11-12)"}
+                   ("internic", "update"): "internic-update-1 (2026-11-12)",
+                   ("internic", "create_set"): "internic-create-set-1 (2026-12-27)"}

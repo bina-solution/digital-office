@@ -78,6 +78,12 @@ WAIT_S = 600
 #: running turn at the door (bina-claude's cap of 8) and keeps its process, so at most MAX_LEFT are ever left: beyond
 #: that a lane at a prompt holds its request as before, until the lane's time is up (the second reader, DGO-2609)
 LEFT = "dgo:desk:lanes:left"           # session id -> when it was left at its prompt; pruned once it waits no more
+FULL = "dgo:desk:lanes:full"           # request key -> when a full conversation last ended its turn: a new session is due
+FULL_S = 1800                          # so long it waits for one; then any lane takes it (one that cannot open, EXF-47)
+#: a worker whose turn ended with its request open is told to go on this many times before the request rests (DGO-3837).
+#: Measured on the HP, 2026-12-27: 40 times that day a lane was freed on a request still open — a round of a minute or
+#: two, «I finished the round», then hours of rest — beside 7 on one that was closed
+GO_ONS = 2
 STOPS = "dgo:desk:lanes:stops"         # request key -> when a lane's session last stopped at a prompt on it
 MAX_LEFT = 2
 
@@ -394,6 +400,19 @@ SIBLINGS_SAID = 6       # the same item's other requests said with their words; 
 ITEMS_SAID = 20         # a request's items said by name in the brief; the desk's record has them all
 
 
+def go_on(rec: dict, nth: int, of: int) -> str:
+    """What a worker that ended its turn with its request still open is told, in the same session (DGO-3837)."""
+    n = rec.get("message_id")
+    return "\n".join([
+        "Your turn ended and msg %s is still open. A round of measuring, an answer or a note is not the work: go on with "
+        "it now, from where you stopped — the next step that changes something, then the one after it. Going on %d of %d; "
+        "after the last, the request goes back to the desk and rests for hours." % (n, nth, of),
+        "- It is finished: `./dgo telegram desk done %s \"<the proof he can see>\"`." % n,
+        "- The next step is only HIS (a password, an upload, his decision): `./dgo telegram desk block %s \"<what he must "
+        "do>\" --proof \"<what shows it>\"`." % n,
+        "- He stopped this work, or said to leave it: leave it, and end here."])
+
+
 def brief(lane: str, model: str, rec: dict, chat: str, t: float, parse_at, marker: str, others=()) -> str:
     """The worker's first message: the request whole, where it stands, the same item's other open requests (`others`,
     answered with it, once), and the rule of a lane."""
@@ -505,7 +524,8 @@ class Lanes:
     def __init__(self, spec, start, busy, adopt, catalog, send=None, mem=available_mb, room=None, mode="",
                  clock=time.time, min_mb=MIN_MB, lane_s=LANE_S, cool_s=COOL_S, ttl=TTL_S, log=print,
                  waiting=None, cancel=None, wait_s=WAIT_S, max_left=MAX_LEFT, host=None, host_min_mb=HOST_MIN_MB,
-                 refused=None, down=None, group=None, cost=None, floor=None, unset=None):
+                 refused=None, down=None, group=None, cost=None, floor=None, unset=None, tell=None,
+                 full=None, ended_well=None, go_ons=GO_ONS, record=None):
         self.plan = plan(spec)
         # () -> the model ids the Claude app's picker refused to set (route.unset_models, DGO-3967): a lane's family never
         # resolves to one of them; None = none known
@@ -522,6 +542,21 @@ class Lanes:
         # provider goes on (2026-12-13: 21 turns ended at once on DeepSeek's empty balance, each resting an owner's
         # request for 6–22 h; DGO-3337). None = not asked: every ended turn is a try, as before.
         self.refused, self.down = refused, down
+        # (sid) -> the session's LAST turn ended because its conversation is over the model's context window: kept, every
+        # later request sent there ends the same way (EXF, 2026-12-27: a client's message died on a session of 1,049,457
+        # tokens and would have been handed to it again after its rest; EXF-47). None = not asked, as before
+        self.full = full
+        # (sid) -> the session's LAST turn ended by itself, whole: never one a person stopped, an error, or one the door
+        # cannot say of. Its worker is told to go on, at most `go_ons` times a request, inside the lane's own time.
+        # None = not asked: a turn that ends rests its request, as before
+        self.ended_well, self.go_ons = ended_well, int(go_ons)
+        # (r, key) -> the request as the desk holds it NOW: a pass reads the records once and may stand minutes at one
+        # lane's door, while another's worker closes its request or finds it waits on him. None = the pass's own copy
+        self.record = record
+        # (provider, request key, session) -> None — a worker's turn its provider refused is news the office's
+        # board hears (DGO-3919, msg 6697: a session that died on a spent balance died without a word). None = not
+        # told: the lane's own log line stands, as before
+        self.tell = tell
         self.start, self.send, self.busy, self.adopt, self.catalog, self.mem = start, send, busy, adopt, catalog, mem
         self.room = room                      # () -> the door's free turns, the answerer's kept aside; None = unknown
         # () -> the host's free MB under the VM (host_free_mb), and below host_min_mb no new lane; None = not asked
@@ -574,6 +609,53 @@ class Lanes:
             return str(self.refused(sid) or "")
         except Exception:                     # noqa: BLE001 — a door that cannot say: the try counts, as before
             return ""
+
+    def _is_full(self, sid: str) -> bool:
+        if self.full is None:
+            return False
+        try:
+            return bool(self.full(sid))
+        except Exception:                     # noqa: BLE001 — a door that cannot say: the try counts, as before
+            return False
+
+    def _went_on(self, r, name: str, model: str, ln: dict, rec: dict, sid: str, t: float,
+                 open_states) -> bool:
+        """The worker's turn ended with its request open: it is told to go on in the same session. False — the request
+        rests, as before — when it was told `go_ons` times, waits on him, runs on a model he has left, or did not end
+        well."""
+        nth = int(ln.get("went_on") or 0) + 1
+        if self.ended_well is None or self.send is None or nth > self.go_ons or waits_on_him(rec, t):
+            return False
+        try:
+            if not self.ended_well(sid):
+                return False
+            if not model and self.group is not None:
+                want = self._group_pick()[1].get("model") or ""
+                if want and (ln.get("model") or "") != want:
+                    return False
+            if self.record is not None:
+                rec = self.record(r, str(ln.get("key") or ""))
+                if not rec or rec.get("state") not in open_states or waits_on_him(rec, t):
+                    return False
+            self.send(sid, go_on(rec, nth, self.go_ons))
+        except Exception as e:                # noqa: BLE001 — a door that did not take it: the request rests, as before
+            self.log("lane %s: its session %s was not told to go on (%s)" % (name, sid, str(e)[:80]))
+            return False
+        ln["went_on"], ln["started"] = nth, self.clock()     # its turn has GRACE_S from the send to show
+        self._put(r, name, ln)
+        self.log("lane %s: its worker ended its turn with msg %s still open — told to go on, %d of %d"
+                 % (name, rec.get("message_id"), nth, self.go_ons))
+        return True
+
+    def _refused_told(self, pid: str, key: str, sid: str) -> None:
+        """The board hears a worker's refused turn once per provider (notify upserts by source_id, DGO-3919). A board
+        that refuses or is absent costs the notice, never the lane."""
+        if self.tell is None:
+            return
+        try:
+            self.tell(pid, key, sid)
+        except Exception:                     # noqa: BLE001 — the board is a courtesy; the lanes go on
+            pass
 
     def _still_down(self, pid: str) -> bool:
         if self.down is None:
@@ -700,7 +782,7 @@ class Lanes:
         by_key = {"%s:%s" % (x.get("chat_id"), x.get("message_id")): x for x in records}
         lanes = self.held(r)
         said = []
-        for name, _ in self.plan:
+        for name, model in self.plan:
             ln = lanes.get(name) or {}
             key, sid = str(ln.get("key") or ""), str(ln.get("session") or "")
             if not key:
@@ -758,6 +840,18 @@ class Lanes:
                     ln["refused"], ln["refused_at"], ln["session"] = pid, t, ""
                     self._release(r, name, ln, "its worker's provider %s refused the turn — msg %s was not tried, "
                                                "it does not rest" % (pid, msg), False)
+                    self._refused_told(pid, key, sid)
+                elif self._is_full(sid):
+                    # its session goes; the request does not rest and is due a NEW one (FULL, per request: any lane may
+                    # take it next) — it rests only when the session it filled was opened for it
+                    again = ln.get("opened") == key
+                    ln["session"] = ""
+                    r.cmd("HSET", FULL, key, str(t))
+                    r.cmd("EXPIRE", FULL, self.ttl)
+                    self._release(r, name, ln, "the conversation of its session %s is full — msg %s goes to a new one%s"
+                                  % (sid, msg, ", which it filled alone: it rests first" if again else ""), again)
+                elif self._went_on(r, name, model, ln, rec, sid, t, open_states):
+                    said.append("%s: msg %s goes on" % (name, msg))
                 else:
                     self._release(r, name, ln, "its worker ended its turn with msg %s still open" % msg, True)
         held = {str(v.get("key")) for v in lanes.values() if v.get("key")}
@@ -768,6 +862,10 @@ class Lanes:
         todo = candidates(records, held, rest, t, open_states, parse_at, cool_s=self.cool_s)
         takeable = len(todo)
         waiting, cat, opened, group = "", None, False, None
+        full = {str(k): float(v or 0) for k, v in zip(*([iter(r.cmd("HGETALL", FULL) or [])] * 2))}
+        for k in [k for k, v in full.items() if t - v >= FULL_S]:
+            del full[k]                       # a lane that cannot open a session (memory, its model) never holds it
+            r.cmd("HDEL", FULL, k)
         held_back = []                        # lanes whose provider refused their last turn and still refuses
         room = self.room() if self.room is not None else None
         for name, model in self.plan:
@@ -789,8 +887,9 @@ class Lanes:
             if room is not None and room <= 0:
                 # the door's turns are the workers' (bina-claude BINA_CLAUDE_MAX_TURNS; DGO-3169: the owner's group and
                 # console are never counted — a door from before that keeps the last one for the answerer). Not a
-                # capacity rule — the door's own limit
-                said.append("the door's turns are full (its cap of workers' turns)")
+                # capacity rule — the door's own limit. Said as the lanes' wait, so the status names it: kept only in
+                # the log line, `status` read «0 of 3 working» with no reason for hours (2026-12-24, DGO-3942)
+                waiting = "%d request(s) wait: the door's turns are full (its cap of workers' turns)" % len(todo)
                 break
             sid = self._session_ready(r, name, ln, t)
             if sid is None:
@@ -810,7 +909,16 @@ class Lanes:
             if not sid and opened:
                 continue                      # one new session per window: a start can take the door 240 s
             rec = todo[0]
+            if sid and full and any(not (lanes.get(n) or {}).get("key") and not (lanes.get(n) or {}).get("session")
+                                    for n, _ in self.plan):
+                # a request that met a full conversation is left for the free lane with no session: this lane's kept one
+                # may be as full. With no such lane it goes here as any other — a full one is dropped, and there is one
+                rec = next((x for x in todo if "%s:%s" % (x.get("chat_id"), x.get("message_id")) not in full), None)
+                if rec is None:
+                    continue
             key = "%s:%s" % (rec.get("chat_id"), rec.get("message_id"))
+            ln.pop("opened", None)
+            ln.pop("went_on", None)
             marker = "lane-" + uuid.uuid4().hex[:12]
             text = brief(name, model, rec, chat, t, parse_at, marker, siblings(rec, records, open_states))
             if sid and self.send is not None:
@@ -881,7 +989,11 @@ class Lanes:
                     break
                 self.fresh.append(self.clock())
                 ln["model"] = settings.get("model") or ""
-            todo.pop(0)
+                ln["opened"] = key            # this session is the request's own: filled again, the request rests
+                if key in full:
+                    del full[key]
+                    r.cmd("HDEL", FULL, key)
+            todo.remove(rec)
             if room is not None:
                 room -= 1
             ln.update({"session": sid, "key": key, "at": t, "marker": marker})

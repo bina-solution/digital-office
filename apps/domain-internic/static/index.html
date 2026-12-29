@@ -179,6 +179,10 @@ button.item:hover{border-color:var(--accent)}
 .item .ns{display:grid}
 .item .val{font-size:13px}
 #domains > p{margin:0 0 8px}
+/* what the REGISTRY says (DGO-4364): its flags above the panel's list, read at load from the last round */
+#registry{display:grid;gap:8px;margin:0 0 12px}
+#registry > p{margin:0}
+.item .chips{display:flex;gap:6px;flex-wrap:wrap}
 .muted{color:var(--muted)}
 .empty{color:var(--muted);padding:6px 0}
 /* what happened: the time on a line of its own (LTR, as the rows' dates), the event under it — mixed into one
@@ -210,6 +214,7 @@ a{color:var(--sky-d)}
 
   <section class="card" aria-labelledby="h-domains">
     <h2 id="h-domains">הדומיינים בחשבון</h2>
+    <div id="registry"><p class="muted">בודק מה המרשם אמר…</p></div>
     <div id="domains" class="empty">עוד לא נקראו. <button id="btn-domains" type="button">קריאה מהפורטל</button></div>
   </section>
 
@@ -304,16 +309,25 @@ async function loadEvents() {
   $("events").innerHTML = ev.length ? ev.map((e) => `<li><span class="when">${when(e.at)}</span><span>${isolated(e.title)}</span></li>`).join("")
     : `<li class="empty">אין אירועים עדיין</li>`;
 }
-// an event's moment as the rows say a date: 29.11.2026 10:15
+// an event's moment as the rows say a date: 29.11.2026 10:15 — on the viewer's clock when the moment names its zone (the
+// flow's `at` is UTC, «…Z»: read as written, 01:53 in Jerusalem showed as 23:53 of the day before, DGO-4364)
 function when(at) {
+  const d = /(?:[zZ]|[+-]\d\d:?\d\d)$/.test(at || "") ? new Date(at) : null;
+  if (d && !isNaN(d)) {
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
   const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d:\d\d)/.exec(at || "");
   return m ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}` : esc(at || "");
 }
 // a Hebrew line with Latin pieces in it (a record type, a domain, a code): each piece kept whole in its own direction,
 // and the portal's codes said in Hebrew
 const SAID = {unknown_error: "שגיאה לא ידועה"};
-// (a piece ends on a letter or digit: a «:» after a domain stays in the Hebrew line, beside it, not inside its box)
-const isolated = (t) => String(t || "").split(/([A-Za-z0-9](?:[A-Za-z0-9@._:\/_-]*[A-Za-z0-9])?)/)
+// (a piece ends on a letter or digit: a «:» after a domain stays in the Hebrew line, beside it, not inside its box; Latin
+// words one space apart, a «.» before the space allowed, are ONE piece — boxed one by one, «Solomon Owner» read
+// «Owner Solomon» and «PDR Ltd. d/b/a …» read «d/b/a … .PDR Ltd», DGO-4364; a «,» still parts them, so a code
+// before one stays its own piece and is said in Hebrew)
+const isolated = (t) => String(t || "").split(/([A-Za-z0-9](?:[A-Za-z0-9@._:\/_-]*[A-Za-z0-9])?(?:\.? [A-Za-z0-9](?:[A-Za-z0-9@._:\/_-]*[A-Za-z0-9])?)*)/)
   .map((p, i) => (i % 2 ? `<bdi>${esc(SAID[p] || p)}</bdi>` : esc(p))).join("");
 $("btn-refresh").onclick = refresh;
 $("btn-login").onclick = async () => {
@@ -333,10 +347,80 @@ $("btn-domains").onclick = async () => {
   // the one that lapses first goes first
   const rows = (r.domains || []).slice().sort((a, b) => String(a.expiry_iso || "~").localeCompare(String(b.expiry_iso || "~")));
   $("domains").innerHTML = rows.length ? `<p class="muted">${one(rows.length, "דומיין אחד", "דומיינים")} · הקשה על דומיין קוראת את אזור ה-DNS שלו</p><ul class="list">` +
-    rows.map((d) => `<li><button type="button" class="item" data-zone="${esc(d.name)}"><span class="top"><span class="ltr name">${esc(d.name)}</span>${expiry(d)}</span>` +
-      `<span class="ns small">${(d.nameservers || []).map((n) => `<span class="ltr">${esc(n)}</span>`).join("")}</span></button></li>`).join("") + `</ul>`
+    rows.map((d) => `<li><button type="button" class="item" data-zone="${esc(d.name)}"><span class="top"><span class="ltr name">${esc(d.name)}</span>${expiry(d)}${registryChips(d)}</span>` +
+      `<span class="ns small">${(d.nameservers || []).map((n) => `<span class="ltr">${esc(n)}</span>`).join("")}</span>${registryNs(d)}</button></li>`).join("") + `</ul>`
     : `<div class="empty">אין דומיינים בחשבון</div>`;
+  // the read ran a registry round: its flags, above the list, are this read's
+  loadRegistry();
 };
+// ── what the REGISTRY says beside the panel (DGO-4364) ──────────────────────────────────────────────────────────────
+// The panel listed knesset.cloud on sitesdepot, nothing wrong, while the registrar had held it for 42 hours: its
+// nameservers were ns1/ns2.verification-hold.suspended-domain.com. The registry is read once a day and at every read
+// from the portal (rdap.py); its flags show here at load, from the last round, before anything is read off the panel.
+const KIND = {suspended: "שרתי שמות של השעיה אצל המרשם", ns_mismatch: "שרתי שמות אחרים מהפאנל", verify_due: "לאמת את המייל"};
+const ddmmyyyy = (iso) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(iso || ""); return m ? `${m[3]}.${m[2]}.${m[1]}` : ""; };
+const flagChip = (f) => `<span class="chip ${f.level === "bad" ? "bad" : "warn"}">${esc(KIND[f.kind] || f.kind)}</span>`;
+// a registrant e-mail still inside its 15 days: the date it is due by, lime once the reminder is on
+const windowChip = (v) => v && (v.state === "window" || v.state === "remind")
+  ? `<span class="chip ${v.state === "remind" ? "warn" : ""}">אימות המייל עד ${ddmmyyyy(v.due)}</span>` : "";
+function registryChips(d) {
+  const reg = d.registry || {};
+  const said = reg.state === "no_rdap" ? "למרשם אין RDAP" : reg.state === "unreachable" ? "המרשם לא ענה"
+    : reg.state === "not_found" ? "המרשם לא מכיר את השם" : "";
+  return `<span class="chips">${(d.findings || []).map(flagChip).join("")}${windowChip(d.verification)}` +
+    `${said ? `<span class="small">${esc(said)}</span>` : ""}</span>`;
+}
+// the registry's nameservers, under the panel's, when they are not the same set
+function registryNs(d) {
+  const f = (d.findings || []).find((x) => x.kind === "ns_mismatch");
+  return !f ? "" : (f.registry || []).length
+    ? `<span class="ns small"><span>אצל המרשם:</span>${f.registry.map((n) => `<span class="ltr">${esc(n)}</span>`).join("")}</span>`
+    : `<span class="ns small"><span>אצל המרשם: אין שרתי שמות</span></span>`;
+}
+// one item per domain, its flags as chips, each said in a Hebrew line with no Latin inside it, and the nameservers on
+// lines of their own: inside the sentence, «(ns1.verification-hold.suspended-domain.com, ns2…)» broke at its hyphens and
+// read out of order on a phone
+const SHORT = {
+  suspended: (f) => (f.hold_in === "nameservers" ? (f.verification
+      ? "המרשם מפרסם במקום שרתי השמות שבפאנל שמות של השעיה, עד שבעל הדומיין יאמת את המייל שלו"
+      : "המרשם מפרסם במקום שרתי השמות שבפאנל שמות של השעיה") + " — הדומיין לא נפתר בעולם"
+    : f.verification ? "הרשם השעה את הדומיין עד שבעל הדומיין יאמת את המייל שלו — הוא לא נפתר בעולם"
+    : "הרשם מחזיק את הדומיין — הוא לא נפתר בעולם"),
+  ns_mismatch: (f) => (f.registry || []).length ? "שרתי השמות אצל המרשם אינם אלה שבפאנל"
+    : "אצל המרשם אין לדומיין שרתי שמות — הוא לא נפתר בעולם",
+  verify_due: (f) => `מייל בעל הדומיין לא אומת — עד ${ddmmyyyy(f.due)}, ואחרי זה הרשם משעה אותו`,
+};
+const nsLines = (label, list) => (list || []).length
+  ? `<span class="ns small"><span>${esc(label)}</span>${list.map((n) => `<span class="ltr">${esc(n)}</span>`).join("")}</span>` : "";
+function alertItems(alerts) {
+  const by = new Map();
+  for (const a of alerts) by.set(a.domain, [...(by.get(a.domain) || []), a]);
+  return [...by].map(([d, fs]) => {
+    const mismatch = fs.find((f) => f.kind === "ns_mismatch");
+    const held = fs.find((f) => f.kind === "suspended");
+    const steps = [...new Set(fs.map((f) => f.step).filter(Boolean))];
+    return `<li class="item"><span class="top"><span class="ltr name">${esc(d)}</span><span class="chips">${fs.map(flagChip).join("")}</span></span>` +
+      fs.map((f) => `<span>${SHORT[f.kind] ? esc(SHORT[f.kind](f)) : isolated(f.says)}</span>`).join("") +
+      (mismatch ? nsLines("אצל המרשם:", mismatch.registry) +
+          nsLines(mismatch.panel_read_at ? `בפאנל, כפי שנקרא ב-${ddmmyyyy(mismatch.panel_read_at)}:` : "בפאנל:", mismatch.panel)
+        : held ? nsLines("מה המרשם מראה:", held.evidence) : "") +
+      steps.map((s) => `<span class="small">${isolated(s)}</span>`).join("") +
+      (fs.some((f) => f.stale) ? `<span class="small">המרשם לא ענה בבדיקה האחרונה — זה מה שאמר לפניה</span>` : "") + `</li>`;
+  }).join("");
+}
+async function loadRegistry() {
+  const r = await api("api/registry");
+  if (!r.ok) { $("registry").innerHTML = `<p>${chip(r.state, r.error)}</p>`; return; }
+  if (!r.checked_at) { $("registry").innerHTML = `<p class="muted">המרשם עוד לא נבדק — קריאה מהפורטל בודקת אותו</p>`; return; }
+  const alerts = r.alerts || [];
+  const windows = Object.entries(r.domains || {}).filter(([, x]) => ["window", "remind"].includes((x.verification || {}).state)
+    && !(x.findings || []).some((f) => f.kind === "verify_due"));
+  $("registry").innerHTML = `<p class="muted">המרשם נבדק ב-<bdi dir="ltr">${when(r.checked_at)}</bdi> · פעם ביום ובכל קריאה מהפורטל</p>` +
+    (alerts.length ? `<ul class="list">${alertItems(alerts)}</ul>`
+      : `<p><span class="chip ok">המרשם תואם לפאנל</span></p>`) +
+    windows.map(([n, x]) => `<p class="small"><span class="ltr">${esc(n)}</span> · אימות מייל בעל הדומיין עד ` +
+      `${ddmmyyyy(x.verification.due)} — תזכורת מ-${ddmmyyyy(x.verification.remind_from)}</p>`).join("");
+}
 // the expiry as a date and how far it is: lime within two months, plum once it lapsed
 function expiry(d) {
   const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d.expiry_iso || "");
@@ -371,6 +455,7 @@ $("zone-form").onsubmit = async (ev) => {
     : `<div class="empty">אין רשומות באזור</div>`;
 };
 refresh();
+loadRegistry();
 // a link to one domain's zone (`?zone=<domain>`) opens on that zone: the same read as the form's
 {
   const z = new URL(location.href).searchParams.get("zone");

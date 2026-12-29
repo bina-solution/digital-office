@@ -1,7 +1,7 @@
 package il.co.digitaloffice.app;
 
 /**
- * CameraOrigins.ours (DGO-3799), with plain Java and no Android classes:
+ * CameraOrigins.ours (DGO-3799) and CameraOrigins.nested (DGO-4247), with plain Java and no Android classes:
  *   javac -d out src/main/java/il/co/digitaloffice/app/CameraOrigins.java src/test/java/il/co/digitaloffice/app/CameraOriginsTest.java
  *   java -cp out il.co.digitaloffice.app.CameraOriginsTest
  */
@@ -10,6 +10,15 @@ public final class CameraOriginsTest {
 
     private static void expect(String name, boolean got, boolean want) {
         if (got != want) {
+            failed++;
+            System.out.println("FAIL " + name + ": " + got + ", wanted " + want);
+            return;
+        }
+        System.out.println("ok   " + name);
+    }
+
+    private static void same(String name, String got, String want) {
+        if (got == null ? want != null : !got.equals(want)) {
             failed++;
             System.out.println("FAIL " + name + ": " + got + ", wanted " + want);
             return;
@@ -53,6 +62,17 @@ public final class CameraOriginsTest {
         expect("nothing known", CameraOrigins.ours(null, null, -1, null, null), false);
         expect("an empty origin", CameraOrigins.ours("https", "", -1, "https", hub), false);
         expect("a file page", CameraOrigins.ours("file", "", -1, "https", hub), false);
+        // a page under the phone's console host: named for the owner's question, never ours (DGO-4247)
+        same("a linked office's app is named", CameraOrigins.nested("http", "hear.vps1.console.localhost", 8080), "hear.vps1");
+        same("…in lower case", CameraOrigins.nested("http", "Hear.VPS1.Console.localhost", 8080), "hear.vps1");
+        same("a tile of the phone's own", CameraOrigins.nested("http", "n8n.console.localhost", 8080), "n8n");
+        same("the phone's console itself is not nested", CameraOrigins.nested("http", "console.localhost", 8080), null);
+        same("nothing before the suffix", CameraOrigins.nested("http", ".console.localhost", 8080), null);
+        same("another port is not the core", CameraOrigins.nested("http", "hear.vps1.console.localhost", 9999), null);
+        same("a look-alike suffix", CameraOrigins.nested("http", "hear.evil-console.localhost", 8080), null);
+        same("an office's own app over https", CameraOrigins.nested("https", "hear.bina-solutions.digital-office.co.il", -1), null);
+        same("a file page", CameraOrigins.nested("file", "hear.vps1.console.localhost", 8080), null);
+        same("nothing known", CameraOrigins.nested(null, null, -1), null);
         if (failed > 0) {
             System.out.println(failed + " failed");
             System.exit(1);

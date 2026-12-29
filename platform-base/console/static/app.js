@@ -621,9 +621,9 @@ function signedOut(now) {
   if (now && Date.now() - last > 30000) return signInAgain();      // …but never twice in a row: that is a loop
   const el = document.createElement("div");
   el.className = "modal-ov signed-out"; el.setAttribute("role", "alertdialog"); el.setAttribute("aria-live", "assertive");
-  el.innerHTML = `<div class="modal"><div class="modal-h"><h3>הכניסה ללשכה פגה</h3></div>
-    <span>כדי להמשיך צריך להיכנס שוב. אחרי הכניסה הלשכה נטענת מחדש, עם החלונות שהיו פתוחים.</span>
-    <button class="btn" type="button" title="טוען את הלשכה מחדש דרך מסך הכניסה">כניסה</button></div>`;
+  el.innerHTML = `<div class="modal"><div class="modal-h"><h3>${t("הכניסה ללשכה פגה", "Your sign-in has expired")}</h3></div>
+    <span>${t("כדי להמשיך צריך להיכנס שוב. אחרי הכניסה הלשכה נטענת מחדש, עם החלונות שהיו פתוחים.", "Sign in again to go on. The DGO then loads again, with the windows that were open.")}</span>
+    <button class="btn" type="button" title="${t("טוען את הלשכה מחדש דרך מסך הכניסה", "Loads the DGO again through the sign-in screen")}">${t("כניסה", "Sign in")}</button></div>`;
   el.querySelector("button").onclick = signInAgain;
   document.body.appendChild(el);
   el.querySelector("button").focus();
@@ -729,32 +729,38 @@ function externalNotice(m, url, need, why) {
   // An app of a linked office is introduced by its office; an app of this one needs no introduction.
   const where = r ? esc(officeName(r)) + " · " : "";
   const lead = r ? `${t("היישום הזה רץ בלשכת", "This app runs in the DGO")} <b>${esc(officeName(r))}</b> ` : t("היישום הזה ", "This app ");
-  let sub, body, action = `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">פתיחה בחלון נפרד</a>`;
+  const apart = t("פתיחה בחלון נפרד", "Open in a separate window");
+  let sub, body, action = `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${apart}</a>`;
   if (need === "old") {
-    sub = `${where}הלשכה הזו עדיין לא מאפשרת את זה כאן`;
-    body = `${lead}אינו מעודכן לגרסה שמאפשרת לפתוח אותו בתוך הקונסול הזה.
+    sub = `${where}${t("הלשכה הזו עדיין לא מאפשרת את זה כאן", "this DGO does not allow that here yet")}`;
+    body = `${lead}${t(`אינו מעודכן לגרסה שמאפשרת לפתוח אותו בתוך הקונסול הזה.
        הקישור עצמו תקין — <b>אחרי עדכון אותה לשכה</b> האריח ייפתח כאן במלואו.
-       בינתיים אפשר לפתוח אותו בחלון נפרד.`;
-    action = `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">פתיחה בחלון נפרד</a>`;
+       בינתיים אפשר לפתוח אותו בחלון נפרד.`, `is not on a version that can open inside this console.
+       The link itself works — <b>once that DGO is updated</b>, the tile opens here in full.
+       Until then you can open it in a separate window.`)}`;
   } else if (need === "opening") {
     // the host asked for a sign-in and it is being given one in the background (openOnDomain): seconds, not an errand
-    sub = `${where}מתחבר…`;
-    body = `${lead}נפתח כאן בכתובת משלו. הכניסה ללשכה עוברת אליה עכשיו, ברקע; אם צריך, יופיע מסך הכניסה.`;
+    sub = `${where}${t("מתחבר…", "Connecting…")}`;
+    body = `${lead}${t("נפתח כאן בכתובת משלו. הכניסה ללשכה עוברת אליה עכשיו, ברקע; אם צריך, יופיע מסך הכניסה.",
+                       "opens here at an address of its own. Your sign-in is being passed to it now, in the background; if needed, the sign-in screen appears.")}`;
     action = "";
   } else if (need === "signin") {
-    sub = `${where}נדרשת כניסה`;
-    body = `${lead}נפתח כאן בכתובת משלו, והכתובת הזאת מבקשת את הכניסה ללשכה.
-       לחיצה אחת עוברת דרך מסך הכניסה וחוזרת לכאן, אל היישום.`;
+    sub = `${where}${t("נדרשת כניסה", "Sign-in needed")}`;
+    body = `${lead}${t(`נפתח כאן בכתובת משלו, והכתובת הזאת מבקשת את הכניסה ללשכה.
+       לחיצה אחת עוברת דרך מסך הכניסה וחוזרת לכאן, אל היישום.`, `opens here at an address of its own, and that address asks for your sign-in to the DGO.
+       One press goes through the sign-in screen and comes back here, to the app.`)}`;
     action = m.enter
-      ? `<a class="btn" href="${esc(enterUrl(m))}" title="עובר דרך מסך הכניסה של הלשכה וחוזר לכאן">כניסה</a>`
+      ? `<a class="btn" href="${esc(enterUrl(m))}" title="${t("עובר דרך מסך הכניסה של הלשכה וחוזר לכאן", "Goes through the DGO's sign-in screen and comes back here")}">${t("כניסה", "Sign in")}</a>`
       : `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener"
-       title="פותח את הכתובת של היישום בלשונית חדשה, לכניסה">כניסה</a>`;
+       title="${t("פותח את הכתובת של היישום בלשונית חדשה, לכניסה", "Opens the app's address in a new tab, to sign in")}">${t("כניסה", "Sign in")}</a>`;
   } else if (need === "address") {
     // The address the office was opened at is one hover away, not a number in the sentence.
-    sub = `${where}לא ניתן להצגה מהכתובת הזאת`;
-    body = `${lead}נפתח בכתובת משלו, תחת השם של הלשכה.
+    sub = `${where}${t("לא ניתן להצגה מהכתובת הזאת", "cannot be shown from this address")}`;
+    body = `${lead}${t(`נפתח בכתובת משלו, תחת השם של הלשכה.
        <span title="${esc(location.host)}">הלשכה פתוחה עכשיו בכתובת מספרית</span>, ולכתובת כזאת אין
-       שמות תחתיה. פתחו את הלשכה בשם שלה, והיישום ייפתח כאן.`;
+       שמות תחתיה. פתחו את הלשכה בשם שלה, והיישום ייפתח כאן.`, `opens at an address of its own, under the DGO's name.
+       <span title="${esc(location.host)}">The DGO is open now at a numeric address</span>, which has no
+       names under it. Open the DGO by its name, and the app opens here.`)}`;
     action = "";
   } else if (need === "refused") {
     // #63: the app's own answer forbids showing it inside another page (X-Frame-Options or CSP
@@ -771,13 +777,14 @@ function externalNotice(m, url, need, why) {
     // owner nothing, and "the app did not load" sends them to the wrong office's logs.
     // …and WHICH hop of the link fell, in the office's own measured words (`remote.why`).
     sub = `${esc(officeName(r))} — ${r.off ? t("אין חיבור כרגע", "not connected") : t("אין תשובה", "no answer")}`;   // no agreement: the office's name has its own gender (msg 2882)
-    body = `${lead}מגיע לכאן דרך הקישור בין הלשכות.
-       ${r.off ? esc(r.why || "הלשכה הזאת לא ענתה כרגע — היא מכובה, מנותקת או שהקישור אליה נפל.") : "הטעינה לא הושלמה."}`;
+    body = `${lead}${t("מגיע לכאן דרך הקישור בין הלשכות.", "comes here through the link between the DGOs.")}
+       ${r.off ? esc(r.why || t("הלשכה הזאת לא ענתה כרגע — היא מכובה, מנותקת או שהקישור אליה נפל.", "That DGO did not answer just now — it is off, disconnected, or its link is down."))
+               : t("הטעינה לא הושלמה.", "It did not finish loading.")}`;
     if (r.off) action = `<div class="xn-acts"><button class="btn" type="button" onclick="askAnyway('${esc(m.id)}')"
-       title="פותח את היישום עכשיו, גם אם הלשכה סומנה כלא זמינה">נסה שוב</button>
-       <a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">פתיחה בחלון נפרד</a></div>`;
+       title="${t("פותח את היישום עכשיו, גם אם הלשכה סומנה כלא זמינה", "Opens the app now, even though the DGO is marked as unavailable")}">${t("נסה שוב", "Try again")}</button>
+       <a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">${apart}</a></div>`;
   } else {
-    sub = "היישום לא נטען בתוך הלשכה — אפשר לפתוח אותו בחלון נפרד";
+    sub = t("היישום לא נטען בתוך הלשכה — אפשר לפתוח אותו בחלון נפרד", "The app did not load inside the DGO — you can open it in a separate window");
     body = `${esc(modDesc(m) || "")}<br><code dir="ltr">${esc(url)}</code>`;
   }
   // ONE card for every "this app is not shown here": it was a title in one corner, a paragraph
@@ -831,7 +838,7 @@ function homeModel() {
     const r = remoteInfo(m);
     if (r) {
       let o = offices.get(r.office);
-      if (!o) offices.set(r.office, o = { id: r.office, label: r.label, hue: r.hue, animal: r.animal, off: r.off, herd: ownHerd(m), mods: [] });
+      if (!o) offices.set(r.office, o = { id: r.office, label: officeName(r), known: `${r.label || ""} ${r.labelEn || ""}`, hue: r.hue, animal: r.animal, off: r.off, herd: ownHerd(m), mods: [] });
       o.mods.push(m);
     }
     if (!ownHerd(m)) continue;
@@ -1044,8 +1051,9 @@ async function refreshModules(reroute = true) {
     const body = (await r.json()) || {};
     list = Array.isArray(body.modules) ? body.modules : [];
   } catch (e) {
-    error = e && e.name === "AbortError" ? `לא ענתה בתוך ${Math.round(REGISTRY_TIMEOUT_MS / 1000)} שניות`
-      : String((e && e.message) || e || "שגיאה לא ידועה");
+    const s = Math.round(REGISTRY_TIMEOUT_MS / 1000);
+    error = e && e.name === "AbortError" ? t(`לא ענתה בזמן (${s} שנ׳)`, `no answer in time (${s} s)`)
+      : String((e && e.message) || e || t("שגיאה לא ידועה", "unknown error"));
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -1079,8 +1087,9 @@ async function boot() {
   // nothing redraws when it answers, so a home painted first stayed Hebrew in an English office. Waited for beside
   // /api/me, and for 3 s at most: a console that cannot learn its language still opens, in Hebrew.
   const lang = window.SHELL_LANG ? Promise.race([SHELL_LANG.load(), new Promise((r) => setTimeout(r, 3000))]) : null;
-  ME = await fetch("/api/me").then(r => r.json()).catch(() => ({ name: "אורח" }));
+  ME = await fetch("/api/me").then(r => r.json()).catch(() => null);
   await lang;
+  if (!ME) ME = { name: t("אורח", "Guest") };
   tbMeInit();
   // The sign-out address is read HERE, once, in the background — never on a press (DGO-2992: opening the account
   // menu waits for it no more, see meMenu). After /api/me, so the read records WHO it answered for: a session that
@@ -1099,11 +1108,12 @@ async function boot() {
   applyThemeTo(document, themeSaved());
   // The brand line names the OFFICE — read on every boot (one cached request, see the fetch cache
   // above), because a deep link into an app must not show the generic brand line either.
-  applyBrand(await getOffice());
+  const record = await getOffice();
+  applyBrand(record); ownHue(((record || {}).office || {}).hue);
   openLoad();
   // The desk (desktop.js) — the console on a screen 1024px wide or wider (DGO-2132) — mounts before the first route,
   // so that route() opens a WINDOW for the addressed module, or the desk's home, instead of the phone's shell.
-  if (window.BinaDesktop) BinaDesktop.boot();
+  if (window.BinaDesktop && !ASSIST) BinaDesktop.boot();             // the assistant's sheet is the bar alone, on any screen
   // A link that names the CONSOLE and is clicked INSIDE an app's frame is the shell's to open —
   // the frame would otherwise navigate itself and the desk would not move (frame-links.js says why,
   // measured 2026-10-12). The shell's own navigation is the hash, in both modes: route() turns it
@@ -1119,6 +1129,7 @@ async function boot() {
   // control plane's record — is served install.html instead of this shell), so a bare visit that
   // reaches this line is an installed office, and it opens on its first tile.
   route();
+  if (ASSIST) assistStart();
   // An app that needs the person in another app's screen — a sign-in waiting in the office browser —
   // brings him there and back (handoffs.js, DGO-1336; the desktop's window beside it, DGO-1434). It asks
   // WHERE HE IS here, by the one grammar this file owns: on the phone the tile the address names; on the
@@ -1199,7 +1210,7 @@ window.addEventListener("message", e => {
     if (f && e.source === f.contentWindow) doc = f.contentWindow.document;
   } catch (err) { return; }
   if (!doc) return;                             // a desktop window, a widget: not the bar's frame
-  const label = String(e.data.label || "").trim().slice(0, 40) || "חיפוש";
+  const label = String(e.data.label || "").trim().slice(0, 40) || t("חיפוש", "Search");
   SEARCH_OFFER = { doc, label };
   if (shellBarShown()) {
     try { e.source.postMessage({ type: "bina:search-taken" }, location.origin); } catch (err) { /* gone */ }
@@ -1356,13 +1367,61 @@ function meMenu(anchor, redraw) {
 // herd runs the copy it opens is not the business's concern — the herd is one business — so it is said in the tooltip
 // only (and on that machine's page). An office that is not answering dims the tile, in FORM as the rail does, and says
 // so in WORDS under the name: a phone has no tooltip.
+// THE COMPUTER'S COLOUR AROUND ITS APPS (DGO-3956, dgo101: «מסגרת בצבע של המחשב», «תחלק אותו … וכל רבע יהיה בצבע אחר»).
+// Off until a person turns it on in «הגדרות › מראה» (msg 7007), kept in this browser as the theme is. The colour is each
+// DGO's own mark by its NAME — its record's `hue` here, the link's `mark.color` for a linked one — so changing a DGO's
+// colour changes its rings, and no colour is written twice. A ring answers «which computer», so two of the business's
+// computers never wear one colour: a mark whose colour is taken (the Dell's blue IS the server's to the eye) gets the
+// next free one here.
+const ringsOn = () => { try { return localStorage.getItem("do-rings") === "1"; } catch (e) { return false; } };
+let OWN_HUE = "";
+function ownHue(hue) { OWN_HUE = !hue ? "" : hue === "muted" ? "grey" : String(hue); }        // "": no colour was ever chosen here
+// one copy of the app per computer, in one order on every tile: this DGO's own first, then by the DGO's name
+function ringCopies(m, copies) {
+  const by = new Map();
+  for (const c of [m].concat(copies || [])) { const k = (remoteInfo(c) || {}).office || ""; if (!by.has(k)) by.set(k, c); }
+  return [...by].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((e) => e[1]);
+}
+const RING_HUES = ["grey", "lime", "sky", "violet", "olive", "plum"];
+function ringHues(mods, own) {
+  const out = new Map([["", own]]), used = new Set(own ? [own] : []), late = own ? [] : [""];       // no colour here yet: the others keep their marks, and this one is first at what is free
+  for (const m of mods) {
+    const r = remoteInfo(m);
+    if (!r || out.has(r.office) || !ownHerd(m)) continue;
+    out.set(r.office, r.hue);
+    if (RING_HUES.includes(r.hue) && !used.has(r.hue)) used.add(r.hue); else late.push(r.office);
+  }
+  for (const o of late) { const hue = RING_HUES.find((h) => !used.has(h)); if (hue) { used.add(hue); out.set(o, hue); } }
+  return out;
+}
+function ringHtml(list) {
+  const step = 360 / list.length, gap = list.length > 1 ? 14 : 0, hues = ringHues(MODULES, OWN_HUE);
+  return `<span class="lt-ring" aria-hidden="true">` + list.map((c, i) => {
+    const r = remoteInfo(c);
+    return `<i data-office-hue="${esc(hues.get(r ? r.office : "") || (r && r.hue) || "grey")}"${r && r.off ? ' class="off"' : ""} style="--from:${(i * step + gap / 2).toFixed(1)}deg;--len:${(step - gap).toFixed(1)}deg"></i>`;
+  }).join("") + `</span>`;
+}
+// A press on a divided ring's colour opens the app on that computer; in the middle, the copies are offered (dgo101
+// 12:18: «אם אני לוחץ על המסגרת זה ישר פותח … ואם אני לוחץ באמצע זה מציע לי את שתיהן»). -1 is the middle.
+function ringPart(x, y, box, n) {
+  const dx = x - (box.left + box.width / 2), dy = y - (box.top + box.height / 2), half = box.width / 2;
+  // the ring stands at 1.0–1.18 of the tile's half: a finger is given more inward, and nothing where the name begins
+  if (!(Math.hypot(dx, dy) / half > 0.78 && Math.max(Math.abs(dx), Math.abs(dy)) / half < 1.25)) return -1;
+  return Math.floor((((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360) / (360 / n));
+}
+// what a press on a tile with copies asks for: one of them (its colour was pressed), or all of them (the middle)
+function ringPress(e, tile) {
+  const list = tile.dataset.copies.split(" ").map((id) => MODULES.find((m) => m.id === id)).filter(Boolean);
+  const part = ringPart(e.clientX, e.clientY, tile.querySelector(".lt-ic").getBoundingClientRect(), list.length);
+  return { one: part >= 0 ? list[part] : null, all: list, name: modName(MODULES.find((m) => m.id === tile.dataset.hid) || list[0]) };
+}
 function homeTile(m, copies) {
   const r = remoteInfo(m);
-  const also = (copies || []).filter((c) => c !== m).map((c) => (remoteInfo(c) || {}).label || "הלשכה הזאת");
-  const tip = remoteTip(m) + (also.length ? ` · גם ב: ${also.join(", ")}` : "");
-  const off = r && r.off;
-  return `<a class="lt${off ? " is-offline" : ""}" href="#/m/${esc(m.id)}" data-hid="${esc(m.id)}" data-hue="${GROUP_HUE[groupOf(m)] || "grey"}" title="${esc(tip)}">` +
-    `<span class="lt-ic">${mIcon(m.icon)}</span><span class="lt-nm">${esc(modName(m))}</span>` +
+  const also = (copies || []).filter((c) => c !== m).map((c) => officeName(remoteInfo(c)) || t("הלשכה הזאת", "This DGO"));
+  const tip = remoteTip(m) + (also.length ? ` · ${t("גם ב:", "also on:")} ${also.join(", ")}` : "");
+  const off = r && r.off, ring = ringsOn() ? ringCopies(m, copies) : null;
+  return `<a class="lt${off ? " is-offline" : ""}" href="#/m/${esc(m.id)}" data-hid="${esc(m.id)}"${ring && ring.length > 1 ? ` data-copies="${esc(ring.map((c) => c.id).join(" "))}"` : ""} data-hue="${GROUP_HUE[groupOf(m)] || "grey"}" title="${esc(tip)}">` +
+    `<span class="lt-ic">${mIcon(m.icon)}${ring ? ringHtml(ring) : ""}</span><span class="lt-nm">${esc(modName(m))}</span>` +
     (off ? `<span class="lt-off">${esc(officeName(r))} — ${t("אין חיבור כרגע", "not connected")}</span>` : "") + `</a>`;
 }
 const appsCount = (n) => (n === 1 ? t("יישום אחד", "1 app") : t(`${n} יישומים`, `${n} apps`));
@@ -1372,7 +1431,7 @@ const hashPart = (s) => { try { return encodeURIComponent(s); } catch (e) { retu
 function officeCard(o) {
   return `<a class="lo${o.off ? " is-off" : ""}" href="#/o/${esc(hashPart(o.id))}" data-office="${esc(o.id)}"${o.hue ? ` data-office-hue="${esc(o.hue)}"` : ""} title="${esc(o.label)}">` +
     `<span class="lo-ic">${mIcon(o.animal || "building")}</span>` +
-    `<span class="lo-tx"><b dir="auto">${esc(o.label)}</b><small>${o.off ? "אין חיבור כרגע" : appsCount(o.mods.length)}</small></span></a>`;
+    `<span class="lo-tx"><b dir="auto">${esc(o.label)}</b><small>${o.off ? t("אין חיבור כרגע", "not connected") : appsCount(o.mods.length)}</small></span></a>`;
 }
 function homeSection(s, copiesOf) {
   return `<section class="lh-sec" aria-label="${esc(groupName(s.g))}"><h2 class="lh-h">${esc(groupName(s.g))}</h2>` +
@@ -1470,18 +1529,132 @@ const recorderOf = (tiles) => tiles.find((m) => m.tab === "center") || tiles.fin
 // stays beside its name at the top. In the bar it has no ground and is the size of the bar's icons (style.css .hb-mark).
 const AZARIA_MARK = '<svg viewBox="215 215 570 570" aria-hidden="true" focusable="false"><rect class="t" x="215" y="215" ' +
   'width="570" height="570"/><rect class="m" x="464.38" y="286.25" width="71.25" height="427.5" rx="19.24"/></svg>';
+// SEND, in the bar (DGO-4441, msgs 8714, 8772): the same standing line with two arms open from its head — an arrow up, as
+// send is in his own app, and the same in either direction of writing. How it opens and flies off: style.css .hb-send.
+const HB_SEND = '<svg class="ic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" ' +
+  'stroke-linejoin="round" aria-hidden="true"><path d="M12 4.4V19.8"/><path class="arm-r" d="M12 4.4V13"/><path class="arm-l" d="M12 4.4V13"/></svg>';
 function homeBar(kinds) {
   const agent = (kinds.find((e) => kindOf(e.tile) === HOME_BAR_AGENT) || {}).tile;
   if (!agent) return "";
   const rec = recorderOf(kinds.map((e) => e.tile));
   const who = esc(modName(agent)), recName = rec ? esc(modName(rec)) : "";
   const voice = t(`הקלטה קולית ל${who}`, `Voice message to ${who}`), video = t(`סרטון ל${who}`, `Video to ${who}`);
+  const btn = (cls, act, icon, name) => `<button type="button" class="${cls}" data-b="${act}" aria-label="${name}" title="${name}">${icon === "stop" ? '<i class="hb-sq" aria-hidden="true"></i>' : icon === "send" ? HB_SEND : mIcon(icon)}</button>`;
+  // THE BAR IS LIVE (DGO-3816, msg 8183; azaria-bubble.js): his words are written in it, the conversation rolls inside it
+  // (.hb-stage) and the bar grows to hold it, the mic and the camera record in it (.hb-recbar). Only his mark leaves, for
+  // the same conversation in his app. The two links stay links: a browser that cannot record goes to the recorder.
   return `<div class="hbar"><div class="hb-pill" role="group" aria-label="${t(`${who} מהמסך הראשי`, `${who} from the home screen`)}">` +
-    `<a class="hb-ask" href="#/m/${esc(agent.id)}" title="${esc(remoteTip(agent))}">` +
-    `<span class="logo hb-mark" aria-hidden="true">${AZARIA_MARK}</span><span class="hb-hint">${t(`כתבו ל${who}, או דברו איתו`, `Write or talk to ${who}`)}</span></a>` +
-    (rec ? `<a class="hb-act" href="#/m/${esc(rec.id)}${CENTER_GO}" aria-label="${voice}" title="${recName}: ${voice}">${mIcon(rec.icon)}</a>` : "") +
-    (rec ? `<a class="hb-act hb-vid" href="#/m/${esc(rec.id)}${CENTER_VIDEO}" aria-label="${video}" title="${recName}: ${video}">${mIcon("video")}</a>` : "") +
-    `</div></div>`;
+    `<div class="hb-head"><span class="hb-ttl" dir="auto"></span>${btn("hb-ic", "stop", "stop", t(`לעצור את ${who}`, `Stop ${who}`))}` +
+    `${btn("hb-ic", "new", "plus", t("שיחה חדשה", "New conversation"))}${btn("hb-ic", "close", "chevron", t("סגירה", "Close"))}</div>` +
+    `<div class="hb-stage"><div class="hb-first" dir="auto" hidden></div></div><div class="hb-note" role="status" hidden></div>` +
+    `<div class="hb-row"><a class="hb-ask" href="#/m/${esc(agent.id)}" title="${esc(remoteTip(agent))}" aria-label="${t(`פתיחת ${who} במסך מלא`, `Open ${who} in full`)}">` +
+    `<span class="logo hb-mark" aria-hidden="true">${AZARIA_MARK}</span></a>` +
+    `<label class="hb-field"><span class="hb-hint">${t(`כתבו ל${who}, או דברו איתו`, `Write or talk to ${who}`)}</span>` +
+    `<textarea class="hb-box" rows="1" enterkeyhint="enter" aria-label="${t(`הודעה ל${who}`, `A message to ${who}`)}"></textarea></label>` +
+    (rec ? `<a class="hb-act" data-rec="audio" href="#/m/${esc(rec.id)}${CENTER_GO}" aria-label="${voice}" title="${recName}: ${voice}">${mIcon(rec.icon)}</a>` : "") +
+    (rec ? `<a class="hb-act hb-vid" data-rec="video" href="#/m/${esc(rec.id)}${CENTER_VIDEO}" aria-label="${video}" title="${recName}: ${video}">${mIcon("video")}</a>` : "") +
+    `<button type="button" class="hb-send" hidden aria-label="${t("שליחה", "Send")}" title="${t("שליחה", "Send")}">${HB_SEND}</button></div>` +
+    (ASSIST ? `<div class="hb-hear" role="status"><span class="hb-ear" aria-hidden="true"></span><b>${t("אני מקשיב", "I'm listening")}</b></div>` : "") +
+    `<div class="hb-recbar">${btn("hb-ic hb-drop", "drop", "trash", t("מחיקת ההקלטה", "Discard the recording"))}<span class="hb-dot" aria-hidden="true"></span>` +
+    `<span class="hb-time" dir="ltr">0:00</span><canvas class="hb-wave" aria-hidden="true"></canvas>${btn("hb-send", "done", "send", t(`שליחה ל${who}`, `Send to ${who}`))}</div>` +
+    `</div>${ASSIST_STAYS ? '<i class="hb-glow" aria-hidden="true"></i>' : ""}</div>`;
+}
+// The bar stands on the page itself, not in the home's content: the content is written anew whenever the list of apps
+// changes, and a bar somebody is writing in, or that Azaria is answering in, is not (azaria-bubble.js mount).
+// AZARIA AT A PRESS (DGO-4357, msg 8426: «עזריה בלחיצה … במקום סירי וגוגל … לכלול את כל מה שיש בווידגט … למנוע כפילות»).
+// The phone's assistant button opens the app's sheet (packaging/android AssistActivity), and the sheet holds THIS page
+// at `?assist=1`: the home's own bar and nothing else of the shell, on a clear ground, over whatever was on the screen
+// (style.css `html.assist`). Not a second bar: the same homeBar, the same azaria-bubble.js, the same page of his inside
+// it — what the home's bar learns, the button has. The sheet is spoken to through the one object the app gives this
+// page (`DgoAssist`: wake, ready, haptic, full, away, close); a browser that opens the address without it shows the bar
+// and simply has nobody to tell.
+const ASSIST = new URLSearchParams(location.search).has("assist");
+if (ASSIST) document.documentElement.classList.add("assist");
+function assistHost(verb, value) {
+  try { if (window.DgoAssist && DgoAssist[verb]) return value === undefined ? DgoAssist[verb]() : DgoAssist[verb](value); } catch (e) { /* the sheet is gone */ }
+  return undefined;
+}
+// the bar was put away: the sheet goes with it — and not when he opened the bar again meanwhile. While what he said is
+// still on its way to his conversation the sheet only steps out of the way (`away`: a clear page left in front would take
+// every touch of the app under it) and this page lives on behind, a minute at most, until it is in; then it closes.
+let ASSIST_LEAVING = 0;
+function assistLeave() {
+  clearTimeout(ASSIST_LEAVING);
+  const since = Date.now();
+  let away = false;
+  const go = () => {
+    if (BinaBubble.isOpen()) return;
+    if (!BinaBubble.unsent() || Date.now() - since >= 60000) return void assistHost("close");
+    if (!away) { away = true; assistHost("away"); }
+    ASSIST_LEAVING = setTimeout(go, 300);
+  };
+  ASSIST_LEAVING = setTimeout(go, 0);
+}
+// the press itself: the bar opens and listens (azaria-bubble.js press). `BinaAssist.press` is the same press, made
+// again while the sheet is open. NOTHING HERE OPENS HIS APP BY ITSELF (DGO-4506, msg 8855): his tile comes from another
+// computer, over a link that a phone just woken is still putting up, so a list without him — or with him off — is read
+// again for a while and the sheet waits; then the bar says he is not connected, or, with no Azaria at all, the sheet
+// itself does (`none`; a computer's window, which has no such word, shows the console as before).
+const ASSIST_STAYS = ASSIST && !(window.DgoAssist && DgoAssist.desktop), ASSIST_WAIT_MS = 20000, ASSIST_OFF_MS = 6000;
+async function assistStart() {
+  window.BinaAssist = { press: (wake) => BinaBubble.press({ wake: !!wake }) };
+  for (const since = Date.now(); ASSIST_STAYS && !BinaBubble.can(); ) {
+    const here = document.querySelector(".hbar"), waited = Date.now() - since;
+    if (waited >= (here ? ASSIST_OFF_MS : ASSIST_WAIT_MS)) break;
+    await new Promise((r) => setTimeout(r, 1200));
+    await refreshModules().catch(() => {});
+  }
+  if (BinaBubble.press({ wake: !!assistHost("wake") })) assistHost("ready");
+  else if (window.DgoAssist && DgoAssist.none) assistHost("none");
+  else assistHost("full", "");
+}
+// one plain thing he asked at a press, done on the phone this sheet stands on (DGO-4438): its own office's «הטלפון», at
+// this very address — so it is the phone in his hand and never another one, whichever computer his Azaria runs on.
+// → whether the phone took it; "late" when it has the request and did not answer in time
+async function assistAct(a) {
+  const post = (path, body) => fetch(`/a/phone/api/${path}`, { method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(8000),
+    headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) }).then((r) => r.ok, (e) => (e && e.name === "TimeoutError" ? "late" : false));
+  try {
+    if (a.act !== "open") return await post("use", { app: a.app, act: a.act, q: a.q });
+    const known = await (await fetch("/a/phone/api/use", { credentials: "same-origin", signal: AbortSignal.timeout(6000) })).json();
+    const app = (known.apps || []).find((x) => x.id === a.app);
+    return !!app && await post("apps/open", { package: app.package });
+  } catch (e) { return false; }
+}
+// His page can stand in the bar wherever his tile can stand in this shell's frame (openModule): on his own host too, and
+// on a `*.localhost` console as well when that host can be asked first (`signed_in`, openOwnHost). The phone is such a
+// console, and its Azaria is another computer's: refused here, every press on its bar only opened his app in full, and
+// so did the assistant's button (DGO-4438, msg 8756). A name that cannot be looked up from here stands nowhere.
+function barHolds(agent) {
+  return !isOff(agent) && !agent.top && !(agent.external && (NO_NESTED_NAME || (NO_NESTED_HOST && !agent.signed_in)));
+}
+function mountHomeBar(kinds) {
+  const html = homeBar(kinds), agent = (kinds.find((e) => kindOf(e.tile) === HOME_BAR_AGENT) || {}).tile;
+  document.documentElement.classList.toggle("home-bar", !!html);
+  // (the sheet's bar outlives a list that did not come, or came without him: what was said in it is in it, DGO-4506)
+  if (!html && ASSIST_STAYS && document.querySelector(".hbar")) return void document.documentElement.classList.add("home-bar");
+  if (!html) return BinaBubble.drop();
+  const rec = recorderOf(kinds.map((e) => e.tile));
+  const full = (id, instead) => {
+    const to = `#/m/${agent.id}${id ? `?s=${encodeURIComponent(id)}` : ""}`;
+    if (ASSIST) return void assistHost("full", to);                  // the sheet has no screens: the app's console opens it
+    if (instead) location.replace(to); else location.hash = to;      // from the open bar: in its place in the history, so back is the home
+  };
+  BinaBubble.mount({
+    html, agent, sig: `${rec ? rec.id : ""}|${document.documentElement.lang}`, t, full,
+    ...(ASSIST ? { press: true, felt: (kind) => assistHost("haptic", kind), closed: assistLeave, stays: ASSIST_STAYS, fresh: () => refreshModules(),
+      ...(window.DgoAssist && !DgoAssist.desktop ? { act: assistAct } : {}) } : {}),
+    can: () => barHolds(agent),
+    door: async () => {
+      if (!agent.external) return { url: joinEmbed(agent.embed, "") };
+      const url = externalUrl(agent);
+      if (!agent.signed_in || (await askHostBriefly(agent)) !== "signin") return { url };
+      await silentSignIn(url + agent.signed_in);                     // the same order as his tile's (openOnDomain)
+      return (await askHostBriefly(agent)) === "signin" ? { why: "signin" } : { url };
+    },
+    enter: () => { if (ASSIST || !enterOwnHost(agent)) full(""); },
+    gesture: navGesture, strip: window.BinaGestures && !ASSIST ? BinaGestures.strip : null,
+  });
 }
 
 // THE PHONE'S HOME IS A LAUNCHER, as the approved simulation (msg 2199 on 2187; the owner on it, msg 2295: «זה צריך
@@ -1525,6 +1698,10 @@ function phoneHome(kinds, offices) {
     `<div class="pd-all">${tiles(byName)}</div>` + officesSection(t("מחשבי הלשכה", "The DGO's computers"), offices.filter((o) => o.herd)) +
     officesSection(t("לשכות מקושרות", "Linked DGOs"), offices.filter((o) => !o.herd)) + `</div></div>`;
 }
+// A divided ring pressed in its middle: the folder's own box, holding the app's copies — each named by its computer and
+// wearing that computer's whole ring.
+const copiesBox = (name, list) => `<div class="pf-box"><div class="pf-name">${esc(name)}</div><div class="pf-grid">${list.map(copyTile).join("")}</div></div>`;
+const copyTile = (m) => homeTile(m, null).replace(/(<span class="lt-nm">)[^<]*/, (_x, a) => a + esc(remoteInfo(m) ? officeName(remoteInfo(m)) : t("הלשכה הזאת", "This DGO")));
 // A folder's tile: four of its apps in small, each in its group's colour, and the folder's name under them.
 function folderTile(name, mods) {
   return `<button type="button" class="lt pf-tile" aria-haspopup="dialog" aria-expanded="false">` +
@@ -1533,17 +1710,23 @@ function folderTile(name, mods) {
     `<span class="lt-nm">${esc(name)}</span></button>`;
 }
 // The folder opens over the home with a step in the history, as the drawer does, so the phone's back closes it.
-function setFolder(on) {
+function setFolder(on, name, box, from) {
   const pf = $("#phoneFolder"), html = document.documentElement;
   if (!pf || on === html.classList.contains("folder-on")) return;
+  if (on) {
+    if (pf._own === undefined) pf._own = pf.innerHTML;
+    pf.innerHTML = box || pf._own; pf.setAttribute("aria-label", name || t(PHONE_FOLDER.name, PHONE_FOLDER.name_en));
+  }
   html.classList.toggle("folder-on", on);
   pf.inert = !on;
   const tile = $("#content .pf-tile"); if (tile) tile.setAttribute("aria-expanded", String(on));
   if (on) {
     try { history.pushState({ folder: 1 }, ""); } catch (e) {}
+    pf._from = from || tile;
     const first = pf.querySelector(".lt"); if (first) first.focus({ preventScroll: true });
   } else {
-    if (tile) tile.focus({ preventScroll: true });
+    const back = pf._from && pf._from.isConnected ? pf._from : tile;
+    if (back) back.focus({ preventScroll: true });
     if (history.state && history.state.folder) history.back();
   }
 }
@@ -1605,6 +1788,20 @@ function wireDrawer() {
   // the history, so the phone's back from that app is the home in one press
   document.addEventListener("click", (e) => {
     if (e.target.closest("#content .pf-tile")) return setFolder(true);
+    const many = e.target.closest("#content .lt[data-copies]");
+    if (many && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      const { one, all, name } = ringPress(e, many);
+      if (one) {
+        e.preventDefault();
+        if (!many.closest("#phoneFolder")) { location.hash = `#/m/${one.id}`; return; }
+        html.classList.remove("folder-on"); location.replace(`#/m/${one.id}`); return;
+      }
+      // the middle: the copies — over the home itself; inside the drawer or a folder the tile opens its own copy, as ever
+      if (many.closest(".ph") && $("#phoneFolder")) {
+        e.preventDefault();
+        return setFolder(true, name, copiesBox(name, all), many);
+      }
+    }
     if (!e.target.closest("#phoneFolder")) return;
     const a = e.target.closest("a[href]");
     if (a) { e.preventDefault(); html.classList.remove("folder-on"); location.replace(a.getAttribute("href")); return; }
@@ -1777,11 +1974,11 @@ function buildShade() {
 // them is a fault.
 const emptyRegistryCard = () => {
   const why = String((REGISTRY && REGISTRY.error) || "");
-  return `<div class="wcard" id="empty-registry"><h3>${why ? "רשימת היישומים לא נטענה" : "אין כאן עדיין יישום"}</h3>` +
+  return `<div class="wcard" id="empty-registry"><h3>${why ? t("רשימת היישומים לא נטענה", "The list of apps did not load") : t("אין כאן עדיין יישום", "No app here yet")}</h3>` +
     `<div class="sub">${why
-      ? `הבקשה לקונסול לא ענתה (${esc(why)}). היישומים עצמם לא נפגעו — רק הרשימה לא הגיעה.`
-      : "הלשכה הזאת עלתה, ואף יישום לא הותקן בה. אפשר להתקין מהמסך של ניהול היישומים."}</div>` +
-    `<div style="margin-top:4px"><button class="btn" id="registry-again" type="button">נסה שוב</button></div></div>`;
+      ? t(`הבקשה לקונסול לא ענתה (${esc(why)}). היישומים עצמם לא נפגעו — רק הרשימה לא הגיעה.`, `The console did not answer the request (${esc(why)}). The apps themselves are fine — only the list did not arrive.`)
+      : t("הלשכה הזאת עלתה, ואף יישום לא הותקן בה. אפשר להתקין מהמסך של ניהול היישומים.", "This DGO is up, and no app is installed on it. You can install some from the app management screen.")}</div>` +
+    `<div style="margin-top:4px"><button class="btn" id="registry-again" type="button">${t("נסה שוב", "Try again")}</button></div></div>`;
 };
 // …and the one door the card has: the same read, the same screen, drawn again when it answers.
 function wireRegistryAgain() {
@@ -1789,8 +1986,8 @@ function wireRegistryAgain() {
   if (!b) return;
   b.onclick = () => {
     b.disabled = true;
-    b.textContent = "טוען…";
-    refreshModules(true).catch(() => { b.disabled = false; b.textContent = "נסה שוב"; });
+    b.textContent = t("טוען…", "Loading…");
+    refreshModules(true).catch(() => { b.disabled = false; b.textContent = t("נסה שוב", "Try again"); });
   };
 }
 
@@ -1821,15 +2018,13 @@ function renderHome() {
   const { kinds, offices } = homeModel();
   // The home screen is its tiles (the owner, 2026-11-18, msg 1270, DGO-1892): no clock and no account button inside
   // the view — the office's name is the top bar's title here, and the account is the bar's last control (#tbMe).
-  $("#content").innerHTML = homeBody(kinds, offices, []) + phoneHome(kinds, offices) + homeBar(kinds);
+  $("#content").innerHTML = homeBody(kinds, offices, []) + phoneHome(kinds, offices);
   wireRegistryAgain();          // the card homeBody drew in place of an empty screen (`#registry-again`)
   homeTitle();
   wireDrawer();
   // The home's bar stands in the bottom bar's place (style.css `home-bar`; route() takes it off), and carries the
   // bottom bar's hand: a swipe up opens «פתוחים», a swipe along walks the open apps (gestures.js).
-  const hb = $("#content .hbar .hb-pill");
-  document.documentElement.classList.toggle("home-bar", !!hb);
-  if (hb && window.BinaGestures) BinaGestures.strip(hb, navGesture);
+  mountHomeBar(kinds);
 }
 
 // A linked office's own page (`#/o/<office>`): every app it gives this office, in the home's groups — the copies the
@@ -1843,9 +2038,9 @@ function renderOffice(id) {
   const o = homeModel().offices.find((x) => x.id === id);
   if (!o) {
     setActive(null);
-    $("#content").innerHTML = `<div class="wcard"><h3>אין לשכה מקושרת בשם הזה</h3>` +
-      `<div class="sub">הכתובת מבקשת <bdi>${esc(id)}</bdi>, והלשכה הזאת לא מקושרת אליה כרגע. ` +
-      `<a href="#/">לכל היישומים</a></div></div>`;
+    $("#content").innerHTML = `<div class="wcard"><h3>${t("אין לשכה מקושרת בשם הזה", "No linked DGO has this name")}</h3>` +
+      `<div class="sub">${t(`הכתובת מבקשת <bdi>${esc(id)}</bdi>, והלשכה הזאת לא מקושרת אליה כרגע.`, `The address asks for <bdi>${esc(id)}</bdi>, and this DGO is not linked to it right now.`)} ` +
+      `<a href="#/">${t("לכל היישומים", "All the apps")}</a></div></div>`;
     return;
   }
   setActive("");                          // an office's page is one of the home's: «בית» stays lit
@@ -1959,6 +2154,29 @@ function focusInit() {
 // "" means no attribute at all, which is not the same as "light": it lets @media
 // (prefers-color-scheme) decide, so a person whose machine is dark gets a dark console without ever
 // choosing anything.
+// What «הגדרות» (settings-app.js) is given of the shell: who the person is, the tiles and their groups, the icon set, and
+// the two choices this browser keeps — the theme and the rings — each written where the shell itself reads it.
+function settingsCtx() {
+  if (SIGNOUT === null) signoutAsk().then(() => { if ((parseModuleHash() || [])[1] === "settings") route(); });
+  return {
+    modules: MODULES, groups: GROUPS, groupOf, me: ME || {}, signout: SIGNOUT, icon: mIcon,
+    theme: { get: themeSaved, set: (v) => {
+      try { if (v) localStorage.setItem("do-theme", v); else localStorage.removeItem("do-theme"); } catch (e) { /* private mode: this page keeps it */ }
+      applyThemeTo(document, v); themeIntoFrame();
+      try { if (window.top !== window) applyThemeTo(window.top.document, v); } catch (e) { /* another origin frames this page */ }
+    } },
+    rings: { get: ringsOn, own: (hue) => {
+      ownHue(hue);
+      try { if (window.parent !== window && window.parent.ownHue) window.parent.ownHue(hue); } catch (e) { /* another origin frames this page */ }
+    }, set: (v) => { try { if (v) localStorage.setItem("do-rings", "1"); else localStorage.removeItem("do-rings"); } catch (e) { /* private mode */ } } },
+  };
+}
+// A theme chosen in one page of the DGO is every open page's: the desk, and each window on it.
+window.addEventListener("storage", (e) => {
+  if (e.key !== "do-theme" || e.newValue === e.oldValue) return;
+  applyThemeTo(document, themeSaved()); themeIntoFrame();
+  if (window.BinaDesktop && window.BinaDesktop.isOn && window.BinaDesktop.isOn()) window.BinaDesktop.setPref("bg", window.BinaDesktop.wm.prefs().bg);
+});
 const themeSaved = () => { try { return localStorage.getItem("do-theme") || ""; } catch (e) { return ""; } };
 function applyThemeTo(doc, t) {
   if (!doc || !doc.documentElement) return;
@@ -2047,7 +2265,7 @@ function openPalette() {
   closePalette();
   const ov = el("div", "pal-ov");
   const box = el("div", "pal");
-  box.innerHTML = `<input id="palInput" class="pal-input" placeholder="חיפוש מסך…  (Esc לסגירה)" autocomplete="off">
+  box.innerHTML = `<input id="palInput" class="pal-input" placeholder="${t("חיפוש מסך…  (Esc לסגירה)", "Find a screen…  (Esc closes)")}" autocomplete="off">
                    <div id="palList" class="pal-list"></div>`;
   ov.appendChild(box); document.body.appendChild(ov);
   ov.onclick = e => { if (e.target === ov) closePalette(); };
@@ -2078,7 +2296,7 @@ function openPalette() {
       let d = m.desc || "";
       if (r) {
         const who = officeName(r) && !d.trimEnd().endsWith(officeName(r)) ? `${d ? " · " : ""}${officeName(r)}` : "";
-        d = `${d}${who}${r.off ? " — אין חיבור כרגע" : ""}`;
+        d = `${d}${who}${r.off ? " — " + t("אין חיבור כרגע", "not connected") : ""}`;
       }
       // the kind's other copies (searchRows `also`), each a chip named by where it runs — the desk's stack, on the row
       const also = (m.also || []).map((c) => {
@@ -2090,7 +2308,7 @@ function openPalette() {
         `<span class="pal-t">${esc(modName(m))}</span><span class="pal-d">${esc(modDesc(m) || d)}</span>` +
         (also ? `<span class="pal-cps">${also}</span>` : "") + `</div>`;
     }).join("")
-      || `<div class="pal-empty">אין תוצאות</div>`;
+      || `<div class="pal-empty">${t("אין תוצאות", "No results")}</div>`;
     list.querySelectorAll(".pal-cp").forEach(b => {
       b.onclick = (e) => { e.stopPropagation(); closePalette(); location.hash = "#/m/" + b.dataset.cp; };
     });
@@ -2442,7 +2660,7 @@ function setActive(id) {
 function setViewTitle(m) {
   const r = m ? remoteInfo(m) : null;
   $("#viewTitle").innerHTML = !m ? "" : esc(modName(m))
-    + (r ? `<span class="vt-office${r.off ? " is-off" : ""}"${r.hue ? ` data-office-hue="${esc(r.hue)}"` : ""} title="${esc(remoteTip(m))}">${r.animal ? `<span class="vt-animal">${mIcon(r.animal)}</span>` : ""}${esc(r.label)}</span>` : "");
+    + (r ? `<span class="vt-office${r.off ? " is-off" : ""}"${r.hue ? ` data-office-hue="${esc(r.hue)}"` : ""} title="${esc(remoteTip(m))}">${r.animal ? `<span class="vt-animal">${mIcon(r.animal)}</span>` : ""}${esc(officeName(r))}</span>` : "");
 }
 
 // The shell's addresses: `#/` the home, `#/o/<office>` a linked office's page (DGO-2122), `#/m/<id>…` an app.
@@ -2513,7 +2731,7 @@ function route() {
   if (dm && MODULES.length) {
     if (!desk) return renderNoSuchScreen(dm[1]);
     BinaDesktop.home();                   // the desk has no page to say it on: «בית», and a line over it
-    return BinaDesktop.wm.toast(`אין בלשכה הזאת מסך בשם ${dm[1]}`);
+    return BinaDesktop.wm.toast(t(`אין בלשכה הזאת מסך בשם ${dm[1]}`, `This DGO has no screen named ${dm[1]}`));
   }
   // The bare address is the home on every screen (DGO-2122, DGO-2132) — never whichever app happens to be first in the
   // registry, as it was on a computer, in both its shells.
@@ -2521,7 +2739,7 @@ function route() {
   if (!desk) return renderNoModules();
   // the desk hides the phone's content: the same sentence, said over the desk (the second reader, DGO-2132)
   BinaDesktop.home();
-  return BinaDesktop.wm.toast("רשימת היישומים חזרה ריקה. ודאו שהשירותים פועלים, ורעננו את הדף.");
+  return BinaDesktop.wm.toast(t("רשימת היישומים חזרה ריקה. ודאו שהשירותים פועלים, ורעננו את הדף.", "The list of apps came back empty. Check that the services are running, and refresh the page."));
 }
 
 // "/a/incoming/" + "/repos/x?y=1" → "/a/incoming/repos/x?y=1"; a bare "?y=1" appends to the root.
@@ -2600,9 +2818,12 @@ function renderNoModules() {
 function renderNoSuchScreen(id) {
   setActive(null); setViewTitle(null);
   showContent();
-  $("#content").innerHTML = `<div class="wcard"><h3>אין מסך בשם הזה בלשכה הזאת</h3>` +
-    `<div class="sub">הכתובת מבקשת <bdi>${esc(id)}</bdi>, ולשכה הזאת לא מריצה אריח בשם הזה. ` +
-    `הכתובת נשארת כפי שהיא; כל המסכים של הלשכה <a href="#/">בבית</a>.</div></div>`;
+  // in the DGO's language (DGO-3313: an English DGO showed this card in Hebrew only, EXW 12-24 08:29Z)
+  $("#content").innerHTML = `<div class="wcard"><h3>${L("אין מסך בשם הזה בלשכה הזאת", "There is no screen by that name in this DGO")}</h3>` +
+    `<div class="sub">${L(`הכתובת מבקשת <bdi>${esc(id)}</bdi>, והלשכה הזאת לא מריצה אריח בשם הזה. ` +
+      `הכתובת נשארת כפי שהיא; כל המסכים של הלשכה <a href="#/">בבית</a>.`,
+      `The address asks for <bdi>${esc(id)}</bdi>, and this DGO runs no tile by that name. ` +
+      `The address stays as it is; all of this DGO's screens are <a href="#/">at home</a>.`)}</div></div>`;
 }
 
 /* «חברי הלשכה» (DGO-3010, bs115): the people of this office, the permissions the console actually enforces, and
@@ -2613,20 +2834,20 @@ function renderNoSuchScreen(id) {
    (AGENTS: an app never reaches into another's store). So the people row LINKS there, with the reason said, rather
    than drawing a table the console cannot vouch for — an empty list would read as "the office has no one in it". */
 async function renderMembers(c) {
-  const HALF = `<div class="sub">קורא את הלשכה…</div>`;
-  c.innerHTML = `<div class="wcard"><h3>חברי הלשכה</h3>${HALF}</div>`;
+  const title = `<h3>${t("חברי הלשכה", "Members")}</h3>`;
+  c.innerHTML = `<div class="wcard">${title}<div class="sub">${t("קורא את הלשכה…", "Reading the DGO…")}</div></div>`;
   let d = null;
   try { d = await fetch("/api/members", { cache: "no-store" }).then((r) => r.json()); } catch (e) { d = null; }
   if (!d) {
-    c.innerHTML = `<div class="wcard"><h3>חברי הלשכה</h3>` +
-      `<div class="sub">הלשכה לא ענתה על השאלה מי חבר בה. רעננו את הדף; אם זה חוזר, השירות עצמו לא עונה.</div></div>`;
+    c.innerHTML = `<div class="wcard">${title}<div class="sub">` +
+      t("הלשכה לא ענתה על השאלה מי חבר בה. רעננו את הדף; אם זה חוזר, השירות עצמו לא עונה.", "The DGO did not say who its members are. Refresh the page; if it happens again, the service itself is not answering.") + `</div></div>`;
     return;
   }
   const me = d.me || {};
-  const role = d.role === "admin" ? "מנהל/ת הלשכה" : d.role === "member" ? "חבר/ת הלשכה" : "אורח/ת — לא מחובר/ת";
+  const role = d.role === "admin" ? t("מנהל/ת הלשכה", "DGO admin") : d.role === "member" ? t("חבר/ת הלשכה", "DGO member") : t("אורח/ת — לא מחובר/ת", "Guest — not signed in");
   const chip = d.role === "admin" ? "healthy" : d.role === "member" ? "checking" : "unset";
   const doors = (d.doors || []).map((x) => `<li>` +
-    `<span class="chip ${x.open ? "healthy" : "unset"}">${x.open ? "פתוח/ה" : "סגור/ה"}</span> ` +
+    `<span class="chip ${x.open ? "healthy" : "unset"}">${x.open ? t("פתוח/ה", "Open") : t("סגור/ה", "Closed")}</span> ` +
     `<b>${esc(x.name)}</b> <span class="sub">${esc(x.why)}</span></li>`).join("");
   const url = await signoutUrl();
   let sign = "";
@@ -2635,26 +2856,26 @@ async function renderMembers(c) {
   const canList = d.role === "admin" && sign;
   const peopleRow = canList
     ? `<a class="me-out" href="${esc(sign + people.path)}">` +
-      `${mIcon("building")}<span>כל האנשים, התפקידים וההזמנות — במסך הכניסה של הלשכה</span></a>`
+      `${mIcon("building")}<span>${t("כל האנשים, התפקידים וההזמנות — במסך הכניסה של הלשכה", "Everyone, their roles and the invitations — on the DGO's sign-in screen")}</span></a>`
     : `<div class="sub">${esc(people.why || "")}` +
-      (d.role === "admin" ? " — מהמסך הזה אין כתובת למסך הכניסה." : " — רק מנהלי הלשכה רואים אותה.") + `</div>`;
+      (d.role === "admin" ? t(" — מהמסך הזה אין כתובת למסך הכניסה.", " — this screen has no address for the sign-in screen.") : t(" — רק מנהלי הלשכה רואים אותה.", " — only the DGO's admins see it.")) + `</div>`;
   const q = d.queue;
   const queue = !Array.isArray(q)
-    ? `<div class="sub">התור לא נקרא: יישום ההתראות לא ענה.</div>`
-    : !q.length ? `<div class="sub">אין מה שמחכה בלשכה.</div>`
+    ? `<div class="sub">${t("התור לא נקרא: יישום ההתראות לא ענה.", "The queue was not read: the notifications app did not answer.")}</div>`
+    : !q.length ? `<div class="sub">${t("אין מה שמחכה בלשכה.", "Nothing is waiting in the DGO.")}</div>`
     : `<ul class="mem-q">` + q.map((n) => `<li><span class="chip ${n.level === "error" ? "degraded" : n.level === "warn" ? "needs_action" : "unset"}">` +
         `${esc(n.source || "")}</span> <b>${esc(n.title || "")}</b>` +
-        (n.link ? ` <a href="${esc(n.link)}">לפתיחה</a>` : "") + `</li>`).join("") + `</ul>`;
-  c.innerHTML = `<div class="wcard"><h3>חברי הלשכה</h3>` +
-    `<div class="sub">מי בלשכה הזאת, מה התפקיד שלו פותח, ומה מחכה בה. ` +
-    `הרשימה המלאה של האנשים היא של מסך הכניסה של הלשכה.</div>` +
+        (n.link ? ` <a href="${esc(n.link)}">${t("לפתיחה", "Open")}</a>` : "") + `</li>`).join("") + `</ul>`;
+  c.innerHTML = `<div class="wcard">${title}` +
+    `<div class="sub">${t("מי בלשכה הזאת, מה התפקיד שלו פותח, ומה מחכה בה. הרשימה המלאה של האנשים היא של מסך הכניסה של הלשכה.",
+      "Who is in this DGO, what their role opens, and what is waiting in it. The full list of people is on the DGO's sign-in screen.")}</div>` +
     `<div class="mem-me"><span class="mem-av" aria-hidden="true">${esc(me.initials || "?")}</span>` +
-    `<div><b>${esc(me.name || "אורח/ת")}</b>` +
+    `<div><b>${esc(me.name || t("אורח/ת", "Guest"))}</b>` +
     (me.email ? `<div class="sub" dir="ltr">${esc(me.email)}</div>` : "") + `</div>` +
     `<span class="chip ${chip}">${esc(role)}</span></div>` +
-    `<h4>מה התפקיד פותח</h4><ul class="mem-doors">${doors}</ul>` +
-    `<h4>האנשים</h4>${peopleRow}` +
-    `<h4>מה מחכה בלשכה</h4>${queue}</div>`;
+    `<h4>${t("מה התפקיד פותח", "What the role opens")}</h4><ul class="mem-doors">${doors}</ul>` +
+    `<h4>${t("האנשים", "People")}</h4>${peopleRow}` +
+    `<h4>${t("מה מחכה בלשכה", "What is waiting")}</h4>${queue}</div>`;
   const out = c.querySelector(".me-out");
   if (out) out.classList.remove("me-out");     // it is a link in a card here, not a row of the account menu
 }
@@ -2858,7 +3079,7 @@ function renderSwitcher() {
 
   const ov = el("div", "switcher");
   const open = OPEN.map((e) => MODULES.find((x) => x.id === e.id)).filter(Boolean);
-  ov.innerHTML = `<div class="sw-track">${open.length ? `<button class="sw-clear" type="button">ניקוי הכול</button>` +
+  ov.innerHTML = `<div class="sw-track">${open.length ? `<button class="sw-clear" type="button">${t("ניקוי הכול", "Clear all")}</button>` +
     open.slice().reverse().map((m) => `<div class="sw-card lt${remoteCls(m)}"${officeHue(m)} data-hue="${GROUP_HUE[groupOf(m)] || "grey"}" data-sw="${esc(m.id)}">
         <button class="sw-pill" type="button" data-open="${esc(m.id)}" title="${esc(remoteTip(m))}">
           <span class="sw-ic">${mIcon(m.icon)}</span><span class="sw-nm">${esc(modName(m))}</span></button>
@@ -2866,12 +3087,12 @@ function renderSwitcher() {
           <span class="lt-ic">${mIcon(m.icon)}</span><b>${esc(modName(m))}</b></button>
         <button class="sw-x" type="button" aria-label="${t("סגירת", "Close")} ${esc(modName(m))}" title="${t("סגירת היישום", "Close the app")}" data-x="${esc(m.id)}">${mIcon("x")}</button>
       </div>`).join("")
-    : `<p class="sw-none">אין פריטים אחרונים</p>`}</div>`;
+    : `<p class="sw-none">${t("אין פריטים אחרונים", "No recent items")}</p>`}</div>`;
   // A dialog a keyboard can use too (the second reader, DGO-2122): it takes the focus, Escape closes it, and the
   // focus goes back to what opened it.
   ov.setAttribute("role", "dialog");
   ov.setAttribute("aria-modal", "true");
-  ov.setAttribute("aria-label", "יישומים פתוחים");
+  ov.setAttribute("aria-label", t("יישומים פתוחים", "Open apps"));
   const from = SW_FROM;
   const close = (back) => {
     ov.remove();
@@ -3045,7 +3266,7 @@ function openModule(m, rest) {
   }
   if (m.embed) openTouch(m.id, rest || "");
   setActive(m.id); setViewTitle(m);
-  if (m.view === "settings") { showContent(); return BinaDesktop.renderSettings($("#content")); }
+  if (m.view === "settings") { showContent(); return BinaSettings.render($("#content"), rest || "", settingsCtx()); }
   return showEmbed(joinEmbed(m.embed, rest), m.service);
 }
 

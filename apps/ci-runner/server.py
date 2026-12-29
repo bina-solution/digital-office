@@ -8,7 +8,11 @@ and CLI; the runner itself is the sibling container ci-runner-agent (agent.sh), 
                           whether GitHub's listener is alive and a job runs; older than a minute = not running
   <state>/jobs.jsonl      one line per job event (waiting at the door, started, refused, ended — record.py)
   <state>/paused          present = the agent stops the listener BETWEEN jobs: the job running finishes, the next
-                          ones stay queued on GitHub for another runner with the labels
+                          ones stay queued on GitHub for another runner with the labels. Its first line is when;
+                          then `by=`, `why=` and `until=` (UTC). At `until` this server takes it away by itself: a
+                          pause whose author died stood 6 h 46 m with only a timestamp, the herd's one go-test
+                          runner silent behind it (2026-12-23 19:56Z, DGO-4148). A flag of only a timestamp (from
+                          before) is shown as «no reason recorded» and never expired here.
 
 Ops (`{"ok": true, "op": …, "data": …}`; capabilities[].required_ops):
   GET  /api/status        the agent's state, paused or not, the job running now, the last event, the labels
@@ -132,7 +136,7 @@ def status(state: Path | None = None) -> dict:
     if (_gh["data"] is None or time.time() - _gh["at"] >= GITHUB_TTL) and not _gh_lock.locked():
         threading.Thread(target=github, name="github-refresh", daemon=True).start()   # never waits on GitHub
     return {"agent": beat.get("state"), "listener": beat.get("listener"), "heartbeat": beat.get("at"),
-            "paused": (state / "paused").exists(), "labels": runner.get("labels"),
+            "paused": (state / "paused").exists(), "pause": pause_info(state), "labels": runner.get("labels"),
             "labels_why": runner.get("why"), "warning": runner.get("warning"),
             "repository": REPO, "now": running_now(recent, beat), "last": recent[0] if recent else None,
             "flow": flowpub.stats() if flowpub else None}
@@ -255,18 +259,126 @@ def queue() -> dict:
     return {k: v for k, v in data.items() if k != "runner"}
 
 
-def set_paused(on: bool, state: Path | None = None) -> dict:
+PAUSE_DEFAULT_S = 2 * 3600                                 # a pause that names no end ends after two hours
+PAUSE_MAX_S = 7 * 24 * 3600                                # …and none stands longer than a week
+UTC_FMT = "%Y-%m-%dT%H:%M:%SZ"
+_pause_lock = threading.RLock()                            # every write of the flag: pause, resume, extend, expire
+
+
+def pause_until(said: str, now: float | None = None) -> str:
+    """`--until` → a UTC stamp: «90m», «3h», or an ISO time («2026-12-24T08:00Z», seconds optional). Empty → two
+    hours from now. Anything else — unreadable, past, under a minute, over a week — is refused (ValueError): a pause
+    never stands on a word nobody can read, nor beyond what the expiry can read back."""
+    now = time.time() if now is None else now
+    said = (said or "").strip()
+    if not said:
+        at = now + PAUSE_DEFAULT_S
+    elif said[:-1].isdigit() and said[-1] in "mh" and len(said) <= 7:   # ≤ 6 digits: no arithmetic overflow
+        at = now + int(said[:-1]) * (60 if said[-1] == "m" else 3600)
+    else:
+        at = None
+        for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%MZ"):
+            try:
+                at = datetime.strptime(said, fmt).replace(tzinfo=timezone.utc).timestamp()
+                break
+            except ValueError:
+                continue
+        if at is None:
+            raise ValueError(f"until «{said}»: give 90m, 3h or a UTC time like 2026-12-24T08:00Z")
+    if at < now + 60:
+        raise ValueError(f"until «{said}» is past or under a minute away")
+    if at > now + PAUSE_MAX_S:
+        raise ValueError(f"until «{said}» is more than a week away — pause again when that week ends")
+    return time.strftime(UTC_FMT, time.gmtime(at))
+
+
+def _readable(stamp) -> bool:
+    try:
+        datetime.strptime(str(stamp or ""), UTC_FMT)
+        return True
+    except ValueError:
+        return False
+
+
+def pause_info(state: Path | None = None) -> dict | None:
+    """The flag as words: {at, by, why, until}, None when not paused. A flag of only a timestamp (written before
+    DGO-4148), or one nobody can decode, gives by/why/until None — the screen and the CLI say «no reason recorded»."""
+    try:
+        raw = ((STATE if state is None else state) / "paused").read_bytes()
+    except OSError:
+        return None
+    lines = raw.decode("utf-8", errors="replace").splitlines()
+    info = {"at": (lines[0].strip() or None) if lines else None, "by": None, "why": None, "until": None}
+    for ln in lines[1:]:
+        key, _, val = ln.partition("=")
+        if key in ("by", "why", "until"):
+            info[key] = val.strip() or None
+    return info
+
+
+def _write_flag(flag: Path, at: str, by: str, why: str, until: str) -> None:
+    """One line each (the file is line-based), text that always encodes, written whole: a temporary file renamed
+    over the flag — never an empty flag a failed write leaves behind, which nothing would ever expire."""
+    def one(s) -> str:
+        return " ".join(str(s or "").split())[:300].encode("utf-8", errors="replace").decode("utf-8")
+    tmp = flag.with_name(f".paused.{os.getpid()}.{threading.get_ident()}")
+    tmp.write_bytes(f"{at}\nby={one(by)}\nwhy={one(why)}\nuntil={until}\n".encode("utf-8"))
+    os.replace(tmp, flag)
+
+
+def set_paused(on: bool, state: Path | None = None, by: str = "", why: str = "", until: str = "",
+               expired: bool = False) -> dict:
     flag = (STATE if state is None else state) / "paused"
-    was = flag.exists()
-    if on and not was:
-        flag.write_text(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + "\n", encoding="utf-8")
-    elif not on and was:
-        flag.unlink()
+    with _pause_lock:
+        was = flag.exists()
+        extended = False
+        if on and not was:
+            _write_flag(flag, time.strftime(UTC_FMT, time.gmtime()), by, why, pause_until(until))  # refused first
+        elif on and (until or why):
+            # paused already, and the caller says more (an end or a reason — `by` alone is every CLI call, the hook
+            # fills it): checked like a first pause, and the LATER end stands — a second caller's longer need is
+            # never dropped, nor shortened by a shorter one. A bare re-pause changes nothing, a legacy flag included.
+            new, old = pause_until(until), pause_info(state) or {}
+            end = max(new, old["until"]) if _readable(old.get("until")) else new   # an unreadable end never wins
+            who, reason = (by or old.get("by"), why) if why else (old.get("by") or by, old.get("why"))
+            _write_flag(flag, old.get("at") or time.strftime(UTC_FMT, time.gmtime()), who, reason, end)
+            extended = True
+        elif not on and was:
+            flag.unlink()
+        info = pause_info(state) if on else None           # already paused: the pause that stands
     if was != on and flowpub:
         flowpub.emit("ci-runner", "runner.paused" if on else "runner.resumed",
-                     "המריץ נעצר בין עבודות — עבודות חדשות ממתינות בתור" if on else "המריץ חזר לקבל עבודות",
+                     (f"המריץ נעצר בין עבודות עד {(info or {}).get('until') or '—'}"
+                      + (f": {info['why']}" if info and info["why"] else "") + " — עבודות חדשות ממתינות בתור") if on else
+                     ("ההשהיה הגיעה לסופה — המריץ חזר לקבל עבודות" if expired else "המריץ חזר לקבל עבודות"),
                      link="/#/m/ci-runner")
-    return {"paused": on, "changed": was != on}
+    return {"paused": on, "changed": was != on, "extended": extended, "pause": info, "expired": expired}
+
+
+def expire_pause(state: Path | None = None, now: float | None = None) -> bool:
+    """Take the flag away once its `until` has passed (True when it did). A flag with no `until` is left alone.
+    Read and removed under the one lock: a resume and a new pause landing between them are never taken away."""
+    with _pause_lock:
+        info = pause_info(state)
+        if not info or not info["until"]:
+            return False
+        try:
+            end = datetime.strptime(info["until"], UTC_FMT).replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            return False
+        if (time.time() if now is None else now) < end:
+            return False
+        set_paused(False, state, expired=True)
+    return True
+
+
+def expire_loop() -> None:
+    while True:
+        try:
+            expire_pause()
+        except Exception as e:                             # noqa: BLE001 — the expiry must outlive any one bad pass
+            print(f"pause-expiry: {type(e).__name__}: {e}", flush=True)
+        time.sleep(30)
 
 
 class Follower:
@@ -479,7 +591,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"ok": False, "error": "pause and resume are the app's own CLI's for now: "
                                                          "./dgo ci-runner pause | resume"})
         op = path.rsplit("/", 1)[-1]
-        return self._ok(op, set_paused(op == "pause"))
+        if op == "resume":
+            return self._ok(op, set_paused(False))
+        try:                                               # {by, why, until}: the CLI's --by/--why/--until
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= n <= 16384:                        # as the door's ask: never a read that waits on the socket
+                raise ValueError(f"a body of {n} bytes (0–16384)")
+            body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            got = set_paused(True, by=str(body.get("by") or ""), why=str(body.get("why") or ""),
+                             until=str(body.get("until") or ""))
+        except (ValueError, AttributeError) as e:
+            return self._json(400, {"ok": False, "error": f"pause: {e}"})
+        return self._ok(op, got)
 
     def log_message(self, *a) -> None:
         pass
@@ -488,6 +611,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     STATE.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=Follower().run, name="follow-records", daemon=True).start()
+    threading.Thread(target=expire_loop, name="pause-expiry", daemon=True).start()
     print(f"ci-runner on :{PORT} (state {STATE})", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 

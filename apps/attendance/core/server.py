@@ -7,16 +7,14 @@ reports, and a paid/unpaid mark on every entry. All of it in one SQLite file und
 
 People are «חשבונות» (GET /api/accounts with ACCOUNTS_API_TOKEN) — the office's accounts, each with its
 entity; they are cached in the people table, so a moment the accounts app is down still shows the names.
-Projects are this app's fixed list (clients / Bina Solutions / the digital office), the one the owner
-named in msg 4979.
+Projects are the office's own rows, added and renamed on the screen by an admin; a new office has one.
 
 Who is looking: forward-auth's X-authentik-username (the console's /a/ proxy writes it, proved). An
-account with full permissions (admins) may look at any person and may switch the «who» select; the owner
-and Examplen both manage hours.
+account with full permissions (admins) may look at any person and may switch the «who» select.
 
 API (JSON): GET /api/state?view=me|all|<account>&month=YYYY-MM · POST /api/timer {action, project, person}
 · POST /api/entries {id?, person, project, date, minutes, note, paid} · DELETE /api/entries/<id>
-· POST /api/paid {month, person?} · GET /api/people · GET /healthz
+· POST /api/projects {id?, name} · POST /api/paid {month, person?} · GET /api/people · GET /healthz
 """
 from __future__ import annotations
 
@@ -25,6 +23,7 @@ import http.server
 import json
 import os
 import re
+import secrets
 import socketserver
 import sqlite3
 import threading
@@ -41,31 +40,13 @@ ACCOUNTS_TOKEN = os.environ.get("ACCOUNTS_API_TOKEN", "")
 OWNER = os.environ.get("ATTENDANCE_OWNER", "akadmin")
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
-#: the owner's list (msg 4979): a client's project, Bina Solutions's own work, and the digital office
-PROJECTS = [
-    ("exampleu", "דוגמה", "client"),
-    ("exampler", "לקוח לדוגמה", "client"),
-    ("bina-internal", "בינה פתרונות · שיחות פנימיות", "internal"),
-    ("bina-bizdev", "בינה פתרונות · פיתוח עסקי", "internal"),
-    ("bina-investors", "בינה פתרונות · משקיעים", "internal"),
-    ("bina-sales", "בינה פתרונות · מכירות", "internal"),
-    ("dgo", "הלשכה הדיגיטלית", "internal"),
-]
-PROJECT_IDS = {p[0] for p in PROJECTS}
+#: a new office's one project. Every other is the office's own, added on the screen and kept in its database: no
+#: client, no person and no hour is written here (DGO-4149)
+FIRST_PROJECT = ("office", "הלשכה", "internal")
 
-#: what Examplen already worked (msg 4979): an hour in November (unpaid), the three-hour meeting on the 1st of
-#: this month, and today's hour and a half — in the client project, since Examplen manages his hours against דוגמה
-SEED = [
-    ("examplen", "exampleu", "2026-11-30", 60, "שעה מנובמבר — לא שולמה", 0),
-    ("examplen", "exampleu", "2026-12-01", 180, "פגישה של שלוש שעות ב-1.12", 0),
-    ("examplen", "exampleu", "2026-12-15", 90, "שעה וחצי היום", 0),
-]
-
-#: the last resort when the accounts app did not answer and the cache is empty
-FALLBACK_PEOPLE = [
-    {"account": "akadmin", "display": "ישראל ישראלי", "entity_id": "ent_310248f43bb9", "email": "", "role": "admin", "state": "active"},
-    {"account": "examplen", "display": "דוגמה ישראלי", "entity_id": "ent_ad84a28d406a", "email": "", "role": "admin", "state": "invited"},
-]
+#: the office's admins, as forward-auth names them in X-authentik-groups (`|`-joined) — the console's own set. A linked
+#: office's word for its people never carries the header (dgo-extend/link-proxy.py)
+ADMIN_GROUPS = {"admins", "authentik-admins", "authentik Admins"}
 
 _people_lock = threading.Lock()
 _people_at = 0.0
@@ -113,21 +94,8 @@ def init() -> None:
         CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
         """
     )
-    for i, (pid, name, kind) in enumerate(PROJECTS):
-        con.execute(
-            "INSERT INTO projects (id, name, kind, ord) VALUES (?,?,?,?) "
-            "ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, ord=excluded.ord",
-            (pid, name, kind, i),
-        )
-    if not con.execute("SELECT 1 FROM meta WHERE k='seeded'").fetchone():
-        stamp = iso()
-        for person, project, date, minutes, note, paid in SEED:
-            con.execute(
-                "INSERT INTO entries (person, project, date, minutes, note, paid, created_at, updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (person, project, date, minutes, note, paid, stamp, stamp),
-            )
-        con.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('seeded', ?)", (stamp,))
+    if not con.execute("SELECT 1 FROM projects").fetchone():
+        con.execute("INSERT INTO projects (id, name, kind, ord) VALUES (?,?,?,0)", FIRST_PROJECT)
     con.commit()
     con.close()
 
@@ -192,7 +160,7 @@ def people_list(force: bool = False) -> list[dict]:
         )
     ]
     con.close()
-    return rows or [dict(p) for p in FALLBACK_PEOPLE]
+    return rows
 
 
 def viewer(headers) -> str:
@@ -200,11 +168,19 @@ def viewer(headers) -> str:
     return name or OWNER
 
 
-def person_of(account: str) -> dict | None:
-    for p in people_list():
-        if p["account"] == account:
-            return p
-    return None
+def me_of(headers, people: list[dict] | None = None) -> dict:
+    """Who is looking: the office's record of them, and an admin when the sign-in says so — an office with no «חשבונות»
+    (a phone) has no other word for it. The office's agent signs in with the admins' group and is still not one here."""
+    who = viewer(headers)
+    me = next((p for p in (people_list() if people is None else people) if p["account"] == who), None) or {
+        "account": who, "display": who, "role": "member", "entity_id": "", "email": "", "state": "active"}
+    if me["role"] != "agent" and ADMIN_GROUPS & {g.strip() for g in (headers.get("X-authentik-groups") or "").split("|")}:
+        me = {**me, "role": "admin"}
+    return me
+
+
+def known_project(con: sqlite3.Connection, pid: str) -> bool:
+    return con.execute("SELECT 1 FROM projects WHERE id=?", (pid,)).fetchone() is not None
 
 
 # ── the API's answers ────────────────────────────────────────────────────────────────────────────────
@@ -213,9 +189,15 @@ def person_of(account: str) -> dict | None:
 def build_state(query: dict, headers) -> dict:
     who = viewer(headers)
     people = people_list()
+    me = me_of(headers, people)
+    if not any(p["account"] == who for p in people):
+        people = [*people, me]
+    con = connect()
+    known = {p["account"] for p in people}   # …and whoever has hours here and no record: their hours are not hidden
+    people = [*people, *({"account": a, "display": a, "role": "member", "entity_id": "", "email": "", "state": ""}
+                         for (a,) in con.execute("SELECT DISTINCT person FROM entries ORDER BY person") if a not in known)]
+    con.close()
     by_account = {p["account"]: p for p in people}
-    me = by_account.get(who) or {
-        "account": who, "display": who, "role": "member", "entity_id": "", "email": "", "state": ""}
     is_admin = me.get("role") == "admin"
 
     view = (query.get("view") or ["me"])[0]
@@ -266,30 +248,18 @@ def build_state(query: dict, headers) -> dict:
     }
 
 
-def _target_person(body: dict, headers) -> tuple[str, bool]:
-    """(the person this write is for, the viewer) — an admin may write for another account."""
-    who = viewer(headers)
-    me = person_of(who) or {"role": "member"}
-    want = str(body.get("person") or who)
-    if want == who:
-        return who, True
-    if me.get("role") == "admin":
-        return want, True
-    return who, False
-
-
 def do_timer(body: dict, headers) -> tuple[dict, int]:
     action = str(body.get("action") or "")
     person = str(body.get("person") or viewer(headers))
     who = viewer(headers)
-    me = person_of(who) or {"role": "member"}
+    me = me_of(headers)
     if person != who and me.get("role") != "admin":
         return {"error": "אין הרשאה"}, 403
     con = connect()
     try:
         if action == "start":
             project = str(body.get("project") or "")
-            if project not in PROJECT_IDS:
+            if not known_project(con, project):
                 return {"error": "פרויקט לא ידוע"}, 400
             open_row = con.execute(
                 "SELECT id FROM entries WHERE person=? AND ended_at IS NULL AND started_at IS NOT NULL "
@@ -333,7 +303,7 @@ def do_timer(body: dict, headers) -> tuple[dict, int]:
 
 def do_entry(body: dict, headers) -> tuple[dict, int]:
     who = viewer(headers)
-    me = person_of(who) or {"role": "member"}
+    me = me_of(headers)
     is_admin = me.get("role") == "admin"
     con = connect()
     try:
@@ -359,7 +329,7 @@ def do_entry(body: dict, headers) -> tuple[dict, int]:
             minutes = int(body.get("minutes") or 0)
             note = str(body.get("note") or "")
             paid = int(bool(body.get("paid") or False))
-        if project not in PROJECT_IDS:
+        if not known_project(con, project):
             return {"error": "פרויקט לא ידוע"}, 400
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
             return {"error": "תאריך לא תקין"}, 400
@@ -388,7 +358,7 @@ def do_entry(body: dict, headers) -> tuple[dict, int]:
 
 def do_delete(eid, headers) -> tuple[dict, int]:
     who = viewer(headers)
-    me = person_of(who) or {"role": "member"}
+    me = me_of(headers)
     con = connect()
     try:
         try:
@@ -406,9 +376,36 @@ def do_delete(eid, headers) -> tuple[dict, int]:
         con.close()
 
 
+def do_project(body: dict, headers) -> tuple[dict, int]:
+    """A project of the office: added, or — with its id — renamed. Its hours are kept under the id, so a new name is on
+    every hour it has."""
+    if me_of(headers).get("role") != "admin":
+        return {"error": "אין הרשאה"}, 403
+    name = " ".join(str(body.get("name") or "").split())
+    if not 0 < len(name) <= 80:
+        return {"error": "לפרויקט צריך שם, עד 80 תווים"}, 400
+    pid = str(body.get("id") or "")
+    con = connect()
+    try:
+        if pid and not known_project(con, pid):
+            return {"error": "פרויקט לא ידוע"}, 404
+        if con.execute("SELECT 1 FROM projects WHERE name=? AND id<>?", (name, pid)).fetchone():
+            return {"error": "כבר יש פרויקט בשם הזה"}, 409
+        if pid:
+            con.execute("UPDATE projects SET name=? WHERE id=?", (name, pid))
+        else:
+            pid = "p-" + secrets.token_hex(4)
+            con.execute("INSERT INTO projects (id, name, kind, ord) SELECT ?,?,'',COALESCE(MAX(ord),-1)+1 FROM projects",
+                        (pid, name))
+        con.commit()
+        return {"id": pid, "name": name}, 200
+    finally:
+        con.close()
+
+
 def do_paid(body: dict, headers) -> tuple[dict, int]:
     who = viewer(headers)
-    me = person_of(who) or {"role": "member"}
+    me = me_of(headers)
     month = str(body.get("month") or now().strftime("%Y-%m"))
     if not re.fullmatch(r"\d{4}-\d{2}", month):
         return {"error": "חודש לא תקין"}, 400
@@ -497,6 +494,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 out, code = do_timer(body, self.headers)
             elif path == "/api/entries":
                 out, code = do_entry(body, self.headers)
+            elif path == "/api/projects":
+                out, code = do_project(body, self.headers)
             elif path == "/api/paid":
                 out, code = do_paid(body, self.headers)
             else:

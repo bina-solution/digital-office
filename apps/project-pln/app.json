@@ -30,6 +30,15 @@
       "service": "project-pln"
     }
   ],
+  "agent_api_port": 0,
+  "capabilities": [
+    {
+      "name": "project-pln-calendar",
+      "type": "service",
+      "interface": "calendar-feed.v1",
+      "endpoint": "http://project-pln:3006"
+    }
+  ],
   "contributes": {
     "connection_probes": {
       "project-pln-accounts": {
@@ -40,7 +49,7 @@
     "connection_providers": [
       {
         "id": "project-pln-accounts",
-        "title": "Plane accounts — the office's own instance",
+        "title": "Plane accounts — the DGO's own instance",
         "title_he": "חשבונות Plane — המופע של הלשכה",
         "kind": "config",
         "optional": true,
@@ -81,7 +90,7 @@
       },
       {
         "id": "project-pln-api-key",
-        "title": "Plane API key — the office's own",
+        "title": "Plane API key — the DGO's own",
         "title_he": "Plane — מפתח ה-API של הלשכה",
         "kind": "text-secret",
         "pillar": "app-password",
@@ -115,6 +124,9 @@
         "SPAN_SOURCE_PLANE": "http://project-pln:3006/timeline/spans",
         "SPAN_BUFFER_PLANE": "20000"
       }
+    },
+    "volumes": {
+      "search": ["./apps/project-pln/search.json:/sources/project-pln.json:ro"]
     }
   },
   "use": [

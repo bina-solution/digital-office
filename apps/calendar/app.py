@@ -6,6 +6,7 @@ The owner (bs114, 2026-12-05): «צריך להיות פשוט … יומן של 
 
   recur.py  when an entry happens (wall-clock, a rule, the Shabbat)      store.py  the one file: entries and wakes
   wake.py   the clock                                                    cli.py    `dgo calendar …`
+  feeds.py  the calendars of the apps on the business's other computers
 
 Who may call (platform-base/forward-auth/signin.py, the one door for a Python app): the app's own CLI on its loopback; a
 service with the app's token (CALENDAR_API_TOKEN) — an app, which reads and feeds a calendar of its own, no more; an
@@ -26,6 +27,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+import feeds
 import recur
 import store as kept
 import wake
@@ -70,6 +72,7 @@ async def _life(_app):
     stop = threading.Event()
     if os.environ.get("CALENDAR_CLOCK", "1") == "1":
         threading.Thread(target=CLOCK.run, args=(stop,), name="clock", daemon=True).start()
+        threading.Thread(target=feeds.ours(STORE).run, args=(stop,), name="feeds", daemon=True).start()
     yield
     stop.set()
 

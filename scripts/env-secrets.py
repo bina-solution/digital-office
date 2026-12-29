@@ -80,6 +80,7 @@ TABLE = {
     "ASSETS_API_TOKEN": ("hex", 32),
     "LOANS_API_TOKEN": ("hex", 32),
     "CALENDAR_API_TOKEN": ("hex", 32),   # calendar: an app that feeds a calendar of its own writes with it (DGO-3104)
+    "PRODUCT_API_TOKEN": ("hex", 32),    # product: the search app reads the products' items with it (DGO-4345)
     "ENTITIES_API_TOKEN": ("hex", 32),   # entities: the documents' ledger and a flow read parties with it (DGO-2101)
     "ACCOUNTS_API_TOKEN": ("hex", 32),   # accounts: reads the sign-in's accounts (FORWARD_AUTH_ACCOUNTS_TOKEN, DGO-2632)
     "AUTHENTIK_SECRET_KEY": ("hex", 48),

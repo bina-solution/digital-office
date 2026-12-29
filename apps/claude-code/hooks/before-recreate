@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+#: before-recreate — who is at work, kept before the office recreates this copy (DGO-2907):  run by the office, not by hand
+# Run by lib.sh compose_when_idle_up right before a recreate or a restart, idle or on the go (DGO_RECREATE_BUSY=1). With
+# after-recreate it is what lets follow end a hold that never met a quiet moment (follow.sh held_retry, 2 h): an app
+# that ships neither waits for good in an office whose sessions work all day. Non-zero: nothing is recreated.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh" || { echo "scripts/lib.sh cannot be read"; exit 1; }
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+APP="${DGO_INSTANCE_ID:-claude-code}"
+name() { docker ps --filter "label=com.docker.compose.project=$(office_project)" \
+  --filter "label=com.docker.compose.service=${APP}" --format '{{.Names}}' 2>/dev/null | head -1; }
+c="$(name)" || { echo "the engine cannot be asked whether ${APP} runs: not recreated"; exit 1; }
+if [ -z "${c}" ]; then      # none in this office's project: «nothing to keep» only when none runs at all (as hooks/busy asks it)
+  any="$(docker ps --filter "label=com.docker.compose.service=${APP}" --format '{{.Names}}' 2>/dev/null)" \
+    || { echo "the engine cannot be asked whether ${APP} runs: not recreated"; exit 1; }
+  [ -n "${any}" ] || { echo "${APP} does not run: nothing to keep"; exit 0; }
+  echo "${APP} runs, but not in the project $(office_project): not recreated"; exit 1
+fi
+docker exec "${c}" node /opt/claude-code/adapter/cli.mjs keep 2>&1

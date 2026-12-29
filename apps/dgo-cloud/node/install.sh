@@ -120,7 +120,7 @@ step "מתקין Docker"
 bash debian-install.sh || fail docker "debian-install.sh failed"
 [ -f .env ] || cp .env.ex .env
 chmod 600 .env
-set_env BUSINESS_NAME "\"DGO Cloud\""
+set_env BUSINESS_NAME "\"Bina Net\""
 set_env DEPLOYMENT_NAME dgo
 set_env DEPLOYMENT_DOMAIN "$DOMAIN"
 set_env TRAEFIK_ACME_EMAIL "$(jget acme_email)"

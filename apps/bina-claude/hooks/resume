@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: resume <id> [--dry-run] [--again] [--json] — continue a session that stopped mid-work («המשך») in the account signed in now: a new session whose first message is built from its transcript (its item, its brief, its last steps):  ./dgo bina-claude resume 85db2907
+# <id> is the start of its transcript's id or of its app id, as `./dgo bina-claude stopped` lists it. Refused while the
+# stop was a limit of the signed-in account that has not reset. Written on its item; never offered again (DGO-3646).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+# This copy's adapter: an instance's is bina-claude-2 (dgo sets DGO_INSTANCE_ID, DGO-1920).
+dcx exec -T "${DGO_INSTANCE_ID:-bina-claude}" python3 -I - resume "$@" < "$(npath "${REPO_ROOT}")/apps/bina-claude/stops.py"

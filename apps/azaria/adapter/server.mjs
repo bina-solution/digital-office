@@ -23,13 +23,15 @@ import { createServer } from "node:http";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { createUi } from "./ui.mjs";
-import { flagship, isOpen, perMinuteCap } from "./model-pick.mjs";
+import { createUi, pictureType } from "./ui.mjs";
+import { perMinuteCap } from "./model-pick.mjs";
 import { startLevel, withFacts } from "./model-facts.mjs";
 import { createEngines } from "./engine.mjs";
+import { createFaces } from "./faces.mjs";
 import { createOpening } from "./opening.mjs";
 import { VaultSource } from "../plugins/vault-key/lib/vault.mjs";
 import { watchRelease } from "./released.mjs";
+import { createRefusals, lastEnd } from "./refused.mjs";
 
 const PORT = Number(process.env.BINA_DS_ADAPTER_PORT || 3081);
 // The harness listens on ONE address since 0.2.x — the container's own (entrypoint.sh, DSH_BIND_HOST).
@@ -192,14 +194,13 @@ const summary = (s) => {
     // the model the NEXT turn runs on: a selection made since the last turn is `next` (DGO-1731 — `show` named
     // the last turn's model after a `--set`, and the set looked as if it had not taken)
     model: v.modelSelection?.next || v.modelSelection?.lastUsed || null,
+    ran_on: v.modelSelection?.lastUsed?.provider || null,            // whose its words already are (titles.mjs)
     goal: goal ? { objective: goal.objective, phase: goal.phase, rounds: v.goal.roundsStarted, max_rounds: goal.maxGoalRounds } : null,
     todos: v.todos || null,
     // what the agent asked the person and still waits on (ask_user_question), and whether a failed turn can
     // be continued — the screen answers and retries from here (EXU-64)
     questions: (v.userQuestions?.active || []).map((q) => ({ call_id: q.callId, state: q.state, questions: q.questions })),
     can_retry: !!v.conversationContinuation,
-    // a turn that hit one model's per-minute input cap and went on on the provider's next model (goOnAfterFailure)
-    went_on: wentOnModel.get(s.sessionId) || null,
     turns: null,                // no true count in a list row (turnsOf, above); `GET /v1/sessions/<id>?fresh=1` asks the harness
     tokens: v.tokenUsage || null,
     // the money this conversation has cost, folded by the cost-meter plugin (DGO-3507): usd + office currency
@@ -283,6 +284,7 @@ class Live {
       }
       cur.projections = { asOfSeq: Math.max(at, cur.projections.asOfSeq ?? -1), values };
       cur.updatedAt = Date.now();
+      this.onMoved?.(item.sessionId);                                        // its turn may have ended (noteTurnEndSoon, DGO-4358)
       if (changes.some((c) => c.key === "conversationContinuation" && c.val)) goOnAfterFailure(item.sessionId);
     } else if (item.type === "queue") { this.entry(item.sessionId).queueItems = item.items; }
     else if (item.type === "jobs") { this.entry(item.sessionId).jobs = item.jobs; }
@@ -341,6 +343,39 @@ class Live {
 const live = new Live();
 const rawSessions = (fresh = false) => live.sessions(fresh);
 
+// ── a provider that refuses every request is not where a new conversation opens (DGO-4358, refused.mjs) ───────────
+// Every turn's end is read here, in the one process every screen reads, whether a screen is open or not: a
+// conversation's projections move while its turn runs and when it ends, so its last turn is looked at once they have
+// stood still for END_SETTLE_MS (a turn the provider refuses is over in under a second — measured: 0.4–0.8 s). What
+// that end says goes to the provider the turn ran on (the selection's `lastUsed`): a refusal of the «refuses every
+// request» class is kept, a turn that ended well clears it. Each end is noted once; a turn still running is left to
+// its own end. Nothing is selected, continued or moved here.
+const END_SETTLE_MS = 3000;
+const refusals = createRefusals({ file: `${process.env.DSH_HOME || "/data/dsh"}/refused-providers.json`, log: (m) => console.error(`azaria: ${m}`) });
+const endTimers = new Map(), endNoted = new Map();                   // session → its pending look / the last end's seq it noted
+function noteTurnEndSoon(id) {
+  clearTimeout(endTimers.get(id));
+  const t = setTimeout(() => { endTimers.delete(id); noteTurnEnd(id).catch(() => {}); }, END_SETTLE_MS);
+  t.unref?.();
+  endTimers.set(id, t);
+}
+live.onMoved = noteTurnEndSoon;
+async function noteTurnEnd(id) {
+  // the provider the last turn ran on, read BEFORE the events and again after: a model chosen while they were read
+  // would give this end to another provider. Such an end, or one whose provider is not known yet, stays to be noted.
+  const ranOn = () => live.items.get(id)?.projections?.values?.modelSelection?.lastUsed?.provider || null;
+  const provider = ranOn();
+  const end = lastEnd(await snapshotEvents(id, 12));
+  if (!end || endNoted.get(id) === end.seq) return;
+  if (!provider || ranOn() !== provider) return;
+  endNoted.set(id, end.seq);
+  if (!end.verdict) return;
+  if (refusals.note(provider, end.verdict, end.at ?? Date.now()))
+    console.error(end.verdict === "refused"
+      ? `azaria: ${provider} refused a turn of ${id} as it refuses every request — a new conversation on the screen does not open on it until a turn on it ends well`
+      : `azaria: a turn on ${provider} ended well (${id}) — a new conversation may open on it again`);
+}
+
 // ── a failed turn goes on by itself, once (DGO-2758, msg 2612) ───────────────────
 // The harness retries a failed model call five times inside the turn (~18 s in all), then ends the turn and
 // offers to continue it (`conversationContinuation`). When the turn died on a PASSING failure — the network,
@@ -352,35 +387,10 @@ const rawSessions = (fresh = false) => live.sessions(fresh);
 const PASSING = new Set(["TRANSPORT", "SERVER", "TIMEOUT", "RATE_LIMIT", "EMPTY_RESPONSE"]);
 const wentOn = new Set();
 const contd = new Map();                                             // session → the failed end this door went on from
-// ONE MODEL'S OWN CEILING IS NOT A SPENT QUOTA (DGO-3870, msg 6460). A 429 that names one model's input tokens per
-// minute (model-pick.mjs perMinuteCap) — Gemma 4 31B IT's 16,000 on Examplex, under one Azaria turn — ends the turn as
-// QUOTA, a refusal, and waiting does not help: the next turn is as large. So such a turn goes on too, once, on the same
-// provider's next model by the office's rule (flagship: the declared default, its `-pro-latest`, …, never the model
-// that failed, never an open one), selected for this conversation only through the guard (selectSessionModel: the
-// office's default stays). What happened is kept for the screen (`went_on` on the session's row): the cap, the turn's
-// size (the harness's contextPressure: the prompt side of its next request), and the model it went on with. A provider
-// with no other model the rule would pick leaves the turn as it is — never another provider (the owner's rule). A
-// conversation is moved so at most once in CAP_SWITCH_MS (two capped models never hand a conversation back and forth),
-// and never over a model the person chose since the failure (the selection's `next` is no longer the model that failed).
-const wentOnModel = new Map();
-const CAP_SWITCH_MS = 10 * 60 * 1000;
-async function nextModelAfterCap(id, cap) {
-  const v = live.items.get(id)?.projections?.values || {};
-  const sel = v.modelSelection || {}, cur = sel.lastUsed || sel.next || null;
-  if (!cur || !cur.provider || !cur.model) return null;
-  if (sel.next && sel.lastUsed && (sel.next.provider !== sel.lastUsed.provider || sel.next.model !== sel.lastUsed.model)) return null;
-  const was = wentOnModel.get(id);
-  if (was && Date.now() - was.at < CAP_SWITCH_MS) return null;
-  const catalog = await rpc("session/modelCatalog", {}, 10000);
-  const g = (catalog?.groups || []).find((x) => x.id === cur.provider);
-  const d = catalog?.default;
-  const own = g ? (g.models || []).filter((m) => !isOpen(typeof m === "string" ? m : m && m.id)) : [];
-  const next = flagship(own, { declared: d && d.provider === cur.provider ? d.model : "", not: cur.model });
-  if (!next) return null;
-  const p = v.contextPressure || {};
-  const size = Number(p.projectedTokens ?? p.pressureTokens) || null;
-  return { from: { provider: cur.provider, model: cur.model }, to: { provider: cur.provider, model: next }, cap: cap.cap, size };
-}
+// ONE MODEL'S OWN CEILING (a 429 that names one model's input tokens per minute, model-pick.mjs perMinuteCap) that ended
+// the turn as QUOTA is not gone on from: waiting does not help, the next turn is as large. The screen says what it is, and
+// he chooses. Until 2026-12-27 the door moved such a conversation to the provider's next model by itself (DGO-3870); the
+// owner's rule is no move between models on a failure (msgs 3979, 4613, DGO-4489).
 function goOnAfterFailure(id) {
   setTimeout(async () => {
     try {
@@ -401,25 +411,12 @@ function goOnAfterFailure(id) {
         && ((e.type === "user" && (!e.source || e.source === "user")) || (e.type === "turn.end" && e.reason?.kind !== "error")))) return;
       wentOn.add(key);                     // before anything is awaited: a second item for this turn finds it taken
       contd.set(id, Number(end.seq));
-      let on = null;
-      if (cap) {
-        // the next model, selected for this conversation; whatever fails here, a RATE_LIMIT still passes as before
-        // (continued on its own model), and a QUOTA stays as it is, said on the screen
-        try {
-          on = await nextModelAfterCap(id, cap);
-          if (on) {
-            await selectSessionModel(rpc, id, on.to);
-            live.noteSelection(id, on.to);
-            wentOnModel.set(id, { seq: end.seq, at: Date.now(), ...on });
-          }
-        } catch (e) { on = null; console.error(`azaria: ${id} — the next model after ${cap.model || "its model"}'s cap was not selected (${e.message})`); }
-        if (!on && err.code !== "RATE_LIMIT") {
-          console.error(`azaria: ${id} — the turn hit ${cap.model || "its model"}'s ${cap.cap ?? "?"} input tokens a minute, and it does not go on on another model (none, the person chose one, or it moved once already)`);
-          return;
-        }
+      if (cap && err.code !== "RATE_LIMIT") {
+        console.error(`azaria: ${id} — the turn hit ${cap.model || "its model"}'s ${cap.cap ?? "?"} input tokens a minute, and it stays there: no model is chosen for him`);
+        return;
       }
       await rpc("session/prompt", { request: { requestId: randomUUID(), sessionId: id, mode: "queue", content: [] } });
-      console.error(`azaria: ${id} — the turn that failed (${err.code}: ${String(err.message || "").slice(0, 200)}) goes on by itself${on ? ` on ${on.to.provider}/${on.to.model} (${on.from.model}: ${on.cap ?? "?"} input tokens a minute, the turn ${on.size ?? "?"})` : ""}`);
+      console.error(`azaria: ${id} — the turn that failed (${err.code}: ${String(err.message || "").slice(0, 200)}) goes on by itself`);
     } catch (e) { console.error(`azaria: ${id} — could not continue the failed turn: ${e.message}`); }
   }, 4000).unref?.();
 }
@@ -454,21 +451,33 @@ const engines = createEngines();
 // provider. Its keys are leased in this container's own name, as the harness's are (plugins/vault-key), and kept 10 min.
 const vault = new VaultSource({ url: process.env.CONNECTIONS_URL || "http://connections:8990", service: process.env.DGO_APP_ID || "azaria",
                                 cacheSeconds: 600, log: (m) => console.error(`opening: ${m}`) });
-const opening = createOpening({ secret: (spec) => vault.secret(spec.ref, spec.connection), forget: (spec) => vault.forget(spec.connection) });
+const opening = createOpening({ secret: (spec) => vault.secret(spec.ref, spec.connection), forget: (spec) => vault.forget(spec.connection),
+                                claude: (method, b, signal) => ui.opening(method, b, signal) });
+
+// which model each face of Azaria answers on (faces.mjs, DGO-4344): made with the screen, which knows the office's apps
+let faces = null;
 
 // עזריה's own screen: one list of Azaria's and Claude's conversations (ui.mjs, ../web/). EXU-64.
 const ui = createUi({ listSessions, snapshotEvents: (id, limit) => snapshotEvents(id, limit), prompt, rpc,
+                      ask: (b) => opening.words(b), titlesFile: `${process.env.DSH_HOME || "/data/dsh"}/titles.json`, keptDir: `${process.env.DSH_HOME || "/data/dsh"}/claude`,
                       refreshList: (force) => (force ? live.refreshSoon() : live.refreshList()), office: OFFICE,
                       archived: () => { shelf.ensure(); return shelf.archived; },
                       setArchived: (ids) => { shelf.archived = new Set(ids || []); },
                       follow: (res, id, q) => follow(res, id, q), upload: uploadTo,
                       waitingIn: (id) => { const s = live.items.get(id); return s ? waiting(s, s.projections?.values || {}) : []; },
-                      officeEngine: () => engines.current(),
+                      faces: (apps) => (faces = createFaces({ engines, rpc, apps, setOfficeModel: (b) => setOfficeModel(b) })), refusals,
                       selectModel: (id, m) => selectSessionModelSoon(rpc, id, m).then((r) => { live.noteSelection(id, m); return r; }) });
 
 // a file or an image the person attached, handed to the harness for a session → its receipt (rc.3 takes a
 // prompt's file parts by receipt; an image's receipt enters the message as that image)
-async function uploadTo(id, name, mediaType, body) {
+// A picture is one by its bytes, said or not (DGO-4544): `dgo azaria new -f <picture>` said no type, and every provider's
+// model was given a file to open instead of the picture. One the harness then refuses (broken, too large) is a file, as it was.
+async function uploadTo(id, name, type, body) {
+  const picture = /^image\//.test(type || "") ? null : pictureType(body);
+  if (picture) try { return await handOver(id, name, picture, body); } catch (e) { if (e.status !== 400) throw e; }
+  return handOver(id, name, type, body);
+}
+async function handOver(id, name, mediaType, body) {
   let r;
   try {
     r = await fetch(`${HARNESS}/api/session/uploadFileBinary?${new URLSearchParams({ sessionId: id, name, ...(mediaType ? { mediaType } : {}) })}`, {
@@ -477,7 +486,7 @@ async function uploadTo(id, name, mediaType, body) {
   } catch (e) { throw new Fail(502, "harness/unreachable", `upload failed (${e.code || e.name})`); }
   const j = JSON.parse(await r.text());
   if (j.ok === false) throw new Fail(400, j.error?.code || "upload", j.error?.message || "upload rejected");
-  return { receipt: j.value?.receiptId, image: !!j.value?.image, name };
+  return { receipt: j.value?.receiptId, image: !!j.value?.image, name, attachment: j.value?.file || j.value?.image };
 }
 
 const FULL_ID = /^session-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -531,6 +540,22 @@ async function prompt(id, text, files, steer) {
 // turn/*, llm/retry, agent/inbox/spliced, approval/*, goal/change…). The contract answers a compact
 // vocabulary a terminal can render; ?raw=1 passes the originals through untouched.
 const blocksText = (blocks) => (blocks || []).map((b) => (typeof b === "string" ? b : b?.type === "text" ? b.text : b?.type === "image" ? `[image ${b.attachment?.name || ""}]` : b?.type === "file" ? `[file ${b.attachment?.name || ""}]` : "")).join("");
+// …and the same blocks' pictures and files, as a screen draws them (DGO-3651, msg 5797 «הוא לא מציג לי בכלל תמונות»): `text`
+// keeps its «[image <name>]» for a terminal; `files` says what each one is — the content address the harness stored it by
+// (`sha256:<hex>` → `id`, which the screen's /ui/files/<id> serves), its name, and for a picture its type and size.
+// The text form is exactly `blocksText`'s, so a reader can take each one out of `text` by its marker.
+function filesOf(blocks) {
+  const out = [];
+  for (const b of blocks || []) {
+    if (!b || (b.type !== "image" && b.type !== "file")) continue;
+    const a = b.attachment || {}, m = /^sha256:([a-f0-9]{64})$/.exec(String(a.attachmentId || ""));
+    out.push({ kind: b.type, id: m ? m[1] : null, name: a.name || "", marker: `[${b.type} ${a.name || ""}]`,
+               ...(b.type === "image" ? { type: a.mediaType || null, w: a.width || null, h: a.height || null } : {}),
+               ...(Number.isFinite(a.bytes) ? { bytes: a.bytes } : {}) });
+  }
+  return out;
+}
+const withFiles = (ev, blocks) => { const f = filesOf(blocks); if (f.length) ev.files = f; return ev; };
 const parseArgs = (s) => { if (typeof s !== "string") return s; try { return JSON.parse(s); } catch { return s; } };
 
 function normalize(ev) {
@@ -548,7 +573,7 @@ function normalize(ev) {
       const c = d.content || d.message?.content || [];
       // …and under the id it waited by (the harness keeps it), with the name its sender gave it: the screen knows a
       // waiting message that was read by these, never by its words (two «כן» are two messages) — DGO-3521
-      out.push({ ...base, type: "user", text: blocksText(c), source: d.source?.kind || null, ...(d.id ? { id: d.id } : {}), ...(d.source?.rpcId ? { rid: d.source.rpcId } : {}) });
+      out.push(withFiles({ ...base, type: "user", text: blocksText(c), source: d.source?.kind || null, ...(d.id ? { id: d.id } : {}), ...(d.source?.rpcId ? { rid: d.source.rpcId } : {}) }, c));
       break;
     }
     case "assistant/message": {
@@ -566,7 +591,13 @@ function normalize(ev) {
       const m = d.message || d;
       const blocks = (m.content || []).flatMap((b) => (b?.type === "tool-result" ? b.content || [] : [b]));
       const isErr = (m.content || []).some((b) => b?.type === "tool-result" && b.isError) || !!d.isError;
-      out.push({ ...base, type: "tool.result", id: m.source?.callId || d.callId || null, ok: !isErr, text: blocksText(blocks) });
+      out.push(withFiles({ ...base, type: "tool.result", id: m.source?.callId || d.callId || null, ok: !isErr, text: blocksText(blocks) }, blocks));
+      break;
+    }
+    // files Azaria hands over at the end of a turn (the harness's `present`): the screen draws them under the answer (DGO-3651)
+    case "deliverables/presented": {
+      const files = (d.files || []).filter((f) => f && typeof f.path === "string").map((f) => ({ path: f.path, name: f.path.split("/").pop(), about: f.description || "" }));
+      if (files.length) out.push({ ...base, type: "given", files });
       break;
     }
     case "llm/retry": out.push({ ...base, type: "retry", provider: d.provider, reason: d.reason || d.failure?.message || null, attempt: d.retry ?? null, of: d.maxRetries ?? null }); break;
@@ -574,8 +605,8 @@ function normalize(ev) {
     case "agent/inbox/spliced": {
       // inserted = a steer or queued message reached the agent; an empty splice is the inbox being
       // consumed at a step boundary — bookkeeping, not something a reader needs to see
-      const txt = blocksText((d.inserted || []).flatMap((i) => i.content || []));
-      if (txt) out.push({ ...base, type: "inbox", target: d.target, text: txt });
+      const ins = (d.inserted || []).flatMap((i) => i.content || []), txt = blocksText(ins);
+      if (txt) out.push(withFiles({ ...base, type: "inbox", target: d.target, text: txt }, ins));
       break;
     }
     case "approval/asked": out.push({ ...base, type: "approval.asked", request: d }); break;
@@ -759,6 +790,36 @@ async function putDefaultBack(call, before, title = "DGO-3645: the office's defa
     if (k) await call("workspace/archiveSession", { request: { sessionId: k } }, 10000).catch(() => {});
   }
   return made ? k : "";
+}
+
+/** THE OFFICE'S MODEL, CHOSEN IN AZARIA'S SETTINGS (DGO-4344 stage 2; the owner, msg 8549: «כל הרעיון היה שאוכל להגדיר
+ *  פה את המודלים»). The screen's «המודל של הלשכה» says the office's model and could only show it; this is the write
+ *  path behind it — one setting for the whole office, the harness's own default (agent-default-model), put the way an
+ *  operator does it: a blank session of its own, its model selected and the harness's background save of the default
+ *  read back from the catalog, the session archived — putDefaultBack's own road. It answers only when the catalog
+ *  really names the model asked for (what a new conversation will start on); anything else is a refusal, never a
+ *  «saved». One at a time, on the model turn every selection in this door shares. */
+async function setOfficeModel(b) {
+  const provider = String((b && b.provider) || ""), model = String((b && b.model) || ""), asked = b && b.effort ? String(b.effort) : null;
+  if (!provider || !model) throw new Fail(400, "model", "provider and model are required");
+  const fail = (status, code, message) => Object.assign(new Error(message), { status, code });
+  const cat = await rpc("session/modelCatalog", {}, 20000).catch(() => null);
+  const group = cat && Array.isArray(cat.groups) ? cat.groups.find((g) => g.id === provider) : null;
+  const m = group && Array.isArray(group.models) ? group.models.find((x) => x.id === model) : null;
+  if (!m) throw fail(400, "model/no-model", `the catalog holds no ${provider}/${model}`);
+  const levels = Array.isArray(m.reasoning?.efforts) ? m.reasoning.efforts.filter((e) => e && e.id) : [];
+  if (asked && !levels.some((e) => e.id === asked)) throw fail(400, "model/effort", `${provider}/${model} has no thinking level «${asked}»`);
+  const effort = asked || startLevel(provider, m) || null;
+  const want = { provider, model, effort };
+  const names = (e) => !!e && e.provider === provider && e.model === model && (e.effort || null) === (effort || null);
+  const run = modelTurn.then(async () => {
+    const k = await putDefaultBack(rpc, want, "עזריה: המודל של הלשכה נבחר מההגדרות");
+    const now = await harnessDefault(rpc);
+    if (!names(now)) throw fail(502, "model/not-saved", `the office's default was not saved: the catalog names ${now ? `${now.provider}/${now.model}` : "nothing"}; nothing was changed`);
+    return { office_default: now, ...(k ? { session: k } : {}) };
+  });
+  modelTurn = run.then(() => {}, () => {});
+  return run;
 }
 
 /** THE DEFAULT HAS A LEVEL OF ITS OWN (DGO-3921, msg 6712 and 7139: «ברמת המוצר ברירת מחדל מתחיל אקסטרה»). The harness
@@ -945,6 +1006,10 @@ async function route(req, res) {
   if (!authorized(req)) throw new Fail(401, "auth", "missing or wrong Bearer token");
   if (await engines.handle(req, res, p)) return null;                      // GET / PUT /v1/engine
   if (await opening.handle(req, res, p, jsonBody)) return null;            // GET / POST /v1/opening (DGO-3143)
+  if (p === "/v1/faces" && (req.method === "GET" || req.method === "PUT")) {  // the model of each face (faces.mjs)
+    try { return [200, req.method === "PUT" ? await faces.set(await jsonBody(req)) : await faces.read()]; }
+    catch (e) { throw e.status ? new Fail(e.status, e.code, e.message) : e; }
+  }
   // ── collections
   if (req.method === "GET" && p === "/v1/sessions") {
     const own = await listSessions(q.get("fresh") === "1"), claudes = await engines.list(url.search);
@@ -956,7 +1021,7 @@ async function route(req, res) {
     if (claudeApp) return await engines.create(claudeApp, b);
     const created = await rpc("session/create", { request: { cwd: b.cwd || OFFICE, ...(b.preset ? { agentPreset: b.preset } : {}) } });
     const id = created.sessionId;
-    if (b.title) await rpc("session/rename", { request: { sessionId: id, title: String(b.title) } }).catch(() => {});
+    if (b.title) await rpc("session/rename", { request: { sessionId: id, title: String(b.title) } }).then(() => ui.named(id, String(b.title)), () => {});
     if (b.text || (b.files && b.files.length)) await prompt(id, b.text, b.files, false);
     live.refreshSoon();
     return [201, { id, preset: created.agentPreset || null }];
@@ -1007,7 +1072,7 @@ async function route(req, res) {
   if (sub === "rename" && req.method === "POST") {
     const b = await jsonBody(req);
     if (!b.title) throw new Fail(400, "title", "title is required");
-    await rpc("session/rename", { request: { sessionId: id, title: String(b.title) } }); live.refreshList(true);
+    await rpc("session/rename", { request: { sessionId: id, title: String(b.title) } }); ui.named(id, String(b.title)); live.refreshList(true);
     return [200, { id, title: String(b.title) }];
   }
   if ((sub === "archive" || sub === "unarchive") && req.method === "POST") {
@@ -1022,16 +1087,11 @@ async function route(req, res) {
   }
   if (sub === "upload" && req.method === "POST") {
     const name = q.get("name") || "upload.bin";
-    const body = await readBody(req);
-    let r;
-    try {
-      r = await fetch(`${HARNESS}/api/session/uploadFileBinary?${new URLSearchParams({ sessionId: id, name })}`, {
-        method: "POST", headers: { "content-type": "application/octet-stream", authorization: `Bearer ${TOKEN}` }, body,
-      });
-    } catch (e) { throw new Fail(502, "harness/unreachable", `upload failed (${e.code || e.name})`); }
-    const j = JSON.parse(await r.text());
-    if (j.ok === false) throw new Fail(400, j.error?.code || "upload", j.error?.message || "upload rejected");
-    return [201, { id, receipt: j.value?.receiptId, attachment: j.value?.file }];
+    // `type=image/…` (DGO-3651): the bytes are a PICTURE — the harness normalizes it and the attachment it answers enters a
+    // message as that picture (a group photo the relay hands on), not as a file the model reads as text
+    const type = /^image\/[a-z0-9.+-]+$/.test(q.get("type") || "") ? q.get("type") : "";
+    const { receipt, attachment } = await uploadTo(id, name, type, await readBody(req));
+    return [201, { id, receipt, attachment }];
   }
   if (sub === "command" && req.method === "POST") {
     const b = await jsonBody(req);

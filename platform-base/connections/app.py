@@ -19,8 +19,10 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 import yaml
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from flask import Flask, jsonify, request, Response
+from flask.json.provider import DefaultJSONProvider
 
 import broker
+import english
 import identity
 import totp
 
@@ -33,7 +35,15 @@ GROUPS = {"10": "Infra & Edge", "20": "n8n (automation core)", "30": "Google", "
 # then reports "unreachable" rather than dialling a container that is not there.
 WA_BOT_URL = os.environ.get("WA_BOT_URL", "").rstrip("/")
 
+class _InOfficeWords(DefaultJSONProvider):
+    """Every JSON answer, its sentences in the office's language (english.py, DGO-3868)."""
+
+    def response(self, *args, **kwargs):
+        return super().response(english.answer(self._prepare_response_obj(args, kwargs)))
+
+
 app = Flask(__name__)
+app.json = _InOfficeWords(app)
 
 
 # ── vault: encrypted-at-rest KV, unlocked by ONE root key (secret-zero) ──
@@ -720,7 +730,7 @@ def _flow(event, cid, **extra):
     facts = {k: (str(v)[:80] if isinstance(v, str) else v) for k, v in facts.items()}
     if event == "test" and extra.get("status") not in (None, "healthy"):
         type_ = "connection.tested.failed"                   # drawn red: the probe did not find it healthy
-    _flowpub.emit("connections", type_, title.format(id=str(cid)[:80]), {"id": str(cid)[:80], **facts})
+    _flowpub.emit("connections", type_, english.words(title.format(id=str(cid)[:80])), {"id": str(cid)[:80], **facts})
 
 
 def _audit(event, cid, **extra):
@@ -2807,8 +2817,8 @@ def oauth_start(cid):
     def said(text, status):     # a browser sent here (?go=1, the console's «חבר») reads a page, never raw JSON
         if request.args.get("go") == "1":
             return Response(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-                            f"<body dir=rtl style='font-family:system-ui,sans-serif;max-width:36em;margin:2em auto;"
-                            f"padding:0 1em;line-height:1.6'><p>{html.escape(text)}</p></body>",
+                            f"<body dir={'ltr' if english.on() else 'rtl'} style='font-family:system-ui,sans-serif;max-width:36em;margin:2em auto;"
+                            f"padding:0 1em;line-height:1.6'><p>{html.escape(english.words(text))}</p></body>",
                             status=status, mimetype="text/html")
         return jsonify(error=text), status
     if proto and not as_instance:
@@ -2867,10 +2877,10 @@ def oauth_start(cid):
         if request.args.get("go") == "1":       # a browser sent here: a page of the same words, never Google's
             d = said.get_json()
             return Response(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-                            f"<body dir=rtl style='font-family:system-ui,sans-serif;max-width:36em;margin:2em auto;"
+                            f"<body dir={'ltr' if english.on() else 'rtl'} style='font-family:system-ui,sans-serif;max-width:36em;margin:2em auto;"
                             f"padding:0 1em;line-height:1.6'><p>{html.escape(d['error'])}</p>"
-                            f"<p><a href='{html.escape(_REFUSAL_HELP)}' target=_blank rel=noopener>Google Cloud — "
-                            f"מזהי התחברות</a></p></body>", status=status, mimetype="text/html")
+                            f"<p><a href='{html.escape(_REFUSAL_HELP)}' target=_blank rel=noopener>"
+                            f"{english.words('Google Cloud — מזהי התחברות')}</a></p></body>", status=status, mimetype="text/html")
         return said, status
     if request.args.get("go") == "1":
         return Response(status=302, headers={"Location": url})
@@ -3116,7 +3126,7 @@ def oauth_relay():
     if payload and not _ret_allowed(payload.get("r")):
         payload, why = None, "a return address that is not one of our apps' return pages"
     if not payload:
-        return Response(f"<!doctype html><meta charset=utf-8><h3>החיבור לא הושלם</h3><p>{html.escape(why)}</p>",
+        return Response(f"<!doctype html><meta charset=utf-8><h3>{english.words('החיבור לא הושלם')}</h3><p>{html.escape(why)}</p>",
                         mimetype="text/html", status=400)
     back = {k: request.args[k] for k in ("code", "state", "error") if request.args.get(k)}
     ret = payload["r"]

@@ -11,7 +11,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "כמה הלשכה מתקדמת, מה המכונה נותנת, ואיפה הגבול — verdict לתקופה הקרובה ותכנון התקדמות מרבית",
-    "en": "How fast the office moves, what the machine gives, and where the ceiling is — a verdict and a planning sheet"
+    "en": "How fast the DGO moves, what the machine gives, and where the ceiling is — a verdict and a planning sheet"
   },
   "capabilities": [],
   "use": [
@@ -22,6 +22,7 @@
     }
   ],
   "connections": [],
+  "runtime": { "engine": "python", "entry": "core/server.py", "port": 9001, "env": { "KADIMA_DATA_DIR": "{data}", "KADIMA_MACHINE_URL": "" } },
   "compose": "docker-compose.yml",
   "agent": {
     "context": "AGENT.md",

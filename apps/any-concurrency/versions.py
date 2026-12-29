@@ -4,7 +4,7 @@ The owner, 2026-11-26 (msg 1949, DGO-2612): «איך כל העדכונים שע�
 עדכונים מאורגן גם לליבת הלשכה וגם לכל יישום … ללחוץ לחיצה ארוכה על "כל מקביל" למעלה ולבחור בגרסאות ואז אני רואה מפה של
 כל מי שאני עוקב אחריו ואת העדכונים שהם פרסמו». This is that screen's one source: GET /api/versions.
 
-THE SAME READING AS `dgo versions status` (packaging/dgo/internal/versions, DGO-2138), so the screen and the verb never
+THE SAME READING AS `dgo versions status` (platform-base/updates/core/versions, DGO-2138), so the screen and the verb never
 disagree:
   - the line is <remote>/<DGO_FOLLOW> (dgo-stable when it is empty) on the remote where it is newest (a tie: more
     «-dgo» branches, then the name) — a client office follows the public copy's main (DGO-3540);

@@ -18,9 +18,9 @@
 # so a check run in a checkout with tracked changes answers no, and a record is refused there.
 #
 # NAMES. One name is one set of checks, run the same way wherever it is recorded:
-#   go-tests   vet, gofmt and `go test -count=1` of packaging/trust, packaging/installer, packaging/relsign,
-#              platform-base/forward-auth, platform/golib, platform-base/{traefik,console,app-management}/core, apps/phone/core,
-#              apps/dgo-extend/core and packaging/dgo, the oracles required (DGO_ORACLE_REQUIRED=1), in the default oracle mode — go-test.yml's test step (every package run, none selected) and gates-hosted.yml's
+#   go-tests   vet, gofmt and `go test -count=1` of platform-base/updates/core/trust, packaging/installer, packaging/relsign,
+#              platform-base/forward-auth, platform/golib, platform-base/{traefik,console,app-management,updates}/core,
+#              platform-base/containers, apps/{ci,phone,dgo-extend}/core and packaging/dgo, the oracles required (DGO_ORACLE_REQUIRED=1), in the default oracle mode — go-test.yml's test step (every package run, none selected) and gates-hosted.yml's
 #              `go` job (both its steps run). govulncheck is not in it: its answer moves with Go's advisory database,
 #              not with the tree, so go-test runs it every time.
 #

@@ -36,21 +36,29 @@ rc = _load()
 CASES = [
     ("each office by its key; aliases said, quoted or not, bad and repeated ones dropped; one without a key is none",
      "offices:\n"
-     f"  a:\n    label: A\n    wg_public_key: '{K1}'\n    aliases: ['a-1', \"a2\", BAD, a-1, 7, x/y]   # a comment\n"
-     f"  b:\n    wg_public_key: {K2}\n"
+     f"  a:\n    label: A\n    tier: base\n    wg_public_key: '{K1}'\n    aliases: ['a-1', \"a2\", BAD, a-1, 7, x/y]   # a comment\n"
+     f"  b:\n    wg_public_key: {K2}\n    tier: urgent\n"
      "  nokey:\n    aliases: [portable]\n"
      "  badkey:\n    wg_public_key: 'not-a-key'\n"
      "hub: a\n",
-     {"offices": {"a": {"wg_public_key": K1, "aliases": ["a-1", "a2"]}, "b": {"wg_public_key": K2, "aliases": []}},
-      "keys": sorted([K1, K2])}),
+     {"offices": {"a": {"wg_public_key": K1, "aliases": ["a-1", "a2"], "tier": "base"},
+                  "b": {"wg_public_key": K2, "aliases": [], "tier": "other"}},
+      "keys": sorted([K1, K2]), "consoles": {}}),
     ("a duplicate key is its last, as safe_load reads it",
      f"offices:\n  a:\n    wg_public_key: '{K1}'\n    aliases: [one]\n    aliases: [two]\n",
-     {"offices": {"a": {"wg_public_key": K1, "aliases": ["two"]}}, "keys": [K1]}),
-    ("no offices block", "hub: vps1\n", {"offices": {}, "keys": []}),
+     {"offices": {"a": {"wg_public_key": K1, "aliases": ["two"], "tier": "other"}}, "keys": [K1], "consoles": {}}),
+    ("no offices block", "hub: vps1\n", {"offices": {}, "keys": [], "consoles": {}}),
     ("an id YAML does not type as a string is no office", f"offices:\n  7:\n    wg_public_key: '{K1}'\n",
-     {"offices": {}, "keys": []}),
-    ("not YAML", "offices: [unclosed\n", {"offices": {}, "keys": []}),
-    ("an empty file (safe_load gives None)", "", {"offices": {}, "keys": []}),
+     {"offices": {}, "keys": [], "consoles": {}}),
+    ("a client's console from its link door, by its id and its aliases; a door that is none, and a name of ours, give none",
+     f"offices:\n  a:\n    wg_public_key: '{K1}'\nclients:\n"
+     "  exw:\n    aliases: [exw-vps, BAD, exw]\n    door: https://link.willi.example.co\n"
+     "  a:\n    door: https://link.other.example.co\n  nodoor:\n    herd: X\n"
+     "  odd:\n    door: http://link.odd.example.co\n  path:\n    door: https://link.p.example.co/x\n",
+     {"offices": {"a": {"wg_public_key": K1, "aliases": [], "tier": "other"}}, "keys": [K1],
+      "consoles": {"exw": "console.willi.example.co", "exw-vps": "console.willi.example.co"}}),
+    ("not YAML", "offices: [unclosed\n", {"offices": {}, "keys": [], "consoles": {}}),
+    ("an empty file (safe_load gives None)", "", {"offices": {}, "keys": [], "consoles": {}}),
 ]
 
 
@@ -69,14 +77,21 @@ class HerdOffices(unittest.TestCase):
         (self.repo / "apps" / "computers" / "herd.yaml").write_text(text, encoding="utf-8")
         return rc.herd_offices()
 
-    def test_the_real_herd_is_its_four_offices_by_their_keys(self):
+    def test_the_real_herd_is_its_offices_by_their_keys(self):
         rc.REPO = HERE.parent.parent
         got = rc.herd_offices()
-        # the HP's key is `white-laptop` since the owner's msg 3674 (86de7024f); its old name still answers for it
-        self.assertEqual(sorted(got["offices"]), ["dell", "macbook", "vps1", "white-laptop"])
+        # the HP's key is `white-laptop` since the owner's msg 3674 (86de7024f); its old name still answers for it.
+        # The owner's phone is the herd's by its key since msg 7990 (DGO-4050, 971d73b53): «מחשבים» keeps its whole
+        # view for it, as for his computers
+        self.assertEqual(sorted(got["offices"]), ["dell", "macbook", "phone", "vps1", "white-laptop"])
         self.assertIn("hp-laptop", got["offices"]["white-laptop"]["aliases"])
         self.assertEqual(got["offices"]["dell"]["aliases"], ["portable-ubuntu", "portable"])
-        self.assertEqual(len(got["keys"]), 4)
+        self.assertEqual(got["offices"]["phone"]["aliases"], ["phone-0a0b0c"])
+        self.assertEqual(len(got["keys"]), 5)
+        # the owner's msg 7401 (DGO-4045): what each one's silence means (a phone's is never an alert: pair_api.is_phone)
+        self.assertEqual({k: o["tier"] for k, o in got["offices"].items()},
+                         {"dell": "extra", "macbook": "other", "phone": "other", "vps1": "base", "white-laptop": "base"})
+        self.assertEqual(got["consoles"].get("exw-vps"), "console.willi.digital-office.co.il")   # DGO-4559
         self.assertNotIn("portable", json.dumps(got["keys"]))   # a name is never an identity
 
     def test_the_cases_both_compilers_hold(self):
@@ -84,9 +99,9 @@ class HerdOffices(unittest.TestCase):
             self.assertEqual(self.herd(text), want, name)
 
     def test_a_herd_file_that_cannot_be_read_gives_no_office(self):
-        self.assertEqual(rc.herd_offices(), {"offices": {}, "keys": []})            # absent
+        self.assertEqual(rc.herd_offices(), {"offices": {}, "keys": [], "consoles": {}})            # absent
         (self.repo / "apps" / "computers" / "herd.yaml").write_bytes(b"offices:\n  a: \xff\n")
-        self.assertEqual(rc.herd_offices(), {"offices": {}, "keys": []})            # not UTF-8
+        self.assertEqual(rc.herd_offices(), {"offices": {}, "keys": [], "consoles": {}})            # not UTF-8
 
 
 if __name__ == "__main__":

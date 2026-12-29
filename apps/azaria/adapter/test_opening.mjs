@@ -86,9 +86,36 @@ check([sent.path, sent.key, sent.body.model, sent.body.stream, sent.body.max_tok
   "the provider is asked with the vault's key, its model, a short opening, and thinking off (its first token is text)");
 check(got.body.includes(KEY), false, "the key never leaves toward the caller");
 
-// 3. the Claude app has no opening here: its session's own words are its first
+// 3. with no Claude Code app here «claude» has no opening: its session's own words are its first
 const claude = await call("POST", { provider: "claude", model: "claude-sonnet-5-5", text: "היי" });
 check([claude.status, JSON.parse(claude.body).code], [404, "no-opening"], "a provider with no opening: 404 no-opening");
+
+// 3b. «קלוד קוד» in this office (DGO-2907): listed once it says it opens, its stream handed on, its refusals said
+let app = "stream";                     // how that app answers
+const toldApp = [];
+const withApp = createOpening({ secret: async () => undefined, request: () => ({ on() {}, end() {} }), claude: async (method, b) => {
+  if (method === "GET") return Response.json({ providers: app === "out" ? [] : ["claude"], balances: [] });
+  toldApp.push(b);
+  if (app === "late") return Response.json({ error: "no word in 6 s", code: "timeout" }, { status: 504 });
+  if (app === "out") return Response.json({ error: "signed out", code: "no-opening" }, { status: 404 });
+  return new Response(":ok\n\nevent: delta\ndata: {\"text\":\"בודק\"}\n\nevent: end\ndata: {}\n\n");
+} });
+const adoor = http.createServer((req, res) => withApp.handle(req, res, new URL(req.url, "http://x").pathname, readJson));
+const aport = await listen(adoor);
+const atApp = (method, b) => fetch(`http://127.0.0.1:${aport}/v1/opening`, { method, body: b && JSON.stringify(b) }).then(async (r) => ({ status: r.status, body: await r.text() }));
+const listed = async () => { await atApp("GET"); await new Promise((r) => setTimeout(r, 100)); return JSON.parse((await atApp("GET")).body).providers.includes("claude"); };
+check(await listed(), true, "«claude» is listed while the app opens for it");
+const C = { provider: "claude", model: "claude-opus-5-6", system: "brief", text: "היי", max_tokens: 160 };
+const cs = await atApp("POST", C);
+check([cs.status, cs.body.includes('{"text":"בודק"}'), cs.body.endsWith("event: end\ndata: {}\n\n")], [200, true, true], "its words are handed on as they came");
+check(toldApp[0], C, "…asked on the very model the person chose");
+app = "late";
+const cl = await atApp("POST", C);
+check([cl.status, JSON.parse(cl.body).code], [504, "timeout"], "no word in time: said, with nothing written");
+app = "out";
+const co = await atApp("POST", C);
+check([co.status, JSON.parse(co.body).code, await listed()], [404, "no-opening", false], "signed out: no opening, and no longer listed");
+adoor.close();
 
 // 4. a provider that refuses: ITS status in the body, never this door's own (a 401 here is the caller's token)
 answer = "402";

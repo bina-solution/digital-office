@@ -11,12 +11,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{.Title}}</title>
 {{/* what a link to the office shows in a chat (DGO-3221, msg 6988: Telegram showed «Sign in» and nothing else — every
-     link to an office ends here before the console): the office's name, a line, its mark */}}
+     link to an office ends here before the console): the office's name, a line, and a picture across the
+     message's whole width */}}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="הלשכה הדיגיטלית">
 <meta property="og:title" content="הלשכה הדיגיטלית">
 <meta property="og:description" content="כל היישומים של העסק במקום אחד, עם סוכן AI שמפעיל אותם">
-<meta property="og:image" content="{{site}}/ui/og.png">
+<meta property="og:image" content="{{site}}/ui/{{card}}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="{{.Base}}/ui/page.css?v={{css}}">
 </head><body><div class="xn"><main class="xn-card{{if .Wide}} xn-wide{{end}}">{{end}}
 

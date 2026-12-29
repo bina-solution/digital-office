@@ -140,6 +140,17 @@ test("a run's lines name its phase — engine.sh's own words first; ordinary lin
   assert.equal(local.phaseOf('ok'), '');
 });
 
+test("the bar moves with the run's lines, by the build's own count where it says one, and stays inside its phase", () => {
+  assert.equal(local.pctIn('office', 0), 45);
+  assert.ok(local.pctIn('office', 40) > local.pctIn('office', 5));
+  assert.equal(local.pctIn('office', 1e9), 87);                     // never into «start»
+  const at = (i) => local.pctIn('office', 1, `[dgo] image ${i}/37: drive — 34s`);
+  assert.equal(at(37), 87);
+  assert.ok(at(18) > at(9) && at(9) > 45);
+  assert.equal(local.pctIn('office', 1, 'image 9/0: x'), local.pctIn('office', 1));
+  assert.ok(local.pctIn('engine', 1e9) < 45);
+});
+
 test("the first administrator's link: forward-auth's own line, an address of this computer, nothing else", () => {
   assert.equal(local.setupLink('[forward-auth] first run: open http://console.localhost:8080/setup?code=Zx9-q.'),
     'http://console.localhost:8080/setup?code=Zx9-q');

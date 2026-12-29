@@ -66,7 +66,30 @@ def main() -> int:
     ok2 = r2.returncode == 0 and lines == ["PERFORMANCE_PROFILE=ci-small"] and "OTHER=1" in env2
     print(("PASS  " if ok2 else "FAIL  ") + "an empty PERFORMANCE_PROFILE= line is filled in place, not doubled"
           + ("" if ok2 else f"\n        rc={r2.returncode} lines={lines!r}"))
-    return 0 if ok and ok2 else 1
+    # …and an office that still has both, in either order, is given the profile it chose (DGO-4102): perf-profile-apply
+    # read the first, empty line, applied nothing on four offices, and `ensure_perf_profile` drops what it says
+    ok3 = True
+    for both in ("PERFORMANCE_PROFILE=\nOTHER=1\nPERFORMANCE_PROFILE=ci-small\n",
+                 "PERFORMANCE_PROFILE=ci-small\nOTHER=1\nPERFORMANCE_PROFILE=\n"):
+        ok3 &= applied(both)
+    return 0 if ok and ok2 and ok3 else 1
+
+
+def applied(env_text: str) -> bool:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for f in ("scripts/perf-profile-apply", "platform/profiles/perf-profiles.yml"):
+            (root / f).parent.mkdir(parents=True, exist_ok=True)
+            (root / f).write_bytes((REPO / f).read_bytes())
+        (root / ".env").write_text(env_text)
+        r3 = subprocess.run([sys.executable, str(root / "scripts" / "perf-profile-apply"), "--env-only"],
+                            capture_output=True, text=True, timeout=60)
+        env3 = (root / ".env").read_text()
+    ok = "# ── perf-profile:ci-small" in env3 and "N8N_WORKER_CONCURRENCY=4" in env3 and "OTHER=1" in env3
+    where = "above" if env_text.startswith("PERFORMANCE_PROFILE=\n") else "under"
+    print(("PASS  " if ok else "FAIL  ") + f"an empty PERFORMANCE_PROFILE= line {where} the chosen one does not hide it"
+          + ("" if ok else f"\n        rc={r3.returncode} stdout={r3.stdout.strip()[-300:]!r}"))
+    return ok
 
 
 if __name__ == "__main__":

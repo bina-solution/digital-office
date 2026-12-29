@@ -29,6 +29,10 @@
 # lost the slot to a disk cleanup, and stood 43 minutes behind another item's tests). It never takes the slot from a
 # job that holds it.
 #
+# HEAVY_QUEUE_AHEAD_S=<seconds>: the same, by that much and no more: ahead of who came within those seconds, behind who
+# has waited longer, so nobody is passed for ever. It is for a waiter that holds something others need WHILE it waits —
+# a CI job at its door holds the machine's only runner (DGO-3654).
+#
 # The directory is made world-writable, as the lock and the holder line are (heavy-hold.sh): a root container that made
 # it 0755 would leave the office's own user no place in line. No line can be kept (a read-only directory): the caller
 # waits as it did before there was one. Generic: it names no app (G31). Linux and macOS (no /proc: the beat alone).
@@ -56,6 +60,10 @@ heavy_queue_join() {
   [ -d "${q}" ] || ( umask 000; mkdir -p "${q}" ) 2>/dev/null || return 1
   a="$(date +%s%N 2>/dev/null)"
   case "${a}" in '' | *[!0-9]*) a="$(date +%s)000000000" ;; esac     # no %N (macOS): the second, then the pid
+  case "${HEAVY_QUEUE_AHEAD_S:-}" in
+    '' | *[!0-9]* | ??????*) ;;                 # nothing, no number, or more than a day: its own arrival
+    *) [ "$(( 10#${HEAVY_QUEUE_AHEAD_S} ))" -gt 86399 ] || a=$(( a - 10#${HEAVY_QUEUE_AHEAD_S} * 1000000000 )) ;;
+  esac
   [ "${HEAVY_QUEUE_FIRST:-}" != 1 ] || a=$(( a - 86400000000000 ))
   t="${q}/${a}.${2:-}"
   heavy_queue_beat "${t}" "${2:-}" "${3:-}" || return 1

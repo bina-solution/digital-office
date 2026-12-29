@@ -1,0 +1,9 @@
+{
+  "net": {
+    "apps/digital-assets/tests/test_recheck.py": "no line: the address rule is asked about the literal 1.1.1.1, and a literal is parsed, never sent",
+    "apps/examplex/tests/test_accounts.py": "no line: the image fetch's address rule is asked about literal public addresses, and each is refused before a connection"
+  },
+  "died": {
+    "apps/browser42/test_handoff.py": "meant: the test's wake raises ValueError in its thread, and what is checked is that the launch still ends"
+  }
+}

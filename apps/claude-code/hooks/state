@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo claude-code state
+#: Whether Claude Code's own sign-in is in its store (the file is there — never a byte of it), how many conversations
+#: it keeps (the CLI's transcripts) and how many the adapter knows. The data move (platform/manager/datahome.py,
+#: DGO-2019) reads it before it moves data/claude-code/home and again after: a sign-in that was there and is gone, or
+#: conversations that were and are not, sends the store back.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+# The data move names the container it measures; by hand, it is this copy's own (DGO_INSTANCE_ID, DGO-1920).
+if [ -n "${DGO_STATE_CONTAINER:-}" ]; then
+  inside() { docker exec -i "${DGO_STATE_CONTAINER}" "$@"; }
+else
+  . "${REPO_ROOT}/scripts/lib.sh"
+  inside() { dcx exec -T "${DGO_INSTANCE_ID:-claude-code}" "$@"; }
+fi
+inside sh -s <<'SH'
+c="${CLAUDE_CONFIG_DIR:-/data/home/.claude}"
+if [ -s "$c/.credentials.json" ]; then echo "signin present"; else echo "signin none"; fi
+echo "transcripts $(find "$c/projects" -name '*.jsonl' 2>/dev/null | wc -l)"
+s="${CLAUDE_CODE_STATE:-/data/state}/sessions.json"
+echo "sessions $( [ -s "$s" ] && node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(Array.isArray(j.sessions)?j.sessions.length:0)' "$s" 2>/dev/null || echo 0)"
+SH

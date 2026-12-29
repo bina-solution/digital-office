@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {"run": "mailapi/test_abstraction.py", "he": "תיבות מכל הספקים עובדות אותו דבר"},
+    {"run": "mailapi/test_flowtell.py", "he": "מייל שנשלח או תויק נספר פעם אחת"},
+    {"run": "mailapi/test_label_vocabulary.py", "he": "חיפוש לפי תווית מוצא את התווית הנכונה"},
+    {"run": "mailapi/test_labels_rename.py", "he": "שינוי שם של תווית שומר על כל המיילים שלה"},
+    {"run": "mailapi/test_latency_cache.py", "he": "תיבת ג'ימייל נפתחת מהר גם בפעם הבאה"},
+    {"run": "mailapi/test_office_profiles.py", "he": "לכל אדם בלשכה יש תיבה משלו"},
+    {"run": "mailapi/test_organizer_rules.py", "he": "כלל סידור שגוי נחסם, ואפשר לחזור למצב הקודם"},
+    {"run": "mailapi/test_providers.py", "he": "רשימת החיבורים מובילה לאישור הנכון"},
+    {"run": "mailapi/test_snippets.py", "he": "שורת התצוגה המקדימה מראה טקסט קריא"},
+    {"run": "mailboxd/test_confirm.py", "he": "חשבון חדש נחשב מחובר רק כשהשרת אישר"},
+    {"run": "mailboxd/test_fresh_only.py", "he": "תיבה חדשה לא נפתחת על מיילים של תיבה שנמחקה"},
+    {"run": "mailboxd/test_refusals.py", "he": "סירוב אומר במילים ברורות מה לא בסדר"},
+    {"run": "mailview/test_oauth_return.py", "he": "ההתחברות לגוגל חוזרת לחלון שממנו יצאה"},
+    {"run": "mailview/test_office_identity.py", "he": "מי שנכנס ללשכה נכנס ישר לתיבה שלו"},
+    {"run": "mailview/test_office_identity_app.py", "he": "המסך פועל בשם מי שנכנס, ולא בשם אחר"},
+    {"run": "operatives/test_lines.py", "he": "עזריה לא אומר «אין מיילים» כשהתיבה פשוט לא ענתה"},
+    {"run": "test_cli.py", "he": "קריאת שיחה, תוויות וסימון עובדים גם משורת הפקודה"},
+    {"run": "test_mailserver_init.py", "he": "הכתובות של הלשכה נוצרות נכון בשרת המייל"}
+  ]
+}

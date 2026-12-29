@@ -251,7 +251,7 @@
       // nothing of the drive left behind stays on the screen (Back included), and the home and a folder list
       // their folders from the tree: drawn again once the new tree is in
       set({ folders: [], storage: null, connection: null, sel: [] });
-      D.loadFolders().then(() => D.loadList(true)).catch(() => { /* the list says why */ });
+      D.loadFolders().then(() => D.joinTree()).catch(() => { /* the list says why */ });
       D.loadStorage();
     }, [route.drive]);
     /* the office's notices sit above what is at the bottom of this app (tabs, player, the queue) — in a
@@ -340,7 +340,7 @@
     }
     F.drives.load();
     try { await D.loadFolders(); } catch (e) { /* the list says why */ }
-    D.loadList(true); D.loadStorage(); D.loadOpenWith(); D.watch();
+    D.joinTree(); D.loadStorage(); D.loadOpenWith(); D.watch();
     const r = state.route;
     if (r.view === "folder" && r.file) {
       const wait = setInterval(() => {

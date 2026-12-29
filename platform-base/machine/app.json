@@ -57,7 +57,8 @@
   "data": {
     "volumes": [],
     "paths": [
-      "data/power"
+      "data/power",
+      "data/machine"
     ],
     "on_uninstall": "keep"
   },

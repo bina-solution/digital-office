@@ -377,7 +377,7 @@ def door_report(fetch=None, group_title: str = "") -> str:
     except Exception:  # noqa: BLE001 — an older security without the bot: the account itself says whether it is there
         pass
     try:
-        doc = get(SECURITY_URL + "/api/digest?hours=24&counted=1")
+        doc = get(door_digest_url())
     except Exception as e:  # noqa: BLE001 — no security app here, or it is down: the screen says so
         raise Waits(w["door_down"]) from e
     title, body = (doc or {}).get("title") or "", (doc or {}).get("body") or ""
@@ -398,7 +398,9 @@ HOT, STALE_S = 90, 900
 
 def herd_report(fetch=None, now=None) -> str:
     """Every computer of the herd (the computers app's /api/herd: this office's and every linked office's) with its
-    processor, memory and disk from its machine's last minute — the herd as the computers screen shows it."""
+    processor, memory and disk from its machine's last minute — the herd as the computers screen shows it. One that is
+    mostly off by its nature (`tier: other`, the owner's msg 7401: «למה שזה יעניין אותי שהמקבוק לא עונה», DGO-4045) and
+    gives no figures is not in it at all; one the business stands on (`base`) that does not answer is marked."""
     get, w = fetch or _get, language.words(WORDS)
     now = time.time() if now is None else now
     try:
@@ -409,13 +411,14 @@ def herd_report(fetch=None, now=None) -> str:
     if not rows:
         raise Waits(w["herd_none"])
     mark = w["mark"]
-    lines = [mark + w["herd_head"] + language.counted(len(rows), w["herd_count"])]
+    lines = []
     for c in rows:
         name = c.get("label") or c.get("office") or "?"
         if c.get("local") and herd.get("office"):
             name = "%s (%s)" % (name, herd["office"])
         if not (c.get("gives") or {}).get("machine"):
-            lines.append(mark + w["no_machine"] % name)
+            if c.get("tier") != "other":
+                lines.append(mark + w["no_machine"] % name)
             continue
         try:
             ov = get(COMPUTERS_URL + "/api/hosts/%s/machine/api/overview?brief=1"
@@ -423,12 +426,13 @@ def herd_report(fetch=None, now=None) -> str:
             last = (ov.get("history") or [{}])[-1]
             figs = [float(last[k]) for k in ("cpu", "mem", "disk")]
         except Exception:  # noqa: BLE001 — one computer that does not answer is one line, never the report
-            lines.append(mark + w["no_answer"] % name)
+            if c.get("tier") != "other":
+                lines.append(mark + w["no_answer"] % (("🔴 " if c.get("tier") == "base" else "") + name))
             continue
         hot = "⚠️ " if any(v >= HOT for v in figs) else ""
         old = w["stale"] if now - float(last.get("t") or 0) > STALE_S else ""
         lines.append(mark + w["figs"] % ((hot, name) + tuple(figs) + (old,)))
-    return "\n".join(lines)
+    return "\n".join([mark + w["herd_head"] + language.counted(len(lines), w["herd_count"])] + lines)
 
 
 # ── the end-of-Shabbat report (DGO-2960, the owner's bs114) ────────────────────────────────────────────────────
@@ -445,6 +449,14 @@ STREAM = "dgo:flow:azaria-group"              # the group as this app publishes 
 TELEGRAM_STREAM = "dgo:flow:telegram"         # …and as the telegram app does (the account hears it, where it does)
 BS_GROUP_URL = os.environ.get("BS_GROUP_URL", "http://bs-group:8080").rstrip("/")
 DOOR_DIGEST = SECURITY_URL + "/api/digest?hours=24&counted=1"
+
+
+def door_digest_url() -> str:
+    """security's counted digest in the office's language (DGO-15): the group's door report and the end-of-Shabbat
+    report ask the same question, and an English office gets the English account."""
+    return DOOR_DIGEST + "&lang=" + urllib.parse.quote(language.office(), safe="")
+
+
 CHECKOUT = os.environ.get("AZG_CHECKOUT", "/checkout")
 FILES_SHOWN, ACTIONS_SHOWN = 6, 5             # how many of each are listed; the rest is one «and N more»
 #: the bot's own names in the group as the relay spells them (relay_group.DEFAULT_BOT_NAMES, and never imported from
@@ -672,7 +684,7 @@ def shabbat_report(w, zone, records, r=None, status=None, bot_names=None, fetch=
         if rel.get("tag"):
             lines.append(rl + said["sh_release"] % rel["tag"])
     try:
-        doc = (fetch or (lambda url: _get(url, timeout=15)))(DOOR_DIGEST) or {}
+        doc = (fetch or (lambda url: _get(url, timeout=15)))(door_digest_url()) or {}
         body = " ".join(str((doc or {}).get("body") or "").split())
         title = str((doc or {}).get("title") or "")
         lines.append(rl + "🛡️ " + ((title + " — ") if title else "") + (body[:280] or said["door_empty"]))

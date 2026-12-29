@@ -69,6 +69,7 @@
    `right:auto`: a dialog's own `inset-inline` is 0, which on an RTL page pins it to the window's
    right edge whatever `left` the grid gives it — every panel opened there, not under its column. */
 revogr-filter-panel{direction:rtl}
+[dir="ltr"] revogr-filter-panel{direction:ltr}
 revogr-filter-panel dialog.filter-panel-dialog{right:auto;color:var(--ink);border-radius:12px;
   box-shadow:var(--shadow-lg);font-family:var(--font,"Segoe UI",system-ui,sans-serif);font-size:13px;text-align:start}
 revogr-filter-panel dialog.filter-panel-dialog label{color:var(--muted);font-weight:700;font-size:12px}
@@ -78,6 +79,7 @@ revogr-filter-panel .select-css,revogr-filter-panel dialog.filter-panel-dialog i
 revogr-filter-panel .select-css{padding-inline:.8em 1.8em;
   background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
   background-repeat:no-repeat;background-position:left 9px center,left 14px center;background-size:5px 5px}
+[dir="ltr"] revogr-filter-panel .select-css{background-position:right 14px center,right 9px center}
 revogr-filter-panel .select-css:focus,revogr-filter-panel dialog.filter-panel-dialog input[type]:focus{
   border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);outline:none}
 revogr-filter-panel .multi-filter-list .trash-button:hover{color:var(--red)}
@@ -86,6 +88,9 @@ revogr-filter-panel .multi-filter-list .trash-button:hover{color:var(--red)}
 .bina-table [class*=rgCell]{direction:rtl;text-align:right}
 .bina-table .header-content{direction:rtl;text-align:right}
 .bina-table [class*=rgHeaderCell]{direction:rtl}
+/* …and an English page reads as the engine does (DGO-3313) */
+[dir="ltr"] .bina-table [class*=rgCell],[dir="ltr"] .bina-table .header-content{direction:ltr;text-align:left}
+[dir="ltr"] .bina-table [class*=rgHeaderCell]{direction:ltr}
 
 /* headers: muted text; sort ⇅ / filter funnel revealed on hover; active in the accent */
 .bina-table [class*=rgHeaderCell].sortable{cursor:pointer}

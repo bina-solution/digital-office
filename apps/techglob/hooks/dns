@@ -48,14 +48,14 @@ for f in Corefile ${ZONE}.zone docker-compose.yml .env; do [ -f \"\$f\" ] && cp 
 for f in Corefile ${ZONE}.zone docker-compose.yml; do cat \"\$f.new\" > \"\$f\"; rm -f \"\$f.new\"; done
 printf 'DNS_BIND=%s\n' ${BIND} > .env
 if ufw status 2>/dev/null | grep -q '^Status: active'; then ${UFW_ADMIT}; fi
-\"\${COMPOSE}\" -p dgo-dns -f ${DIR}/docker-compose.yml --env-file ${DIR}/.env up -d
+\"${COMPOSE}\" -p dgo-dns -f ${DIR}/docker-compose.yml --env-file ${DIR}/.env up -d
 [ -f Corefile.prev ] && ! cmp -s Corefile Corefile.prev && docker restart dgo-dns >/dev/null
 sleep 3; docker logs --tail 5 dgo-dns 2>&1
 state=\$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' dgo-dns)
 echo \"dgo-dns: running, restarts: \$state\"; [ \"\$state\" = 'true 0' ]"
     ;;
   down)
-    remote "set -e; \"\${COMPOSE}\" -p dgo-dns -f ${DIR}/docker-compose.yml --env-file ${DIR}/.env down; ${UFW_CLOSE}"
+    remote "set -e; \"${COMPOSE}\" -p dgo-dns -f ${DIR}/docker-compose.yml --env-file ${DIR}/.env down; ${UFW_CLOSE}"
     ;;
   check)
     exec python3 - "${ZONE}" "${SRC}/${ZONE}.zone" <<'PY'

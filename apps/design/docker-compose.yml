@@ -1,0 +1,94 @@
+# design — «עיצוב»: a project for every product and app, its live screens as pages that can be changed (DGO-4451).
+#
+#   design         the screen, the API and the keeper of the changes: no docker, no checkout
+#   design-runner  takes the screens from the product (capture/run.py wait): the checkout read-only, the engine's
+#                  socket to start the DGO's one browser image with, and no port and no network — nobody can call it
+#
+# They meet in data/design and nowhere else, and never write the same file (server/core.py says which is whose).
+services:
+  design:
+    # one image for both, and one service that builds it: the runner names it and carries no `build:`
+    image: ghcr.io/bina-solution/digital-office/design:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      additional_contexts:
+        dgo: ../../platform-base/forward-auth
+        dgolink: ../../platform-base/connections
+    container_name: design-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: design
+    restart: unless-stopped
+    read_only: true
+    working_dir: /app
+    command: ["python", "-u", "server.py"]
+    environment:
+      DEPLOYMENT_NAME: ${DEPLOYMENT_NAME:-bina-deployment}
+      DGO_LANGUAGE: ${DGO_LANGUAGE:-he}
+      PYTHONDONTWRITEBYTECODE: "1"
+      DESIGN_DATA: /data
+      DESIGN_STATIC: /static
+      # the links it gives open on a phone too: this DGO's own console where it has a public name, else the hub's
+      CONSOLE_PUBLIC_URL: ${CONSOLE_PUBLIC_URL:-}
+      CONSOLE_BASE_URL: ${CONSOLE_BASE_URL:-console.${DEPLOYMENT_DOMAIN:-localhost}}
+      DGO_OFFICE_ID: ${DGO_OFFICE_ID:-}
+      # the event stream (flow.v1, DGO-1402) rides the office redis: `dgo:flow:design`
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      TZ: Asia/Jerusalem
+    volumes:
+      - ./server:/app:ro
+      - ./static:/static:ro
+      - ../../data/design:/data
+      # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    networks:
+      - traefik-network
+    # busybox wget (4 kB), never a second Python in a small cap (EXU-20, measured)
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits: { cpus: "0.3", memory: 128M }
+    logging: &logging
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+
+  design-runner:
+    image: ghcr.io/bina-solution/digital-office/design:${IMAGE_TAG:-latest}
+    depends_on: [design]
+    container_name: design-runner-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: design-runner
+    restart: unless-stopped
+    init: true
+    # THE SAME PATH IN AND OUT: the browser it starts is mounted by the daemon, which knows the host's paths alone.
+    # BBOX_REPO_HOST is exported by scripts/lib.sh.
+    working_dir: ${BBOX_REPO_HOST:-/repo}
+    command: ["nice", "-n", "15", "python", "-u", "apps/design/capture/run.py", "wait"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      DESIGN_REPO: ${BBOX_REPO_HOST:-/repo}
+      BBOX_REPO_HOST: ${BBOX_REPO_HOST:-/repo}
+      TZ: ${TZ:-Asia/Jerusalem}
+    volumes:
+      - ../../:${BBOX_REPO_HOST:-/repo}:ro
+      - ../../data/design:${BBOX_REPO_HOST:-/repo}/data/design
+      - ${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+    network_mode: none
+    healthcheck:
+      # it beats every twenty seconds, and once a project while it takes the screens
+      test: ["CMD-SHELL", "[ -n \"$$(find \"$$DESIGN_REPO/data/design/beat\" -mmin -20)\" ]"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits: { cpus: "0.2", memory: 128M }
+    logging: *logging
+
+networks:
+  traefik-network:
+    external: true

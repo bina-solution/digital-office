@@ -33,7 +33,7 @@
       if (!shown) { shown = true; requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("mf-dragging"))); }
       box.dataset.snap = snap;
       const g = el.querySelector(".mf-grab");
-      if (g) { g.setAttribute("aria-valuenow", SNAPS.indexOf(snap)); g.setAttribute("aria-valuetext", { peek: "מקופל", half: "חצי מסך", full: "מסך מלא" }[snap]); }
+      if (g) { g.setAttribute("aria-valuenow", SNAPS.indexOf(snap)); g.setAttribute("aria-valuetext", { peek: MF.L("מקופל", "Folded"), half: MF.L("חצי מסך", "Half the screen"), full: MF.L("מסך מלא", "Full screen") }[snap]); }
       if (o.onSnap) o.onSnap(snap);
     }
     // true when the address took it (a page with no address of its own — a frame made from text — takes none)

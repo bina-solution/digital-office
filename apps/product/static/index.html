@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מוצרים</title>
+<script>
+/* «מוצרים» (DGO-4345). The app's root, from its own address: under the console it is /a/<alias>/ (the console's
+   <base>), alone it is /. A route is the rest — <product>/<section>, <product>/+ (a new section), + (a new product) —
+   so a link to a section opens that section (G83). */
+(function () {
+  var b = document.querySelector('base'), p = location.pathname.replace(/^\/+/, '/'), m = /^\/a\/[^/]+\//.exec(p);
+  window.PRODUCT_ROOT = b ? new URL(document.baseURI).pathname.replace(/\/?$/, '/') : (m ? m[0] : '/');
+  document.write('<link rel="stylesheet" href="' + window.PRODUCT_ROOT + 'static/app.css">');
+})();
+</script>
+<script>
+/* @bina-lang:start */
+/* bina-lang.js — the office's language, in the browser.
+ *
+ * WHY THIS EXISTS
+ * The office is bilingual by construction: every manifest carries `title`/`summary` as `{he, en}`,
+ * and every screen was written in Hebrew only. Nothing ever asked WHICH language to show, so a
+ * second language was impossible in practice — the shell, the rail and each app UI each hardcoded
+ * Hebrew, and there was no single place that could answer "what language is this office in".
+ *
+ * The office's answer is one variable (`language:` in platform.state.yaml, compiled to
+ * .generated/registry/locale.json) and one switcher (the console's top bar). This file is how a
+ * PAGE learns that variable and swaps its own strings. It is deliberately tiny and dependency-free,
+ * because it is bundled into every surface — the console's own shell and every app it frames.
+ *
+ * HOW A PAGE GETS ITS LANGUAGE (first hit wins)
+ *   1. `?lang=xx`           — explicit, and what a link or a screenshot link can pin.
+ *   2. `<meta name="bina-lang" content="xx">` — what the CONSOLE injects into every app it proxies
+ *      under /a/<alias>/. It is the reason a framed app needs no fetch, no cookie and no CORS: the
+ *      shell already knows the office's language, and it says so in the document it hands over.
+ *   3. `localStorage["bina.lang"]` — a per-browser memory, so an app opened on its OWN host
+ *      (`computers.localhost`) still remembers the last switch instead of snapping back.
+ *   4. the document's own `<html lang>` — the value the app was compiled with.
+ *   5. `he` — the office's original language and the only one every screen was written in first.
+ *
+ * HOW A STRING GETS TRANSLATED
+ *   · Markup: put both languages on the element and the runtime keeps it right, forever —
+ *         <h1 data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
+ *     Any attribute can be translated instead of the text, with data-lang-attr="title|placeholder|
+ *     aria-label|…". The Hebrew stays visible in the file as the source text, so a translator reads
+ *     the page it is translating rather than a key.
+ *   · Script: `L("מחשבים", "Computers")` for one-off strings, `BinaLang.pick(he, en)` verbatim.
+ *   Both are the same function; `L` is the shorthand because it appears hundreds of times.
+ *
+ * An element added by ANY renderer is translated without that renderer knowing about languages: a
+ * MutationObserver picks up new nodes and applies the attributes to them. That is deliberate — the
+ * alternative is calling apply() after every innerHTML assignment in every app, and the one place
+ * somebody forgets is a screen that stays Hebrew in an English office.
+ */
+(function (global) {
+  "use strict";
+
+  /* The languages this office has. Extending the office means a row here and a row in
+     reconcile.LANGUAGES — the two lists are the artifact and its compiler, not two opinions. */
+  var DIRS = { he: "rtl", en: "ltr" };
+  var ORDER = ["he", "en"];
+  var DEFAULT_LANG = "he";
+  var STORE_KEY = "bina.lang";
+
+  function known(code) {
+    return typeof code === "string" && code && DIRS.hasOwnProperty(code.toLowerCase())
+      ? code.toLowerCase() : "";
+  }
+
+  function fromQuery() {
+    try {
+      return known(new URLSearchParams(global.location.search).get("lang"));
+    } catch (e) { return ""; }
+  }
+
+  function fromMeta() {
+    var m = document.querySelector('meta[name="bina-lang"]');
+    return m ? known(m.getAttribute("content")) : "";
+  }
+
+  function fromStore() {
+    try { return known(global.localStorage.getItem(STORE_KEY)); } catch (e) { return ""; }
+  }
+
+  function fromDocument() {
+    return known(document.documentElement.getAttribute("lang"));
+  }
+
+  var lang = fromQuery() || fromMeta() || fromStore() || fromDocument() || DEFAULT_LANG;
+  var listeners = [];
+
+  function pick(he, en) {
+    /* The whole translation API in one expression. `en` may be omitted, and then Hebrew serves both
+       — a name that is the same in both languages should not have to be written twice. */
+    return lang === "en" ? (en == null || en === "" ? he : en) : he;
+  }
+
+  function value(el, code) {
+    var v = el.getAttribute("data-lang-" + code);
+    return v == null ? "" : v;
+  }
+
+  function applyOne(el) {
+    var he = value(el, "he"), en = value(el, "en");
+    if (!he && !en) return;
+    var out = pick(he || en, en || he);
+    var attr = el.getAttribute("data-lang-attr");
+    if (attr) {
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
+    } else if (el.textContent !== out) {
+      el.textContent = out;
+    }
+  }
+
+  function apply(root) {
+    root = root || document;
+    // A DOCUMENT IS NOT AN ELEMENT, and this guard used to skip it: `document.nodeType` is 9, so
+    // `apply(document)` — the call this file makes on load — did nothing at all. Static markup
+    // carrying `data-lang-he/en` was therefore never translated, and only elements a renderer added
+    // LATER were (the MutationObserver passes elements). The symptom is the one this whole feature
+    // exists to remove: a page whose JS-built strings are English and whose own buttons are Hebrew —
+    // measured on the live server for `sites` and `domains` (2026-10-11), and it is why the first
+    // browser screenshot showed "New site"/"Adopt an existing site" in Hebrew under an English header.
+    if (root.nodeType === 9) root = root.documentElement || document.body;
+    if (!root || root.nodeType !== 1) return;
+    if (root.hasAttribute("data-lang-he") || root.hasAttribute("data-lang-en")) applyOne(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll("[data-lang-he],[data-lang-en]");
+      for (var i = 0; i < list.length; i++) applyOne(list[i]);
+    }
+  }
+
+  function direction() {
+    document.documentElement.setAttribute("lang", lang);
+    document.documentElement.setAttribute("dir", DIRS[lang]);
+  }
+
+  function set(code, opts) {
+    var next = known(code);
+    if (!next) return false;
+    if ((opts && opts.store) !== false) {
+      try { global.localStorage.setItem(STORE_KEY, next); } catch (e) { /* private mode: fine */ }
+    }
+    if (next === lang) { direction(); apply(document); return false; }
+    lang = next;
+    direction();
+    apply(document);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](lang, DIRS[lang]); } catch (e) { /* a listener may not break the switch */ }
+    }
+    return true;
+  }
+
+  direction();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  } else {
+    apply(document);
+  }
+
+  /* New nodes, translated as they arrive. `apply` is idempotent and cheap (it only walks elements
+     that carry the attributes), and the observer is attached once for the whole document. */
+  if (global.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) apply(added[j]);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  global.BinaLang = {
+    /* read */
+    get lang() { return lang; },
+    get dir() { return DIRS[lang]; },
+    ORDER: ORDER,
+    DIRS: DIRS,
+    pick: pick,
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
+    set: set,
+    apply: apply,
+    /* called after a switch, for a renderer that builds its own markup without the attributes */
+    onChange: function (fn) { listeners.push(fn); }
+  };
+  /* The shorthand. Every UI string in the office compares two languages and takes one; spelling
+     `BinaLang.pick` at each of ~600 sites would be noise around the thing being translated. */
+  global.L = pick;
+})(window);
+/* @bina-lang:end */
+</script>
+</head>
+<body>
+<main class="pg prd">
+  <header class="pg-head">
+    <div>
+      <h1 data-lang-he="מוצרים" data-lang-en="Products">מוצרים</h1>
+      <div class="pg-sub" id="org"></div>
+    </div>
+  </header>
+
+  <p class="prd-said" id="said" role="status" aria-live="polite" hidden></p>
+
+  <nav class="prd-tiles" id="tiles" aria-label="המוצרים של הארגון" data-lang-attr="aria-label"
+       data-lang-he="המוצרים של הארגון" data-lang-en="The organization's products"></nav>
+
+  <section class="pg-card prd-head" id="head" aria-live="polite" hidden>
+    <h2 id="p-name"></h2>
+    <p class="prd-line" id="p-line"></p>
+    <div class="prd-meter" id="p-meter" role="img"></div>
+    <div class="prd-counts" id="p-counts"></div>
+  </section>
+
+  <div class="prd-tabs" id="tabs" role="tablist" aria-label="מדורי המוצר" data-lang-attr="aria-label"
+       data-lang-he="מדורי המוצר" data-lang-en="The product's sections" hidden></div>
+
+  <section class="pg-card prd-sect" id="sect" role="tabpanel" hidden>
+    <h3 id="s-name"></h3>
+    <p class="prd-what" id="s-what"></p>
+    <div class="prd-cast" id="s-cast" hidden></div>
+    <ul class="prd-items" id="s-items"></ul>
+    <p class="prd-empty" id="s-empty" hidden data-lang-he="המדור ריק. מוסיפים לו שורה, קובץ, קישור או פריט עבודה."
+       data-lang-en="The section is empty. Add a line, a file, a link or a work item to it.">המדור ריק. מוסיפים לו שורה, קובץ, קישור או פריט עבודה.</p>
+    <form class="prd-form prd-item-form" id="item-form" hidden autocomplete="off">
+      <h4 data-lang-he="פריט חדש במדור" data-lang-en="A new item in the section">פריט חדש במדור</h4>
+      <input id="i-t" type="text" maxlength="300" dir="auto" required
+             aria-label="מה הפריט" data-lang-attr="aria-label placeholder"
+             data-lang-he="מה הפריט" data-lang-en="What the item is" placeholder="מה הפריט">
+      <div class="prd-row">
+        <select id="i-k" aria-label="סוג הפריט" data-lang-attr="aria-label" data-lang-he="סוג הפריט" data-lang-en="The item's kind">
+          <option value="text" data-lang-he="שורה" data-lang-en="A line">שורה</option>
+          <option value="file" data-lang-he="קובץ" data-lang-en="A file">קובץ</option>
+          <option value="link" data-lang-he="קישור" data-lang-en="A link">קישור</option>
+          <option value="item" data-lang-he="פריט עבודה" data-lang-en="A work item">פריט עבודה</option>
+        </select>
+        <select id="i-s" aria-label="מצב הפריט" data-lang-attr="aria-label" data-lang-he="מצב הפריט" data-lang-en="The item's state">
+          <option value="plan" data-lang-he="מתוכנן" data-lang-en="Planned">מתוכנן</option>
+          <option value="draft" data-lang-he="טיוטה" data-lang-en="Draft">טיוטה</option>
+          <option value="live" data-lang-he="חי" data-lang-en="Live">חי</option>
+          <option value="missing" data-lang-he="חסר" data-lang-en="Missing">חסר</option>
+        </select>
+      </div>
+      <input id="i-ref" type="text" maxlength="1000" dir="ltr" hidden aria-label="לאן הוא מצביע">
+      <button class="prd-btn" type="submit" data-lang-he="הוספה" data-lang-en="Add">הוספה</button>
+    </form>
+  </section>
+
+  <section class="pg-card prd-sect" id="add" hidden>
+    <h3 data-lang-he="מדור חדש" data-lang-en="A new section">מדור חדש</h3>
+    <p class="prd-what" data-lang-he="מדור הוא הצהרה: סוג מוצהר, או שם משלו. הוא נשמר במוצר, בלי קוד."
+       data-lang-en="A section is a declaration: a declared kind, or a name of its own. It is kept in the product, with no code.">מדור הוא הצהרה: סוג מוצהר, או שם משלו. הוא נשמר במוצר, בלי קוד.</p>
+    <div class="prd-kinds" id="add-kinds"></div>
+    <form class="prd-form" id="add-form" autocomplete="off">
+      <div class="prd-row">
+        <input id="add-name" type="text" maxlength="40" dir="auto" required
+               aria-label="שם המדור" data-lang-attr="aria-label placeholder"
+               data-lang-he="שם משלו, לדוגמה: אריזה" data-lang-en="A name of its own, e.g. Packaging" placeholder="שם משלו, לדוגמה: אריזה">
+        <button class="prd-btn" type="submit" data-lang-he="הוספה" data-lang-en="Add">הוספה</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="pg-card prd-sect" id="new" hidden>
+    <h3 data-lang-he="מוצר חדש" data-lang-en="A new product">מוצר חדש</h3>
+    <p class="prd-what" data-lang-he="מוצר נפתח עם מדור «בסיס», ומוסיפים לו מדורים כמו לכל מוצר."
+       data-lang-en="A product opens with its «base» section; sections are added to it as to any product.">מוצר נפתח עם מדור «בסיס», ומוסיפים לו מדורים כמו לכל מוצר.</p>
+    <form class="prd-form" id="new-form" autocomplete="off">
+      <input id="new-name" type="text" maxlength="40" dir="auto" required
+             aria-label="שם המוצר" data-lang-attr="aria-label placeholder"
+             data-lang-he="שם המוצר" data-lang-en="The product's name" placeholder="שם המוצר">
+      <input id="new-id" type="text" maxlength="32" dir="ltr" required pattern="[a-z][a-z0-9\-]{0,31}"
+             aria-label="מזהה באנגלית, לדוגמה kolnoa" data-lang-attr="aria-label placeholder"
+             data-lang-he="מזהה באנגלית, לדוגמה kolnoa" data-lang-en="An id in Latin letters, e.g. kolnoa" placeholder="מזהה באנגלית, לדוגמה kolnoa">
+      <input id="new-line" type="text" maxlength="200" dir="auto"
+             aria-label="שורה אחת עליו" data-lang-attr="aria-label placeholder"
+             data-lang-he="שורה אחת עליו" data-lang-en="One line about it" placeholder="שורה אחת עליו">
+      <button class="prd-btn" type="submit" data-lang-he="הוספה" data-lang-en="Add">הוספה</button>
+    </form>
+  </section>
+</main>
+<!-- the office's mark, for a product whose mark is the office's own (`mark: {kind: office}`) -->
+<template id="office-mark"><!-- @bina-brand:start --><svg viewBox="215 215 570 570" aria-hidden="true" focusable="false"><rect class="t" x="215" y="215" width="570" height="570"/><rect x="286.25" y="643.42" width="427.5" height="71.25" rx="19.24" class="m"/><path d="M305.49 287.17H694.51A19.24 19.24 0 0 1 713.75 306.41V552.93A19.24 19.24 0 0 1 694.51 572.17H305.49A19.24 19.24 0 0 1 286.25 552.93V306.41A19.24 19.24 0 0 1 305.49 287.17ZM376.74 358.42A19.24 19.24 0 0 0 357.5 377.66V481.68A19.24 19.24 0 0 0 376.74 500.92H623.26A19.24 19.24 0 0 0 642.5 481.68V377.66A19.24 19.24 0 0 0 623.26 358.42Z" class="m"/><rect x="428.75" y="394.04" width="142.5" height="71.25" rx="19.24" class="a"/></svg><!-- @bina-brand:end --></template>
+<script>(function () {
+  ['lineman.js', 'app.js'].forEach(function (f) {
+    var s = document.createElement('script'); s.src = window.PRODUCT_ROOT + 'static/' + f; s.async = false;
+    document.body.appendChild(s);
+  });
+})();</script>
+</body>
+</html>

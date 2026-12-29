@@ -20,6 +20,10 @@ What cannot be resolved is SAID: `resolve` returns the sentence — and, when se
 link asks for and this one does not, the CHOICES, each its own `/go/` link — and the console draws it as its card.
 Never JSON, never another app, never a silent fall to the first tile.
 
+AN APP OF AN OFFICE WHOSE SCREENS ARE NOT HERE, and whose own console this one knows (`consoles`: a client office
+of ours, herd.yaml), opens THERE: `away`, the same `/go/` link on that office's console, which has its own sign-in
+(DGO-4559: a client's group gave its links on the hub's console, where its tiles are not).
+
 `ref` arrives DECODED (werkzeug decodes the path once); each inner segment is encoded again for the shell's route.
 Pure functions; app.py's `go()` is the route and the card.
 """
@@ -131,11 +135,12 @@ def _choices(found: list, tail: str, q: str = "") -> list:
     return [{"tile": m["id"], "go": f"/go/{m['id']}{tail}{q}"} for m in found]
 
 
-def resolve(ref: str, query: str, tiles: list, own_office: str = "", workspace: str = "bina") -> dict:
+def resolve(ref: str, query: str, tiles: list, own_office: str = "", workspace: str = "bina",
+            consoles: dict | None = None) -> dict:
     """The shell route a `/go/<ref>` opens, or why it opens nothing.
 
     {"to": "/#/m/<tile>/<inner>[?q]", "kind": "item|meeting|app", "tile": <id>, "ref": <canonical ref>} or
-    {"why": <sentence>, "kind": …, "ref": …, "choices"?: [{"tile", "go"}]}. `ref` is decoded; `query` is passed on
+    {"why": <sentence>, "kind": …, "ref": …, "choices"?: [{"tile", "go"}], "away"?: <the link on the office's own console>}. `ref` is decoded; `query` is passed on
     to the app's inner route verbatim."""
     raw = (ref or "").strip("/")
     trailing = (ref or "").endswith("/")
@@ -178,6 +183,11 @@ def resolve(ref: str, query: str, tiles: list, own_office: str = "", workspace: 
         if found:
             return {"why": f"כמה לשכות מקושרות נותנות כאן «{name}» — בחרו באיזו:", "kind": "app", "ref": name,
                     "choices": _choices(sorted(found, key=lambda m: m["id"]), more, q)}
+        alias, _, office = name.rpartition(".")
+        host = (consoles or {}).get(office) if alias and office != (own_office or "").lower() else ""
+        if host:
+            return {"why": f"המסך «{alias}» נמצא בקונסול של הלשכה «{office}».", "kind": "app", "ref": name,
+                    "away": f"https://{host}/go/{name}{more}{q}"}
         return {"why": f"אין בלשכה הזאת מסך בשם «{name}» — לא שלה, ולא של לשכה שמקושרת אליה.",
                 "kind": "app", "ref": name}
     return {"to": f"/#/m/{tile['id']}{more}{q}", "kind": "app", "tile": tile["id"], "ref": tile["id"]}

@@ -283,6 +283,23 @@ public class NativeService extends Service {
             // what this phone answers itself — a tile that could only open «לא בטלפון הזה» is not offered. The
             // refusal below says the same, but only once something has asked for the machine.
             if (!EngineService.installed(this)) dgo.environment().put("DGO_MACHINE", "none");
+            // The Python engine (DGO-4049, packaging/android/native/engine-python.sh): the office's own Python apps run
+            // here with it, from the office root, with no container.
+            File python = new File(lib, "libpython-engine.so");
+            if (python.isFile()) {
+                try {
+                    dgo.environment().put("PYTHONHOME", unpackPython(files).getAbsolutePath());
+                    dgo.command().add("--python");
+                    dgo.command().add(python.getAbsolutePath());
+                } catch (IOException | RuntimeException e) {
+                    // the office first: without its engine a Python app says it does not run here, and the rest does
+                    try (OutputStream o = new FileOutputStream(log(this), true)) {
+                        o.write(("\n[the app] the Python engine was not unpacked: " + e + "\n").getBytes(StandardCharsets.UTF_8));
+                    } catch (IOException ignored) {
+                        // a phone with no room for the line either
+                    }
+                }
+            }
             synchronized (LOCK) {
                 if (stopping) return;
                 a = fa.start();
@@ -699,27 +716,10 @@ public class NativeService extends Service {
             if (!old.renameTo(office)) throw new IOException("could not take back " + office);
         }
         delete(old);   // a swap that finished but for this
-        byte[] want = entry(".dgo-office-root");
+        byte[] want = entry("office-root.zip", ".dgo-office-root");
         if (want != null && marker.isFile() && java.util.Arrays.equals(want, Files.readAllBytes(marker.toPath()))) return office;
         File fresh = new File(files, "office.new");
-        delete(fresh);
-        own(fresh);
-        String base = fresh.getCanonicalPath() + File.separator;
-        try (ZipInputStream zip = new ZipInputStream(getAssets().open("office-root.zip"))) {
-            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
-                File to = new File(fresh, name(e));
-                if (!to.getCanonicalPath().startsWith(base)) throw new IOException("office-root.zip: " + e.getName() + " leaves the root");
-                if (e.isDirectory()) {
-                    own(to);
-                    continue;
-                }
-                own(to.getParentFile());
-                try (OutputStream o = new FileOutputStream(to)) {
-                    copy(zip, o);
-                }
-            }
-        }
-        if (!new File(fresh, ".dgo-office-root").isFile()) throw new IOException("office-root.zip holds no .dgo-office-root");
+        unzip("office-root.zip", fresh, ".dgo-office-root");
         // the office's own choices — its record and its apps, which the control plane writes into the root's
         // state — are the office's, not the APK's: the new root takes the old one's state, as an office's
         // update never overwrites its platform.state.yaml. The APK's own is kept beside it as
@@ -757,6 +757,54 @@ public class NativeService extends Service {
         return office;
     }
 
+    /**
+     * assets/python.zip, the Python engine's standard library, into files/python: unpacked again only when the APK
+     * carries another one (its marker names the release). Nothing there is the office's, so it is replaced whole.
+     */
+    private File unpackPython(File files) throws IOException {
+        File python = new File(files, "python");
+        File marker = new File(python, ".dgo-engine");
+        byte[] want = entry("python.zip", ".dgo-engine");
+        if (want != null && marker.isFile() && java.util.Arrays.equals(want, Files.readAllBytes(marker.toPath()))) return python;
+        delete(python);   // first: a phone short of room holds one of them, never two
+        File fresh = new File(files, "python.new");
+        unzip("python.zip", fresh, ".dgo-engine");
+        if (!fresh.renameTo(python)) throw new IOException("could not place " + python);
+        return python;
+    }
+
+    /** The asset into the folder, made anew, or no folder: a phone that ran out of room gets back what this took. */
+    private void unzip(String asset, File fresh, String marker) throws IOException {
+        delete(fresh);
+        try {
+            unzipInto(asset, fresh);
+            if (!new File(fresh, marker).isFile()) throw new IOException(asset + " holds no " + marker);
+        } catch (IOException | RuntimeException e) {
+            delete(fresh);
+            throw e;
+        }
+    }
+
+    /** Every entry of the asset, none of which may land outside the folder. */
+    private void unzipInto(String asset, File fresh) throws IOException {
+        own(fresh);
+        String base = fresh.getCanonicalPath() + File.separator;
+        try (ZipInputStream zip = new ZipInputStream(getAssets().open(asset))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                File to = new File(fresh, name(e));
+                if (!to.getCanonicalPath().startsWith(base)) throw new IOException(asset + ": " + e.getName() + " leaves its folder");
+                if (e.isDirectory()) {
+                    own(to);
+                    continue;
+                }
+                own(to.getParentFile());
+                try (OutputStream o = new FileOutputStream(to)) {
+                    copy(zip, o);
+                }
+            }
+        }
+    }
+
     /** from copied to to, synced: on the phone's storage before the root it is in replaces the old one. */
     private static void copySynced(File from, File to) throws IOException {
         try (InputStream in = new FileInputStream(from); FileOutputStream out = new FileOutputStream(to)) {
@@ -779,9 +827,9 @@ public class NativeService extends Service {
         return "";
     }
 
-    /** One file of assets/office-root.zip, or null. */
-    private byte[] entry(String wanted) throws IOException {
-        try (ZipInputStream zip = new ZipInputStream(getAssets().open("office-root.zip"))) {
+    /** One file of a zip among the assets, or null. */
+    private byte[] entry(String asset, String wanted) throws IOException {
+        try (ZipInputStream zip = new ZipInputStream(getAssets().open(asset))) {
             for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
                 if (!e.isDirectory() && name(e).equals(wanted)) {
                     ByteArrayOutputStream b = new ByteArrayOutputStream();

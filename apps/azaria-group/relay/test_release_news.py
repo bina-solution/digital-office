@@ -94,7 +94,8 @@ class News(unittest.TestCase):
         (method, f), = self.post.sent
         self.assertEqual(method, "sendMessage")
         t = f["text"]
-        self.assertIn("גרסה חדשה של DGO", t)
+        self.assertIn("גרסה חדשה של הלשכה הדיגיטלית", t)
+        self.assertNotIn("DGO", t)
         self.assertIn("v0.4.0", t)
         self.assertIn("v0.3.12", t)
         self.assertIn("הליבה: 41 קבצים", t)

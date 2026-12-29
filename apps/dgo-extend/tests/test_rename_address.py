@@ -126,7 +126,7 @@ def test_connections_verdict():
                   f"verdict {key} {who}: {out.stdout.strip()!r} (want {want}) {out.stderr.strip()[:200]!r}")
 
 
-BBOX_RENAME = re.search(r"^    # every enabled app's hook, twice.*?^    exit \"\$\{rc\}\" ;;\n",
+RENAME_BLOCK = re.search(r"^    # every enabled app's hook, twice.*?^    exit \"\$\{rc\}\" ;;\n",
                         (ROOT / "dgo").read_text(), re.S | re.M).group(0).replace('exit "${rc}" ;;', 'echo "EXIT=${rc}"')
 STRICT = "set -euo pipefail\n"
 
@@ -215,7 +215,7 @@ def test_pending_renames():
         Path(d, "platform-base/cx/hooks/rename-address").write_text(
             Path(d, "platform-base/cx/hooks/rename-address").read_text().replace(
                 "exit ", 'echo "- changed -" >>"$DGO_RENAME_LEDGER"\nexit ', 1))
-        r = sh('old=y1 new=y2 dry=0\n' + BBOX_RENAME)
+        r = sh('old=y1 new=y2 dry=0\n' + RENAME_BLOCK)
         o = r.stdout
         check("CHANGED=1" in o and "EXIT=1" in o and o.index("CHANGED=1") < o.index("could not be noted") < o.index("EXIT=1"),
               f"bbox: CHANGED is said, then the note's failure, and the rename exits non-zero: {o!r} {r.stderr[-300:]!r}")

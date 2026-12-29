@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: sessions [--json] — this copy's Claude Code sessions, newest first:  ./dgo claude-code sessions
+#:   (to start, follow or stop one: ./dgo agent --app claude-code new|send|follow|cancel …)
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T "${DGO_INSTANCE_ID:-claude-code}" node /opt/claude-code/adapter/cli.mjs sessions "$@"

@@ -338,6 +338,9 @@ func (l *Links) block() ([]map[string]any, map[string]target) {
 			if alias == "" {
 				continue
 			}
+			if tile, said := app["tile"].(bool); said && !tile { // its screen is inside another app of that office's
+				continue
+			}
 			id := alias + "." + office
 			if _, two := open[id]; two { // the compiler draws the first of two that share a name, and that is what opens
 				continue

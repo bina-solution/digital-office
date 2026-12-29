@@ -19,6 +19,7 @@ drive's closure holds the split's two engines, a service name finds its app, a n
 It needs PyYAML (the compiler does): where there is none, the half is NOT RUN and says so in the words gate G72
 reads as «needs a package» — never a pass.
 """
+import json
 import os
 import pathlib
 import shutil
@@ -98,16 +99,24 @@ DC_STUB = r'''#!/usr/bin/env bash
 # compose, played: every call is logged; `ps` reads ${STUB}/ps («service state» per line), `up` adds what it names
 echo "dc $*" >> "${STUB}/dc.log"
 case "$1 ${2:-}" in
-  "config --services") cat "${STUB}/declared" ;;
+  "config --services") [ -f "${STUB}/declared.rc" ] && exit "$(cat "${STUB}/declared.rc")"; cat "${STUB}/declared" ;;
   "config -q")         [ -f "${STUB}/configq.rc" ] && { echo "service \"x\" refers to undefined volume y"; exit "$(cat "${STUB}/configq.rc")"; } ;;
   "config --images")   cat "${STUB}/dep-first" 2>/dev/null; cat "${STUB}/images.$3" 2>/dev/null || echo "img-$3" ;;
   "config --format")   # `config --format json <svc>`: the service and, when ${STUB}/dep-first names one, its dependency
-    i="$(cat "${STUB}/images.$4" 2>/dev/null || echo "img-$4")"
     d="$(cat "${STUB}/dep-first" 2>/dev/null)"
     dep=""; [ -n "${d}" ] && dep=", \"dep\": {\"image\": \"${d}\"}"
-    printf '{"name": "t", "services": {"%s": {"image": "%s"}%s}}\n' "$4" "${i}" "${dep}" ;;
+    shift 3   # …and of every service it is asked for: one the office does not declare is refused, as compose refuses it;
+    rows=""   # one builds its image unless ${STUB}/nobuild.<svc> says it runs one it did not make
+    for s in "$@"; do
+      grep -qxF -- "${s}" "${STUB}/declared" || { echo "no such service: ${s}" >&2; exit 1; }
+      b=", \"build\": $(cat "${STUB}/build.json.${s}" 2>/dev/null || echo '{"context": "."}')"; [ -f "${STUB}/nobuild.${s}" ] && b=""
+      i="$(cat "${STUB}/images.${s}" 2>/dev/null || echo "img-${s}")"
+      rows="${rows}${rows:+, }\"${s}\": {\"image\": \"${i}\"${b}}"
+    done
+    printf '{"name": "t", "services": {%s%s}}\n' "${rows}" "${dep}" ;;
   "ps -a")
-    if [ "${3:-}" = -q ]; then awk -v s="$4" '$1 == s {print "cid-" s; exit}' "${STUB}/ps"
+    if [ "${4:-}" = '{{.ID}} {{.Service}}' ]; then awk '{print "cid-" $1, $1}' "${STUB}/ps"
+    elif [ "${3:-}" = -q ]; then awk -v s="$4" '$1 == s {print "cid-" s; exit}' "${STUB}/ps"
     else [ -f "${STUB}/ps.rc" ] && exit "$(cat "${STUB}/ps.rc")"; cat "${STUB}/ps"; fi ;;
   "ps -q") ;;
   build*)   # what the build says (${STUB}/build.out.<svc>: lib.sh's waiting lines among the build's own), then its rc
@@ -142,7 +151,9 @@ deploy_ledger_gate() {
 DOCKER_STUB = r'''#!/usr/bin/env bash
 # a container's state comes from ${STUB}/ps; one image id for every container and tag unless ${STUB}/image.after
 [ "$1" = tag ] && echo "docker tag $2 $3" >> "${STUB}/dc.log"
-if [ "$1" = inspect ]; then
+if [ "$1" = inspect ] && [ "$2" != -f ]; then   # whole containers, as code_behind asks for them: ${STUB}/inspect.json
+  cat "${STUB}/inspect.json" 2>/dev/null
+elif [ "$1" = inspect ]; then
   svc="${4#cid-}"; st="$(awk -v s="${svc}" '$1 == s {print $2; exit}' "${STUB}/ps")"
   case "$3" in
     *ExitCode*)
@@ -154,6 +165,8 @@ if [ "$1" = inspect ]; then
     *Config.Image*) echo "img-${svc}" ;;
     *) echo "sha256:0123456789abcdef0123456789abcdef" ;;
   esac
+elif [ "$1" = image ] && [ "$3" != -f ]; then   # a whole image, as build_is_the_same asks: ${STUB}/image.<name>.json
+  cat "${STUB}/image.$3.json" 2>/dev/null || exit 1
 elif [ "$1" = image ]; then
   cat "${STUB}/image.after" 2>/dev/null || echo "sha256:0123456789abcdef0123456789abcdef"
 fi
@@ -693,6 +706,131 @@ def the_update(tmp):
     check("no provider-up.sh: «this checkout is incomplete; nothing updated», exit 1, nothing asked of the office",
           o.rc == 1 and o.said("scripts/provider-up.sh could not be read — this checkout is incomplete; nothing updated")
           and o.log() == [], o.out)
+
+    # 19. An app is more than the service of its name (DGO-4206, 2026-12-24). `dgo update browser42` waited half an hour
+    #     for memory to build a service called browser42, which there is not; `dgo update dashboard` «built» stock images,
+    #     said «nothing to apply», and left the feed on the code it had read 26 hours before.
+    def office(name, plan, declared, nobuild=(), started="2020-01-01T00:00:00Z", rw=False, program="feed.py", cmd=None,
+               beside=(), whole=False, state="running"):
+        o = Office(tmp, "app-" + name)
+        o.put("plan", plan)
+        o.put("declared", "".join(f"{s}\n" for s in declared))
+        o.put("ps", "".join(f"{s} {state if s == 'board-feed' else 'running'}\n" for s in declared))
+        o.found(["board"])
+        o.put("new-order", "board")
+        for s in nobuild:
+            o.put(f"nobuild.{s}", "")
+        src = o.repo / "apps" / "board"
+        src.mkdir(parents=True, exist_ok=True)
+        for f in (program, *beside):
+            (src / f).parent.mkdir(parents=True, exist_ok=True)
+            (src / f).write_text("x = 1\n")
+            if f == program and beside:
+                os.utime(src / f, (0, 0))                       # the program itself is old: what is beside it is judged
+        o.put("inspect.json", json.dumps([
+            {"State": {"Running": state == "running", "StartedAt": started},
+             "Config": {"Labels": {"com.docker.compose.service": "board-feed"}, "WorkingDir": "/app",
+                        "Entrypoint": None, "Cmd": cmd or ["python3", "/app/" + program]},
+             "Mounts": [{"Type": "bind", "RW": rw, "Source": str(o.repo if whole else src),
+                         "Destination": "/office" if whole else "/app"}]}]))
+        return o
+    B, BOTH = "named board board apps board board-feed\n", ["board", "board-feed"]
+    again = "dc up -d --force-recreate board-feed"
+    o = office("mounted", B, BOTH, nobuild=BOTH).run("board")
+    check("a service that builds nothing is neither built nor waited for", not any("dc build" in ln for ln in o.log()), o.out)
+    check("the app's other service, older than the program it runs from the checkout, is recreated",
+          o.logged(again) and o.said("newer than its process") and o.rc == 0, o.out)
+    o = office("imported", B, BOTH, nobuild=BOTH, beside=["computers.py"]).run("board")
+    check("…and older than a file of the program's kind beside it", o.logged(again), o.out)
+    o = office("whole", B, BOTH, nobuild=BOTH, whole=True, cmd=["python3", "/office/apps/board/feed.py"]).run("board")
+    check("…also through a mount of the whole checkout", o.logged(again), o.out)
+    o = office("module", B, BOTH, nobuild=BOTH, cmd=["gunicorn", "feed:app"]).run("board")
+    check("…and when the command names it as a module of its working folder", o.logged(again), o.out)
+    for name, why, more in (
+            ("fresh", "one that started after its program was written is left as it is", {"started": "2099-01-01T00:00:00Z"}),
+            ("own-writes", "a folder the service writes itself holds no program of the checkout's", {"rw": True}),
+            ("a-page", "a page beside the program is read at every request: no recreate for it", {"beside": ["page.html"]}),
+            ("a-note", "nor for a script somebody keeps deeper in the mounted folder", {"beside": ["notes/shares.py"]}),
+            ("a-test", "nor for a test", {"beside": ["test_feed.py"]})):
+        o = office(name, B, BOTH, nobuild=BOTH, **more).run("board")
+        check(why, not o.touched("board-feed") and o.rc == 0, o.out)
+    o = office("at-work", B, BOTH, nobuild=BOTH)
+    o.hook("apps", "board", "busy")
+    o.run("board")
+    check("the app says it is at work (a call): its other service is left alone, said, and the update is not a success",
+          not any(ln == again for ln in o.log()) and o.said("board is at work: board-feed goes on with older code") and o.rc == 1, o.out)
+    o = office("siblings", B, BOTH, nobuild=["board"]).run("board")
+    check("another service with an image of its own is named, not built and not passed over in silence",
+          not o.touched("board-feed") and o.said("not updated here: board-feed"), o.out)
+    o = office("same-image", B, BOTH, nobuild=["board-feed"])
+    o.put("images.board-feed", "img-board\n")
+    o.run("board")
+    check("…and so is one that runs the app's own image", o.said("not updated here: board-feed"), o.out)
+    o = office("by-name", "named board-feed board apps board board-feed\n", BOTH).run("board-feed")
+    check("a service named by itself: that service alone", o.logged("dc build board-feed") and not o.touched("board"), o.out)
+    # 20. A service whose Dockerfile takes nothing from the checkout: a build can give nothing new, and it waited half an
+    #     hour for memory the HP had free in 52 minutes of a day while the relay's new code stood in the folder (DGO-4517)
+    ONE = "named board-feed board apps board board-feed\n"
+    PLAIN = "# COPY is not used\nFROM python:3.12-alpine\nWORKDIR /app\nCMD [\"python\", \"feed.py\"]\n"
+
+    def bare(name, dockerfile=PLAIN, made="2099-01-01T00:00:00.123456789+02:00", build=None, base=("a",), has=("a", "b"), **more):
+        o = office("bare-" + name, ONE, BOTH, **more)
+        d = o.repo / "apps" / "board"
+        (d / "Dockerfile").write_text(dockerfile)
+        o.put("build.json.board-feed", json.dumps(dict({"context": str(d), "dockerfile": "Dockerfile"}, **(build or {}))))
+        if made:
+            o.put("image.img-board-feed.json", json.dumps([{"Created": made, "RootFS": {"Layers": list(has)}}], indent=1))
+        if base:
+            o.put("image.python:3.12-alpine.json", json.dumps([{"Created": "2020-01-01T00:00:00Z", "RootFS": {"Layers": list(base)}}]))
+        return o
+    built = "dc build board-feed"
+    o = bare("mounted").run("board-feed")
+    check("a Dockerfile that takes nothing from the checkout, older than its image: not built, and recreated on its new code",
+          not o.logged(built) and o.logged(again) and o.said("nothing to build") and o.rc == 0, o.out)
+    o = bare("fresh", started="2099-01-01T00:00:00Z").run("board-feed")
+    check("…and left as it is when its process is as new as its code",
+          not o.logged(built) and not o.logged(again) and not o.said("the build just made") and o.rc == 0, o.out)
+    o = bare("force").run("board-feed", "--force")
+    check("--force builds it", o.logged(built), o.out)
+    for name, why, more in (
+            ("copies", "a Dockerfile that copies from the checkout is built", {"dockerfile": PLAIN + "copy . /app\n"}),
+            ("runs", "…that runs a command, which may fetch or mount", {"dockerfile": PLAIN + "RUN apk add ffmpeg\n"}),
+            ("no-base", "…whose base image is not held here: a build would fetch one", {"base": None}),
+            ("arg", "…that takes an argument", {"dockerfile": "ARG V=1\n" + PLAIN}),
+            ("stages", "…of two stages", {"dockerfile": "FROM golang\n" + PLAIN}),
+            ("newer", "…written after the image was made", {"made": "2020-01-01T00:00:00Z"}),
+            ("no-image", "…whose image is not here", {"made": None}),
+            ("args", "…whose service gives the build an option", {"build": {"args": {"V": "1"}}}),
+            ("new-base", "…whose base image was replaced since", {"base": ("z",)})):
+        o = bare(name, **more).run("board-feed")
+        check(why, o.logged(built) and not o.said("nothing to build"), o.out)
+    o = office("refused", B, BOTH, nobuild=BOTH)
+    o.put("up.rc.board-feed", "3")
+    o.run("board")
+    check("a recreate that is refused is said and is no success, though the old container is healthy",
+          o.said("the recreate FAILED (exit 3)") and not o.said("ok — board-feed") and o.rc == 1, o.out)
+    o = office("down", "named board-feed board apps board board-feed\n", BOTH, nobuild=BOTH, state="exited").run("board-feed")
+    check("a stopped one is said to be stopped", o.said("board-feed builds no image; it is not running (exited)"), o.out)
+
+    # …and an app with no service of its name is all of its services
+    W = "named board board apps board-web board-feed\n"
+    o = office("no-own", W, ["board-web", "board-feed"], nobuild=["board-feed"], started="2099-01-01T00:00:00Z")
+    o.found(["base"])                                          # the app is new to this office: pending until it is up
+    o.run("board")
+    check("an app with no service of its name is updated through its services",
+          o.logged("dc build board-web") and not o.logged("dc build board") and not o.touched("board-feed") and o.rc == 0, o.out)
+    check("…and is pending no longer once every one of them is up", "board" not in (o.pending() or []), o.out)
+    for name, plan, declared, why in (
+            ("ghost", "named ghost - -\n", ["board"], "a name nothing has"),
+            ("ghost", "named ghost ghost apps ghost-web\n", ["board"], "an app that is not compiled here")):
+        o = office("no-such-" + ("app" if "ghost-web" in plan else "name"), plan, declared).run(name)
+        check(f"{why}: said, exit 1, and no build is asked for (it would wait for memory first)",
+              o.rc == 1 and o.said("no such service: ghost") and not o.touched("ghost"), o.out)
+    o = office("unread", B, BOTH)
+    o.put("declared.rc", "1")
+    o.run("board")
+    check("the list of services cannot be read: the app's own is built all the same, never «nothing to update»",
+          o.logged("dc build board"), o.out)
 
 
 def the_plan():

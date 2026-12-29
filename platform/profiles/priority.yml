@@ -11,7 +11,7 @@
 # A service not named here is `user`. A name is the compose SERVICE (`docker ps --format
 # '{{.Label "com.docker.compose.service"}}'`), the same key the CPU plan uses. This file is the LAST word on a weight:
 # what it says replaces a service's own `cpu_shares`, so a service whose weight matters has to be named here.
-weights: {recording: 16384, core: 4096, user: 2048, progress: 2048, background: 128}
+weights: {recording: 16384, answer: 8192, core: 4096, user: 2048, progress: 2048, background: 128}
 default: user
 # Beside one of these, the service goes to the back. A transcript can wait; a recording cannot be made again
 # (apps/hear/docker-compose.yml, examplef 2026-10-26: two transcriptions ran under a whole 48-minute call).
@@ -22,6 +22,12 @@ tiers:
   # them back to `user`: the recorder ran at 2048 on vps1 and on examplef, not at the 16384 apps/meet declares (the
   # bridge that carries the call declares 8192 there; here it goes with the recorder).
   recording: [meet-jibri, meet-jvb]
+  # the answer a person is waiting for, from their message to its first word: Azaria's door and the Claude Code behind it
+  # (the owner, 2026-12-28, msg 8936: «המהירות פה קריטית למוצר», DGO-2907). `claude-code` was named nowhere, so it weighed
+  # as any app beside 24 core services at twice its weight: 0.35 of a core for its 11 sessions and all their commands on
+  # the HP at load 60, and a «היי» took 240 s — 25 of them the model's. Both are capped (2 cores and 1), so the core keeps
+  # the rest; inside, a session's commands go at nice 10, behind its words (apps/claude-code/adapter/low.sh).
+  answer: [azaria, claude-code]
   # the person at the other end. Everything unnamed is here already; `hear` is named because it was `background` until
   # 2026-12-22 (the owner's msg 7127, DGO-3975): on the Dell, at load 17, a 12-second voice note took 353 seconds
   # behind the build runner, which weighed sixteen times as much.
@@ -30,15 +36,19 @@ tiers:
   # lasts 15 s (GRANT_TOKEN_TTL) and the launcher ends one that is not up in a minute, both fixed; at 128 on the HP
   # (load 46–54) the load took over 80 s, so it was ended and started again without end, 7 s of CPU each time, and every
   # execution failed at 300 s. At 2048, same load: up at the first try. n8n and its workers stay in the background.
-  user: [hear, n8n-task-runners, n8n-worker-1-runners, n8n-worker-2-runners]
+  # The office browser is here since 2026-12-24, for the same reason: it signs in, changes a domain's address and searches
+  # for whoever is waiting, and it too has deadlines. At 128 on the HP (load 40–66) Chrome's own door answered «502»,
+  # a list of tabs took over 170 s, and it was ended and started again four times in one evening (EXK-10). What only
+  # schedules work on it (task-runner, task-watchdog, reaper) stays in the background.
+  user: [hear, n8n-task-runners, n8n-worker-1-runners, n8n-worker-2-runners, browser42-browser]
   # what every other part needs to exist: the edge, sign-in, routes, the console, the databases, the links
   core: [traefik-deployment, https-redirect, forward-auth, office-routes, console, connections, connections-docker-proxy,
          docker-socket-proxy, redis, machine, security, security-sensor, autoheal, app-management, data-management,
          computers, notifications, dgo-carry, dgo-extend, dgo-link, dgo-net, db, plane-db, plane-redis, project-pln,
          n8n-postgres]
   # the four lanes and whatever carries them
-  progress: [bina-claude, bina-claude-desktop, azaria, azaria-llm-routes, azaria-group, azaria-group-relay, terminal]
+  progress: [bina-claude, bina-claude-desktop, azaria-llm-routes, azaria-group, azaria-group-relay, terminal]
   # scheduled and automated: runs whenever the cores are free, waits when they are not
-  background: [newsflow, n8n, n8n-webhook, n8n-worker-1, n8n-worker-2, browser42-browser, browser42-task-runner,
-               browser42-task-watchdog, browser42-reaper, follow-runner, dashboard-feed, documents, archify, telegram, bina-claude-2,
+  background: [newsflow, n8n, n8n-webhook, n8n-worker-1, n8n-worker-2, browser42-task-runner,
+               browser42-task-watchdog, browser42-reaper, follow-runner, dashboard-feed, documents, archify, telegram, qa-runner, bina-claude-2,
                bina-claude-2-desktop, studio, meta]

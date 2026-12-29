@@ -1,0 +1,51 @@
+{
+  "id": "web-search",
+  "title": {
+    "he": "חיפוש ברשת",
+    "en": "Web search"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "base",
+  "version": "0.1.0",
+  "summary": {
+    "he": "מנוע החיפוש ברשת של הלשכה, דלת אחת שכל סוכן שואל: SearXNG בקוד פתוח, בלי מפתח ובלי חשבון, שואל כמה מנועים בבת אחת ועונה תוך שנייה — וכשכולם מסרבים, אומר מי ולמה",
+    "en": "The DGO's web search, one door every agent asks: open-source SearXNG with no key and no account, asking several engines at once and answering within a second — and when every engine refuses, saying which and why"
+  },
+  "capabilities": [
+    {
+      "name": "web-search",
+      "type": "protocol",
+      "interface": "websearch.v1",
+      "endpoint": "http://web-search:8080",
+      "required_ops": ["query"]
+    }
+  ],
+  "ops": [
+    { "id": "query", "method": "GET", "path": "/search", "access": "read", "verb": "find",
+      "summary": { "he": "חיפוש ברשת: ‎?q=<מילים>&format=json ← תוצאות (כתובת, כותרת, תקציר) והמנועים שלא ענו ולמה", "en": "a web search: ?q=<words>&format=json → results (url, title, content) and the engines that did not answer, with why" } }
+  ],
+  "use": [],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 29
+  },
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://web-search:8080/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "note": "Holds nothing: every search is asked of the engines at the moment it is made, and the settings are a file in the tree (settings.yml)."
+  },
+  "resources": {
+    "cpus": "0.5",
+    "memory": "256M"
+  },
+  "cli": { "alias": "web-search", "fallback": "cli" }
+}

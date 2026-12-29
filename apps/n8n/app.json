@@ -135,7 +135,7 @@
       },
       "summary": {
         "he": "לשכה חדשה מריצה את n8n כתהליך אחד עם הרץ שלו: הוא מריץ את האוטומציות וגם עונה ל-webhooks, וזה מספיק למאות הרצות ביום. כשיש עומס, מדליקים את התור: dgo apps enable n8n-queue, ואחריו, אם צריך, עובד שני.",
-        "en": "A new office runs n8n as one process with its runner: it runs the automations and answers the webhooks itself, which carries hundreds of executions a day. Under load the queue is a setting: dgo apps enable n8n-queue, and after it, when needed, the second worker."
+        "en": "A new DGO runs n8n as one process with its runner: it runs the automations and answers the webhooks itself, which carries hundreds of executions a day. Under load the queue is a setting: dgo apps enable n8n-queue, and after it, when needed, the second worker."
       },
       "when_off": {
         "answers": {
@@ -154,7 +154,7 @@
       "title": {"he": "עובד אוטומציות שני", "en": "n8n's second worker"},
       "summary": {
         "he": "עוד עובד ורץ על אותו תור, ללשכה שהעובד הראשון שלה לא מספיק. צריך את התור דלוק: dgo apps enable n8n-queue n8n-worker-2.",
-        "en": "One more worker and runner on the same queue, for an office whose first worker does not keep up. It needs the queue on: dgo apps enable n8n-queue n8n-worker-2."
+        "en": "One more worker and runner on the same queue, for a DGO whose first worker does not keep up. It needs the queue on: dgo apps enable n8n-queue n8n-worker-2."
       }
     }
   ],
@@ -276,6 +276,8 @@
   },
   "progress_deadline_seconds": 900,
   "contributes": {
+    "volumes": { "search": ["./apps/n8n/search.json:/sources/n8n.json:ro"] },
+    "env": { "search": { "SEARCH_TOKEN_N8N": "${N8N_API_KEY:-}" } },
     "connection_providers": [
       {
         "id": "n8n-owner",

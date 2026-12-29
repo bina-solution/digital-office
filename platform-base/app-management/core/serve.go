@@ -175,11 +175,12 @@ type server struct {
 	// engineless: this office has no container engine at all (NewNative, the phone's core) — the one
 	// office whose catalog is the state file and the manifests alone (apps.go)
 	engineless bool
-	here       func(*compiler.App) bool // the apps this core runs itself, or nil (NewNative)
-	project    string                   // app.py's PROJECT: COMPOSE_PROJECT, as it was at the start
-	now        func() time.Time         // the conditions' clock
-	mu         sync.Mutex               // guards stamps
-	stamps     map[[2]string][2]string  // (app, condition) → (status, lastTransitionTime): app.py's _TRANSITIONS
+	here       func(*compiler.App) bool               // the apps this core runs itself, or nil (NewNative)
+	answers    func(id string) (is bool, fell string) // whether an app is this process itself, and why one it runs fell; or nil
+	project    string                                 // app.py's PROJECT: COMPOSE_PROJECT, as it was at the start
+	now        func() time.Time                       // the conditions' clock
+	mu         sync.Mutex                             // guards stamps
+	stamps     map[[2]string][2]string                // (app, condition) → (status, lastTransitionTime): app.py's _TRANSITIONS
 
 	// the phone's machine, where a container app runs (machine.go): nil but on the native core
 	machine         Machine
@@ -780,13 +781,14 @@ func New(repo, container string, logger *log.Logger) (http.Handler, error) {
 // (GET /api/apps) is answered here from the state file and the manifests (apps.go), and a container
 // app's enable, job and disable go to its machine (machine.go), at apps.<domain> there; machine may be nil.
 // here says which apps this core runs itself, with no container (app.json `runtime`): their switch is the office's own
-// state (here.go); it may be nil.
-func NewNative(repo, container string, logger *log.Logger, machine Machine, domain string, here func(*compiler.App) bool) (http.Handler, error) {
+// state (here.go). answers says whether an app is the core's own code, answered in this process, and — of one it runs —
+// why it fell, "" when it did not. Either may be nil.
+func NewNative(repo, container string, logger *log.Logger, machine Machine, domain string, here func(*compiler.App) bool, answers func(id string) (is bool, fell string)) (http.Handler, error) {
 	s, err := newServer(repo, container, controlPlane(), logger)
 	if err != nil {
 		return nil, err
 	}
-	s.engineless, s.machine, s.domain, s.here = true, machine, domain, here
+	s.engineless, s.machine, s.domain, s.here, s.answers = true, machine, domain, here, answers
 	// the container is the machine's: until it answers, a clear page or refusal, never the proxy's error
 	u, _ := url.Parse(container) // newServer has refused one that does not parse
 	s.upstream = toContainer(u, logger, Absent(machine))

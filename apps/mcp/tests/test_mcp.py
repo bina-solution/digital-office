@@ -140,6 +140,74 @@ class SchemaTest(unittest.TestCase):
         self.assertNotIn("handler", json.dumps(mcp.wire_tools()))
 
 
+class WebSearchTest(unittest.TestCase):
+    """DGO-4351: web_search asks the DGO's own engine (SearXNG) and says who refused; it never answers a bare «nothing»
+    while engines refused."""
+
+    CONFIG = {"engines": [{"name": "bing", "enabled": True, "categories": ["general", "web"]},
+                          {"name": "yahoo", "enabled": True, "categories": ["general", "web"]},
+                          {"name": "duckduckgo", "enabled": True, "categories": ["general", "web"]},
+                          {"name": "currency", "enabled": False, "categories": ["general"]}]}
+
+    def _with(self, answer, config=None):
+        asked = []
+
+        def fake(method, url, *a, **k):
+            asked.append(url)
+            if url.endswith("/config"):
+                return config if config is not None else self.CONFIG
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        real = mcp.office._request
+        mcp.office._request = fake
+        mcp.office._ENGINES.update(at=0.0, names=None)
+        try:
+            return mcp.call("web_search", {"query": "ענן הכנסת", "limit": 1}, {})[0], asked
+        finally:
+            mcp.office._request = real
+
+    def test_results_come_from_the_dgos_engine_with_who_refused(self):
+        result, asked = self._with({"results": [
+            {"url": "https://knesset.cloud/", "title": "ענן הכנסת", "content": "הקולות של ישראל", "engines": ["bing"]},
+            {"url": "https://knesset.cloud/", "title": "again"}, {"url": "javascript:x", "title": "no"},
+            {"url": "https://knesset.cloud/news", "title": "חדשות"}], "unresponsive_engines": [["duckduckgo", "CAPTCHA"]]})
+        self.assertFalse(result["isError"])
+        self.assertTrue(asked[0].startswith(mcp.office.WEB_SEARCH + "/search?"))
+        self.assertIn("format=json", asked[0])
+        text = result["content"][0]["text"]
+        self.assertIn("2 result(s)", text)
+        self.assertIn("did not answer: duckduckgo: CAPTCHA", text)
+        self.assertIn("https://knesset.cloud/", text)
+        self.assertEqual(len(result["structuredContent"]["rows"]), 1, "the limit")
+
+    def test_every_engine_refusing_is_an_error_that_names_them(self):
+        result, _ = self._with({"results": [], "unresponsive_engines": [
+            ["bing", "timeout"], ["duckduckgo", "CAPTCHA"], ["yahoo", "access denied"]]})
+        self.assertTrue(result["isError"])
+        self.assertIn("every engine refused (bing: timeout; duckduckgo: CAPTCHA; yahoo: access denied)",
+                      result["content"][0]["text"])
+
+    def test_nothing_found_while_one_engine_refuses_is_an_answer_not_an_error(self):
+        result, asked = self._with({"results": [], "unresponsive_engines": [["duckduckgo", "CAPTCHA"]]})
+        self.assertFalse(result["isError"], result["content"][0]["text"])
+        self.assertIn("0 result(s)", result["content"][0]["text"])
+        self.assertIn("did not answer: duckduckgo: CAPTCHA", result["content"][0]["text"])
+        self.assertTrue(asked[-1].endswith("/config"), "the door's engines were asked")
+
+    def test_an_office_without_the_engine_says_which_app_to_bring_up(self):
+        result, _ = self._with(mcp.office.OfficeError("web-search did not answer: [Errno -2] Name does not resolve"))
+        self.assertTrue(result["isError"])
+        self.assertIn("is the app web-search up on this DGO?", result["content"][0]["text"])
+
+    def test_an_http_answer_is_said_as_itself_without_the_hint(self):
+        result, _ = self._with(mcp.office.OfficeError("GET /search → HTTP 429: too many"))
+        self.assertTrue(result["isError"])
+        self.assertIn("HTTP 429", result["content"][0]["text"])
+        self.assertNotIn("is the app web-search up", result["content"][0]["text"])
+
+
 class WriteGuardTest(unittest.TestCase):
     """The promise: a change tool refuses without `confirm`, and says what it did NOT do."""
 

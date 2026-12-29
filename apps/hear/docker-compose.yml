@@ -73,6 +73,14 @@ services:
     - SPEECH_DIARIZE_MODEL=${SPEECH_DIARIZE_MODEL:-/opt/diarize}
     - SPEECH_DEFAULT_LANGUAGE=${SPEECH_DEFAULT_LANGUAGE:-he}
     - SPEECH_PREFETCH=${SPEECH_PREFETCH:-0}
+    # WHAT IT LEARNS (DGO-4187, asr/learn.py): the recordings of a person who agreed teach the small model, at night,
+    # here. The key is only for settling two hearings into one text — text goes out, never sound; without it a clip is
+    # learned from only when both hearings nearly agree.
+    - SPEECH_LEARN=${SPEECH_LEARN:-1}
+    - SPEECH_LEARN_HOURS=${SPEECH_LEARN_HOURS:-1-6}
+    - SPEECH_LEARN_TZ=${SPEECH_LEARN_TZ:-Asia/Jerusalem}
+    - SPEECH_LEARN_WORDS=${SPEECH_LEARN_WORDS:-עזריה,קלוד,לשכה,לשכה דיגיטלית}
+    - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
     # every transcription is one bar on the event stream (flow.v1, DGO-1886): `dgo:flow:hear`, on the office
     # redis, which «כל מקביל» reads
     - REDIS_PASSWORD=${REDIS_PASSWORD:-}

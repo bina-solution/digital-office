@@ -1,0 +1,71 @@
+{
+  "id": "search",
+  "title": { "he": "חיפוש", "en": "Search" },
+  "summary": {
+    "he": "חיפוש אחד בכל מה שהיישומים של הלשכה נותנים: קבצים, מסמכים, משימות, פגישות, יומן, ישויות ואוטומציות — כל אחד רואה רק את מה שמותר לו",
+    "en": "One search over everything the DGO's apps give it: files, documents, tasks, meetings, calendar, entities and automations — each person sees only what they may"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "base",
+  "version": "0.1.0",
+  "capabilities": [
+    {
+      "name": "search",
+      "type": "protocol",
+      "interface": "search.v1",
+      "endpoint": "http://search:8080",
+      "required_ops": ["query", "sources", "reindex"]
+    }
+  ],
+  "ops": [
+    { "id": "query", "method": "GET", "path": "/api/search", "access": "read", "verb": "find", "ui": "חיפוש",
+      "summary": { "he": "חיפוש אחד בכל המקורות, בעברית כמו ב«מסמכים»: מה שמותר למי ששואל", "en": "one search over every source, Hebrew as «מסמכים» reads it: what the asker may see" } },
+    { "id": "sources", "method": "GET", "path": "/api/sources", "access": "read", "verb": "sources", "ui": "המקורות",
+      "summary": { "he": "מה כל יישום נותן לחיפוש, כמה רשומות, ומתי נקרא לאחרונה", "en": "what each app gives the search, how many records, and when it was last read" } },
+    { "id": "reindex", "method": "POST", "path": "/api/reindex", "access": "write", "verb": "reindex",
+      "summary": { "he": "קריאה מחדש של מקור עכשיו (או של כולם)", "en": "read a source again now (or all of them)" } }
+  ],
+  "use": [
+    { "capability": "identity", "strength": "wants", "after": false, "dependency": "weak",
+      "reason": "Who asks: the sign-in's /whoami (signin.py, built into the image) and the link's door for a person of a linked DGO." },
+    { "capability": "kv", "strength": "wants", "after": false, "dependency": "weak",
+      "reason": "The apps' streams (dgo:flow:<app>) say when a source changed; its own (dgo:flow:search) says what the index did." }
+  ],
+  "compose": "docker-compose.yml",
+  "routing": [
+    {
+      "host": "search",
+      "port": 8080,
+      "auth": "sso",
+      "module": {
+        "group": "עבודה וקבצים",
+        "icon": "search",
+        "embed": true,
+        "alias": "search",
+        "url": "http://search:8080",
+        "id": "search",
+        "name": "חיפוש",
+        "desc": "חיפוש אחד בקבצים, במסמכים, במשימות, בפגישות, ביומן ובאוטומציות",
+        "order": 1
+      },
+      "sso": {
+        "slug": "search",
+        "display_name": "Search",
+        "default_host": "search.localhost",
+        "base_url_env": "SEARCH_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "data": {
+    "volumes": [],
+    "paths": ["data/search/state"],
+    "on_uninstall": "purge",
+    "note": "One SQLite file, search.sqlite: the index and when each source was last read. Nothing in it is kept anywhere but in the app it came from — dropped, it is rebuilt from them, so it goes with the app."
+  },
+  "resources": { "cpus": "0.3", "memory": "160M" },
+  "health": { "structural": "auto", "probe": { "http": "http://search:8080/healthz", "interval": "30s" } },
+  "agent": { "context": "AGENT.md", "order": 5 },
+  "cli": { "alias": "search", "fallback": "cli" }
+}

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: job <id> — where one job stands, and its result (reads):  ./dgo comfyui job 20261228-001500-ab12
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"    # UTF-8 io for python, and npath (G10)
+case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+JOB="$1"; shift
+exec python3 "$(npath "${REPO_ROOT}/scripts/remote.py")" . comfyui "/api/jobs/${JOB}" -X GET "$@"

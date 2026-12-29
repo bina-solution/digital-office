@@ -42,6 +42,8 @@ services:
       - ./web/title.html:/usr/share/jitsi-meet/title.html:ro
       - ./web/welcomePageAdditionalCard.html:/usr/share/jitsi-meet/static/welcomePageAdditionalCard.html:ro
       - ./lang/main-he.json:/usr/share/jitsi-meet/lang/main-he.json:ro
+      # the DGO's language (web/nginx-custom/dgo-language.conf): the room opens in it, a switch needs no restart
+      - ../../.generated/registry:/registry:ro
     environment:
       TZ: Asia/Jerusalem
       PUBLIC_URL: https://${MEET_BASE_URL:-meet.${DEPLOYMENT_DOMAIN:-localhost}}
@@ -125,6 +127,9 @@ services:
       # …and the live captions every browser sends (web/plugin.head.html) are written down as they are
       # said, one file per meeting, read by meet-start through a door here (examplef, 2026-10-27).
       - ./prosody/mod_meet_captions.lua:/prosody-plugins-custom/mod_meet_captions.lua:ro
+      # what the modules say in the chat is said in the DGO's language, read from its one file
+      - ./prosody/meet_language.lib.lua:/prosody-plugins-custom/meet_language.lib.lua:ro
+      - ../../.generated/registry:/registry:ro
     environment:
       TZ: Asia/Jerusalem
       PUBLIC_URL: https://${MEET_BASE_URL:-meet.${DEPLOYMENT_DOMAIN:-localhost}}

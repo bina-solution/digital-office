@@ -368,7 +368,7 @@ def _read_places(path: str) -> list[dict]:
                 if top is not None and any(r is not run and 0 <= r["b"] - top < 12 and r["r"] > x0 and r["l"] < x1
                                            and _label(r)[0] for r in runs):
                     continue
-                # the label is the first LABEL printed under its line: a second line under a label («ע.מ. 300000015»
+                # the label is the first LABEL printed under its line: a second line under a label («ע.מ. 300000023»
                 # under «חתימה») is that label's, not the line's. Other words between are no matter: a company's name
                 # printed under the line, then «חתימה וחותמת» (round 6)
                 if any(r is not run and r["t"] < y and r["b"] > run["t"] - 1 and _label(r)[0]

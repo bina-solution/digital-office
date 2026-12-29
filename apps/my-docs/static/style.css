@@ -613,14 +613,8 @@ body:has(#editor:not(.hidden)) #drawer{display:none}
 .dp-tl span:not(.dp-dot){min-width:0;overflow-wrap:anywhere}
 .dp-tl small{color:var(--muted);font-size:12px;white-space:nowrap}
 
-/* ── «מסמכים»: SENDING A LINK (send-sheet.js, DGO-2169) — WhatsApp first; a sheet from the bottom on a phone ─────── */
-.ss-scrim{position:fixed;inset:0;z-index:90;background:var(--scrim);display:flex;align-items:center;justify-content:center;
-  padding:16px;opacity:0;transition:opacity .15s}
-.ss-scrim.on{opacity:1}
-.ss{width:min(480px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--surface);color:var(--ink);border-radius:16px;
-  box-shadow:var(--shadow-lg);padding:14px 18px 18px;display:flex;flex-direction:column;gap:12px;outline:0}
-.ss-grab{display:none;width:40px;height:5px;border-radius:3px;background:var(--line);align-self:center}
-.ss h2{margin:0;font-size:18px}
+/* ── «מסמכים»: SENDING A LINK (send-sheet.js, DGO-2169) — WhatsApp first, in the platform's one sheet (.bs) ─────── */
+.ss-box{--bs-z:90}
 .ss-note{margin:0;color:var(--muted);font-size:13.5px;line-height:1.55}
 .ss-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-size:13.5px}
 .ss-facts dt{color:var(--muted)}.ss-facts dd{margin:0}
@@ -634,10 +628,4 @@ body:has(#editor:not(.hidden)) #drawer{display:none}
 .ss-wa{border-color:var(--olive-line);background:var(--olive-soft)}
 .ss-wa .ss-ic{background:var(--olive);color:var(--olive-ink)}
 .ss-link{border:1px solid var(--line);background:var(--surface-2);color:var(--muted);border-radius:8px;padding:8px 10px;font-size:12px;width:100%}
-.ss-foot{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-@media (max-width:720px){
-  .ss-scrim{align-items:flex-end;padding:0}
-  .ss{width:100%;border-radius:20px 20px 0 0;padding-bottom:calc(18px + env(safe-area-inset-bottom,0px));max-height:90vh}
-  .ss-grab{display:block}
-}
-@media (prefers-reduced-motion:reduce){.ss-scrim{transition:none}}
+.ss-foot{justify-content:center}.ss-foot a{text-decoration:none;border-radius:10px}

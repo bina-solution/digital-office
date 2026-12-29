@@ -27,6 +27,17 @@ SECURITY_TELEGRAM_CHAT, when set, IS the chat and nothing binds (a private chat 
 Who may approve: anyone in the control group — the group is the boundary the owner drew («ויוכלו
 לאשר שם»). A tap counts only on a message in that chat, and the message then says who tapped.
 
+THE GROUP'S BOT, LENT (DGO-2619). While the slot is empty, `token_source` may answer the bot of the office's
+own group instead (its group app's): (token, LENT, {"id", "title"}). This app then only SENDS with it,
+into that group: the group already has the one reader Telegram allows a bot (the group's relay polls
+getUpdates), and a second poll here would take the group's messages from it. So a lent bot never polls,
+binds or pairs; its buttons carry `sec:` before their data, and the relay hands each tap whose data starts
+so to this app (POST /callback → `tap`), which acts on it only once Telegram has taken its answer — a tap
+id Telegram never issued is refused there. Its words keep the group's rules (the relay's one exit,
+DGO-3340): no emoji, a right-to-left mark before a Hebrew line that opens in Latin, and silent (no ring)
+while `quiet()` says so — the office's Shabbat clock. A group of this app's own bound before is kept: once
+the slot is filled, it is the way again, unchanged.
+
 The token is in every request's URL, so no URL and no request is ever logged or put in an error.
 """
 from __future__ import annotations
@@ -51,6 +62,29 @@ PAIR_TTL = 1800          # seconds a pairing code lives
 PAIR_TRIES = 5           # wrong codes from one group before the bot leaves it
 PAIR_RE = re.compile(r"^/pair(?:@\w+)?\s+(\d{6})\s*$")
 PENDING_MAX = 5          # groups waiting for a code at once; a sixth add is left at once
+#: where a token comes from when it is the group's bot, lent (the module's docstring), and the mark its buttons carry
+LENT = "group"
+SEC = "sec:"
+#: the group's words rules, as the group relay's one exit keeps them (its EMOJI and rtl_lines)
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⬅-⭕↩↪️‍⃣]")
+_EMOJI_AND_ITS_SPACE = re.compile("(?:[\U0001F000-\U0001FAFF☀-➿⬅-⭕↩↪️‍⃣])+[ \t]?")
+_HEBREW = re.compile(r"[֐-׿]")
+_STRONG = re.compile(r"[A-Za-z֐-׿]")
+RLM = "‏"
+
+
+def group_words(text: str) -> str:
+    """`text` as the DGO's group takes words: each emoji gone with the space it leaves, and a right-to-left mark
+    before a Hebrew line whose first letter is Latin («Plano · ארצות הברית» would read left to right)."""
+    out = []
+    for ln in str(text).split("\n"):
+        if _EMOJI.search(ln):
+            ln = _EMOJI_AND_ITS_SPACE.sub("", ln).rstrip(" \t")
+        first = _STRONG.search(ln)
+        if first and not _HEBREW.match(first.group(0)) and _HEBREW.search(ln) and not ln.startswith(RLM):
+            ln = RLM + ln
+        out.append(ln)
+    return "\n".join(out)
 
 
 def _title(chat: dict) -> str:
@@ -77,13 +111,17 @@ def who(u: dict) -> str:
 
 
 class Bot:
-    def __init__(self, store, token_source, chat_env: str = "", say=None, api: str = API):
+    def __init__(self, store, token_source, chat_env: str = "", say=None, api: str = API, quiet=None):
         self.store = store
-        self.token_source = token_source          # () -> (token, where) | None when it cannot be asked
+        # () -> (token, where) | (token, LENT, {"id", "title"}) for the group's bot | None when it cannot be asked
+        self.token_source = token_source
         self.chat_env = (chat_env or "").strip()
         self.say = say or (lambda level, title, body="", en=None: None)   # en: the English twin (DGO-3313)
         self.api = api
+        self.quiet = quiet or (lambda: False)     # () -> True while the group's words go out silent (Shabbat)
+        self.words = lambda text: text            # the office's language (app.py: english.py in an English office)
         self.lock = threading.Lock()
+        self.lent: dict = {}                      # the group a lent bot speaks in: {} = the token is this app's own
         self.token, self.token_from = "", ""
         self.me: dict = {}                        # getMe for the current token: {} = not known to work
         self.error = ""
@@ -95,6 +133,12 @@ class Bot:
         tok = self.token if token is None else token
         if not tok:
             raise TgError("no token")
+        if isinstance(payload.get("text"), str):
+            payload = {**payload, "text": self.words(payload["text"])}
+        rows = (payload.get("reply_markup") or {}).get("inline_keyboard")
+        if rows:
+            payload = {**payload, "reply_markup": {"inline_keyboard": [
+                [{**b, "text": self.words(b.get("text") or "")} for b in row] for row in rows]}}
         req = urllib.request.Request(f"{self.api}{tok}/{method}", data=json.dumps(payload).encode(),
                                      method="POST", headers={"Content-Type": "application/json"})
         try:
@@ -114,10 +158,14 @@ class Bot:
         got = self.token_source()
         if got is None:                           # the plane did not answer: keep what we have
             return
-        tok, where = got
+        tok, where = got[0], got[1]
         tok = (tok or "").strip()
+        lent = got[2] if len(got) > 2 and where == LENT and isinstance(got[2], dict) and got[2].get("id") else {}
+        if where == LENT and not lent:
+            tok = ""                              # the group's bot with no group chosen: nowhere to say anything
         with self.lock:
-            changed = tok != self.token
+            changed = tok != self.token or bool(lent) != bool(self.lent)
+            self.lent = {"id": lent["id"], "title": str(lent.get("title") or ""), "by": LENT} if lent else {}
             if changed:
                 self.token, self.token_from, self.me, self.error = tok, where, {}, ""
                 self.offset = 0
@@ -150,6 +198,20 @@ class Bot:
         if tok != self.token:
             return
         self.me, self.error = me, ""
+        if self.lent:
+            # the group's bot: its group is the group's own choice, and this app's own (tg_group) is kept untouched for
+            # the day its slot is filled — a lent bot's other id must never release it (the rebinding below)
+            g = self.lent
+            if self.store.get("tg_said") != f"lent:{me.get('id')}:{g['id']}":
+                self.store.put("tg_said", f"lent:{me.get('id')}:{g['id']}")
+                self.say("info", f"בקשות האישור יוצאות לקבוצה «{_title(g)}» דרך הבוט שלה @{me.get('username')}",
+                         "למשבצת של בוט האבטחה אין טוקן, אז הלשכה שולחת דרך הבוט של הקבוצה; כפתור «אשר» בקבוצה "
+                         "מאשר את הכתובת. בוט משלה: ממלאים את המשבצת security-telegram-bot-token.",
+                         en=(f"Approval requests go to the group «{_title(g)}» through its bot @{me.get('username')}",
+                             "The security bot's slot has no token, so the DGO sends through the group's bot; "
+                             "«Approve» in the group approves the address. A bot of its own: fill the slot "
+                             "security-telegram-bot-token."))
+            return
         # A group bound by ANOTHER bot is not this one's: a new bot (a new token from @BotFather) would find
         # every group it joins «already served» and could never be paired (the second reader of v040-103).
         # A group bound before the bot's id was kept (Exampleu's) is taken as this bot's.
@@ -176,6 +238,8 @@ class Bot:
 
     # ── the control group ─────────────────────────────────────────────────────────────────────────
     def chat(self) -> dict:
+        if self.lent:
+            return self.lent                      # the group's bot speaks in the group's own chat, and nowhere else
         if self.chat_env:
             return {"id": self.chat_env, "title": "", "by": "SECURITY_TELEGRAM_CHAT"}
         g = self.store.get("tg_group") or {}
@@ -189,9 +253,18 @@ class Bot:
         g = self.chat()
         if not (self.token and self.me and g):
             return None
+        if self.lent:
+            # the group's bot: the group's words rules, and the buttons marked for the relay to hand back (SEC). The
+            # DGO's language first: a sentence is known by its emoji too
+            text = group_words(self.words(text))
+            buttons = [[{**b, "text": group_words(self.words(b.get("text") or "")),
+                         **({"callback_data": SEC + str(b["callback_data"])} if b.get("callback_data") else {})}
+                        for b in row] for row in buttons or []] or None
         p = {"chat_id": g["id"], "text": text[:4000], "disable_web_page_preview": True}
         if buttons:
             p["reply_markup"] = {"inline_keyboard": buttons}
+        if self.lent and self._quiet():
+            p["disable_notification"] = True      # inside Shabbat nothing rings unasked (the group's rule)
         try:
             m = self.call("sendMessage", p)
         except TgError as e:
@@ -336,7 +409,16 @@ class Bot:
                  en=(f"The Telegram bot was removed from the control group {g.get('title') or g.get('id')}",
                      f"By {by}. Attempts to get in go back to phone notices until the bot is added to a group."))
 
+    def _quiet(self) -> bool:
+        try:
+            return bool(self.quiet())
+        except Exception:                         # noqa: BLE001 — a clock that cannot say is not Shabbat
+            return False
+
     def _moved(self, g: dict, new_id) -> None:
+        if self.lent:
+            self.lent = {**self.lent, "id": new_id}    # the group's own choice follows by itself (the relay's reader)
+            return
         if self.chat_env:
             return
         self.store.put("tg_group", {**g, "id": new_id})
@@ -399,8 +481,9 @@ class Bot:
     def poll(self, on_tap, on_text=None) -> bool:
         """One long poll (outbound only, so it works while the office is closed to everyone). False when
         there is nothing to poll with — the caller waits. `on_text(text, who, message_id)` hears what
-        the control group says to the bot (`addressed`)."""
-        if not (self.token and self.me):
+        the control group says to the bot (`addressed`). Never a lent bot: its one reader is the group's relay,
+        and its taps come from there (`tap`)."""
+        if not (self.token and self.me) or self.lent:
             return False
         tok = self.token
         try:
@@ -473,6 +556,38 @@ class Bot:
             self.call("sendMessage", {"chat_id": chat["id"],
                                       "text": "שלום, אני הבוט של הלשכה. כדי שאעבוד מצרפים אותי לקבוצת השליטה והבקרה."})
 
+    def tap(self, cq: dict, on_tap) -> str:
+        """A tap on one of this app's buttons in the group, handed on by the group's relay — the lent bot's one
+        reader (botsource.py: data starting with SEC). → "" when it was acted on, else why not, in a word: «not-lent»
+        (the bot is this app's own now: its taps reach `poll`), «not-ours» (no SEC), «elsewhere» (not the group's
+        chat), «unconfirmed» (Telegram refused its answer: an id it never issued, or a tap too old), «unknown» (a
+        button this app never sent, or an address not asked about). Telegram is answered FIRST, so what the network
+        hands here is acted on only once Telegram says the tap is real — with no words: what was decided is said on
+        the message itself, and a tap that decided nothing leaves it as it was (never a «received» that did not)."""
+        data = str((cq or {}).get("data") or "")
+        if not (self.lent and self.token and self.me):
+            return "not-lent"
+        if not data.startswith(SEC):
+            return "not-ours"
+        msg = cq.get("message") or {}
+        g = self.chat()
+        if str((msg.get("chat") or {}).get("id")) != str(g.get("id")):
+            return "elsewhere"
+        try:
+            self.call("answerCallbackQuery", {"callback_query_id": str(cq.get("id") or "")})
+        except TgError:
+            return "unconfirmed"
+        verb, _, arg = data[len(SEC):].partition(":")
+        said = on_tap(verb, arg, who(cq.get("from") or {}))
+        if not said:
+            return "unknown"
+        try:
+            self._decided(g, msg, said)
+        except (TgError, urllib.error.URLError, OSError, ValueError) as e:
+            # decided already (the address is approved): only the message's words did not change — said, never a failure
+            self.say("note", "האישור נרשם, אבל ההודעה בקבוצה לא עודכנה", f"{said[:120]} — טלגרם: {str(e)[:120]}")
+        return ""
+
     def _tap(self, cq: dict, on_tap) -> None:
         msg = cq.get("message") or {}
         g = self.chat()
@@ -485,14 +600,19 @@ class Bot:
             self.call("answerCallbackQuery", {"callback_query_id": cq.get("id"), "text": "?"})
             return
         self.call("answerCallbackQuery", {"callback_query_id": cq.get("id"), "text": said[:190]})
+        self._decided(g, msg, said)
+
+    def _decided(self, g: dict, msg: dict, said: str) -> None:
         # the buttons go and the answer stays on the message, so the group sees who decided
+        text = self.words(f"{msg.get('text') or ''}\n\n{said}")
         self.call("editMessageText", {"chat_id": g["id"], "message_id": msg.get("message_id"),
-                                      "text": f"{msg.get('text') or ''}\n\n{said}"[:4000],
+                                      "text": (group_words(text) if self.lent else text)[:4000],
                                       "disable_web_page_preview": True})
 
     def health(self) -> dict:
         g = self.chat()
-        return {"token": bool(self.token), "from": self.token_from, "bot": self.me.get("username") or "",
+        return {"token": bool(self.token), "from": self.token_from, "lent": bool(self.lent),
+                "bot": self.me.get("username") or "",
                 "group": {"title": g.get("title") or "", "by": g.get("by") or "", "at": g.get("at")} if g else None,
                 "ready": self.ready(), "error": self.error, "polled_at": self.polled_at,
                 "pending": [{"title": p.get("title") or "", "by": p.get("by") or "", "at": p.get("at")}

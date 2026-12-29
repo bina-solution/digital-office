@@ -49,7 +49,7 @@ KINDS = {
     "link": ("task.linked", "{ref} קושר לפריטים", ""),
 }
 #: the flags of `tasks` that take a value (hooks/tasks reads the same list for `comment`)
-VALUED = {"--project", "--assignee", "--state", "--comment", "--as", "--name", "--priority"}
+VALUED = {"--project", "--assignee", "--state", "--comment", "--as", "--name", "--priority", "--module", "--due"}
 
 
 def split(args: list[str]) -> tuple[list[str], dict[str, str]]:

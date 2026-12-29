@@ -96,6 +96,7 @@ class Store:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         self.path = path
         self.lock = threading.RLock()
+        self.words = lambda text: text            # the stream's language (app.py: english.py in an English office)
         self._told: dict = {}                                        # (kind, title) → when it was last told
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
@@ -468,7 +469,7 @@ class Store:
             self._told[(kind, title)] = now
             if len(self._told) > 2000:
                 self._told.clear()
-            flowpub.emit("security", f"{kind}.{level}", title,
+            flowpub.emit("security", f"{kind}.{level}", self.words(title),
                          data={"kind": kind, "level": level, **({"ip": ip} if ip else {}), **({"ref": ref} if ref else {})})
 
     # ── the host itself ──────────────────────────────────────────────────────────────────────────

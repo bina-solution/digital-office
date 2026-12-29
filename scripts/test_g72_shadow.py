@@ -6,7 +6,7 @@ decides nothing (scripts/ci/g72-shadow.sh; DGO-2582, plans/ci-wheel.yaml wci-203
 
 A throwaway checkout holds G72 (plane-tests-lint.py, for its discovery), the script and three tests; the last green is
 its first commit, HEAD its second. `dgo` is a stub on DGO_BIN that answers what it is told, so what is held here is the
-script's own reading, never the selector's (internal/ci units_test.go holds that):
+script's own reading, never the selector's (apps/ci/core units_test.go holds that):
   * EVERY record kept is the input, newest first — not the last green's alone, which the line had none of for days
     (2026-12-10) — and the why says how many were made with this Python, or which Pythons the store holds instead;
   * the selection is printed with the seconds it would have cost; a red outside it is a MISS, a red inside it is not;

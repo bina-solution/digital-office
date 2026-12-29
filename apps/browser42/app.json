@@ -92,7 +92,7 @@
     "connection_providers": [
       {
         "id": "browser42-login-facebook",
-        "title": "Facebook login — the office browser signs in with this",
+        "title": "Facebook login — the DGO's browser signs in with this",
         "title_he": "כניסה לפייסבוק — הדפדפן של הלשכה מתחבר עם זה",
         "kind": "password",
         "env": "BROWSER42_LOGIN_FACEBOOK_PASSWORD",
@@ -108,7 +108,7 @@
       },
       {
         "id": "browser42-totp-facebook",
-        "title": "Facebook one-time code (TOTP) — the office browser passes the second step by itself",
+        "title": "Facebook one-time code (TOTP) — the DGO's browser passes the second step by itself",
         "title_he": "קוד חד-פעמי לפייסבוק (TOTP) — הדפדפן של הלשכה עובר את השלב השני לבד",
         "kind": "totp",
         "env": "BROWSER42_LOGIN_FACEBOOK_TOTP",
@@ -120,7 +120,7 @@
       },
       {
         "id": "browser42-login-google",
-        "title": "Google — the office's main account; the office browser signs in with it",
+        "title": "Google — the DGO's main account; the DGO's browser signs in with it",
         "title_he": "חשבון Google הראשי של הלשכה",
         "kind": "password",
         "pillar": "app-password",
@@ -143,9 +143,9 @@
         ],
         "pin": true,
         "purpose_he": "הדפדפן של הלשכה נכנס איתו ל-Google בעצמו, והסוכן עובד ב-Google בחיבור הזה בלי שהסיסמה נמסרת לו.",
-        "purpose_en": "The office browser signs in to Google with it by itself, and Azaria works in Google through this sign-in without ever being given the password.",
+        "purpose_en": "The DGO's browser signs in to Google with it by itself, and Azaria works in Google through this sign-in without ever being given the password.",
         "about_he": "הסיסמה נשמרת בכספת של הלשכה ונמסרת רק לרכיב שמקליד אותה בדף הכניסה של Google. היא לא נשמרת במנהל הסיסמאות של הדפדפן. אם Google יבקש אישור נוסף, צריך לאשר אותו פעם אחת בדפדפן של הלשכה.",
-        "about_en": "The password is kept in the office vault and handed only to the part that types it on the Google sign-in page. It is not saved in the browser password manager. If Google asks for another confirmation, confirm it once in the office browser.",
+        "about_en": "The password is kept in the DGO's vault and handed only to the part that types it on the Google sign-in page. It is not saved in the browser password manager. If Google asks for another confirmation, confirm it once in the DGO's browser.",
         "probe": {
           "type": "present"
         },

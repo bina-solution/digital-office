@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {"run": "test_archive_paths.py", "he": "אי אפשר להוריד קובץ מחוץ לארכיון"},
+    {"run": "test_backup_flow.py", "he": "גיבוי מופיע כשורה אחת עם הספירה שלו"},
+    {"run": "test_backup_run.py", "he": "גיבוי נשמר בשלמותו"},
+    {"run": "test_binds.py", "he": "כל תיקיית נתונים מזוהה בשמה"},
+    {"run": "test_herd_store.py", "he": "גיבוי של לשכה מקושרת מגיע למקומו"},
+    {"run": "test_inventory_volumes.py", "he": "כל מאגר נתונים במחשב מופיע ברשימה"},
+    {"run": "test_mirror.py", "he": "גיבוי של לקוח נמשך בלי לשנות אצלו דבר"},
+    {"run": "test_pull.py", "he": "העתקה בין לשכות ממשיכה מהמקום שבו נעצרה"},
+    {"run": "test_restic_store.py", "he": "אפשר לגבות גם אל «קבצים»"}
+  ]
+}

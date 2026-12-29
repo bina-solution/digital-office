@@ -107,7 +107,10 @@ LAYER0 = ["dgo", "scripts/lib.sh", "scripts/dc", "scripts/onboarding", "scripts/
 # what a stacked profile stops (processes that cannot signal each other). The same word, the same item.
 # 2026-12-24: a fifth — `computers` is apps/computers, and `dgo help` opens with the product's one sentence as
 # context/dgo/the-idea.md gives it («on the computers you own or rent»): the word, quoted on purpose. The same item.
+# 2026-12-28: a sixth — `search` is apps/search (DGO-4127), and `dgo help` names the verb `dgo n8n code search`,
+# which looks up n8n's own node schemas: the word, never the app. The same item.
 DEBT = [
+    ("dgo", "dgo n8n code validate|info|search|docs <args>", "DGO-1754"),
     ("dgo", "alone and securely, on the computers you own or rent", "DGO-1754"),
     ("dgo", "so a container's processes cannot signal each", "DGO-1754"),
     # …and hp-dgo's AppArmor probe (DGO-1604) keeps the signal it measured in a variable named `signal`

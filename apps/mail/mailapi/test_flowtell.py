@@ -17,7 +17,7 @@ spec = importlib.util.spec_from_file_location("flowtell_under_test", os.path.joi
 ft = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ft)
 
-BODY = {"to": ["person44@example.com", "person45@example.com"], "cc": "person46@example.com; ", "bcc": "", "subject": "חוזה סודי",
+BODY = {"to": ["person49@example.com", "person50@example.com"], "cc": "person51@example.com; ", "bcc": "", "subject": "חוזה סודי",
         "body_text": "המחיר הוא", "attachments": [{"filename": "חוזה.pdf", "content": "…"}]}
 
 

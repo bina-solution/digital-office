@@ -415,24 +415,19 @@ bdi{unicode-bidi:isolate}
 /* ── compose ────────────────────────────────────────────────────────────────────────────────────
    The compose WINDOW — the button that opens it is the menu's own primary action. Reply / reply-all
    / forward in the reader open the same window with prefills. */
-.mlc-ov{position:fixed;inset:0;background:var(--scrim);z-index:10000;display:flex;
-  align-items:flex-end;justify-content:flex-start;padding-inline-start:24px}
-.mlc-win{background:var(--surface);width:min(540px,94vw);border-radius:14px 14px 0 0;
-  box-shadow:var(--shadow-lg);overflow:hidden;display:flex;flex-direction:column;max-height:80vh}
-/* on a phone it is a sheet the width of the screen: inset from one side only, it left a strip of the
-   list showing beside it */
-@media (max-width:640px){.mlc-ov{padding-inline-start:0}.mlc-win{width:100%}}
-.mlc-h{background:var(--olive);color:var(--olive-ink);padding:11px 16px;font-size:13px;font-weight:600;
-  display:flex;justify-content:space-between;align-items:center}
-.mlc-h button{background:none;border:none;color:inherit;cursor:pointer;font-size:16px;opacity:.8;display:inline-flex}
-.mlc-h button:hover{opacity:1}
-.mlc-b{padding:6px 16px 14px;overflow:auto}
+.mlc-ov{--bs-z:10000}
+.mlc-win .bs-body{gap:0;padding-top:0}
+/* where there is room it stands at the screen's foot, beside the list and not over its middle: a person writes with
+   the mail he answers in sight */
+@media (min-width:761px) and (hover:hover) and (pointer:fine){
+  .mlc-ov .bs-scrim{justify-content:flex-end;align-items:flex-start;padding:0;padding-inline-start:24px}
+  .mlc-ov .bs{width:min(540px,94vw);border-radius:16px 16px 0 0;max-height:80vh}
+  .mlc-ov .bs-foot{border-radius:0}}
 .mlc-f{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:9px 2px}
 .mlc-f label{font-size:12px;color:var(--muted);min-width:52px}
 .mlc-f input{flex:1;border:none;outline:none;font:inherit;font-size:14px;background:transparent;color:var(--ink)}
 .mlc-body{width:100%;min-height:190px;border:none;outline:none;resize:vertical;font:inherit;font-size:14px;
   padding:12px 2px;color:var(--ink);background:transparent}
-.mlc-foot{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--line)}
 .mlc-send{background:var(--accent);color:var(--accent-ink);border:none;border-radius:var(--radius-pill);padding:9px 22px;
   font:inherit;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:7px}
 .mlc-send:hover:not(:disabled){background:var(--accent-d)}
@@ -440,9 +435,7 @@ bdi{unicode-bidi:isolate}
 /* the office's notice is said in the corner «שליחה» is in: while the sheet is open it sits above the foot
    (which is 60px under a cursor and 68px under a thumb — see below) */
 body:has(.mlc-ov) #bina-tell{inset-block-end:76px}
-/* a 25x21 close button is fine for a cursor and a coin-toss for a thumb */
-@media (pointer:coarse){.mlc-h button{padding:10px 12px;font-size:20px}
-  .mlc-send{padding:13px 26px}.mlc-f{padding:13px 2px}}
+@media (pointer:coarse){.mlc-send{padding:13px 26px}.mlc-f{padding:13px 2px}}
 /* the scroll region, the section headings, the "show more" row, the pinned footer and the user
    line are the COMPONENT's (.bnv-scroll / .bnv-ghead / .bnv-more / .bnv-foot), so none of them is
    styled here — that is what keeps this menu and the ten others the same object. */
@@ -1628,9 +1621,11 @@ textarea.org-rule{min-height:64px;resize:vertical;line-height:1.55;white-space:p
   display:none;position:fixed;z-index:56;
   inset-block-end:calc(12px + env(safe-area-inset-bottom, 0px));inset-inline-start:12px;
   width:48px;height:48px;border-radius:50%;
-  background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--elev-2);
+  background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow);
 }
 @media (max-width:599px){ html.bnv-float .bnv-burger.is-float{display:inline-flex} }
+/* The open menu covers it. Before Chromium 129 it lay over the menu's own last row and took that row's touch. */
+html:has(.bnv.is-open) .bnv-burger.is-float{opacity:0;pointer-events:none}
 /* …and the ROOM it takes. A pane that scrolls to the frame's foot ends its last row under the button unless it
    leaves this below it while the button stands there (mail's reader: «הדפס» lay under it, DGO-2170) — so such a
    pane pads its end by `var(--bnv-float-room, 0px)`, which is nothing wherever the button is not drawn. */
@@ -1956,6 +1951,28 @@ var BinaNav = (function () {
     if (cls) n.className = cls;
     if (html != null) n.innerHTML = html;
     return n;
+  }
+
+  /** The veil under the open drawer lies in the menu's own container, not on the page's body. Before Chromium 129 (and
+   *  a phone's WebView is often older) `container-type` made a stacking context of that container, so a veil on the body
+   *  lay OVER the menu: it was grey, and a touch on a row only shut it — the app store could not be reached. */
+  function veil(scrim, menu) {
+    var home = (typeof menu.closest === "function" && menu.closest(".bnv-host")) || document.body || document.documentElement;
+    if (scrim.parentElement !== home) home.appendChild(scrim);
+    return scrim;
+  }
+
+  /** …and both are on the window. The same engines lay `position:fixed` out from that container, so on a page that is
+   *  scrolled the menu opened above the window, out of sight. Where that is so, it is put back by what it is off. */
+  function onWindow(menu, scrim) {
+    [menu, scrim].forEach(function (part) {
+      if (!part || !part.style || typeof part.getBoundingClientRect !== "function") return;
+      part.style.top = part.style.bottom = part.style.height = "";
+      if (!part.classList.contains("is-open")) return;
+      var off = part.getBoundingClientRect().top;
+      if (!off || typeof window === "undefined") return;
+      part.style.top = -off + "px"; part.style.bottom = "auto"; part.style.height = window.innerHeight + "px";
+    });
   }
 
   /** A line of the brand row. It is one line, cut where it does not fit — and it reads the way its own
@@ -2384,13 +2401,12 @@ var BinaNav = (function () {
     // 5. the drawer: a scrim, the toggles, Escape — all owned here, none of it in the app
     var scrim = null;
     function ensureScrim() {
-      if (scrim) return scrim;
+      if (scrim) return veil(scrim, root);
       scrim = el("button", "bnv-scrim");
       scrim.type = "button";
       scrim.setAttribute("aria-label", ctx.labels.less === LABELS.less ? LABELS.close : "close");
       scrim.addEventListener("click", function () { api.close(); });
-      document.body.appendChild(scrim);
-      return scrim;
+      return veil(scrim, root);
     }
     if (document.body) ensureScrim();
 
@@ -2514,6 +2530,7 @@ var BinaNav = (function () {
       open: function () {
         ensureScrim().classList.add("is-open");
         root.classList.add("is-open");
+        onWindow(root, scrim);
         document.querySelectorAll("[data-nav-toggle]").forEach(function (t) {
           t.setAttribute("aria-expanded", "true");
         });
@@ -2522,6 +2539,7 @@ var BinaNav = (function () {
       close: function () {
         if (scrim) scrim.classList.remove("is-open");
         root.classList.remove("is-open");
+        onWindow(root, scrim);
         document.querySelectorAll("[data-nav-toggle]").forEach(function (t) {
           t.setAttribute("aria-expanded", "false");
         });
@@ -2644,9 +2662,9 @@ var BinaNav = (function () {
           scrim = el("button", "bnv-scrim");
           scrim.type = "button";
           scrim.setAttribute("aria-label", LABELS.close);
-          (doc.body || doc.documentElement).appendChild(scrim);
         }
-        var shut = function () { menu.classList.remove("is-open"); scrim.classList.remove("is-open"); };
+        veil(scrim, menu);
+        var shut = function () { menu.classList.remove("is-open"); scrim.classList.remove("is-open"); onWindow(menu, scrim); };
         scrim.addEventListener("click", shut);
         menu.addEventListener("click", function (ev) {
           var row = ev.target && ev.target.closest && ev.target.closest(".bnv-item");
@@ -2682,7 +2700,7 @@ var BinaNav = (function () {
             if (menu.classList.contains("is-open")) { shut(); return; }
             if (nameShown()) { setRail(true); return; }
             if (menu.classList.contains("is-rail")) setRail(false);
-            if (!nameShown()) { menu.classList.add("is-open"); scrim.classList.add("is-open"); }
+            if (!nameShown()) { menu.classList.add("is-open"); veil(scrim, menu).classList.add("is-open"); onWindow(menu, scrim); }
           });
           mhead.appendChild(cbtn);
         }
@@ -2691,7 +2709,8 @@ var BinaNav = (function () {
           wayIn(doc, function () {
             var open = !menu.classList.contains("is-open");
             menu.classList.toggle("is-open", open);
-            scrim.classList.toggle("is-open", open);
+            veil(scrim, menu).classList.toggle("is-open", open);
+            onWindow(menu, scrim);
             return open;
           });
         }

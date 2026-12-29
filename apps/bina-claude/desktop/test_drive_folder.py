@@ -28,6 +28,7 @@ os.environ["HOME"] = tempfile.mkdtemp()
 _loader = importlib.machinery.SourceFileLoader("drive", str(Path(__file__).with_name("drive")))
 drive = importlib.util.module_from_spec(importlib.util.spec_from_loader("drive", _loader))
 _loader.exec_module(drive)
+drive.held_by_start, drive.note_sent, drive.unsent = lambda: None, lambda pos: None, lambda: None   # (the hold on a start sent: test_drive_sent)
 ORIGINAL = {k: getattr(drive, k) for k in ("records", "delivered_link", "fill", "tree", "enter", "take_back", "mode_first",
                                              "shown_session", "said", "transcript", "time", "OFFICE")}
 TEXT = "היי"

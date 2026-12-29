@@ -184,6 +184,19 @@ class FileTests(unittest.TestCase):
         self.assertEqual(r.sets[-1][3:], ("EX", str(30 * 86400)), "its own key expires with the desk's 30 days")
         self.assertNotIn("big", json.dumps(r.xadds), "the file id stays off the stream")
 
+    def test_every_photo_of_an_album_is_kept_and_none_of_their_ids_is_on_the_stream(self):
+        """DGO-4518 (2026-12-27): three sheets in one album, one kept — the client was asked to send two again."""
+        r = FakeRedis()
+        ups = [{"update_id": 70 + i, "message": msg(305 + i, text=None, media_group_id="g1",
+                                                    photo=[{"file_id": "sheet%d" % i, "file_size": 9000 + i}])}
+               for i in range(3)]
+        src = source(r, replies={"getUpdates": ups, "getMe": {"id": 7, "username": "b"}})
+        self.assertEqual(src.poll_once(), "ok")
+        self.assertEqual(len(r.xadds), 1, "one album is still one event")
+        for i in range(3):
+            self.assertEqual(json.loads(r.kv["%s%s:%d" % (botsource.FILE_KEY, GROUP, 305 + i)])["file_id"], "sheet%d" % i)
+        self.assertNotIn("sheet", json.dumps(r.xadds), "the file ids stay off the stream")
+
     def test_a_document_keeps_its_name_and_type_and_text_or_a_location_keeps_nothing(self):
         r = FakeRedis()
         botsource.keep_file(r, msg(41, document={"file_id": "d1", "file_name": "a.pdf", "mime_type": "application/pdf"}))
@@ -725,6 +738,129 @@ class OnePublisherTests(unittest.TestCase):
         with mock.patch.object(desk, "_publisher", lambda: Old()):
             with self.assertRaisesRegex(RuntimeError, "restart azaria-group-relay"):
                 botsource.publish(FakeRedis(), "message.new", "t", {"x": 1})
+
+
+class SecurityTapTests(unittest.TestCase):
+    """DGO-2619: while security's own bot slot is empty it SENDS its approvals into the group with this bot and never
+    polls it — this reader is the bot's one (a second getUpdates would take the group's messages). So a tap in the group
+    on a button whose data starts with «sec:» is handed to security on the office network, as Telegram gave it, and no
+    other tap and no message ever is."""
+
+    def tap(self, data="sec:ok:192.0.2.20", chat=None, mid=5):
+        return {"update_id": 30, "callback_query": {"id": "4382", "data": data, "from": PERSON,
+                                                    "message": {"message_id": mid, "chat": chat or CHAT,
+                                                                "text": "בקשת אישור לשער הכתובות"}}}
+
+    def handed(self, *updates):
+        r, got = FakeRedis(), []
+        src = source(r)
+        src.on_sec = got.append
+        for u in updates:
+            src.handle(r, u)
+        return r, got
+
+    def test_a_sec_tap_in_the_group_is_handed_to_security_as_telegram_gave_it_and_still_on_the_stream(self):
+        r, got = self.handed(self.tap())
+        self.assertEqual(len(got), 1)
+        self.assertEqual((got[0]["id"], got[0]["data"], got[0]["message"]["message_id"]), ("4382", "sec:ok:192.0.2.20", 5))
+        self.assertEqual([f["type"] for _, f in r.xadds], ["bot.update"])          # its record on the stream, as before
+
+    def test_no_other_tap_no_other_chat_and_no_message_is_handed_on(self):
+        _, got = self.handed(self.tap(data="ok:192.0.2.20"),                       # security's own bot's button shape
+                             self.tap(data="azr 3381 claude-opus"),                # the relay's route button
+                             self.tap(chat={"id": -5000000001, "title": "x", "type": "group"}),   # sec:, another chat
+                             {"update_id": 31, "message": msg(70, text="sec:ok:192.0.2.20")},
+                             {"update_id": 32, "my_chat_member": {"chat": CHAT, "from": PERSON,
+                                                                  "new_chat_member": {"status": "member"}}})
+        self.assertEqual(got, [])
+
+    def test_a_redis_that_refuses_hands_nothing_on_so_the_replay_hands_it_once(self):
+        r, got = FakeRedis(refuse_after=0), []
+        src = source(r)
+        src.on_sec = got.append
+        with self.assertRaises(ConnectionError):
+            src.handle(r, self.tap())
+        self.assertEqual(got, [])
+
+    def test_the_poll_never_waits_on_security(self):
+        from unittest import mock
+        gate, done = threading.Event(), threading.Event()
+
+        def slow(body, url="", timeout=20):
+            gate.wait(5)
+            done.set()
+            return ""
+        r = FakeRedis()
+        src = source(r)                                    # the default hand-on: forward_sec, on a thread of its own
+        with mock.patch.object(botsource, "forward_sec", slow):
+            import time as _t
+            t0 = _t.time()
+            src.handle(r, self.tap())
+            took = _t.time() - t0
+            self.assertLess(took, 1.0, "the poll waited on security")
+            gate.set()
+            self.assertTrue(done.wait(5))
+            for _ in range(50):
+                if src.state["sec_handed"]:
+                    break
+                _t.sleep(0.02)
+        self.assertEqual((src.state["sec_handed"], src.state["sec_error"]), (1, ""))
+
+    def test_a_hand_on_that_breaks_is_a_line_never_a_replay(self):
+        r = FakeRedis()
+        src = source(r)
+
+        def broke(body):
+            raise RuntimeError("can't start new thread")
+        src.on_sec = broke
+        self.assertEqual(src.handle(r, self.tap()), "")
+        self.assertEqual(len(r.xadds), 1)                  # published once; the offset moves past it
+
+    def test_tests_never_reach_the_offices_security_app(self):
+        self.assertTrue(botsource.SEC_CALLBACK.startswith(tests_offline.CLOSED), botsource.SEC_CALLBACK)
+
+
+class ForwardSecTests(unittest.TestCase):
+    """forward_sec: one POST of the tap as JSON, its answer read; never raised."""
+
+    def serve(self, code, doc):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        seen = []
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                seen.append((self.path, self.headers.get("content-type"),
+                             json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))))
+                raw = json.dumps(doc).encode()
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return "http://127.0.0.1:%d/callback" % srv.server_port, seen
+
+    def test_taken(self):
+        url, seen = self.serve(200, {"ok": True, "why": ""})
+        body = {"id": "4382", "data": "sec:ok:192.0.2.20", "from": PERSON}
+        self.assertEqual(botsource.forward_sec(body, url), "")
+        self.assertEqual(seen, [("/callback", "application/json", body)])
+
+    def test_not_acted_on_says_why(self):
+        url, _ = self.serve(200, {"ok": False, "why": "unconfirmed"})
+        self.assertIn("unconfirmed", botsource.forward_sec({"data": "sec:ok:1"}, url))
+
+    def test_refused(self):
+        url, _ = self.serve(403, {"error": "remote-write"})
+        self.assertIn("HTTP 403", botsource.forward_sec({"data": "sec:ok:1"}, url))
+
+    def test_not_reached_is_said_never_raised(self):
+        self.assertIn("not reached", botsource.forward_sec({"data": "sec:ok:1"}, tests_offline.CLOSED + "/callback",
+                                                           timeout=2))
 
 
 if __name__ == "__main__":

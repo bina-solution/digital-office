@@ -32,6 +32,8 @@ services:
       - TERMINAL_HTTP_TIMEOUT=${TERMINAL_HTTP_TIMEOUT:-25}
       # this app's own host, in the platform's own words (app.json routing[].sso.base_url_env)
       - TERMINAL_BASE_URL=${TERMINAL_BASE_URL:-terminal.${DEPLOYMENT_DOMAIN:-localhost}}
+    volumes:
+      - ../../platform-base/bina-ui/asset_version.py:/opt/dgo/asset_version.py:ro   # its files kept by version (DGO-4402)
     networks:
       - traefik-network
     healthcheck:

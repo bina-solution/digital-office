@@ -241,6 +241,8 @@ class Jobs:
         self._queue: queue.Queue[str] = queue.Queue(maxsize=self.max_queue)
         self._current: str | None = None
         self._stop = threading.Event()
+        #: what learns from the finished jobs (asr/learn.py, DGO-4187), set by the app; None: nothing does
+        self.learn: Any = None
         self._adopt_old_records()
         self._load_existing()
         self._worker = threading.Thread(target=self._loop, name="asr-worker", daemon=True)
@@ -342,6 +344,11 @@ class Jobs:
     # ── queue ────────────────────────────────────────────────────────────────────────────
     def submit(self, source: dict[str, Any], options: dict[str, Any]) -> Job:
         job = Job(id="tr_" + uuid.uuid4().hex[:12], source=source, options=options)
+        if self.learn is not None:
+            try:
+                self.learn.step_aside(options)       # a person's job never waits for the learning
+            except Exception:  # noqa: BLE001 - and is never refused for it
+                LOG.exception("the learning did not step aside")
         if source.get("duration"):
             job.progress = {"audio_seconds": round(float(source["duration"]), 2), "processed_seconds": 0.0, "percent": 0.0}
         with self._lock:
@@ -373,6 +380,19 @@ class Jobs:
             job._done.set()
             self._persist(job)
         return job
+
+    def waiting_besides(self, job_id: str) -> bool:
+        with self._lock:
+            return any(j.status == "queued" and j.id != job_id for j in self._jobs.values())
+
+    def drop(self, job_id: str) -> None:
+        """A finished job and its record, gone: the learning's own hearings (asr/learn.py) are not the list's."""
+        with self._lock:
+            self._jobs.pop(job_id, None)
+            try:
+                os.unlink(self._path(job_id))
+            except FileNotFoundError:
+                pass
 
     def stats(self) -> dict[str, Any]:
         with self._lock:
@@ -415,6 +435,8 @@ class Jobs:
             self._flow_start(job)
             try:
                 self._run(job)
+                if self.learn is not None and job.status == "completed":
+                    self.learn.finished(job)
             except Exception as exc:  # noqa: BLE001 - a job failure is data, not a crash
                 LOG.exception("job %s failed", job.id)
                 self._fail(job, "internal_error", f"{type(exc).__name__}: {exc}")

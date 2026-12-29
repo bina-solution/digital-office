@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: documents [out|in] [N] — the business's documents from every service, issued and incoming, in one list:  ./dgo accounting documents out 20
+#: The list is «מסמכים»: ./dgo documents search, show and sync are its other verbs.
+#: Exit: 0 done, 1 refused, 2 usage, 3 not reachable.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${REPO_ROOT}/scripts/lib.sh"
+exec "${REPO_ROOT}/dgo" documents list "$@"

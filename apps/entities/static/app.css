@@ -368,7 +368,7 @@ button,input,select,textarea{ font:inherit; color:inherit; }
 .ltr{ direction:ltr; text-align:end; font-variant-numeric:tabular-nums; }
 .roles{ display:flex; gap:4px; flex-wrap:wrap; min-width:0; }
 .scrim{ position:fixed; inset:0; background:var(--scrim); z-index:20; }
-.drawer{ position:fixed; top:0; bottom:0; left:0; width:min(580px,100%); background:var(--surface); z-index:21;
+.drawer{ position:fixed; top:0; bottom:0; inset-inline-end:0; width:min(580px,100%); background:var(--surface); z-index:21;
   box-shadow:var(--shadow-lg); display:flex; flex-direction:column; }
 .d-head{ padding:16px 20px 12px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:flex-start; }
 .d-head h2{ margin:0; font-size:20px; }

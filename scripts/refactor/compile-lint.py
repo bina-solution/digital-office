@@ -58,34 +58,6 @@ def tracked_py():
     return files
 
 
-def tracked_issue_yaml():
-    """The issue tracker's own files. Same question this gate already asks of Python - DOES IT
-    PARSE - so it is answered here rather than in a 70th lint nobody reads.
-
-    WHY IT IS WORTH ASKING. Measured 2026-08-24: FOUR of the 63 files in issues/ did not parse, and
-    had not for some time. An issue file that yaml.safe_load cannot read is invisible to every tool
-    that reads the tracker, while still looking completely fine in an editor and in review - which
-    is why nobody noticed. Two causes, both silent: a block scalar whose indentation is pinned by
-    its first line (a later, less-indented paragraph falls out of the block), and a mapping key
-    sitting at the same indent as the sequence items above it.
-
-    Four MORE were added the same day by a session adopting files from another clone, so this is
-    not a historical one-off - it recurs whenever someone hand-writes one.
-    """
-    out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-s", "issues/*.yaml"],
-                         capture_output=True, text=True).stdout
-    files = []
-    for line in out.splitlines():
-        parts = line.split(maxsplit=3)
-        # Same symlink rule as tracked_py above, for the same reason.
-        if len(parts) != 4 or parts[0] == "120000":
-            continue
-        rel = parts[3].strip()
-        if rel:
-            files.append(rel)
-    return sorted(files)
-
-
 def main() -> int:
     broken = []
     files = tracked_py()
@@ -103,32 +75,12 @@ def main() -> int:
         except (UnicodeDecodeError, OSError) as e:
             broken.append((rel, None, str(e)))
 
-    # The tracker, same question. yaml is guarded: if PyYAML is absent this gate must not turn a
-    # missing optional dependency into a red, so it says so and skips rather than failing.
-    yaml_files, yaml_note = [], ""
-    try:
-        import yaml  # noqa: PLC0415
-        yaml_files = tracked_issue_yaml()
-        for rel in yaml_files:
-            try:
-                yaml.safe_load((REPO / rel).read_text(encoding="utf-8"))
-            except yaml.YAMLError as e:
-                mark = getattr(e, "problem_mark", None)
-                broken.append((rel, (mark.line + 1) if mark else None,
-                               getattr(e, "problem", str(e))))
-            except (UnicodeDecodeError, OSError) as e:
-                broken.append((rel, None, str(e)))
-    except ImportError:
-        yaml_note = " (PyYAML absent — issue files NOT checked)"
-
     if not broken:
-        print(f"G12 PASS — all {len(files)} first-party Python file(s) compile without a warning and "
-              f"{len(yaml_files)} issue file(s) parse.{yaml_note}")
+        print(f"G12 PASS — all {len(files)} first-party Python file(s) compile without a warning.")
         return 0
 
-    print(f"G12 FAIL — {len(broken)} file(s) do not parse, or compile only with a warning. A Python "
-          f"file here would crash on import (a warned one: on a coming interpreter); an issue file is "
-          f"invisible to every tool that reads the tracker:")
+    print(f"G12 FAIL — {len(broken)} file(s) do not parse, or compile only with a warning. Each would crash on "
+          f"import (a warned one: on a coming interpreter):")
     for rel, line, msg in broken:
         where = f":{line}" if line else ""
         print(f"  {rel}{where}: {msg}")

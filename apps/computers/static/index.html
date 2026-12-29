@@ -758,9 +758,11 @@
   display:none;position:fixed;z-index:56;
   inset-block-end:calc(12px + env(safe-area-inset-bottom, 0px));inset-inline-start:12px;
   width:48px;height:48px;border-radius:50%;
-  background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--elev-2);
+  background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow);
 }
 @media (max-width:599px){ html.bnv-float .bnv-burger.is-float{display:inline-flex} }
+/* The open menu covers it. Before Chromium 129 it lay over the menu's own last row and took that row's touch. */
+html:has(.bnv.is-open) .bnv-burger.is-float{opacity:0;pointer-events:none}
 /* …and the ROOM it takes. A pane that scrolls to the frame's foot ends its last row under the button unless it
    leaves this below it while the button stands there (mail's reader: «הדפס» lay under it, DGO-2170) — so such a
    pane pads its end by `var(--bnv-float-room, 0px)`, which is nothing wherever the button is not drawn. */
@@ -1052,9 +1054,12 @@ pre.out.err{background:var(--plum);color:var(--plum-ink)}
 .hcell .bar{margin-top:4px}
 .bad-t{color:var(--red)}
 .warn-t{color:var(--amber)}
+.hrow .does{grid-column:span 4}
+.hrow .does .v{white-space:normal}
 @container cview (max-width:860px){
   .hrow{grid-template-columns:repeat(3,minmax(0,1fr))}
   .hrow .hname{grid-column:1/-1}
+  .hrow .does{grid-column:1/-1}
 }
 @container cview (max-width:480px){
   .hrow{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1359,7 +1364,7 @@ button.pg-live{cursor:pointer}
   <header class="pg-head" data-view>
     <div>
       <h1 id="viewTitle" data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
-      <div class="pg-sub" id="viewSub" data-lang-he="כל מחשבי הלשכות — המחשב הזה ומחשבי הלשכות המקושרות, עם המשאבים והרשת שלהם בזמן אמת; ושרתים נוספים ב־SSH." data-lang-en="Every computer of the offices — this one and the linked offices' computers, with their resources and network in real time; and more servers over SSH.">כל מחשבי הלשכות — המחשב הזה ומחשבי הלשכות המקושרות, עם המשאבים והרשת שלהם בזמן אמת; ושרתים נוספים ב־SSH.</div>
+      <div class="pg-sub" id="viewSub" data-lang-he="כל מחשבי הלשכות — המחשב הזה ומחשבי הלשכות המקושרות, עם המשאבים והרשת שלהם בזמן אמת; ושרתים נוספים ב־SSH." data-lang-en="Every computer of the DGOs — this one and the linked DGOs' computers, with their resources and network in real time; and more servers over SSH.">כל מחשבי הלשכות — המחשב הזה ומחשבי הלשכות המקושרות, עם המשאבים והרשת שלהם בזמן אמת; ושרתים נוספים ב־SSH.</div>
     </div>
     <div class="pg-actions">
       <button class="bnv-burger" id="navToggle" type="button" data-nav-toggle="תפריט" data-lang-attr="aria-label" data-lang-he="תפריט" data-lang-en="Menu" aria-label="תפריט"></button>
@@ -1367,9 +1372,9 @@ button.pg-live{cursor:pointer}
         <button type="button" data-tab="res" role="tab" data-lang-attr="title" data-lang-he="מעבד, זיכרון, דיסק, רשת והשירותים שרצים — בזמן אמת" data-lang-en="CPU, memory, disk, network and the running services — in real time" title="מעבד, זיכרון, דיסק, רשת והשירותים שרצים — בזמן אמת"><span data-lang-he="משאבים" data-lang-en="Resources">משאבים</span></button>
         <button type="button" data-tab="net" role="tab" data-lang-attr="title" data-lang-he="מי נכנס למחשב ולאן הוא פונה — מיישום האבטחה שרץ עליו" data-lang-en="Who comes into the computer and where it goes — from the security app running on it" title="מי נכנס למחשב ולאן הוא פונה — מיישום האבטחה שרץ עליו"><span data-lang-he="רשת" data-lang-en="Network">רשת</span></button>
         <button type="button" data-tab="disk" role="tab" data-lang-attr="title" data-lang-he="מה תופס את הדיסק, ואחסון Docker" data-lang-en="What fills the disk, and Docker's storage" title="מה תופס את הדיסק, ואחסון Docker"><span data-lang-he="אחסון" data-lang-en="Storage">אחסון</span></button>
-        <button type="button" data-tab="ssh" role="tab" data-lang-attr="title" data-lang-he="הגישה של הלשכה למחשב ב־SSH: הרצת פקודה ובדיקת האבטחה שלו" data-lang-en="The office's SSH access to the computer: run a command and check its security" title="הגישה של הלשכה למחשב ב־SSH: הרצת פקודה ובדיקת האבטחה שלו"><span data-lang-he="גישה" data-lang-en="Access">גישה</span></button>
+        <button type="button" data-tab="ssh" role="tab" data-lang-attr="title" data-lang-he="הגישה של הלשכה למחשב ב־SSH: הרצת פקודה ובדיקת האבטחה שלו" data-lang-en="The DGO's SSH access to the computer: run a command and check its security" title="הגישה של הלשכה למחשב ב־SSH: הרצת פקודה ובדיקת האבטחה שלו"><span data-lang-he="גישה" data-lang-en="Access">גישה</span></button>
       </div>
-      <button class="btn" id="btnAdd" type="button" data-lang-attr="title" data-lang-he="הוספת מחשב שהלשכה תגיע אליו ב־SSH — כתובת, משתמש ופורט; החיבור נבדק מיד" data-lang-en="Add a computer the office reaches over SSH — address, user and port; the connection is checked at once" title="הוספת מחשב שהלשכה תגיע אליו ב־SSH — כתובת, משתמש ופורט; החיבור נבדק מיד"><span data-lang-he="הוספת מחשב" data-lang-en="Add a computer">הוספת מחשב</span></button>
+      <button class="btn" id="btnAdd" type="button" data-lang-attr="title" data-lang-he="הוספת מחשב שהלשכה תגיע אליו ב־SSH — כתובת, משתמש ופורט; החיבור נבדק מיד" data-lang-en="Add a computer the DGO reaches over SSH — address, user and port; the connection is checked at once" title="הוספת מחשב שהלשכה תגיע אליו ב־SSH — כתובת, משתמש ופורט; החיבור נבדק מיד"><span data-lang-he="הוספת מחשב" data-lang-en="Add a computer">הוספת מחשב</span></button>
       <button class="btn ghost" id="btnRefresh" type="button" data-lang-attr="title" data-lang-he="קריאה מחודשת של המספרים עכשיו" data-lang-en="Read the numbers again now" title="קריאה מחודשת של המספרים עכשיו"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v4h-4"/></svg><span data-lang-he="רענון" data-lang-en="Refresh">רענון</span></button>
       <span id="live" class="pg-live" data-stale="1"><span class="beat"></span><span id="liveText" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</span></span>
     </div>
@@ -1383,15 +1388,15 @@ button.pg-live{cursor:pointer}
     <!-- (a tile's NAME is whole in the window desktop mode opens: «סך המשאבים של המח…» stood cut there, and
          «ממתינים לאישור המפתח» fitted by two pixels. The whole sentence is the name's title. The herd made the
          count every computer that ANSWERS — the offices' and the SSH servers — 2026-10-21, DGO-890.) -->
-    <div class="pg-kpi is-zero"><div class="pg-kpi-k" data-lang-attr="title" data-lang-he="מחשבים שעונים עכשיו — של הלשכות ושרתים ב־SSH" data-lang-en="Computers answering now — the offices' and the SSH servers" title="מחשבים שעונים עכשיו — של הלשכות ושרתים ב־SSH"><span data-lang-he="עונים עכשיו" data-lang-en="Answering now">עונים עכשיו</span></div><div class="pg-kpi-v num" id="kOk">0</div></div>
-    <div class="pg-kpi is-zero"><div class="pg-kpi-k" data-lang-attr="title" data-lang-he="מחשבים שממתינים לאישור מפתח ה־SSH של הלשכה" data-lang-en="Computers waiting to approve the office's SSH key" title="מחשבים שממתינים לאישור מפתח ה־SSH של הלשכה"><span data-lang-he="ממתינים לאישור" data-lang-en="Awaiting approval">ממתינים לאישור</span></div><div class="pg-kpi-v num" id="kWait">0</div></div>
+    <div class="pg-kpi is-zero"><div class="pg-kpi-k" data-lang-attr="title" data-lang-he="מחשבים שעונים עכשיו — של הלשכות ושרתים ב־SSH" data-lang-en="Computers answering now — the DGOs' and the SSH servers" title="מחשבים שעונים עכשיו — של הלשכות ושרתים ב־SSH"><span data-lang-he="עונים עכשיו" data-lang-en="Answering now">עונים עכשיו</span></div><div class="pg-kpi-v num" id="kOk">0</div></div>
+    <div class="pg-kpi is-zero"><div class="pg-kpi-k" data-lang-attr="title" data-lang-he="מחשבים שממתינים לאישור מפתח ה־SSH של הלשכה" data-lang-en="Computers waiting to approve the DGO's SSH key" title="מחשבים שממתינים לאישור מפתח ה־SSH של הלשכה"><span data-lang-he="ממתינים לאישור" data-lang-en="Awaiting approval">ממתינים לאישור</span></div><div class="pg-kpi-v num" id="kWait">0</div></div>
     <div class="pg-kpi is-zero"><div class="pg-kpi-k" data-lang-attr="title" data-lang-he="מחשבים שלא ענו בבדיקה האחרונה" data-lang-en="Computers that did not answer the last check" title="מחשבים שלא ענו בבדיקה האחרונה"><span data-lang-he="לא עונים" data-lang-en="Not answering">לא עונים</span></div><div class="pg-kpi-v num" id="kErr">0</div></div>
     <div class="pg-kpi"><div class="pg-kpi-k" data-lang-attr="title" data-lang-he="סך הליבות והזיכרון של המחשבים שעונים" data-lang-en="The cores and memory of the computers that answer, together" title="סך הליבות והזיכרון של המחשבים שעונים"><span data-lang-he="סך המשאבים" data-lang-en="Total resources">סך המשאבים</span></div><div class="res" id="kRes"></div></div>
   </div>
 
   <div class="card">
-    <h3><span data-lang-he="מחשבי הלשכות" data-lang-en="The offices' computers">מחשבי הלשכות</span><span class="small muted" id="herdHint"></span></h3>
-    <div id="herdMount"><div class="spin" data-lang-he="טוען את מחשבי הלשכות…" data-lang-en="Loading the offices' computers…">טוען את מחשבי הלשכות…</div></div>
+    <h3><span data-lang-he="מחשבי הלשכות" data-lang-en="The DGOs' computers">מחשבי הלשכות</span><span class="small muted" id="herdHint"></span></h3>
+    <div id="herdMount"><div class="spin" data-lang-he="טוען את מחשבי הלשכות…" data-lang-en="Loading the DGOs' computers…">טוען את מחשבי הלשכות…</div></div>
   </div>
 
   <div class="card">
@@ -1400,8 +1405,8 @@ button.pg-live{cursor:pointer}
   </div>
 
   <div class="card">
-    <h3><span data-lang-he="מפתח ה־SSH של הלשכה" data-lang-en="The office's SSH key">מפתח ה־SSH של הלשכה</span><span class="small muted" id="keyState"></span></h3>
-    <div class="small muted" style="margin-bottom:10px" data-lang-he="הלשכה מחזיקה מפתח אחד משלה. מאשרים אותו פעם אחת בכל מחשב — בצד של המחשב — ומרגע זה המחשב מופיע כאן כירוק. הסיסמה שלך אינה נשמרת בשום מקום, ואין כאן התחברות בסיסמה." data-lang-en="The office holds one key of its own. You approve it once on each computer — on the computer's side — and from then on the computer shows here in green. Your password is not kept anywhere, and there is no password sign-in here.">
+    <h3><span data-lang-he="מפתח ה־SSH של הלשכה" data-lang-en="The DGO's SSH key">מפתח ה־SSH של הלשכה</span><span class="small muted" id="keyState"></span></h3>
+    <div class="small muted" style="margin-bottom:10px" data-lang-he="הלשכה מחזיקה מפתח אחד משלה. מאשרים אותו פעם אחת בכל מחשב — בצד של המחשב — ומרגע זה המחשב מופיע כאן כירוק. הסיסמה שלך אינה נשמרת בשום מקום, ואין כאן התחברות בסיסמה." data-lang-en="The DGO holds one key of its own. You approve it once on each computer — on the computer's side — and from then on the computer shows here in green. Your password is not kept anywhere, and there is no password sign-in here.">
       הלשכה מחזיקה מפתח אחד משלה. מאשרים אותו פעם אחת בכל מחשב — בצד של המחשב —
       ומרגע זה המחשב מופיע כאן כירוק. הסיסמה שלך אינה נשמרת בשום מקום, ואין כאן התחברות בסיסמה.
     </div>
@@ -1446,7 +1451,7 @@ button.pg-live{cursor:pointer}
   <div class="modal">
     <div class="modal-h"><h3 data-lang-he="הוספת מחשב" data-lang-en="Add a computer">הוספת מחשב</h3><button class="btn ghost sm" data-close="addModal" type="button" data-lang-he="סגירה" data-lang-en="Close">סגירה</button></div>
     <div class="callout">
-      <b data-lang-he="מה קורה כאן:" data-lang-en="What happens here:">מה קורה כאן:</b> <span data-lang-he="הלשכה שומרת את הכתובת, המשתמש והפורט של המחשב בכספת החיבורים — לא סיסמה. את המפתח הציבורי של הלשכה מאשרים" data-lang-en="the office keeps the computer's address, user and port in the connections vault — not a password. The office's public key is approved">הלשכה שומרת את הכתובת, המשתמש והפורט של המחשב בכספת החיבורים —
+      <b data-lang-he="מה קורה כאן:" data-lang-en="What happens here:">מה קורה כאן:</b> <span data-lang-he="הלשכה שומרת את הכתובת, המשתמש והפורט של המחשב בכספת החיבורים — לא סיסמה. את המפתח הציבורי של הלשכה מאשרים" data-lang-en="the DGO keeps the computer's address, user and port in the connections vault — not a password. The DGO's public key is approved">הלשכה שומרת את הכתובת, המשתמש והפורט של המחשב בכספת החיבורים —
       לא סיסמה. את המפתח הציבורי של הלשכה מאשרים</span> <b data-lang-he="בתוך המחשב עצמו" data-lang-en="inside the computer itself">בתוך המחשב עצמו</b><span data-lang-he="; ההוראה המדויקת תוצג מיד לאחר ההוספה." data-lang-en="; the exact instruction is shown right after it is added.">; ההוראה המדויקת תוצג מיד לאחר ההוספה.</span>
     </div>
     <div class="grid2">
@@ -1459,7 +1464,7 @@ button.pg-live{cursor:pointer}
       <input id="fLabel" data-lang-attr="placeholder" data-lang-he="למשל: שרת החשבוניות" data-lang-en="e.g. the invoices server" placeholder="למשל: שרת החשבוניות" autocomplete="off"></div>
     <div class="field"><label for="fKey" data-lang-he="מפתח פרטי משלך (לא חובה)" data-lang-en="A private key of your own (optional)">מפתח פרטי משלך (לא חובה)</label>
       <textarea id="fKey" class="mono" rows="3" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
-      <span class="hint" data-lang-he="אם המחשב לא מאשר את מפתח הלשכה — הדבק כאן מפתח פרטי שהמחשב כבר מכיר. המפתח נשמר בכספת החיבורים, ולא מוחזר לשום מסך." data-lang-en="If the computer does not approve the office's key, paste a private key it already knows here. The key is kept in the connections vault and never shown on any screen again.">אם המחשב לא מאשר את מפתח הלשכה — הדבק כאן מפתח פרטי שהמחשב כבר מכיר.
+      <span class="hint" data-lang-he="אם המחשב לא מאשר את מפתח הלשכה — הדבק כאן מפתח פרטי שהמחשב כבר מכיר. המפתח נשמר בכספת החיבורים, ולא מוחזר לשום מסך." data-lang-en="If the computer does not approve the DGO's key, paste a private key it already knows here. The key is kept in the connections vault and never shown on any screen again.">אם המחשב לא מאשר את מפתח הלשכה — הדבק כאן מפתח פרטי שהמחשב כבר מכיר.
         המפתח נשמר בכספת החיבורים, ולא מוחזר לשום מסך.</span></div>
     <div id="addErr"></div>
     <div class="rowacts">
@@ -1479,7 +1484,7 @@ button.pg-live{cursor:pointer}
       <span data-lang-he="יש להריץ את הפקודה" data-lang-en="Run the command">יש להריץ את הפקודה</span> <b data-lang-he="בתוך המחשב שאליו מתחברים" data-lang-en="inside the computer you connect to">בתוך המחשב שאליו מתחברים</b><span data-lang-he=", בתור המשתמש שאיתו מתחברים — ואז לחזור לכאן וללחוץ „בדיקה”." data-lang-en=", as the user you connect with — then come back here and press “Check”.">, בתור המשתמש שאיתו מתחברים —
       ואז לחזור לכאן וללחוץ „בדיקה”.</span>
     </div>
-    <div class="small muted" style="margin-bottom:6px" data-lang-he="המפתח הציבורי של הלשכה:" data-lang-en="The office's public key:">המפתח הציבורי של הלשכה:</div>
+    <div class="small muted" style="margin-bottom:6px" data-lang-he="המפתח הציבורי של הלשכה:" data-lang-en="The DGO's public key:">המפתח הציבורי של הלשכה:</div>
     <div class="keybox" id="authKey">—</div>
     <div class="small muted" style="margin:14px 0 6px" data-lang-he="הפקודה (מעתיקה את המפתח ל־authorized_keys):" data-lang-en="The command (copies the key into authorized_keys):">הפקודה (מעתיקה את המפתח ל־authorized_keys):</div>
     <pre class="out" id="authCmd">—</pre>
@@ -1606,6 +1611,28 @@ var BinaNav = (function () {
     if (cls) n.className = cls;
     if (html != null) n.innerHTML = html;
     return n;
+  }
+
+  /** The veil under the open drawer lies in the menu's own container, not on the page's body. Before Chromium 129 (and
+   *  a phone's WebView is often older) `container-type` made a stacking context of that container, so a veil on the body
+   *  lay OVER the menu: it was grey, and a touch on a row only shut it — the app store could not be reached. */
+  function veil(scrim, menu) {
+    var home = (typeof menu.closest === "function" && menu.closest(".bnv-host")) || document.body || document.documentElement;
+    if (scrim.parentElement !== home) home.appendChild(scrim);
+    return scrim;
+  }
+
+  /** …and both are on the window. The same engines lay `position:fixed` out from that container, so on a page that is
+   *  scrolled the menu opened above the window, out of sight. Where that is so, it is put back by what it is off. */
+  function onWindow(menu, scrim) {
+    [menu, scrim].forEach(function (part) {
+      if (!part || !part.style || typeof part.getBoundingClientRect !== "function") return;
+      part.style.top = part.style.bottom = part.style.height = "";
+      if (!part.classList.contains("is-open")) return;
+      var off = part.getBoundingClientRect().top;
+      if (!off || typeof window === "undefined") return;
+      part.style.top = -off + "px"; part.style.bottom = "auto"; part.style.height = window.innerHeight + "px";
+    });
   }
 
   /** A line of the brand row. It is one line, cut where it does not fit — and it reads the way its own
@@ -2034,13 +2061,12 @@ var BinaNav = (function () {
     // 5. the drawer: a scrim, the toggles, Escape — all owned here, none of it in the app
     var scrim = null;
     function ensureScrim() {
-      if (scrim) return scrim;
+      if (scrim) return veil(scrim, root);
       scrim = el("button", "bnv-scrim");
       scrim.type = "button";
       scrim.setAttribute("aria-label", ctx.labels.less === LABELS.less ? LABELS.close : "close");
       scrim.addEventListener("click", function () { api.close(); });
-      document.body.appendChild(scrim);
-      return scrim;
+      return veil(scrim, root);
     }
     if (document.body) ensureScrim();
 
@@ -2164,6 +2190,7 @@ var BinaNav = (function () {
       open: function () {
         ensureScrim().classList.add("is-open");
         root.classList.add("is-open");
+        onWindow(root, scrim);
         document.querySelectorAll("[data-nav-toggle]").forEach(function (t) {
           t.setAttribute("aria-expanded", "true");
         });
@@ -2172,6 +2199,7 @@ var BinaNav = (function () {
       close: function () {
         if (scrim) scrim.classList.remove("is-open");
         root.classList.remove("is-open");
+        onWindow(root, scrim);
         document.querySelectorAll("[data-nav-toggle]").forEach(function (t) {
           t.setAttribute("aria-expanded", "false");
         });
@@ -2294,9 +2322,9 @@ var BinaNav = (function () {
           scrim = el("button", "bnv-scrim");
           scrim.type = "button";
           scrim.setAttribute("aria-label", LABELS.close);
-          (doc.body || doc.documentElement).appendChild(scrim);
         }
-        var shut = function () { menu.classList.remove("is-open"); scrim.classList.remove("is-open"); };
+        veil(scrim, menu);
+        var shut = function () { menu.classList.remove("is-open"); scrim.classList.remove("is-open"); onWindow(menu, scrim); };
         scrim.addEventListener("click", shut);
         menu.addEventListener("click", function (ev) {
           var row = ev.target && ev.target.closest && ev.target.closest(".bnv-item");
@@ -2332,7 +2360,7 @@ var BinaNav = (function () {
             if (menu.classList.contains("is-open")) { shut(); return; }
             if (nameShown()) { setRail(true); return; }
             if (menu.classList.contains("is-rail")) setRail(false);
-            if (!nameShown()) { menu.classList.add("is-open"); scrim.classList.add("is-open"); }
+            if (!nameShown()) { menu.classList.add("is-open"); veil(scrim, menu).classList.add("is-open"); onWindow(menu, scrim); }
           });
           mhead.appendChild(cbtn);
         }
@@ -2341,7 +2369,8 @@ var BinaNav = (function () {
           wayIn(doc, function () {
             var open = !menu.classList.contains("is-open");
             menu.classList.toggle("is-open", open);
-            scrim.classList.toggle("is-open", open);
+            veil(scrim, menu).classList.toggle("is-open", open);
+            onWindow(menu, scrim);
             return open;
           });
         }

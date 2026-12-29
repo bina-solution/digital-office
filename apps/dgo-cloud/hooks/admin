@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: admin <email> — make an EXISTING DGO Cloud account an admin, its mailbox counted as proven (the operator vouches)
+#: admin <email> — make an EXISTING Bina Net account an admin, its mailbox counted as proven (the operator vouches)
 # Admin rights normally come only with proof that the person reads the mailbox (the verify link, a reset link,
 # Google) — a sign-up proves nothing (DGO-1893, the second reader's #3). When the office's mail cannot deliver the
 # first admin's link, the office's operator — who already holds the host — vouches here instead. Audited.

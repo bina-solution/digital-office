@@ -49,6 +49,13 @@ const say = (j) => {
 };
 const liveFile = (id) => path.join(desk, ".claude", "sessions", id + ".json");
 const busy = (id) => fs.writeFileSync(liveFile(id), JSON.stringify({ hostSessionId: id, status: "busy", startedAt: Date.now() }));
+// TEST HARNESS ADDED (DGO-3982): the tree's pulse, asked by its own small program (server.mjs PULSE_PY) while memory is
+// critical — answered from fake.json's «pulse» (none: no answer, as an office with no tree), logged as the verb «pulse»
+if (c >= 0 && /ask\\('pulse'\\)/.test(args[c + 1] || "")) {
+  fs.appendFileSync(path.join(root, "calls.jsonl"), JSON.stringify({ verb: "pulse", sid: null, text: "", ok: !!(conf.pulse && conf.pulse.ok), code: null }) + "\\n");
+  process.stdout.write(JSON.stringify({ pulse: conf.pulse || null }) + "\\n");
+  process.exit(0);
+}
 setTimeout(() => {
   if (verb === "live") return say({ ok: true, dead: conf.dead || [] });
   if (conf.refuse) return say({ ok: false, code: conf.refuse, error: conf.error || "the fake driver refuses: " + conf.refuse, ...(conf.left ? { left: true } : {}) });
@@ -641,6 +648,38 @@ test("below the memory floor a worker's turn waits, and the owner's makes a work
   avail(4000);
   assert.ok(await until(() => a.sent().some((c) => c.sid === "local_w")), a.log());
   assert.ok(await until(() => a.sent().some((c) => c.verb === "new" && c.text === "worker brief")), a.log());
+});
+
+// DGO-3982, the HP 2026-12-24: 1.7 GB available of 7.9 GB, swap 98 % — every start typed into an app the tree's pulse
+// refused, and given back. Critical memory: a start waits in the line until the app answers its pulse, his too.
+test("memory critical and the app's pulse not answered: a start — his too — waits in the line, typed once the pulse answers (DGO-3982)", async (t) => {
+  const mem = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "meminfo-")), "meminfo");
+  fs.writeFileSync(mem, `MemTotal: 7946000 kB\nMemAvailable: ${1698 * 1024} kB\nSwapTotal: ${6144 * 1024} kB\nSwapFree: ${122 * 1024} kB\n`);
+  const a = await adapter({ cap: 4, env: { BINA_CLAUDE_MEMINFO: mem, BINA_CLAUDE_PULSE_EVERY_MS: "200" } });
+  t.after(a.stop);
+  a.fake({ pulse: { ok: false, why: "read failed twice: the app answered one call only after 0.9 s — nothing else was asked of it" } });
+  const w = await a.call("POST", "/v1/sessions", { text: "worker brief" });
+  const o = await a.call("POST", "/v1/sessions", { text: "his brief", lane: "owner" });
+  assert.deepEqual([w.status, w.json.queued, o.status, o.json.queued], [202, true, 202, true], a.log());
+  assert.ok(await until(() => a.calls().filter((c) => c.verb === "pulse").length >= 3), a.log());
+  assert.deepEqual(a.calls().filter((c) => c.verb === "new"), [], "nothing typed into an app that does not answer");
+  assert.match(a.log(), /[12] start\(s\) wait in the line for the app — nothing typed: memory is critical \(the machine has 1698 MB available, swap 6022 of 6144 MB\)/);
+  a.fake({ pulse: { ok: true, took: 0.31 } });
+  assert.ok(await until(() => a.sent().filter((c) => c.verb === "new").length === 2), a.log());
+  assert.deepEqual(a.sent().map((c) => c.text), ["his brief", "worker brief"], "his first, then the worker's");
+  assert.match(a.log(), /the app's pulse: answered in 0\.31 s — the line's starts go/);
+});
+
+// …and an app that answers takes its start at once, as before (201): the request asks the pulse first, then types
+test("memory critical and the app's pulse answered: a start opens at once, the pulse asked before it is typed (DGO-3982)", async (t) => {
+  const mem = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "meminfo-")), "meminfo");
+  fs.writeFileSync(mem, `MemTotal: 7946000 kB\nMemAvailable: ${1698 * 1024} kB\nSwapTotal: ${6144 * 1024} kB\nSwapFree: ${122 * 1024} kB\n`);
+  const a = await adapter({ cap: 4, env: { BINA_CLAUDE_MEMINFO: mem, BINA_CLAUDE_PULSE_EVERY_MS: "200" } });
+  t.after(a.stop);
+  a.fake({ pulse: { ok: true, took: 0.42 } });
+  const s = await a.call("POST", "/v1/sessions", { text: "a brief the app takes" });
+  assert.equal(s.status, 201, JSON.stringify(s.json) + a.log());
+  assert.deepEqual(a.calls().filter((c) => ["pulse", "new"].includes(c.verb)).map((c) => c.verb).slice(0, 2), ["pulse", "new"], a.log());
 });
 
 test("a turn with no step for 20 min is hung: named by its last tool call, not counted; past 60 min cancelled once (DGO-3169)", async (t) => {

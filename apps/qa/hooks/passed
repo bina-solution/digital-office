@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: passed — did the commit checked out here pass its checks: its whole sha and exit 0, or why not and exit 1:  ./dgo qa passed [--json]
+# The engine is apps/qa/qa.py (DGO-4197).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+# npath: this path is handed to a NATIVE python3, so a Windows host needs its own form of it (G10)
+exec python3 "$(npath "${SCRIPT_DIR}/../qa.py")" passed "$@"

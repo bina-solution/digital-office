@@ -10,7 +10,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "בלשכה בלי לוח התראות משלה: כל התראה של הלשכה נמסרת ללוח של העדר דרך הקישור, ונשמרת עד שהלוח עונה",
-    "en": "On an office with no notice board of its own: every notice is carried to the herd's board over the link, and kept until it answers"
+    "en": "On a DGO with no notice board of its own: every notice is carried to the herd's board over the link, and kept until it answers"
   },
   "capabilities": [],
   "use": [

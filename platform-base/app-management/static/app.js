@@ -46,6 +46,8 @@ const ASKED_APP = (() => {
 })();
 if (ASKED_APP) STATE.q = ASKED_APP;
 let askedShown = !ASKED_APP;
+// an office with nothing to run containers with (a phone): a package from an address or a file cannot be installed there
+const noMachine = () => STATE.apps.some((a) => a.lacks);
 const askedOn = () => !!ASKED_APP && STATE.q === ASKED_APP;     // the link's filter is still what the screen shows
 function askedDone() {                                           // the person moved on: the link no longer decides
   askedShown = true;
@@ -418,6 +420,7 @@ const STATUS_HE = { True: L("כן", "Yes"), False: L("לא", "No"), Unknown: L("
 /* `installed` (desired) and `running` (actual) are different questions; the card answers both.
    A stopped installed app is not an uninstalled one, and blurring that is how a dashboard lies. */
 function statusBadge(a) {
+  if (a.lacks) return `<span class="badge b-stop"><i class="dot"></i>${L("תלוי במכונה וירטואלית", "Needs a virtual machine")}</span>`;
   if (!a.installed) return `<span class="badge b-stop"><i class="dot"></i>${L("לא מותקן", "Not installed")}</span>`;
   // Archived is NOT uninstalled: the images are gone, the data and the tile are not.
   if (a.archived) return `<span class="badge b-arch"><i class="dot"></i>${L("בארכיון · הנתונים נשמרו", "Archived · the data is kept")}</span>`;
@@ -434,15 +437,17 @@ function statusBadge(a) {
   return `<span class="badge b-run"><i class="dot"></i>${L("פועל", "Running")} ${a.running}/${a.total}</span>`;
 }
 
-const bucket = (a) => (a.core ? "core" : a.installed ? "installed" : "store");
+// `lacks` (a phone's core sends it): this office has nothing to run the app with, so it is listed in the store, under
+// its own heading, and nothing is offered for it
+const bucket = (a) => (a.core ? "core" : a.installed && !a.lacks ? "installed" : "store");
 // (each label stays literal — the UI map reads it, scripts/ui-coverage/inventory.py — with `label_en` beside
 // it; tabLabel() chooses where it is shown, DGO-3313)
 const TABS = [
   { id: "installed", icon: "grid", label: "היישומים שלי", label_en: "My apps", lede: L("יישומים מותקנים — פתיחה, כיבוי והסרה.", "Installed apps — open, switch off and remove.") },
-  { id: "templates", icon: "layers", label: "תבניות עסק", label_en: "Business templates", lede: L("תחום עסקי אחד, והיישומים שכבר בלשכה עונים לו. התקנת תבנית מפעילה את מה שחסר ומדלגת על מה שפועל.", "One line of business, and the apps already in the office that answer it. Installing a template switches on what is missing and skips what runs.") },
+  { id: "templates", icon: "layers", label: "תבניות עסק", label_en: "Business templates", lede: L("תחום עסקי אחד, והיישומים שכבר בלשכה עונים לו. התקנת תבנית מפעילה את מה שחסר ומדלגת על מה שפועל.", "One line of business, and the apps already in the DGO that answer it. Installing a template switches on what is missing and skips what runs.") },
   { id: "store", icon: "box", label: "חנות היישומים", label_en: "App store", lede: L("זמינים להתקנה. התקנה מפעילה את השירותים של היישום ומייבאת את האוטומציות שלו ל-n8n.", "Available to install. Installing starts the app's services and imports its automations into n8n.") },
-  { id: "core", icon: "server", label: "שירותי ליבה", label_en: "Core services", lede: L("התשתית של הלשכה — מוגנת מפני כיבוי והסרה.", "The office's infrastructure — protected from being switched off or removed.") },
-  { id: "peers", icon: "globe", label: "לשכות מחוברות", label_en: "Linked offices", lede: L("לשכות מקושרות והיישומים שהן מריצות. יישום של לשכה אחרת רץ שם — מכאן רק פותחים אותו.", "Linked offices and the apps they run. Another office's app runs there — from here it is only opened.") },
+  { id: "core", icon: "server", label: "שירותי ליבה", label_en: "Core services", lede: L("התשתית של הלשכה — מוגנת מפני כיבוי והסרה.", "The DGO's infrastructure — protected from being switched off or removed.") },
+  { id: "peers", icon: "globe", label: "לשכות מחוברות", label_en: "Linked DGOs", lede: L("לשכות מקושרות והיישומים שהן מריצות. יישום של לשכה אחרת רץ שם — מכאן רק פותחים אותו.", "Linked DGOs and the apps they run. Another DGO's app runs there — from here it is only opened.") },
 ];
 /* One drawn icon from the office's shared set (BinaNav), the size of the text it sits in. */
 const ic = (n) => (typeof BinaNav === "undefined" ? "" : `<span class="gi">${BinaNav.svg(n)}</span>`);
@@ -469,7 +474,7 @@ function mountNav() {
       value: STATE.q,
       onInput: (q) => {
         askedDone(); STATE.q = q; renderGrid();
-        $("#installer").hidden = STATE.tab !== "store" || askedOn();   // the box comes back as the search leaves the link's app
+        $("#installer").hidden = STATE.tab !== "store" || askedOn() || noMachine();   // the box comes back as the search leaves the link's app
       },
     },
     sections: [{
@@ -503,8 +508,8 @@ function renderNav(counts) {
 }
 
 function bucketize() {
-  const b = { installed: [], store: [], core: [] };
-  for (const a of STATE.apps) b[bucket(a)].push(a);
+  const b = { installed: [], store: [], core: [], waiting: [] };
+  for (const a of STATE.apps) b[a.lacks ? "waiting" : bucket(a)].push(a);
   return b;
 }
 
@@ -522,9 +527,9 @@ function bucketize() {
    A failed read is never "no remote apps": what was last known stays, and the reason is printed. */
 const REMOTE = { apps: [], offices: [], link: null, reason: "", at: 0, linkAt: 0, linkErr: "" };
 const REMOTE_MSG = {
-  no_registry: L("רשומת היישומים המרוחקים עוד לא נוצרה — אין לשכה מקושרת שמפרסמת יישומים.", "The registry of remote apps does not exist yet — no linked office publishes apps."),
-  no_dgo: L("יישום הרחבת הלשכה אינו מותקן, ולכן אין כאן מידע על לשכות מקושרות.", "The DGO Extend app is not installed, so there is no information here about linked offices."),
-  no_link_api: L("יישום הרחבת הלשכה מותקן אבל עוד לא מצהיר על לשכות מקושרות (אין /api/link).", "The DGO Extend app is installed but does not declare linked offices yet (no /api/link)."),
+  no_registry: L("רשומת היישומים המרוחקים עוד לא נוצרה — אין לשכה מקושרת שמפרסמת יישומים.", "The registry of remote apps does not exist yet — no linked DGO publishes apps."),
+  no_dgo: L("יישום הרחבת הלשכה אינו מותקן, ולכן אין כאן מידע על לשכות מקושרות.", "The DGO Extend app is not installed, so there is no information here about linked DGOs."),
+  no_link_api: L("יישום הרחבת הלשכה מותקן אבל עוד לא מצהיר על לשכות מקושרות (אין /api/link).", "The DGO Extend app is installed but does not declare linked DGOs yet (no /api/link)."),
   no_exclude: L("השרת עוד לא מצהיר על מתג ההצגה (אין /api/link/exclude) — המתג יידלק כשהוא ייווצר.", "The server does not declare the show switch yet (no /api/link/exclude) — the switch lights up once it exists."),
 };
 
@@ -657,7 +662,7 @@ function remoteCard(o, a) {
     </div>
     <div class="desc">${esc(a.desc || "")}</div>
     <div class="row">
-      <span class="badge b-rem"${officeHue(o)}><i class="dot"></i>${o.animal ? `<span class="office-animal">${icon(o.animal)}</span>` : ""}${L("לשכה", "Office")} ${esc(o.label)}</span>
+      <span class="badge b-rem"${officeHue(o)}><i class="dot"></i>${o.animal ? `<span class="office-animal">${icon(o.animal)}</span>` : ""}${L("לשכה", "DGO")} ${esc(o.label)}</span>
       ${a.off ? `<span class="badge b-off">${esc(o.label)} — ${L("אין חיבור כרגע", "no link right now")}</span>` : ""}
     </div>
     <div class="acts"><button class="btn ghost" data-act="openRemote" data-remote="${esc(a.id)}">${L("פתח", "Open")}</button></div>
@@ -686,7 +691,7 @@ function officeBar() {
 function peersHTML() {
   if (!REMOTE.offices.length) {
     const why = REMOTE.linkErr || (REMOTE.link ? REMOTE_MSG.no_link_api : "") || REMOTE.reason || REMOTE_MSG.no_registry;
-    return `<div class="empty">${L("אין לשכות מקושרות להצגה.", "No linked offices to show.")}<br><span style="font-size:12px">${esc(why)}</span>
+    return `<div class="empty">${L("אין לשכות מקושרות להצגה.", "No linked DGOs to show.")}<br><span style="font-size:12px">${esc(why)}</span>
       <div style="margin-top:14px">${connectBtn()}</div></div>`;
   }
   return REMOTE.offices.map((o) => {
@@ -707,11 +712,11 @@ function peersHTML() {
           <input type="checkbox" data-show="${esc(a.id)}" data-office="${esc(o.office)}"
                  data-alias="${esc(a.alias)}"${a.hidden ? "" : " checked"}>
         </label>`).join("")}</div>`
-        : `<div class="idl">${L("אין יישומים מוצגים מהלשכה הזאת כרגע.", "No apps from this office are shown right now.")}</div>`}
+        : `<div class="idl">${L("אין יישומים מוצגים מהלשכה הזאת כרגע.", "No apps from this DGO are shown right now.")}</div>`}
     </article>`;
   }).join("") + `<div class="peers-foot">${connectBtn()}</div>`;
 }
-const connectBtn = () => `<button class="btn" data-act="connect">${L("חיבור לשכה", "Link an office")}</button>`;
+const connectBtn = () => `<button class="btn" data-act="connect">${L("חיבור לשכה", "Link a DGO")}</button>`;
 
 /* The show/hide write. dgo-extend owns it (`serve.exclude`): this screen only says what the owner
    pressed, and reports the answer verbatim. A switch that flips on a 404 and says nothing is the
@@ -728,7 +733,7 @@ async function setRemoteHidden(office, alias, hidden, box) {
     }
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || d.detail || binaSaid(r.status));
-    binaTell(hidden ? L(`${alias} הוסתרה מהקונסול של הלשכה הזאת`, `${alias} was hidden from this office's console`) : L(`${alias} תוצג שוב בקונסול`, `${alias} will be shown in the console again`), "ok");
+    binaTell(hidden ? L(`${alias} הוסתרה מהקונסול של הלשכה הזאת`, `${alias} was hidden from this DGO's console`) : L(`${alias} תוצג שוב בקונסול`, `${alias} will be shown in the console again`), "ok");
     REMOTE.linkAt = 0;                       // the link half is stale now: re-read it
     await loadRemote(); render();
   } catch (e) {
@@ -879,9 +884,11 @@ function renderGrid() {
     $("#grid").innerHTML = tplHTML();
     return b;
   }
-  const list = b[STATE.tab]
+  const shown = (apps) => apps
     .filter((a) => !q || [a.name, a.name_en, a.id, a.summary, a.summary_en].some((v) => String(v ?? "").toLowerCase().includes(q)))
     .sort((a, x) => String(appName(a)).localeCompare(String(appName(x)), L("he", "en")));
+  const list = shown(b[STATE.tab]);
+  const waiting = STATE.tab === "store" ? shown(b.waiting) : [];
 
   // The apps that run on a LINKED office are in the SAME list as the local ones ("my apps"),
   // because that is what they are to the person using them: apps this office opens. They are
@@ -898,6 +905,9 @@ function renderGrid() {
 
   $("#officebar").innerHTML = STATE.tab === "installed" ? officeBar() : "";
   const cards = list.map(card).concat(rem);
+  if (waiting.length) cards.push(`<div class="part"><h2>${L("תלויים במכונה וירטואלית", "Need a virtual machine")}</h2>
+    <p>${L("במכשיר הזה אין מכונה וירטואלית, ולכן היישומים האלה לא פועלים בו. בלשכה שבמחשב הם פועלים, ואחרי שמחברים אותה ב«הרחבת לשכה» הם נפתחים גם כאן.",
+      "This device has no virtual machine, so these apps do not run on it. They run in a DGO on a computer, and open here too once it is linked in “DGO Extend”.")}</p></div>`, ...waiting.map(card));
   $("#grid").innerHTML = cards.length ? cards.join("")
     : `<div class="empty">${q || STATE.office ? L("לא נמצאו יישומים שמתאימים לסינון.", "No apps match the filter.")
         : STATE.tab === "installed" && REMOTE.reason ? esc(REMOTE.reason) : L("אין כאן יישומים.", "No apps here.")}</div>`;
@@ -921,18 +931,20 @@ function render() {
   // Install-by-reference belongs to the store, and only to the store: it is how the catalog grows
   // beyond what shipped in this repo. It is meaningless on "my apps" and forbidden on core.
   // …and not above the one card a link asked for: on a phone it pushed that card's «התקן» below the fold (DGO-2126)
-  $("#installer").hidden = STATE.tab !== "store" || askedOn();
+  $("#installer").hidden = STATE.tab !== "store" || askedOn() || noMachine();
 
   const c = STATE.counts;
   const rem = REMOTE.apps.length;
   // The same numbers the menu shows, in the menu's own words. "ניתנות להתקנה" used to print the
   // server's `installable` — every app that is not core, installed or not — beside a store badge
   // that counts what is actually left to install: 25 against 18 on one screen.
-  $("#sub").textContent = L(`${one(c.total ?? 0, "יישום אחד", "יישומים")} · ${one(c.running ?? 0, "אחד פועל", "פועלים")} · ${one(b.store.length, "אחד בחנות", "בחנות")}`,
-      `${one(c.total ?? 0, "One app", "apps")} · ${one(c.running ?? 0, "one running", "running")} · ${one(b.store.length, "one in the store", "in the store")}`) +
+  $("#sub").textContent = L(`${one(c.total ?? 0, "יישום אחד", "יישומים")} · ${one(c.running ?? 0, "אחד פועל", "פועלים")} · ${one(b.store.length, "אחד בחנות", "בחנות")}`
+      + (b.waiting.length ? ` · ${one(b.waiting.length, "אחד תלוי במכונה וירטואלית", "תלויים במכונה וירטואלית")}` : ""),
+      `${one(c.total ?? 0, "One app", "apps")} · ${one(c.running ?? 0, "one running", "running")} · ${one(b.store.length, "one in the store", "in the store")}`
+      + (b.waiting.length ? ` · ${one(b.waiting.length, "one needs a virtual machine", "need a virtual machine")}` : "")) +
     (rem || REMOTE.offices.length
       ? L(` · ${rem} מרוחקים ${REMOTE.offices.length === 1 ? "בלשכה אחת" : `ב-${REMOTE.offices.length} לשכות`}`,
-          ` · ${rem} remote ${REMOTE.offices.length === 1 ? "in one office" : `in ${REMOTE.offices.length} offices`}`) : "");
+          ` · ${rem} remote ${REMOTE.offices.length === 1 ? "in one DGO" : `in ${REMOTE.offices.length} DGOs`}`) : "");
   $("#note").textContent = L(`פרויקט ${STATE.project} · מתעדכן כל 5 שניות`, `Project ${STATE.project} · updates every 5 seconds`);
 }
 
@@ -946,9 +958,9 @@ function card(a) {
   // every button says what pressing it will do — the label names the verb, the title the effect
   const WILL = {
     open: L("פתיחת היישום", "Open the app"), detail: L("מה היישום צריך ומה הוא מתקין", "What the app needs and what it installs"),
-    install: a.installed ? L("הפעלת השירותים של היישום", "Start the app's services") : L("התקנה והפעלה — כאן או בלשכה מקושרת", "Install and start — here or in a linked office"),
-    disable: L("עצירת השירותים; הנתונים נשמרים", "Stop the services; the data is kept"), uninstall: L("הסרת היישום מהלשכה הזאת", "Remove the app from this office"),
-    move: L("העברת היישום והנתונים שלו ללשכה מקושרת", "Move the app and its data to a linked office"),
+    install: a.installed ? L("הפעלת השירותים של היישום", "Start the app's services") : L("התקנה והפעלה — כאן או בלשכה מקושרת", "Install and start — here or in a linked DGO"),
+    disable: L("עצירת השירותים; הנתונים נשמרים", "Stop the services; the data is kept"), uninstall: L("הסרת היישום מהלשכה הזאת", "Remove the app from this DGO"),
+    move: L("העברת היישום והנתונים שלו ללשכה מקושרת", "Move the app and its data to a linked DGO"),
     archive: L("פינוי מקום בדיסק: המכולות והתמונות מוסרות, הנתונים נשמרים", "Free disk space: the containers and images are removed, the data is kept"),
     unarchive: L("הורדה והפעלה מחדש על הנתונים שנשמרו", "Download and start again on the kept data"),
     instance: L("עותק נוסף ונפרד של היישום: מכולות, נתונים, כתובת, אריח וכניסה משלו", "Another, separate copy of the app: its own containers, data, address, tile and sign-in"),
@@ -958,7 +970,8 @@ function card(a) {
 
   const OPEN = L("פתח", "Open"), REMOVE = L("הסר", "Remove"), MOVE = L("העבר", "Move");
   let acts;
-  if (a.core) acts = a.launch ? btn("primary", "open", OPEN) : `<span class="idl">${L("מוגן", "Protected")}</span>`;
+  if (a.lacks) acts = btn("ghost", "detail", L("פרטים", "Details"));
+  else if (a.core) acts = a.launch ? btn("primary", "open", OPEN) : `<span class="idl">${L("מוגן", "Protected")}</span>`;
   else if (a.installed && a.enabled)
     acts = (a.launch ? btn("primary", "open", OPEN) : "") + btn("", "disable", L("כבה", "Switch off"))
       + (canCopy(a) ? btn("", "instance", L("מופע נוסף", "Another instance")) : "")
@@ -983,7 +996,7 @@ function card(a) {
     <div class="desc">${esc(appSummary(a))}</div>
     <div class="row">${statusBadge(a)}${a.core ? `<span class="badge">${L("ליבה", "Core")}</span>` : ""}${copyOf(a)
       ? `<span class="badge" title="${L("עותק נפרד של היישום: מכולות, נתונים, כתובת וכניסה משלו", "A separate copy of the app: its own containers, data, address and sign-in")}">${L("מופע של", "An instance of")} ${esc(nameOfApp(copyOf(a).of))}</span>` : ""}${a.herd_home && !a.enabled
-      ? `<span class="badge" title="${L("apps/computers/herd.yaml: העדר מריץ אותו בלשכה אחת, והשאר מגיעות אליו דרך הקישור", "apps/computers/herd.yaml: the herd runs it in one office, and the others reach it through the link")}">${L("בעדר: רץ ב-", "In the herd: runs on ")}${esc(a.herd_home_label || a.herd_home)}</span>` : ""}</div>
+      ? `<span class="badge" title="${L("apps/computers/herd.yaml: העדר מריץ אותו בלשכה אחת, והשאר מגיעות אליו דרך הקישור", "apps/computers/herd.yaml: the herd runs it in one DGO, and the others reach it through the link")}">${L("בעדר: רץ ב-", "In the herd: runs on ")}${esc(a.herd_home_label || a.herd_home)}</span>` : ""}</div>
     ${job ? progress(job) : ""}
     <div class="acts">${acts}</div>
   </article>`;
@@ -1067,7 +1080,7 @@ async function addInstance(a) {
   const ok = await binaAsk({
     title: L(`להוסיף מופע נוסף של ${a.name}?`, `Add another instance of ${appName(a)}?`), ok: L("הוסף מופע", "Add instance"),
     body: L("עותק נפרד של היישום בלשכה הזאת: מכולות, נתונים, כתובת, אריח וכניסה משלו.\nהיישום הקיים לא משתנה.",
-      "A separate copy of the app in this office: its own containers, data, address, tile and sign-in.\nThe existing app does not change."),
+      "A separate copy of the app in this DGO: its own containers, data, address, tile and sign-in.\nThe existing app does not change."),
     facts: [[L("מופע של", "Instance of"), appName(a)], [L("נתונים", "Data"), L("חדשים, משלו", "New, its own")]],
   });
   if (!ok) return;
@@ -1109,7 +1122,7 @@ const BRINGUP_HE = {
   containers: L("בונה ומפעיל שירותים", "Building and starting services"), health: L("ממתין שהשירותים יענו", "Waiting for the services to answer"),
   signin: L("מחבר את הכתובת שלו לכניסה", "Connecting its address to the sign-in"), onboard: L("מגדיר את היישום", "Setting up the app"), automations: L("מייבא אוטומציות", "Importing automations"),
   restore: L("משחזר את הנתונים שהגיעו", "Restoring the data that arrived"), export: L("מייצא את הנתונים מכאן", "Exporting the data from here"),
-  place: L("מתקין בלשכה השנייה ומשחזר שם את הנתונים", "Installing in the other office and restoring the data there"), off: L("מכבה כאן", "Switching off here"),
+  place: L("מתקין בלשכה השנייה ומשחזר שם את הנתונים", "Installing in the other DGO and restoring the data there"), off: L("מכבה כאן", "Switching off here"),
   wake: L("מדליק כאן כדי לקרוא את הנתונים", "Switching on here to read the data"),
 };
 async function untilDone(base, verb, init, onStep) {
@@ -1151,8 +1164,8 @@ function whereSheet({ a, title, body, here, verb }) {
       <div class="sheetcard" role="dialog" aria-modal="true">
         <h2>${esc(title)}</h2><p>${body}</p>
         <div class="peers-list where">
-          ${here ? row("", "monitor", L("הלשכה הזאת", "This office"), L("המחשב שהקונסול הזה רץ עליו", "The computer this console runs on"), true) : ""}
-          ${offices.map((o) => row(o.office, officeAnimal(o, "server"), o.label, L("בודק מול הלשכה…", "Checking with the office…"), false, o)).join("")}
+          ${here ? row("", "monitor", L("הלשכה הזאת", "This DGO"), L("המחשב שהקונסול הזה רץ עליו", "The computer this console runs on"), true) : ""}
+          ${offices.map((o) => row(o.office, officeAnimal(o, "server"), o.label, L("בודק מול הלשכה…", "Checking with the DGO…"), false, o)).join("")}
         </div>
         <div class="sheetacts"><button class="btn ghost" data-x="0">${L("ביטול", "Cancel")}</button></div>
       </div>`;
@@ -1182,18 +1195,18 @@ function whereSheet({ a, title, body, here, verb }) {
       line.textContent = !d.ok ? (d.summary || L("אין מקום", "No room"))
         : d.undeclared ? d.summary : free ? L(`יש מקום — ${size(free)} זיכרון פנויים`, `There is room — ${size(free)} of memory free`) : L("יש מקום", "There is room");
       line.classList.toggle("warn", !d.ok);
-      line.title = L("מה שהלשכה עצמה מדדה עכשיו: זיכרון פנוי, עומס ומקום בדיסק מול מה שהיישום מצהיר", "What the office itself measured now: free memory, load and disk space against what the app declares");
+      line.title = L("מה שהלשכה עצמה מדדה עכשיו: זיכרון פנוי, עומס ומקום בדיסק מול מה שהיישום מצהיר", "What the DGO itself measured now: free memory, load and disk space against what the app declares");
       if (!d.ok && key) { const b = el.querySelector("[data-w]"); b.disabled = true; b.classList.remove("primary"); }
     };
     if (here) room("", `api/apps/${encodeURIComponent(a.id)}`);
     offices.forEach(async (o) => {
-      let sub = L("הלשכה לא ענתה", "The office did not answer"), on = false;
+      let sub = L("הלשכה לא ענתה", "The DGO did not answer"), on = false;
       try {
         const r = await fetch(`/a/app-management.${o.office}/api/apps`, { cache: "no-store" });
         const d = await r.json().catch(() => ({}));
         const theirs = (d.apps || []).find((x) => x.id === a.id);
-        if (!r.ok) sub = d.message || d.error || L("הלשכה לא ענתה", "The office did not answer");
-        else if (!theirs) sub = L("היישום אינו בקטלוג של הלשכה הזאת", "The app is not in that office's catalog");
+        if (!r.ok) sub = d.message || d.error || L("הלשכה לא ענתה", "The DGO did not answer");
+        else if (!theirs) sub = L("היישום אינו בקטלוג של הלשכה הזאת", "The app is not in that DGO's catalog");
         else if (theirs.installed || theirs.enabled) sub = L("כבר מותקן שם", "Already installed there");
         else { sub = L("אינו מותקן שם", "Not installed there"); on = true; }
       } catch { /* said above */ }
@@ -1237,14 +1250,14 @@ const capWords = (cap) => (L({
   workflow: "מנוע אוטומציות",
 }, {
   browser: "a shared browser",
-  computers: "access to the office's computers",
+  computers: "access to the DGO's computers",
   "container-runtime": "running containers",
   "control-plane": "app management",
   "data-api": "a data API",
   drive: "files",
   "drive-google": "files in Google Drive",
   "drive-host": "the computer's files",
-  "drive-local": "file storage in the office",
+  "drive-local": "file storage in the DGO",
   identity: "secure sign-in",
   kv: "a cache and queues",
   ledger: "the business documents' ledger",
@@ -1253,7 +1266,7 @@ const capWords = (cap) => (L({
   "news-feed": "a news feed",
   "object-storage": "an object store",
   ocr: "reading text from documents",
-  "office-agent": "the office's agent",
+  "office-agent": "the DGO's agent",
   recordings: "meeting recordings",
   secrets: "keeping secrets",
   sql: "a database",
@@ -1301,7 +1314,7 @@ async function bringsSheet(a, where, action) {
     <div class="peers-row" title="${esc(`${x.id} · ${x.capability || "?"} → ${x.for}`)}">
       <span class="peers-ic">${icon(known(x).icon || "box")}</span>
       <span class="peers-nm">${esc(L(x.name, x.name_en || x.name))}<span class="idl">${why(x)}</span>${away(x)
-        ? `<span class="idl room warn">${L(`העדר מריץ אותו ב-${esc(away(x))} — כאן יותקן עותק שני, ריק`, `The herd runs it on ${esc(away(x))} — this office gets a second, empty copy`)}</span>` : ""}</span>
+        ? `<span class="idl room warn">${L(`העדר מריץ אותו ב-${esc(away(x))} — כאן יותקן עותק שני, ריק`, `The herd runs it on ${esc(away(x))} — this DGO gets a second, empty copy`)}</span>` : ""}</span>
     </div>`;
   const n = rows.length + 1;
   const words = {
@@ -1314,7 +1327,7 @@ async function bringsSheet(a, where, action) {
       <div class="sheetcard" role="alertdialog" aria-modal="true" aria-labelledby="brings-h">
         <h2 id="brings-h">${words[0]}</h2>
         <p>${where ? L(`היישום צריך יכולות שאין עדיין ב-${esc(where.label)}.`, `The app needs capabilities ${esc(where.label)} does not have yet.`)
-          : L("היישום צריך יכולות שאין עדיין בלשכה הזאת.", "The app needs capabilities this office does not have yet.")}</p>
+          : L("היישום צריך יכולות שאין עדיין בלשכה הזאת.", "The app needs capabilities this DGO does not have yet.")}</p>
         <div class="dsect">${words[1]}</div>
         <div class="peers-list where">${rows.slice().reverse().map(row).join("")}</div>
         <div class="sheetacts">
@@ -1350,7 +1363,7 @@ async function act(id, action) {
   if (action === "install" && !a.installed && !a.archived && placeable().length) {
     where = await whereSheet({
       a, here: true, verb: L("התקן", "Install"), title: L(`איפה להתקין את ${a.name}?`, `Where should ${appName(a)} be installed?`),
-      body: L("היישום יותקן ויופעל בלשכה שתבחר. מלשכה מקושרת הוא נפתח מכאן כמו כל יישום אחר.", "The app is installed and started in the office you choose. From a linked office it opens from here like any other app."),
+      body: L("היישום יותקן ויופעל בלשכה שתבחר. מלשכה מקושרת הוא נפתח מכאן כמו כל יישום אחר.", "The app is installed and started in the DGO you choose. From a linked DGO it opens from here like any other app."),
     });
     if (where === undefined) return;
   }
@@ -1365,7 +1378,7 @@ async function act(id, action) {
       title: L(`להפעיל את ${a.name} גם כאן?`, `Start ${appName(a)} here too?`),
       body: L(`העדר מריץ את ${a.name} ב-${there}, ומכאן היא נפתחת דרך הקישור.\nעותק שני כאן מתחיל ריק — בלי הנתונים ובלי הכניסות שיש שם.`,
         `The herd runs ${appName(a)} on ${there}, and from here it opens through the link.\nA second copy here starts empty — without the data and the sign-ins it has there.`),
-      facts: [[L("רצה ב", "Runs on"), there], [L("עותק שני", "Second copy"), L("הלשכה הזאת", "This office")]],
+      facts: [[L("רצה ב", "Runs on"), there], [L("עותק שני", "Second copy"), L("הלשכה הזאת", "This DGO")]],
       ok: L("להפעיל עותק שני כאן", "Start a second copy here"), danger: true })) return;
     anyway = true;
   }
@@ -1384,7 +1397,7 @@ async function act(id, action) {
     if (d && d.ok === false) {
       const ok = await binaAsk({
         title: L(`להפעיל את ${a.name} בכל זאת?`, `Start ${appName(a)} anyway?`), ok: L("הפעל בכל זאת", "Start anyway"),
-        body: L("הלשכה מדדה את המכונה שלה עכשיו, ולפי מה שמצאה אין לה מקום.", "The office measured its machine just now, and by what it found it has no room."),
+        body: L("הלשכה מדדה את המכונה שלה עכשיו, ולפי מה שמצאה אין לה מקום.", "The DGO measured its machine just now, and by what it found it has no room."),
         facts: d.summary ? [[L("המדידה", "The measurement"), d.summary]] : [],
       });
       if (!ok) return;
@@ -1400,7 +1413,7 @@ async function act(id, action) {
       body: L(`היישום יותקן בלשכה שתבחר, <b>הנתונים שלו יועברו אליה</b>${n ? ` (${one(n, "אחסון אחד", "אחסונים")})` : ""}
         ונבדקים שם מול מה שיצא מכאן, ורק אז הוא יכובה כאן. הנתונים שכאן נשמרים עד שתסיר אותו.${
         asleep ? " היישום אינו פועל כאן כרגע, ולכן <b>יודלק לזמן קריאת הנתונים</b> ויכובה שוב." : ""}`,
-        `The app is installed in the office you choose, <b>its data is moved there</b>${n ? ` (${one(n, "one store", "stores")})` : ""}
+        `The app is installed in the DGO you choose, <b>its data is moved there</b>${n ? ` (${one(n, "one store", "stores")})` : ""}
         and checked there against what left here, and only then is it switched off here. The data here is kept until you remove it.${
         asleep ? " The app is not running here now, so it <b>is switched on for the time the data is read</b> and switched off again." : ""}`),
     });
@@ -1424,7 +1437,7 @@ async function act(id, action) {
       // a copy (DGO-1920) leaves the office with its card and tile; a copy added again under its name finds its data
       body: purge ? L("המכולות והנתונים של היישום יימחקו.", "The app's containers and data will be deleted.")
         : copyOf(a) ? L(`המופע יוסר מהלשכה, עם האריח שלו. הנתונים שלו יישמרו: מופע של ${nameOfApp(copyOf(a).of)} שיתווסף באותו שם ימצא אותם.`,
-          `The instance is removed from the office, with its tile. Its data is kept: an instance of ${nameOfApp(copyOf(a).of)} added under the same name finds it.`)
+          `The instance is removed from the DGO, with its tile. Its data is kept: an instance of ${nameOfApp(copyOf(a).of)} added under the same name finds it.`)
         : L("המכולות יוסרו. הנתונים יישמרו, ותוכל להתקין מחדש.", "The containers are removed. The data is kept, and you can install it again."),
       facts: [[L("בהסרה", "On removal"), `on_uninstall: ${purge ? "purge" : "keep"}`]]
         .concat(a.volumes && a.volumes.length ? [[purge ? L("יימחק", "Deleted") : L("נשמר", "Kept"), a.volumes.join(", ")]] : []),
@@ -1489,9 +1502,9 @@ async function act(id, action) {
     else { last.state = "fail"; last.note = String(bp.detail || "").slice(0, 90); }
     render();
 
-    const verb = { install: where ? L(`הותקן בלשכת ${where.label}`, `was installed in the ${where.label} office`) : L("הותקן", "was installed"), disable: L("כובה", "was switched off"),
+    const verb = { install: where ? L(`הותקן בלשכת ${where.label}`, `was installed in the ${where.label} DGO`) : L("הותקן", "was installed"), disable: L("כובה", "was switched off"),
                    uninstall: L("הוסר", "was removed"), archive: L("הועבר לארכיון (הנתונים נשמרו)", "was archived (the data is kept)"), unarchive: L("שוחזר", "was restored"),
-                   move: where ? L(`הועבר ללשכת ${where.label} — הנתונים שכאן נשמרו`, `moved to the ${where.label} office — the data here is kept`) : "" }[action];
+                   move: where ? L(`הועבר ללשכת ${where.label} — הנתונים שכאן נשמרו`, `moved to the ${where.label} DGO — the data here is kept`) : "" }[action];
     if (action === "disable" && needs.length) {
       binaTell(L(`${a.name} כובה ברשימה שלך, אך ממשיך לרוץ — ${needs.join(", ")} צריך אותו`, `${appName(a)} was switched off in your list, but keeps running — ${needs.join(", ")} ${needs.length === 1 ? "needs" : "need"} it`), "warn", 9000);
     } else if (bp && bp.ok === false) {
@@ -1748,7 +1761,7 @@ async function previewAndInstall() {
         title: L(`להפעיל את ${pre.id} גם כאן?`, `Start ${pre.id} here too?`),
         body: L(`העדר מריץ את ${pre.id} ב-${there}, ומכאן היא נפתחת דרך הקישור.\nעותק שני כאן מתחיל ריק — בלי הנתונים ובלי הכניסות שיש שם.`,
           `The herd runs ${pre.id} on ${there}, and from here it opens through the link.\nA second copy here starts empty — without the data and the sign-ins it has there.`),
-        facts: [[L("רצה ב", "Runs on"), there], [L("עותק שני", "Second copy"), L("הלשכה הזאת", "This office")]],
+        facts: [[L("רצה ב", "Runs on"), there], [L("עותק שני", "Second copy"), L("הלשכה הזאת", "This DGO")]],
         ok: L("להפעיל עותק שני כאן", "Start a second copy here"), danger: true })) { instNote(L("בוטל — לא נכתב דבר.", "Cancelled — nothing was written.")); return; }
       r = await install({ anyway: true });
       d = await r.json().catch(() => null);

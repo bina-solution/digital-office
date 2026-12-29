@@ -19,7 +19,7 @@ flow the owner asked for.
 The stub's **own** signature (Authenticode / notarization) proves who shipped *the stub*; it says
 nothing about the bytes it later downloads. So those bytes are trusted only through a chain — TUF's
 rules, a [DSSE](https://github.com/secure-systems-lab/dsse) envelope, Ed25519 — whose code is
-[`packaging/trust`](../trust), the office's one signed-document layer: the stub verifies with it, relsign
+[`platform-base/updates/core/trust`](../../platform-base/updates/core/trust), the office's one signed-document layer: the stub verifies with it, relsign
 signs in its encoding, and `dgo index` verifies the app store's index with the same rules:
 
 ```
@@ -129,7 +129,7 @@ The envelope and the two documents (what `relsign` writes, one JSON line each):
  "payload_url":"https://digital-office.co.il/dl/linux/amd64/dgo-core","sha256":"<hex>","size":2453656}
 ```
 
-The document types — one vocabulary for every DGO signer and verifier, defined once in `packaging/trust`:
+The document types — one vocabulary for every DGO signer and verifier, defined once in `platform-base/updates/core/trust`:
 
 | `payloadType` | document | signed by | verified by |
 |---|---|---|---|
@@ -173,7 +173,7 @@ development build is at most 512 bytes smaller):
 | linux/arm64 | 4,980,888 | 3,801,240 | −1,179,648 |
 
 Three standard packages are deliberately absent: `net/http` (`https.go` is the client), `encoding/json`
-(`packaging/trust` reads the documents with its own `jsonread.go`, 250 KB cheaper, proven against
+(`platform-base/updates/core/trust` reads the documents with its own `jsonread.go`, 250 KB cheaper, proven against
 `encoding/json` as its oracle) and `os/exec`
 (`os.StartProcess`, 143 KB cheaper). The floor is TLS itself: `crypto/tls` + `crypto/x509` + `net` +
 the runtime weigh 3.78 MB on windows/amd64 before a line of the stub.
@@ -289,7 +289,7 @@ GitHub release) or by hand (artifact only).
 Signing is `packaging/relsign` (stdlib Go, `crypto/ed25519`): `keys` (a root signs the key list),
 `manifest` (the online key signs a target's manifest, its sha256 and size read from the file), `index`
 (the store's key signs the app index's document) and `floor` (the version and sha256 of a key list —
-what a release stub is built with). relsign only produces, in `packaging/trust`'s encoding; the one
+what a release stub is built with). relsign only produces, in `platform-base/updates/core/trust`'s encoding; the one
 verifier is that package, as this stub runs it — before it says done, the script runs `TestReleaseTree`
 over the tree it is about to publish (keys.json against the committed roots and against the floor baked
 into the stubs, every manifest against keys.json, every payload against its manifest), so a release

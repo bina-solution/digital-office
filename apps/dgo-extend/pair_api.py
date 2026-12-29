@@ -1060,7 +1060,7 @@ def build_router(engine: Pairing):
     web stack — the gate imports the class above and never touches FastAPI."""
     from fastapi import APIRouter, Request
     from fastapi.concurrency import run_in_threadpool
-    from fastapi.responses import JSONResponse
+    from words import JSONResponse
 
     # `from __future__ import annotations` turns `request: Request` into the STRING "Request", which
     # FastAPI resolves in this module's globals — where a function-local import is invisible, so the

@@ -186,7 +186,7 @@
   global.L = pick;
 })(window);
 /* @bina-lang:end */</script>
-<title data-lang-he="הצטרפות לשכה — הרחבת הלשכה" data-lang-en="Pair an office — DGO Extend">הצטרפות לשכה — הרחבת הלשכה</title>
+<title data-lang-he="הצטרפות לשכה — הרחבת הלשכה" data-lang-en="Pair a DGO — DGO Extend">הצטרפות לשכה — הרחבת הלשכה</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2356693f'/%3E%3Cpath d='M7 7h8v8H7zM17 17h8v8h-8zM17 7h3v3h-3zM7 17h3v3H7z' fill='%23f3f5f7'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="static/vendor/bina-table.css">
 <style>
@@ -784,9 +784,11 @@ body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14p
   display:none;position:fixed;z-index:56;
   inset-block-end:calc(12px + env(safe-area-inset-bottom, 0px));inset-inline-start:12px;
   width:48px;height:48px;border-radius:50%;
-  background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--elev-2);
+  background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow);
 }
 @media (max-width:599px){ html.bnv-float .bnv-burger.is-float{display:inline-flex} }
+/* The open menu covers it. Before Chromium 129 it lay over the menu's own last row and took that row's touch. */
+html:has(.bnv.is-open) .bnv-burger.is-float{opacity:0;pointer-events:none}
 /* …and the ROOM it takes. A pane that scrolls to the frame's foot ends its last row under the button unless it
    leaves this below it while the button stands there (mail's reader: «הדפס» lay under it, DGO-2170) — so such a
    pane pads its end by `var(--bnv-float-room, 0px)`, which is nothing wherever the button is not drawn. */
@@ -1249,12 +1251,12 @@ button.pg-live{cursor:pointer}
   <div class="pg">
   <header class="pg-head">
     <div>
-      <h1 data-lang-he="הצטרפות לשכה" data-lang-en="Pair an office">הצטרפות לשכה</h1>
+      <h1 data-lang-he="הצטרפות לשכה" data-lang-en="Pair a DGO">הצטרפות לשכה</h1>
       <div class="pg-sub" data-lang-he="צימוד בין שתי לשכות דיגיטליות: זו שמצטרפת מציגה קוד, זו שמארחת סורקת אותו במצלמה — ושתיהן מציגות את אותו קוד אישור בן שש ספרות לפני שנכתב שום דבר." data-lang-en="Pairing two digital offices: the one joining shows a code, the hosting one scans it with its camera — and both show the same six-digit confirmation code before anything is written.">צימוד בין שתי לשכות דיגיטליות: זו שמצטרפת מציגה קוד, זו שמארחת סורקת אותו
         במצלמה — ושתיהן מציגות את אותו קוד אישור בן שש ספרות לפני שנכתב שום דבר.</div>
     </div>
     <div class="pg-actions">
-      <button class="btn ghost sm" id="btnBack" type="button" data-lang-he="חזרה ללשכות" data-lang-en="Back to the offices">חזרה ללשכות</button>
+      <button class="btn ghost sm" id="btnBack" type="button" data-lang-he="חזרה ללשכות" data-lang-en="Back to the DGOs">חזרה ללשכות</button>
       <!-- the menu's one control, in the heading: with none of the page's own the component floats one over the
            page's corner, and on a phone it lay over «פענוח הקוד» and the camera (DGO-3799). BinaNav draws its
            icon and owns its click; the stylesheet shows it only where the menu is a drawer. -->
@@ -1347,17 +1349,17 @@ button.pg-live{cursor:pointer}
   <section class="pg-card" id="panelShow">
     <div class="pg-cardhead"><h2 data-lang-he="הצגת קוד הצטרפות" data-lang-en="Show a join code">הצגת קוד הצטרפות</h2>
       <span class="pg-hint" id="offerState"></span></div>
-    <div class="pg-note"><span data-lang-he="הקוד הזה הוא" data-lang-en="This code is">הקוד הזה הוא</span> <b data-lang-he="חומר ציבורי בלבד" data-lang-en="public material only">חומר ציבורי בלבד</b> <span data-lang-he="— מפתחות הלשכה, הכתובות שהיא נגישה בהן, ומזהה הזדמנות חד־פעמית שתוקפה עשר דקות. אין בו סוד, ולכן מותר לצלמו." data-lang-en="— the office's keys, the addresses it can be reached at, and a one-time rendezvous ID valid for ten minutes. There is no secret in it, so it may be photographed.">— מפתחות הלשכה, הכתובות שהיא נגישה בהן,
+    <div class="pg-note"><span data-lang-he="הקוד הזה הוא" data-lang-en="This code is">הקוד הזה הוא</span> <b data-lang-he="חומר ציבורי בלבד" data-lang-en="public material only">חומר ציבורי בלבד</b> <span data-lang-he="— מפתחות הלשכה, הכתובות שהיא נגישה בהן, ומזהה הזדמנות חד־פעמית שתוקפה עשר דקות. אין בו סוד, ולכן מותר לצלמו." data-lang-en="— the DGO's keys, the addresses it can be reached at, and a one-time rendezvous ID valid for ten minutes. There is no secret in it, so it may be photographed.">— מפתחות הלשכה, הכתובות שהיא נגישה בהן,
       ומזהה הזדמנות חד־פעמית שתוקפה עשר דקות. אין בו סוד, ולכן מותר לצלמו.</span></div>
     <!-- the DECISION comes first: what this link is for is chosen before a code exists -->
     <div class="field">
       <label for="direction" data-lang-he="מה הקישור מאפשר" data-lang-en="What the link allows">מה הקישור מאפשר</label>
       <select id="direction">
         <option value="both" data-lang-he="דו־כיווני — לתת וגם לקחת" data-lang-en="Both ways — give and take">דו־כיווני — לתת וגם לקחת</option>
-        <option value="use" data-lang-he="לקחת — להשתמש כאן ביישומים של האחרת" data-lang-en="Take — use the other office's apps here">לקחת — להשתמש כאן ביישומים של האחרת</option>
-        <option value="serve" data-lang-he="לתת — האחרת משתמשת ביישומים מכאן" data-lang-en="Give — the other office uses the apps from here">לתת — האחרת משתמשת ביישומים מכאן</option>
+        <option value="use" data-lang-he="לקחת — להשתמש כאן ביישומים של האחרת" data-lang-en="Take — use the other DGO's apps here">לקחת — להשתמש כאן ביישומים של האחרת</option>
+        <option value="serve" data-lang-he="לתת — האחרת משתמשת ביישומים מכאן" data-lang-en="Give — the other DGO uses the apps from here">לתת — האחרת משתמשת ביישומים מכאן</option>
       </select>
-      <div class="hint" data-lang-he="הכיוון נקבע סופית בלשכה המארחת (זו שקוראת את ההצעה); מה שנבחר כאן הוא בקשה, והיא מכובדת כשהמארחת לא בחרה אחרת." data-lang-en="The direction is settled by the hosting office (the one that reads the offer); what is chosen here is a request, honoured when the host did not choose otherwise.">הכיוון נקבע סופית בלשכה המארחת (זו שקוראת את ההצעה); מה שנבחר כאן הוא בקשה, והיא מכובדת כשהמארחת לא בחרה אחרת.</div>
+      <div class="hint" data-lang-he="הכיוון נקבע סופית בלשכה המארחת (זו שקוראת את ההצעה); מה שנבחר כאן הוא בקשה, והיא מכובדת כשהמארחת לא בחרה אחרת." data-lang-en="The direction is settled by the hosting DGO (the one that reads the offer); what is chosen here is a request, honoured when the host did not choose otherwise.">הכיוון נקבע סופית בלשכה המארחת (זו שקוראת את ההצעה); מה שנבחר כאן הוא בקשה, והיא מכובדת כשהמארחת לא בחרה אחרת.</div>
       <!-- WHICH apps, when this office gives: the fact as it stands, and the way to change it -->
       <div class="hint" id="giveLine"></div>
     </div>
@@ -1373,14 +1375,14 @@ button.pg-live{cursor:pointer}
     <div class="field hidden" id="offerTextBox">
       <label data-lang-he="הקוד כטקסט — למסירה בערוץ אחר (טלפון, הודעה)" data-lang-en="The code as text — to pass on another channel (a phone call, a message)">הקוד כטקסט — למסירה בערוץ אחר (טלפון, הודעה)</label>
       <div class="keybox" id="offerText"></div>
-      <div class="hint" data-lang-he="זה אותו קוד שבתמונה, באותה תבנית. אפשר להדביק אותו במסך „הדבקת קוד” בלשכה האחרת." data-lang-en="It is the same code as in the picture, in the same format. It can be pasted on the “Paste a code” screen of the other office.">זה אותו קוד שבתמונה, באותה תבנית. אפשר להדביק אותו במסך „הדבקת קוד” בלשכה האחרת.</div>
+      <div class="hint" data-lang-he="זה אותו קוד שבתמונה, באותה תבנית. אפשר להדביק אותו במסך „הדבקת קוד” בלשכה האחרת." data-lang-en="It is the same code as in the picture, in the same format. It can be pasted on the “Paste a code” screen of the other DGO.">זה אותו קוד שבתמונה, באותה תבנית. אפשר להדביק אותו במסך „הדבקת קוד” בלשכה האחרת.</div>
     </div>
     <div id="showConfirm"></div>
   </section>
 
   <section class="pg-card" id="panelScan">
     <div class="pg-cardhead"><h2 data-lang-he="סריקה במצלמה" data-lang-en="Scan with the camera">סריקה במצלמה</h2><span class="pg-hint" id="scanState"></span></div>
-    <div class="pg-note" data-lang-he="הלשכה השנייה מציגה את הקוד על המסך שלה; זו סורקת אותו כאן. הסריקה רצה בדפדפן הזה בלבד — התמונה לא נשלחת לשום מקום, רק הטקסט שמתפענח ממנה." data-lang-en="The other office shows the code on its screen; this one scans it here. The scan runs in this browser only — the picture is sent nowhere, only the text decoded from it.">הלשכה השנייה מציגה את הקוד על המסך שלה; זו סורקת אותו כאן. הסריקה רצה
+    <div class="pg-note" data-lang-he="הלשכה השנייה מציגה את הקוד על המסך שלה; זו סורקת אותו כאן. הסריקה רצה בדפדפן הזה בלבד — התמונה לא נשלחת לשום מקום, רק הטקסט שמתפענח ממנה." data-lang-en="The other DGO shows the code on its screen; this one scans it here. The scan runs in this browser only — the picture is sent nowhere, only the text decoded from it.">הלשכה השנייה מציגה את הקוד על המסך שלה; זו סורקת אותו כאן. הסריקה רצה
       בדפדפן הזה בלבד — התמונה לא נשלחת לשום מקום, רק הטקסט שמתפענח ממנה.</div>
     <div class="cx-actions">
       <button class="btn" id="btnScan" type="button" title="מפעיל את המצלמה של המחשב הזה ומחפש קוד בתמונה" data-lang-attr="title" data-lang-he="מפעיל את המצלמה של המחשב הזה ומחפש קוד בתמונה" data-lang-en="Turns on this computer's camera and looks for a code in the picture"><span data-lang-he="הפעלת המצלמה" data-lang-en="Turn on the camera">הפעלת המצלמה</span></button>
@@ -1402,11 +1404,11 @@ button.pg-live{cursor:pointer}
 
   <section class="pg-card" id="panelPaste">
     <div class="pg-cardhead"><h2 data-lang-he="הדבקת קוד" data-lang-en="Paste a code">הדבקת קוד</h2><span class="pg-hint" id="pasteState"></span></div>
-    <div class="pg-note"><span data-lang-he="אותה תבנית בדיוק, בלי מצלמה ובלי שהלשכות רואות זו את זו — מתאים כשהשתיים ברשתות שונות ואין ביניהן קו ישיר. הזמנה (" data-lang-en="Exactly the same format, with no camera and without the offices seeing each other — suited to when the two are on different networks with no direct line between them. An invite (">אותה תבנית בדיוק, בלי מצלמה ובלי שהלשכות רואות זו את זו — מתאים כשהשתיים
-      ברשתות שונות ואין ביניהן קו ישיר. הזמנה (</span><span class="tok">DGOJOIN1:</span><span data-lang-he=") מהלשכה השנייה היא קוד אחד: מדביקים, לוחצים «הצטרפות», וזהו." data-lang-en=") from the other office is one code: paste it, press “Join”, and that is all.">) מהלשכה השנייה היא קוד אחד:
+    <div class="pg-note"><span data-lang-he="אותה תבנית בדיוק, בלי מצלמה ובלי שהלשכות רואות זו את זו — מתאים כשהשתיים ברשתות שונות ואין ביניהן קו ישיר. הזמנה (" data-lang-en="Exactly the same format, with no camera and without the DGOs seeing each other — suited to when the two are on different networks with no direct line between them. An invite (">אותה תבנית בדיוק, בלי מצלמה ובלי שהלשכות רואות זו את זו — מתאים כשהשתיים
+      ברשתות שונות ואין ביניהן קו ישיר. הזמנה (</span><span class="tok">DGOJOIN1:</span><span data-lang-he=") מהלשכה השנייה היא קוד אחד: מדביקים, לוחצים «הצטרפות», וזהו." data-lang-en=") from the other DGO is one code: paste it, press “Join”, and that is all.">) מהלשכה השנייה היא קוד אחד:
       מדביקים, לוחצים «הצטרפות», וזהו.</span></div>
     <div class="field">
-      <label data-lang-he="הקוד מהלשכה השנייה" data-lang-en="The code from the other office">הקוד מהלשכה השנייה</label>
+      <label data-lang-he="הקוד מהלשכה השנייה" data-lang-en="The code from the other DGO">הקוד מהלשכה השנייה</label>
       <textarea id="pasteText" class="mono" rows="4" placeholder="DGOJOIN1:… (הזמנה) · DGOPAIR1:… · DGOPAIRR1:…" data-lang-attr="placeholder" data-lang-he="DGOJOIN1:… (הזמנה) · DGOPAIR1:… · DGOPAIRR1:…" data-lang-en="DGOJOIN1:… (an invite) · DGOPAIR1:… · DGOPAIRR1:…"></textarea>
     </div>
     <div class="cx-actions">
@@ -1522,6 +1524,28 @@ var BinaNav = (function () {
     if (cls) n.className = cls;
     if (html != null) n.innerHTML = html;
     return n;
+  }
+
+  /** The veil under the open drawer lies in the menu's own container, not on the page's body. Before Chromium 129 (and
+   *  a phone's WebView is often older) `container-type` made a stacking context of that container, so a veil on the body
+   *  lay OVER the menu: it was grey, and a touch on a row only shut it — the app store could not be reached. */
+  function veil(scrim, menu) {
+    var home = (typeof menu.closest === "function" && menu.closest(".bnv-host")) || document.body || document.documentElement;
+    if (scrim.parentElement !== home) home.appendChild(scrim);
+    return scrim;
+  }
+
+  /** …and both are on the window. The same engines lay `position:fixed` out from that container, so on a page that is
+   *  scrolled the menu opened above the window, out of sight. Where that is so, it is put back by what it is off. */
+  function onWindow(menu, scrim) {
+    [menu, scrim].forEach(function (part) {
+      if (!part || !part.style || typeof part.getBoundingClientRect !== "function") return;
+      part.style.top = part.style.bottom = part.style.height = "";
+      if (!part.classList.contains("is-open")) return;
+      var off = part.getBoundingClientRect().top;
+      if (!off || typeof window === "undefined") return;
+      part.style.top = -off + "px"; part.style.bottom = "auto"; part.style.height = window.innerHeight + "px";
+    });
   }
 
   /** A line of the brand row. It is one line, cut where it does not fit — and it reads the way its own
@@ -1950,13 +1974,12 @@ var BinaNav = (function () {
     // 5. the drawer: a scrim, the toggles, Escape — all owned here, none of it in the app
     var scrim = null;
     function ensureScrim() {
-      if (scrim) return scrim;
+      if (scrim) return veil(scrim, root);
       scrim = el("button", "bnv-scrim");
       scrim.type = "button";
       scrim.setAttribute("aria-label", ctx.labels.less === LABELS.less ? LABELS.close : "close");
       scrim.addEventListener("click", function () { api.close(); });
-      document.body.appendChild(scrim);
-      return scrim;
+      return veil(scrim, root);
     }
     if (document.body) ensureScrim();
 
@@ -2080,6 +2103,7 @@ var BinaNav = (function () {
       open: function () {
         ensureScrim().classList.add("is-open");
         root.classList.add("is-open");
+        onWindow(root, scrim);
         document.querySelectorAll("[data-nav-toggle]").forEach(function (t) {
           t.setAttribute("aria-expanded", "true");
         });
@@ -2088,6 +2112,7 @@ var BinaNav = (function () {
       close: function () {
         if (scrim) scrim.classList.remove("is-open");
         root.classList.remove("is-open");
+        onWindow(root, scrim);
         document.querySelectorAll("[data-nav-toggle]").forEach(function (t) {
           t.setAttribute("aria-expanded", "false");
         });
@@ -2210,9 +2235,9 @@ var BinaNav = (function () {
           scrim = el("button", "bnv-scrim");
           scrim.type = "button";
           scrim.setAttribute("aria-label", LABELS.close);
-          (doc.body || doc.documentElement).appendChild(scrim);
         }
-        var shut = function () { menu.classList.remove("is-open"); scrim.classList.remove("is-open"); };
+        veil(scrim, menu);
+        var shut = function () { menu.classList.remove("is-open"); scrim.classList.remove("is-open"); onWindow(menu, scrim); };
         scrim.addEventListener("click", shut);
         menu.addEventListener("click", function (ev) {
           var row = ev.target && ev.target.closest && ev.target.closest(".bnv-item");
@@ -2248,7 +2273,7 @@ var BinaNav = (function () {
             if (menu.classList.contains("is-open")) { shut(); return; }
             if (nameShown()) { setRail(true); return; }
             if (menu.classList.contains("is-rail")) setRail(false);
-            if (!nameShown()) { menu.classList.add("is-open"); scrim.classList.add("is-open"); }
+            if (!nameShown()) { menu.classList.add("is-open"); veil(scrim, menu).classList.add("is-open"); onWindow(menu, scrim); }
           });
           mhead.appendChild(cbtn);
         }
@@ -2257,7 +2282,8 @@ var BinaNav = (function () {
           wayIn(doc, function () {
             var open = !menu.classList.contains("is-open");
             menu.classList.toggle("is-open", open);
-            scrim.classList.toggle("is-open", open);
+            veil(scrim, menu).classList.toggle("is-open", open);
+            onWindow(menu, scrim);
             return open;
           });
         }

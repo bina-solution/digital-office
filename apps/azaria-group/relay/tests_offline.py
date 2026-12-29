@@ -9,14 +9,36 @@ here the vault and every door are a closed local port (a call fails at once, bef
 settings are a folder of the run's own holding «off» — the answerer, what a test saw before the one setting. A test
 that wants a model chooses it in a folder of its own (test_desk.own_settings).
 """
+import ipaddress
 import json
 import os
+import socket
 import tempfile
 
 #: nothing listens on the discard port of the test's own machine: a connection is refused at once
 CLOSED = "http://127.0.0.1:9"
 for _name in ("CONNECTIONS_URL", "AGENT_URL", "DRIVE_URL"):
     os.environ[_name] = CLOSED
+
+
+def _only_here(host, *a, _real=socket.getaddrinfo, **k):
+    """No name and no address but this machine's own is looked up, so nothing is connected to: the reader's warm-up opens
+    a line to api.telegram.org from a thread, whatever a test faked, and a test that ended inside its TLS handshake died
+    at exit after «OK» — 15 runs of 48 (test_route_ack.py, DGO-3654)."""
+    name = host.decode() if isinstance(host, bytes) else host
+    try:
+        here = name in (None, "", "localhost") or ipaddress.ip_address(name.split("%")[0]).is_loopback
+    except ValueError:
+        here = False
+    if not here:
+        raise socket.gaierror(socket.EAI_NONAME, "a relay test reaches no host but its own machine: %s" % name)
+    return _real(host, *a, **k)
+
+
+socket.getaddrinfo = _only_here
+# …and the security app's door for a tap on its buttons (botsource.SEC_CALLBACK, DGO-2619): `security` resolves in the
+# relay's container and in the Claude app's shell, so a test's fake tap would reach the office's real security app
+os.environ["AZG_SECURITY_CALLBACK"] = CLOSED + "/callback"
 # …and no office's files: a test that names one gives its own (say_group.FILES, DGO-3660), never the checkout's index
 os.environ["AZG_GIT_DIR"] = os.path.join(tempfile.gettempdir(), "no-git-dir-in-a-test")
 os.environ.pop("ROUTE_AGENT_URL", None)      # unset, a route's door is AGENT_URL's: closed, or the test's own fake

@@ -24,8 +24,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bina-solution/digital-office/packaging/trust"
-	"github.com/bina-solution/digital-office/packaging/trust/trusttest"
+	"github.com/bina-solution/digital-office/platform-base/updates/core/trust"
+	"github.com/bina-solution/digital-office/platform-base/updates/core/trust/trusttest"
 )
 
 // The flags of TestReleaseTree: packaging/build-binaries.sh checks every signed release tree with the

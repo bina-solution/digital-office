@@ -83,6 +83,9 @@ func (m coreMachine) Forget() { _ = os.Remove(m.refused) }
 // Step is what the app does toward the machine now, one short line of text, or "".
 func (m coreMachine) Step() string { return line(filepath.Join(filepath.Dir(m.refused), MachineStep)) }
 
+// None says no machine is here and none will come.
+func (m coreMachine) None() bool { return noMachine() }
+
 // wake is the edge's Wake on the office root: whether host is one of the apps the machine runs (their
 // routing hosts, on domain), and, asked, the machine asked for. While the app's refusal holds, the page
 // shows it and asks nothing: a page that loads itself again every few seconds must not start an unpack
@@ -276,7 +279,7 @@ func machineAppsFor(root string, has func(string) bool, start bool) []string {
 					noCatalog = true
 				}
 			}
-			if !noCatalog && runsHere(cat.Apps[aid], has) != nil {
+			if !noCatalog && mine(cat.Apps[aid], by, has) != nil {
 				continue
 			}
 		}
@@ -786,8 +789,21 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 	}
 	m := coreMachine{gate: gate, wanted: sock(MachineWanted), refused: sock(MachineRefused), has: runner.Has}
 	mergeShipped(root, logger.Printf) // after an update: the core apps the new APK brings
+	// the apps this process answers, by id: the rest are set below, before anything is served
+	own := map[string]bool{"app-management": true, "console": true}
+	answers := func(app string) bool { return own[app] }
+	fell := func(app string) string { // why an app that runs here fell, until it is up again
+		for _, a := range runner.Status() {
+			if a["id"] == app {
+				why, _ := a["why"].(string)
+				return why
+			}
+		}
+		return ""
+	}
 	control, err := serve.NewNative(root, o.Apps, log.New(logger.Writer(), "dgo control: ", log.LstdFlags), m, o.Domain,
-		func(a *compiler.App) bool { return runsHere(a, runner.Has) != nil })
+		func(a *compiler.App) bool { return mine(a, switchedBy(root)[a.ID], runner.Has) != nil },
+		func(app string) (bool, string) { return answers(app), fell(app) })
 	if err != nil {
 		return nil, err
 	}
@@ -824,7 +840,6 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 	// nothing measured of them.
 	var links atomic.Pointer[link.Links]
 	var phoneDoor *phone.Door
-	own := map[string]bool{} // the apps this process answers, by id: set below, before anything is served
 	tile, terr := phone.TileOf(root)
 	if terr != nil {
 		logger.Printf("the phone's tile was not read, so it is given to no office: %v", terr)
@@ -837,7 +852,7 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 			return nil
 		},
 		Own: func() []map[string]any {
-			return ownApps(root, func(app string) bool { return app == "app-management" || own[app] })
+			return ownApps(root, answers)
 		},
 	}
 	if terr == nil {
@@ -984,8 +999,16 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 				if terr != nil || !phoneDoor.Given(office) {
 					return nil
 				}
-				return []link.App{{Alias: "phone", ID: "phone", Title: tile.Title, Icon: tile.Icon, Group: tile.Group,
+				apps := []link.App{{Alias: "phone", ID: "phone", Title: tile.Title, Icon: tile.Icon, Group: tile.Group,
 					Desc: tile.Desc, Order: tile.Order, Handler: phoneDoor}}
+				// …and the phone's own apps, a tile each (phone/tiles.go, DGO-4437). The app id stays `phone`: every
+				// office's rule on who may be handed the phone (herd.yaml admin_apps) reads it, and holds for them all.
+				for i, t := range phoneDoor.Tiles() {
+					apps = append(apps, link.App{Alias: t.Alias(), ID: "phone", Title: map[string]string{"he": t.He, "en": t.En},
+						Icon: t.Icon, Group: tile.Group, Desc: t.He + " שבטלפון", DescEn: t.En + " on the phone",
+						Order: tile.Order + 1 + i, Handler: phoneDoor.For(t)})
+				}
+				return apps
 			}})
 		links.Store(l)
 		c.unlink = l.Close
@@ -1079,12 +1102,25 @@ func Main(root string, args []string, stderr io.Writer) int {
 	fl.StringVar(&o.Apps, "apps-container", "http://127.0.0.1:9", "app-management's container URL, likewise")
 	fl.StringVar(&o.Python, "python", "", "the Python that runs the apps whose app.json says runtime.engine python (default: none here)")
 	fl.StringVar(&o.JS, "js", "", "the Node that runs the apps whose app.json says runtime.engine js (default: none here)")
+	list := fl.Bool("list", false, "print the apps this core runs itself, with the engines given here, and stop")
+	cards := fl.Bool("cards", false, "print every app as an office that cannot run it may name it, and stop")
 	if err := fl.Parse(args); err != nil {
 		return 2
 	}
 	if fl.NArg() > 0 {
 		fmt.Fprintf(stderr, "dgo be-child native: unexpected argument %q\n", fl.Arg(0))
 		return 2
+	}
+	if *list || *cards {
+		say := func() error { return List(root, o, os.Stdout) }
+		if *cards {
+			say = func() error { return Cards(root, os.Stdout) }
+		}
+		if err := say(); err != nil {
+			fmt.Fprintln(stderr, "dgo be-child native:", err)
+			return 1
+		}
+		return 0
 	}
 	// before Open: a stop asked while the core starts is a stop, not a kill that leaves its sockets
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

@@ -20,7 +20,8 @@ every 5 minutes from the host's timer, finds a run whose window has opened and h
 and runs `scripts/shabbat-on-start.sh <notes> <start> <end>` — where the manager session is started (the bina-claude
 door). The mark is the run's own (`.started-HHMM`, its start: two runs may share a date's folder), claimed before
 the hook runs and kept when it answers 0, with a log line. No hook: nothing is marked, the run waits for it. A hook
-that fails is tried again, three times in all, then said once in the log; one that does not answer in
+that fails is tried again, three times in all, each try after a failure through the next app of VIA (as a revive is:
+one blocked driver never takes the whole run, DGO-4334), then said once in the log; one that does not answer in
 DGO_SHABBAT_HOOK_S (120) may have started the session, so it keeps the mark and is never run again for that run. The
 hook is the one judge of a run already being worked by hand: it must start nothing twice. An app asks for a run by
 writing `shabbat-start` ([hours] [weights]) in its state folder (data/<app>/state/ — the group's «פרוטוקול שבת»):
@@ -540,7 +541,9 @@ def _kick(now: dt.datetime) -> dict:
     _own(mark)
     if worked:
         return {**said, "kicked": False, "duty": job, "marked": f"already being worked ({worked})"}
-    rc, hook_said = _hook(d, s, e)
+    # The first try goes where the hook's environment says; each try after a failure goes to the next app of VIA, as a
+    # revive does. The 12-25 Shabbat's three tries all went to one blocked Claude driver and the run was lost (DGO-4334).
+    rc, hook_said = _hook(d, s, e, VIA[len(failed) % len(VIA)] if failed else "")
     if rc == "timeout":                          # it may have started the session: never a second one
         with open(mark, "w", encoding="utf-8", newline="\n") as f:
             f.write(f"{now:%Y-%m-%dT%H:%M} the start hook did not answer: state unknown, not tried again\n")
@@ -577,7 +580,8 @@ def _hook(d: Path, s: dt.datetime, e: dt.datetime, via: str = "") -> tuple:
             out.write(f"could not run it: {ex}")
         out.seek(0)
         words = out.read().strip()
-    tail = words.splitlines()[-1][:120] if words else ""
+    # the last line carries the start script's reason, the driver's own words (DGO-4334): room for both
+    tail = words.splitlines()[-1][:300] if words else ""
     return rc, (f"{HOOK} " + (f"did not answer in {HOOK_S} s" if rc == "timeout" else f"rc {rc}")
                 + (f": {tail}" if tail else ""))
 

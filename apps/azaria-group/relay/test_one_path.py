@@ -22,6 +22,7 @@ import json
 import os
 import sys
 import threading
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -137,6 +138,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if b.get("provider") != DS_PICK[0]:
                 return self.send(404, {"error": "%s has no opening here" % b.get("provider"), "code": "no-opening"})
             return self.stream([("delta", {"text": OPENING[:6]}), ("delta", {"text": OPENING[6:]}), ("end", {})])
+        if path.split("?")[0] == "/v1/sessions" and method == "GET":   # the door's list (route.brief_session, DGO-3982)
+            with app.cv:
+                return self.send(200, {"sessions": [dict({"id": sid}, **({"created_at": s["created_at"]} if s.get("created_at") else {}))
+                                                    for sid, s in app.sessions.items()]})
         if path == "/v1/sessions" and method == "POST":
             claude = b.get("engine") == "claude"
             row = app.promises.pop(0) if claude and app.promises else None
@@ -335,6 +340,83 @@ class OnePath(unittest.TestCase):
         w = route.dgo_words()
         self.assertTrue(said and w["broke_unreached"] in said[-1] and w["broke_taken"] not in said[-1], said)
         self.assertIsNone(route.session_of(self.ctx, GROUP, 4051), "his message is no dead promise's")
+
+    def test_a_lost_start_whose_brief_a_session_made_since_carries_is_that_session_never_a_second_start(self):
+        """DGO-3982: before the DGO-3711 second start, the sessions the door lists as made since are read. One whose
+        FIRST message is this route's brief for this message — wrapped by the app as msg 7811's was — is its session:
+        followed, answered, no second start beside it. One that quotes the line only in a later message is no proof."""
+        was = route.AGAIN_S
+        route.AGAIN_S = 0.0
+        self.addCleanup(setattr, route, "AGAIN_S", was)
+        soon = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 600))
+        new_page = {"failed": "left-in-composer", "maybe": True, "failed_at": soon,
+                    "error": "left-in-composer: the text may wait in the app's composer, unsent: look at the app "
+                             "before sending it again"}
+
+        def starts():
+            return [p for m, p, b in self.app.calls if (m, p) == ("POST", "/v1/sessions") and b.get("engine") == "claude"]
+
+        def made(sid, first, later=""):
+            evs = claude_turn(1)
+            evs[1] = dict(evs[1], text=first)
+            if later:
+                evs.insert(2, {"type": "user", "seq": 99, "text": later})
+            with self.app.cv:
+                self.app.sessions[sid] = {"claude": True, "events": evs, "model": SONNET, "row": None,
+                                          "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+
+        brief = ("\n\n<pasted_content id=\"636f\">\nYou are Azaria («עזריה», always masculine in Hebrew), the office's "
+                 "agent, on claude/%s: ED chose this model for this one message in the group\n\nTG: ED 01:24 UTC msg "
+                 "%d @sonnet ומה עם הגיבוי?" % (SONNET, 4041))
+        made("local_900", brief)
+        self.app.promises = [dict(new_page)]
+        self.assertEqual(self.ask(4041, "@sonnet ומה עם הגיבוי?"), [OPENING, ANSWER])
+        self.assertEqual(len(starts()), 1, "no second start: the session that carries its brief is its own")
+        self.assertEqual(route.session_of(self.ctx, GROUP, 4041)[0], "local_900")
+
+        del self.app.calls[:]
+        made("local_901", "a desk's own brief", later="TG: ED 01:30 UTC msg 4042 quoted later — chose this model for "
+                                                         "this one message")
+        self.app.promises = [dict(new_page)]
+        self.assertEqual(self.ask(4042, "@sonnet ומה עם אתמול?"), [OPENING, ANSWER])
+        self.assertEqual(len(starts()), 2, "only a later message carries it: no proof, so the start is lost — once more")
+
+    def test_brief_session_reads_only_a_first_message_and_never_guesses(self):
+        """route.brief_session (DGO-3982): "" proves the start lost, an id is its session, None is not known."""
+        t0 = 1_766_540_000.0
+        at = lambda dt: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t0 + dt))   # noqa: E731
+        ours = "x chose this model for this one message y\nTG: ED 01:24 UTC msg 7806 z"
+
+        def door_of(rows, events, partial=False, broken=()):
+            def door(method, path, body):
+                if path.startswith("/v1/sessions?"):
+                    if "list" in broken:
+                        raise OSError("the door is down")
+                    return dict({"sessions": rows}, **({"partial": True} if partial else {}))
+                sid = path.split("/")[3]
+                if sid in broken:
+                    raise OSError("not read")
+                return events[sid]
+            return door
+        first = lambda text, more=False: dict({"events": [{"type": "turn.start"}, {"type": "user", "text": text}]},   # noqa: E731
+                                              **({"has_more": True} if more else {}))
+        rows = [{"id": "local_a", "created_at": at(60)}, {"id": "local_old", "created_at": at(-600)},
+                {"id": "pending-x", "created_at": at(60)}]
+        ev = {"local_a": first(ours), "local_old": first(ours)}
+        self.assertEqual(route.brief_session(door_of(rows, ev), t0, 7806), "local_a", "made since, its first message ours")
+        self.assertEqual(route.brief_session(door_of(rows, ev), t0, 7807), "", "another message's: proven lost")
+        self.assertEqual(route.brief_session(door_of(rows, ev), t0, 7806, until=t0 + 30), "", "made after the start ended")
+        self.assertIsNone(route.brief_session(door_of(rows, ev, partial=True), t0, 7806), "the app's list did not come")
+        self.assertIsNone(route.brief_session(door_of(rows, ev, broken=("list",)), t0, 7806))
+        self.assertIsNone(route.brief_session(door_of(rows, ev, broken=("local_a",)), t0, 7806), "a session not read")
+        self.assertIsNone(route.brief_session(door_of(rows, {"local_a": first(ours, more=True)}), t0, 7806),
+                          "its first message beyond the door's events")
+        self.assertIsNone(route.brief_session(door_of(rows, {"local_a": {"events": [{"type": "turn.start"}]}}), t0, 7806),
+                          "too new to have a first message")
+        two = rows + [{"id": "local_b", "created_at": at(90)}]
+        self.assertIsNone(route.brief_session(door_of(two, dict(ev, local_b=first(ours))), t0, 7806), "two: not known which")
+        self.assertEqual(route.brief_session(door_of(rows, {"local_a": first("TG: ED 01:24 UTC msg 7806 z")}), t0, 7806), "",
+                         "the line without the route's own words is another brief's")
 
     def test_composer_again_reads_only_a_new_page_leftover(self):
         e = route.Unstarted("the Claude app did not start pending-x (left-in-composer, it may have been typed)")

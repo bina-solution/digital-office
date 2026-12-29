@@ -3,7 +3,7 @@
 // (crypto/ed25519, crypto/x509 for the PEM) so a release needs nothing but Go: the first attempt signed
 // with openssl and died on Git for Windows' OpenSSL 1.1.1, whose pkeyutl has no -rawin.
 //
-// It makes the signed documents of the office's trust chain in the one encoding packaging/trust
+// It makes the signed documents of the office's trust chain in the one encoding platform-base/updates/core/trust
 // defines — the envelope, the documents' shapes, the signed bytes (PAE) and the key ids are that
 // package's, so what relsign signs is what every verifier reads:
 //
@@ -20,7 +20,7 @@
 // Each is a DSSE envelope {payloadType, payload, signatures:[{keyid, sig}]} whose signature covers the
 // WHOLE document and its type (DSSE's PAE), so a field added later is signed the day it is added and a
 // signature over one kind of document never passes for another. relsign only produces; the verifiers
-// are packaging/trust's — the stub's, which build-binaries.sh runs over every release tree before it
+// are platform-base/updates/core/trust's — the stub's, which build-binaries.sh runs over every release tree before it
 // says done (TestReleaseTree), and `dgo index verify` — so the rules live in one place.
 // TestRelsignChainVerifiesInTheStub signs with this program and verifies with the stub.
 //
@@ -55,7 +55,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bina-solution/digital-office/packaging/trust"
+	"github.com/bina-solution/digital-office/platform-base/updates/core/trust"
 )
 
 const usage = `usage:
@@ -132,7 +132,7 @@ func run(args []string, out io.Writer, now time.Time) error {
 // floors for the site — DGO core releases, the store's index — which a computer that remembers nothing
 // holds too; a re-sign keeps the previous list's. A list that drops a key -previous trusted for one of
 // those kinds must state that kind's floor, on its command line: on every computer it then takes the
-// place of what that key vouched for (packaging/trust's Settle) — without it, a key kept or listed again
+// place of what that key vouched for (platform-base/updates/core/trust's Settle) — without it, a key kept or listed again
 // could replay what it once signed.
 func keys(args []string, out io.Writer, now time.Time) error {
 	fs := flags("keys")

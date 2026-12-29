@@ -6,4 +6,14 @@
         <item name="android:colorAccent">@color/tile</item>
         <item name="android:statusBarColor">@color/tile</item>
     </style>
+    <!-- Azaria's sheet (AssistActivity, DGO-4180): over whatever was on the screen, which stays dimmed behind it -->
+    <style name="Assist" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.45</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>
+        <item name="android:colorAccent">@color/tile</item>
+    </style>
 </resources>

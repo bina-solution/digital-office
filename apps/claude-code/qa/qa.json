@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {"run": "adapter/test/test_claude_code.mjs", "he": "קלוד קוד מתחבר דרך הכניסה של Claude Code עצמו ומריץ סשנים עם קבלות"},
+    {"run": "adapter/test/test_between.mjs", "he": "בעבודה ארוכה קלוד קוד מספר מה הוא עושה, והמילים שלו נראות ולא נבלעות במחשבה"},
+    {"run": "adapter/test/test_opening.mjs", "he": "המילים הראשונות של קלוד מגיעות מתהליך שכבר עומד, בלי לחכות לסשן"},
+    {"run": "adapter/test/test_recreate.mjs", "he": "סשן שנקטע בהפעלה מחדש מקבל הודעה אחת להמשיך"},
+    {"run": "adapter/test/test_files.mjs", "he": "תמונה או קובץ שנשלחים בהודעה מגיעים לקלוד קוד, או שנאמר שלא"}
+  ]
+}

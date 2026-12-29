@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {"run": "test_compile_blame.mjs", "he": "אוטומציה שבורה נאמרת בשמה ועם הסיבה"},
+    {"run": "test_db_pool.py", "he": "האוטומציות לא ממלאות את מסד הנתונים"},
+    {"run": "test_office_identity.mjs", "he": "נכנסים לאוטומציות עם הכניסה של הלשכה"},
+    {"run": "test_perf_manifest_targets.py", "he": "כל כיוון ביצועים מצביע על שלב שקיים"},
+    {"run": "test_push_behind.py", "he": "גרסה ישנה של אוטומציה לא דורסת חדשה"},
+    {"run": "test_push_guard.sh", "he": "אוטומציה של יישום כבוי לא נכנסת לעבודה"},
+    {"run": "test_runner_liveness.sh", "he": "מריץ אוטומציות שנפל מזוהה"},
+    {"run": "test_wrap_where.sh", "he": "אפשר לעדכן אוטומציות מכל מחשב"}
+  ]
+}

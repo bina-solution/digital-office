@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {"run": "test_computers.py", "he": "המצב של כל מחשב מוצג נכון"},
+    {"run": "test_feed_herd.py", "he": "לשכה שלא עונה מסומנת כך"},
+    {"run": "test_feed_idle.py", "he": "הלוח נח כשאף אחד לא מסתכל"},
+    {"run": "test_feed_live.py", "he": "שינוי במשימות מופיע מיד"},
+    {"run": "test_feed_own.py", "he": "גם מחשב בלי מסך משלו מופיע בלוח"},
+    {"run": "test_feed_plane_key.py", "he": "המשימות נקראות עם המפתח של הלשכה"},
+    {"run": "test_feed_power.py", "he": "רואים אם מחשב נייד ישן"},
+    {"run": "test_feed_who.py", "he": "רואים מי פתח ומי סגר כל משימה"},
+    {"run": "test_group.py", "he": "עדכון לקבוצה יוצא בזמן הנכון"},
+    {"run": "test_groupfeed.py", "he": "הקבוצה נראית בלוח בזמן אמת"},
+    {"run": "test_snapshot.py", "he": "«מצב» מראה תמונה נכונה של כל העבודה"}
+  ]
+}

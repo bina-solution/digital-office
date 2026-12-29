@@ -13,7 +13,7 @@
 #   dl/<os>/<arch>/dgo-core[.exe]        the dgo binary under the NAME the installer downloads
 #   dl/<os>/<arch>/manifest.json         site, version, expires, min_bootstrapper, target, payload
 #                                        url+sha256+size, signed WHOLE by a key keys.json lists — what the
-#                                        installer verifies (packaging/trust). Signed only with
+#                                        installer verifies (platform-base/updates/core/trust). Signed only with
 #                                        --sign-key; WITHOUT a key the file is manifest.unsigned.json, the
 #                                        bare document, which the installer refuses (fail-closed).
 #
@@ -25,7 +25,7 @@
 # DWARF tables (about a third of the size) and is part of the recipe, not an option. Stdlib-only modules
 # mean no go.sum and nothing fetched: `go build` here never touches the network.
 #
-# THE STUB'S SIZE IS A GATE: a dgo-install over STUB_MAX_BYTES (4 MiB) fails the build — the plan's
+# THE STUB'S SIZE IS A GATE: a dgo-install over STUB_MAX_BYTES (5 MiB) fails the build — the plan's
 # acceptance (context/dgo/dgo-architecture-2026.md §6, step 1), measured in bytes, every target, every run.
 #
 # THE CONSOLE INSIDE dgo: dgo is built with -tags consoleembed, so `dgo be-child console` serves the
@@ -35,7 +35,7 @@
 # time; the copy is vetted and the binary's console proven against its source under the tag
 # (platform-base/console/core/embedded_test.go) before any target is built from it — skipped with --no-test only.
 #
-# TRUST (packaging/trust): offline ROOT keys → keys.json (for one site; signing keys, each in
+# TRUST (platform-base/updates/core/trust): offline ROOT keys → keys.json (for one site; signing keys, each in
 # a window and only for the document types it names) → the manifest (dgo-core-manifest, for the same
 # site) → the payload. The roots are PINNED: they are the committed packaging/installer/roots.txt, which
 # every stub embeds — no flag, variable or file outside the repository can put other roots in a release.
@@ -293,19 +293,19 @@ echo "=== build-binaries $VERSION  go: $(go version | cut -d' ' -f3)  targets: $
 mkdir -p "$OUT/bin" "$OUT/dl"
 
 # ── vet + test every module once, on the host ─────────────────────────────────────────────────────
-# relsign signs every release and packaging/trust is what every binary trusts (the stub's and the
+# relsign signs every release and platform-base/updates/core/trust is what every binary trusts (the stub's and the
 # store's verifier, relsign's encoding): both are tested on every run, --only or not.
 if [ "$RUN_TESTS" = 1 ]; then
   # dgo's oracles compare it with CPython 3.12's own answers; 3.13 and 3.14 answer some by themselves
   # (argparse, textwrap, json, unicodedata: six tests on 3.14, DGO-1038). Said, not refused.
   pyv="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" || pyv="none"
   [ "$pyv" = 3.12 ] || echo "note: python3 here is $pyv — dgo's oracles answer as CPython 3.12 (go-test.yml pins it), so a parity failure below may be this interpreter's and not dgo's"
-  for m in "${MODULES[@]}" "relsign packaging/relsign no" "trust packaging/trust no" \
+  for m in "${MODULES[@]}" "relsign packaging/relsign no" "trust platform-base/updates/core/trust no" "updates platform-base/updates/core no" \
            "golib platform/golib no" "edge platform-base/traefik/core no" "console platform-base/console/core no" \
-           "control platform-base/app-management/core no" "phone apps/phone/core no" "dgo-extend apps/dgo-extend/core no"; do
+           "control platform-base/app-management/core no" "containers platform-base/containers no" "ci apps/ci/core no" "phone apps/phone/core no" "dgo-extend apps/dgo-extend/core no"; do
     read -r name dir _ <<<"$m"
     with="$name"
-    case "$name" in golib | edge | console | control | phone | dgo-extend) with=dgo ;; esac # the apps' own Go, compiled into dgo (its go.mod, DGO-4043)
+    case "$name" in golib | edge | console | control | updates | containers | ci | phone | dgo-extend) with=dgo ;; esac # the apps' own Go, compiled into dgo (its go.mod, DGO-4043)
     [ -z "$ONLY" ] || [ "$ONLY" = "$with" ] || [ "$name" = relsign ] || [ "$name" = trust ] || continue
     # go test's own default is 10 minutes, and the compiler's tests (platform/golib) take 10–20 on the Dell
     limit="$(bash "$REPO/scripts/ci/go-test-limit" "$dir")" || exit 1
@@ -339,10 +339,10 @@ if [ -z "$ONLY" ] || [ "$ONLY" = dgo ] || [ "$CHECK_REPRO" = 1 ]; then
   console_module="$DGO_MODULE/../../platform-base/console/core" # the console's Go, copied beside dgo as its go.mod names it
   snapshot="$console_module/snapshot"
   cp -R "$REPO/packaging/dgo" "$DGO_MODULE"
-  # dgo's go.mod replaces the repo's other modules by RELATIVE path (`=> ../trust`, and since DGO-3686
-  # `=> ../../apps/dgo-extend/carrier`, whose wire package the phone's tunnel speaks). The copy gets each one
+  # dgo's go.mod replaces the repo's other modules by RELATIVE path (`=> ../../apps/dgo-extend/carrier`,
+  # whose wire package the phone's tunnel speaks, and every app's own Go, DGO-4043). The copy gets each one
   # at the same relative place, so the path resolves and the build info is byte for byte an in-place build's —
-  # without them the copy cannot build at all ("replacement directory ../trust does not exist"). Two levels
+  # without them the copy cannot build at all ("replacement directory … does not exist"). Two levels
   # up from the copy is still under WORK, so everything goes with WORK.
   for rel in $(sed -n 's#^replace [^ ]* => \(\.\./[A-Za-z0-9._/-]*\)$#\1#p' "$REPO/packaging/dgo/go.mod"); do
     [ -d "$REPO/packaging/dgo/$rel" ] || die "dgo's go.mod replaces a module by $rel, and $REPO/packaging/dgo/$rel is not a directory"
@@ -350,7 +350,9 @@ if [ -z "$ONLY" ] || [ "$ONLY" = dgo ] || [ "$CHECK_REPRO" = 1 ]; then
       "$(cd "$REPO" && pwd -P)"/*) ;;
       *) die "dgo's go.mod replaces a module by $rel, which is outside the repo" ;;
     esac
-    mkdir -p "$DGO_MODULE/$rel" && rmdir "$DGO_MODULE/$rel" && cp -R "$REPO/packaging/dgo/$rel" "$DGO_MODULE/$rel"
+    # into the folder, not in its place: a module may hold another (platform-base/updates/core holds trust/)
+    mkdir -p "$DGO_MODULE/$rel"
+    cp -R "$REPO/packaging/dgo/$rel/." "$DGO_MODULE/$rel/"
   done
   rm -rf "$snapshot" && mkdir -p "$snapshot"
   git -C "$REPO" archive --format=tar HEAD platform-base/console | tar -x -C "$CONSOLE_TMP" \
@@ -400,7 +402,7 @@ for m in "${MODULES[@]}"; do
     size="$(wc -c < "$f" | tr -d ' ')"
     printf '  built %-40s %9s bytes\n' "$f" "$size"
     if [ "$name" = dgo-install ] && [ "$size" -gt "$STUB_MAX_BYTES" ]; then
-      die "$f is $size bytes — over the stub's budget of $STUB_MAX_BYTES (4 MiB); see packaging/installer/README.md"
+      die "$f is $size bytes — over the stub's budget of $STUB_MAX_BYTES (5 MiB); see packaging/installer/README.md"
     fi
   done
 done

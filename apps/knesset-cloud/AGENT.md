@@ -41,6 +41,23 @@ taken from its public source and linked to it. Project KNST in Plane; the owner'
 - YouTube profiles have no bio or subscriber count: those come only from the channel page (not read) or the YouTube
   Data API, which needs a key the office does not have.
 
+## Search: one question, for people and agents (DGO-4471)
+- `./dgo knesset-cloud search <words> [-n 10] [--web] [--json]` — over the network's posts, «זרימת חדשות» and the music;
+  with fewer than 5 answers of its own it asks `web-search` too, keeps what came, and notes the subject in `wanted`,
+  asked again on later refreshes. It reads its sources again behind an answer when their time has come; `--status`.
+- Public matter only. The office's own files and documents are the `search` app's. An account removed from the site goes
+  from here within ten minutes, and the web does not bring its posts back. What is asked may reach outside engines.
+
+## Music: «which song is this?», answered fast (DGO-4471)
+- `./dgo knesset-cloud play הנני זושא` — start it on the owner's phone by its id. It takes his screen and makes a sound:
+  only when he asked for that song now, never to test or to measure.
+- `./dgo knesset-cloud music find <words>` — the id: from memory, the index, then YouTube Music's live search, which
+  knows a song by its words too. A sure answer is learned (`music forget <words>`). «לא בטוח»: say so first.
+- Names, lengths and ids only: no media, lyrics or covers. `music map` (thousands of pages) is the Dell's work.
+- **Private, unlike the site**: what was asked, and the owner's listening (`music history <Takeout zip>`), are in
+  `data/knesset-cloud/{music,search}`, which the site's container does not mount: never serve them or copy a line to
+  the site. Between offices only `music give|take`, the public map.
+
 ## Its domain
 `KNESSET_CLOUD_BASE_URL` in the serving office's `.env` names the host (knesset.cloud on the public office). The DNS
 of knesset.cloud is at InterNIC (ns1/ns2.sitesdepot.com), written by `domain-internic` on the HP.

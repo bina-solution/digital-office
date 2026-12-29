@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: jobs [--json] — what is being said now and the last fifty: length, pace, time to the first sound, never the words:  ./dgo voice jobs
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh"
+voice_cli jobs "$@"

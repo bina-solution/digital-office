@@ -27,7 +27,7 @@ thing (DGO-57).
 Measured on this engine (macOS host, 8 GB machine → a 4 vCPU / 4.8 GiB Linux guest running ~40
 containers):
 
-| | GitLab CE | Forgejo 16.0.5 |
+| | GitLab CE | Forgejo 16.0.7 |
 |---|---|---|
 | upstream requirement | **8 vCPU / 16 GB** baseline, **8 GB** floor, 40 GB disk ([docs.gitlab.com](https://docs.gitlab.com/install/requirements/)) | no published floor; measured **144 MiB idle** |
 | image | 1.5 GB compressed | 197 MB |
@@ -278,6 +278,7 @@ Each refuses a bad input with 400 before any call, and `repo` is exactly `owner/
 
 | op | body | what it does |
 |---|---|---|
+| `updateComment` | `{repo, comment: <id>, body}` | the words of a comment this account wrote, replaced (`PATCH /repos/{repo}/issues/comments/{id}`); another account's comment is a 403, nothing sent (DGO-3631) |
 | `updateRepo` | `{repo, has_discussions\|has_issues\|has_wiki\|has_projects: bool, description\|homepage: text}` | `PATCH /repos/{repo}` with only the fields given; a field GitHub did not take is a 502 naming it (DGO-2591) |
 | `setRepoSecret` | `{repo, name, value}` | sets one Actions secret: `GET …/actions/secrets/public-key`, seals `value` to that key with libsodium's sealed box (PyNaCl), `PUT …/actions/secrets/{name}` `{encrypted_value, key_id}`. `name` is `^[A-Z_][A-Z0-9_]{0,99}$` and not `GITHUB_…`; `value` is non-empty text up to 48 KB, sent as given. The value is never logged, never answered and never kept: the answer is `{repo, name, result: created\|updated}` (C12, DGO-2623) |
 | `setRepoTopics` | `{repo, topics: [...]}` | `PUT /repos/{repo}/topics` `{names}`: GitHub REPLACES the list, so `[]` clears it. Each topic is `^[a-z0-9][a-z0-9-]{0,49}$`, at most 20; the answer is the topics as GitHub now has them, and a list that did not take is a 502 (DGO-2592) |

@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {"run": "test_media_args.py", "he": "בקשה שגויה לקובץ נעצרת ולא משאירה כלום אחריה"},
+    {"run": "tests/test_connections.py", "he": "«מה מחובר» אומר מה שטלגרם עונה עכשיו"},
+    {"run": "tests/test_group_new.py", "he": "קבוצה חדשה נפתחת פעם אחת, וכישלון נאמר"},
+    {"run": "tests/test_media_save.py", "he": "גם קובץ גדול מאוד מטלגרם נשמר בקבצים"},
+    {"run": "tests/test_signin_code.py", "he": "קוד כניסה מגיע לטלגרם של האדם הנכון"}
+  ]
+}

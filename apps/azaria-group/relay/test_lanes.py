@@ -444,6 +444,23 @@ class LanesTest(unittest.TestCase):
         self.tick(ln, recs)
         self.assertEqual(self.door.given(), ["1", "1"], "the tick after it answers takes msg 1 again — it never rested")
 
+    def test_a_refused_worker_turn_reaches_the_boards_one_notice(self):
+        # DGO-3919 (msg 6697): a lane's session that died on a spent balance died without a word; the board hears of it
+        recs = [rec(1, "2026-11-01T10:00:00Z")]
+        told = []
+        ln = lanes.Lanes("1", start=self.door.start, send=self.door.send, busy=self.door.busy, adopt=lambda s: "",
+                         catalog=lambda: CATALOG, mem=lambda: 4000, mode="bypassPermissions", clock=self.clock,
+                         log=lambda m: None, waiting=self.door.waiting, cancel=self.door.cancel,
+                         refused=lambda sid: "deepseek-official" if sid == "local_0001" else "",
+                         down=lambda pid: True,
+                         tell=lambda pid, key, sid: told.append((pid, key, sid)))
+        self.tick(ln, recs)
+        self.door.running.clear()              # its turn refused (402)
+        self.t[0] += 600
+        self.tick(ln, recs)
+        self.assertEqual([t[0] for t in told], ["deepseek-official"], told)
+        self.assertTrue(told[0][1].endswith(":1"), told[0][1])
+
     def test_a_lane_whose_refused_session_went_takes_work_again(self):
         # msg 4714: the group's door moved from DeepSeek to Claude; the lanes' refusal marks named DeepSeek, which still
         # refused — and held the lanes on a provider they no longer used
@@ -465,6 +482,176 @@ class LanesTest(unittest.TestCase):
         self.tick(ln, recs)
         self.assertEqual(self.door.given(), ["1", "1"], "after the hold: one try, on a new session — no code clears it by hand")
         self.assertEqual(len(self.door.started), 2, "on a session of its own")
+
+    def test_a_full_conversation_is_left_and_the_request_goes_to_a_new_session_at_once(self):
+        # EXF-47: the kept session was over the model's window; the request rested and would have gone back into it
+        recs = [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-01T10:01:00Z")]
+        full = set()
+        ln = lanes.Lanes("1", start=self.door.start, send=self.door.send, busy=self.door.busy, adopt=lambda s: "",
+                         catalog=lambda: CATALOG, mem=lambda: 4000, mode="bypassPermissions", clock=self.clock,
+                         log=lambda m: None, waiting=self.door.waiting, cancel=self.door.cancel,
+                         full=lambda sid: sid in full)
+        self.tick(ln, recs)
+        recs[0]["state"] = "done"
+        self.door.running.clear()
+        self.t[0] += 600
+        self.tick(ln, recs)                    # msg 2, on the kept session of msg 1
+        self.assertEqual((self.door.given(), len(self.door.started)), (["1", "2"], 1))
+        full.add("local_0001")
+        self.door.running.clear()
+        self.t[0] += 600
+        self.tick(ln, recs)
+        self.assertEqual((self.door.given(), len(self.door.started)), (["1", "2", "2"], 2), "at once, on a new session")
+        full.add("local_0002")                 # the request itself fills a new conversation: it rests, never a loop
+        self.door.running.clear()
+        self.t[0] += 600
+        self.tick(ln, recs)
+        self.assertEqual(self.door.given(), ["1", "2", "2"])
+        self.assertEqual(json.loads(self.r.cmd("HGET", lanes.LANES, "lane-1"))["session"], "", "nor is that one kept")
+
+    def three_kept_and_msg_4_on_the_third(self, mem):
+        """Lanes 1-3 each keep a session; msg 4 is on lane-3's while lanes 1 and 2 are at work, then they free up."""
+        recs = [rec(i, "2026-11-01T10:0%d:00Z" % i) for i in (1, 2, 3)]
+        self.full = set()
+        ln = lanes.Lanes("3", start=self.door.start, send=self.door.send, busy=self.door.busy, adopt=lambda s: "",
+                         catalog=lambda: CATALOG, mem=lambda: mem[0], mode="bypassPermissions", clock=self.clock,
+                         log=lambda m: None, waiting=self.door.waiting, cancel=self.door.cancel,
+                         full=lambda sid: sid in self.full)
+        for _ in range(3):                     # one new session per window
+            self.tick(ln, recs)
+            self.t[0] += 60
+        third = self.lane("lane-3")["session"]
+        recs[2]["state"] = "done"
+        recs.append(rec(4, "2026-11-01T10:04:00Z"))
+        self.door.running.discard(third)
+        self.t[0] += 600
+        self.tick(ln, recs)
+        self.assertEqual((self.lane("lane-3")["key"].split(":")[-1], self.lane("lane-3")["session"]), ("4", third))
+        recs[0]["state"] = recs[1]["state"] = "done"
+        self.door.running.clear()
+        self.full.add(third)
+        self.t[0] += 600
+        return ln, recs
+
+    def lane(self, name):
+        return json.loads(self.r.cmd("HGET", lanes.LANES, name))
+
+    def test_a_full_conversations_request_is_not_handed_to_another_lanes_kept_one(self):
+        # the second reader: the first free lane in the plan took it, into a kept session that may be as full
+        ln, recs = self.three_kept_and_msg_4_on_the_third([9000])
+        kept = self.lane("lane-1")["session"]
+        self.tick(ln, recs)
+        self.assertEqual((self.lane("lane-3")["key"].split(":")[-1], self.lane("lane-3")["session"]), ("4", "local_0004"))
+        self.assertEqual((self.lane("lane-1")["session"], self.lane("lane-1").get("key") or ""), (kept, ""))
+        self.assertFalse(self.r.cmd("HGETALL", lanes.FULL), "settled once a new session took it")
+
+    def test_a_lane_that_cannot_open_a_session_does_not_hold_the_request_for_good(self):
+        # the second reader: with no memory for a new session the request waited on it for ever, beside an idle kept one
+        mem = [9000]
+        ln, recs = self.three_kept_and_msg_4_on_the_third(mem)
+        mem[0] = 10
+        self.tick(ln, recs)
+        self.assertEqual(self.door.given(), ["1", "2", "3", "4"], "it waits for a new session first")
+        self.t[0] += lanes.FULL_S
+        self.tick(ln, recs)
+        self.assertEqual(self.lane("lane-1")["key"].split(":")[-1], "4")
+
+    def test_a_kept_session_found_full_later_gives_the_request_a_new_one_again(self):
+        # the second reader: the mark outlived its session, and a later request on it was rested untried
+        recs = [rec(1, "2026-11-01T10:00:00Z")]
+        full = set()
+        ln = lanes.Lanes("1", start=self.door.start, send=self.door.send, busy=self.door.busy, adopt=lambda s: "",
+                         catalog=lambda: CATALOG, mem=lambda: 4000, mode="bypassPermissions", clock=self.clock,
+                         log=lambda m: None, waiting=self.door.waiting, cancel=self.door.cancel,
+                         full=lambda sid: sid in full)
+        self.tick(ln, recs)
+        self.door.running.clear()
+        self.t[0] += 600
+        self.tick(ln, recs)                    # an ordinary end: rests, the session is kept
+        self.t[0] += 7 * 3600
+        self.tick(ln, recs)                    # its second round, on the kept session
+        self.assertEqual((self.door.given(), len(self.door.started)), (["1", "1"], 1))
+        full.add("local_0001")
+        self.door.running.clear()
+        self.t[0] += 600
+        self.tick(ln, recs)
+        self.assertEqual((self.door.given(), len(self.door.started)), (["1", "1", "1"], 2))
+
+    def going_on(self, well=True, group=None, spec="1"):
+        return lanes.Lanes(spec, start=self.door.start, send=self.door.send, busy=self.door.busy, adopt=lambda s: "",
+                           catalog=lambda: CATALOG, mem=lambda: 4000, mode="bypassPermissions", clock=self.clock,
+                           log=lambda m: None, waiting=self.door.waiting, cancel=self.door.cancel,
+                           ended_well=lambda sid: well, group=group)
+
+    def turn_ends(self, ln, recs):
+        self.door.running.clear()
+        self.t[0] += 600
+        self.tick(ln, recs)
+
+    def test_a_worker_that_ends_its_turn_with_the_request_open_is_told_to_go_on(self):
+        # DGO-3837: a round of a minute, then six hours of rest — 40 times in a day
+        recs = [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-01T10:01:00Z")]
+        ln = self.going_on()
+        self.tick(ln, recs)
+        for nth in (1, 2):
+            self.turn_ends(ln, recs)
+            self.assertEqual((self.lane("lane-1")["key"].split(":")[-1], self.lane("lane-1")["went_on"]), ("1", nth))
+            self.assertIn("msg 1 is still open", self.door.sent[-1][1])
+        self.turn_ends(ln, recs)               # the third end: it rests, and the next request starts its own count
+        self.assertEqual(self.lane("lane-1")["key"].split(":")[-1], "2")
+        self.assertNotIn("went_on", self.lane("lane-1"))
+        self.assertEqual(len(self.door.started), 1, "no new session was opened for any of it")
+
+    def test_a_turn_that_did_not_end_well_is_not_told_to_go_on(self):
+        # msg 6838: a session he stopped must stay stopped
+        recs = [rec(1, "2026-11-01T10:00:00Z")]
+        ln = self.going_on(well=False)
+        self.tick(ln, recs)
+        self.turn_ends(ln, recs)
+        self.assertEqual((self.lane("lane-1")["key"], self.door.sent), ("", []))
+
+    def test_a_request_that_waits_on_him_is_not_told_to_go_on(self):
+        recs = [rec(1, "2026-11-01T10:00:00Z")]
+        ln = self.going_on()
+        self.tick(ln, recs)
+        with unittest.mock.patch.object(lanes, "waits_on_him", lambda r, t=None: True):
+            self.turn_ends(ln, recs)
+        self.assertEqual((self.lane("lane-1")["key"], self.door.sent), ("", []))
+
+    def test_a_request_closed_while_the_pass_ran_is_not_told_to_go_on(self):
+        # the second reader: the pass holds a copy, and another lane's door may keep it minutes
+        for now in (None, rec(1, "2026-11-01T10:00:00Z", state="done")):
+            with self.subTest(now=now):
+                self.setUp()
+                recs = [rec(1, "2026-11-01T10:00:00Z")]
+                ln = self.going_on()
+                ln.record = lambda r, key: now
+                self.tick(ln, recs)
+                self.turn_ends(ln, recs)
+                self.assertEqual((self.lane("lane-1")["key"], self.door.sent), ("", []))
+
+    def test_agent_ended_well_knows_each_doors_words(self):
+        import relay_group
+        def end(reason, **k):
+            return dict({"type": "turn.end", "reason": reason}, **k)
+        for evs, want in (([end("done", ok=True)], True), ([end("completed")], True), ([end({"kind": "completed"})], True),
+                          ([end("done", ok=False)], False), ([end("cancelled")], False), ([end("idle")], False),
+                          ([end({"kind": "aborted", "reason": {"kind": "user"}})], False), ([], False),
+                          ([end("done"), end({"kind": "error", "error": {}})], False),
+                          # bina-claude writes no end for a turn that died on an API error: the older one is not its
+                          ([end("completed"), {"type": "turn.start"}, {"type": "user"}, {"type": "assistant"}], False)):
+            with self.subTest(evs=evs), unittest.mock.patch.object(relay_group, "door_json", lambda *a, **k: {"events": evs}):
+                self.assertIs(relay_group.agent_ended_well("s1", ""), want)
+
+    def test_agent_full_reads_the_last_turns_end(self):
+        import relay_group
+        def end(error):
+            return {"type": "turn.end", "reason": {"kind": "error", "error": error} if error else {"kind": "end_turn"}}
+        over = end({"code": "CONTEXT_WINDOW_EXCEEDED", "message": "400: This model's maximum context length is 1048576"})
+        for evs, want in (([over], True), ([over, end(None)], False), ([end({"status": 402, "message": "x"})], False),
+                          ([end({"message": "This model's maximum context length is 1048576 tokens"})], True), ([], False)):
+            with self.subTest(evs=evs), unittest.mock.patch.object(relay_group, "door_json", lambda *a, **k: {"events": evs}):
+                self.assertIs(relay_group.agent_full("s1", ""), want)
 
     def grouped(self, pick):
         """One lane, no model named, the group's model as relay_group.group_pick gives it → the line, the settings."""
@@ -903,6 +1090,7 @@ class LanesTest(unittest.TestCase):
         said = self.tick(ln, [rec(n, "2026-11-%02dT10:00:00Z" % n) for n in (1, 2, 3)])
         self.assertEqual(self.door.given(), ["1"], "one free turn: one hand-over")
         self.assertIn("turns are full", said)
+        self.assertIn("turns are full", ln.last["waiting"], "the status names why no lane starts (DGO-3942)")
 
     def test_one_new_session_per_window(self):
         ln = make(self.door, self.clock)

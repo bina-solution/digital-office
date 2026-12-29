@@ -6,6 +6,9 @@ service's own API on 127.0.0.1.
 
     overview                 CPU, memory, disk and every container's use — check this before a build
     storage                  what holds the disk: images, volumes, build cache
+    index                    EVERY byte of every disk (storage_index.py, DGO-4071): per disk its bar, the sum against
+                             df and what was not measured and why, and what a cleanup could free, its risk and what is
+                             kept (`POST /api/storage/scan` measures again; the nodes: `/api/storage/index?nodes=1`)
     cleanup-options          what a cleanup could free, and which actions this office allows
     power                    the power policy, and the host's own power facts
     week [days]              the record of the last days (default 7): who used the CPU, in core-hours, the load per
@@ -22,7 +25,7 @@ import urllib.request
 
 API = "http://127.0.0.1:8080"
 ROUTES = {"overview": "/api/overview", "storage": "/api/storage", "cleanup-options": "/api/cleanup/options",
-          "power": "/api/power", "week": "/api/history/week"}
+          "power": "/api/power", "week": "/api/history/week", "index": "/api/storage/index"}
 
 
 def main(argv):
@@ -48,7 +51,7 @@ def main(argv):
         sys.exit(f"machine: the service does not answer on {API} ({getattr(e, 'reason', e)})")
     except ValueError:
         sys.exit("machine: the answer was not JSON")
-    if path == "/api/storage" and isinstance(data, dict) and not data.get("generated_at"):
+    if path in ("/api/storage", "/api/storage/index") and isinstance(data, dict) and not data.get("generated_at"):
         # the disk is measured in the background (app.py): a cold service has no measurement yet
         print("machine: the disk is being measured now — ask again in a minute; this answer is empty, "
               "not a clean disk", file=sys.stderr)

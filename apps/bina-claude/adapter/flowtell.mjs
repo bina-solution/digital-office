@@ -20,12 +20,12 @@
 // ended before this store started watching is not news either, whatever read returns it, and one pass tells at most
 // PASS_MAX: an adapter that comes back finds what it missed in its first read, the baseline.
 //
-// WHAT A BAR SAYS: «סבב <n> · סשן <8 chars>» and {session, turn} — never the prompt: the timeline's own label carries
+// WHAT A BAR SAYS: «סבב <n> · סשן <8 chars>» (in the DGO's language) and {session, turn} — never the prompt: the timeline's own label carries
 // an excerpt of it, and every agent of the office reads the stream (the contract's rule).
 // The first read is a baseline: a turn already closed then is not told, one already open is told when it ends.
 import { execFile } from "node:child_process";
 import fs from "node:fs";
-import { APP_ID } from "./identity.mjs";
+import { APP_ID, L } from "./identity.mjs";
 
 // the instance's own id (`bina-claude`, `bina-claude-2` — identity.mjs): each Claude Desktop tells on its own stream
 export const APP = APP_ID;
@@ -42,7 +42,7 @@ export function createFlowTell({ flowpub = process.env.FLOWPUB || "/opt/dgo/flow
   let baseline = null;                            // the turns met at the first read: never started
   const open = new Map();                         // turn id → { pending, end }
   const done = new Set();
-  const title = (s) => `סבב ${(s.meta && s.meta.turn) || "?"} · ${String(s.svc || "").slice(0, 40)}`;
+  const title = (s) => `${L("סבב", "Turn")} ${(s.meta && s.meta.turn) || "?"} · ${String(s.svc || "").slice(0, 40)}`;
   const data = (s) => JSON.stringify({ session: String(s.svcid || "").slice(0, 8), turn: (s.meta && s.meta.turn) || null });
   const call = (args, then) => {
     try {

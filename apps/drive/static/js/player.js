@@ -79,7 +79,7 @@
     hooks.useEffect(() => {
       let off = false;
       setPeaks(null);
-      F.api("api/file/" + encodeURIComponent(it.id) + "/peaks").then((d) => !off && setPeaks(d.peaks || [])).catch(() => !off && setPeaks([]));
+      F.api("api/file/" + encodeURIComponent(it.id) + "/peaks?" + F.contentMark(it)).then((d) => !off && setPeaks(d.peaks || [])).catch(() => !off && setPeaks([]));
       return () => (off = true);
     }, [it.id]);
     hooks.useEffect(() => {

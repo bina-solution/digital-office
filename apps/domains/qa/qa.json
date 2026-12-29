@@ -1,0 +1,8 @@
+{
+  "checks": [
+    {"run": "test_expiry_notice.py", "he": "דומיין שעומד לפוג מתריע בזמן"},
+    {"run": "test_notify_twin.py", "he": "התראה על דומיין כתובה בשתי השפות"},
+    {"run": "test_provider_client.py", "he": "כל רשם דומיינים מחובר מופיע"},
+    {"run": "test_write_consent.py", "he": "אישור אחד מאשר שינוי אחד"}
+  ]
+}

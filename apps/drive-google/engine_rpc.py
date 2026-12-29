@@ -27,7 +27,7 @@ PROFILE_KEY_HEADER = "X-Drive-Profile-Key"
 #: The drive interface /v1/call may reach — the methods the in-process adapters had, with the same
 #: arguments and results. A method an adapter lacks is left out of /v1/describe, so the screen never
 #: offers it. `file` is the adapters' `_file` (one file's metadata).
-METHODS = ("probe", "folders", "subfolders", "create_folder", "rename", "move", "trash", "delete",
+METHODS = ("probe", "folders", "subfolders", "create_folder", "rename", "move", "trash", "delete", "take_content",
            "resolve_path", "ensure_path", "path_of", "free_name", "file", "files", "trashed_folders",
            "shared_folders", "views", "media_files", "changes_rev", "star", "touch", "storage", "search",
            "search_folders", "peaks", "op_list", "op_move", "op_update", "op_delete", "op_create_from_text")

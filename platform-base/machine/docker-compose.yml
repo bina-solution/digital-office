@@ -43,6 +43,9 @@ services:
     # /root/digital-office, which no office has now — the storage view's «Deployment» row measured nothing
     - DEPLOYMENT_PATH=/host/root${BBOX_REPO_HOST:-/root/digital-office}
     - MACHINE_CLEANUP_ALLOWED_ACTIONS=${MACHINE_CLEANUP_ALLOWED_ACTIONS:-}
+    # …and which of the storage index's actions its apply may run (DGO-4073): storage-rules.yaml's defaults, then
+    # `id` turns one on and `-id` off (`-dir_remove`) — the serving machine's own word, through the link too
+    - MACHINE_STORAGE_ACTIONS=${MACHINE_STORAGE_ACTIONS:-}
     # …and which containers a preset may CAP (DGO-3024, msg 3498): the same declared-allowlist shape, so «קדימה»
     # can lower an office's intensity for exactly the names the office listed here, and nothing else.
     - MACHINE_LIMIT_CONTAINERS=${MACHINE_LIMIT_CONTAINERS:-}
@@ -55,6 +58,9 @@ services:
     # Power policy + status shared with the host's power agent (packaging/macos/power-agent.py):
     # a checkout directory, because the checkout is the one path the host and this container both see.
     - ../../data/power:/data/power
+    # The storage index of every byte (DGO-4071): storage-index.json, its walk cache and what each cleanup freed
+    # (storage-history.jsonl) — kept across a re-create, so the nightly pass stays incremental and the history stays
+    - ../../data/machine:/data/machine
     # The office's heavy-work slot (scripts/lib.sh heavy_admit), read-only: who holds it, shown beside the desk (DGO-1797)
     - ../../data/.locks:/data/locks:ro
     # The office's language (DGO-3313): the compiled registries, read-only — how the notices this app writes

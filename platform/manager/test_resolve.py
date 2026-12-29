@@ -289,6 +289,31 @@ def test_meet_is_framed_through_the_console_on_every_kind_of_office(tmp_path, mo
         assert row["module"]["kind"] == "embedded", row                       # a peer gets a proxy for it
 
 
+def test_a_tile_that_names_no_url_has_its_door_at_its_own_service_and_port(monkeypatch, tmp_path):
+    """«מוצרים» and «חיפוש» stood on the desk and answered `unknown_app`: the tile was written, its door was not (DGO-4480)."""
+    tile = {"alias": "shop", "name": "חנות", "icon": "x", "group": "עסק"}
+    def bases(**route):
+        cat = {"shop": {"id": "shop", "routing": [{"host": "shop", "port": 8080, "module": dict(tile), **route}]}}
+        monkeypatch.setattr(rc, "GEN", tmp_path / ".generated")
+        rc.render_registries(cat, ["shop"])
+        return json.loads((tmp_path / ".generated/registry/console.app_bases.json").read_text(encoding="utf-8"))
+    assert bases()["shop"] == {"env": None, "default": "http://shop:8080"}
+    assert bases(service="shop-web")["shop"]["default"] == "http://shop-web:8080"
+    assert bases(module={**tile, "url": "http://shop:80/in/", "url_env": "SHOP"})["shop"] == {"env": "SHOP", "default": "http://shop:80/in/"}
+    assert bases(module={**tile, "tile": False})["shop"]["default"] == "http://shop:8080"       # a door without a tile
+    assert "shop" not in bases(module={**tile, "embed": False})                                 # it opens on its own host
+
+
+def test_no_tile_of_the_catalog_is_without_its_door(monkeypatch, tmp_path):
+    monkeypatch.setattr(rc, "GEN", tmp_path / ".generated")
+    cat = rc.load_catalog()
+    rc.render_registries(cat, sorted(cat))
+    reg = tmp_path / ".generated/registry"
+    tiles = [m for m in rc.yaml.safe_load((reg / "console.modules.yaml").read_text(encoding="utf-8")) if m.get("embed")]
+    doors = json.loads((reg / "console.app_bases.json").read_text(encoding="utf-8"))
+    assert len(tiles) > 50 and not [m["id"] for m in tiles if m["alias"] not in doors]
+
+
 # ── ordering ──────────────────────────────────────────────────────────────────
 
 def test_provider_is_ordered_before_its_consumer():

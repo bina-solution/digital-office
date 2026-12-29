@@ -190,5 +190,85 @@ class Module(unittest.TestCase):
         self.assertIsNotNone(t.cache_peek("p1:modules"), "only the membership map is dropped")
 
 
+class NewInModule(unittest.TestCase):
+    """`tasks new … --module <name>` (DGO-3753): 665 open items of DGO were in no module on 2026-12-24, because `new`
+    could not name one. On the code before the fix the item made in its module, the final exit of a wrong name, and
+    the ref of a failed placement fail; the rest hold what must not change (nothing written before Plane, no flag is
+    no change, the flag refused on another verb and on `batch`, the `module` verb itself)."""
+
+    def setUp(self):
+        self.writes = []
+        self.refuse = set()
+
+        def call(_self, method, path, body=None, timeout=None):
+            self.writes.append((method, path, body))
+            if path in self.refuse:
+                raise SystemExit(f"[project-pln] {method} {path} → HTTP 502: x")
+            if method == "POST" and path.endswith("/issues/"):
+                return {"id": "i77", "sequence_id": 77, "name": body["name"], "state": "s_back", "label_ids": [],
+                        "assignees": [], "priority": "none"}
+            return {}
+        self.real_call, t.Plane.call = t.Plane.call, call
+
+    def tearDown(self):
+        t.Plane.call = self.real_call
+
+    def test_the_item_is_made_in_the_module_it_names(self):
+        code, out = run("new", "DGO", "פריט חדש", "--module", "דיווח", "--json")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(m, p) for m, p, _ in self.writes],
+                         [("POST", "/projects/p1/issues/"), ("POST", "/projects/p1/modules/m2/module-issues/")])
+        self.assertEqual(self.writes[1][2], {"issues": ["i77"]})
+        self.assertEqual(json.loads(out.strip().splitlines()[-1])["module"], "דיווח")   # log() lines come first
+
+    def refused(self, *argv):
+        """The reason a verb exits with, as it says it (run() keeps only the code)."""
+        t._ISSUES.clear()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                t.main(list(argv))
+            except SystemExit as e:
+                return str(e)            # the reason; its code is 7 (USAGE_REFUSED, DGO-4511)
+        return 0
+
+    def test_a_module_the_project_lacks_makes_no_item_and_is_final(self):
+        # final (4), never 1: a `new` kept in the outbox while Plane was away and replayed with a wrong name held the
+        # queue's head at exit 1, every later write of the DGO behind it (the second reader)
+        code, out = run("new", "DGO", "פריט חדש", "--module", "אין כזה")
+        self.assertEqual(code, t.ANSWERED_REFUSED, out)
+        self.assertEqual(self.writes, [], "a wrong module name made something")
+
+    def test_an_empty_module_name_is_refused_before_plane(self):
+        for empty in ("", "  "):
+            self.assertIn("--module needs a module's name", str(self.refused("new", "DGO", "פריט חדש", "--module", empty)))
+        self.assertEqual(self.writes, [])
+
+    def test_batch_does_not_drop_the_flag(self):
+        self.assertIn("--module is for `new` only", str(self.refused("batch", "@x.jsonl", "--module", "דיווח")))
+        self.assertEqual(self.writes, [])
+
+    def test_without_the_flag_nothing_changes(self):
+        code, out = run("new", "DGO", "פריט חדש", "--json")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([p for _, p, _ in self.writes], ["/projects/p1/issues/"])
+        self.assertNotIn("module", json.loads(out.strip().splitlines()[-1]))
+
+    def test_a_placement_that_fails_says_the_ref_and_is_never_replayed(self):
+        # the item IS made: a replay of `new` (the outbox's, on exit 1) would make a twin — the exit is final
+        self.refuse = {"/projects/p1/modules/m2/module-issues/"}
+        code, out = run("new", "DGO", "פריט חדש", "--module", "דיווח")
+        self.assertEqual(code, t.ANSWERED_REFUSED, out)
+        self.assertRegex(out, r"(?m)^  DGO-77  ", "the ref line itself, not log()'s «DGO-77 created»")
+
+    def test_the_flag_on_another_verb_is_refused_before_plane(self):
+        self.assertIn("--module is for `new` only", str(self.refused("comment", "DGO-12", "טקסט", "--module", "דיווח")))
+        self.assertEqual(self.writes, [])
+
+    def test_the_module_verb_still_places_an_item_made_before(self):
+        code, out = run("module", "DGO-12", "שלישי", "--json")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.writes, [("POST", "/projects/p1/modules/m3/module-issues/", {"issues": ["i12"]})])
+
+
 if __name__ == "__main__":
     unittest.main()

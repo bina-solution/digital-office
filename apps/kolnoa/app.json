@@ -11,7 +11,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "אולפן הסרטים של הלשכה: הקלטת מסך, אנימציה, כתוביות ורינדור (OpenMontage), ופרויקט לכל סרט — סטוריבורד, קול, מוזיקה ומאסטר ב-‎−16 LUFS. בחינם על המחשב; כל מנוע בתשלום כבוי עד שתאשר",
-    "en": "The office's film studio: screen capture, motion graphics, captions and rendering (OpenMontage), and one project per film — storyboard, voice, music and a master at -16 LUFS. Free on the machine; every paid engine off until approved"
+    "en": "The DGO's film studio: screen capture, motion graphics, captions and rendering (OpenMontage), and one project per film — storyboard, voice, music and a master at -16 LUFS. Free on the machine; every paid engine off until approved"
   },
   "capabilities": [
     { "name": "video-studio", "type": "protocol", "endpoint": "http://kolnoa:8770", "required_ops": ["state", "renders"] }

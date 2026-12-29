@@ -1178,6 +1178,35 @@ def x_entities(_m) -> list[dict]:
     return out
 
 
+def x_product(_m) -> list[dict]:
+    """product («מוצרים», DGO-4393): every product, one product with its sections, one section of it, a new section and a
+    new product — read off its own router (`route()` and what it draws for `/<product>/+`)."""
+    rel = "apps/product/static/app.js"
+    src = _read(rel)
+    if 'parts[0] === "+"' not in src or "p: parts[0]" not in src or "s: parts[1]" not in src or 'r.s === "+"' not in src:
+        raise DriftError(f"{rel}: the /<product>/<section>, /<product>/+ and /+ routes are gone — the router shape changed")
+    return [_view("product", "all", "מוצרים — כל המוצרים", kind="route", url="/", source=f"{rel}:route"),
+            _view("product", "product", "מוצרים — מוצר אחד", kind="route", url="/{product}", source=f"{rel}:route"),
+            _view("product", "section", "מוצרים — חלק אחד של מוצר", kind="route", url="/{product}/{section}",
+                  source=f"{rel}:route"),
+            _view("product", "add", "מוצרים — חלק חדש במוצר", kind="route", url="/{product}/+", source=f"{rel}:route"),
+            _view("product", "new", "מוצרים — מוצר חדש", kind="route", url="/+", source=f"{rel}:route")]
+
+
+def x_search(_m) -> list[dict]:
+    """search («חיפוש», DGO-4127): the empty box, a search's results (`/q/<words>`, one app's: `/q/<words>/<app>`)
+    and the sources — read off its own router (`route()`), so a fourth screen there is drift here."""
+    rel = "apps/search/static/app.js"
+    src = _read(rel)
+    if 'parts[0] === "sources"' not in src or 'parts[0] === "q"' not in src:
+        raise DriftError(f"{rel}: the q/<words> and sources routes are gone — the router shape changed")
+    return [_view("search", "box", "חיפוש — תיבה אחת על כל היישומים", kind="route", url="/", source=f"{rel}:route"),
+            _view("search", "results", "חיפוש — מה נמצא", kind="route", url="/q/{words}", source=f"{rel}:route"),
+            _view("search", "app", "חיפוש — מה נמצא ביישום אחד", kind="route", url="/q/{words}/{app}",
+                  source=f"{rel}:route"),
+            _view("search", "sources", "חיפוש — המקורות ומצבם", kind="route", url="/sources", source=f"{rel}:route")]
+
+
 def x_archify(_m) -> list[dict]:
     """archify: the list of diagrams and a diagram — its two pages, read off its own server and its
     own sources (a diagram's address is the first part of its source file's name)."""
@@ -1199,7 +1228,8 @@ def x_security(_m) -> list[dict]:
     that came in, a destination that was called), which are addresses of their own."""
     rel = "platform-base/security/static/app.js"
     src = _read(rel)
-    views = re.findall(r'\{ id: "(\w*)", label: "([^"]+)", icon: "[\w-]+", title: "([^"]+)"', src)
+    say = r'(?:L\()?"([^"]+)"(?:, "[^"]+"\))?'        # "…", or L("עברית", "English"): the map keeps the Hebrew
+    views = re.findall(r'\{ id: "(\w*)", label: ' + say + r', icon: "[\w-]+", title: ' + say, src)
     if len(views) < 5:
         raise DriftError(f"{rel}: the VIEWS table did not read ({len(views)} rows) — the router shape changed")
     out = [_view("security", "view-" + (vid or "overview"), f"אבטחה — {title if vid else label}", kind="hash",
@@ -1253,11 +1283,11 @@ def x_nav_links(rel: str, pattern: str, app: str, prefix: str) -> list[dict]:
 def x_accounting(_m) -> list[dict]:
     """accounting: its own rail — ראשי, יומן, כרטסת, מע״מ, דוחות, לוח חשבונות, הקורס — and ONE ACCOUNT's card
     (`/ledger/<id>`), which the app's own router answers with three parts."""
-    rel = "apps/accounting/static/app.js"
+    rel = "apps/accounting/core/static/app.js"
     src = _read(rel)
-    if "parts.length === 3 && parts[0] === 'ledger'" not in src:
+    if "parts.length === 2 && parts[0] === 'ledger'" not in src:
         raise DriftError(f"{rel}: the /ledger/<account> card route is gone — grammar changed")
-    out = x_nav_links("apps/accounting/static/index.html",
+    out = x_nav_links("apps/accounting/core/static/index.html",
                       r'<a href="([^"]+)">([^<]+)</a>', "accounting", "הנהלת חשבונות")
     out.append(_view("accounting", "account-card", "הנהלת חשבונות — כרטיס חשבון", kind="route",
                      url="/ledger/{account}", source=f"{rel}:route"))
@@ -1326,7 +1356,7 @@ def x_calculator(_m) -> list[dict]:
 def x_cameras(_m) -> list[dict]:
     """cameras: the camera's own screen (`/` — the shutter, the exposure, the last photograph) and the LIVE
     VIEW (`/live`), which is a place of its own since gate G83."""
-    rel = "apps/cameras/static/index.html"
+    rel = "apps/cameras/core/static/index.html"
     src = _read(rel)
     if "goLive" not in src or "onLive" not in src:
         raise DriftError(f"{rel}: the /live route is gone — grammar changed")
@@ -1352,7 +1382,7 @@ def x_office_routes(_m) -> list[dict]:
 def x_kadima(_m) -> list[dict]:
     """kadima: the page, and ONE INTENSITY as a place — `/preset/<id>` (gate G83). The presets are the app's
     own table in its server (what «כבוי» and «מקסימום» MEAN, in the numbers the engine reasons with)."""
-    rel = "apps/kadima/server.py"
+    rel = "apps/kadima/core/server.py"
     src = _read(rel)
     m = re.search(r"PRESETS\s*=\s*\{(.*?)\n\}", src, re.S)
     if not m:
@@ -1381,7 +1411,7 @@ def _data_tab_routes(app, rel, prefix, source=None) -> list[dict]:
 
 
 def x_attendance(_m) -> list[dict]:
-    """attendance «נוכחות» (DGO-3503): five tabs, each its own path (static/app.js go(): MOUNT + tab)."""
+    """attendance «נוכחות» (DGO-3503): one row of tabs, each its own path (static/app.js go(): MOUNT + tab)."""
     js = _read("apps/attendance/core/static/app.js")
     m = re.search(r"const TABS\s*=\s*\[([^\]]*)\]", js)
     if not m or "history.pushState" not in js:
@@ -1425,6 +1455,10 @@ EXTRACTORS = [
     # [2026-12-16] the time clock (DGO-3503), framed since ec6e957b2 with no view: G78 refused the map
     ("attendance", x_attendance),
     ("archify", x_archify),
+    # [2026-12-24] «חיפוש» (DGO-4127), framed with no view: G78 refused the map
+    ("search", x_search),
+    # [2026-12-28] «מוצרים» (DGO-4393), framed with no view: G78 refused the map
+    ("product", x_product),
     ("data-management", x_data_management),
     ("kolnoa", x_kolnoa),
     ("single-view apps", x_single_view),

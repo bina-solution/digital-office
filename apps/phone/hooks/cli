@@ -7,7 +7,12 @@
 #:   ./dgo phone apps   ·   open <package>
 #:   ./dgo phone screen [<file.png>]   ·   read          the screen as a picture · as its text
 #:   ./dgo phone tap <x> <y>   ·   swipe <x1> <y1> <x2> <y2> [ms]   ·   type <text…>   ·   key home|back|recents|notifications
-#:   ./dgo phone log [N]                        who asked what, and whether it was done
+#:   ./dgo phone contacts <name…>               the owner's contacts by name: five at most, each with its number
+#:   ./dgo phone location                       where the phone is now
+#:   ./dgo phone remind <when> <text…>          a reminder that rings on the phone (+10m · 18:30 · 2026-12-28T09:00)
+#:   ./dgo phone reminders   ·   reminder cancel <id>   ·   navigate <to…>   (a place's name, or lat,lon)
+#:   ./dgo phone use   ·   use <app> <act> <what…>   one ask of an app: music play <song> · waze go <place> · chrome go <address>
+#:   ./dgo phone log [N]                        who asked what, and whether it was done   ·   flow [N] [--once]   the same, live
 #: --on <office> names the phone when more than one is linked; --json prints the door's own answer. Both go
 #: BEFORE the verb: what follows a verb is the verb's own (a message may hold the word «--on»).
 #: Exit 0 done · 1 the phone refused, failed or does not know yet · 2 usage · 3 no phone answered.

@@ -25,6 +25,7 @@ import json
 from collections import Counter
 
 import countries
+import english
 
 
 def _he(cc: str) -> str:
@@ -307,8 +308,8 @@ def _some_en(names: list, n: int = 3) -> str:
 
 
 def render_en(facts: dict, day: str, counted: bool = False) -> tuple:
-    """`render` in English, line for line: the same facts, numbers and names. App names (the office's titles) and the
-    event titles under «changes» and «needs you» stay as the office wrote them."""
+    """`render` in English, line for line: the same facts, numbers and names. App names stay the office's
+    titles; the event titles under «changes» and «needs you» go through english.py, as every answer does."""
     lines = []
     people = facts.get("people") or {}
     if people and counted:
@@ -396,7 +397,7 @@ def render_en(facts: dict, day: str, counted: bool = False) -> tuple:
         lines.append("Health: " + ("everything read ✓" if not bad and not unknown else
                                    "; ".join(x for x in (("not working: " + ", ".join(bad)) if bad else "",
                                                          ("unknown: " + ", ".join(unknown)) if unknown else "") if x)))
-    changes = facts.get("changes") or []
+    changes = [english.english(str(c)) for c in facts.get("changes") or []]
     if changes and counted:
         lines.append(f"Changes: {len(changes)} — the details are on the security screen")
     elif changes:
@@ -415,16 +416,16 @@ def render_en(facts: dict, day: str, counted: bool = False) -> tuple:
         need.append(f"From {homes} and did not get in: {', '.join(said)}")
     if fails >= 10:
         need.append(f"{fails} failed sign-ins — worth checking who is trying")
-    # the day's error events are titled in the office's Hebrew (store.event): named here only when they are not
-    # Hebrew; the rest are counted, and named on the security screen
-    errors = (facts.get("errors") or [])[:5]
+    # the day's error events are titled in the office's Hebrew (store.event): one english.py does not know is counted
+    # here, and named on the security screen
+    errors = [english.english(str(e)) for e in (facts.get("errors") or [])[:5]]
     plain = [e for e in errors if not any("א" <= ch <= "ת" for ch in str(e))]
     need += plain
     if len(errors) > len(plain):
         n = len(errors) - len(plain)
         need.append(f"{_many(n, 'error', 'errors')} — the details are on the security screen")
     lines.append("Needs you: " + (" · ".join(need) if need else "nothing ✓"))
-    return f"Office entry summary · {day}", "\n".join(lines)
+    return f"DGO entry summary · {day}", "\n".join(lines)
 
 
 def _many(n: int, one: str, many: str) -> str:

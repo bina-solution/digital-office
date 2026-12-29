@@ -1,0 +1,29 @@
+{
+  "also": ["scripts/shabbat.py", "platform-base/redis/flowpub.py", "platform-base/forward-auth/signin.py"],
+  "checks": [
+    {
+      "id": "wakes",
+      "run": "tests/test_wake.py",
+      "he": "אירוע מעיר את עזריה בזמן, פעם אחת בלבד",
+      "en": "An entry wakes Azaria on time, once only"
+    },
+    {
+      "id": "days",
+      "run": "tests/test_recur.py",
+      "he": "אירוע חוזר נופל בימים הנכונים, גם בשעון קיץ וגם בשבת",
+      "en": "A repeating entry falls on the right days, through the clock change and on Shabbat"
+    },
+    {
+      "id": "meetings",
+      "run": "tests/test_feeds.py",
+      "he": "הפגישות מהמחשבים האחרים של העסק מופיעות ביומן ונפתחות",
+      "en": "Meetings from the business's other computers show in the calendar and open"
+    },
+    {
+      "id": "door",
+      "run": "tests/test_api.py",
+      "he": "מי שלא נכנס ללשכה לא רואה את היומן",
+      "en": "Nobody who is not signed in reads the calendar"
+    }
+  ]
+}

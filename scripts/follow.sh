@@ -267,7 +267,7 @@ all_clear() {   # close the open row, if there is one
 #   images:<svc>     a rebuild of it that worked (svc_drop, in a take) — never stale_images' file times, which call a
 #                    cache-hit image old for ever (issues/stale-images-reads-file-times-…)
 #   folders:<svc>    no recreate waits for it any more (FOLDERS_PENDING)
-#   fell:<svc>       good in two cycles in a row, after the one that said it (fell → settling → gone): one reading of a
+#   fell:<svc>       fallen, or added by the take and never up (never_up): good in two cycles in a row, after the one that said it (fell → settling → gone): one reading of a
 #                    service that restarts and restarts can say «running» between two crashes (the third reader)
 #   unchecked:<sha>  nothing the follow runs: a later take's check reads only ITS diff, never the one that could not be
 #                    read (the third reader) — a session that looked says so: `dgo follow clear services`
@@ -288,7 +288,12 @@ tell_svc() {   # title body kind [name…] — told once per distinct text on th
     [[ " ${causes} " == *" ${kind}:${n} "* ]] || causes="${causes:+${causes} }${kind}:${n}"
   done
   if [ "$(st_get SVC_NOTICE)" != "${key}" ]; then
-    post_notice error "${t}" "${b}" "svc:${OFFICE}" "${TWIN_TITLE:-}" "${TWIN_BODY:-}" || return 1   # not told: nothing kept for it, as tell() keeps nothing
+    if ! post_notice error "${t}" "${b}" "svc:${OFFICE}" "${TWIN_TITLE:-}" "${TWIN_BODY:-}"; then
+      # not told: nothing kept for it, as tell() keeps nothing — but a fallen service, which no other path tries again: its
+      # cause is kept, and the next cycle's svc_clear says it (DGO-4092)
+      [ "${kind}" != fell ] || st_set SVC_NOTICE "$(st_get SVC_NOTICE | grep . || echo untold)" SVC_CAUSES "${causes}"
+      return 1
+    fi
     st_set SVC_NOTICE "${key}" SVC_TOLD "${causes}"                # SVC_TOLD: what the row's text speaks for
   fi
   st_set SVC_CAUSES "${causes}"
@@ -782,6 +787,50 @@ lost() {   # before after → every service that was good before and is not good
     fi
   done
 }
+# WHAT THE TAKE ADDED AND NEVER CAME UP (DGO-4092). lost() judges only what ran before, so a service that came WITH the
+# take was judged by nobody: on 2026-12-23 three offices took 0.4.5, their azaria was created and never started («port
+# is already allocated»), and each cycle said «healthy» while the office's agent answered no one for two hours. Such a
+# service is no reason to go back — what worked before still works, and the version may be right where the machine is
+# not — but it is named, with the engine's own reason, and the take is not called healthy.
+never_up() {   # before after → "<service> <state> <health>" for each service that was not there before and is not good now
+  # …and "<service> missing -" for one the take brought into the model and that has no container at all: an image that
+  # could not be built or fetched leaves nothing for `ps -a` to list. (MODEL_START: the model before the take; not set in
+  # recover, which then judges what has a container.)
+  local n line model=""
+  [ -z "${MODEL_START:-}" ] || model="$(comm -13 <(sort -u <<<"${MODEL_START}") <(model_services | sort -u))" || model=""
+  comm -13 <(awk 'NF {print $1}' <<<"$1" | sort -u) <(awk 'NF {print $1}' <<<"$2"$'\n'"${model}" | sort -u) | while read -r n; do
+    line="$(awk -v n="${n}" '$1 == n' <<<"$2")"
+    [ -n "$(good_names <<<"${line}")" ] || echo "${line:-${n} missing -}"
+  done
+}
+why_down() {   # service → why the engine says it is not running, in one line; empty when it says nothing
+  if [ -n "${DGO_FOLLOW_WHY_CMD:-}" ]; then "${DGO_FOLLOW_WHY_CMD}" "$1"; return; fi
+  local id
+  id="$("${REPO_ROOT}/scripts/dc" ps -a -q "$1" 2>/dev/null | sed -n 1p)" || return 0
+  [ -n "${id}" ] || return 0
+  docker inspect -f '{{if .State.Error}}{{.State.Error}}{{else if .State.ExitCode}}exit code {{.State.ExitCode}}{{end}}' \
+    "${id}" 2>/dev/null | tr '\n|' '  ' | sed 's/ *$//'   # (never a byte cut: post_notice trims by the letter)
+}
+ADDED_DOWN=""
+added_down() {   # before now what target [what else fell] → 1 when something the take added is not up: its names in
+  # ADDED_DOWN, and said on the services' row. An app the owner switched on while the take ran is his, not the
+  # version's: the take's line names the switch (SWITCHED).
+  local svc state health why down="" his=""
+  ADDED_DOWN=""
+  # shellcheck disable=SC2046 — the apps, one word each
+  [[ "${SWITCHED:-}" != *" on"* ]] || his="$(app_services $(awk '$2 == "on" {print $1}' <<<"${SWITCHED}") | awk '{print $2}')"
+  while read -r svc state health; do
+    [ -n "${svc}" ] && ! grep -qxF -- "${svc}" <<<"${his}" || continue
+    why="$(why_down "${svc}")" || why=""
+    down="${down:+${down}; }${svc} (${state}$([ "${health}" = - ] || echo " ${health}")${why:+: ${why}})"
+    ADDED_DOWN="${ADDED_DOWN:+${ADDED_DOWN} }${svc}"
+  done <<<"$(never_up "$1" "$2")"
+  [ -n "${down}" ] || return 0
+  # shellcheck disable=SC2086 — the names, one word each
+  TWIN_TITLE="A new service did not come up after an update — ${OFFICE}" \
+  tell_svc "שירות חדש לא עלה אחרי עדכון — ${OFFICE}" "After taking $3 $(short "$4"), what the version added is not up: ${down}.${5:+ Fallen too: ${5//$'\n'/, }.} The take is merged; a session must look." fell ${ADDED_DOWN} || true
+  return 1
+}
 # The apps platform.state.yaml at <rev> DECLARES enabled, by reconcile.py's own rule (disposition(): `state:` when it is
 # one of its words, else `enabled: true|false`, else disabled) — the office's own decisions, not the resolved set (a
 # release that adds a base app changes that for every office, and is exactly what following is for). Fails when the
@@ -918,11 +967,21 @@ held_age() {   # <note> <now epoch> — the seconds since a hold's first time (i
 t = datetime.datetime.strptime(sys.argv[1], "%Y-%m-%d %H:%M:%S UTC").replace(tzinfo=datetime.timezone.utc)
 print(int(float(sys.argv[2]) - t.timestamp()))' "$(cut -f1 "$1" 2>/dev/null)" "$2" 2>/dev/null || echo 0
 }
+service_host() {   # the host name inside a service's running container: it need not be the service's own (a desktop's is the
+  # office's branch); empty when none runs
+  if [ -n "${DGO_FOLLOW_HOST_CMD:-}" ]; then "${DGO_FOLLOW_HOST_CMD}" "$1"; return; fi
+  local id
+  id="$(docker ps -q --filter "label=com.docker.compose.project=$(office_project)" \
+        --filter "label=com.docker.compose.service=$1" 2>/dev/null | head -1)"
+  [ -z "${id}" ] || docker inspect -f '{{.Config.Hostname}}' "${id}" 2>/dev/null
+}
 held_retry() {   # what an `up` held because its app was at work (data/.held/<service>, lib.sh when_idle_held): brought up
   # again each cycle. dcx asks the app again and holds it once more while it is busy. When it is idle: the build the held
   # command had asked (the note says so), the app's backup, the recreate, then the sessions it cut are resumed (its
   # before/after-recreate hooks). A note is removed only by an `up` of it that succeeded.
-  local d="${REPO_ROOT}/data/.held" f s declared list=""
+  # held_retry <holder line>: beside a GATE run that holds the heavy slot (DGO-4567) — only what is over its bound goes,
+  # and only a recreate: lib.sh heavy_admit lets one pass beside a gate run, a build would queue behind it.
+  local d="${REPO_ROOT}/data/.held" f s declared list="" beside="${1:-}" bound builds=" " inside=" "
   [ -d "${d}" ] || [ -n "$(st_get HELD_TOLD)" ] || return 0
   if [ -d "${d}" ]; then
     declared="$(model_services 2>/dev/null)" || { logline "held: the declared services cannot be read — the retry waits"; return 0; }
@@ -949,18 +1008,30 @@ held_retry() {   # what an `up` held because its app was at work (data/.held/<se
   case "${go_s}" in ''|*[!0-9]*) logline "held: DGO_FOLLOW_HELD_GO_S «${go_s}» is no count of seconds — 7200 holds"; go_s=7200 ;; esac
   go_s=$(( 10#${go_s} ))   # base 10: a padded «08» would be octal to bash, refused, and the cycle stopped
   span="$(( go_s / 60 )) min"; [ $(( go_s % 3600 )) -ne 0 ] || span="$(( go_s / 3600 )) h"
+  if [ -n "${beside}" ]; then   # an app goes whole or not at all, so what is true of one of its held services is the app's:
+    for s in ${list}; do
+      a="$(cut -f2 "${d}/${s}" 2>/dev/null)"; a="${a:-${s}}"
+      # one that asks a build keeps the app for a free slot
+      [ "$(cut -f4 "${d}/${s}" 2>/dev/null)" != build ] || builds="${builds}${a} "
+      # a gate run INSIDE it is cut by its recreate, and an hour of it is lost: it gets one bound more
+      case "${beside}" in *" on ${s} |"* | *" on $(service_host "${s}") |"*) inside="${inside}${a} " ;; esac
+    done
+  fi
   for s in ${list}; do
-    [ "$(held_age "${d}/${s}" "${now}")" -ge "${go_s}" ] || continue
+    a="$(cut -f2 "${d}/${s}" 2>/dev/null)"
+    bound="${go_s}"; case "${inside}" in *" ${a:-${s}} "*) bound=$(( go_s * 2 )) ;; esac
+    [ "$(held_age "${d}/${s}" "${now}")" -ge "${bound}" ] || continue
     # read once, and only when a hold is over the bound; unreadable is none (fails closed: every hold waits)
     [ -n "${safe}" ] || safe=" $(when_idle_apps 2>/dev/null | awk -F'\t' \
       '$7 ~ /(^|,)before-recreate(,|$)/ && $7 ~ /(^|,)after-recreate(,|$)/ { printf "%s ", $1 }' || true)"
-    a="$(cut -f2 "${d}/${s}" 2>/dev/null)"
     case "${safe}" in *" ${a:-${s}} "*) go_apps="${go_apps}${a:-${s}} " ;; esac
   done
   for s in ${list}; do
     a="$(cut -f2 "${d}/${s}" 2>/dev/null)"
+    case "${builds}" in *" ${a:-${s}} "*) continue ;; esac
     case "${go_apps}" in *" ${a:-${s}} "*) go="${go}${go:+ }${s}" ;; *) wait="${wait}${wait:+ }${s}" ;; esac
   done
+  [ -z "${beside}" ] || wait=""
   if [ -n "${wait}" ]; then
     say "held while their app was at work: ${wait} — asked again"
     if [ -n "${DGO_FOLLOW_RUN_CMD:-}" ]; then
@@ -1305,6 +1376,30 @@ office_rebuild() {   # dgo run of exactly these services, logged: it builds what
   taken "$(office_cmd)" run "$@" > "${STATE_DIR}/run-$(date -u '+%Y%m%dT%H%M%S')-rebuild.log" 2>&1
 }
 
+images_refresh() {   # <the take, in words> → 0; 1 when building them again failed and it was said
+  # WHAT WAS MERGED IS WHAT RUNS (DGO-1356). A service whose image is older than its own build files runs the code
+  # from before the take: measured 2026-11-05 on the Dell, dgo-extend and dgo-carry ran images from before the relay
+  # its checkout had held for three days, so the relay line in its .env did nothing. Exactly those are built again;
+  # a build that fails is said. The take stands either way: its code is merged and the office is healthy.
+  local old s; old="$(old_images 2>/dev/null)" || old=""
+  # …but not one the bring-up held while its app was at work: its note carries the build, and held_retry makes it at a
+  # quiet cycle (DGO-2129). Built here, it would only be held once more, after a build that waits on nobody.
+  if [ -n "${old}" ] && [ -d "${REPO_ROOT}/data/.held" ]; then
+    old="$(for s in ${old}; do [ -e "${REPO_ROOT}/data/.held/${s}" ] || printf '%s ' "${s}"; done)"; old="${old% }"
+  fi
+  [ -n "${old}" ] || return 0
+  say "images older than their sources after the take: ${old} — building exactly these"
+  # shellcheck disable=SC2086
+  if office_rebuild ${old}; then
+    svc_drop images ${old}   # a rebuild that worked: what an earlier one left on the old code is current now
+    return 0
+  fi
+  # shellcheck disable=SC2086 — the names, one word each
+  TWIN_TITLE="Services run old code after an update — ${OFFICE}" \
+  tell_svc "שירותים רצים על קוד ישן אחרי עדכון — ${OFFICE}" "After taking $1, ${old} run images older than their sources and building them again failed (data/follow/run-*-rebuild.log): the code is merged, and those services run the code from before it. A later take that rebuilds them closes this; once put right by hand: dgo follow clear services." images ${old} && return 1
+  return 0
+}
+
 # ── code mounted as a FOLDER (issues/a-service-that-mounts-its-code-as-a-folder-keeps-running-the-old-code-…) ──────
 # A service that mounts its code as a read-only folder keeps running what it loaded at start: the folder shows the
 # take's files, nothing in its build or definition moved, so the bring-up leaves it be (lib.sh filemount_refresh
@@ -1435,15 +1530,64 @@ folders_retry() {   # a cycle after a take: what folders_refresh left (busy, or 
   local before after bad=""
   before="$(settle)" || { logline "folders: the services cannot be read — the retry waits"; return 0; }
   folders_refresh "${since}" "${live[@]}" \
-    || TWIN_TITLE="A service runs old code after an update — ${OFFICE}" \
-       tell_svc "שירות רץ על קוד ישן אחרי עדכון — ${OFFICE}" "${names} mount their code as a folder the last take changed, and recreating them failed again (data/follow/run-*-recreate.log): they run the code from before it until recreated." folders ${names}
+    || { TWIN_TITLE="A service runs old code after an update — ${OFFICE}" \
+       tell_svc "שירות רץ על קוד ישן אחרי עדכון — ${OFFICE}" "${names} mount their code as a folder the last take changed, and recreating them failed again (data/follow/run-*-recreate.log): they run the code from before it until recreated." folders ${names} && after_failed; }
   if after="$(settle)"; then bad="$(lost "${before}" "${after}")"; else bad="the services cannot be read"; fi
   # the services the loss names — or, when the services could not be read at all, the ones just recreated (never the
   # first word of that sentence: its second reader)
   local fell="${names}"; [ "${bad}" = "the services cannot be read" ] || fell="$(awk '{print $1}' <<<"${bad}")"
   # shellcheck disable=SC2086 — the names, one word each
-  [ -z "${bad}" ] || TWIN_TITLE="A service fell after an update — ${OFFICE}" \
-    tell_svc "שירות נפל אחרי עדכון — ${OFFICE}" "Recreating ${names}, whose code is mounted as a folder the last take changed, left: ${bad//$'\n'/, }. A session must look." fell ${fell}
+  [ -z "${bad}" ] || { TWIN_TITLE="A service fell after an update — ${OFFICE}" \
+    tell_svc "שירות נפל אחרי עדכון — ${OFFICE}" "Recreating ${names}, whose code is mounted as a folder the last take changed, left: ${bad//$'\n'/, }. A session must look." fell ${fell} && after_failed; }
+  return 0
+}
+
+folders_unchecked() {   # <the take, in words> → said: folders_changed could not tell (tell_svc's own exit)
+  TWIN_TITLE="Services whose code is mounted as a folder were not checked — ${OFFICE}" \
+  tell_svc "לא נבדקו שירותים שהקוד שלהם מותקן כתיקייה — ${OFFICE}" "After taking $1, the services whose code is mounted as a folder could not be checked (data/follow/log): one may run the code from before the take. A session must look, and then: dgo follow clear services." unchecked "${1##* }"
+}
+# what an open take still owed was tried and failed: its row stands, and recover() tells no good news over it — kept by
+# that take's merge, for the fetch between the two may fail and leave recover() to a later cycle
+after_failed() { st_set AFTER_FAILED "$(st_get MERGED)"; }
+after_retry() {   # what a take stopped behind its health check still owes → 1 when this cycle must stop here
+  # The two steps a take does once it is VERIFIED (images_refresh, folders_changed), when its cycle was stopped in them
+  # (AFTER_PENDING). The HP's take of 12-24 met the cycle's 6 h limit there; the next cycle closed it as «took», and 38
+  # services stayed on the images from before it with no line said (DGO-4199). Before recover(), as the take does them
+  # before its push: an open take is closed only after them. Twice at most — a build that never ends in a cycle's time
+  # must not hold the take open, and its push back, for ever: then it is said, and a session looks.
+  local prev merged since tries words folded s pend old rc=0
+  read -r prev merged since tries words <<<"$(st_get AFTER_PENDING)"
+  [ -n "${words}" ] || return 0
+  git merge-base --is-ancestor "${merged}" HEAD 2>/dev/null || rc=$?
+  # git could not read: put off, or recover() would close the take before its steps were asked about
+  [ "${rc}" -le 1 ] || { finish skipped "git could not read whether ${words} is still in ${BRANCH} (exit ${rc})"; return 1; }
+  if [ "${rc}" = 1 ]; then st_set AFTER_PENDING ""; return 0; fi     # that take was undone: nothing of it is owed
+  if [ "${tries}" -ge 2 ]; then
+    after_failed
+    TWIN_TITLE="An update's last steps never finished — ${OFFICE}" \
+    tell_svc "הצעדים האחרונים של עדכון לא הסתיימו — ${OFFICE}" "After taking ${words}, building the old images again and recreating the services whose code is mounted as a folder were stopped three times (data/follow/log): some may run the code from before the take. A session must look, and then: dgo follow clear services." unchecked "${words##* }" \
+      && st_set AFTER_PENDING ""   # not told (the notice centre is down): still owed, said by a later cycle, never built again
+    return 0
+  fi
+  room || return 1                                                   # as a take asks it: put off, never half-way
+  st_set AFTER_PENDING "${prev} ${merged} ${since} $((tries + 1)) ${words}"   # counted first: a stop in here counts
+  say "the cycle that took ${words} was stopped before its last steps — doing them now"
+  logline "the cycle that took ${words} was stopped before its last steps: doing them now (time $((tries + 1)) of 2)"
+  heavy_first_begin "follow ${OFFICE:-} last steps of ${words}"      # first in line for the slot, as its take was
+  images_refresh "${words}" || after_failed
+  # …and the folders: left to folders_retry, which runs next and judges what it recreates (F3)
+  if ! folded="$(folders_changed "${prev}" "${merged}" "${since}")"; then
+    folders_unchecked "${words}" && after_failed
+  elif [ -n "${folded}" ]; then
+    pend=""; while read -r s old; do pend="${pend}${pend:+ }${s}:${old}"; done <<<"${folded}"
+    old="$(st_get FOLDERS_PENDING)"
+    if [ -n "${old}" ]; then
+      [ "${old%% *}" -le "${since}" ] 2>/dev/null || since="${old%% *}"   # the later one: at worst one recreate too many
+      for s in ${old#* }; do case " ${pend} " in *" ${s%%:*}:"*) ;; *) pend="${pend} ${s}" ;; esac; done
+    fi
+    st_set FOLDERS_PENDING "${since} ${pend}"
+  fi
+  st_set AFTER_PENDING ""
   return 0
 }
 
@@ -1537,6 +1681,69 @@ install_timer() {
       || say "${cy}could not install the guest's disk trim (scripts/wsl/guest-trim.sh install)${c0}"
   fi
   install_dns_wait "${sudo}" || return 0   # said when it fails; the follow timer stands on its own
+  install_engine_heal "${sudo}" || return 0
+  install_engine_keep "${sudo}" || return 0
+}
+
+# The apps outlive their engine (DGO-4520). An engine without `live-restore` that crashes takes every container down on
+# its way back up: 80 on the HP on 2026-12-28, 11 hours dark. With it they go on running while systemd brings the engine
+# back, and there is nothing to heal. Reloaded, never restarted: the engine takes this one on a reload. The file's other
+# keys stay; a file that says `false` is a person's choice and stays too; a swarm refuses it. An engine that did not take
+# it gets its file back.
+install_engine_keep() {
+  local sudo="$1" conf="${DGO_ENGINE_CONF:-/etc/docker/daemon.json}" text="" want rc=0 i had="" back
+  [ -n "$(systemctl list-unit-files docker.service --no-legend 2>/dev/null)" ] || return 0   # no engine unit on this host
+  # on already, a swarm, or an engine that does not answer now (the next run asks again)
+  [ "$(docker info -f '{{.LiveRestoreEnabled}} {{.Swarm.LocalNodeState}}' 2>/dev/null)" = "false inactive" ] || return 0
+  conf="$(${sudo} readlink -f "${conf}" 2>/dev/null || printf '%s' "${conf}")"
+  # one that is there and cannot be read is never written over
+  if ${sudo} test -e "${conf}"; then had=1; text="$(${sudo} cat "${conf}")" || return 1; fi
+  want="$(printf '%s' "${text}" | python3 -c '
+import json, sys
+text = sys.stdin.read()
+conf = json.loads(text) if text.strip() else {}
+if conf.get("live-restore") is False:
+    sys.exit(3)
+conf["live-restore"] = True
+print(json.dumps(conf, indent=2, ensure_ascii=False))' 2>/dev/null)" || rc=$?
+  [ "${rc}" != 3 ] || return 0
+  [ "${rc}" = 0 ] || { say "${cy}${conf} is not JSON the engine can read — the apps would still fall with it${c0}"; return 1; }
+  [ -z "${had}" ] || ${sudo} cp -p "${conf}" "${conf}.before-live-restore" || return 1
+  # written beside it and moved over it: a full disk leaves the engine its own whole file, never half of one, which an
+  # engine refuses to start on
+  ${sudo} mkdir -p "$(dirname "${conf}")" && { [ -z "${had}" ] || ${sudo} cp -p "${conf}" "${conf}.new"; } \
+    && printf '%s\n' "${want}" | ${sudo} tee "${conf}.new" >/dev/null && ${sudo} mv -f "${conf}.new" "${conf}" \
+    || { ${sudo} rm -f "${conf}.new"; say "${cy}could not write ${conf} — it is as it was, and the apps would still fall with the engine${c0}"; return 1; }
+  ${sudo} systemctl reload docker.service >/dev/null 2>&1 || true
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    [ "$(docker info -f '{{.LiveRestoreEnabled}}' 2>/dev/null)" = true ] \
+      && { say "the apps now go on running when the engine crashes or restarts (live-restore, ${conf})"; return 0; }
+    sleep 1
+  done
+  back="is as it was"
+  if [ -n "${had}" ]; then
+    ${sudo} cp -p "${conf}.before-live-restore" "${conf}.new" && ${sudo} mv -f "${conf}.new" "${conf}" \
+      || { ${sudo} rm -f "${conf}.new"; back="still asks for it"; }
+  else ${sudo} rm -f "${conf}"; fi
+  ${sudo} systemctl reload docker.service >/dev/null 2>&1 || true
+  say "${cy}the engine did not take live-restore — ${conf} ${back}, and the apps would still fall with it${c0}"
+  return 1
+}
+
+# The heal follows every START of the engine, not only a boot (DGO-4520): systemd brings a crashed engine back in half a
+# minute, and the heal's timer counts from the boot. --no-block: the heal is ordered after docker.service, so a start
+# that waited for it here would wait for itself. A drop-in, read by the engine's next start; nothing is restarted for it.
+install_engine_heal() {
+  local sudo="$1" d="${DGO_DNS_WAIT_DIR:-/etc/systemd/system/docker.service.d}" want
+  [ -n "$(systemctl list-unit-files docker.service --no-legend 2>/dev/null)" ] || return 0   # no engine unit on this host
+  want="$(printf '%s\n' '# Written by scripts/follow.sh (install_engine_heal, DGO-4520): each start of the engine is followed by the' \
+    '# heal, which starts again what the engine stopped on its way up (lib.sh engine_rejoin).' \
+    '[Service]' "ExecStartPost=-/bin/systemctl --no-block start ${UNIT}-heal.service")"
+  [ "$(cat "${d}/30-${UNIT}-heal.conf" 2>/dev/null)" = "${want}" ] && return 0
+  ${sudo} mkdir -p "${d}" && printf '%s\n' "${want}" | ${sudo} tee "${d}/30-${UNIT}-heal.conf" >/dev/null \
+    && ${sudo} systemctl daemon-reload \
+    || { say "${cy}could not write the heal after the engine's start into ${d}${c0}"; return 1; }
+  say "the heal now follows every start of the engine: ${d}/30-${UNIT}-heal.conf"
 }
 
 # The engine starts after the host has a nameserver (DGO-3095). The engine hands each container the host's
@@ -1740,8 +1947,10 @@ status() {
       else
         say "$(short "${ft}") left the office unhealthy ($(st_get FAILED_AT)) — tried again once, ${DGO_FOLLOW_RETRY_H:-6} h after that"
       fi
-    elif [ -z "${fh}" ] || [ "${fh}" = "$(git rev-parse HEAD)" ]; then
-      say "not taken again until a newer one is green: $(short "${ft}") was refused ($(st_get FAILED_AT))${fh:+ and $(git rev-parse --abbrev-ref HEAD) has not moved since}"
+    elif [ -n "${fh}" ] && [ "${fh}" = "$(git rev-parse HEAD)" ]; then
+      say "$(short "${ft}") conflicts with $(git rev-parse --abbrev-ref HEAD) (refused $(st_get FAILED_AT)), which has not moved since: a session must merge it by hand — a newer one conflicts again while the branch keeps its side (DGO-4109)"
+    elif [ -z "${fh}" ]; then
+      say "not taken again until a newer one is green: $(short "${ft}") was refused ($(st_get FAILED_AT))"
     else
       say "$(short "$(st_get FAILED_TARGET)") was refused ($(st_get FAILED_AT)) on a conflict, and $(git rev-parse --abbrev-ref HEAD) has moved since ($(short "${fh}") → $(short HEAD)) — the next cycle tries it again"
     fi
@@ -2496,7 +2705,11 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
       st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED "${tgt}"
     # A CONFLICT is the two sides together: once the office's branch has moved (someone resolved it there), the
     # same target is tried again. The HP waited for a newer dgo-stable after its own .env.ex was fixed (DGO-1299).
-    elif [ -z "$(st_get FAILED_HEAD)" ] || [ "$(st_get FAILED_HEAD)" = "$(git rev-parse HEAD)" ]; then
+    elif [ -n "$(st_get FAILED_HEAD)" ] && [ "$(st_get FAILED_HEAD)" = "$(git rev-parse HEAD)" ]; then
+      # only a conflict keeps FAILED_HEAD: «waiting for a newer one» held vps1 (12-23 20:46 → 12-24) and Examplex on a
+      # conflict nobody merged, each cycle saying a newer version would come — it meets the same files (DGO-4109)
+      finish waiting "${what} $(short "${tgt}") conflicts with ${BRANCH} (refused $(st_get FAILED_AT)): a session must merge it by hand on ${BRANCH} — a newer one is tried as it comes, and conflicts again while ${BRANCH} keeps its side"; return 0
+    elif [ -z "$(st_get FAILED_HEAD)" ]; then
       finish waiting "${what} $(short "${tgt}") failed at $(st_get FAILED_AT); waiting for a newer one"; return 0
     else
       say "${BRANCH} moved since ${what} $(short "${tgt}") conflicted with it: trying it again"
@@ -2844,27 +3057,11 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
     reset_keep "${tgt}" 2>/dev/null || { rollback "${prev}" "${merged}" "${tgt}" "its stages could not become one commit"; return 1; }
     merged="${tgt}"; st_set MERGED "${merged}"
   fi
-  st_set VERIFIED "${merged}"     # healthy: what recover() trusts, origin's ref being no proof for an own-branch take
-  # WHAT WAS MERGED IS WHAT RUNS (DGO-1356). A service whose image is older than its own build files runs the code
-  # from before the take: measured 2026-11-05 on the Dell, dgo-extend and dgo-carry ran images from before the relay
-  # its checkout had held for three days, so the relay line in its .env did nothing. Exactly those are built again;
-  # a build that fails is said. The take stands either way: its code is merged and the office is healthy.
-  local old rebuilt=1 s; old="$(old_images 2>/dev/null)" || old=""
-  # …but not one the bring-up held while its app was at work: its note carries the build, and held_retry makes it at a
-  # quiet cycle (DGO-2129). Built here, it would only be held once more, after a build that waits on nobody.
-  if [ -n "${old}" ] && [ -d "${REPO_ROOT}/data/.held" ]; then
-    old="$(for s in ${old}; do [ -e "${REPO_ROOT}/data/.held/${s}" ] || printf '%s ' "${s}"; done)"; old="${old% }"
-  fi
-  if [ -n "${old}" ]; then
-    say "images older than their sources after the take: ${old} — building exactly these"
-    # shellcheck disable=SC2086
-    if office_rebuild ${old}; then
-      svc_drop images ${old}   # a rebuild that worked: what an earlier one left on the old code is current now
-    else
-      TWIN_TITLE="Services run old code after an update — ${OFFICE}" \
-      tell_svc "שירותים רצים על קוד ישן אחרי עדכון — ${OFFICE}" "After taking ${what} $(short "${tgt}"), ${old} run images older than their sources and building them again failed (data/follow/run-*-rebuild.log): the code is merged, and those services run the code from before it. A later take that rebuilds them closes this; once put right by hand: dgo follow clear services." images ${old} && rebuilt=0
-    fi
-  fi
+  # healthy: what recover() trusts, origin's ref being no proof for an own-branch take. With it, what the take still owes
+  # (AFTER_PENDING, DGO-4199): a cycle stopped in the two steps below leaves them to the next one (after_retry)
+  st_set VERIFIED "${merged}" AFTER_PENDING "${prev} ${merged} ${took_at} 0 ${what} $(short "${tgt}")"
+  local rebuilt=1
+  images_refresh "${what} $(short "${tgt}")" || rebuilt=0
   # …and a service whose read-only FOLDER mount holds a file the merge changed, still running what it loaded before the
   # take (folders_changed). Its recreate is the first time the merged code runs, so it is judged like the bring-up (F3):
   # settle + lost against the services before the take — a loss or a failed recreate is said, and the take's own line
@@ -2874,8 +3071,7 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   if ! folded="$(folders_changed "${prev}" "${merged}" "${took_at}")"; then
     # nothing to keep for a retry (the services are unknown), and the next cycle finds HEAD at the target: said, once
     # …on the services' row: the «green is in the branch» path re-checks nothing, so it must not close it (its reader)
-    TWIN_TITLE="Services whose code is mounted as a folder were not checked — ${OFFICE}" \
-    tell_svc "לא נבדקו שירותים שהקוד שלהם מותקן כתיקייה — ${OFFICE}" "After taking ${what} $(short "${tgt}"), the services whose code is mounted as a folder could not be checked (data/follow/log): one may run the code from before the take. A session must look, and then: dgo follow clear services." unchecked "$(short "${tgt}")" && rebuilt=0
+    folders_unchecked "${what} $(short "${tgt}")" && rebuilt=0
     folded=""   # whatever a failed check printed is no list to recreate (as before: this branch recreated nothing)
   fi   # (a later take's check that runs is no answer to this one: it reads its own diff — the third reader)
   if [ -n "${folded}" ]; then
@@ -2891,6 +3087,18 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
       || { TWIN_TITLE="A service fell after an update — ${OFFICE}" \
            tell_svc "שירות נפל אחרי עדכון — ${OFFICE}" "After taking ${what} $(short "${tgt}"), recreating the services whose code is mounted as a folder the take changed left: ${bad_after//$'\n'/, }. The take is merged; a session must look." fell ${fell_after} && rebuilt=0; }
   fi
+  st_set AFTER_PENDING ""   # both steps are done, or said: nothing is owed to a later cycle
+  # what came with the take and is not up (added_down): read again here, after the rebuilds and the recreates above; one
+  # still starting has had its time twice over. It has a row, open until it is good twice, and no good news is told.
+  local well=healthy now fell_names=""
+  now="$(settle)" || now="${after}"
+  note_switched
+  added_down "${before}" "${now}" "${what}" "${tgt}" "${bad_after:-}" || rebuilt=0
+  if [ -n "${bad_after:-}" ]; then
+    fell_names="${bad_after}"
+    [ "${bad_after}" = "the services cannot be read" ] || fell_names="$(awk '{print $1}' <<<"${bad_after}" | paste -sd' ' -)"
+  fi
+  [ -z "${fell_names}${ADDED_DOWN}" ] || well="not healthy: ${fell_names}${fell_names:+${ADDED_DOWN:+ }}${ADDED_DOWN}"
   if [ "$(git rev-parse HEAD)" != "${merged}" ]; then moved_on_top "${tgt}"; return 1; fi
   local held=""; [ "$(git rev-parse -q --verify "refs/remotes/origin/${BRANCH}")" = "${merged}" ] && held="origin's own commit (nothing to push)"
   # the merge itself, not HEAD: a commit landing between the check above and the push is never pushed unchecked
@@ -2898,12 +3106,12 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
     [ -z "${NO_BRANCH}" ] || held="origin has no ${BRANCH} (this office's own: nothing to push)"
     [ -z "${NO_PUSH}" ] || held="this office follows its own ${BRANCH}: what it took is its own, never pushed"
     st_set TAKING "" MERGED "" BEFORE "" FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" PUSH_PENDING ""
-    finish took "${what} $(short "${tgt}") into ${BRANCH} at $(short HEAD), healthy, ${held:-pushed}${VIA_USED:+, through ${VIA_USED}}${SWITCHED:+; switched during the take: ${SWITCHED//$'\n'/, }}"
+    finish took "${what} $(short "${tgt}") into ${BRANCH} at $(short HEAD), ${well}, ${held:-pushed}${VIA_USED:+, through ${VIA_USED}}${SWITCHED:+; switched during the take: ${SWITCHED//$'\n'/, }}"
     [ "${rebuilt}" = 0 ] || told_took "${what}" "${tgt}"   # a failed rebuild's row names the take, and stays open
   else
     st_set TAKING "" MERGED "" BEFORE "" FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" PUSH_PENDING "${merged}"
-    finish took "${what} $(short "${tgt}") into ${BRANCH}, healthy — the push${VIA_USED:+ through ${VIA_USED}} was refused, the next cycle pushes again${SWITCHED:+; switched during the take: ${SWITCHED//$'\n'/, }}"
-    tell "המשרד עודכן אבל הענף לא נדחף — ${OFFICE}" "${BRANCH} took ${what} $(short "${tgt}") and is healthy, but pushing it${VIA_USED:+ through ${VIA_USED}} was refused; the next cycle pushes again." \
+    finish took "${what} $(short "${tgt}") into ${BRANCH}, ${well} — the push${VIA_USED:+ through ${VIA_USED}} was refused, the next cycle pushes again${SWITCHED:+; switched during the take: ${SWITCHED//$'\n'/, }}"
+    tell "המשרד עודכן אבל הענף לא נדחף — ${OFFICE}" "${BRANCH} took ${what} $(short "${tgt}") (${well}), but pushing it${VIA_USED:+ through ${VIA_USED}} was refused; the next cycle pushes again." \
       "The office was updated but the branch was not pushed — ${OFFICE}"
   fi
   # What the take's builds replaced is given back now, not the day the disk is full (DGO-1393): the dangling images —
@@ -2913,6 +3121,12 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   return 0
 }
 
+recover_added() {   # target — what the take a stopped cycle verified had added, looked at now: ADDED_DOWN (and its row)
+  local now
+  ADDED_DOWN=""
+  now="$(settle)" || return 0
+  added_down "$(st_get BEFORE | tr ';' '\n')" "${now}" "$(st_get TAKING_WHAT)" "$1" || true
+}
 recover() {   # an open take from a cycle that did not finish → 0 to go on, 1 when this cycle must stop here
   local taking prev tgt merged head
   taking="$(st_get TAKING)"; [ -n "${taking}" ] || return 0
@@ -2940,10 +3154,11 @@ recover() {   # an open take from a cycle that did not finish → 0 to go on, 1 
       # verified; only the bookkeeping was lost — and the push too, when the cycle was killed in it: then it is
       # pending, and the next cycle pushes it (the second reader of DGO-1819)
       local pend=""; [ "$(git rev-parse -q --verify "refs/remotes/origin/${BRANCH}")" = "${merged}" ] || pend="${merged}"
+      recover_added "${tgt}"
       st_set TAKING "" MERGED "" BEFORE "" FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" PUSH_PENDING "${pend}"
-      finish took "$(short "${tgt}") into ${BRANCH} (verified by an earlier cycle$([ -n "${pend}" ] && echo ", its push pending"))"
+      finish took "$(short "${tgt}") into ${BRANCH} (verified by an earlier cycle$([ -n "${pend}" ] && echo ", its push pending")${ADDED_DOWN:+, not up: ${ADDED_DOWN}})"
       # …and so was its line: told now, by what the take was (an own-branch take never is)
-      told_took "$(st_get TAKING_WHAT)" "${tgt}"
+      [ -n "${ADDED_DOWN}" ] || [ "$(st_get AFTER_FAILED)" = "${merged}" ] || told_took "$(st_get TAKING_WHAT)" "${tgt}"
       return 1
     fi
     local why; why="$(st_get WHY)"
@@ -2972,9 +3187,10 @@ recover() {   # an open take from a cycle that did not finish → 0 to go on, 1 
     # push). A take never verified stays sticky: nothing checked it.
     if [ -z "$(st_get WHY)" ] && [ "$(st_get VERIFIED)" = "${merged}" ]; then
       local pend=""; git merge-base --is-ancestor "${merged}" "refs/remotes/origin/${BRANCH}" 2>/dev/null || pend="${merged}"
+      recover_added "${tgt}"
       st_set TAKING "" MERGED "" BEFORE "" FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" PUSH_PENDING "${pend}"
-      finish took "$(short "${tgt}") into ${BRANCH} (verified by an earlier cycle; $(git rev-list --count "${merged}..HEAD") commit(s) of the office's own on top$([ -n "${pend}" ] && echo ", its push pending"))"
-      told_took "$(st_get TAKING_WHAT)" "${tgt}"
+      finish took "$(short "${tgt}") into ${BRANCH} (verified by an earlier cycle; $(git rev-list --count "${merged}..HEAD") commit(s) of the office's own on top$([ -n "${pend}" ] && echo ", its push pending")${ADDED_DOWN:+, not up: ${ADDED_DOWN}})"
+      [ -n "${ADDED_DOWN}" ] || [ "$(st_get AFTER_FAILED)" = "${merged}" ] || told_took "$(st_get TAKING_WHAT)" "${tgt}"
       return 1
     fi
     moved_on_top "${tgt}"; return 1
@@ -3083,6 +3299,7 @@ cycle() {
   # A CI job on the slot: the cycle still reads the line, and a take asks the runner to stand aside (want_gap) —
   # unless a take is open (recover() may need the slot). Anything else on the slot (a build, a recreate, a take) is
   # waited out, as before.
+  local gates_on_slot=""   # the gate run's holder line, when this cycle does nothing but held_retry beside it
   slot="$(heavy_slot_status)"
   # …a build or a recreate on it is waited for, up to SLOT_WAIT, before the cycle gives its turn away (DGO-1887)
   if [ "${slot}" != free ] && [ "${SLOT_WAIT}" -gt 0 ] && [ "${DRY}" != 1 ]; then
@@ -3099,8 +3316,11 @@ cycle() {
     esac
   fi
   if [ "${slot}" != free ]; then
-    case "${slot}" in "ci "*) [ "${DRY}" = 1 ] || [ -n "$(st_get TAKING)" ] || CI_ON_SLOT="${slot}" ;; esac
-    [ -n "${CI_ON_SLOT}" ] || { finish skipped "a heavy job holds the slot: ${slot}"; return 0; }
+    case "${slot}" in "ci "*) [ "${DRY}" = 1 ] || [ -n "$(st_get TAKING)$(st_get AFTER_PENDING)" ] || CI_ON_SLOT="${slot}" ;; esac
+    # …and under a GATE run, only what waited over its bound for a quiet moment is still brought up (held_retry, below):
+    # one session's gates after another held the HP's slot at every cycle for two hours past that bound (DGO-4567).
+    case "${slot}" in "gates:"*) [ "${DRY}" = 1 ] || [ -n "$(st_get TAKING)$(st_get AFTER_PENDING)" ] || gates_on_slot="${slot}" ;; esac
+    [ -n "${CI_ON_SLOT}${gates_on_slot}" ] || { finish skipped "a heavy job holds the slot: ${slot}"; return 0; }
   fi
   [ "$(git rev-parse --abbrev-ref HEAD)" = "${BRANCH}" ] \
     || { tell "לא ניתן לעקוב: המשרד לא על הענף שלו — ${OFFICE}" "The checkout is on $(git rev-parse --abbrev-ref HEAD), not ${BRANCH} (DGO_BRANCH). Nothing was merged." \
@@ -3116,9 +3336,12 @@ cycle() {
   if [ -e "${gd}/MERGE_HEAD" ] || [ -d "${gd}/rebase-merge" ] || [ -d "${gd}/rebase-apply" ] || [ -e "${gd}/index.lock" ]; then
     finish skipped "a merge, rebase or git command is in flight in the checkout"; return 0
   fi
+  [ -z "${gates_on_slot}" ] || { held_retry "${gates_on_slot}"; finish skipped "a heavy job holds the slot: ${slot}"; return 0; }
   # a folder-mounted service an earlier take could not recreate (its app was busy, or the recreate failed): again now —
   # before the fetch, which it does not need (a fetch that fails would otherwise hold it back too)
   # (not under a CI job: their recreates would wait behind it for the slot; a later cycle retries them)
+  # …after what a take stopped behind its health check still owes: its folders are handed to folders_retry
+  [ "${DRY}" = 1 ] || [ -n "${CI_ON_SLOT}" ] || after_retry || return 0
   [ "${DRY}" = 1 ] || [ -n "${CI_ON_SLOT}" ] || folders_retry
   [ "${DRY}" = 1 ] || [ -n "${CI_ON_SLOT}" ] || held_retry
   # a declaration to fix: an office whose own path does not start with / (`vps1:git/gh/…`) — said as that, first, so it
@@ -3149,7 +3372,10 @@ cycle() {
     return 0
   fi
   st_set LAST_VIA "${VIA_USED}"   # which office's git app served it (empty: origin itself) — `status` says, a take's line too
-  git fetch -q "${SRC}" "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
+  # the office's own branch as origin holds it, read for this cycle: only a fetch that worked may count what origin
+  # lacks — a stale ref would give a wrong number (DGO-4146)
+  local own_fetched=0
+  git fetch -q "${SRC}" "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null && own_fetched=1
   [ "${DRY}" = 1 ] || ! on_release || UPDATES_DUE=1       # a client's facts, read at this cycle's `finish` (never the line's)
   [ "${DRY}" = 1 ] || recover || return 0
   # a take whose line could not be posted is told now — or, while a row is open, once that row is closed
@@ -3205,7 +3431,12 @@ cycle() {
     if [ -n "${pending}" ] && [ "${DRY}" != 1 ] && git merge-base --is-ancestor "${pending}" HEAD; then
       push_branch "${pending}" && st_set PUSH_PENDING ""
     fi
-    finish current "${FOLLOW} green at $(short "${target}") is in ${BRANCH}"
+    # «current» said alone hid 275 commits of hp-dgo that origin never got (12-21 → 12-24, DGO-4146): what HEAD has and
+    # origin lacks is said with it — only from this cycle's own fetch of the branch, never a stale ref
+    local ahead=0 unpushed=""
+    [ "${own_fetched}" = 1 ] && ahead="$(git rev-list --count "origin/${BRANCH}..HEAD" 2>/dev/null || echo 0)"
+    [ "${ahead:-0}" -gt 0 ] && unpushed="; ${ahead} commit(s) of ${BRANCH} not on origin, whose tip is $(short "origin/${BRANCH}") of $(TZ=UTC0 git log -1 --format=%cd --date=format-local:'%Y-%m-%d %H:%M UTC' "origin/${BRANCH}")"
+    finish current "${FOLLOW} green at $(short "${target}") is in ${BRANCH}${unpushed}"
     [ "${DRY}" = 1 ] || [ -n "$(st_get PUSH_PENDING)" ] \
       || { st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED ""; all_clear "${FOLLOW} $(short "${target}") is in ${BRANCH}"; }
     return 0
@@ -3217,6 +3448,12 @@ case "${1:-}" in
   ""|--dry-run|heal)
     [ "${1:-}" = --dry-run ] && DRY=1
     [ "${1:-}" = heal ] && HEAL=1
+    # What an engine that crashed stopped on its way back up is started before anything is waited for (DGO-4520): it only
+    # starts containers that are there, and the crash of 2026-12-28 came out of a build — whose slot, or a cycle that began
+    # a moment earlier, would have put the heal off for half an hour
+    if [ "${DRY}" != 1 ] && [ -z "${DGO_FOLLOW_LOCKED:-}" ] && [ -z "${DGO_FOLLOW_HEAL_CMD:-}" ]; then
+      engine_rejoin || say "${cy}starting what the engine stopped failed — the next cycle tries again${c0}"
+    fi
     # One at a time. flock(1) holds the lock itself (-o: the cycle and everything it starts do not inherit it), so a
     # process a `dgo run` leaves behind cannot put off every later cycle (the reason heavy_detach exists, lib.sh).
     if [ -z "${DGO_FOLLOW_LOCKED:-}" ] && command -v flock >/dev/null 2>&1; then
@@ -3253,11 +3490,13 @@ case "${1:-}" in
       st_set SVC_CAUSES "" 2>/dev/null || die "${unwritten}"
       say "follow: the services' row's causes are dropped (${causes}) — the next cycle closes it"
     else
-      st_set TAKING "" MERGED "" VERIFIED "" BEFORE "" WHY "" FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED "" 2>/dev/null \
+      owed="$(st_get AFTER_PENDING | cut -s -d' ' -f5-)"   # …and what a stopped take still owed goes too: said, never silent
+      st_set TAKING "" MERGED "" VERIFIED "" BEFORE "" WHY "" AFTER_PENDING "" FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED "" 2>/dev/null \
         || die "${unwritten}"
       # a follow-runner office asks for this by a file (platform-base/follow-runner/runner.sh, DGO-2159): answered, gone
       rm -f "${STATE_DIR}/clear.request" 2>/dev/null
       say "follow: the open take and the failed target are forgotten — the next cycle follows ${FOLLOW:-<nothing>} again"
+      [ -z "${owed}" ] || say "follow: the last steps of the take of ${owed} are forgotten with it — services whose image is older than its code, or whose code is a folder that take changed, may run the code from before it: dgo run"
     fi ;;
   hold)    shift; hold_verb "$@" ;;
   release) release_verb ;;

@@ -12,7 +12,7 @@
   "version": "1.0.0",
   "summary": {
     "he": "כל מחשבי הלשכות — משאבים ורשת בזמן אמת של המחשב הזה ושל כל לשכה מקושרת, ושרתים שמחוברים ב־SSH",
-    "en": "Every office's computer — live resources and network for this machine and every linked office's, plus servers attached over SSH"
+    "en": "Every DGO's computer — live resources and network for this machine and every linked DGO's, plus servers attached over SSH"
   },
   "capabilities": [
     {
@@ -35,11 +35,11 @@
   ],
   "ops": [
     {"id": "list", "method": "GET", "path": "/api/computers", "access": "read", "verb": "list",
-     "summary": {"he": "המחשבים שהלשכה מכירה, ומצב כל אחד", "en": "the computers this office knows, and the state of each"}},
+     "summary": {"he": "המחשבים שהלשכה מכירה, ומצב כל אחד", "en": "the computers this DGO knows, and the state of each"}},
     {"id": "create", "method": "POST", "path": "/api/computers", "access": "write", "verb": "add",
-     "summary": {"he": "מחשב חדש ללשכה", "en": "a new computer for this office"}},
+     "summary": {"he": "מחשב חדש ללשכה", "en": "a new computer for this DGO"}},
     {"id": "delete", "method": "DELETE", "path": "/api/computers/{cid}", "access": "write", "verb": "rm",
-     "summary": {"he": "הסרת מחשב מהלשכה", "en": "remove a computer from this office"}},
+     "summary": {"he": "הסרת מחשב מהלשכה", "en": "remove a computer from this DGO"}},
     {"id": "status", "method": "GET", "path": "/api/computers/{cid}/status", "access": "read", "verb": "status",
      "summary": {"he": "המצב החי של מחשב אחד: שם, מערכת, עומס, זיכרון, דיסק",
                  "en": "one computer's live state: hostname, OS, load, memory, disk"}},
@@ -66,11 +66,11 @@
     {"id": "authorize-command", "method": "POST", "path": "/api/computers/{cid}/authorize-command", "access": "write",
      "summary": {"he": "אישור פקודה למחשב, מהמסך", "en": "authorize a command for a computer, from the screen"}},
     {"id": "office-key", "method": "GET", "path": "/api/office-key", "access": "read",
-     "summary": {"he": "המפתח הציבורי של הלשכה (share)", "en": "this office's public key (share)"}},
+     "summary": {"he": "המפתח הציבורי של הלשכה (share)", "en": "this DGO's public key (share)"}},
     {"id": "shares", "method": "GET", "path": "/api/shares", "access": "read",
-     "summary": {"he": "המחשבים שהלשכה משאילה (share list)", "en": "the computers this office lends (share list)"}},
+     "summary": {"he": "המחשבים שהלשכה משאילה (share list)", "en": "the computers this DGO lends (share list)"}},
     {"id": "share", "method": "POST", "path": "/api/computers/{cid}/shares", "access": "write",
-     "summary": {"he": "השאלת מחשב ללשכה אחרת (share)", "en": "lend a computer to another office (share)"}},
+     "summary": {"he": "השאלת מחשב ללשכה אחרת (share)", "en": "lend a computer to another DGO (share)"}},
     {"id": "share-revoke", "method": "DELETE", "path": "/api/shares/{sid}", "access": "write",
      "summary": {"he": "ביטול השאלה (share revoke)", "en": "end a loan (share revoke)"}},
     {"id": "herd", "method": "GET", "path": "/api/herd", "access": "read",
@@ -178,7 +178,7 @@
     "connection_providers": [
       {
         "id": "computer-ssh",
-        "title": "Office SSH key — the machines this deployment connects to",
+        "title": "DGO SSH key — the machines this deployment connects to",
         "title_he": "מפתח ה־SSH של הלשכה — המחשבים שהלשכה מתחברת אליהם",
         "kind": "config",
         "env": "COMPUTERS_OFFICE_KEY",
@@ -200,7 +200,7 @@
           "type": "hex",
           "bytes": 32
         },
-        "title": "Computers — the office services' token for running commands",
+        "title": "Computers — the DGO services' token for running commands",
         "title_he": "מחשבים — הטוקן של שירותי הלשכה להרצת פקודות",
         "kind": "token",
         "env": "COMPUTERS_EXEC_TOKEN",

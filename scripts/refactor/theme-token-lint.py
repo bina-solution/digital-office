@@ -70,12 +70,14 @@ TARGETS = [
     "apps/dgo-cloud/static/app.css",
     # [2026-12-23] «דלת לקלוד» (DGO-4062): the two-minute connection of Claude to the DGO, and its command log
     "apps/claude-connect/static/index.html",
+    # [2026-12-26] «קלוד קוד» (DGO-4336): Claude Code's sign-in through its own flow, and a try with its receipts
+    "apps/claude-code/static/app.css",
     # [2026-11-10] hp-dgo's calculator and news screens (DGO-969): they named a palette of their own (G82)
     "apps/calculator/core/static/index.html",
     # [2026-12-15] «נוכחות»'s screen (DGO-3503, msg 4979): the office's time clock
     "apps/attendance/core/static/app.css",
     # [2026-12-03] «מצלמות» (DGO-2812): live view, the shutter and the exposure of the office's Canon EOS 77D
-    "apps/cameras/static/app.css",
+    "apps/cameras/core/static/app.css",
     "apps/newsflow/static/index.html",
     # …and its terminal (a shell on the office's machines), which named the tokens and carried none of them
     "apps/terminal/static/style.css",
@@ -90,7 +92,7 @@ TARGETS = [
     "apps/drive/static/index.html",
     "apps/mail/mailview/static/index.html",
     # [2026-12-03] «הנהלת חשבונות» (accounting): the books, the VAT and the course — one screen, the office's palette
-    "apps/accounting/static/app.css",
+    "apps/accounting/core/static/app.css",
     "apps/my-docs/static/style.css",
     "apps/computers/static/index.html",
     "apps/dashboard/static/index.html",   # the control centre (DGO-1124)
@@ -99,7 +101,14 @@ TARGETS = [
     "apps/accounts/static/app.css",       # [2026-12-10] «חשבונות», the office's accounts, each linked to its entity (DGO-2632)
     "apps/hear/static/app.css",           # [2026-12-20] «שמע», speech to text for every app of the office (DGO-3808)
     "apps/draw/static/app.css",           # [2026-12-23] «ציור», images drawn and edited on the DGO's own GPU (DGO-3811)
+    "apps/comfyui/static/app.css",        # [2026-12-28] ComfyUI, picture recipes on a phone and its node editor (DGO-3696)
     "apps/calendar/static/app.css",       # [2026-12-23] «יומן», the DGO's calendar (DGO-3104)
+    "apps/qa/static/app.css",             # [2026-12-24] «אבטחת איכות», every check of the DGO (DGO-4197)
+    "apps/zooz/static/app.css",           # [2026-12-24] «מטבע זוז», the company's coin (DGO-4090)
+    "apps/search/static/app.css",         # [2026-12-24] «חיפוש», one search over every app of the DGO (DGO-4127)
+    "apps/product/static/app.css",        # [2026-12-26] «מוצרים», every product of the organization (DGO-4345)
+    "apps/design/static/app.css",   # [2026-12-27] «עיצוב», the design of every product and app (DGO-4451)
+    "apps/docs-morning-api-client/static/app.css",   # [2026-12-24] «מורנינג», the business's account at morning (DGO-4051)
     "apps/azaria-group/static/app.css",   # [2026-11-25] «עזריה בקבוצה», the office's group, Azaria in it (DGO-2504)
     "apps/git/static/index.html",
     "apps/sites/static/index.html",
@@ -144,8 +153,6 @@ TARGETS = [
     "apps/ollama/front/index.html",
     # [2026-11-10] the office's GitHub runner as an app, «מריץ CI» (DGO-1797)
     "apps/ci-runner/static/index.html",
-    # [2026-11-19] the office's voice: every spoken line as a job a person can see (DGO-2045 follow-up)
-    "apps/voice/static/index.html",
     # [2026-11-13] the office's Android phone: its state, start/stop and the live display, in place of noVNC alone
     "apps/android-emulator/server/screen/index.html",
     # [2026-11-10] the card over the office browser's screen when it does not connect (DGO-437): drawn inside
@@ -174,6 +181,9 @@ TARGETS = [
     "platform-base/notifications/static/index.html",
     # [2026-10-21] the security app (DGO-890): the office's main place for who reaches it and what it calls
     "platform-base/security/static/index.html",
+    # [2026-12-24] zoozcoin.com, the coin's public page (DGO-4178): one file, served by apps/zooz/public.py; its own copy
+    # of the palette's values was a second palette (G82), so it carries the block
+    "apps/zooz/site/index.html",
     "apps/archify/server.mjs",
     # [2026-10-07, later] …and four more that had done the same: the system-validation dashboard and
     # the three pages the chat service writes (sign-in, not-found, the admin itself).
@@ -200,9 +210,11 @@ TARGETS = [
     "apps/kolnoa/montage/static/index.html",
     # [2026-12-09] «קדימה»'s own sheet carried the block and was unlisted (hp-dgo, DGO-3095): a screen whose palette
     # nobody compared is exactly the drift this table exists to catch
-    "apps/kadima/static/kadima.css",
+    "apps/kadima/core/static/kadima.css",
     # [2026-12-22] «שיח», the conversation reader (DGO-3939): its own colours gave way to the palette (DGO-3520, G82)
     "apps/siach-demo/static/index.html",
+    # [2026-12-20] «CI/CD»'s one page (DGO-3855): what CI this DGO has, and the time it spent on nothing
+    "apps/ci/static/index.html",
 ]
 
 
@@ -226,6 +238,7 @@ FONT_TARGETS = [
     "platform-base/data-management/static/index.html",
     "platform-base/notifications/static/index.html",
     "apps/any-concurrency/static/index.html",
+    "apps/ci/static/index.html",            # [2026-12-20] a framed page inherits no font (DGO-3855)
     "platform-base/connections/ui.html",
     "apps/drive/static/index.html",
     "apps/mail/mailview/static/index.html",
@@ -237,7 +250,6 @@ FONT_TARGETS = [
     "platform-base/forward-auth/ui/page.css",
     "apps/browser42/viewer/card.css",
     "apps/ci-runner/static/index.html",
-    "apps/voice/static/index.html",
     "apps/android-emulator/server/screen/index.html",
     # [2026-11-11] the three client screens of Exampleu's group, which used var(--font) and never defined it (DGO-1782)
     "apps/examplem-io/static/index.html",
@@ -310,6 +322,12 @@ PAGE_TARGETS: list[str] = [
     "apps/accounts/static/app.css",      # [2026-12-10] one page: the accounts, and each one's card over it (DGO-2632)
     "apps/hear/static/app.css",          # [2026-12-20] one page: the queue, the models, and each transcription over it (DGO-3808)
     "apps/calendar/static/app.css",      # [2026-12-23] one page: the month, its days, and each entry over them (DGO-3104)
+    "apps/zooz/static/app.css",          # [2026-12-24] one page: the wallet, the work and the book (DGO-4090)
+    "apps/docs-morning-api-client/static/app.css",   # [2026-12-24] one page: four lists of one account (DGO-4051)
+    "apps/search/static/app.css",        # [2026-12-24] one page: one box, and what every app found under it (DGO-4127)
+    "apps/product/static/app.css",       # [2026-12-26] one page: the products, and one product's sections under them (DGO-4345)
+    "apps/design/static/app.css",   # [2026-12-27] «עיצוב», the design of every product and app (DGO-4451)
+    "apps/ci/static/index.html",         # [2026-12-20] one page: CI's runs, gates and waste, read from one report (DGO-3855)
 ]
 
 NAV_TARGETS: list[str] = [
@@ -338,9 +356,27 @@ NAV_TARGETS: list[str] = [
 #: Every surface that carries the language runtime (the block "language runtime" below). «קבצים» serves a
 #: whole-file copy from its static root and loads it by name; every other page inlines the region.
 LANG_TARGETS: list[str] = [
+    # [2026-12-28] DGO-3313, the meetings: the centre, the recordings and the door
+    "apps/meet/start/flow/app.html",
+    "apps/meet/start/recordings.html",
+    "apps/meet/start/signin.html",
     "apps/drive/static/bina-lang.js",
     # [2026-12-23] DGO-3104, the calendar
     "apps/calendar/static/index.html",
+    "apps/qa/static/index.html",
+    # [2026-12-28] DGO-3313, «שמע» and «עזריה בקבוצה» in English
+    "apps/hear/static/index.html", "apps/azaria-group/static/index.html",
+    # [2026-12-28] DGO-3313, «חשבונות» and «ישויות» in English
+    "apps/accounts/static/index.html", "apps/entities/static/index.html",
+    # [2026-12-24] DGO-4090, the coin
+    "apps/zooz/static/index.html",
+    # [2026-12-24] DGO-4127, the search
+    "apps/search/static/index.html",
+    # [2026-12-26] DGO-4345, the products
+    "apps/product/static/index.html",
+    "apps/design/static/index.html",   # [2026-12-27] «עיצוב», the design of every product and app (DGO-4451)
+    # [2026-12-24] DGO-4051, the account at morning
+    "apps/docs-morning-api-client/static/index.html",
     # [2026-12-13] DGO-3313, EXW's apps in the item's order
     "apps/computers/static/index.html", "apps/computers/static/terminal/index.html",
     "apps/mail/mailview/static/index.html",
@@ -356,6 +392,8 @@ LANG_TARGETS: list[str] = [
     "platform-base/data-management/static/index.html",
     "apps/git/static/index.html",
     "platform-base/notifications/static/index.html",
+    # [2026-12-28] DGO-3868, «אבטחה» in English (msg 4663)
+    "platform-base/security/static/index.html",
 ]
 
 BLOCKS = [
@@ -392,8 +430,12 @@ BLOCKS = [
                  "platform-base/console/static/install.js", "apps/dgo-extend/static/app.js",
                  # [2026-10-29] the meeting-start flow pages carry their own copy of this set.
                  "apps/meet/start/flow/bina-icons.js", "apps/meet/start/flow/mf.js",
+                 # [2026-12-24] «אבטחת איכות» draws each app's own glyph beside its checks (DGO-4197)
+                 "apps/qa/static/app.js",
                  # [2026-11-12] Examplex's menu draws the office's glyphs (DGO-1836; G77 refuses an emoji for an icon)
-                 "apps/examplex/static/examplex.js"]},
+                 "apps/examplex/static/examplex.js",
+                 # [2026-12-20] «CI/CD»'s page draws each card's glyph from this set (DGO-3855)
+                 "apps/ci/static/index.html"]},
     # What a failed request is CALLED when the service sent no sentence of its own. Eight request
     # helpers ended in `body.error || "HTTP " + r.status`, so a service that was down -- the one that
     # cannot send a sentence -- was reported as "HTTP 502"; five said the answer "is not JSON".
@@ -413,7 +455,7 @@ BLOCKS = [
                  "apps/dgo-extend/static/app.js", "apps/apitools/feature-validation/api/dashboard.html",
                  "platform-base/security/static/app.js",
                  # [2026-12-05] sms-019's and accounting's screens (hp-dgo, the HP's settling merge, DGO-1801)
-                 "apps/sms-019/static/app.js", "apps/accounting/static/app.js",
+                 "apps/sms-019/static/app.js", "apps/accounting/core/static/app.js",
                  # [2026-10-29] the meeting-start flow pages ask and report in the page too.
                  "apps/meet/start/flow/bina-ask.js", "apps/meet/start/flow/mf.js",
                  "apps/telegram/static/app.js",
@@ -427,7 +469,13 @@ BLOCKS = [
                  # [2026-11-24] «019sms» asks before a real SMS leaves and says what 019 answered, in the page.
                  "apps/sms-019/static/app.js",
                  # [2026-12-23] «יומן» (DGO-3104) asks before an entry goes, and says in the page what it did.
-                 "apps/calendar/static/app.js"]},
+                 "apps/calendar/static/app.js",
+                 # [2026-12-24] «מטבע זוז» (DGO-4090) asks a price, and says in the page what each act did.
+                 "apps/zooz/static/app.js",
+                 # [2026-12-26] «מוצרים» (DGO-4345) says in the page what a section, an item or a state change did.
+                 "apps/product/static/app.js",
+                 # [2026-12-27] «עיצוב» (DGO-4451) asks before a design is built, and says in the page what happened.
+                 "apps/design/static/app.js"]},
     # The office's ONE mark, drawn inline so its three parts wear the palette's tokens (the image
     # files beside the source carry the values, for a favicon and the site). Two screens drew their
     # own copies of it before (the shell, the first-run wizard); the simulator embeds the shell, and
@@ -446,7 +494,9 @@ BLOCKS = [
                  # [2026-11-22] a link to LOOK at a document, the same door as a signature (DGO-2047, landed for DGO-2169)
                  "apps/esign/templates/viewer.html",
                  # [2026-11-18] the desktop app's first run and its rail («this computer») wear the mark (DGO-1972)
-                 "packaging/desktop/src/ui/welcome.html", "packaging/desktop/src/ui/rail.html"]},
+                 "packaging/desktop/src/ui/welcome.html", "packaging/desktop/src/ui/rail.html",
+                 # [2026-12-26] «מוצרים»: the DGO's own product wears the office's mark on its tile (DGO-4345)
+                 "apps/product/static/index.html"]},
     # THE CARD, AND THE LOGO WALL IT STANDS ON (DGO-1501, 2026-11-09). The card a screen shows when it
     # has nothing else to show (`.xn`) lived in the console's stylesheet alone; the sign-in app's pages
     # were unstyled and the link's door drew a card of its own. One card now, stamped from bina-ui. The
@@ -472,7 +522,9 @@ BLOCKS = [
                  "apps/dgo-extend/static/index.html"]},
     {"name": "what a failed request is called", "source": "platform-base/bina-ui/bina-said.js",
      "start": "/* @bina-said:start */", "end": "/* @bina-said:end */",
-     "targets": ["apps/dgo-extend/static/app.js", "apps/dgo-extend/static/connect.js", "apps/domains/static/app.js",
+     "targets": [# [2026-12-26] «קלוד קוד» (DGO-4336): a request its screen could not make is said in words
+                 "apps/claude-code/static/app.js",
+                 "apps/dgo-extend/static/app.js", "apps/dgo-extend/static/connect.js", "apps/domains/static/app.js",
                  "apps/domains/static/store.js", "apps/sites/static/app.js", "apps/computers/static/app.js",
                  "apps/digital-assets/static/app.js", "apps/social-list/static/app.js",
                  "platform-base/app-management/static/app.js", "platform-base/console/static/power-settings.js",
@@ -496,11 +548,24 @@ BLOCKS = [
                  "apps/hear/static/app.js",
                  # [2026-12-23] «יומן» (DGO-3104): a refused change is said in the office's words
                  "apps/calendar/static/app.js",
+                 # [2026-12-24] «אבטחת איכות» (DGO-4197): a run that could not be asked for is said in the DGO's words
+                 "apps/qa/static/app.js",
+                 # [2026-12-24] «מטבע זוז» (DGO-4090): a refused act is said in the office's words
+                 "apps/zooz/static/app.js",
+                 # [2026-12-24] «חיפוש» (DGO-4127): a search that could not be asked is said in the DGO's words
+                 "apps/search/static/app.js",
+                 # [2026-12-26] «מוצרים» (DGO-4345): a change that could not be made is said in the DGO's words
+                 "apps/product/static/app.js",
+                 "apps/design/static/app.js",   # [2026-12-27] «עיצוב» (DGO-4451)
+                 # [2026-12-24] «מורנינג» (DGO-4051): an account that did not answer is said in the DGO's words
+                 "apps/docs-morning-api-client/static/app.js",
+                 # [2026-12-20] «CI/CD» (DGO-3855): a report it could not fetch is said in words, never a status code
+                 "apps/ci/static/index.html",
                  # [2026-12-05] accounting (hp-dgo, the HP's settling merge, DGO-1801): a status code was its words
-                 "apps/accounting/static/app.js",
+                 "apps/accounting/core/static/app.js",
                  # [2026-12-09] the console's shell and «קדימה» (DGO-3095): a failed request is said in words, so
                  # both carry the block — a copy is a row here, never a silent one
-                 "platform-base/console/static/app.js", "apps/kadima/static/kadima.js"]},
+                 "platform-base/console/static/app.js", "apps/kadima/core/static/kadima.js"]},
     # THE SHEET THAT RISES FROM THE BOTTOM (DGO-3875, the owner's msg 6485: «כמו בגוגל מפס … בכל מקום שמציגים ווילון
     # כזה»). More than ten screens drew a sheet of their own, none with a grabber, each opening, scrolling and closing
     # differently. One block now — the grabber, three heights, the content's scroll handed back to the sheet at its
@@ -508,7 +573,15 @@ BLOCKS = [
     {"name": "the bottom sheet", "source": "platform-base/bina-ui/bina-sheet.js",
      "start": "/* @bina-sheet:start */", "end": "/* @bina-sheet:end */",
      # [2026-12-23] «יומן» (DGO-3104): an entry opens in it
-     "targets": ["apps/azaria/web/app.js", "apps/calendar/static/app.js"]},
+     "targets": ["apps/azaria/web/app.js", "apps/calendar/static/app.js",
+                 # [2026-12-24] «מטבע זוז» (DGO-4090): a top-up, a purchase and a transfer open in it
+                 "apps/zooz/static/app.js",
+                 # [2026-12-24] «מסמכים» (DGO-3875): sending a link opens in it
+                 "apps/my-docs/static/send-sheet.js",
+                 # [2026-12-24] «מייל» (DGO-3875): a message is written in it
+                 "apps/mail/mailview/static/app.js",
+                 # [2026-12-24] «פגישות» (DGO-3875): a document and a screen of a meeting open in it
+                 "apps/meet/start/flow/bina-sheet.js", "apps/meet/start/flow/mf.js"]},
     # There WAS a "the screen in the address bar" block here (`platform-base/bina-ui/bina-route.js`),
     # stamped into each app so it could speak to the console about its route. It is gone: the shell
     # reads the frame's own URL instead (platform-base/console/static/app.js `watchFrameRoute`), so
@@ -526,6 +599,12 @@ VENDORED = ["platform-base/bina-ui/bina-table.js", "platform-base/bina-ui/bina-t
 # served from the shell's own static root (`/favicon.svg`), where a `vendor/` path would not be a
 # favicon. Source -> the copies that must stay byte-identical to it.
 VENDORED_COPIES = {
+    # [2026-12-28] what a server says in Hebrew, in English on an English DGO: one engine, each app its own table (DGO-3868)
+    "platform-base/bina-ui/said.py": ["platform-base/security/said.py", "apps/computers/said.py", "apps/domains/said.py",
+                                      "apps/dgo-extend/said.py", "apps/drive/said.py",
+                                      "platform-base/connections/said.py", "platform-base/app-management/said.py",
+                                      "apps/mail/mailapi/said.py", "apps/mail/mailview/said.py", "apps/sites/said.py",
+                                      "apps/digital-assets/said.py", "apps/entities/said.py", "apps/git/said.py"],
     # [2026-11-12] …and Examplex's office-mark.svg: wherever Examplex writes «הלשכה הדיגיטלית», the office's mark stands
     # beside it (the owner, DGO-1846) — the site's pages, the sign-in page
     # [2026-11-15] …and DGO Cloud's favicon, the mark beside «DGO Cloud» in its bar (DGO-1893)
@@ -540,6 +619,9 @@ VENDORED_COPIES = {
                                                    "platform-base/forward-auth/ui/bina-wall.svg",
                                                    "apps/dgo-extend/static/bina-wall.svg",
                                                    "apps/browser42/viewer/bina-wall.svg"],
+    # [2026-12-25] Azaria's moving figure: his app's own file, and the shell's copy for the bar of the phone's home (DGO-3816)
+    # [2026-12-26] …and «מוצרים»'s copy: Azaria's tile and the cast of his «דמות» section (DGO-4345)
+    "apps/azaria/web/lineman.js": ["platform-base/console/static/lineman.js", "apps/product/static/lineman.js"],
     # the office's language runtime (DGO-971) is a marked region now, every copy a row of LANG_TARGETS (DGO-3313)
     # the QR code drawn for a pairing (DGO Extend's own page, the dashboard's «add a phone»): one source, both copies
     # stamped from it — they were two hand copies of one library (the deep scan of 2026-11-10, herd row 1)
@@ -649,14 +731,24 @@ SURFACE_KINDS = {Path(p).suffix for blk in BLOCKS for p in [blk["source"], *blk[
 
 def carriers(marker: str) -> set[str]:
     """Every tracked surface under apps/ and platform-base/ whose text holds `marker`."""
-    found = subprocess.run(["git", "-C", str(ROOT), "grep", "-lF", marker, "--", "apps", "platform-base"],
+    found = subprocess.run(["git", "-C", str(ROOT), "grep", "-lF", "-e", marker, "--", "apps", "platform-base"],
                            capture_output=True, text=True).stdout
     return {line for line in found.splitlines() if Path(line).suffix in SURFACE_KINDS}
+
+
+def unnamed(block: str, palette: str) -> list[str]:
+    """The names a shared style block calls that neither it nor the palette defines. A browser drops such a line in
+    silence: the menu's floating button had no shadow in 15 screens, on every copy alike (`--elev-2`, DGO-4170). A name
+    with a fallback, `var(--x, 0px)`, is one a script may set."""
+    bare = re.sub(r"/\*.*?\*/", "", block, flags=re.S)
+    has = set(re.findall(r"(--[\w-]+)\s*:", bare + re.sub(r"/\*.*?\*/", "", palette, flags=re.S)))
+    return sorted(set(re.findall(r"var\(\s*(--[\w-]+)\s*\)", bare)) - has)
 
 
 def main() -> int:
     fix = "--fix" in sys.argv
     bad = 0
+    palette = (ROOT / BLOCKS[0]["source"]).read_text(encoding="utf-8")
     for blk in BLOCKS:
         src = ROOT / blk["source"]
         if not src.exists():
@@ -672,6 +764,7 @@ def main() -> int:
             print(f"FAIL  {rel}: carries {blk['start']} and is not listed under '{blk['name']}'")
             bad += 1
         want = region(src.read_text(encoding="utf-8"), blk["source"], blk["start"], blk["end"])
+        open_names = unnamed(want, palette) if blk["source"].endswith(".css") else []
         # A sheet that a SCRIPT carries sits inside that script's template string, and may not end it:
         # one backtick in a comment of the palette did, and two servers' own files stopped parsing
         # while every copy was byte-identical (2026-10-09). A dollar-brace would be read as the script's.
@@ -697,6 +790,10 @@ def main() -> int:
                 print(f"FAIL  {e}")
                 bad += 1
                 continue
+            for name in open_names:   # `--font` is each app's own: its files say it (a page may be drawn by a program)
+                if rel.split("/")[:2] not in [f.split("/")[:2] for f in carriers(name + ":")]:
+                    print(f"FAIL  {rel}: {blk['name']} calls {name}, which neither the palette nor this app defines")
+                    bad += 1
             if got == want:
                 print(f"ok    {rel}  ({blk['name']})")
                 continue

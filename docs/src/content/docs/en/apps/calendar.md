@@ -21,13 +21,12 @@ The «Calendar» tile opens the month. Each day shows its number, its Hebrew day
 |---|---|
 | Nothing | The entry is only written down |
 | Sends a reminder | A notice in «Notifications» |
-| Wakes Azaria | A new conversation of Azaria opens with what you wrote. Her answer is kept on the entry |
-| Wakes Claude | The same, in the DGO's Claude Desktop |
+| Wakes Azaria | A new conversation of Azaria opens with what you wrote, on the model you chose. The answer is kept on the entry |
 | Starts the Shabbat protocol | The DGO starts its Shabbat run |
 
 - **Once for each time.** Even if the DGO restarts in the middle, an entry never wakes twice. When it is not known whether the start went in, the entry is marked «To check» and is not sent again.
 - **The DGO was off:** up to three hours after its time an entry runs late. After that it is marked «Missed», and the DGO says so.
-- **The model:** an entry that wakes Azaria or Claude can name the model of its conversation. With none, it opens on the DGO's own model.
+- **The model:** an entry that wakes Azaria can name the model of its conversation. With none, it opens on the DGO's own model.
 - **«Run now»** runs an entry at once and leaves its own time as it is.
 - **Permissions stay the same.** An entry gives Azaria nothing she does not have in an ordinary conversation.
 

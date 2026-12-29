@@ -114,13 +114,28 @@ export function maxAgeOf(raw, log = () => {}) {
 // each (the second reader: twelve a start, 3 s apart at first, was the hand for 30 of 38 minutes).
 // BINA_CLAUDE_LEFT_TRIES: «1» types nothing again.
 // One that waits past the age limit is given back as what it is — typed and never sent — never «stale: nothing sent».
+// A START WAITS FOR THE APP WHILE MEMORY IS CRITICAL (DGO-3982). On the HP 2026-12-24 23:00–03:03Z not one start began
+// from the line in four hours: each was typed 5–6 times, ~4–5 min apart, into an app the tree's own pulse refused at
+// the model step («the app answered one call only after 0.9 s — nothing else was asked of it»), or given back by the
+// age limit after one typing because it had waited 28 min behind the line's other drives. So:
+// - `appWait()` (server.mjs: the machine or the app's container critical, and the tree's pulse not answered) says why
+//   no start may be typed now: none is — each waits in the line, the other items go — and `allows(owner, "new")` sends
+//   a direct start into the line too, the owner's as well;
+// - `critical()`: while it holds, a start's whole time is a wait for room (DGO-3670's rule) — its own typing and its
+//   back-off too, they are the app's slowness — and a typing that ended with no verdict about the page (`late`: the
+//   drive's late end, which left what it reached) is not counted against LEFT_TRIES;
+// - with memory fine, the time the line's own drive of ANOTHER item takes is not counted either: no start could go.
+// Both have a ceiling (the second reader: swap may stay full long after the pressure, and a start must not wait, or be
+// typed again, for ever): CRIT_HOLD_MS of time credited ONLY because memory was critical (`critHeld`), and LEFT_TRIES
+// typings that ended late — past those, the time counts and the typings count, as with memory fine.
+export const CRIT_HOLD_MS = 4 * 3600000;
 export const LEFT_TRIES = ((n) => (n > 0 ? Math.floor(n) : 6))(Number(process.env.BINA_CLAUDE_LEFT_TRIES));
 // BINA_CLAUDE_LEFT_AGAIN_MS: the first gap (10 s; tests: short) — each next one twice the last, at most twelve of it
 const LEFT_AGAIN_MS = ((n) => (n > 0 ? n : 10000))(Number(process.env.BINA_CLAUDE_LEFT_AGAIN_MS));
 export const leftBackoff = (tries) => Math.min(12 * LEFT_AGAIN_MS, LEFT_AGAIN_MS * 2 ** Math.max(0, tries - 1));
 export function createTurnQueue({ file, cap, active, start, retryable = () => false, owners = () => false, held = () => false,
                                   failed = () => {}, ready = () => true, blocked = () => {}, room = () => true,
-                                  starts = () => true, resumes = () => false,
+                                  starts = () => true, resumes = () => false, critical = () => false, appWait = () => null,
                                   log = console.error, every = 3000, now = () => Date.now(), maxAge = 0 }) {
   let items = null;            // read from disk on first use
   let kept = {};               // promise (pending id) → { id: the session the line started it as, at }
@@ -130,6 +145,8 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   let timer = null;
   let looked = null;           // when the line last looked at room (capacity waits are counted between two looks)
   let cappedSaved = 0;         // when the capacity waits were last written: once a minute at most while they grow
+  let waitSaid = -Infinity;    // when the starts that wait for the app were last said: once a minute at most
+  let heldSaid = -Infinity;    // …and those that wait behind the start holding the New page
   const DAY = 86400000;
   const LOOK_GAP = 60000;      // a gap between two looks longer than this is not known to have been a wait at the cap
 
@@ -201,7 +218,8 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
       const next = [...items, { qid: crypto.randomUUID(), kind, target, text, at: t, ...(owner ? { owner: true } : {}),
                                 ...(keep ? { keep: true } : {}),
                                 ...(left && left.typed !== false
-                                  ? { left: 1, leftAt: t, leftSince: Number(left.since) || t, after: t + leftBackoff(1) } : {}),
+                                  ? { left: 1, leftAt: t, leftSince: Number(left.since) || t, after: t + leftBackoff(1),
+                                      ...(left.late && critical() ? { lateLeft: 1 } : {}) } : {}),
                                 ...(left && typeof left.said === "string" ? { leftSaid: left.said } : {}) }];
       save(next);
       items = next;
@@ -278,22 +296,44 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
     return [...out.filter((x) => x.owner), ...out.filter((x) => !x.owner)];
   }
   // the owner's newcomer never waits for the count or the memory; a worker's waits for both, and for every turn that
-  // could start now
-  const allows = (owner = false) => owner || (room() && mayStart({ cap, active: cap ? active() : 0,
-                                                                   queued: cap ? startable().length : 0 }));
+  // could start now. A START (`kind` "new") waits while the app cannot take one (appWait, DGO-3982) — the owner's too:
+  // typed now, it would only be refused at the model step and given back
+  // (the app is asked only for a start that would go but for it)
+  const allows = (owner = false, kind = null) =>
+    (owner || (room() && mayStart({ cap, active: cap ? active() : 0, queued: cap ? startable().length : 0 }))) &&
+    !(kind === "new" && (holderOf() || appWait()));
+  const isStart = (x) => x.kind === "new" && starts(x);
+  // THE NEW PAGE IS HELD by a start whose text was typed there and left (`left`, DGO-3982 — the drive's session,
+  // 2026-12-24 04:29Z: 16 of 16 reads of the night found the New page's box holding ANOTHER start of this door, and a
+  // link fills only an empty box, so no start put its own text in; two starts left each other's text there by turns).
+  // While it waits in the line no other start is typed: it goes first (its own back-off stands), the others once it
+  // ends — the owner's too, whose start would only find the box taken — and a direct start goes into the line
+  // (`allows(…, "new")`). Messages to sessions go meanwhile. The others' wait is the page's: not counted against the
+  // age limit, as the hand's is not.
+  const holderOf = () => load().find((x) => isStart(x) && x.left) || null;
+  // typings a start had that count against LEFT_TRIES: not those that ended with no verdict under critical memory
+  const counted = (x) => (x.left || 0) - (x.lateLeft || 0);
 
   // The time a worker's start waited only for room (DGO-3670): between the last look and this one, while the cap was
   // full or the machine below its floor, each worker's start not backed off and not being started waited for nothing
   // else. Kept on the item (`capped`), written with the line's next write or once a minute while it grows: a restart
   // loses a minute of it at most. A gap longer than LOOK_GAP (the adapter was down) is not known to have been such a wait.
-  function countCapped(t, full) {
+  // Two more waits are room's (DGO-3982): `hand` — the line's own drive of another item is under way, and no start
+  // could go, the owner's neither — and `crit` — the machine or the app's container is critical, and every start's
+  // time is the app's: being typed, backed off between two typings, waiting for its pulse.
+  function countCapped(t, { full = false, hand = false, crit = false, page = null } = {}) {
     const gap = looked === null ? 0 : Math.min(LOOK_GAP, Math.max(0, t - looked));
     looked = t;
-    if (!full || !gap) return;
+    if (!(full || hand || crit || page) || !gap) return;
     let grew = false;
     for (const x of items) {
-      if (x.kind !== "new" || x.owner || x.sent || x.after > t || !starts(x)) continue;
+      if (!isStart(x)) continue;
+      // (`page`: the start holding the New page — what waits behind it waits for the page; it itself ages as before)
+      const plain = ((full || hand) && !(x.sent || x.after > t || (!hand && x.owner))) ||
+                    (!!page && x !== page && !x.sent && !(x.after > t));
+      if (!plain && !crit) continue;
       x.capped = (x.capped || 0) + gap;
+      if (!plain) x.critHeld = (x.critHeld || 0) + gap;   // credited for critical memory alone: CRIT_HOLD_MS at most
       grew = true;
     }
     if (grew && t - cappedSaved >= LOOK_GAP) { cappedSaved = t; trySave(); }
@@ -305,15 +345,20 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   // (a wake) waits as long as it takes. Age counts from enqueue, less what a worker's start waited only for room
   // (`capped`, DGO-3670): a message held behind its own session's long turn goes stale — its sender is told, and sends
   // it again if it still holds — and a start, only once it could have gone for the whole limit and did not.
+  // (what critical memory alone credited counts only up to CRIT_HOLD_MS — DGO-3982)
+  const credit = (x) => (x.capped || 0) - Math.max(0, (x.critHeld || 0) - CRIT_HOLD_MS);
   function dropStale() {
     if (!maxAge) return;
-    const t = now(), old = items.filter((x) => !x.sent && !x.keep && t - x.at - (x.capped || 0) > maxAge);
+    const t = now(), old = items.filter((x) => !x.sent && !x.keep && t - x.at - credit(x) > maxAge);
     if (!old.length) return;
     items = items.filter((x) => !old.includes(x));
     trySave();
     const lim = Math.round(maxAge / 60000);
     for (const x of old) {
-      const min = Math.round((t - x.at) / 60000), held = Math.round((x.capped || 0) / 60000);
+      const min = Math.round((t - x.at) / 60000), held = Math.round(credit(x) / 60000);
+      if ((x.critHeld || 0) > CRIT_HOLD_MS) {
+        log(`[bina-claude] ${x.kind} ${x.target}: memory was critical for ${Math.round(x.critHeld / 60000)} min of its wait — ${CRIT_HOLD_MS / 60000} at most are not counted`);
+      }
       if (x.left && x.kind === "new") {                // typed and never sent (`resumes`): said as that
         log(`[bina-claude] ${x.kind} ${x.target} was typed ${x.left}× and never sent, and waited ${min} min in the line, past its ${lim}-min limit: given back to its sender`);
         report(x, "left-in-composer", `typed ${x.left}× on the app's New page and never sent: it waited ${min} min in the line (the limit is ${lim}) — its text may rest in that box`);
@@ -331,23 +376,49 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
     load();
     // counted at every look, as before: the count is also where a delivered turn is seen running (server.mjs) — and
     // read before the age limit, so what waited only for room is not counted against it (DGO-3670). While a start is
-    // under way a slot was free: no wait for room, and the next look counts from itself.
+    // under way a slot was free — but what waits behind it waits for the hand, and is not counted either (DGO-3982:
+    // 28 min of it were counted as «could have started and did not», and a start was given back after one typing).
     let running = 0, roomy = true;
-    if (items.length && !busy) {
-      running = cap ? active() : 0;
-      roomy = room();
-      countCapped(now(), (!!cap && running >= cap) || !roomy);
+    if (items.length) {
+      const crit = !!critical();
+      if (busy) countCapped(now(), { hand: true, crit });
+      else {
+        running = cap ? active() : 0;
+        roomy = room();
+        countCapped(now(), { full: (!!cap && running >= cap) || !roomy, page: holderOf(), crit });
+      }
     } else looked = null;
     dropStale();
     if (busy || !items.length) return null;
+    const hold = holderOf();                            // after the age limit: one given back holds nothing
     const stuck = () => {
       try { blocked(); } catch (e) { log(`[bina-claude] the line's blocked hook failed: ${e.message}`); }
       return null;
     };
-    const [head] = startable();
+    // A start the app cannot take now (appWait: memory critical, its pulse not answered) is not typed: it waits, and
+    // the next item that is no start goes. Asked only when a start could go — his, or a worker's with room and a free
+    // slot — the pulse is the app's one cheap call.
+    const can = startable();
+    // …and while the New page is held, only its holder is typed there — on HIS terms when his start waits behind it: a
+    // worker's holder at the cap or under the floor would hold his start for as long as they last (the second reader)
+    const behind = hold ? can.filter((x) => isStart(x) && x !== hold) : [];
+    const forHim = !!hold && behind.some((x) => x.owner);
+    const goes = (x) => isStart(x) && (!hold || x === hold) &&
+      (x.owner || (x === hold && forHim) || (roomy && mayStart({ cap, active: running, queued: 0 })));
+    const wait = can.some(goes) ? appWait() : null;
+    if (wait && now() - waitSaid > 60000) {              // said once a minute at most: the line looks every 3 s
+      waitSaid = now();
+      log(`[bina-claude] ${can.filter(isStart).length} start(s) wait in the line for the app — nothing typed: ${wait}`);
+    }
+    if (behind.length && !wait && now() - heldSaid > 60000) {
+      heldSaid = now();
+      log(`[bina-claude] ${behind.length} start(s) wait behind ${hold.kind} ${hold.target}: its text was left on the app's New page (typed ${hold.left}×) — no other start is typed there until it ends`);
+    }
+    const [head] = can.filter((x) => !(isStart(x) && (wait || (hold && x !== hold))));
+    if (!head && (wait || behind.length)) return null;  // only starts could go, and they wait: said above
     // none ready — all wait on their sessions: one may be a dead process's file — or a worker's turn at the cap, or
     // below the memory floor (the owner's come first, and wait for neither)
-    if (!head || (!head.owner && (!roomy || !mayStart({ cap, active: running, queued: 0 })))) return stuck();
+    if (!head || (!head.owner && !(head === hold && forHim) && (!roomy || !mayStart({ cap, active: running, queued: 0 })))) return stuck();
     const t = now();
     busy = true;
     try {
@@ -360,6 +431,7 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
         log(`[bina-claude] started from the line: ${head.kind} ${head.target}; ${items.length} waiting`);
         return out;
       } catch (e) {
+        let late = false;                                // a typing that ended late under critical memory (DGO-3982)
         if (retryable(e) && held(e)) {
           delete head.sent;                              // as it was: first in its session's order, ready at once
         } else if (retryable(e) && owners(e) && (head.ownerTries || 0) + 1 >= OWNER_TRIES) {
@@ -374,14 +446,20 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
           if (head.tries === 1 || head.tries % 10 === 0) {
             log(`[bina-claude] ${head.kind} ${head.target} pressed nothing (${e.code}); tried ${head.tries}×, again in ${backoff(head.tries) / 1000} s`);
           }
-        } else if (resumes(e, head) && (head.left || 0) + 1 < LEFT_TRIES) {
+        } else if (resumes(e, head) && ((late = !!(e.late && (head.lateLeft || 0) < LEFT_TRIES && critical())) ||
+                                        counted(head) + 1 < LEFT_TRIES)) {
           // typed and never sent: the same words go into that same box again (`resumes`) — every such try is said, it
-          // drove the app's screen for its whole call
+          // drove the app's screen for its whole call. One that ended with no verdict while memory is critical (`late`,
+          // DGO-3982) is the app's slowness, not counted — LEFT_TRIES of them at most: the start waits for the app,
+          // typed again once it answers
           delete head.sent;
           head.left = (head.left || 0) + 1;
+          if (late) head.lateLeft = (head.lateLeft || 0) + 1;
           if (!head.leftAt) { head.leftAt = now(); head.leftSince = t; }   // …and when that first typing began
           head.after = now() + leftBackoff(head.left);
-          log(`[bina-claude] ${head.kind} ${head.target} was typed and not sent (${e.code}); typed ${head.left}× of ${LEFT_TRIES} at most, the same words again in ${leftBackoff(head.left) / 1000} s`);
+          log(`[bina-claude] ${head.kind} ${head.target} was typed and not sent (${e.code}); typed ${counted(head)}× of ${LEFT_TRIES} at most` +
+              (head.lateLeft ? ` (and ${head.lateLeft}× more that ended late under critical memory, not counted)` : "") +
+              `, the same words again in ${leftBackoff(head.left) / 1000} s`);
         } else {
           items = items.filter((x) => x.qid !== head.qid);
           log(`[bina-claude] a turn from the line failed (${e.code || e.message}) and left it — never sent twice: ${head.kind} ${head.target}`);

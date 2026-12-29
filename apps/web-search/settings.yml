@@ -1,0 +1,85 @@
+# web-search — «חיפוש ברשת», the DGO's own web search (DGO-4351). SearXNG's settings, merged over its defaults.
+#
+# Why SearXNG, measured from the HP 2026-12-27 (the item has the numbers): no key, no account and no provider's
+# balance; it asks several engines AT ONCE and suspends one that blocks, so a search answers in about a second while one
+# engine or another is refusing the office. Five searches, three of them the owner's from msg 8272: 0.35–1.4 s, 20
+# results each. The engines below are the ones that answered from an office, and two official keyless indexes:
+#   google cse  Google's public Custom Search Element: the best Hebrew results (20, «ענן הכנסת» → knesset.cloud first).
+#               A bonus, never the floor: it borrows another site's public search box (SearXNG PR 6364, 2026-07,
+#               whose author expects it to break in 2027) — the engines beside it are what keep the door answering
+#   bing, yahoo, yandex   answered; bing's Hebrew order is the weakest, so it weighs less
+#   mwmbl       an open, non-profit index (AGPL) with an official keyless API: small, but nobody can take it away
+#   wikipedia   Wikimedia's official API: 200 requests a minute with a User-Agent that names a contact (the compose
+#               sets SEARXNG_CONTACT_URL), and the engine refuses to load without one
+#   duckduckgo  blocked from the HP when measured (CAPTCHA), fixed upstream 2026-12-06 (PR 7027): kept, since a block
+#               passes. Its engine raises the CAPTCHA with no rest (suspended_time=0, seen in /stats/errors), so it
+#               is asked each search — beside the others, refused in ~0.3 s, never holding a search up
+# Left out on purpose: google (direct) needs JavaScript since 2025-01 and its bot wall is the subject of a lawsuit;
+# brave web returns cloaked links (upstream set it inactive, issue 6967); qwant and startpage sit behind bot walls that need
+# a browser's impersonation; mojeek's terms forbid automated use.
+#
+# Staying alive is updating: engines are fixed upstream almost weekly (15 builds 2026-12-20…26), so the image pin in
+# docker-compose.yml is moved forward every week or two, the way every outside image is (scripts/image-pins.py).
+use_default_settings:
+  engines:
+    keep_only:
+      - google cse
+      - bing
+      - yahoo
+      - yandex
+      - mwmbl
+      - wikipedia
+      - duckduckgo
+
+general:
+  instance_name: "DGO"
+  # its own page is never shown to anyone: no tile, no route (app.json); callers read the JSON
+  enable_metrics: true
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  # json is what every caller reads (Azaria's harness, the MCP tool, `./dgo web-search find`); html stays for a look
+  formats: [html, json]
+  # an engine that blocks the office rests before it is asked again — longer than SearXNG's shipped 180 s / 3600 s /
+  # 180 s, so a block is not answered with a request every three minutes (asking hard is how a block becomes a ban);
+  # the Cloudflare and reCAPTCHA rests stay as shipped (longer still)
+  suspended_times:
+    SearxEngineAccessDenied: 3600
+    SearxEngineCaptcha: 21600
+    SearxEngineTooManyRequests: 900
+
+server:
+  # the office's own callers only, on its internal network: no limiter and no bot detection (they need a valkey and
+  # they would count the office's own agents as bots); secret_key comes from SEARXNG_SECRET, made at each start
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: GET
+
+outgoing:
+  # every engine is asked at once; one that has not answered in 3 s is left out of this search, and a whole search is
+  # over in at most 6 s — a caller's budget (the harness's web_search allows 60 s) is never spent waiting on one engine
+  request_timeout: 3.0
+  max_request_timeout: 6.0
+  pool_connections: 50
+  pool_maxsize: 10
+
+engines:
+  - name: google cse
+    weight: 1.5
+  - name: bing
+    disabled: false
+    weight: 0.7
+  - name: yahoo
+    disabled: false
+  - name: yandex
+    disabled: false
+  - name: mwmbl
+    disabled: false
+  - name: wikipedia
+    disabled: false
+    # upstream shows Wikipedia as an infobox only, which no caller reads (they read `results`): a hit in the list too
+    display_type: ["infobox", "list"]
+  - name: duckduckgo
+    disabled: false

@@ -180,4 +180,11 @@ out="$(hook new DGO fix @report.md crash)"; rc=$?
   && printf '%s' "${out}" | grep -qF "«@report.md» goes into the item's NAME"
 check "new with an @file inside an unquoted name keeps it in the name, warned" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
 
+# 22. `--module <name>` (DGO-3753) takes its value: the @<file> before it is still the last word after the name, so it is
+#     the description — never a word of the name because the module's name followed it (the second look at the hook)
+out="$(hook new DGO "שם הפריט" @report.md --module "דיווח")"; rc=$?
+[ "${rc}" = 0 ] && grep -qxF -- '--comment' "${LOG}" && grep -qF 'דו"ח מלא: שורה ראשונה' "${LOG}" \
+  && grep -qxF -- '--module' "${LOG}" && grep -qxF 'דיווח' "${LOG}" && ! grep -qF 'report.md' "${LOG}"
+check "new DGO \"name\" @<file> --module <name>: the file is the description, the module its own flag" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
+
 echo; [ "${FAILS}" = 0 ] && echo "ALL PASS" || { echo "${FAILS} FAILED"; exit 1; }

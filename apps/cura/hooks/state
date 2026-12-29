@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo cura state
+#: The printers of Cura's profile, the person's own values and the quality profiles, counted. The data move
+#: (platform/manager/datahome.py) reads it before it moves data/cura/config and again after, and sends the store back
+#: to its volume when anything went missing.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+# The data move names the container it measures; by hand, it is the office's own (cura-api: it does not sleep).
+if [ -n "${DGO_STATE_CONTAINER:-}" ]; then
+  inside() { docker exec -i "${DGO_STATE_CONTAINER}" "$@"; }
+else
+  . "${REPO_ROOT}/scripts/lib.sh"
+  inside() { dcx exec -T cura-api "$@"; }
+fi
+inside sh -s <<'SH'
+cd /config/.local/share/cura 2>/dev/null || { echo "printers 0"; exit 0; }
+count() { find . -path "./*/$1/*" -name "$2" -type f | wc -l | tr -d ' '; }
+echo "printers $(count machine_instances '*.global.cfg')"
+echo "printer-settings $(count definition_changes '*.cfg')"
+echo "own-values $(count user '*.cfg')"
+echo "quality-profiles $(count quality_changes '*.cfg')"
+SH

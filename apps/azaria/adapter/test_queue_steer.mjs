@@ -8,6 +8,13 @@ process.env.DSH_TRUST_PROXY_AUTH_HEADER = "x-test-signed-in";
 process.env.BINA_CLAUDE_API = "http://127.0.0.1:9";          // no Claude app here
 process.env.BINA_DS_UI_PEERS = "none.invalid";
 const { createUi } = await import("./ui.mjs");
+// The Claude apps of this test: one, at an address nothing answers, with a token of its own. Without them the door asks
+// the apps of the machine it runs on («קלוד קוד» at its fixed address, DGO-4336): a `docker exec` for the live token, and
+// the live conversations in the list this test reads.
+const NO_CLAUDE = {
+  claudeApps: () => [{ id: "bina-claude", key: "", title: null, kind: "desktop", api: "http://127.0.0.1:9", container: "none", declared: null }],
+  claudeToken: async () => "tok",
+};
 
 let failed = 0;
 const check = (got, want, what) => {
@@ -30,7 +37,7 @@ const rpc = async (method, args) => {
   return { groups: [] };
 };
 const handle = createUi({ listSessions: async () => rows, snapshotEvents: async () => [], prompt: async () => {},
-                          rpc, refreshList: () => {}, office: "/tmp" });
+                          rpc, refreshList: () => {}, office: "/tmp", ...NO_CLAUDE });
 
 async function call(method, p, body) {
   const chunks = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
@@ -88,7 +95,7 @@ check(/^[0-9a-f-]{36}$/.test(lastPrompt()[1].request.requestId), true, "…and u
 // the queue sent on when nothing runs (a stop, a failed run): one message wakes the harness, and is taken back out
 {
   let inbox = [{ id: "item-1", rpcId: "r1", placement: "queued" }]; const did = [];
-  const wake = createUi({ listSessions: async () => rows, snapshotEvents: async () => [], prompt: async () => {}, refreshList: () => {}, office: "/tmp", waitingIn: () => inbox,
+  const wake = createUi({ listSessions: async () => rows, snapshotEvents: async () => [], prompt: async () => {}, refreshList: () => {}, office: "/tmp", ...NO_CLAUDE, waitingIn: () => inbox,
     rpc: async (method, a) => {
       did.push([method, a.request.mode || a.request.action.kind, a.request.itemId || null]);
       if (method === "session/prompt") setTimeout(() => { inbox = [{ id: "wake", rpcId: a.request.requestId, placement: "queued" }]; }, 80);     // the run it starts took item-1
@@ -104,7 +111,7 @@ check(/^[0-9a-f-]{36}$/.test(lastPrompt()[1].request.requestId), true, "…and u
 // a queued message that is already gone: the door's own Hebrew words
 const goneUi = createUi({ listSessions: async () => rows, snapshotEvents: async () => [], prompt: async () => {},
   rpc: async (method) => { if (method === "session/updateQueue") throw Object.assign(new Error("x"), { code: "session/queue-item-not-found" }); return {}; },
-  refreshList: () => {}, office: "/tmp" });
+  refreshList: () => {}, office: "/tmp", ...NO_CLAUDE });
 async function callOn(h, method, p, body) {
   const chunks = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
   const req = { method, socket: { remoteAddress: "127.0.0.1" }, on() {},
@@ -122,7 +129,7 @@ check([gone.status, /כבר לא בתור/.test(gone.data.error || "")], [409, t
 // a Claude conversation has no mid-turn steering: refused before anything is handed to the app
 process.env.BINA_CLAUDE_API = "http://127.0.0.1:9";
 const claudeSend = await call("POST", "/ui/sessions/local_one-old/messages", { text: "x", mode: "steer" });
-check([claudeSend.status, claudeSend.data.error], [400, "הפרעה היא רק בשיחה של עזריה — ב-Claude אפשר להוסיף לתור ולעצור."],
+check([claudeSend.status, claudeSend.data.error], [400, "הפרעה היא רק בשיחה של עזריה — בקלוד אפשר להוסיף לתור ולעצור."],
   "steer on a Claude conversation is refused in the door's own words");
 
 console.log(failed ? `FAIL: ${failed} check(s)` : "PASS");

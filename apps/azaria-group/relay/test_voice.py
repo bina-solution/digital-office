@@ -140,9 +140,26 @@ class EndToEnd(unittest.TestCase):
         self.assertIn(AUDIO, post["body"])                       # every byte, in order, as Telegram sent it
         self.assertEqual(post["length"], len(post["body"]))
         self.assertIn(b'name="language"\r\n\r\nhe\r\n', post["body"])
+        self.assertIn(b'name="model"\r\n\r\nfast\r\n', post["body"])            # he waits for it: the fast model (DGO-3843)
         self.assertIn(b'filename="voice-825.ogg"', post["body"])
         self.assertEqual(self.replies, [(GROUP, 825, "תמלול ההקלטה:\nכל דבר ביקום עשוי מחומר.")])
         self.assertEqual(Fake.seen["polls"], 2)                  # asked again until it ended
+
+    def test_whose_voice_it_is(self):
+        # the transcriber learns only from a person who agreed (DGO-4187): it is told who talks, never a guess
+        msg = dict(voice_msg(), **{"from": {"id": 7, "first_name": "דוד\r\nx"}})
+        self.assertEqual(voice.speaker_of(msg), "tg:7")
+        self.assertEqual(voice.speaker_of(dict(msg, forward_date=1)), "")          # a forwarded note is another's voice
+        self.assertEqual(voice.speaker_of({"audio": {}, "from": {"id": 7}}), "")   # and a file may be anyone's
+        self.tr.offer(msg)
+        self.tr.one(*self.tr.q.get_nowait())
+        self.assertIn(b'name="speaker"\r\n\r\ntg:7\r\n', Fake.seen["post"]["body"])
+        self.assertIn('name="speaker_name"\r\n\r\nדוד  x\r\n'.encode(), Fake.seen["post"]["body"])
+
+    def test_a_file_keeps_the_accurate_model(self):
+        rec = dict(voice.recording_of(voice_msg()), field="audio")
+        self.tr.one(GROUP, 825, rec)
+        self.assertNotIn(b'name="model"', Fake.seen["post"]["body"])
 
     def test_a_long_transcript_in_parts(self):
         Fake.seen["text"] = ("מילה " * 2000).strip()           # 9,999 characters

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#: board — the board of Azaria as a product: every row read from its source now, by aspect; a row nothing measures is never green:  ./dgo azaria board [--aspect N] [--json] [--record]
+# DGO-4430. The rows are apps/azaria/board/rows.yaml and the reader is apps/azaria/board/board.py. It changes nothing
+# of the product: `./dgo qa list` refreshes QA's own report as it answers, and --record keeps the reading under
+# data/azaria/board/ and keeps one notice on the DGO's notice board about the rows that stopped being green.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+# npath: this path is handed to a NATIVE python3, so a Windows host needs its own form of it (G10)
+exec python3 "$(npath "${REPO_ROOT}/apps/azaria/board/board.py")" "$@"

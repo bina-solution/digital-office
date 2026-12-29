@@ -2,7 +2,7 @@
   "id": "drive-local",
   "title": {
     "he": "אחסון הלשכה",
-    "en": "Office storage"
+    "en": "DGO storage"
   },
   "layer": 3,
   "accounts": {
@@ -14,7 +14,7 @@
   "version": "1.0.0",
   "summary": {
     "he": "המנוע של «קבצים» שמחזיק את הקבצים בשרת של הלשכה — אחסון, אינדקס, פרופילים וקישורי שיתוף; מוצג בתוך «קבצים»",
-    "en": "The engine of «Files» that keeps the files on the office's own server — storage, index, profiles and share links; shown inside «Files»"
+    "en": "The engine of «Files» that keeps the files on the DGO's own server — storage, index, profiles and share links; shown inside «Files»"
   },
   "capabilities": [
     {

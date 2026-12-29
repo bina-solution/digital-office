@@ -1,0 +1,49 @@
+# comfyui — ComfyUI's recipes for a phone and its node editor for a computer (DGO-3696, the owner's msgs 5984 and 8673).
+#
+# One service. The recipes screen is always up and small; the ComfyUI engine is a process inside it, started for a job or
+# an open editor and ended after five idle minutes, so the memory below is held only while somebody uses it.
+services:
+  comfyui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: comfyui-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: comfyui
+    restart: unless-stopped
+    environment:
+    - TZ=${COMFYUI_TZ:-Asia/Jerusalem}
+    # how long the engine stays up with no job and no open editor
+    - COMFYUI_IDLE_SECONDS=${COMFYUI_IDLE_SECONDS:-300}
+    - COMFYUI_JOB_SECONDS=${COMFYUI_JOB_SECONDS:-1200}
+    # torch counts the machine's cores, not the container's: more threads than the cap only wait for each other
+    - OMP_NUM_THREADS=${COMFYUI_THREADS:-3}
+    - COMFYUI_DRIVE=${COMFYUI_DRIVE:-http://drive:8975}
+    volumes:
+    - ../../data/comfyui:/data
+    networks:
+    - traefik-network
+    security_opt:
+    - no-new-privileges:true
+    healthcheck:
+      # 200 while the engine rests too
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 8 r <&3; [[ $$r == HTTP/1.?' 200 '* ]]"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 20s
+    # no swap: a picture worked on in swap takes the whole machine with it; past the limit the job alone fails, and says so
+    memswap_limit: ${COMFYUI_MEM:-3g}
+    deploy:
+      resources:
+        limits:
+          cpus: ${COMFYUI_CPUS:-3.0}
+          memory: ${COMFYUI_MEM:-3g}
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

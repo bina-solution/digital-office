@@ -37,7 +37,7 @@ bearer token. That is the whole connector flow, and nothing here has a password 
 ## Tools (the registry is `mcp.py`; the live list is `GET /manifest`)
 
 Read: `office_status`, `apps_list`, `app_info`, `tasks_list`, `task_show`, `drive_list`,
-`drive_read`, `drive_search`.
+`drive_read`, `drive_search`, `web_search` (the app `web-search`, DGO-4351).
 Change — each refuses without `"confirm": true` and says what it did not do: `app_enable`,
 `app_disable`, `app_install`, `task_open`, `task_comment`, `task_move`.
 

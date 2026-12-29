@@ -24,6 +24,12 @@ if [ ! -s "${TOKEN_FILE}" ]; then
 fi
 chmod 600 "${TOKEN_FILE}"
 
+# The DGO's language (.generated/registry/locale.json; Hebrew while there is none), by its English name: «גם החשיבה צריכים
+# להיות בשפה של הלשכה» (the owner, msg 7789, DGO-4140) — on his phone a conversation read half English.
+SPEAKS="$(node -e 'let a; try { a = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).active; } catch {}
+  let n; try { n = new Intl.DisplayNames("en", { type: "language" }).of(a || "he"); } catch {} console.log(n || "Hebrew");' \
+  "${OFFICE}/.generated/registry/locale.json" || echo Hebrew)"
+
 # The brief every session of the desktop app reads: who it is in this office and how it reaches the others.
 # The repo's AGENTS.md is the office's own entry file; this only points Claude at it (DGO-1275, the owner's
 # phone: "not sure what dgo means").
@@ -45,6 +51,10 @@ A person reading you live (Azaria's app, the office's phone) sees your words, no
 thinking, and a long silence looks stuck to them (DGO-2758, the owner's msg 2696). So open with a few
 plain words, then work in rounds: 2–3 commands, then a sentence or two (what you found, what's next).
 Never more than 6 commands in a row without a word to them.
+
+The DGO's language is ${SPEAKS}. Every word a person sees is in it, from the first line to the last: the
+lines between commands, a command's description, the thinking, the answer, a conversation's title. A person
+who writes in another language is answered in theirs. Code, commits and docs stay in English.
 
 The words (DGO-3947): in Hebrew an office is «לשכה» («הלשכה של דנה», «הלשכה הדיגיטלית»), never
 «משרד» in that sense; in English it is "DGO", never "office" alone.
@@ -69,8 +79,8 @@ if as_desktop mkdir -p /data/desktop/.claude; then
   # Desktop has no documented default folder for a new Code session, but reads the CLI's settings files,
   # so the checkout is an additional directory there and its own CLAUDE.md/AGENTS.md load with it. MERGED
   # into the user's settings.json, never written over it: the app and its owner keep their own keys.
-  as_desktop node - /data/desktop/.claude/settings.json "${OFFICE}" <<'JS' || echo "[bina-claude] desktop settings not merged" >&2
-const fs = require("fs"), [file, office] = process.argv.slice(2);
+  as_desktop node - /data/desktop/.claude/settings.json "${OFFICE}" "${SPEAKS}" <<'JS' || echo "[bina-claude] desktop settings not merged" >&2
+const fs = require("fs"), [file, office, speaks] = process.argv.slice(2);
 let s = {};
 try { s = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { if (e.code !== "ENOENT") process.exit(1); }
 if (!s || typeof s !== "object" || Array.isArray(s)) process.exit(1);
@@ -94,7 +104,15 @@ s.permissions.defaultMode = "bypassPermissions";
 const deny = Array.isArray(s.permissions.deny) ? s.permissions.deny : [];
 s.permissions.deny = [...new Set([...deny, "AskUserQuestion"])];
 s.switchModelsOnFlag = true;
+s.language = speaks.toLowerCase();                                  // the product's own setting; the brief says the same, for a long turn drifts
 s.env = { ...(s.env && typeof s.env === "object" ? s.env : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" };
+// Past three commands with no word to the person, the next step is reminded to speak (DGO-4537: Sonnet 5.5 ran 165 on end
+// here). Ours is one entry, renewed by its name; every other hook in this file stays as it was. A file that does not parse
+// is skipped (the driver-inbox-hook's own rule), never run into an error.
+const talk = "scripts/claude-hooks/talk-between", hooks = s.hooks && typeof s.hooks === "object" && !Array.isArray(s.hooks) ? s.hooks : {};
+const others = (Array.isArray(hooks.PostToolBatch) ? hooks.PostToolBatch : []).filter((g) => !JSON.stringify(g).includes(talk));
+s.hooks = { ...hooks, PostToolBatch: [...others, { hooks: [{ type: "command", timeout: 10,
+  command: `f="${office}/${talk}"; bash -n "$f" 2>/dev/null || exit 0; exec bash "$f"` }] }] };
 fs.writeFileSync(file + ".new", JSON.stringify(s, null, 2) + "\n");
 fs.renameSync(file + ".new", file);
 JS

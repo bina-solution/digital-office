@@ -106,12 +106,12 @@ def parse_list(text: str) -> list:
 
 def _dgo(args: list, timeout: Optional[float] = None, capture: bool = True) -> subprocess.CompletedProcess:
     # A probe never reads this terminal's stdin: it belongs to the command that runs after it (`… send <id> -`).
-    # With a limit, the Mac's engine guest ends the command a little before this side gives up (BBOX_GUEST_TIMEOUT,
+    # With a limit, the Mac's engine guest ends the command a little before this side gives up (DGO_GUEST_TIMEOUT,
     # packaging/macos/engine.sh guest_shell, DGO-1783): a probe that runs out frees its ssh session there.
     # A passed-through command (a long session) carries no limit, not even one this process inherited.
-    env = {k: v for k, v in os.environ.items() if k != "BBOX_GUEST_TIMEOUT"}
+    env = {k: v for k, v in os.environ.items() if k not in ("DGO_GUEST_TIMEOUT", "BBOX_GUEST_TIMEOUT")}   # its former name: until cli-108
     if timeout:
-        env["BBOX_GUEST_TIMEOUT"] = str(max(1, int(timeout) - 5))
+        env["DGO_GUEST_TIMEOUT"] = str(max(1, int(timeout) - 5))
     return subprocess.run([str(REPO / "dgo"), *args], capture_output=capture, text=capture, timeout=timeout,
                           stdin=subprocess.DEVNULL if capture else None, env=env)
 

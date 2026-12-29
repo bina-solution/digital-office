@@ -39,6 +39,7 @@ func tiles(block []byte) ([]byte, []string, error) {
 const hubCatalog = `{"schema":1,"office":"hub","herd":"Ours","label":{"he":"הראשית","en":"Main"},"commit":"abc","link":{"slot":1,"port":9001},
  "apps":[
   {"alias":"drive","app":"drive","title":{"he":"הדרייב","en":"Drive"},"icon":"folder","order":10,"port":9001,"host":"drive.localhost","identity":{"to":"akadmin"}},
+  {"alias":"machine","app":"machine","title":{"he":"מכונה"},"tile":false,"port":9001,"host":"machine.localhost"},
   {"alias":"mail","app":"mail","title":{"he":"דואר"},"order":"soon","port":9001}],
  "shared":[
   {"office":"hp","label":"המחשב","apps":[{"alias":"n8n","app":"n8n","title":{"he":"זרימות"},"host":"n8n.hp","identity":{"to":"root"}},
@@ -122,7 +123,8 @@ func TestWhatALinkedOfficeGivesIsShownAndOpens(t *testing.T) {
 	t.Cleanup(l.Close)
 
 	// its own apps and the ones it hands on, each under the only name its door answers — and no app of this
-	// office, of the hub under another section, or of a third office's host
+	// office, of the hub under another section, or of a third office's host; nor one that says its screen is inside
+	// another app (`tile: false`)
 	want := []string{"drive.client.json", "drive.hub.json", "link.json", "mail.hub.json", "n8n.hp.json"}
 	until(t, "the tiles", func() bool { return reflect.DeepEqual(shown(show), want) })
 	var tile struct {

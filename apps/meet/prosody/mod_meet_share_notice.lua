@@ -26,16 +26,21 @@ local is_jibri = util.is_jibri;
 local is_healthcheck_room = util.is_healthcheck_room;
 local get_focus_occupant = util.get_focus_occupant;
 
-local SENDER = "פגישות לשכה";
+local lang = module:require "meet_language";
+local said, OR = lang.said, lang.OR;
+local SENDER = "פגישות לשכה" .. OR .. "DGO Meetings";
 -- …and, before it can happen, what took the owner's voice out of a 21-minute recording (DGO-959): on
 -- Android 13+ the Jitsi app keeps its microphone while another app is shown only through a foreground
 -- service, and it starts that service (JitsiMeetOngoingConferenceService.launch, at join) only when
 -- notifications AND the microphone are allowed. mod_meet_silent_mic tells whoever it happens to; this
 -- says so first, while the sharer is still looking at Jitsi.
 local PHONE = " באנדרואיד: הפעל התראות ליישום Jitsi (הגדרות ← אפליקציות ← Jitsi Meet ← התראות), אחרת אנדרואיד מנתק את המיקרופון כשעוברים ליישום אחר; אם הפעלת אותן עכשיו, צא מהפגישה והיכנס שוב.";
-local STARTED = "✅ המסך שלך משותף עכשיו — כל המשתתפים רואים אותו." .. PHONE;
-local STARTED_RECORDED = "✅ המסך שלך משותף עכשיו ומוקלט — כל המשתתפים רואים אותו." .. PHONE;
-local STOPPED = "שיתוף המסך שלך הופסק.";
+local PHONE_EN = " On Android: allow the Jitsi app's notifications (Settings → Apps → Jitsi Meet → Notifications), or Android cuts the microphone when you switch to another app; if you allowed them just now, leave the meeting and rejoin.";
+local STARTED = "✅ המסך שלך משותף עכשיו — כל המשתתפים רואים אותו." .. PHONE
+    .. OR .. "✅ Your screen is shared now — everyone in the meeting sees it." .. PHONE_EN;
+local STARTED_RECORDED = "✅ המסך שלך משותף עכשיו ומוקלט — כל המשתתפים רואים אותו." .. PHONE
+    .. OR .. "✅ Your screen is shared and recorded now — everyone in the meeting sees it." .. PHONE_EN;
+local STOPPED = "שיתוף המסך שלך הופסק." .. OR .. "Your screen share has stopped.";
 
 -- Does this presence announce a live screen share? Jitsi's clients write their sources here.
 local function shares(stanza)
@@ -62,8 +67,8 @@ end
 local function tell(room, occupant, message)
     for real_jid in occupant:each_session() do
         room:route_stanza(st.message({ from = room.jid, to = real_jid, type = "groupchat" })
-            :tag("body"):text(message):up()
-            :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text(SENDER):up());
+            :tag("body"):text(said(message, room)):up()
+            :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text(said(SENDER, room)):up());
     end
 end
 

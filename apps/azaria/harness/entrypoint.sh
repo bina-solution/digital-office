@@ -118,7 +118,7 @@ git config --global user.email "${GIT_AUTHOR_EMAIL:-azaria@bina.local}" 2>/dev/n
 # …and the same identity in the environment, which outranks a command's own `-c user.name=…`: while
 # this file set one, the commits made on hp-dgo's own line (not from the shared one) carry Azaria under
 # seven more — «Bina Azaria (hp-laptop)» 11, azaria <azaria@solutions> 10, Azaria
-# <person14@example.com> 8, Azaria <person15@example.com> 4, azaria <azaria@office> 3, … — most
+# <person15@example.com> 8, Azaria <person16@example.com> 4, azaria <azaria@office> 3, … — most
 # first seen 2026-12-06/07 (DGO-3095, the analysis §6.5). dsh hands these to every tool process: its
 # scrub drops only /KEY|PASSWORD|SECRET|TOKEN/ and DSH_* names (dsh-subprocess). `--author` still wins,
 # and an office that names its committer apart keeps it.

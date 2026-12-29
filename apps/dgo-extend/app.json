@@ -15,7 +15,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "יצירה, חיבור והרצה של לשכות דיגיטליות נוספות — הכל מוצהר מכאן: לשכה היא הצהרה, קישור הוא אמון חד־כיווני, ויישום שמונח בלשכה אחרת מופיע כאן כחיבור נוסף של אותה יכולת",
-    "en": "Create, link and run further digital office instances from here — an office is a declaration, a link is a one-way trust, and an app placed on another office appears here as one more connection of the same capability"
+    "en": "Create, link and run further DGO instances from here — a DGO is a declaration, a link is a one-way trust, and an app placed on another DGO appears here as one more connection of the same capability"
   },
   "capabilities": [
     {

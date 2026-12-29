@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+#: say "<text>" | say - [--out FILE|-] [--voice daniel|adam|noa|lily] [--language he|en] [--first-steps N] [--steps N] [--speed 0.5–2] [--json] — text becomes a WAV file:  ./dgo voice say "בוקר טוב"
+# `say -` reads the text from stdin. Without --out the file is a new one under the system's temporary folder, and its
+# path is printed. `--out -` streams the audio to stdout as it is made:  ./dgo voice say "…" --out - | ffplay -nodisp -autoexit -
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh"
+text="" out="" json="" args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) [ $# -ge 2 ] || { echo "voice: --out needs a file" >&2; exit 2; }; out="$2"; shift ;;
+    --voice|--language|--first-steps|--steps|--speed) [ $# -ge 2 ] || { echo "voice: $1 needs a value" >&2; exit 2; }; args+=("$1" "$2"); shift ;;
+    --json) json=1; args+=("$1") ;;
+    --*) echo "voice: unknown flag $1 — ./dgo voice say --help" >&2; exit 2 ;;
+    *) [ -z "${text}" ] || { echo "voice: the text is one argument, in quotes" >&2; exit 2; }; text="$1" ;;
+  esac
+  shift
+done
+[ -n "${text}" ] || { sed -n 's/^#: /usage: .\/dgo voice /p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+# The program that asks runs inside voice's container, and killing `docker exec` does not end it there: an answer nobody
+# listens to any more is cancelled by its name.
+id="sp_$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')" part="" made="" whole=""
+leave() {
+  [ -n "${whole}" ] || voice_cli cancel "${id}" </dev/null >/dev/null 2>&1
+  [ -z "${part}" ] || rm -f -- "${part}"
+  [ -z "${made}" ] || [ -n "${whole}" ] || rmdir -- "${made}" 2>/dev/null
+}
+trap leave EXIT
+trap 'exit 130' INT TERM HUP
+speak() {
+  if [ "${text}" = "-" ]; then voice_cli say --id "${id}" "$@"; else printf '%s' "${text}" | voice_cli say --id "${id}" "$@"; fi
+}
+if [ "${out}" = "-" ]; then
+  speak ${args[@]+"${args[@]}"}
+  rc=$?
+  [ "${rc}" -ne 0 ] || whole=1
+  exit "${rc}"
+fi
+if [ -z "${out}" ]; then
+  made="$(mktemp -d "${TMPDIR:-/tmp}/voice-XXXXXX")" || exit 1
+  out="${made}/voice.wav"
+fi
+[ ! -d "${out}" ] || { whole=1; echo "voice: ${out} is a folder; --out takes a file" >&2; exit 2; }
+# into a file beside it, moved when whole: a failed answer never replaces a good file
+part="${out}.part"
+report="$(speak --file "${out}" ${args[@]+"${args[@]}"} 2>&1 >"${part}")"
+rc=$?
+if [ "${rc}" -ne 0 ]; then
+  printf '%s\n' "${report}" >&2
+  exit "${rc}"
+fi
+# the stream's header knows no length; a file's does (two little-endian words, at 4 and at 40)
+word() { # value, offset
+  printf "$(printf '\\%03o' $(($1 & 255)) $(($1 >> 8 & 255)) $(($1 >> 16 & 255)) $(($1 >> 24 & 255)))" |
+    dd of="${part}" bs=1 seek="$2" conv=notrunc 2>/dev/null
+}
+size="$(wc -c <"${part}")" || exit 1
+word $((size - 8)) 4 && word $((size - 44)) 40 && mv -f -- "${part}" "${out}" || exit 1
+whole=1
+if [ -n "${json}" ]; then printf '%s\n' "${report}" | tail -n 1; else printf '%s\n' "${report}"; fi

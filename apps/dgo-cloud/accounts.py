@@ -1,6 +1,6 @@
-"""dgo-cloud.accounts — DGO net's own accounts: e-mail + password, or Google; sessions; one-time links; view-as.
+"""dgo-cloud.accounts — Bina Net's own accounts: e-mail + password, or Google; sessions; one-time links; view-as.
 
-Examplex's way (apps/examplex/accounts.py), for the same reason: the buyers of DGO cloud are not the office's users.
+Examplex's way (apps/examplex/accounts.py), for the same reason: the people of Bina Net are not the office's users.
   - a password is scrypt (PBKDF2 where hashlib has no scrypt); a wrong e-mail costs the same time as a wrong password
   - a session is a random token in an httpOnly cookie; only its SHA-256 is kept, so a copy of the database signs no one
     in. 30 days, renewed while used; ended by sign-out, a disabled account or a new password
@@ -341,17 +341,17 @@ def send_mail(to, subject, lead, link="", cta="", foot=""):
     host = os.environ.get("DGOCLOUD_SMTP_HOST", "mailserver")
     if not host or host == "off":
         return False
-    sender = os.environ.get("DGOCLOUD_MAIL_FROM", "person22@example.com")
+    sender = os.environ.get("DGOCLOUD_MAIL_FROM", "person23@example.com")
     plain = f"{lead}\n\n" + (f"{cta}: {link}\n\n" if link else "") + (f"{foot}\n\n" if foot else "") + \
-        "DGO Cloud — הלשכה הדיגיטלית"
+        "בינה נט — מבית הלשכה הדיגיטלית"
     html = (f'<div dir="rtl" style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6">'
             f"<p>{esc(lead)}</p>" + (f'<p><a href="{esc(link)}" style="font-weight:bold">{esc(cta)}</a></p>'
                                      if link else "") +
             (f'<p style="font-size:13px">{esc(foot)}</p>' if foot else "") +
-            '<p style="font-size:13px">DGO Cloud — הלשכה הדיגיטלית</p></div>')
+            '<p style="font-size:13px">בינה נט — מבית הלשכה הדיגיטלית</p></div>')
     try:
         msg = EmailMessage()
-        msg["From"] = formataddr(("DGO Cloud", sender))
+        msg["From"] = formataddr(("בינה נט", sender))
         msg["To"] = line(to, 254)
         msg["Subject"] = line(subject, 200)
         msg.set_content(plain)

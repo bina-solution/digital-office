@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>נוכחות</title>
+<!-- the console writes the mount this page lives under; at the app's own address there is none, and a tab's path would be taken for it -->
+<script>document.querySelector("base") || document.head.append(Object.assign(document.createElement("base"), { href: "/" }))</script>
 <link rel="stylesheet" href="./app.css">
 </head>
 <body>
@@ -22,6 +24,7 @@
   <a href="#journal" data-tab="journal">יומן</a>
   <a href="#calendar" data-tab="calendar">לוח שנה</a>
   <a href="#reports" data-tab="reports">דוחות</a>
+  <a href="#projects" data-tab="projects">פרויקטים</a>
   <a href="#people" data-tab="people">אנשים</a>
 </nav>
 <main id="view" aria-live="polite"></main>

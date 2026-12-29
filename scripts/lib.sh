@@ -156,6 +156,10 @@ rename_note() {
 # sed pattern or anybody's command line. Returns non-zero, having changed nothing, on a bad key or value.
 # The new file is given the old one's owner where the writer may (root): a root writer — a session's root shell, the
 # follow-runner — would otherwise leave the office user's 0600 .env root's, which that user's own runs cannot read.
+# And its ACL, as env-secrets.py's write does (DGO-22, 2026-12-27): a root checkout's .env is given to the desktop
+# app's user by ACL (apps/bina-claude/desktop/40-root-traverse) and a fresh inode has none — `./dgo follow hold`
+# rewrote .env at 22:25Z and from then on every `./dgo` that user ran failed on «open .env: permission denied»,
+# the desk's redis answering NOAUTH, until the app's next start put the ACL back.
 env_set() { _env_write set "${1:-}" "${2-}"; }
 # env_unset KEY — every `KEY=` line of the office's .env is removed, written the same way; with none there the file is
 # not rewritten (0). Non-zero, having changed nothing, on a bad key.
@@ -185,19 +189,33 @@ else:
     if not hit:
         lines.insert(len(lines) - 1 if lines and lines[-1] == "" else len(lines), key + "=" + value)
 fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".env.set-")
+st = os.stat(path)
+try:                                     # the old file's ACL: a fresh inode has none, and mode alone is not the grant
+    acl = os.getxattr(path, "system.posix_acl_access")
+except (OSError, AttributeError):
+    acl = None
 with os.fdopen(fd, "w", encoding="utf-8") as f:
     f.write("\n".join(lines))
-shutil.copymode(path, tmp)
-st = os.stat(path)
-try:
-    os.chown(tmp, st.st_uid, st.st_gid)
-except OSError:
-    pass
+    shutil.copymode(path, tmp)
+    try:
+        os.fchown(f.fileno(), st.st_uid, st.st_gid)
+    except OSError:                      # not root (EPERM), an unmapped id: the writer owns what it wrote
+        pass
+    if acl:
+        try:
+            os.setxattr(f.fileno(), "system.posix_acl_access", acl)
+        except OSError:                  # not the owner, or a filesystem without ACLs: the write still lands
+            pass
 os.replace(tmp, path)
 PY
 }
 
 DN="$(read_env DEPLOYMENT_NAME)"; DN="${DN:-bina-deployment}"
+
+# The command's name in what this library prints (DGO-2484): dgo — or «bbox» when the old name's alias called it (dgo
+# sets CLI before it sources this file), so a tool that reads «./bbox …»'s output reads the bytes it always read. Before the
+# guard below, which runs as this file is sourced and names the command in its one line.
+cli_name() { if [ "${CLI:-}" = bbox ]; then echo bbox; else echo dgo; fi; }
 
 # ── a credential helper the docker client is told to use and this machine cannot run ──────────
 # `~/.docker/config.json` may name one — `"credsStore": "desktop.exe"` is what Docker Desktop's WSL
@@ -310,9 +328,6 @@ else c0=""; c1=""; cr=""; cg=""; cy=""; fi
 ok()   { echo "  ${cg}✓${c0} $*"; }
 warn() { echo "  ${cy}!${c0} $*"; }
 bad()  { echo "  ${cr}✗${c0} $*"; }
-# The command's name in what this library prints (DGO-2484): dgo — or «bbox» when the old name's alias called it (dgo
-# sets CLI before it sources this file), so a tool that reads «./bbox …»'s output reads the bytes it always read.
-cli_name() { if [ "${CLI:-}" = bbox ]; then echo bbox; else echo dgo; fi; }
 log()  { echo "[${LOG_TAG:-$(cli_name)}] $*"; }
 # say — the same trap `die` had below, hit again. `say` was defined in dgo and, separately, in
 # scripts/onboarding, but never here — so the moment a shared helper in THIS file used it
@@ -1307,6 +1322,152 @@ netns_rejoin() {
   _dcx_run up -d --no-deps --force-recreate ${stale}
 }
 
+# engine_rejoin — what the ENGINE stopped while it started is started again (DGO-4520).
+#
+# Measured 2026-12-28 on the HP: dockerd crashed at 00:27:46 (SIGSEGV in buildkit's build history), systemd had it back
+# at 00:28:16 — and on its way up it stopped each container the crash had left running («failed to exit within 10s of
+# signal 15 - using the force») and started none of them, `unless-stopped` or not. The office was dark until 11:10,
+# while a heal ran every half hour and saw nothing stale.
+#
+# The window is the whole test: between the engine's start and the moment it was ready, no one can ask it to stop
+# anything — so a container of this office that FINISHED inside it was stopped by the engine, never by a person, an app
+# put to sleep or `dgo stop`. Its restart policy says it should run. A host with no systemd, or with no such unit, says
+# nothing here: nothing is started, as before.
+engine_window() {   # → "<start> <ready>" of the running engine, in seconds since the epoch; nothing when it cannot be read
+  # the wall clock's stamps, as a container's FinishedAt is: the monotonic ones move away from it over a sleep of the host.
+  # Read in UTC, by TZ: `--timestamp=unix` is refused by the HP's systemd 249
+  TZ=UTC systemctl show docker.service -p ActiveState -p ExecMainStartTimestamp -p ActiveEnterTimestamp 2>/dev/null | python3 -c '
+import datetime, sys
+d = dict(ln.strip().split("=", 1) for ln in sys.stdin if "=" in ln)
+def at(k):
+    day, date, clock, zone = d[k].split()
+    if zone != "UTC":
+        raise ValueError(zone)
+    return int(datetime.datetime.fromisoformat(date + "T" + clock[:8] + "+00:00").timestamp())
+a, b = at("ExecMainStartTimestamp"), at("ActiveEnterTimestamp")
+if d.get("ActiveState") == "active" and a <= b:
+    print(a, b)' 2>/dev/null
+}
+engine_rejoin() {
+  local win ids down id name up="" left="" tmo=""
+  command -v timeout >/dev/null 2>&1 && tmo="timeout 60"
+  win="$(engine_window || true)"
+  [ -n "${win}" ] || return 0
+  ids="$(_dcx_run ps -a -q 2>/dev/null </dev/null)" || return 0
+  [ -n "${ids}" ] || return 0
+  # shellcheck disable=SC2086 — container ids, one word each: one inspect for them all
+  down="$(docker inspect -f '{{.Id}} {{.Name}} {{.HostConfig.RestartPolicy.Name}} {{.State.Status}} {{.State.FinishedAt}} {{.HostConfig.NetworkMode}}' ${ids} 2>/dev/null </dev/null \
+    | python3 -c '
+import datetime, sys
+a, b = (float(x) for x in sys.argv[1].split())
+# one that lives in another container network comes after the ones that own theirs
+for p in sorted((ln.split() for ln in sys.stdin), key=lambda p: p[-1:] and p[-1].startswith("container:")):
+    if len(p) != 6 or p[2] not in ("unless-stopped", "always") or p[3] != "exited":
+        continue
+    t = datetime.datetime.fromisoformat(p[4][:19] + "+00:00").timestamp()
+    if a - 1 <= t <= b + 1:
+        print(p[0], p[1].lstrip("/"))' "${win}" 2>/dev/null || true)"
+  [ -n "${down}" ] || return 0
+  say "starting $(printf '%s\n' "${down}" | wc -l | tr -d ' ') that the engine stopped while it started"
+  while read -r id name; do
+    [ -n "${id}" ] || continue
+    if ${tmo} docker start "${id}" >/dev/null 2>&1 </dev/null; then up="${up}${name} "; else left="${left}${name} "; fi
+  done <<< "${down}"
+  [ -z "${up}" ] || say "started again: ${up}"
+  [ -z "${left}" ] || say "${cy}did not start, the next heal tries again: ${left}${c0}"
+  return 0
+}
+
+# office_relight — an office that is only OFF is lit first, and built after (DGO-4533).
+#
+# Measured 2026-12-28 on the HP: the office was whole, its containers stopped by the engine's crash. The desktop app's
+# «Start» ran `dgo run`, which checked and built 37 images one after another for 22 minutes, and only then started
+# anything: the starting itself took half a minute. A run over a LIVE office leaves the old containers serving while it
+# builds; a run over a stopped one now does the same: what stands and is stopped is started on what it has, and the
+# run's own `up` replaces what changed, as it always did.
+#
+# Only this compose project's own services as compiled now (no orphan: a switched-off app stays off), only those whose
+# restart policy says they should run, and never one asleep on demand. Never one still made for the volume of a store
+# that now binds its folder (a data move over a stopped office, datahome.py): it would write to the copy that is left
+# behind; the `up` makes it again on the folder. What others depend on comes first, eight at a time: under load one
+# start took 12 s, and eighty in a row are the wait this ends. All of it is read from the engine's labels and from what
+# the compiler and the mover wrote down: compose's own answer took minutes under that load. Called by a whole-stack `dgo run`
+# alone, inside its heavy slot and after the data moves. A job that stops containers without that slot (`export
+# --quiesce`) is not seen here, as it is not by the run's own `up`. A container that does not start is named and left
+# to the `up`. Nothing stopped, or an engine or a compiler that does not answer: no word, and the run is as it was.
+_relight_wait() {   # office_relight's own: the starts in hand end, and are counted (its pids, names, n and left)
+  local i
+  for i in ${pids[@]+"${!pids[@]}"}; do
+    if wait "${pids[i]}"; then n=$((n + 1)); else left="${left}${names[i]} "; fi
+  done
+  pids=(); names=()
+}
+office_relight() {
+  local ids down level id name at="" n=0 left="" tmo="" t0="${SECONDS}"
+  local -a pids=() names=()
+  command -v timeout >/dev/null 2>&1 && tmo="timeout 60"
+  ids="$(_dcx_run ps -a -q 2>/dev/null </dev/null)" || return 0
+  [ -n "${ids}" ] || return 0
+  # shellcheck disable=SC2086 — container ids, one word each
+  down="$( { asleep_containers || true; echo "--"; docker inspect ${ids} 2>/dev/null </dev/null; } | python3 -c '
+import json, os, sys
+import yaml
+root = sys.argv[1]
+def load(p):
+    with open(p, encoding="utf-8") as f:
+        return yaml.load(f, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
+on = set()                                        # the services this office runs, as the compiler wrote them
+for inc in load(os.path.join(root, ".generated/compose.yml"))["include"]:
+    paths = inc if isinstance(inc, str) else inc["path"]
+    for p in [paths] if isinstance(paths, str) else paths:
+        on |= set(load(os.path.join(root, p)).get("services") or {})
+moved = set()                                     # the volumes whose stores are folders now (datahome.py, its ledger)
+for d, _, files in os.walk(os.path.join(root, "data/.moves")):
+    for f in files:
+        if f.endswith(".json"):
+            with open(os.path.join(d, f), encoding="utf-8") as h:
+                rec = json.load(h)
+            if isinstance(rec, dict) and rec.get("volume"):
+                moved.add(rec["volume"])
+def left(m):                                      # a mount on what a store has left: its volume, or its old folder (apitools)
+    return m.get("Name") in moved or any((m.get("Source") or "").startswith(v + "/") or m.get("Source") == v for v in moved)
+nap, rows = sys.stdin.read().split("--\n", 1)
+nap, stand = set(nap.split()), {}
+for c in json.loads(rows):
+    c["svc"] = (c["Config"]["Labels"] or {}).get("com.docker.compose.service", "")
+    stand[c["svc"]] = c
+def deps(c):
+    d = [w.split(":")[0] for w in ((c["Config"]["Labels"] or {}).get("com.docker.compose.depends_on") or "").split(",")]
+    net = c["HostConfig"]["NetworkMode"]
+    return d + ([o["svc"] for o in stand.values() if net == "container:" + o["Id"]])
+place = {}
+def put(svc):
+    if svc in stand and svc not in place:
+        place[svc] = 0
+        place[svc] = 1 + max([put(d) for d in deps(stand[svc])] or [0])
+    return place.get(svc, 0)
+out = []
+for svc, c in stand.items():
+    name = c["Name"].lstrip("/")
+    if (c["State"]["Status"] == "exited" and c["HostConfig"]["RestartPolicy"]["Name"] in ("unless-stopped", "always")
+            and svc in on and name not in nap
+            and not any(left(m) for m in c.get("Mounts") or [])):
+        out.append((put(svc), name, c["Id"]))
+for level, name, cid in sorted(out):
+    print(level, cid, name)' "${REPO_ROOT}" 2>/dev/null || true)"
+  [ -n "${down}" ] || return 0
+  say "this office is installed and off: starting $(printf '%s\n' "${down}" | wc -l | tr -d ' ') containers as they are, before anything is built…"
+  while read -r level id name; do
+    if [ "${level}" != "${at}" ] || [ "${#pids[@]}" -ge 8 ]; then _relight_wait; at="${level}"; fi
+    ${tmo} docker start "${id}" >/dev/null 2>&1 </dev/null &
+    pids+=("$!"); names+=("${name}")
+  done <<< "${down}"
+  _relight_wait
+  say "started ${n} containers in $(( SECONDS - t0 ))s; what changed is built now, and replaces them after"
+  [ -z "${left}" ] || say "${cy}did not start as they are, the bring-up below makes them again: ${left}${c0}"
+  return 0
+}
+
 # dns_rejoin — a container that started while the host had no nameserver has none for its whole life.
 #
 # The engine gives a container's resolver the host's /etc/resolv.conf as it is when the container STARTS, and never
@@ -1648,6 +1809,33 @@ host_free_mb() {   # Windows' free memory in MB, from the keepalive's fact data/
   [ -n "${at}" ] && [ -n "${free}" ] && [ $(( $(date +%s) - at )) -le 900 ] || return 0
   echo $(( free / 1048576 ))
 }
+# ONE COMMAND WAITS FOR THE HOST ONCE (DGO-4206). `dgo update a b c` builds three times, and each build waited the whole
+# half hour anew: on the HP, whose Windows had not had 1500 MB free for six days (717 MB at the median of 2026-12-19,
+# 572–792 after it), six apps were three hours of waiting, and every one was then built in the memory it had found. So
+# what a command waited is kept beside the slot under the command's own id — `$$` is the same in every subshell, and a
+# script it starts inherits the id — and its next build waits only for the rest. What it waited counts for as long as a
+# build may stand behind the slot and once more (DGO_HEAVY_WAIT + DGO_HEAVY_HOST_WAIT): its first build may have queued
+# behind a gate run's 90 minutes. After that it waits anew: a shell that stays open for days is not one command.
+export DGO_HOST_WAIT_ID="${DGO_HOST_WAIT_ID:-$$-$(date +%s)}"
+host_waited_s() {   # <locks dir> <counts for, s> — the seconds this command has waited for the host, 0 when it has not lately
+  local f="${1}/host-waited.${DGO_HOST_WAIT_ID}" at="" s=""
+  { read -r at s < "${f}"; } 2>/dev/null || true
+  case "${at}${s}" in '' | *[!0-9]*) echo 0; return 0 ;; esac
+  if [ -n "${s}" ] && [ $(( $(date +%s) - at )) -le "$2" ]; then echo "${s}"; else echo 0; fi
+}
+host_waited_note() {   # <locks dir> <seconds> — …and when it was last here; the notes of commands long over go with it
+  { printf '%s %s\n' "$(date +%s)" "$2" > "${1}/host-waited.${DGO_HOST_WAIT_ID}"; } 2>/dev/null || true
+  find "$1" -maxdepth 1 -type f -name 'host-waited.*' -mmin +1440 -delete 2>/dev/null || true
+}
+host_met_lately() {   # <MB> — «25 of the last day's 1428 minutes»: how often Windows had that much free (data/power/history,
+  # one line a minute, a file per UTC day). Nothing where fewer than an hour of it is written down
+  local d="${REPO_ROOT}/data/power/history" since
+  since=$(( $(date +%s) - 86400 ))
+  { cat "${d}/$(date -u -d "@${since}" +%F 2>/dev/null).jsonl" "${d}/$(date -u +%F).jsonl" 2>/dev/null || true; } | awk -v since="${since}" -v need="$1" '
+    match($0, /"t":[0-9]+/) { t = substr($0, RSTART + 4, RLENGTH - 4) + 0
+      if (t >= since && match($0, /"host_free_mb":[0-9]+/)) { seen++; if (substr($0, RSTART + 15, RLENGTH - 15) + 0 >= need) met++ } }
+    END { if (seen >= 60) printf "%d of the last day\x27s %d minutes", met, seen }' || true
+}
 heavy_admit() {
   [ "${DGO_HEAVY_HELD:-}" = 1 ] && return 0
   [ "${DGO_HEAVY:-on}" = off ] && return 0
@@ -1662,17 +1850,23 @@ heavy_admit() {
   # 4.3 GB on 2026-12-09 while Windows had 378–729 MB free, the band the VM froze in on 12-07/12-08. A build waits
   # for the keepalive's fresh fact (data/power/host.json) WITHOUT holding the slot, so a recreate is never queued
   # behind it (the second reader), and for at most DGO_HEAVY_HOST_WAIT (30 min, never past the slot's own limit).
-  local hneed="${DGO_HEAVY_HOST_MIN_MB:-1500}" hlimit="${DGO_HEAVY_HOST_WAIT:-1800}" hfree hwaited=0 hsaid=-60
+  local hneed="${DGO_HEAVY_HOST_MIN_MB:-1500}" hlimit="${DGO_HEAVY_HOST_WAIT:-1800}" hfree hmet hwaited=0 hsaid=-60
   [ "${hlimit}" -le "${limit}" ] || hlimit="${limit}"
   if [ "${need}" -ge "${DGO_HEAVY_MIN_MB:-1200}" ]; then
+    hwaited="$(host_waited_s "${dir}" "$(( limit + hlimit ))")"; hsaid=$(( hwaited - 60 ))
     while hfree="$(host_free_mb)"; [ -n "${hfree}" ] && [ "${hfree}" -lt "${hneed}" ]; do
+      if [ "${hwaited}" -ge "${hlimit}" ]; then say "starting '${label}' with ${hfree} MB free on the host (this command waited ${hwaited}s for it)" >&2; break; fi
+      if [ "${hwaited}" = 0 ]; then
+        hmet="$(host_met_lately "${hneed}")"
+        [ -z "${hmet}" ] || say "waiting once in this command for the host's memory, ${hlimit}s at most, and then building: Windows had ${hneed} MB free in ${hmet}" >&2
+      fi
       if [ $(( hwaited - hsaid )) -ge 60 ]; then
         say "waiting for the host's memory before '${label}': Windows has ${hfree} MB free, ${hneed} MB wanted (data/power/host.json)" >&2
         hsaid="${hwaited}"
       fi
-      if [ "${hwaited}" -ge "${hlimit}" ]; then say "starting '${label}' with ${hfree} MB free on the host (waited ${hlimit}s)" >&2; break; fi
       sleep 10; hwaited=$(( hwaited + 10 ))
     done
+    [ "${hwaited}" = 0 ] || host_waited_note "${dir}" "${hwaited}"
   fi
   exec {fd}>>"${dir}/heavy" || return 0
   # THE LINE (scripts/ops/heavy-queue.sh, DGO-3666): a job that has to wait takes a ticket, and a freed slot goes to the
@@ -2385,7 +2579,46 @@ deploy_ledger_record() {
 # another engine they would have been handed it (measured 2026-10-06). Such a container is handed
 # the host's path when it is created (BBOX_HOST_DOCKER_SOCK, in its own compose file), and compose
 # — which talks to the engine through DOCKER_HOST — interpolates that.
-_dcx_run() { ( cd "${REPO_ROOT}" && BBOX_DOCKER_SOCK="${BBOX_HOST_DOCKER_SOCK:-${BBOX_DOCKER_SOCK}}" "${DGO_COMPOSE}" $(compose_args) "$@" ); }
+_dcx_run() {
+  if [ "${1:-}" = ps ] && _ps_direct "$@"; then return 0; fi
+  ( cd "${REPO_ROOT}" && BBOX_DOCKER_SOCK="${BBOX_HOST_DOCKER_SOCK:-${BBOX_DOCKER_SOCK}}" "${DGO_COMPOSE}" $(compose_args) "$@" )
+}
+# _ps_direct ps [-a] <-q | --format '{{.ID}} {{.Service}}' | --format '{{.Service}} {{.State}}'> [service…] — which containers are this office's, asked of the ENGINE by
+# compose's own labels, as _dcx_exec_direct does. Compose answers it only after it has parsed every enabled app, and an
+# `up` asks four or five times while it holds the heavy-job slot: on the HP at load 60 (2026-12-24) one such question took
+# over 150 s, `up search` held the slot 23 minutes for a container that was healthy in ten, and the line behind it waited.
+# The labels answered in 1.5 s. Any other `ps`, an engine that does not answer, or an answer with nobody in it goes the
+# long way, and so does one that lacks a service it was asked for: that a name is nobody's is compose's to say (DGO-4206).
+_ps_direct() {
+  local all="" fmt="" want="" pn out svc='{{.Label "com.docker.compose.service"}}'
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -a) all="-a" ;;
+      -q) fmt='{{.ID}}' ;;
+      --format)
+        case "${2-}" in
+          '{{.ID}} {{.Service}}') fmt="{{.ID}} ${svc}" ;;
+          '{{.Service}} {{.State}}') fmt="${svc} {{.State}}" ;;
+          *) return 1 ;;
+        esac
+        shift ;;
+      -*|'') return 1 ;;
+      *) want="${want} $1" ;;
+    esac
+    shift
+  done
+  [ -n "${fmt}" ] || return 1
+  pn="$(office_project 2>/dev/null </dev/null)" && [ -n "${pn}" ] || return 1
+  out="$(docker ps ${all} --no-trunc --filter "label=com.docker.compose.project=${pn}" \
+           --filter "label=com.docker.compose.oneoff=False" --format "${svc}|{{.Names}}|${fmt}" 2>/dev/null </dev/null)" || return 1
+  [ -n "${out}" ] || return 1
+  # by the container's name, as compose lists them (the engine's order is the newest first)
+  printf '%s\n' "${out}" | LC_ALL=C sort -t'|' -k2,2 | awk -F'|' -v want="${want}" '
+    BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) asked[w[i]] = 1 }
+    n == 0 || ($1 in asked) { seen[$1] = 1; rows = rows substr($0, length($1) + length($2) + 3) "\n" }
+    END { for (s in asked) if (!(s in seen)) exit 1; printf "%s", rows }'
+}
 # _dcx_run_for <seconds> <args…>: the same, with a ceiling (exit 124 past it) — for a QUESTION asked of
 # compose, which a status line must never wait on for good. Without `timeout` it is _dcx_run.
 _dcx_run_for() {

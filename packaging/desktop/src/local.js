@@ -531,6 +531,16 @@ function phaseOf(line) {
   if (/compil|\bpull(ing|ed)?\b|\bservices?\b|\bcontainers?\b|\bdc up\b/i.test(line)) return 'office';
   return '';
 }
+/**
+ * Where the bar stands within a phase, after `n` lines of the run: each line nudges it, never past the next phase. A
+ * build that counts itself («image 12/37: drive — 34s», lib.sh build_in_turn) is the real measure, and is taken as one.
+ */
+function pctIn(phase, n, line = '') {
+  const from = PHASE_AT[phase], room = (PHASE_AT[PHASES[PHASES.indexOf(phase) + 1]] || 99) - 1 - from;
+  const m = phase === 'office' && /\bimage (\d+)\/(\d+):/.exec(line);
+  const part = m && Number(m[2]) > 0 ? room * Math.min(1, Number(m[1]) / Number(m[2])) : Math.log2(n + 1) * 3;
+  return from + Math.round(Math.min(room, part));
+}
 /** The first administrator's link: forward-auth's own line, an address of this computer only; the first one counts. */
 function setupLink(line) {
   const m = /^\s*\[forward-auth\] first run: open (http:\/\/(?:[a-z0-9-]+\.)*localhost(?::\d+)?\/setup\?code=[^\s"'<>]+)/i.exec(line);
@@ -676,8 +686,7 @@ async function install({ version, dir = officeDir(), platform = process.platform
     n += 1;
     if (p) to(p);
     if (phase !== 'check' && phase !== 'files') {    // each line nudges the bar of the phase in hand, never past the next
-      const i = PHASES.indexOf(phase), next = PHASE_AT[PHASES[i + 1]] || 99;
-      say(phase, Math.min(next - 1, PHASE_AT[phase] + Math.round(Math.log2(n + 1) * 3)));
+      say(phase, pctIn(phase, n, line));
     }
   };
   if (platform === 'win32') {
@@ -823,7 +832,7 @@ async function verb(where, words, { platform = process.platform, run = runLines,
 }
 
 module.exports = { ORIGIN, INSTALL_URL, SUPPORTED, running, comesUp, findDgo, start, originFor, treeUrl, officeDir, installedAt,
-  commandIn, checks, systemName, download, runLines, phaseOf, setupLink, install, startIn, hasMacTools, PHASES, MARK,
+  commandIn, checks, systemName, download, runLines, phaseOf, pctIn, setupLink, install, startIn, hasMacTools, PHASES, MARK,
   recordFile, recorded, trustedPlace, startOffice, readTasklist, machineMemory, readUsage, usage, verb,
   LATEST_URL, DOWNLOAD_PAGE, latestFrom, versionNewer, wslState, installWsl, officeVerb, WSL_DISTRO, REFUSED,
   REPO_URL, gitClone, findOnPath, inOneDrive, wslCheck, gitProgress, pathDirs, mayNotAnswer, installedAtSoon, thereSoon };

@@ -245,7 +245,7 @@ power_agent_start() {
   nohup /usr/bin/python3 "${HERE}/power-agent.py" --repo "${REPO_ROOT}" --watch-pid "${ha}" \
     >>"${POWER_LOG}" 2>&1 </dev/null &
   echo $! > "${POWER_PID}"
-  ok "power agent running — the office's sleep/lid policy is in the console → הגדרות מסוף" >&2
+  ok "power agent running — the office's sleep/lid policy is in the console → הגדרות › מחשבים ורשת" >&2
 }
 power_agent_stop() {
   local p; p="$(cat "${POWER_PID}" 2>/dev/null || true)"
@@ -304,7 +304,7 @@ rules, cur, inside = [], None, False
 def bare(v):
     # a YAML comment — `#` at the start or after a space — is not part of the value: `hostIP: "127.0.0.1"  # loopback`
     # read as a WILDCARD address and declared the tunnel reachable from the network (DGO-614). The Go twin
-    # (packaging/dgo/internal/engine/engine.go, commentRE) strips the same way: a space or a TAB before the `#`, as
+    # (platform-base/containers/core/engine.go, commentRE) strips the same way: a space or a TAB before the `#`, as
     # YAML has it — `\s` would also take a no-break space, which Go's `\s` does not (the second reader).
     return re.sub(r"(?:^|[ \t]+)#.*$", "", v).strip()
 
@@ -553,7 +553,7 @@ handoff_env() {
 # cannot drift. `udp_env` is read from the caller's scope (bash scopes locals dynamically) — empty
 # whenever this engine has no UDP port to hand over.
 guest_shell() {   # shellcheck disable=SC2086
-  # `guest_limit` (cmd_exec's, from BBOX_GUEST_TIMEOUT; read like udp_env, by bash's dynamic scope): the guest ends
+  # `guest_limit` (cmd_exec's, from DGO_GUEST_TIMEOUT; read like udp_env, by bash's dynamic scope): the guest ends
   # the command itself — `timeout -k 5 <seconds>` in front of it. sshd keeps a hand-off's session for as long as the
   # GUEST command runs, so a caller on this Mac that waits with a limit of its own sets it (DGO-1783), or its
   # abandoned calls hold the guest's sessions until it refuses every new one. Digits only, so the split is safe.
@@ -592,7 +592,7 @@ post_run_udp_note() {
 cmd_exec() {
   [ "${1:-}" = "--" ] && shift
   [ $# -gt 0 ] || die "exec needs a command"
-  # BBOX_GUEST_TIMEOUT is THIS call's limit (guest_shell), read before the dispatch below and already out of the
+  # DGO_GUEST_TIMEOUT is THIS call's limit (guest_shell), read before the dispatch below and already out of the
   # environment, so the office's host daemons this may start never carry one caller's limit for life (a door's LAN
   # re-render cut mid-recreate); `dgo run` is never limited.
   local guest_limit="${GUEST_LIMIT_ASKED:-}"
@@ -931,10 +931,10 @@ cmd_forwards() {
   esac
 }
 
-# BBOX_GUEST_TIMEOUT is one hand-off's limit (cmd_exec, guest_shell): read once here and out of the environment for
+# DGO_GUEST_TIMEOUT is one hand-off's limit (cmd_exec, guest_shell): read once here and out of the environment for
 # every verb, so nothing this script starts — the office's host daemons, `engine start`, `doctor`'s `dgo run` —
 # carries a limit a caller set for one call (DGO-1783).
-GUEST_LIMIT_ASKED="${BBOX_GUEST_TIMEOUT:-}"; unset BBOX_GUEST_TIMEOUT
+GUEST_LIMIT_ASKED="${DGO_GUEST_TIMEOUT:-${BBOX_GUEST_TIMEOUT:-}}"; unset DGO_GUEST_TIMEOUT BBOX_GUEST_TIMEOUT   # its former name: until cli-108
 cmd="${1:-}"; shift || true
 case "${cmd}" in
   start)   cmd_start "$@" ;;

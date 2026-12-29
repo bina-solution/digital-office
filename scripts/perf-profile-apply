@@ -58,10 +58,14 @@ def parse_profiles(path):
     return profiles
 
 def env_get(key):
+    """The key's last line that says something, as dgo reads it. Four offices' .env holds the template's empty
+    `PERFORMANCE_PROFILE=` above the line that was chosen: the first one said «unset», no profile was ever applied
+    there, and nothing said so (DGO-4102)."""
+    got = ''
     for ln in open(ENV, encoding='utf-8', errors='replace'):
         if ln.startswith(key + '='):
-            return ln.split('=', 1)[1].strip()
-    return ''
+            got = ln.split('=', 1)[1].strip().strip('\'"') or got
+    return got
 
 def apply_stage(stage_dir, prof):
     """--stage <dir>: rewrite manifest-listed workflow knobs in the staged copies.

@@ -8,7 +8,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "Slack, הלקוח הרשמי שלו ל-Linux, בתוך הלשכה: המסך שלו בקונסול, ו-CLI ו-API על החשבון של הבעלים (chat.v1).",
-    "en": "Slack's own Linux client inside the office: its screen in the console, and the CLI and the API on the owner's account (chat.v1)."
+    "en": "Slack's own Linux client inside the DGO: its screen in the console, and the CLI and the API on the owner's account (chat.v1)."
   },
   "wraps": {
     "client": "Slack for Linux, Slack's own .deb pinned by version and sha256 (Dockerfile.desktop)",

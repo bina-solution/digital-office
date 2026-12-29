@@ -461,3 +461,21 @@ test("a message from the line that fails is said by the line alone — never as 
   await sleep(300);
   assert.deepEqual(directLines(a.log()), [], a.log());
 });
+
+test("every stop is written down: pressed, who by, whose session — one that never got the hand says it pressed nothing (DGO-3796)", async (t) => {
+  const a = await adapter({ FAKE_HAND_MS: "200", FAKE_CONFIRM_MS: "300" });
+  t.after(a.stop);
+  const lines = () => { try { return fs.readFileSync(path.join(a.root, "state", "cancels.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)); } catch { return []; } };
+  await a.cancel("local_b2");
+  assert.equal(lines().length, 1, a.log());
+  const [l] = lines();
+  assert.deepEqual([l.session, l.by, l.cancelled], ["local_b2", "door", true]);
+  assert.ok(Date.parse(l.began) <= Date.parse(l.at), JSON.stringify(l));
+  // behind a busy hand: `began` is when it got the hand, not when it was asked
+  const sent = a.post("local_a1", { text: "work" });
+  assert.ok(await a.until(() => a.calls().some((x) => x.sid === "local_a1" && x.phase === "start")));
+  await a.cancel("local_c3");
+  await sent;
+  const hand = a.calls().find((x) => x.sid === "local_a1" && x.phase === "hand");
+  assert.ok(Date.parse(lines()[1].began) >= hand.t - 50, JSON.stringify([lines()[1], hand]));
+});

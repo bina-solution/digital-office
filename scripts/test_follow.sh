@@ -88,6 +88,11 @@ cat > "${T}/bin/deps" <<'EOF'
 # the compiled model's depends_on edges, "<service> <dependency>" (none unless a case writes deps)
 cat "${STUB}/deps" 2>/dev/null
 EOF
+cat > "${T}/bin/why" <<'EOF'
+#!/bin/sh
+# why the engine says a service is not running (nothing unless a case writes why.<service>)
+cat "${STUB}/why.$1" 2>/dev/null
+EOF
 cat > "${T}/bin/old" <<'EOF'
 #!/bin/sh
 cat "${STUB}/old" 2>/dev/null
@@ -208,7 +213,7 @@ export DGO_FOLLOW_GREEN_CMD="${T}/bin/green" DGO_FOLLOW_RUN_CMD="${T}/bin/run" D
        DGO_FOLLOW_BACKUP_CMD="${T}/bin/backup" \
        DGO_FOLLOW_MODEL_CMD="${T}/bin/model" DGO_FOLLOW_NOTIFY_CMD="${T}/bin/notify" DGO_FOLLOW_BUSY_CMD="${T}/bin/busy" \
        DGO_FOLLOW_OLD_IMAGES_CMD="${T}/bin/old" DGO_FOLLOW_DEPS_CMD="${T}/bin/deps" DGO_FOLLOW_INSPECT_CMD="${T}/bin/inspect" \
-       DGO_FOLLOW_WHEN_IDLE_CMD="${T}/bin/whenidle" DGO_FOLLOW_SETTLE=0
+       DGO_FOLLOW_WHEN_IDLE_CMD="${T}/bin/whenidle" DGO_FOLLOW_WHY_CMD="${T}/bin/why" DGO_FOLLOW_SETTLE=0
 # the machine's own load is no reason to put a cycle off (C2), so no case lifts a ceiling; a writer is waited for 1 s,
 # looked at every 1 s, unless a case says otherwise (28)
 export DGO_FOLLOW_WRITER_WAIT_S=1 DGO_FOLLOW_WRITER_POLL_S=1
@@ -583,6 +588,49 @@ REPO_ROOT="${O}" bash "${HERE}/follow.sh" clear services >/dev/null 2>&1
 ok "…\`follow clear services\` drops its causes; the row waits for the next cycle" '[ -z "$(st SVC_CAUSES)" ] && [ -n "$(st SVC_NOTICE)" ]'
 follow
 ok "…which closes it" 'grep -q "הקוד העדכני — test | .* | svc:test$" "${STUB}/notices" && [ -z "$(st SVC_NOTICE)" ]'
+
+# 3e. a service the take ADDED that never comes up (DGO-4092: on 2026-12-23 azaria was created on three offices and never
+# started, «port is already allocated», and every cycle said «healthy»): named, with the engine's reason, on the
+# services' row; the take stands, since what ran before still runs, and is never called healthy
+WAS='web running healthy\ndb running -\ninit done -\n'
+fresh; printf 'web\ndb\ninit\nagent\n' > "${STUB}/model"; printf "${WAS}agent created -\n" > "${STUB}/health.take"
+echo 'Bind for 0.0.0.0:8950 failed: port is already allocated' > "${STUB}/why.agent"; g="$(stable code.txt two green)"; follow
+ok "a new service that never comes up: the take stands, no rollback" 'has "${g}" && [ "$(runs)" = "take " ] && [ "$(origin_of o-dgo)" = "$(head_of)" ]'
+ok "…it is named, with the engine's own reason, on the services' row" \
+   'grep -q "^error | שירות חדש לא עלה .*agent (created: Bind for 0.0.0.0:8950 failed: port is already allocated).* | svc:test$" "${STUB}/notices" && [ "$(st SVC_CAUSES)" = fell:agent ]'
+ok "…the take's line does not call it healthy, and no «המשרד התעדכן» is said" \
+   'grep -q ", not healthy: agent, pushed$" <<<"$(st LAST_DETAIL)" && ! grep -q "המשרד התעדכן" "${STUB}/notices"'
+ok "…and in English (DGO-3313)" 'twinned && grep -q "^error | A new service did not come up after an update — test |  | svc:test$" "${STUB}/notices_en"'
+follow
+ok "…the next cycle, still down: the row stays open, said once" '[ "$(st LAST_RESULT)" = current ] && [ "$(notices)" = 1 ] && [ -n "$(st SVC_NOTICE)" ]'
+printf "${WAS}agent running healthy\n" > "${STUB}/health"; follow; follow
+ok "…up, twice in a row: the row closes" 'grep -q "הקוד העדכני — test | .* | svc:test$" "${STUB}/notices" && [ -z "$(st SVC_NOTICE)" ]'
+# …one whose image could not be made has no container at all: missing, not healthy
+fresh; printf 'printf "agent\\n" >> "${STUB}/model"\n' > "${STUB}/do.take"; g="$(stable code.txt two green)"; follow
+ok "a new service with no container at all: named as missing, the take stands" \
+   'has "${g}" && [ "$(runs)" = "take " ] && grep -q "^error | שירות חדש לא עלה .*agent (missing).* | svc:test$" "${STUB}/notices" && grep -q ", not healthy: agent, pushed$" <<<"$(st LAST_DETAIL)"'
+rm -f "${STUB}/do.take"
+# …one still starting when its time is out (settle) is not up either
+fresh; printf 'web\ndb\ninit\nagent\n' > "${STUB}/model"; printf "${WAS}agent running starting\n" > "${STUB}/health.take"; g="$(stable code.txt two green)"; follow
+ok "a new service still starting when its time is out: named, no good news" \
+   'has "${g}" && [ "$(runs)" = "take " ] && grep -q "agent (running starting)" "${STUB}/notices" && ! grep -q "המשרד התעדכן" "${STUB}/notices" && [ "$(st SVC_CAUSES)" = fell:agent ]'
+# …the notice centre down when it is found: no good news now, and the next cycle says it
+fresh; printf 'web\ndb\ninit\nagent\n' > "${STUB}/model"; printf "${WAS}agent created -\n" > "${STUB}/health.take"
+g="$(stable code.txt two green)"; touch "${STUB}/notify.fail"; follow
+ok "a new service down and the notice centre too: its cause is kept" 'has "${g}" && [ "$(notices)" = 0 ] && [ "$(st SVC_CAUSES)" = fell:agent ] && [ -z "$(st TOLD_PENDING)" ]'
+rm -f "${STUB}/notify.fail"; follow
+ok "…and the next cycle says it" '[ "$(notices)" = 1 ] && grep -q "^error | עדיין פתוח: .*fell:agent.* | svc:test$" "${STUB}/notices"'
+# …a cycle stopped after the take was found healthy and before that look: the next one looks
+fresh; printf 'web\ndb\ninit\nagent\n' > "${STUB}/model"; printf "${WAS}agent created -\n" > "${STUB}/health.take"
+printf '( cd "${REPO_ROOT}" && printf "s\\n" > s.txt && git add s.txt && git commit -qm session )\n' > "${STUB}/do.take"
+g="$(stable code.txt two green)"; follow; rm -f "${STUB}/do.take"
+sed -i 's/^SVC_NOTICE=.*/SVC_NOTICE=/; s/^SVC_CAUSES=.*/SVC_CAUSES=/; s/^SVC_TOLD=.*/SVC_TOLD=/' "${O}/data/follow/state"; : > "${STUB}/notices"; follow
+ok "a take a stopped cycle verified: what it added is looked at by the next one, and named" \
+   '[ "$(st LAST_RESULT)" = took ] && grep -q "verified by an earlier cycle.*, not up: agent)$" <<<"$(st LAST_DETAIL)" && grep -q "שירות חדש לא עלה" "${STUB}/notices" && ! grep -q "המשרד התעדכן" "${STUB}/notices"'
+# …a new one that is up, and one that was down before the take too: nothing to say
+fresh; printf 'web\ndb\ninit\nagent\nsick\n' > "${STUB}/model"; printf "${WAS}sick exited -\n" > "${STUB}/health"
+printf "${WAS}sick exited -\nagent running healthy\n" > "${STUB}/health.take"; g="$(stable code.txt two green)"; follow
+ok "a new service that is up, and an old one that was down before: healthy, nothing said" 'has "${g}" && took_told "${g}" && grep -q ", healthy, pushed$" <<<"$(st LAST_DETAIL)"'
 
 # 4. a newer commit that is NOT green after a green one: only the green one is taken
 fresh; g="$(stable code.txt two green)"; n="$(stable other.txt y)"; follow
@@ -1655,7 +1703,9 @@ ok "conflict: aborted, unchanged, told the file" '[ "$(head_of)" = "${h}" ] && [
 # 16a. …the same target again with the branch unchanged: waits. Once the office resolves it on its branch: taken (DGO-1299)
 fresh; ( cd "${O}" && printf 'office\n' > code.txt && git commit -qam "office: code" && git push -q origin o-dgo ); h="$(head_of)"
 g="$(stable code.txt stable green)"; follow; follow
-ok "conflict, branch unchanged: waits" '[ "$(head_of)" = "${h}" ] && tail -1 "${O}/data/follow/log" | grep -q "waiting for a newer one"'
+ok "conflict, branch unchanged: waits, saying it waits for a hand merge, not a newer one (DGO-4109)" '[ "$(head_of)" = "${h}" ] && tail -1 "${O}/data/follow/log" | grep -q "conflicts with o-dgo (refused .*): a session must merge it by hand on o-dgo" && ! tail -1 "${O}/data/follow/log" | grep -q "waiting for a newer one"'
+follow status
+ok "status, a conflict with the branch unmoved: a hand merge, not a newer green (DGO-4109)" 'grep -q "conflicts with o-dgo (refused .*), which has not moved since: a session must merge it by hand" "${T}/out" && ! grep -q "not taken again until a newer one is green" "${T}/out"'
 ( cd "${O}" && printf 'stable\n' > code.txt && git commit -qam "office: take stable's code" ); follow
 ok "conflict, branch moved: tried again and taken" 'grep -q "trying it again" "${T}/out" && has "${g}" && [ "$(st LAST_RESULT)" = took ] && [ "$(origin_of o-dgo)" = "$(head_of)" ]'
 # …and an old state (a failed target, no FAILED_HEAD: not known to be a conflict) still waits when the branch moves
@@ -1780,7 +1830,7 @@ ok "a take nothing settles, predicted: refused, every file as it was, no merge e
 ok "…failed as a conflicted take: its one log line, the failed target, today's notice" \
    '[ "$(st LAST_RESULT)" = failed ] && [ "$(st FAILED_TARGET)" = "${g}" ] && [ "$(st FAILED_HEAD)" = "${h}" ] && [ -z "$(st TAKING)" ] && [ "$(grep -c "would conflict" "${O}/data/follow/log")" = 1 ] && tail -1 "${O}/data/follow/log" | grep -q "failed the take of $(git -C "${O}" rev-parse --short "${g}") would conflict in code.txt — not attempted$" && [ "$(notices)" = 1 ] && grep -q "conflicts in code.txt — aborted; o-dgo is unchanged" "${STUB}/notices"'
 PATH="${T}/gitwrap:${PATH}" follow
-ok "…and waited on, the branch unchanged: still nothing touched" '[ "$(snap)" = "${s}" ] && tail -1 "${O}/data/follow/log" | grep -q "waiting for a newer one" && [ "$(notices)" = 1 ]'
+ok "…and waited on, the branch unchanged: still nothing touched" '[ "$(snap)" = "${s}" ] && tail -1 "${O}/data/follow/log" | grep -q "a session must merge it by hand on o-dgo" && [ "$(notices)" = 1 ]'
 # 16e. …while a take whose every predicted conflict settles (here: the line's older copy of this office's own file,
 #      newer_here) is merged as before: predicted, then merged in the checkout, settled and taken
 fresh
@@ -1878,6 +1928,56 @@ ok "killed in the push: the next cycle keeps it, its push pending" \
 follow
 ok "killed in the push: the cycle after pushes it" '[ "$(origin_of o-dgo)" = "$(head_of)" ] && [ -z "$(st PUSH_PENDING)" ]'
 
+# 18c. a VERIFIED take stopped in its last two steps (DGO-4199: the HP's take of 12-24 met the cycle's 6 h limit while it
+# built the old images again; the next cycle closed it as «took», and 38 services stayed on the images from before it):
+# the next cycle does both steps, closes the take after them, and tells it. The kill is in the rebuild itself.
+owes() {   # a green change in apps/x/server (web mounts it read-only, running since long ago), web's image old; killed there
+  fresh; mkdir -p "${O}/apps/x/server"; git clone -q -b dgo-stable "${T}/origin.git" "${T}/side"; mkdir -p "${T}/side/apps/x/server"
+  printf '[{"State": {"Running": true, "StartedAt": "2020-01-01T00:00:00Z"}, "Config": {"Labels": {"com.docker.compose.service": "web"}}, "Mounts": [{"Type": "bind", "Source": "%s/apps/x/server", "RW": false}]}]\n' "${O}" > "${STUB}/inspect.json"
+  h="$(head_of)"; g="$(stable apps/x/server/a.py v2 green)"; echo web > "${STUB}/old"
+  printf 'pkill -KILL -f "%s/dgo-follow\\\\."\n' "${TMPDIR}" > "${STUB}/do.rebuild"; follow
+}
+owes
+ok "stopped in the rebuild: merged, verified, still open, nothing recreated, nothing told" \
+   'has "${g}" && [ -n "$(st TAKING)" ] && [ "$(st VERIFIED)" = "$(head_of)" ] && [ ! -e "${STUB}/recreated" ] && [ "$(notices)" = 0 ]'
+rm -f "${STUB}/do.rebuild"; follow
+ok "…the next cycle builds the old image again and recreates the folder's service, then closes the take and tells it" \
+   '[ "$(runs)" = "take rebuild rebuild recreate " ] && [ "$(tail -1 "${STUB}/recreated")" = "recreate web" ] && [ "$(st LAST_RESULT)" = took ] && [ -z "$(st TAKING)" ] && [ -z "$(st AFTER_PENDING)" ] && [ -z "$(st FOLDERS_PENDING)" ] && took_told "${g}"'
+follow
+ok "…once: the cycle after it pushes the take and builds nothing" \
+   '[ "$(runs)" = "take rebuild rebuild recreate " ] && [ "$(origin_of o-dgo)" = "$(head_of)" ] && [ "$(st LAST_RESULT)" = current ]'
+# …a rebuild that fails there is said on the services' row, the take is closed, and no good news is told over it
+owes; rm -f "${STUB}/do.rebuild"; echo 1 > "${STUB}/rc.rebuild"; follow
+ok "…a rebuild that fails in the next cycle: said, the take closed, no good news" \
+   '[ "$(st LAST_RESULT)" = took ] && [ -z "$(st TAKING)" ] && [ "$(st SVC_CAUSES)" = "images:web" ] && ! grep -q "המשרד התעדכן" "${STUB}/notices"'
+# …nor by a LATER cycle, when the fetch failed between the failed rebuild and the take's closing (its second reader)
+owes; rm -f "${STUB}/do.rebuild"; echo 1 > "${STUB}/rc.rebuild"; mv "${T}/origin.git" "${T}/origin.away"; follow
+ok "…a rebuild that fails, then a fetch that fails: said, the take still open" \
+   '[ "$(st LAST_RESULT)" = skipped ] && [ -n "$(st TAKING)" ] && [ "$(st SVC_CAUSES)" = "images:web" ] && [ -z "$(st AFTER_PENDING)" ]'
+mv "${T}/origin.away" "${T}/origin.git"; follow
+ok "…the next cycle closes the take, and tells no good news over it" \
+   '[ "$(st LAST_RESULT)" = took ] && [ -z "$(st TAKING)" ] && [ "$(runs)" = "take rebuild rebuild recreate " ] && ! grep -q "המשרד התעדכן" "${STUB}/notices"'
+# …and one that is stopped every time holds the take open twice, no longer: then it is said, and the take is closed
+owes; follow; follow
+ok "…stopped again and again: still open after two more cycles" '[ -n "$(st TAKING)" ] && [ "$(runs)" = "take rebuild rebuild rebuild " ] && [ "$(notices)" = 0 ]'
+touch "${STUB}/notify.fail"; follow
+ok "…the third time, the notice centre down: closed, no fourth build, and still owed a word" \
+   '[ -z "$(st TAKING)" ] && [ "$(st LAST_RESULT)" = took ] && [ "$(runs)" = "take rebuild rebuild rebuild " ] && [ "$(notices)" = 0 ] && [ -n "$(st AFTER_PENDING)" ]'
+rm -f "${STUB}/notify.fail"; follow
+ok "…then said, once it can be: still no fourth build" \
+   '[ "$(runs)" = "take rebuild rebuild rebuild " ] && [ -z "$(st AFTER_PENDING)" ] && grep -q "הצעדים האחרונים של עדכון לא הסתיימו .* | svc:test$" "${STUB}/notices" && twinned && ! grep -q "המשרד התעדכן" "${STUB}/notices"'
+ok "…and that same cycle pushed the take" '[ "$(origin_of o-dgo)" = "$(head_of)" ]'
+# …`follow clear` forgets those steps with the take, and says so: nothing holds the next cycle
+owes; rm -f "${STUB}/do.rebuild"; follow clear
+ok "…\`follow clear\`: the steps are forgotten with the take, and it says so" \
+   '[ -z "$(st TAKING)" ] && [ -z "$(st AFTER_PENDING)" ] && grep -q "last steps of the take of dgo-stable .* are forgotten" "${T}/out"'
+follow
+ok "…the cycle after it builds nothing for that take" '[ "$(runs)" = "take rebuild " ] && [ "$(st LAST_RESULT)" = current ]'
+# …a take undone by hand since then owes nothing
+owes; rm -f "${STUB}/do.rebuild"; git -C "${O}" reset -q --hard "${h}"; rm -f "${STUB}/green"; follow
+ok "…a take someone reset away: nothing is built or recreated for it" \
+   '[ "$(runs)" = "take rebuild rollback " ] && [ ! -e "${STUB}/recreated" ] && [ -z "$(st AFTER_PENDING)" ] && [ -z "$(st TAKING)" ]'
+
 # 19. a commit lands on top during the take: nothing pushed and told by that cycle. A take never VERIFIED stays sticky
 #     until a session clears it; one verified healthy is finished by the next cycle — the commits on top are the
 #     sessions' own (the HP, where a dozen sessions commit all day, parked every take here: DGO-1887, DGO-2145)
@@ -1915,6 +2015,14 @@ ok "a pending merge origin already holds under a session's newer push: counted a
 REPO_ROOT="${O}" bash "${HERE}/follow.sh" clear >/dev/null 2>&1; follow
 ok "HEAD moved: after \`follow clear\`, following again" '[ "$(st LAST_RESULT)" = current ]'
 ok "…and the runner's clear.request is answered: gone" '[ ! -e "${O}/data/follow/clear.request" ]'
+# …«current» says what HEAD has that origin lacks, read from this cycle's own fetch (DGO-4146: 275 commits of hp-dgo
+# were never on origin while every cycle said «current»), and nothing when there is nothing, or when it could not read
+ok "current, every commit on origin: no count said" '[ "$(st LAST_RESULT)" = current ] && ! grep -q "not on origin" <<<"$(st LAST_DETAIL)"'
+( cd "${O}" && printf 'own\n' > own.txt && git add own.txt && git commit -qm "office: own, not pushed" ); follow
+ok "current, one own commit not pushed: said with origin's tip, in UTC" \
+   '[ "$(st LAST_RESULT)" = current ] && grep -q "is in o-dgo; 1 commit(s) of o-dgo not on origin, whose tip is $(git -C "${O}" rev-parse --short "${t1}") of [0-9-]* [0-9:]* UTC$" <<<"$(st LAST_DETAIL)"'
+git -C "${T}/origin.git" update-ref -d refs/heads/o-dgo; follow   # origin cannot give the branch: the old ref is stale
+ok "current, the branch's fetch failed: no count from the stale ref" '[ "$(st LAST_RESULT)" = current ] && ! grep -q "not on origin" <<<"$(st LAST_DETAIL)"'
 
 # 20. the push is refused: healthy, kept, retried by the next cycle, then the row is closed
 fresh; g="$(stable code.txt two green)"; printf '#!/bin/sh\n[ -e "%s/reject" ] && exit 1\nexit 0\n' "${STUB}" > "${T}/origin.git/hooks/pre-receive"
@@ -2005,6 +2113,36 @@ ok "dry run: nothing healed" '[ ! -e "${STUB}/heals" ]'
 fresh; mkdir -p "${O}/data/.locks"; ( flock "${O}/data/.locks/heavy" sleep 20 ) & hp=$!; sleep 1; follow
 ok "a heavy job holds the slot: put off, nothing healed under it" '[ ! -e "${STUB}/heals" ] && grep -q "heavy job holds the slot" <<<"$(st LAST_DETAIL)"'
 wait "${hp}" 2>/dev/null
+# …but a GATE run on it does not starve a hold that is over its bound (DGO-4567): that one is brought up beside it, and
+# nothing else of the cycle runs. Kept for a free slot: a hold under the bound, an app that asks a build, one with no
+# backup of its own; and gates that run inside the held service itself, which its recreate would cut, get twice the bound
+gates_hold() {   # <where the gates run> <seconds since the hold> [build] — one cycle under a gate run that holds the slot
+  fresh; g="$(stable code.txt two green)"; mkdir -p "${O}/data/.locks" "${O}/data/.held"
+  printf 'web\nhear\nbina-claude\nbina-claude-desktop\n' > "${STUB}/model"
+  printf 'bina-claude\tbina-claude bina-claude-desktop\t-\tapps/bina-claude/hooks\t-\t-\tbusy,before-recreate,after-recreate\nhear\thear\t-\tapps/hear/hooks\t-\t-\tbusy\n' > "${STUB}/whenidle"
+  printf '%s\tbina-claude\t3 at work\t-\trestart\n' "$(date -u -d "-$2 seconds" '+%F %T UTC')" > "${O}/data/.held/bina-claude"
+  printf '%s\tbina-claude\t1 at work\t%s\t-\n' "$(date -u -d "-$2 seconds" '+%F %T UTC')" "${3:--}" > "${O}/data/.held/bina-claude-desktop"
+  printf '%s\thear\t1 in its queue\t-\t-\n' "$(date -u -d "-$2 seconds" '+%F %T UTC')" > "${O}/data/.held/hear"
+  printf 'gates: node in /tmp/x/tree (pid 1) | pid 2 on %s | since 2026-12-28 12:41:17 UTC\n' "$1" > "${O}/data/.locks/heavy.holder"
+  flock "${O}/data/.locks/heavy" sleep 60 & hp=$!
+  for _ in $(seq 100); do flock -n "${O}/data/.locks/heavy" true || break; sleep 0.1; done
+  printf '#!/bin/sh\n[ "$1" != bina-claude-desktop ] || echo o-dgo\n' > "${STUB}/hosts"; chmod +x "${STUB}/hosts"
+  DGO_FOLLOW_HOST_CMD="${STUB}/hosts" follow; kill "${hp}" 2>/dev/null; wait "${hp}" 2>/dev/null
+}
+put_off() { ! has "${g}" 2>/dev/null && [ "$(runs)" = "${1:-}" ] && grep -q "heavy job holds the slot: gates" <<<"$(st LAST_DETAIL)"; }
+gates_hold elsewhere 10800
+ok "gates hold the slot: a hold over its bound goes beside them, its app whole; the cycle is still put off" \
+  '[ "$(cat "${STUB}/held")" = "held bina-claude bina-claude-desktop" ] && grep -qx "held:1" "${STUB}/busy-env" && put_off "held "'
+gates_hold elsewhere 3600
+ok "…a hold under the bound waits for a free slot, as before" '[ ! -s "${STUB}/held" ] && put_off'
+gates_hold elsewhere 10800 build
+ok "…an app one of whose services asks a build waits too, all of it" '[ ! -s "${STUB}/held" ] && put_off'
+gates_hold bina-claude 10800
+ok "…gates that run inside the held service are not cut at the bound" '[ ! -s "${STUB}/held" ] && put_off'
+gates_hold o-dgo 10800
+ok "…nor inside its app's other service, whose host name is not its own (the desktop's is the office's branch)" '[ ! -s "${STUB}/held" ] && put_off'
+gates_hold bina-claude 15000
+ok "…and at twice the bound they are" '[ "$(cat "${STUB}/held")" = "held bina-claude bina-claude-desktop" ] && put_off "held "'
 # …and an office that declares a wait (DGO_FOLLOW_SLOT_WAIT, the HP: DGO-1887) waits for a short job and then takes; a
 # job longer than the wait still puts the cycle off, said as before
 # The short job ends 2 s after the cycle SAYS it waits (60 s at most), and the cycle starts once the job HOLDS the slot:
@@ -2028,7 +2166,8 @@ fresh; mkdir -p "${O}/data/.locks"; ( flock "${O}/data/.locks/heavy" sleep 20 ) 
 ok "follow heal under a heavy job: nothing healed, and it says so (not every heavy job runs an up)" \
    '[ "${rc}" = 0 ] && [ ! -e "${STUB}/heals" ] && grep -q "the heal is put off" "${T}/out"'
 kill "${hp}" 2>/dev/null; wait "${hp}" 2>/dev/null
-fresh; mkdir -p "${O}/data/.locks"; flock "${O}/data/.locks/follow" sleep 5 & sleep 0.5; follow heal; wait
+fresh; mkdir -p "${O}/data/.locks"; flock "${O}/data/.locks/follow" sleep 60 & hp=$!; sleep 0.5; follow heal   # 60: follow.sh alone took 6–10 s to reach the lock at load 41
+kill "${hp}" 2>/dev/null; wait "${hp}" 2>/dev/null
 ok "follow heal beside a cycle: leaves at once, nothing healed (the cycle healed first)" 'grep -q "another follow cycle is running" "${T}/out" && [ ! -e "${STUB}/heals" ]'
 
 # 21d. A TAKE GETS ITS GAP (DGO-2164). A CI job holds the slot one job after another; a cycle that only skipped on it
@@ -2092,7 +2231,7 @@ done
 ok "…the cycle killed while it waits (kill -9): the lock goes with it, nothing taken" '[ -n "${cp}" ] && want_free && ! has "${g}"'
 fresh; g="$(stable code.txt two green)"; mkdir -p "${O}/data/.locks"
 printf 'dgo run take | pid 1 on h | since 2026-11-22 12:00:00 UTC\n' > "${O}/data/.locks/heavy.holder"
-( flock "${O}/data/.locks/heavy" sleep 6 ) & hp=$!; sleep 0.5; want_follow; done_job
+( flock "${O}/data/.locks/heavy" sleep 60 ) & hp=$!; sleep 0.5; want_follow; done_job
 ok "a heavy job that is not CI on the slot: put off as before, nothing asked of the runner" \
    '! has "${g}" && grep -q "heavy job holds the slot: dgo run take" <<<"$(st LAST_DETAIL)" && [ ! -e "${O}/data/.locks/heavy.want" ] && [ ! -e "${STUB}/runner" ]'
 fresh; g="$(stable code.txt two green)"; mkdir -p "${O}/data/follow"
@@ -2116,7 +2255,7 @@ ok "wrong branch: nothing merged, told" '[ "$(head_of)" = "${h}" ] && grep -q "n
 
 # 24. another cycle holds the lock: this one leaves at once and writes nothing
 fresh; stable code.txt two green >/dev/null; mkdir -p "${O}/data/.locks"
-flock "${O}/data/.locks/follow" sleep 5 & sleep 0.5; follow; wait
+flock "${O}/data/.locks/follow" sleep 60 & hp=$!; sleep 0.5; follow; done_job
 ok "locked: leaves at once, nothing written" 'grep -q "another follow cycle is running" "${T}/out" && [ ! -e "${O}/data/follow/state" ]'
 
 # 25. a day of cycles put off (here: no gate readable), with no failure open: the owner is told once

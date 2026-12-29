@@ -153,6 +153,32 @@ test("the token: refused until a later try passes, and the sign-in's own profile
   assert.deepEqual(tokenState([...EXAMPLEX, START].join("\n")), { state: null }, "a new start of the app is not judged by its last run");
 });
 
+// the HP, 2026-12-27 (DGO-4435): its everyday credential is refused, and its conversations start on a held one
+const HELD = [
+  "2026-12-27 15:34:03 [info] oauth failed: authorize returned 400 <json error=invalid_request_error code=missing_client_attestation len=203>",
+  "2026-12-27 15:45:04 [info] [ccdCredential] everyday credential unavailable (session_stale_relogin); trying a held Remote Control credential",
+  "2026-12-27 15:45:04 [info] Starting local session local_42aa in /home/owner/MyDGO",
+];
+const AGAIN = "2026-12-27 21:00:00 [info] oauth failed: authorize returned 400 <json error=invalid_request_error code=missing_client_attestation len=203>";
+const OTHER_ACCOUNT = "2026-12-27 20:00:00 [info] [account] Login-state transition (loggedOut: false → false, uuid: c30fc91b → 949ce7d6)";
+
+test("the token: an app that starts conversations is served, whatever its everyday token was told (DGO-4435)", () => {
+  assert.equal(tokenState(HELD[0]).state, false, "refused, and no conversation started since");
+  assert.deepEqual(tokenState(HELD.join("\n")), { state: true, at: "2026-12-27 15:45:04" }, "a conversation started after the refusal");
+  assert.deepEqual(tokenState([...HELD, AGAIN].join("\n")), { state: true, at: "2026-12-27 15:45:04" },
+    "the everyday token refused again says nothing new: conversations start without it");
+  assert.deepEqual(tokenState([...HELD, DIED, AGAIN].join("\n")), { state: false, code: "missing_client_attestation", at: "2026-12-27 21:00:00" },
+    "a start the app refused is a refusal, and after it an authorize refused counts again");
+  assert.deepEqual(tokenState([...HELD, OTHER_ACCOUNT].join("\n")), { state: null },
+    "another account's sign-in begins with nothing said: the app cleared its tokens there");
+  assert.equal(tokenState([...HELD, OTHER_ACCOUNT, AGAIN].join("\n")).state, false,
+    "and it is not vouched for by the conversations of the one before");
+  assert.deepEqual(tokenState([...HELD, START].join("\n")), { state: null }, "nor is a new start of the app");
+  assert.equal(tokenState([...HELD, START, AGAIN].join("\n")).state, false, "after which an authorize refused counts again");
+  assert.equal(tokenState([HELD[0], HELD[2].replace("[info] ", "[info] [renderer] the page said: ")].join("\n")).state, false,
+    "the words inside another line are not the app's own start");
+});
+
 test("the token: the app's own words around a sign-in are no refusal, nor an error Anthropic did not answer", () => {
   // the HP, which works: «fresh exchange failed (not_logged_in)» around its sign-ins, with no answer of Anthropic's
   assert.deepEqual(tokenState([...PASSED, `2026-12-17 11:00:00 [info] [oauth-v2] fresh exchange failed for orgId=${ORG} (not_logged_in)`].join("\n")),

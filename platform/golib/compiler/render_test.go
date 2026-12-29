@@ -1114,6 +1114,12 @@ func TestRenderMatchesPython(t *testing.T) {
 			files: map[string]string{"apps/zz-broker/app.json": manifestJSON("zz-broker", `"routing":[{"host":"zz","service":"zz-web","port":80,"auth":"none"}],
 				"broker":{"url_env":"BROKER","blank_env":["Z_KEY","A_KEY","M KEY"],"entrypoint":["python","-m","app: run","--flag=#x"]},
 				"observability":{"sentry_platform":"go","sentry_project":"zz-broker-project-with-a-long-name"}`)}},
+		{name: "a tile that names no url: its door is the service and the port of its own route (DGO-4480)", argv: render,
+			state: withApps(t, state, "enabled", "zz-nourl", "zz-nourl-two", "zz-nourl-door"),
+			files: map[string]string{
+				"apps/zz-nourl/app.json":      manifestJSON("zz-nourl", `"routing":[{"host":"zu","port":8080,"module":{"alias":"zu","name":"צו","icon":"x","group":"עסק"}}]`),
+				"apps/zz-nourl-two/app.json":  manifestJSON("zz-nourl-two", `"routing":[{"host":"zv","port":81,"service":"zv-web","module":{"alias":"zv","name":"צב","icon":"x","group":"עסק","url_env":"ZV_URL"}}]`),
+				"apps/zz-nourl-door/app.json": manifestJSON("zz-nourl-door", `"routing":[{"host":"zy","port":82,"module":{"alias":"zy","name":"צי","icon":"x","group":"עסק","tile":false}}]`)}},
 		{name: "contributions, probes, owned providers and a connection read by two services", argv: render,
 			state: withApps(t, state, "enabled", "zz-contrib", "n8n", "glitchtip"),
 			files: map[string]string{"apps/zz-contrib/app.json": manifestJSON("zz-contrib", `"routing":[{"host":"zc","port":8080,"service":"zc-web",

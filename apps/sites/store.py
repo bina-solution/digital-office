@@ -31,6 +31,8 @@ import threading
 import time
 from pathlib import Path
 
+import english
+
 STATE_DIR = Path(os.environ.get("SITES_STATE_DIR", "/data"))
 DB_PATH = Path(os.environ.get("SITES_DB", str(STATE_DIR / "sites.db")))
 
@@ -293,7 +295,7 @@ def _flow(sid: str | None, kind: str, message: str, meta: dict | None) -> None:
     kind = str(kind)
     type_ = f"site.{kind[:-len('_failed')]}.failed" if kind.endswith("_failed") else f"site.{kind}"
     facts = {k: v for k, v in (meta or {}).items() if isinstance(v, (bool, int, float))}
-    _flowpub.emit("sites", type_, message, {"site": sid, **facts} if sid else facts)
+    _flowpub.emit("sites", type_, english.words(message), {"site": sid, **facts} if sid else facts)
 
 
 def recent_events(sid: str | None = None, limit: int = 50) -> list[dict]:

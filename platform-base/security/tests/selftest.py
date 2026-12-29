@@ -736,7 +736,7 @@ def test_digest():
     # the English twin (DGO-3313): the same facts, in English, with no Hebrew letter — the counted one is what is sent
     title_en, out_en = digest.render_en(f, "22.11", counted=True)
     check("digest: the English twin says the same counted account in English",
-          title_en == "Office entry summary · 22.11" and "Came in with an account: 1 person from outside" in out_en
+          title_en == "DGO entry summary · 22.11" and "Came in with an account: 1 person from outside" in out_en
           and "Failed sign-ins: 1 from 1 address" in out_en and "outside Israel — United States 1" in out_en
           and "Needs you: 1 address from Israel did not get in" in out_en
           and not _HEBREW.search(title_en + out_en) and "examplen" not in out_en and "192.0.2.11" not in out_en, out_en)
@@ -1014,6 +1014,178 @@ def test_tgbot():
         check("tgbot: a waiting group that became a supergroup pairs under its new id", bot6.chat().get("id") == -100699, bot6.chat())
     finally:
         srv.shutdown()
+
+
+def test_tgbot_lent():
+    """The group's bot LENT (DGO-2619): while the slot is empty, the approvals go into the DGO's group through
+    azaria-group's bot, which this app never polls (the relay is its one reader); the relay hands back a tap
+    whose data starts with «sec:» (`tap`), acted on only once Telegram takes its answer — a forged id is
+    refused there; the group's words rules hold (no emoji, a right-to-left mark, silent in Shabbat); the
+    app's own group is kept, and a filled slot is the way again, unchanged."""
+    import json as _j
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import tgbot
+    calls = []
+
+    def answer(tok, method, b):
+        if method == "getMe":
+            return ({"ok": True, "result": {"id": 77, "username": "bina_group_bot"}} if tok == "GROUPS" else
+                    {"ok": True, "result": {"id": 42, "username": "office_bot"}} if tok == "OWN" else
+                    {"_code": 401, "ok": False, "error_code": 401, "description": "Unauthorized"})
+        if method == "answerCallbackQuery" and not str(b.get("callback_query_id") or "").startswith("real"):
+            return {"_code": 400, "ok": False, "error_code": 400,
+                    "description": "Bad Request: query is too old and response timeout expired or query ID is invalid"}
+        if method == "editMessageText" and b.get("message_id") == 999:
+            return {"_code": 400, "ok": False, "error_code": 400, "description": "Bad Request: message is not modified"}
+        if method == "sendMessage":
+            return {"ok": True, "result": {"message_id": 70 + len(calls)}}
+        if method == "getUpdates":
+            return {"ok": True, "result": []}
+        return {"ok": True, "result": True}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            tok, _, method = self.path[len("/bot"):].partition("/")
+            body = _j.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            calls.append((tok, method, body))
+            ans = dict(answer(tok, method, body))
+            code = ans.pop("_code", 200)
+            raw = _j.dumps(ans).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    api = f"http://127.0.0.1:{srv.server_port}/bot"
+    try:
+        s = st.Store(os.path.join(tempfile.mkdtemp(), "lent.db"))
+        own = {"id": -300, "title": "שליטה ובקרה", "bot": 42}
+        s.put("tg_group", own)                    # this app's own group, bound by its own bot before the slot was emptied
+        group = {"id": "-1001234567890", "title": "Bina Solutions Main"}
+        src = {"v": ("GROUPS", tgbot.LENT, group)}
+        said, quiet = [], {"v": False}
+        bot = tgbot.Bot(s, lambda: src["v"], "", lambda lvl, t, b="", en=None: said.append((lvl, t, en)), api=api,
+                        quiet=lambda: quiet["v"])
+        bot.refresh()
+        h = bot.health()
+        check("tgbot lent: the group's bot is taken, and the group it speaks in is the group's own",
+              bot.me.get("id") == 77 and bot.chat().get("id") == group["id"] and bot.ready()
+              and h["lent"] is True and h["from"] == tgbot.LENT and h["group"]["title"] == "Bina Solutions Main", h)
+        check("tgbot lent: this app's own group is kept for the day its slot is filled (another bot's id releases nothing)",
+              s.get("tg_group") == own, s.get("tg_group"))
+        check("tgbot lent: the owner hears once where the approvals go, with its English twin",
+              len(said) == 1 and "Bina Solutions Main" in said[0][1] and said[0][2]
+              and not _HEBREW.search(said[0][2][0] + said[0][2][1]), said)
+        bot.refresh()
+        check("tgbot lent: …and only once", len(said) == 1, said)
+        n0 = len(calls)
+        polled = bot.poll(lambda *a: None)
+        check("tgbot lent: it never polls the group's bot — the relay is its one reader",
+              polled is False and not any(m == "getUpdates" for _, m, _b in calls[n0:]), calls[n0:])
+        mid = bot.send("🔑 בקשת אישור לשער הכתובות\n192.0.2.20\nPlano · ארצות הברית · Charter",
+                       [[{"text": "✅ אשר ל-24 שעות", "callback_data": "ok:192.0.2.20"},
+                         {"text": "🚫 התעלם", "callback_data": "no:192.0.2.20"}]])
+        _tok, _m, p = calls[-1]
+        row = p["reply_markup"]["inline_keyboard"][0]
+        check("tgbot lent: the request goes into the group through the group's bot, its buttons marked «sec:»",
+              mid and _tok == "GROUPS" and _m == "sendMessage" and str(p["chat_id"]) == group["id"]
+              and [b["callback_data"] for b in row] == ["sec:ok:192.0.2.20", "sec:no:192.0.2.20"], p)
+        check("tgbot lent: the group's words rules — no emoji in the words or on the buttons",
+              not _EMOJI_IN(p["text"]) and not any(_EMOJI_IN(b["text"]) for b in row)
+              and p["text"].startswith("בקשת אישור") and [b["text"] for b in row] == ["אשר ל-24 שעות", "התעלם"], p)
+        check("tgbot lent: …a Hebrew line that opens in Latin gets its right-to-left mark",
+              "\n" + tgbot.RLM + "Plano · ארצות הברית" in p["text"] and "\n192.0.2.20\n" in p["text"], repr(p["text"]))
+        check("tgbot lent: outside Shabbat it rings", "disable_notification" not in p, p)
+        quiet["v"] = True
+        bot.send("⚠️ תעודת HTTPS פגה בעוד 3 ימים: x")
+        check("tgbot lent: inside Shabbat it is silent", calls[-1][2].get("disable_notification") is True, calls[-1][2])
+        quiet["v"] = False
+        check("tgbot lent: the words rules are said once — a line already marked is not marked again",
+              tgbot.group_words(tgbot.group_words("Plano · ישראל")) == tgbot.RLM + "Plano · ישראל"
+              and tgbot.group_words("שלום") == "שלום" and tgbot.group_words("93.184.216.4") == "93.184.216.4")
+        taps = []
+
+        def on_tap(verb, arg, by):
+            taps.append((verb, arg, by))
+            return f"✅ אושר על ידי {by} — {arg} יכול להיכנס"
+        dana = {"id": 5, "first_name": "Dana", "username": "dana"}
+        msg = {"message_id": mid, "chat": {"id": int(group["id"]), "type": "supergroup"}, "text": p["text"]}
+        why = bot.tap({"id": "forged-1", "from": dana, "data": "sec:ok:192.0.2.20", "message": msg}, on_tap)
+        check("tgbot lent: a tap whose id Telegram never issued (forged on the network) is refused, nothing approved",
+              why == "unconfirmed" and taps == [], (why, taps))
+        why = bot.tap({"id": "real-2", "from": dana, "data": "ok:192.0.2.20", "message": msg}, on_tap)
+        check("tgbot lent: a tap that is not this app's button (no «sec:») is not taken", why == "not-ours" and taps == [], why)
+        why = bot.tap({"id": "real-3", "from": dana, "data": "sec:ok:192.0.2.20",
+                       "message": {**msg, "chat": {"id": -555}}}, on_tap)
+        check("tgbot lent: a tap in another chat is not taken", why == "elsewhere" and taps == [], why)
+        n0 = len(calls)
+        why = bot.tap({"id": "real-4", "from": dana, "data": "sec:ok:192.0.2.20", "message": msg}, on_tap)
+        done = calls[n0:]
+        edit = next((b for _t, m, b in done if m == "editMessageText"), {})
+        check("tgbot lent: a real tap approves, by whoever tapped — Telegram answered FIRST",
+              why == "" and taps == [("ok", "192.0.2.20", "Dana (@dana)")]
+              and [m for _t, m, _b in done] == ["answerCallbackQuery", "editMessageText"]
+              and all(t == "GROUPS" for t, _m, _b in done), (why, taps, done))
+        check("tgbot lent: the message keeps what it said, says who decided, in the group's words",
+              str(edit.get("chat_id")) == group["id"] and edit.get("message_id") == mid
+              and edit.get("text", "").startswith("בקשת אישור") and "Dana (@dana)" in edit.get("text", "")
+              and not _EMOJI_IN(edit.get("text", "")), edit)
+        answered = next((b for _t, m, b in done if m == "answerCallbackQuery"), {})
+        check("tgbot lent: the press is answered with no words — what was decided is said on the message",
+              answered.get("callback_query_id") == "real-4" and "text" not in answered, answered)
+        n0 = len(calls)
+        r = bot.tap({"id": "real-5", "from": dana, "data": "sec:zz:192.0.2.20", "message": msg}, lambda *a: None)
+        check("tgbot lent: a button it never sent is answered and left — no words, the message as it was",
+              r == "unknown" and [m for _t, m, _b in calls[n0:]] == ["answerCallbackQuery"]
+              and "text" not in calls[n0][2], (r, calls[n0:]))
+        said.clear()
+        r = bot.tap({"id": "real-7", "from": dana, "data": "sec:ok:192.0.2.20", "message": {**msg, "message_id": 999}},
+                    on_tap)
+        check("tgbot lent: approved, and the message's words could not change — a success, with a note (never a failure)",
+              r == "" and taps[-1] == ("ok", "192.0.2.20", "Dana (@dana)") and said and said[-1][0] == "note", (r, said))
+        try:
+            bot.send("x", [[{"text": "x", "callback_data": "ok:1"}]])
+            check("tgbot lent: the token is in no request body and not in the status",
+                  all("GROUPS" not in _j.dumps(b) for _, _, b in calls) and "GROUPS" not in _j.dumps(bot.health()))
+        except tgbot.TgError as e:
+            check("tgbot lent: a send in the lent group works", False, e)
+        src["v"] = None
+        bot.refresh()
+        check("tgbot lent: a source that does not answer keeps the lent bot", bot.lent and bot.token == "GROUPS")
+        # the slot is filled: this app's own bot is the way again, unchanged — its group, its poll, its plain buttons
+        src["v"] = ("OWN", "connections")
+        bot.refresh()
+        n0 = len(calls)
+        polled = bot.poll(lambda *a: None)
+        bot.send("ניסיון", [[{"text": "✅ אשר ל-24 שעות", "callback_data": "ok:192.0.2.21"}]])
+        p2 = calls[-1][2]
+        check("tgbot lent: a filled slot is the way again — its own group, its own poll, its buttons as before",
+              not bot.lent and bot.chat().get("id") == -300 and polled is True
+              and any(m == "getUpdates" and t == "OWN" for t, m, _b in calls[n0:])
+              and p2["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "ok:192.0.2.21"
+              and p2["text"] == "ניסיון" and p2["chat_id"] == -300, (bot.health(), p2))
+        check("tgbot lent: its own bot refuses a tap handed on by the relay (its taps reach its own poll)",
+              bot.tap({"id": "real-6", "data": "sec:ok:192.0.2.20", "message": msg}, on_tap) == "not-lent")
+        # the group's bot with no group chosen yet: nowhere to speak, so no bot
+        s2 = st.Store(os.path.join(tempfile.mkdtemp(), "lent2.db"))
+        bot2 = tgbot.Bot(s2, lambda: ("GROUPS", tgbot.LENT, {"id": "", "title": ""}), "", lambda *a, **k: None, api=api)
+        bot2.refresh()
+        check("tgbot lent: the group's bot with no group is no bot", not bot2.token and not bot2.ready()
+              and bot2.send("x") is None, bot2.health())
+    finally:
+        srv.shutdown()
+
+
+def _EMOJI_IN(text: str) -> bool:
+    import tgbot
+    return bool(tgbot._EMOJI.search(text or ""))
 
 
 def test_access():
@@ -1716,7 +1888,7 @@ if __name__ == "__main__":
               test_stun_only_behind_nat, test_egress, test_egress_names_are_the_resolvers, test_nft_script, test_closed_posture,
               test_closed_port80_is_measured,
               test_nft_crash_backs_off, test_volume, test_geo_editions, test_mmdb, test_mmdb_networks, test_digest, test_tgbot,
-              test_access, test_usage_and_chapters, test_certs, test_geo_backfill, test_host_lines, test_verdict,
+              test_tgbot_lent, test_access, test_usage_and_chapters, test_certs, test_geo_backfill, test_host_lines, test_verdict,
               test_scan_an_innocent_404, test_one_ssh_attempt, test_detail_totals_behind_the_cap,
               test_failed_signins_are_itemized, test_acme_validation_is_visible, test_ssh_sources_are_addresses,
               test_firsts, test_countries, test_home_regions, test_overview_answers_from_memory):

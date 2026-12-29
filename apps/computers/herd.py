@@ -33,17 +33,39 @@ import urllib.request
 
 #: what the screen may read, per service — nothing else crosses this door
 ALLOW = {
-    "machine": ("api/overview", "api/storage", "api/power", "api/cleanup/options"),
+    # `api/storage/index|history`: the storage index of every byte, and what its cleanups freed (DGO-4073)
+    "machine": ("api/overview", "api/storage", "api/power", "api/cleanup/options", "api/storage/index",
+                "api/storage/history"),
     # `api/host/overview` is the security service's own reading of the machine, in machine's shape: the
     # resource view falls back to it on a computer that runs security without machine (the Mac does)
+    # a phone the owner gave this office (apps/phone, DGO-4437): how it stands, for its row. The phone itself decides who
+    # may read it, and everything done ON it is asked of «הטלפון», never through here
+    "phone": ("api/status",),
     "security": ("api/summary", "api/network", "api/inbound", "api/outbound", "api/map", "api/bans", "api/host/overview"),
 }
-#: ONE record of a list, by the address that names it: `<prefix>/<ip>` — the network view's detail of one
-#: address that came in and one destination that was called (security's `api/inbound/{ip}`, `api/outbound/{ip}`).
-#: The last part must BE an address (it is parsed and written back), so nothing else rides on the prefix.
-ALLOW_ONE = {"security": ("api/inbound", "api/outbound")}
+def _address(last: str) -> str:
+    # an IPv6 zone (`fe80::1%…`) parses and is written back with whatever follows the `%`: refused
+    if "%" in last:
+        return ""
+    try:
+        return str(ipaddress.ip_address(last))
+    except ValueError:
+        return ""
+
+
+def _node_id(last: str) -> str:
+    # the storage index's id of a node: twelve hex digits (storage_index.node_id), nothing else
+    return last if len(last) == 12 and all(c in "0123456789abcdef" for c in last) else ""
+
+
+#: ONE record of a list, by the name that names it: `<prefix>/<last>` — the network view's detail of one
+#: address that came in and one destination that was called (security's `api/inbound/{ip}`, `api/outbound/{ip}`),
+#: one node of the storage index (machine's `api/storage/node/{id}`, DGO-4073). The last part must BE that name
+#: (each prefix says how it is checked, and it is written back as checked), so nothing else rides on the prefix.
+ALLOW_ONE = {"security": {"api/inbound": _address, "api/outbound": _address},
+             "machine": {"api/storage/node": _node_id}}
 #: the query parameters a read may carry (a window, a filter) — the rest are dropped
-QUERY_KEYS = ("hours", "kind", "q", "limit")
+QUERY_KEYS = ("hours", "kind", "q", "limit", "nodes")
 
 
 def allowed(svc: str, path: str) -> str:
@@ -51,12 +73,10 @@ def allowed(svc: str, path: str) -> str:
     if path in ALLOW.get(svc, ()):
         return path
     prefix, _, last = path.rpartition("/")
-    # an IPv6 zone (`fe80::1%…`) parses and is written back with whatever follows the `%`: refused
-    if prefix in ALLOW_ONE.get(svc, ()) and "%" not in last:
-        try:
-            return f"{prefix}/{ipaddress.ip_address(last)}"
-        except ValueError:
-            return ""
+    check = ALLOW_ONE.get(svc, {}).get(prefix)
+    if check is not None:
+        name = check(last)
+        return f"{prefix}/{name}" if name else ""
     return ""
 
 
@@ -100,13 +120,29 @@ class Herd:
             o["apps"][alias] = {"app": d.get("app"), "port": d.get("port"), "link_port": d.get("link_port")}
         return out
 
+    def tiers(self) -> dict:
+        """{a name an office of the herd goes by: how critical it is — `base`, `extra` or `other`} (herd.yaml `tier`,
+        DGO-4045), from the compiled `herd.offices.json`. {} on an office that file does not name: a client's DGO runs
+        the same code, and a machine it calls `macbook` is not ours."""
+        try:
+            with open(os.path.join(self.dir, "herd.offices.json"), encoding="utf-8") as fh:
+                offices = json.load(fh).get("offices") or {}
+            out = {name: o.get("tier") or "" for oid, o in offices.items() for name in (oid, *(o.get("aliases") or []))}
+        except (OSError, ValueError, AttributeError, TypeError):
+            return {}
+        return out if self.office in out else {}
+
     def computers(self) -> list:
-        """This office's computer first, then one per linked office, each with what it gives."""
+        """This office's computer first, then one per linked office, each with what it gives and how critical it is."""
+        tiers = self.tiers()
         rows = [{"where": "local", "office": self.office, "label": "המחשב הזה", "label_en": "This computer", "local": True,
+                 "tier": tiers.get(self.office, ""),
                  "gives": {svc: bool(self.local.get(svc)) for svc in ALLOW}}]
         for o in self.offices().values():
             rows.append({"where": o["office"], "office": o["office"], "label": o["label"], "label_en": o["label_en"], "local": False,
-                         "address": o["address"], "commit": o["commit"],
+                         "address": o["address"], "commit": o["commit"], "tier": tiers.get(o["office"], ""),
+                         # a computer whose office runs ON a phone: no machine and no security there, «הטלפון» in their place
+                         "kind": "phone" if "phone" in o["apps"] and "machine" not in o["apps"] else "computer",
                          "gives": {svc: svc in o["apps"] for svc in ALLOW}})
         return rows
 
@@ -176,3 +212,13 @@ class Herd:
             if local and isinstance(reason, socket.gaierror):
                 return 404, None, "השירות לא פועל במחשב הזה"
             return 502, None, "אין דרך למחשב הזה כרגע"
+
+
+def phone_facts(body: object) -> dict:
+    """A phone's status as its row shows it: the device, its battery and network, and what its owner allowed. The rest of
+    the answer — the line's operator, whatever a later phone adds — stays on the phone's own screen."""
+    body = body if isinstance(body, dict) else {}
+    st = body.get("status") if isinstance(body.get("status"), dict) else body
+    can = st.get("allowed") if isinstance(st.get("allowed"), dict) else {}
+    return {**{k: st[k] for k in ("model", "android", "battery", "network") if isinstance(st.get(k), (str, int, float))},
+            "allowed": {k: can.get(k) is True for k in ("control", "sms", "calls")}}

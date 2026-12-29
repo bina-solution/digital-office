@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#: add-records <domain> '<type> <name> <value>' '<type> <name> <value>' … [--ttl N] [--consent "<who>: <why>"] — create 2 to 12 records in ONE save, all or nothing, and read them back:  ./dgo domain-internic add-records digital-office.co.il 'A console.x 93.184.216.4' 'A *.console.x 93.184.216.4'
+# Pipes the app's own CLI (apps/domain-internic/cli.py) into its container, or — on an office that does not
+# run it — into the credential plane's container, at the linked office's door (../where.sh).
+# Without --consent it runs only when the office has already seen this action succeed once (portal.verified);
+# --consent names the person who decided, and why — it is kept with the write (DGO-1032, DGO-1473).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+di_cli add-records "$@"

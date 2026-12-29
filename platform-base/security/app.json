@@ -11,7 +11,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "מי ניגש ללשכה ולאן הלשכה פונה — מפת כתובות, נכנס ויוצא, fail2ban מובנה, הנתב, המכונה והעדר",
-    "en": "Who reaches the office and what it calls — address maps, inbound and outbound, a built-in fail2ban, the router, the machine and the herd"
+    "en": "Who reaches the DGO and what it calls — address maps, inbound and outbound, a built-in fail2ban, the router, the machine and the herd"
   },
   "capabilities": [
     {
@@ -83,7 +83,7 @@
     "connection_providers": [
       {
         "id": "security-telegram-bot-token",
-        "title": "Telegram bot of the control group — every attempt to reach the closed office, approved from there",
+        "title": "Telegram bot of the control group — every attempt to reach the closed DGO, approved from there",
         "title_he": "בוט טלגרם — קבוצת השליטה והבקרה של הלשכה",
         "kind": "text-secret",
         "pillar": "auth",

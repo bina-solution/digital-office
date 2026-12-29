@@ -413,6 +413,29 @@ def test_a_failing_hook_is_tried_three_times_and_said_once():
         assert len(log) == 1 and "could NOT start this run: scripts/shabbat-on-start.sh rc 3" in log[0], log
 
 
+def test_a_failed_start_says_the_drivers_reason_and_tries_the_next_app():
+    import shutil
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:      # the 12-25 Shabbat: three tries at one blocked driver (DGO-4334)
+        extra = os.path.join(root, "extra-windows.txt")
+        open(extra, "w", encoding="utf-8").write("2026-12-08T10:00 24\n")
+        os.makedirs(os.path.join(root, "scripts"))
+        shutil.copy(os.path.join(os.path.dirname(CLOCK), "shabbat-on-start.sh"), os.path.join(root, "scripts"))
+        dgo = os.path.join(root, "dgo")                  # the real start script, before a driver that refuses
+        open(dgo, "w", newline="\n").write('#!/bin/sh\necho "$*" >> "$(dirname "$0")/asked"\n'
+                                           'echo "[agent] a dialog is up over the app: nothing clicked" >&2\nexit 2\n')
+        os.chmod(dgo, 0o755)
+        runs = [verb(["kick"], extra, root, f"2026-12-08T10:{m:02d}")[1] for m in (5, 10, 15)]
+        why = "nothing started — [agent] a dialog is up over the app: nothing clicked"
+        assert [r.get("failed") for r in runs] == [f"scripts/shabbat-on-start.sh rc 1: {v} did not start the manager: "
+                                                   f"{why}" for v in ("bina-claude", "office", "bina-claude")], runs
+        asked = open(os.path.join(root, "asked"), encoding="utf-8").read().splitlines()
+        assert len(asked) == 3 and "--app bina-claude" in asked[0] and "--app bina-claude" in asked[2], asked
+        assert "--app" not in asked[1] and "--model" in asked[1], asked   # the office's own agent, its model pinned
+        log = open(os.path.join(root, "context/private/daily/2026-12-08-tue/shabbat/log.md"), encoding="utf-8").read()
+        assert why in log, log
+
+
 def test_an_apps_request_file_starts_a_run_once_by_its_time():
     import datetime as dt
     import tempfile

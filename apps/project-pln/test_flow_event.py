@@ -40,7 +40,8 @@ class Event(unittest.TestCase):
         name = "«כל מקביל» לכל האפליקציות"
         for args in (["new", "DGO", name, "--priority", "high"], ["item", "new", "DGO", name],
                      ["new", "--project", "DGO", name], ["new", "DGO", "--name", name],
-                     ["new", "DGO", name, "--project", "DGO"], ["new", "DGO", "«כל", "מקביל»", "לכל", "האפליקציות"]):
+                     ["new", "DGO", name, "--project", "DGO"], ["new", "DGO", "«כל", "מקביל»", "לכל", "האפליקציות"],
+                     ["new", "DGO", name, "--due", "2027-01-15"], ["new", "DGO", name, "--module", "דיווח"]):     # the module's name is no word of the title (DGO-3753)
             typ, title, data, _ = fe.event(args, MADE)
             self.assertEqual((typ, title, data["ref"]), ("task.created", f"נפתח DGO-1900: {name}", "DGO-1900"), args)
 

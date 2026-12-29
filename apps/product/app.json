@@ -1,0 +1,85 @@
+{
+  "id": "product",
+  "title": { "he": "מוצרים", "en": "Products" },
+  "summary": {
+    "he": "כל המוצרים של הארגון במקום אחד, ובכל מוצר כל מה שמנהלים בו: בסיס, תמחור, מיתוג, דמות, דפים, פוסטרים, סרטונים ותוכן",
+    "en": "Every product of the organization in one place, and in each everything there is to manage: base, pricing, brand, character, pages, posters, films and content"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "base",
+  "version": "0.1.0",
+  "capabilities": [
+    {
+      "name": "product",
+      "type": "protocol",
+      "interface": "product.v1",
+      "endpoint": "http://product:8080",
+      "required_ops": ["list", "show", "add", "section-add", "item-add", "item-state", "items"]
+    }
+  ],
+  "ops": [
+    { "id": "list", "method": "GET", "path": "/api/products", "access": "read", "verb": "list", "ui": "מוצרים",
+      "summary": { "he": "המוצרים של הארגון, ולכל מוצר מד המדורים שלו", "en": "the organization's products, each with its sections' meter" } },
+    { "id": "show", "method": "GET", "path": "/api/products/{id}", "access": "read", "verb": "show", "ui": "מוצר",
+      "summary": { "he": "מוצר אחד: המדורים שלו וכל פריט בהם, עם המצב שלו", "en": "one product: its sections and every item in them, with its state" } },
+    { "id": "add", "method": "POST", "path": "/api/products", "access": "write", "verb": "add", "ui": "מוצר חדש",
+      "summary": { "he": "מוצר חדש בארגון, עם מדור «בסיס»", "en": "a new product of the organization, with its «base» section" } },
+    { "id": "section-add", "method": "POST", "path": "/api/products/{id}/sections", "access": "write", "verb": "section", "ui": "+ מדור",
+      "summary": { "he": "מדור חדש במוצר: סוג מוצהר או שם משלו, בלי קוד", "en": "a new section of a product: a declared kind or a name of its own, no code" } },
+    { "id": "item-add", "method": "POST", "path": "/api/products/{id}/sections/{kind}/items", "access": "write", "verb": "item", "ui": "+ פריט",
+      "summary": { "he": "פריט במדור: שורת טקסט, קובץ, קישור או פריט עבודה", "en": "an item of a section: a line of text, a file, a link or a work item" } },
+    { "id": "item-state", "method": "PATCH", "path": "/api/products/{id}/sections/{kind}/items/{item}", "access": "write", "verb": "item", "ui": "מצב הפריט",
+      "summary": { "he": "מצב של פריט: חי, טיוטה, מתוכנן או חסר", "en": "an item's state: live, draft, planned or missing" } },
+    { "id": "items", "method": "GET", "path": "/api/items", "access": "read", "verb": "items",
+      "summary": { "he": "כל הפריטים של כל המוצרים, שטוח — מה ש«חיפוש» קורא", "en": "every item of every product, flat — what «חיפוש» reads" } }
+  ],
+  "use": [
+    { "capability": "identity", "strength": "wants", "after": false, "dependency": "weak",
+      "reason": "Who asks: the sign-in's /whoami (signin.py, built into the image) and the link's door for a person of a linked DGO." },
+    { "capability": "brand", "strength": "wants", "after": false, "dependency": "weak",
+      "reason": "The organization's name, as «זהות» gives it (GET /api/brand): never a copy of it here." },
+    { "capability": "kv", "strength": "wants", "after": false, "dependency": "weak",
+      "reason": "What changed, on its stream (dgo:flow:product): a product, a section or an item added, an item's state." }
+  ],
+  "compose": "docker-compose.yml",
+  "routing": [
+    {
+      "host": "product",
+      "port": 8080,
+      "auth": "sso",
+      "module": {
+        "group": "ניהול העסק",
+        "icon": "box",
+        "embed": true,
+        "alias": "product",
+        "url": "http://product:8080",
+        "id": "product",
+        "name": "מוצרים",
+        "desc": "כל מוצרי הארגון, ובכל מוצר בסיס, תמחור, מיתוג, דמות, דפים, פוסטרים ותוכן",
+        "order": 40
+      },
+      "sso": {
+        "slug": "product",
+        "display_name": "Products",
+        "default_host": "product.localhost",
+        "base_url_env": "PRODUCT_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "data": {
+    "volumes": [],
+    "paths": ["data/product/state"],
+    "on_uninstall": "keep",
+    "note": "One JSON file, catalog.json: what a person added or changed — products, sections, items, an item's state, each with who and when. The declarations (apps/product/products/) are the defaults it is laid over; dropped, the catalog is the declarations alone, so it is kept with the app's data."
+  },
+  "resources": { "cpus": "0.2", "memory": "96M" },
+  "health": { "structural": "auto", "probe": { "http": "http://product:8080/healthz", "interval": "30s" } },
+  "agent": { "context": "AGENT.md", "order": 40 },
+  "cli": { "alias": "product", "fallback": "cli" },
+  "contributes": {
+    "volumes": { "search": ["./apps/product/search.json:/sources/product.json:ro"] },
+    "env": { "search": { "SEARCH_TOKEN_PRODUCT": "${PRODUCT_API_TOKEN:-}" } }
+  }
+}

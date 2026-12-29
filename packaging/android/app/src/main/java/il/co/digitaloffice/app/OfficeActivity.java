@@ -1,30 +1,44 @@
 package il.co.digitaloffice.app;
 
-import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.text.TextUtils;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
 
 /**
  * One office, full screen: its console, signed in through the office's own sign-in (its cookies are
@@ -36,12 +50,24 @@ public class OfficeActivity extends Activity {
 
     static final String URL = "url";
     private static final int PICK = 1;
-    private static final int CAMERA = 2;
 
     private WebView web;
     private ValueCallback<Uri[]> picked;
-    private PermissionRequest asking;   // a page's camera request, held while Android's own dialog is up
-    private boolean dialog;             // Android's camera dialog is up (one requestPermissions at a time)
+    // a page's camera and microphone (PageMedia): asked by the address this screen was opened on
+    private final PageMedia media = new PageMedia(this, () -> getIntent().getStringExtra(URL));
+
+    /** What every page of the DGO needs of its WebView: the console is a JavaScript app, signed in by its cookies. */
+    @SuppressLint("SetJavaScriptEnabled")
+    static WebSettings settings(WebView web) {
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);   // a meeting's audio and video
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        return s;
+    }
 
     /**
      * The one way to an office's page, and one window for all of them (DGO-4040). Every open used to put another
@@ -50,8 +76,10 @@ public class OfficeActivity extends Activity {
      * ({@link #onNewIntent}), and the screens above it end.
      */
     static void show(android.content.Context c, String url) {
+        // NEW_TASK: from Azaria's sheet (a task of its own, DGO-4180) the console opens in the app's one window,
+        // not as a second one in the sheet's task; from the app's own screens it is the same task as before
         c.startActivity(new Intent(c, OfficeActivity.class).putExtra(URL, url)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 
     /** Another page of an office asked for: this window goes there. The bare console, while it is shown, stays as it is. */
@@ -92,19 +120,12 @@ public class OfficeActivity extends Activity {
         }, "webview-warm").start();
     }
 
-    @SuppressLint("SetJavaScriptEnabled")   // the console is a JavaScript app
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        if (startOffice()) return;
+        if (startOffice(true)) return;
         web = new WebView(this);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false);   // a meeting's audio and video
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        WebSettings s = settings(web);
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -146,6 +167,17 @@ public class OfficeActivity extends Activity {
                     v.clearHistory();
                 }
             }
+
+            // nothing answers on this phone's own office's port: the core ended, or starts again, under the page.
+            // The WebView's «Webpage not available» never tries again; the first screen waits and comes back (DGO-4487)
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                Uri u = r.getUrl();
+                if (r.isForMainFrame() && e.getErrorCode() == ERROR_CONNECT && !isFinishing()
+                        && Returned.toNoOffice(u.getScheme(), u.getHost(), u.getPort(), false, false)) {
+                    toFirstScreen();
+                }
+            }
         });
         web.setWebChromeClient(new WebChromeClient() {
             // a page this WebView cannot even parse stays white: say why, once, whatever its version. Only a
@@ -181,15 +213,16 @@ public class OfficeActivity extends Activity {
             }
 
             // A page's getUserMedia reaches the app here, and the WebView's default answer is no: every scan of the
-            // join screen said the browser blocks the camera (DGO-3799). See camera().
+            // join screen said the browser blocks the camera (DGO-3799), and hear's «הקלטה» said «אין גישה
+            // למיקרופון» (DGO-4247). See PageMedia.
             @Override
             public void onPermissionRequest(PermissionRequest r) {
-                camera(r);
+                media.ask(r);
             }
 
             @Override
             public void onPermissionRequestCanceled(PermissionRequest r) {
-                if (asking == r) asking = null;
+                media.canceled(r);
             }
         });
         web.setDownloadListener((url, agent, disposition, mime, length) -> download(url, agent, disposition, mime));
@@ -234,58 +267,10 @@ public class OfficeActivity extends Activity {
 
     private String clearOn;   // the owner's page loaded in place of a dead one: the history goes once it is up
 
-    /**
-     * The camera, and nothing else, to this DGO's own pages, once the owner gave it to the app (DGO-3799). The join
-     * screen scans the QR the console shows; the WebView asks the app for VIDEO_CAPTURE, and the app asks Android —
-     * its own dialog, the first time only — before it answers. Any other resource a page asks for (the microphone,
-     * a protected media id) is refused as before, and so is every page that is not {@link #ours}.
-     */
-    private void camera(PermissionRequest r) {
-        boolean video = false;
-        for (String what : r.getResources()) {
-            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(what)) video = true;
-        }
-        String opened = getIntent().getStringExtra(URL);
-        if (!video || !ours(r.getOrigin(), opened == null ? null : Uri.parse(opened))) {
-            r.deny();
-            return;
-        }
-        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-            return;
-        }
-        // One dialog at a time. While Android's is up, a newer request takes the held one's place and is answered by
-        // that same dialog: a second requestPermissions would be cancelled at once with empty results, and both
-        // pages refused right after the owner pressed Allow (the second reader, DGO-3799).
-        if (asking != null) asking.deny();
-        asking = r;
-        if (dialog) return;
-        dialog = true;
-        requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
-    }
-
+    /** Android's answer to a permission dialog: the page's camera and microphone are PageMedia's to answer. */
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
-        if (request != CAMERA) {
-            super.onRequestPermissionsResult(request, permissions, results);
-            return;
-        }
-        dialog = false;
-        PermissionRequest r = asking;
-        asking = null;
-        if (r == null) return;   // the page gave up meanwhile (onPermissionRequestCanceled)
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
-            r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-        } else {
-            r.deny();   // the page says why (connect.js cameraFailed: NotAllowedError) and how to give it later
-        }
-    }
-
-    /** Whether a page's origin is this DGO's own, by the rule of {@link CameraOrigins}. */
-    private static boolean ours(Uri origin, Uri opened) {
-        if (origin == null) return false;
-        return CameraOrigins.ours(origin.getScheme(), origin.getHost(), origin.getPort(),
-                opened == null ? null : opened.getScheme(), opened == null ? null : opened.getHost());
+        if (!media.answered(request, permissions, results)) super.onRequestPermissionsResult(request, permissions, results);
     }
 
     /**
@@ -334,10 +319,18 @@ public class OfficeActivity extends Activity {
         Uri u = Uri.parse(url);
         String host = u.getHost() == null ? "" : u.getHost();
         boolean fetchable = "http".equals(u.getScheme()) || "https".equals(u.getScheme());
-        // The system's download service resolves names with the platform's resolver, which knows `localhost`
-        // but not `console.localhost` (the WebView resolves *.localhost itself): this phone's own office is
-        // left to the browser, as are a file the page made itself (blob:, data: — nothing to fetch again)
-        // and Android 8–9, where Downloads needs a storage permission this app does not ask for.
+        // This phone's own office, and every app its links give, answers under `localhost`, where only this WebView
+        // is signed in: the phone's browser never was, so a file of theirs handed to it opened the phone's sign-in
+        // (signin.localhost:8080) with nothing to sign in with, never the file (DGO-4352: a linked office's app that
+        // served its page as a file). The system's download service cannot fetch it either: it resolves names with
+        // the platform's resolver, which knows `localhost` but not `console.localhost`. It is fetched here.
+        if ("http".equals(u.getScheme()) && host.endsWith(".localhost")) {
+            fetchHere(u, agent, disposition, mime);
+            return;
+        }
+        // …and left to the browser: a file the page made itself (blob:, data: — nothing to fetch again), an https one
+        // under `localhost` (the core serves none), and Android 8–9, where the public Downloads needs a storage
+        // permission this app does not ask for.
         if (!fetchable || host.endsWith(".localhost") || Build.VERSION.SDK_INT < 29) {
             if (!open(u)) Toast.makeText(this, R.string.no_download, Toast.LENGTH_LONG).show();
             return;
@@ -359,6 +352,99 @@ public class OfficeActivity extends Activity {
         } catch (RuntimeException e) {   // the system's Download Manager switched off: enqueue throws
             if (!open(u)) Toast.makeText(this, R.string.no_download, Toast.LENGTH_LONG).show();
         }
+    }
+
+    /**
+     * A file of this phone's office into Downloads, asked for as the WebView asked for it: from the core's edge on
+     * 127.0.0.1, which answers by the Host the page used ({@link MainActivity#signInAnswers} asks it the same way),
+     * with the WebView's own cookies. Off the main thread; a toast names the file, and says so if it did not come.
+     */
+    private void fetchHere(Uri u, String agent, String disposition, String mime) {
+        Context app = getApplicationContext();
+        String url = u.toString();
+        String name = URLUtil.guessFileName(url, disposition, mime);
+        String cookies = CookieManager.getInstance().getCookie(url);
+        Toast.makeText(this, name, Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            boolean kept = false;
+            HttpURLConnection c = null;
+            try {
+                int port = u.getPort() > 0 ? u.getPort() : 80;
+                String path = TextUtils.isEmpty(u.getEncodedPath()) ? "/" : u.getEncodedPath();
+                if (u.getEncodedQuery() != null) path += "?" + u.getEncodedQuery();
+                // NO_PROXY: a Wi-Fi proxy would take 127.0.0.1 elsewhere
+                c = (HttpURLConnection) new java.net.URL("http", "127.0.0.1", port, path).openConnection(Proxy.NO_PROXY);
+                c.setRequestProperty("Host", u.getPort() > 0 ? u.getHost() + ":" + port : u.getHost());
+                if (cookies != null) c.setRequestProperty("Cookie", cookies);
+                if (agent != null) c.setRequestProperty("User-Agent", agent);
+                c.setInstanceFollowRedirects(false);   // a redirect here is the sign-in (the session ended), not the file
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(60000);
+                if (c.getResponseCode() == 200) {
+                    try (InputStream in = c.getInputStream()) {
+                        kept = keep(app, name, bare(c.getContentType(), mime), in);
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                kept = false;
+            } finally {
+                if (c != null) c.disconnect();
+            }
+            String said = kept ? app.getString(R.string.download_kept, name) : app.getString(R.string.no_download);
+            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, said, Toast.LENGTH_LONG).show());
+        }, "download").start();
+    }
+
+    /** A MIME type without its parameters (`text/html; charset=utf-8` is `text/html`): the answer's, else the page's. */
+    private static String bare(String answered, String asked) {
+        String t = TextUtils.isEmpty(answered) ? asked : answered;
+        if (TextUtils.isEmpty(t)) return null;
+        int semi = t.indexOf(';');
+        t = (semi >= 0 ? t.substring(0, semi) : t).trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    /**
+     * The bytes into Downloads under that name: MediaStore's from Android 10, which needs no permission; before it the
+     * app's own Downloads folder, which needs none either. Never a half file: one that fails on the way is removed.
+     */
+    private static boolean keep(Context app, String name, String type, InputStream in) throws IOException {
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentResolver r = app.getContentResolver();
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            if (type != null) v.put(MediaStore.Downloads.MIME_TYPE, type);
+            v.put(MediaStore.Downloads.IS_PENDING, 1);
+            Uri item = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (item == null) return false;
+            try (OutputStream out = r.openOutputStream(item)) {
+                if (out == null) throw new IOException("Downloads gave nowhere to write");
+                copy(in, out);
+            } catch (IOException | RuntimeException e) {
+                r.delete(item, null, null);
+                throw e;
+            }
+            v.clear();
+            v.put(MediaStore.Downloads.IS_PENDING, 0);
+            r.update(item, v, null, null);
+            return true;
+        }
+        File dir = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (dir == null || !(dir.isDirectory() || dir.mkdirs())) return false;
+        File f = new File(dir, name);
+        try (OutputStream out = new FileOutputStream(f)) {
+            copy(in, out);
+        } catch (IOException | RuntimeException e) {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+            throw e;
+        }
+        return true;
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws IOException {
+        byte[] b = new byte[64 * 1024];
+        for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
     }
 
     private boolean open(Uri uri) {
@@ -394,16 +480,28 @@ public class OfficeActivity extends Activity {
      * This phone's own office, and nothing runs it: Android ended the app's process and came back to this screen, or
      * the office stopped while it was away ({@link Returned}). The first screen starts the office and opens it here
      * again; a page drawn with nothing behind it never recovers (DGO-4023). True when this screen gave way.
+     *
+     * @param opening there is no page yet: a core that is only starting is no office either. «פתיחת הלשכה» on the
+     *                status screen, tapped after an update while the core started (26 s, measured), opened a page
+     *                that was refused for good (DGO-4487). A machine that is the office itself, no core before it,
+     *                answers as it did. A page already drawn stays: it finds the core again by itself.
      */
-    private boolean startOffice() {
+    private boolean startOffice(boolean opening) {
         String opened = getIntent().getStringExtra(URL);
         Uri u = opened == null ? null : Uri.parse(opened);
-        if (u == null || !Returned.toNoOffice(u.getScheme(), u.getHost(), u.getPort(), NativeService.running(), EngineService.running())) {
+        boolean coming = opening && NativeService.running() && !NativeService.serving(this);
+        if (u == null || !Returned.toNoOffice(u.getScheme(), u.getHost(), u.getPort(),
+                NativeService.running() && !coming, EngineService.running() && !(coming && EngineService.behindCore()))) {
             return false;
         }
+        toFirstScreen();
+        return true;
+    }
+
+    /** The app's first screen instead of this one: it starts the office, waits until it answers, and opens it here. */
+    private void toFirstScreen() {
         startActivity(new Intent(this, MainActivity.class));
         finish();
-        return true;
     }
 
     @Override
@@ -422,7 +520,8 @@ public class OfficeActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (startOffice()) return;
+        WakeService.resume(this);   // «היי עזריה», stopped since a restart while its switch is on (DGO-4180)
+        if (startOffice(false)) return;
         NativeService.inFront(this);   // what kept the machine from starting, asked again once
     }
 

@@ -25,7 +25,7 @@ function fakeApp(name, { signedIn = true, sessions = [] } = {}) {
     for await (const c of req) body += c;
     state.calls.push([req.method, req.url, req.headers.authorization || ""]);
     const send = (code, j) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(j)); };
-    if (req.url === "/v1/health") return send(200, { ok: true, login: { logged_in: signedIn }, active: 0 });
+    if (req.url === "/v1/health") return send(200, { ok: true, login: state.login || { logged_in: signedIn }, active: 0 });
     if (req.method === "GET" && req.url === "/v1/sessions") return send(200, { sessions: state.sessions });
     if (req.method === "POST" && req.url === "/v1/sessions") {
       const id = `local_${name}-${++state.n}`;
@@ -180,6 +180,26 @@ check(JSON.parse(rb.text).claudes.map((c) => [c.id, c.declared]), [["bina-claude
   "an office whose order has no bina-claude: declared false (the screen offers its install when it does not answer)");
 rmSync(bare, { recursive: true, force: true });
 
+// DGO-4336: «קלוד קוד» (claude-code) and its instances are Claude apps too, found the same way, each row with its kind —
+// listed only where the office runs it, and named by its title on the screen (never «Claude» alone)
+const coded = mkdtempSync(path.join(tmpdir(), "office-"));
+mkdirSync(path.join(coded, ".generated"), { recursive: true });
+writeFileSync(path.join(coded, ".generated", "resolved.json"), JSON.stringify({ order: ["console", "bina-claude", "claude-code", "claude-code-2", "azaria"] }));
+mkdirSync(path.join(coded, "instances", "claude-code-2"), { recursive: true });
+writeFileSync(path.join(coded, "instances", "claude-code-2", "app.json"), JSON.stringify({ id: "claude-code-2", instance_of: "claude-code", instance_key: "2", title: { he: "קלוד קוד 2" } }));
+mkdirSync(path.join(coded, "instances", "claude-code-3"), { recursive: true });                 // declared, not in the order
+writeFileSync(path.join(coded, "instances", "claude-code-3", "app.json"), JSON.stringify({ id: "claude-code-3", instance_of: "claude-code", instance_key: "3" }));
+const codedUi = createUi({ listSessions: async () => [], snapshotEvents: async () => [], prompt: async () => {}, rpc: async () => ({ groups: [] }),
+                           refreshList: () => {}, office: coded, claudeToken: async (app) => `tok-${app.id}` });
+const rc = { status: 0, text: "", writeHead(s) { this.status = s; }, end(t) { this.text = String(t || ""); }, write() {} };
+await codedUi({ method: "GET", socket: { remoteAddress: "127.0.0.1" }, on() {}, headers: { "x-test-signed-in": "owner", "sec-fetch-site": "same-origin" },
+                async *[Symbol.asyncIterator]() {} }, rc, "/ui/models", new URLSearchParams());
+check(JSON.parse(rc.text).claudes.map((c) => [c.id, c.kind, c.key, c.title && c.title.he, c.declared]),
+  [["bina-claude", "desktop", "", null, true], ["claude-code", "code", "", "קלוד קוד", true], ["claude-code-2", "code", "2", "קלוד קוד 2", true]],
+  "«קלוד קוד» and its running instance are listed beside the desktop, each with its kind and title");
+check(JSON.parse(rb.text).claudes.some((c) => c.kind === "code"), false, "an office that does not run «קלוד קוד» lists none");
+rmSync(coded, { recursive: true, force: true });
+
 // DGO-2575: the context a Claude conversation uses (the ring beside the run mode) passes from its app's door to the
 // screen — on its row, and on every read of it — as two counts, or null; anything else the door says is no ring
 const four = await fakeApp("four", { sessions: [
@@ -208,6 +228,39 @@ check((await read4("local_four-ok")).context, { used: 500000, window: 1000000 },
 check([(await read4("local_four-x")).context, (await read4("local_four-zero")).context], [null, null], "…null, and a malformed one, as null");
 check("context" in (await read4("local_four-neg")), false, "a door that says nothing with its read: nothing (the row keeps what it had)");
 four.server.close();
+
+// DGO-4453 (the owner, msg 8734: «למה זה כל הזמן פתאום לא מחובר ואז כן?»): an app that says it does not KNOW whether it is
+// signed in (its own check ran out of time on a loaded host) is not «signed out» — the picker keeps what it knew, like a slow read
+one.state.login = { known: false, logged_in: false, why: "no answer" };
+const unknownNow = (await call("GET", "/ui/models")).data.claudes[0];
+check([unknownNow.signed_in, unknownNow.slow], [true, true], "an app that does not know is still signed in (and slow), never «not connected»");
+one.state.login = { known: true, logged_in: false };                      // an EXPLICIT answer wins
+check((await call("GET", "/ui/models")).data.claudes[0].signed_in, false, "…and one that says «signed out» is signed out");
+one.state.login = { known: false, logged_in: false, why: "no answer" };    // and a silence after that brings nothing back
+check((await call("GET", "/ui/models")).data.claudes[0].signed_in, false, "…and a silence after it does not sign it in again");
+one.state.login = null;
+
+// DGO-2907: a first message waits for this answer, so it is asked with `here=1` — the linked offices are not in its way
+const linked = mkdtempSync(path.join(tmpdir(), "office-"));
+mkdirSync(path.join(linked, ".generated", "registry"), { recursive: true });
+writeFileSync(path.join(linked, ".generated", "resolved.json"), JSON.stringify({ order: ["console", "bina-claude", "claude-code", "azaria"] }));
+writeFileSync(path.join(linked, ".generated", "registry", "remote.far.bina-claude.json"),
+              JSON.stringify({ id: "bina-claude.far.invalid", app: "bina-claude", agent_api_port: 3091, remote: { office: "far" } }));
+const linkedUi = createUi({ listSessions: async () => [], snapshotEvents: async () => [], prompt: async () => {}, rpc: async () => ({ groups: [] }),
+                            refreshList: () => {}, office: linked, claudeToken: async (app) => `tok-${app.id}` });
+const farAsked = async (q) => {
+  const was = globalThis.fetch, urls = [], rd = { status: 0, text: "", writeHead(s) { this.status = s; }, end(t) { this.text = String(t || ""); }, write() {} };
+  globalThis.fetch = (u) => { urls.push(String(u)); return Promise.reject(new Error("off")); };
+  try {
+    await linkedUi({ method: "GET", socket: { remoteAddress: "127.0.0.1" }, on() {}, headers: { "x-test-signed-in": "owner", "sec-fetch-site": "same-origin" },
+                     async *[Symbol.asyncIterator]() {} }, rd, "/ui/models", new URLSearchParams(q));
+  } finally { globalThis.fetch = was; }
+  const d = JSON.parse(rd.text);
+  return [urls.filter((u) => u.includes(".far.")).length, d.remote_claudes.length, d.claudes.length];
+};
+check(await farAsked("here=1"), [0, 0, 2], "/ui/models?here=1 asks this office's own apps, and no linked office");
+check(await farAsked(""), [1, 1, 2], "…and the whole answer still brings the linked office's");
+rmSync(linked, { recursive: true, force: true });
 
 for (const a of [one, two, three]) a.server.close();
 rmSync(office, { recursive: true, force: true });

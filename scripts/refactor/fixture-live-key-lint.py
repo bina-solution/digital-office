@@ -211,7 +211,7 @@ SELF_TEST = [
     ("a gmail pipe's real dest_folder in a registry-named fixture",
      "apps/_probe/blueprint/fixtures/sync_registry.json",
      json.dumps([{"name": "gmail-doc", "source": "gmail",
-                  "dest_folder": "ld19fd16971a5e326590441"}]), True),
+                  "dest_folder": "lf000000000000000000000000000"}]), True),
     ("the tenant-neutral example (PLACEHOLDER ids) is allowed",
      "apps/_probe/blueprint/fixtures/sync_registry.example.json",
      json.dumps([{"name": "example-drive-pipe", "source": "drive",

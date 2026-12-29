@@ -32,8 +32,8 @@ The DGO is BINA Solutions' product, and every task in it is real business work. 
 - **See what the owner sees**: check through the console and the real addresses. He reads on a phone, where `localhost` never opens: a link to him is always the public address, the console `https://console.<DEPLOYMENT_DOMAIN>` (from `.env`) and an app inside it `https://console.<DEPLOYMENT_DOMAIN>/#/m/<app>`. When a DGO tool prints a link (`tasks show`, for one), send that. A browser task for him carries the direct link to its page, on the same line.
 - **Declare, never register**: an app is its `app.json`, and `platform.state.yaml` is written only through `./dgo apps enable <id>`, never by hand. Editing a file outside the app's folder to make it work is the bug.
 - **The item is the boundary**: work inside the app the item names; do not diagnose or restart its neighbours. Before a build, check load and disk; one build at a time, and prune after.
-- **A display change comes back as an interactive simulation, with its screenshots.**
-- **A simple action that turned into work is a product bug**, filed in `issues/` in the same session.
+- **A change to a screen is made in «Design» first, on the live screen** (`./dgo design find|set|copy <project> <screen>`): he gets the link the command prints and looks, and only once he approved it is it built in the code, then `./dgo design done` and `capture`. A screen that does not exist yet comes back as an interactive simulation, and goes into the project (`./dgo design put`).
+- **A simple action that turned into work is a product bug**, filed in the same session as an item labelled «באג» in project management (`./dgo project-pln tasks new`). That is the one place for tasks and defects.
 - The word is «instance», never «tenancy». In English the one word for an installation is «DGO» («digital office» in full is fine), never «office» alone.
 
 ## Your environment
@@ -53,6 +53,7 @@ Read a file only when the task touches it.
 | Any work on the DGO's code: layout, layers, docs | `AGENTS.md` (every agent's entry file) |
 | A work item | `./dgo project-pln tasks show <ref> --comments` |
 | Which apps are installed, and how to operate one | `.generated/registry/agent-context.json` (a row per app), and its brief: `apps/<id>/AGENT.md` |
+| Where something of the DGO's information is: a client, a document, a task, a file, an event | `./dgo search find <words>` first: one search over every app (`--app <id>` for one app). From the command you see everything, as the DGO's operator: give whoever you answer only what they may see. `grep` is for questions about the code |
 | The DGO's memory (notes, read only) | `/office-memory/MEMORY.md`, and the note a line points to; not the notes `apps/azaria/memory-skip.txt` names (they are about the host, not a container) |
 | A skill: before building or changing an app `office-app-builder`, for operations `office-operations`, for Shabbat `shabbat`, for a work round (`/next`) `next-work`; a task that names a skill | the `SKILL.md` in its folder, in one of two: `context/dgo/skills/` and `apps/azaria/harness/profile/agent-presets/azaria/skills/` (their `ls` is the list) |
 | The owner's group desk | `apps/azaria-group/relay/DESK.md` |

@@ -11,7 +11,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "הטלגרם של הלשכה — החשבון של הבעלים, הצ׳אטים שהלשכה מאזינה להם, וכל הודעה בהם כאירוע בזרם",
-    "en": "The office's Telegram — the owner's account, the chats the office listens to, and every message there as an event on the stream"
+    "en": "The DGO's Telegram — the owner's account, the chats the DGO listens to, and every message there as an event on the stream"
   },
   "capabilities": [
     {

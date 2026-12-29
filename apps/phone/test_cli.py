@@ -30,12 +30,29 @@ class Plan(unittest.TestCase):
             (["apps"], "/api/apps", None),
             (["open", "com.android.settings"], "/api/apps/open", {"package": "com.android.settings"}),
             (["screen"], "/api/screen?as=json", None),
+            (["use"], "/api/use", None),
+            (["use", "music", "play", "הנני", "זושא"], "/api/use", {"app": "music", "act": "play", "q": "הנני זושא"}),
+            (["use", "music", "pause"], "/api/use", {"app": "music", "act": "pause", "q": ""}),
             (["read"], "/api/screen/text", None),
             (["tap", "540", "1200"], "/api/input", {"action": "tap", "x": 540, "y": 1200}),
             (["swipe", "1", "2", "3", "4"], "/api/input", {"action": "swipe", "x1": 1, "y1": 2, "x2": 3, "y2": 4}),
             (["type", "two", "words"], "/api/input", {"action": "type", "text": "two words"}),
             (["key", "home"], "/api/input", {"action": "key", "key": "home"}),
             (["log", "7"], "/api/log?limit=7", None),
+            # what only the phone has (DGO-4374): a name, a reminder's words and a place go in the body
+            (["contacts", "אמא"], "/api/contacts/find", {"q": "אמא"}),
+            (["contacts", "דני", "כהן"], "/api/contacts/find", {"q": "דני כהן"}),
+            (["location"], "/api/location", None),
+            (["remind", "+10m", "לקנות", "חלב"], "/api/reminders", {"at": "+10m", "text": "לקנות חלב"}),
+            (["remind", "18:30", "x"], "/api/reminders", {"at": "18:30", "text": "x"}),
+            (["remind", "2026-12-28", "9:00", "פגישה"], "/api/reminders", {"at": "2026-12-28T09:00", "text": "פגישה"}),
+            (["remind", "2026-12-28", "9:00:30", "פגישה"], "/api/reminders",
+             {"at": "2026-12-28T09:00:30", "text": "פגישה"}),
+            (["reminders"], "/api/reminders", None),
+            (["reminder", "cancel", "3"], "/api/reminders/cancel", {"id": 3}),
+            (["reminders", "cancel", "3"], "/api/reminders/cancel", {"id": 3}),
+            (["navigate", "היכל", "מנורה", "מבטחים"], "/api/navigate", {"to": "היכל מנורה מבטחים"}),
+            (["navigate", "32.0617,34.7896"], "/api/navigate", {"to": "32.0617,34.7896"}),
         ]:
             _, got_path, got_body, _ = cli.plan(args)
             self.assertEqual((got_path, got_body), (path, body), args)
@@ -45,9 +62,25 @@ class Plan(unittest.TestCase):
         _, path, body, _ = cli.plan(["sms", "send"], stdin=io.StringIO(json.dumps({"to": "5556", "text": text})))
         self.assertEqual((path, body), ("/api/sms/send", {"to": "5556", "text": text}))
 
+    def test_a_name_a_reminder_and_a_place_come_whole_from_stdin_too(self):
+        for args, doc, path in [
+            (["contacts"], {"q": "ג'ורג' \"הגדול\""}, "/api/contacts/find"),
+            (["remind"], {"at": "18:30", "text": "לקנות חלב\nוגם ג'ינס"}, "/api/reminders"),
+            (["navigate"], {"to": "רח' הרצל 5, תל אביב"}, "/api/navigate"),
+        ]:
+            _, got_path, body, _ = cli.plan(args, stdin=io.StringIO(json.dumps(doc)))
+            self.assertEqual((got_path, body), (path, doc), args)
+        # …and what is not those words, each a string, is usage — never half a body
+        for args, doc in [(["contacts"], {"q": ""}), (["contacts"], {"name": "x"}), (["remind"], {"at": "18:30"}),
+                          (["remind"], {"at": 1830, "text": "x"}), (["navigate"], {"to": None}), (["navigate"], ["x"])]:
+            with self.assertRaises(cli.Usage, msg=(args, doc)):
+                cli.plan(args, stdin=io.StringIO(json.dumps(doc)))
+
     def test_a_wrong_call_is_usage_and_nothing_is_planned(self):
         for args in ([], ["sms", "send", "5556"], ["call"], ["tap", "1"], ["tap", "a", "b"], ["key", "power"],
-                     ["open"], ["status", "now"], ["shell", "id"], ["calls", "many"]):
+                     ["open"], ["status", "now"], ["shell", "id"], ["calls", "many"],
+                     ["contacts"], ["location", "now"], ["remind", "+10m"], ["remind"], ["navigate"],
+                     ["reminder", "cancel"], ["reminder", "cancel", "x"], ["reminders", "all"]):
             with self.assertRaises(cli.Usage, msg=args):
                 cli.plan(args, stdin=io.StringIO("not json"))
         # a message from stdin is two strings: a null is never sent as the word «None»
@@ -240,6 +273,38 @@ class Say(unittest.TestCase):
         self.assertIn("סוללה 83% · בטעינה", lines[0])
         self.assertEqual(lines[1], "מותר: SMS, שליטה בטלפון")
         self.assertIn("שיחות", lines[2])
+        # the three rows of DGO-4374 are named too: a phone that does not say them has not given them
+        for name in ("אנשי קשר", "מיקום", "תזכורות"):
+            self.assertIn(name, lines[2])
+        lines = cli.say("status", {"allowed": {"contacts": True, "location": True, "reminders": True}})
+        self.assertEqual(lines[1], "מותר: אנשי קשר, מיקום, תזכורות")
+
+    def test_a_contact_is_its_name_its_label_and_its_number(self):
+        self.assertEqual(cli.say("contacts", {"contacts": [{"name": "אמא", "number": "0501234567", "label": "נייד"},
+                                                           {"name": "אמא של דני", "number": "030000027"}]}),
+                         ["אמא  נייד  0501234567", "אמא של דני  030000027"])
+        self.assertEqual(cli.say("contacts", {"contacts": []}), ["אין בטלפון איש קשר בשם הזה"])
+        self.assertIn("ויש עוד", cli.say("contacts", {"contacts": [{"name": "א", "number": "1"}], "more": True})[-1])
+
+    def test_the_place_is_two_numbers_its_accuracy_and_when(self):
+        line = cli.say("location", {"lat": 32.061712, "lon": 34.789634, "accuracy_m": 12.4, "at": 1798365600000})[0]
+        self.assertTrue(line.startswith("32.06171,34.78963  דיוק 12 מ׳  "), line)
+        self.assertNotIn("האחרון", line)
+        self.assertIn("לא של עכשיו", cli.say("location", {"lat": 1, "lon": 2, "at": 0, "stale": True})[0])
+        self.assertEqual(cli.say("location", {}), ["הטלפון ענה, אבל בלי מיקום"])
+
+    def test_a_reminder_says_its_number_and_the_phones_own_time(self):
+        self.assertEqual(cli.say("remind", {"id": 3, "when": "27/12 14:05", "exact": True}), ["תזכורת 3 נקבעה ל-27/12 14:05"])
+        self.assertIn("בערך", cli.say("remind", {"id": 3, "when": "27/12 14:05", "exact": False})[0])
+        self.assertEqual(cli.say("reminders", {"reminders": [{"id": 3, "when": "27/12 14:05", "text": "לקנות חלב"}]}),
+                         ["3  27/12 14:05  לקנות חלב"])
+        self.assertEqual(cli.say("reminders", {"reminders": []}), ["אין תזכורות ממתינות"])
+        self.assertEqual(cli.say("reminder.cancel", {"id": 3}), ["תזכורת 3 בוטלה"])
+
+    def test_a_navigation_says_where_and_in_which_app(self):
+        self.assertEqual(cli.say("navigate", {"to": "היכל מנורה מבטחים", "opened": "com.google.android.apps.maps"}),
+                         ["הניווט נפתח בטלפון: היכל מנורה מבטחים (com.google.android.apps.maps)"])
+        self.assertIn("שואל באיזה יישום", cli.say("navigate", {"to": "x", "choose": True})[0])
 
     def test_the_screenshot_is_saved_and_the_answer_loses_its_base64(self):
         png = b"\x89PNG\r\n\x1a\n" + bytes(64)
@@ -258,6 +323,70 @@ class Say(unittest.TestCase):
             {"text": "Network", "at": [0, 100, 1080, 300], "press": True}, {"label": "Search", "at": [10, 10, 30, 30], "edit": True}]})
         self.assertEqual(lines[1].strip(), "לחיץ [540,200]  Network")
         self.assertEqual(lines[2].strip(), "שדה [20,20]  Search")
+
+
+class Flow(unittest.TestCase):
+    def test_each_act_is_said_once_and_in_its_order(self):
+        a, b, c = ({"at": f"t{i}", "op": "tap", "who": "x", "ok": True} for i in range(3))
+        seen = set()
+        self.assertEqual(cli.fresh([b, a], seen), [a, b])
+        self.assertEqual(cli.fresh([c, b, a], seen), [c])
+        self.assertEqual(cli.fresh([c, b, a], seen), [])
+
+
+class Quick(unittest.TestCase):
+    """The one hop through the hub (DGO-4433)."""
+
+    @staticmethod
+    def hub(code=0, stdout="", seen=None):
+        def run(argv, **kw):
+            if seen is not None:
+                seen.append((argv, kw.get("input")))
+            body = json.dumps({"code": code, "stdout": stdout})
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"status": 200, "body": body}), "")
+        return run
+
+    def test_the_answer_is_the_doors_and_the_message_is_in_no_command_line(self):
+        seen = []
+        run = self.hub(stdout=json.dumps({"office": "owner-phone", "status": 403, "body": json.dumps({"code": "permission"})}), seen=seen)
+        got = cli.quick("", "/api/sms/send", {"to": "5556", "text": "סוד"}, "vps1", run=run)
+        self.assertEqual(got, (403, {"code": "permission"}, "owner-phone"))
+        argv, sent = seen[0]
+        self.assertNotIn("סוד", " ".join(argv))
+        order = json.loads(sent)
+        self.assertNotIn("סוד", order["command"])
+        self.assertEqual(json.loads(order["stdin"])["body"]["text"], "סוד")
+
+    def test_only_a_request_that_never_left_may_be_asked_again(self):
+        self.assertIsNone(cli.quick("", "/api/call", {"to": "1"}, "vps1", run=self.hub(98)))
+        for run in (self.hub(99), self.hub(0, "half an ans"),
+                    lambda argv, **kw: subprocess.CompletedProcess(argv, 3, "", "no link")):
+            with self.assertRaises(cli.Away):
+                cli.quick("", "/api/call", {"to": "1"}, "vps1", run=run)
+
+    def test_the_hub_asks_only_the_one_phone_its_registry_names_at_its_own_address(self):
+        def record(d, office, port, app="phone"):
+            with open(os.path.join(d, ".generated", "registry", f"remote.{office}.phone.json"), "w") as f:
+                json.dump({"app": app, "remote": {"office": office}, "door": {"base": f"http://phone.{office}:{port}"}}, f)
+
+        def asked(d, on):
+            # a `docker` that prints the request it was handed, in place of the container
+            env = {**os.environ, "PATH": d + os.pathsep + os.environ["PATH"]}
+            return subprocess.run([sys.executable, "-c", cli.ON_HUB, "c1", "x"], cwd=d, env=env, text=True, capture_output=True,
+                                  input=json.dumps({"on": on, "path": "/api/status", "body": None, "timeout": 5}))
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, ".generated", "registry"))
+            with open(os.path.join(d, "docker"), "w") as f:
+                f.write("#!/bin/sh\ncat\n")
+            os.chmod(os.path.join(d, "docker"), 0o755)
+            self.assertEqual(asked(d, "").returncode, 98)
+            record(d, "one", 9007)
+            record(d, "other", 9001, app="not-the-phone")
+            self.assertEqual(json.loads(asked(d, "").stdout)["url"], "http://phone.one:9007/api/status")
+            self.assertEqual(asked(d, "other").returncode, 98)
+            record(d, "two", 9009)
+            self.assertEqual((asked(d, "").returncode, asked(d, "").stdout), (98, ""))
+            self.assertEqual(json.loads(asked(d, "two").stdout)["url"], "http://phone.two:9009/api/status")
 
 
 if __name__ == "__main__":

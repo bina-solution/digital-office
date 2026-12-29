@@ -25,7 +25,7 @@ import (
 // _container_index() is None, so every app's runtime is "unknown" and its Started and Ready are Unknown
 // (DockerUnavailable), and the answer is the office's state file and its manifests, nothing else. On an
 // office with an engine the container answers it, as before: its index is live state this process
-// cannot see.
+// cannot see. An app that is switched on and answered by this core (here, answers) is running, 1 of 1, until it falls.
 //
 // What app.py would read otherwise than this does, or raise on (its 500 is Python's own wording), is
 // the container's — on the phone, the proxy's 502, never a guess: a readable .env (_repo_env reads it),
@@ -142,7 +142,7 @@ func (s *server) catalog() (*yamlish.Map, error) {
 		}
 		return ii < ij
 	})
-	installable, core := 0, 0
+	installable, core, running := 0, 0, 0
 	list := make([]any, len(apps))
 	for i, a := range apps {
 		list[i] = a
@@ -151,8 +151,11 @@ func (s *server) catalog() (*yamlish.Map, error) {
 		} else {
 			installable++
 		}
+		if st, _ := a.Get("state"); st == "running" {
+			running++
+		}
 	}
-	counts := object("total", len(apps), "installable", installable, "running", 0, "core", core)
+	counts := object("total", len(apps), "installable", installable, "running", running, "core", core)
 	return object("project", s.project, "counts", counts, "apps", list), nil
 }
 
@@ -497,6 +500,22 @@ func (s *server) entry(app *compiler.App, entries *yamlish.Map, gen int, pending
 	}
 	volumes := or(get(data, "volumes"), []any{})
 
+	// an app this core runs itself, or is: switched on, it answers here — asleep too, it is up at its next request —
+	// unless it fell, and then the reason is known
+	ours, fell := s.here != nil && s.here(app), ""
+	if s.answers != nil {
+		is, why := s.answers(aid)
+		ours, fell = ours || is, why
+	}
+	up := enabled && ours
+	state, running, total, health := "unknown", any(nil), len(services), "unknown"
+	switch {
+	case up && fell != "":
+		state, running, total, health = "stopped", 0, 1, "unhealthy"
+	case up:
+		state, running, total, health = "running", 1, 1, "none"
+	}
+
 	// the conditions, with no docker view: Resolved, Installed, then Unknown — or the archived four
 	var conds []any
 	c := func(typ, status, reason, message string) {
@@ -515,11 +534,20 @@ func (s *server) entry(app *compiler.App, entries *yamlish.Map, gen int, pending
 		} else {
 			c("Installed", "False", "NotInstalled", "")
 		}
-		c("Started", "Unknown", "DockerUnavailable", "")
-		c("Ready", "Unknown", "DockerUnavailable", "")
+		switch state {
+		case "running":
+			c("Started", "True", "AllContainersRunning", "1/1")
+			c("Ready", "True", "AllChecksPassed", "")
+		case "stopped":
+			c("Started", "False", "NoContainersRunning", "0/1")
+			c("Ready", "False", "Error", fell)
+		default:
+			c("Started", "Unknown", "DockerUnavailable", "")
+			c("Ready", "Unknown", "DockerUnavailable", "")
+		}
 	}
 
-	return object(
+	row := object(
 		"id", aid,
 		"name", or(get(title, "he"), get(title, "en"), aid),
 		"name_en", or(get(title, "en"), aid),
@@ -542,8 +570,15 @@ func (s *server) entry(app *compiler.App, entries *yamlish.Map, gen int, pending
 		"on_uninstall", onUninstall,
 		"volumes", volumes,
 		// **rt with no docker view
-		"state", "unknown", "running", nil, "total", len(services), "health", "unknown", "present", nil,
-	), nil
+		"state", state, "running", running, "total", total, "health", health, "present", nil,
+	)
+	// an app this core does not run, where no machine is or will be: it is listed, and the screen says what it waits
+	// for instead of offering a switch that cannot work (DGO-4049). Not said of the platform's own: a core service's
+	// work is this core's here (the sign-in, the edge, the alerts), under no app's name
+	if app.Root == "apps" && !ours && s.machine != nil && s.machine.None() {
+		row.Set("lacks", compiler.ContainerRuntime)
+	}
+	return row, nil
 }
 
 // stamp is _stamp(): a condition's lastTransitionTime, held while its status is unchanged — in this

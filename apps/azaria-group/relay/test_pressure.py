@@ -58,6 +58,24 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(self.found(16.0, 11.2), {})
 
 
+class SwapTests(unittest.TestCase):
+    """DGO-4518 (2026-12-27): a full swap beside free memory is no shortage, and the client is not told of one."""
+
+    def found(self, available_mb):
+        with tempfile.NamedTemporaryFile("w", suffix=".meminfo", delete=False) as f:
+            f.write("MemTotal: %d kB\nMemFree: 1 kB\nMemAvailable: %d kB\nSwapTotal: %d kB\nSwapFree: %d kB\n"
+                    % (7945 * 1024, available_mb * 1024, 4095 * 1024, 208 * 1024))
+        self.addCleanup(os.remove, f.name)
+        return relay_group.pressure(meminfo=f.name, disk="/nonexistent", code="en")
+
+    def test_a_full_swap_with_memory_free_is_not_said(self):
+        self.assertEqual(self.found(2955), {})                                   # the client's own numbers at that hour
+
+    def test_a_full_swap_with_memory_short_is_said(self):
+        self.assertEqual(set(self.found(1200)), {"swap"})
+        self.assertEqual(set(self.found(500)), {"swap", "memory"})
+
+
 class PressureTests(unittest.TestCase):
     def setUp(self):
         window = reports.shabbat_window(CLOCK)

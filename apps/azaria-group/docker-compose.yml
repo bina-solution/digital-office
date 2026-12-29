@@ -101,6 +101,10 @@ services:
       # per bot, so their messages go on this app's stream as `bot.update` for that line's own consumer (DGO-7). Empty:
       # no other chat's words reach the stream
       AZG_LINE_CHATS: ${AZG_LINE_CHATS:-}
+      # where the links in the group open (relay/commands.py own_console, DGO-4559): the console this office names for
+      # its people, else its own — a client's screens are not on the hub's console
+      CONSOLE_PUBLIC_URL: ${CONSOLE_PUBLIC_URL:-}
+      CONSOLE_BASE_URL: ${CONSOLE_BASE_URL:-}
       # this office's name in the herd: a new release's message opens ITS card, `/go/azaria-group.<office>/reports`,
       # on the hub's console and its own alike (relay/release_news.py, DGO-3510). Empty: the plain `azaria-group` tile
       DGO_OFFICE_ID: ${DGO_OFFICE_ID:-}

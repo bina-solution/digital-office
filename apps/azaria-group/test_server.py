@@ -156,6 +156,21 @@ class ReadTests(unittest.TestCase):
         out = server.desk_open(FakeRedis({server.REQUESTS: recs}))
         self.assertEqual([d["msg"] for d in out], [7, 9])
         self.assertEqual(out[1]["promise"], "עד מחר")
+        self.assertEqual([d["stopped"] for d in out], ["", ""], "nobody's carrier died: nothing reads stopped")
+
+    def test_a_request_whose_carrier_died_reads_stopped_unless_a_lane_holds_it(self):
+        """DGO-3646: its worker killed by the app's restart, the screen said «בעבודה» for hours."""
+        why = "its maker, session local_aed49b4a, stopped at 2026-12-17T23:07:34+00:00: killed mid-turn"
+        rec = {"chat_id": CHAT, "message_id": 5763, "state": "working", "at": "2026-12-18T00:14:00Z", "items": ["DGO-3643"],
+               "promises": [{"what": "worker local_aed49b4a carries it", "due": "2026-12-19T00:00:00Z",
+                             "ended": "2026-12-18T01:00:00Z", "ended_why": why, "kept": False}]}
+        r = FakeRedis({server.REQUESTS: {"%s:5763" % CHAT: json.dumps(rec)}})
+        self.assertEqual(server.desk_open(r)[0]["stopped"], why)
+        r.kv["dgo:desk:lanes"] = {"lane-1": json.dumps({"key": "%s:5763" % CHAT, "session": "local_x"})}
+        self.assertEqual(server.desk_open(r)[0]["stopped"], "", "a lane carries it: «בעבודה»")
+        odd = dict(rec, promises=["a promise written as words"] + rec["promises"])
+        r = FakeRedis({server.REQUESTS: {"%s:5763" % CHAT: json.dumps(odd)}})
+        self.assertEqual(len(server.desk_open(r)), 1, "one odd record never empties the panel (the second reader)")
 
     def test_status_grades_the_relays_own_state(self):
         import time

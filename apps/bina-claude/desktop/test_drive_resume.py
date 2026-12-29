@@ -30,6 +30,8 @@ os.environ["HOME"] = tempfile.mkdtemp()
 _loader = importlib.machinery.SourceFileLoader("drive", str(Path(__file__).with_name("drive")))
 drive = importlib.util.module_from_spec(importlib.util.spec_from_loader("drive", _loader))
 _loader.exec_module(drive)
+drive.held_by_start, drive.note_sent, drive.unsent = lambda: None, lambda pos: None, lambda: None   # (the hold on a start sent: test_drive_sent)
+drive.READY = False        # the steps one by one, as a start takes them where one question is not answered (test_drive_send_ready)
 ORIGINAL = {k: getattr(drive, k) for k in ("records", "delivered_link", "fill", "enter", "take_back", "restore_model",
                                              "choose_model", "choose_effort", "shown_session", "said", "transcript",
                                              "time", "OFFICE", "started", "hand_free", "model_name", "catalog",

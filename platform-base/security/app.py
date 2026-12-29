@@ -38,6 +38,7 @@ from fastapi.staticfiles import StaticFiles
 import access
 import certs
 import digest
+import english
 import netparse as np
 import tgbot
 from dockerapi import Docker, DockerError, container_addresses
@@ -314,8 +315,10 @@ def notify(title: str, body: str, level: str = "info", source_id: str = "", acti
     if actions:
         meta["actions"] = actions
     n = {"source": "security", "title": title, "body": body, "level": level, "source_id": source_id or title, "meta": meta}
-    if en:
-        n.update({k: v for k, v in zip(("title_en", "body_en"), en) if isinstance(v, str) and v.strip()})
+    # the twin given, else what the table knows (a sentence it does not know stays without one); a reason inside a given
+    # twin is Hebrew from its source (jails.py), and goes through the table too
+    twin = [english.english(v) if isinstance(v, str) else "" for v in (en or (title, body))]
+    n.update({k: v for k, v in zip(("title_en", "body_en"), twin) if v.strip() and (en or not english.HEBREW.search(v))})
     try:
         notices_q.put_nowait(n)
     except queue.Full:
@@ -493,15 +496,18 @@ def on_gate(ts: float, g: dict) -> None:
            [{"id": "allow", "label": "אשר ל-24 שעות", "label_en": "Allow for 24 hours", "op": "security.allow",
              "args": {"ip": ip, "hours": 24}}]
            + ban_answer(ip),
-           en=(f"Asking for approval to enter the office: {ip}",
-               f"{where_en}. Someone pressed «Ask for approval» on the address gate's card. If it is someone from the "
-               "office, approve the address for 24 hours."))
+           en=(f"Asking for approval to enter the DGO: {ip}",
+               f"{where_en}. Someone pressed «Ask for approval» on the address gate's card. If it is someone of "
+               "yours, approve the address for 24 hours."))
+    sent = None
     try:
-        BOT.send(f"🔑 בקשת אישור לשער הכתובות\n{ip}\n{where}",
-                 [[{"text": "✅ אשר ל-24 שעות", "callback_data": f"ok:{ip}"},
-                   {"text": "🚫 התעלם", "callback_data": f"no:{ip}"}]])
+        sent = BOT.send(f"🔑 בקשת אישור לשער הכתובות\n{ip}\n{where}",
+                        [[{"text": "✅ אשר ל-24 שעות", "callback_data": f"ok:{ip}"},
+                          {"text": "🚫 התעלם", "callback_data": f"no:{ip}"}]])
     except (tgbot.TgError, urllib.error.URLError, OSError, ValueError) as e:
         store.event("telegram", "warn", "שליחה לטלגרם נכשלה", str(e)[:200])
+    if not sent:
+        herd_ask(ip, where, "לחצו «בקש אישור» בכרטיס של שער הכתובות")   # no group here: a linked office's group
 
 
 def cursor(name):
@@ -597,7 +603,7 @@ def ingest_hits() -> None:
             notify(title, f"הכתובת {h['ip']} התחברה ללשכה ({h.get('app') or 'הלשכה'}) מ־{countries.name(cc)} ({cc}) — "
                           f"מדינה שלא נראתה קודם, וההתחברות הזו הצליחה.", "warning", f"country:{cc}",
                    en=(f"Sign-in from a new country: {countries.name_en(cc)}",          # the English twin (DGO-3313)
-                       f"The address {h['ip']} connected to the office ({h.get('app') or 'the office'}) from "
+                       f"The address {h['ip']} connected to the DGO ({h.get('app') or 'the DGO'}) from "
                        f"{countries.name_en(cc)} ({cc}) — a country not seen before, and this connection succeeded."))
     # An ADDRESS that got in for the first time (firsts.py, DGO-1329): one line with «חסום» — the owner answers it in
     # the group, and this office's own mode decides what a ban does. Only once Trust has read the sign-ins: the
@@ -632,8 +638,8 @@ def ingest_hits() -> None:
                             + (f", כמשתמש {who['user']}" if who.get("user") else "")
                             + " — כתובת שלא נכנסה לכאן קודם.")
                     # the English twin (DGO-3313)
-                    title_en = f"A new address got into the office: {ip}"
-                    body_en = ((f"Got into {h['app']}" if h.get("app") else "Got into the office")
+                    title_en = f"A new address got into the DGO: {ip}"
+                    body_en = ((f"Got into {h['app']}" if h.get("app") else "Got into the DGO")
                                + f" from the address {ip} ({where if where != 'מקום לא ידוע' else 'unknown place'})"
                                + (f", as the user {who['user']}" if who.get("user") else "")
                                + " — an address that has not come in here before.")
@@ -841,9 +847,9 @@ def _write_desired() -> None:
                 "שומרת לבד. היא תעלה שוב מעצמה עם הכניסה הבאה.")
         store.event("closed", "warn", title, body)
         notify(title, body, "warning", "closed:lapsed",
-               en=("The office's fence was taken down: nobody from outside could have passed it",   # the English twin (DGO-3313)
-                   "There was no successful sign-in in the last 30 days and no linked office, so the fence in the kernel "
-                   "came down and the office's sign-in guards it alone. It will come up again by itself with the next "
+               en=("The DGO's fence was taken down: nobody from outside could have passed it",   # the English twin (DGO-3313)
+                   "There was no successful sign-in in the last 30 days and no linked DGO, so the fence in the kernel "
+                   "came down and its own sign-in guards it alone. It will come up again by itself with the next "
                    "sign-in."))
     elif closed.get("on"):
         _LAPSE_SAID["v"] = False
@@ -991,33 +997,63 @@ def digest_tick() -> None:
     facts = digest_facts(24)                             # gathered once, said twice
     title, body = digest_say(facts)
     title_out, body_out = digest_say(facts, counted=True)
+    en = en_whole = None
     try:
         en = digest_say(facts, counted=True, lang="en")  # the English twin (DGO-3313): a fault in it never costs the notice
+        en_whole = digest_say(facts, lang="en")          # …and its whole one, kept for /api/report (DGO-15)
     except Exception as e:                               # noqa: BLE001
-        en = None
         print(f"security: the account's English twin was not made: {type(e).__name__}: {e}"[:300], flush=True)
     notify(title_out, body_out, "info", f"daily:{day}", en=en)  # sent first: keeping it must never cost the sending
     try:
-        BOT.send(f"🛡️ {title_out}\n{body_out}")    # the control group, when there is one
+        # the control group, when there is one — never through the group's lent bot: the group app's own «door-daily»
+        # report already brings this account there, so it would come twice
+        if not BOT.lent:
+            said = en if en and office_language() == "en" else (title_out, body_out)
+            BOT.send(f"🛡️ {said[0]}\n{said[1]}")
     except (tgbot.TgError, urllib.error.URLError, OSError, ValueError) as e:
         store.event("telegram", "warn", "שליחה לטלגרם נכשלה", str(e)[:200])
-    store.event("digest", "info", title, body)
+    store.event("digest", "info", *(en_whole if en_whole and office_language() == "en" else (title, body)))
     store.put_report(day, title, body, body_out)        # kept: /api/report, `dgo security report` (v040-118)
-    if en:
-        keep_report_en(day, *en)
+    if en or en_whole:
+        keep_report_en(day, (en or en_whole)[0], (en or ("", ""))[1], (en_whole or ("", ""))[1])
 
 
-def keep_report_en(day: str, title_en: str, counted_en: str) -> None:
+def keep_report_en(day: str, title_en: str, counted_en: str, body_en: str = "") -> None:
     """The English twin of a day's kept counted account (DGO-3313), beside the Hebrew one (store.report), so a resend
-    carries it too: one kv entry by day, kept for the days the report table still keeps."""
+    carries it too: one kv entry by day, kept for the days the report table still keeps. `body_en` — the whole English
+    account — is kept apart (DGO-15), so the counted twin's own shape does not change."""
     kept = store.get("report_en") or {}
     kept[day] = {"title": title_en, "counted": counted_en}
     days = set(store.report_days())
     store.put("report_en", {d: v for d, v in kept.items() if d in days})
+    if body_en:
+        whole = store.get("report_en_full") or {}
+        whole[day] = {"title": title_en, "body": body_en}
+        store.put("report_en_full", {d: v for d, v in whole.items() if d in days})
 
 
-def digest_now(hours: float, counted: bool = False) -> tuple:
-    return digest_say(digest_facts(hours), counted=counted)
+def office_language() -> str:
+    """The office's declared language, read from the compiled locale artifact (`.generated/registry/locale.json`,
+    reconcile.py `language_artifact`); «he» when there is none or it names a language this app has no digest for."""
+    try:
+        with open(os.path.join(REGISTRY, "locale.json"), encoding="utf-8") as f:
+            code = str((json.load(f) or {}).get("active") or "").strip().lower()
+    except (OSError, ValueError, AttributeError):
+        return "he"
+    return code if code in ("he", "en") else "he"
+
+
+def in_office_words(v):
+    """`v` (a sentence, or a whole answer) in the office's language: as it is in Hebrew, through english.py in English."""
+    return english.walk(v) if office_language() == "en" else v
+
+
+store.words = in_office_words
+routers.language = office_language
+
+
+def digest_now(hours: float, counted: bool = False, lang: str = "") -> tuple:
+    return digest_say(digest_facts(hours, lang=lang), counted=counted, lang=(lang or "").strip().lower() or office_language())
 
 
 def digest_say(facts: dict, counted: bool = False, lang: str = "he") -> tuple:
@@ -1033,12 +1069,13 @@ def digest_say(facts: dict, counted: bool = False, lang: str = "he") -> tuple:
     return title, (f"{body}\n{line}" if line else body)
 
 
-def digest_facts(hours: float) -> dict:
+def digest_facts(hours: float, lang: str = "") -> dict:
+    lang = (lang or "").strip().lower() or office_language()
     def place(ip):
         g = geo.lookup(ip) or {}
         return g.get("cc") or "", g.get("city") or ""
     since = window(hours)
-    facts = digest.collect(store, since, np.is_public, place, lambda a: routers.title(a, ""),
+    facts = digest.collect(store, since, np.is_public, place, lambda a: routers.title(a, "", lang),
                            home=CLOSED_COUNTRIES, home_open=store.get("countries_open_at") or {}, home_of=home_of)
     facts["closed"] = closed_now()
     # the 0.4 chapters (v040-118): use by person and app (to the minute), and what the address gate said — by the
@@ -1073,7 +1110,7 @@ def digest_facts(hours: float) -> dict:
             a = agg.setdefault((r["office"] or "", r["app"] or ""), {"n": 0, "addrs": 0})
             a["n"] += int(r["n"] or 0)
             a["addrs"] += 1
-        public = [{"app": routers.title(app, office) or app, "kind": "public", "n": v["n"], "addrs": v["addrs"]}
+        public = [{"app": routers.title(app, office, lang) or app, "kind": "public", "n": v["n"], "addrs": v["addrs"]}
                   for (office, app), v in sorted(agg.items(), key=lambda kv: -kv[1]["n"])]
     health = {"החיישן": (HEALTH.get("sensor") or {}).get("ok"),
               "יומן הקצה": edge_tail.get("ok") if "edge" in TAILS else None,
@@ -1084,7 +1121,7 @@ def digest_facts(hours: float) -> dict:
         health["רשימת הגישה"] = ACCESS_HEALTH.get("ok")
         # a heartbeat seen and then gone stale is a fault (a broken mount, an old image); never seen is unknown
         health["שער הכתובות"] = True if gate_fresh else (False if loaded.get("at") else None)
-    facts.update(digest.chapters(store.usage(since), _host_app, gate,
+    facts.update(digest.chapters(store.usage(since), lambda h: _host_app(h, lang), gate,
                                  use_measured=store.get("use_seen") is not None and tail.get("ok") is not False
                                  and "auth" in TAILS,
                                  gate_measured=gate_fresh,
@@ -1125,7 +1162,7 @@ def certs_tick() -> None:
     shut80 = closed and not port80_open()
     why_closed = (" הלשכה סגורה לזרים ופורט 80 סגור בה, ולכן Let's Encrypt לא מגיעים אליה: הוא נפתח מעצמו רק כשהוא "
                   f"מפנה ל-https ותו לא (נמדד: {_PORT80['why']}), או לפי SECURITY_CLOSED_OPEN_PORTS." if shut80 else "")
-    why_closed_en = (" The office is closed to strangers and port 80 is shut, so Let's Encrypt cannot reach it: it opens by "
+    why_closed_en = (" The DGO is closed to strangers and port 80 is shut, so Let's Encrypt cannot reach it: it opens by "
                      f"itself only while it does nothing but redirect to https (measured: {_PORT80['why']}), or as "
                      "SECURITY_CLOSED_OPEN_PORTS says." if shut80 else "")
     for kind, host, what in tell:
@@ -1242,7 +1279,9 @@ def reverse_names() -> None:
 # ── an attempt from an address the office does not know: tell the owner, let him approve at once ───
 # Harvested from Exampleu's office (EXU-92, 0.4 v040-103). The bot and its control group are tgbot.py's.
 # Its token lives in «חיבורים ומפתחות» (slot TG_SLOT, this app's connections[]); SECURITY_TELEGRAM_TOKEN in
-# .env is the seed when the slot is empty. No token = no bot: nothing here reaches Telegram, and the
+# .env is the seed when the slot is empty. With neither, the office's group bot (its group app's) is LENT
+# to send the approvals and alerts into the group, and the group's relay hands back their taps (group_bot,
+# /callback; DGO-2619). No token and no lent bot = no bot: nothing here reaches Telegram, and the
 # owner's notices (and through them the office's group) carry what there is to say. What the control group
 # SAYS to the bot is not read here: Azaria in the group is v040-203, which moves receiving to the
 # Telegram app (one getUpdates reader per bot) — until then the bot hears taps, joins and /pair only.
@@ -1294,13 +1333,80 @@ def tg_token():
         TG_LEASE.update(at=time.time(), error="")
     except urllib.error.HTTPError as e:
         TG_LEASE.update(at=time.time(), error=f"חיבורים ומפתחות סירב: HTTP {e.code}")
-        env = {}
+        env, refused = {}, True
     except (urllib.error.URLError, OSError, ValueError):
         return None
+    else:
+        refused = False
     tok = (env.get("SECURITY_TELEGRAM_TOKEN") or "").strip()
     if tok:
         return tok, "connections"
-    return (TG_TOKEN_SEED, "env") if TG_TOKEN_SEED else ("", "")
+    if TG_TOKEN_SEED:
+        return TG_TOKEN_SEED, "env"
+    if refused:
+        # the plane refused the slot: as before for this app's own bot; never a switch to the group's on a refusal
+        return None if BOT.lent else ("", "")
+    lent = group_bot()
+    if lent is None:
+        # the group's app or the vault did not answer: a lent bot is kept; this app's own token, emptied from its
+        # slot, is let go as before
+        return None if BOT.lent else ("", "")
+    return lent or ("", "")
+
+
+#: the office's group app, as THAT app declares it (`contributes.env` in its app.json — this base app never names a
+#: layer-3 app, G9): its address, and its bot's token where the office keeps it in .env rather than in the vault. Its
+#: bot is LENT to this app while TG_SLOT is empty (tgbot.py, DGO-2619). Empty = the office has no group app.
+GROUP_APP_URL = os.environ.get("SECURITY_GROUP_APP_URL", "").strip().rstrip("/")
+GROUP_BOT_TOKEN_ENV = os.environ.get("SECURITY_GROUP_BOT_TOKEN", "").strip()
+GROUP_BOT_PROTOCOL = "telegram_bot"
+GROUP_BOT_LABEL = os.environ.get("TELEGRAM_BOT_LABEL") or "בוט טלגרם ראשי"
+
+
+def _get_json(url: str, timeout: float = 10):
+    headers = {"X-Conn-Container": _container_id()} if url.startswith(CONNECTIONS_URL) and _container_id() else {}
+    req = urllib.request.Request(url, headers=headers)          # the vault's grant log names this container
+    with urllib.request.urlopen(req, timeout=timeout) as r:                        # noqa: S310 — the office network
+        return json.loads(r.read() or b"{}")
+
+
+def group_bot():
+    """(token, tgbot.LENT, {"id", "title"}) — the bot of the office's group and its group, for this app to SEND with
+    while its own slot is empty; () when there is none to lend; None when the group's app or the vault did not answer
+    (a restart, a 5xx): the caller keeps what it has.
+
+    Lent only where the group is heard THROUGH that bot (`group.source: bot`): there the group's relay is the bot's one
+    reader and hands this app its taps (POST /callback). Heard through the owner's account, nobody would hand them
+    back, and a button nobody answers is worse than the owner's notices. The token is the one the relay takes: the
+    vault's «telegram_bot» row by its label, or the only one; else the office's .env (GROUP_BOT_TOKEN_ENV)."""
+    if not GROUP_APP_URL:
+        return ()
+    try:
+        group = (_get_json(GROUP_APP_URL + "/api/settings") or {}).get("group") or {}
+    except urllib.error.HTTPError as e:
+        return () if e.code < 500 else None
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    if group.get("source") != "bot" or not str(group.get("chat_id") or "").strip():
+        return ()
+    tok = ""
+    try:
+        rows = (_get_json(f"{CONNECTIONS_URL}/api/instances?protocol={GROUP_BOT_PROTOCOL}") or {}).get("instances") or []
+        rows = [r for r in rows if isinstance(r, dict) and r.get("protocol") == GROUP_BOT_PROTOCOL]
+        pick = next((r for r in rows if (r.get("label") or "").strip() == GROUP_BOT_LABEL), None) or \
+            (rows[0] if len(rows) == 1 else None)
+        if pick is not None:
+            secret = _get_json(f"{CONNECTIONS_URL}/api/instances/{pick['id']}/secret") or {}
+            tok = str((secret.get("secret") or {}).get("token") or "").strip()
+    except urllib.error.HTTPError as e:
+        if e.code >= 500:
+            return None
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    tok = tok or GROUP_BOT_TOKEN_ENV
+    if not tok:
+        return ()
+    return tok, tgbot.LENT, {"id": str(group["chat_id"]).strip(), "title": str(group.get("title") or "")}
 
 
 def tg_say(level: str, title: str, body: str = "", en=None) -> None:
@@ -1316,7 +1422,36 @@ def tg_say(level: str, title: str, body: str = "", en=None) -> None:
            en=en)
 
 
-BOT = tgbot.Bot(store, tg_token, TG_CHAT, tg_say)
+#: the office's Shabbat clock (scripts/shabbat.py, mounted read-only as the group's relay mounts it): while it says
+#: Shabbat, what this app says in the DGO's group through its lent bot goes out silent — the group's rule
+SHABBAT_CLOCK = os.environ.get("SECURITY_SHABBAT_CLOCK", "/opt/dgo/scripts/shabbat.py")
+_SHABBAT: dict = {}
+
+
+def in_shabbat() -> bool:
+    """Inside Shabbat by the office's clock; False where the clock is not mounted or cannot say (nothing is held)."""
+    if "window" not in _SHABBAT:
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("dgo_shabbat", SHABBAT_CLOCK)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _SHABBAT["window"] = mod.window
+        except Exception:                                  # noqa: BLE001 — no clock here: nothing is held
+            _SHABBAT["window"] = None
+    if _SHABBAT["window"] is None:
+        return False
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    try:
+        start, end = _SHABBAT["window"](now)[:2]
+        return start <= now < end
+    except Exception:                                      # noqa: BLE001 — a clock that cannot say is not Shabbat
+        return False
+
+
+BOT = tgbot.Bot(store, tg_token, TG_CHAT, tg_say, quiet=in_shabbat)
+BOT.words = in_office_words
 
 
 def allow_address(ip: str, note: str, who: str, seconds: float = APPROVE_SECONDS) -> float:
@@ -1415,20 +1550,25 @@ def attempts() -> None:
                               {"text": "🚫 התעלם", "callback_data": f"no:{ip}"}]])
         except (tgbot.TgError, urllib.error.URLError, OSError, ValueError) as e:
             store.event("telegram", "warn", "שליחה לטלגרם נכשלה", str(e)[:200])
+        if not sent:
+            herd_ask(ip, where, why)             # no group here: a linked office's group is asked (herd_post)
         if not sent and near:
             # the English twin (DGO-3313)
             where_en = " · ".join(x for x in (place.get("city"), countries.name_en(place["cc"]) if place.get("cc") else "",
                                               (place.get("org") or "")[:40]) if x) or "unknown place"
             notify(title, body, "warning", f"attempt:{ip}",
-                   en=(f"Someone is trying to connect to the office: {ip}",
-                       f"{where_en}. The office is closed to unknown addresses and did not answer. If it is you or "
-                       "someone from the office, approve."))
+                   en=(f"Someone is trying to connect to the DGO: {ip}",
+                       f"{where_en}. The DGO is closed to unknown addresses and did not answer. If it is you or "
+                       "someone of yours, approve."))
 
 
 def on_tap(verb: str, arg: str, by: str):
     """A tap in the control group: what the message says now, or None for a button we never sent. Only
     an address the bot itself asked about in the last ASKED_SECONDS counts (Exampleu's took any address a
-    modified client sent), and «אשר» opens it for APPROVE_SECONDS, not for ever."""
+    modified client sent), and «אשר» opens it for APPROVE_SECONDS, not for ever. «hok» / «hno» are a linked
+    office's request, put in this group by herd_post: their answer is kept for that office (herd_tap)."""
+    if verb in ("hok", "hno"):
+        return herd_tap(verb, arg, by)
     try:
         ip = str(ipaddress.ip_address(arg))
     except ValueError:
@@ -1455,6 +1595,173 @@ def telegram_poll() -> None:
             STOP.wait(10)
     except (tgbot.TgError, urllib.error.URLError, OSError, ValueError):
         STOP.wait(10)
+
+
+# ── an office with no group asks a linked office's group (DGO-2619): only READS cross the link ────────
+# vps1, the public hub, has no group app and so no bot to lend. Its approval requests are kept here and shown
+# (GET /api/herd/asks, empty while this office has a bot). A linked office whose bot works — the HP, through its
+# group's lent bot — reads them over the link (herd_post), puts each in ITS group with «אשר» / «התעלם», and keeps
+# what was pressed (herd_tap). The asking office reads those answers over the link (GET /api/herd/decisions: the
+# serving door stamps X-Dgo-Office, so each office reads only its own) and approves by its OWN act, and only an
+# address it asked about itself, after it asked (herd_decisions). Neither office writes the other's state (the
+# pairing contract's §9), and SECURITY_REMOTE_CONTROL is not touched. Two linked offices with a working bot would
+# each put the same request in their own group; the herd has one (the HP's).
+HERD_ASKS_MAX = 50           # requests kept for the herd, the newest
+HERD_POST_MAX = 10           # requests one pass puts into the group, at most
+CALLBACK_DATA_MAX = 64       # Telegram's limit on a button's data, in bytes
+#: the linked offices whose group may answer this office's requests (comma-separated office ids, as this office's
+#: registry names them); empty = any linked office that gives this office its security app. Either way an answer
+#: only lets the address see the sign-in page: whoever comes still signs in.
+HERD_APPROVERS = {o.strip().lower() for o in os.environ.get("SECURITY_HERD_APPROVERS", "").split(",") if o.strip()}
+HERD_LOCK = threading.Lock()  # herd_asks and herd_dec:* are read, changed and written back by more than one thread
+
+
+def _canon_ip(ip: str) -> str:
+    try:
+        return str(ipaddress.ip_address(str(ip)))
+    except ValueError:
+        return str(ip)
+
+
+def herd_ask(ip: str, where: str, why: str) -> None:
+    """A request this office could not put to a group of its own: kept for a linked office's group. Each request
+    has an id of its own, which the answering office echoes back: an answer is matched to THIS request by it,
+    never by comparing two offices' clocks. An office with a bot (whose send failed) keeps none."""
+    import secrets
+    if BOT.ready():
+        return
+    ip, now = _canon_ip(ip), time.time()
+    with HERD_LOCK:
+        asks = {k: v for k, v in (store.get("herd_asks") or {}).items() if now - float(v.get("at") or 0) < ASKED_SECONDS}
+        asks[ip] = {"ip": ip, "id": secrets.token_hex(6), "where": " ".join(str(where).split())[:120],
+                    "why": " ".join(str(why).split())[:160], "at": now}
+        for old in sorted(asks, key=lambda k: asks[k]["at"])[:-HERD_ASKS_MAX]:
+            asks.pop(old)
+        store.put("herd_asks", asks)
+
+
+def _herd_label(office: str) -> str:
+    return str((herd.offices().get(office) or {}).get("label") or office)
+
+
+def herd_post() -> None:
+    """This office's bot works: every linked office's open requests (their GET /api/herd/asks) go into this
+    office's group, each once per request (a new request of the same address after an answer is a new message)."""
+    if not BOT.ready():
+        return
+    now, n = time.time(), 0
+    for row in herd.each("security", "/api/herd/asks"):
+        data = row.get("data") if row.get("ok") else None
+        asks = data.get("asks") if isinstance(data, dict) else None
+        if not isinstance(asks, list):
+            continue                                       # not answered, an older office (404), or not this shape
+        office = str(row["office"]).lower()
+        for a in asks[-HERD_ASKS_MAX:]:
+            if not isinstance(a, dict):
+                continue
+            try:
+                ip = str(ipaddress.ip_address(str(a.get("ip") or "")))
+            except ValueError:
+                continue
+            ask_id = str(a.get("id") or "")[:24]
+            if not ask_id:
+                continue
+            key = f"herd_posted:{office}:{ip}"
+            if (store.get(key) or {}).get("id") == ask_id:
+                continue                                   # this request is in the group already
+            ok, no = f"hok:{office}:{ip}", f"hno:{office}:{ip}"
+            if len((tgbot.SEC + ok).encode()) > CALLBACK_DATA_MAX:
+                store.event("telegram", "warn", f"בקשת אישור מ{row['label']} לא נשלחה לקבוצה: {ip}",
+                            "שם הלשכה והכתובת ארוכים מהמקום שטלגרם נותן לכפתור")
+                store.put(key, {"id": ask_id, "posted": 0})
+                continue
+            if n >= HERD_POST_MAX:
+                return
+            where = " ".join(str(a.get("where") or "").split())[:120]
+            why = " ".join(str(a.get("why") or "").split())[:160]
+            try:
+                sent = BOT.send(f"🔑 בקשת אישור לשער הכתובות · {row['label']}\n{ip}\n{where}\n{why}".rstrip(),
+                                [[{"text": "✅ אשר ל-24 שעות", "callback_data": ok},
+                                  {"text": "🚫 התעלם", "callback_data": no}]])
+            except (tgbot.TgError, urllib.error.URLError, OSError, ValueError) as e:
+                store.event("telegram", "warn", "שליחה לטלגרם נכשלה", str(e)[:200])
+                return
+            if sent:
+                n += 1
+                store.put(key, {"id": ask_id, "posted": now})
+                store.event("gate", "info", f"בקשת אישור מ{row['label']} נשלחה לקבוצה: {ip}", where, ip)
+
+
+def herd_tap(verb: str, arg: str, by: str):
+    """«אשר» / «התעלם» on a linked office's request: kept for that office to read (GET /api/herd/decisions) —
+    nothing of that office is written from here. Only a request this office put in its group counts."""
+    office, _, ip = str(arg).partition(":")
+    office = office.lower()
+    try:
+        ip = str(ipaddress.ip_address(ip))
+    except ValueError:
+        return None
+    now = time.time()
+    posted = store.get(f"herd_posted:{office}:{ip}") or {}
+    if now - float(posted.get("posted") or 0) > ASKED_SECONDS:
+        return None
+    with HERD_LOCK:
+        decs = {k: v for k, v in (store.get(f"herd_dec:{office}") or {}).items()
+                if now - float(v.get("at") or 0) < ASKED_SECONDS}
+        # the request's own id goes back with the answer: the asking office matches it, never a time of this clock
+        decs[ip] = {"ip": ip, "id": posted.get("id") or "", "verb": "ok" if verb == "hok" else "no", "by": by[:60],
+                    "at": now}
+        store.put(f"herd_dec:{office}", decs)
+    label = _herd_label(office)
+    store.event("rule", "info", f"{'אושרה' if verb == 'hok' else 'לא אושרה'} {ip} · {label}", f"בקבוצה, על ידי {by}", ip)
+    if verb == "hok":
+        return f"✅ אושר על ידי {by} — {ip} יוכל להיכנס בעוד דקה, ל-24 שעות · {label}"
+    return f"🚫 {by} לא אישר — לא נשאל עליו שוב החודש · {label}"
+
+
+def herd_decisions() -> None:
+    """This office asked a linked office's group: its answers (that office's GET /api/herd/decisions, about this
+    office alone) are read, and an «אשר» approves the address HERE — only an address this office asked about, and
+    only an answer given after it asked."""
+    if not store.get("herd_asks"):
+        return
+    for row in herd.each("security", "/api/herd/decisions"):
+        if HERD_APPROVERS and str(row.get("office") or "").lower() not in HERD_APPROVERS:
+            continue                                       # not an office this one lets answer it
+        data = row.get("data") if row.get("ok") else None
+        decs = data.get("decisions") if isinstance(data, dict) else None
+        if not isinstance(decs, list):
+            continue
+        for d in decs:
+            if not isinstance(d, dict):
+                continue
+            ip = _canon_ip(d.get("ip") or "")
+            with HERD_LOCK:
+                asks = store.get("herd_asks") or {}
+                a = asks.get(ip)
+                # this request's own id, echoed back: an answer to an earlier request (or to none) is not this one's
+                if not a or not a.get("id") or str(d.get("id") or "") != a["id"]:
+                    continue
+                if time.time() - float(store.get(f"tried:{ip}", 0) or 0) > ASKED_SECONDS:
+                    continue
+                if d.get("verb") not in ("ok", "no"):
+                    continue
+                asks.pop(ip, None)
+                store.put("herd_asks", asks)
+            by = " ".join(str(d.get("by") or "?").split())[:60]
+            if d.get("verb") == "ok":
+                allow_address(ip, f"אושר בקבוצה של {row['label']} על ידי {by}", "telegram")
+            else:
+                store.put(f"tg_no:{ip}", time.time())
+                store.event("attempt", "info", f"{ip} לא אושר", f"בקבוצה של {row['label']}, על ידי {by}", ip)
+
+
+def herd_tick() -> None:
+    for step in (herd_post, herd_decisions):                # one that breaks never keeps the other from its pass
+        try:
+            step()
+        except Exception as e:                             # noqa: BLE001
+            store.event("fault", "error", f"{step.__name__}: {type(e).__name__}", str(e)[:400])
 
 
 def loop(name: str, every: float, fn) -> None:
@@ -1559,12 +1866,23 @@ def boot() -> None:
     loop("attempts", 20, attempts)
     loop("telegram", 1, telegram_poll)
     loop("telegram-token", 60, BOT.refresh)
+    loop("herd-asks", 30, herd_tick)           # a linked office's requests into this group, and its answers back
     loop("digest", 300, digest_tick)
     loop("certs", 600, certs_tick)           # a full pass every CERT_EVERY; an unanswered one again in 10 minutes
 
 
 # ── HTTP ─────────────────────────────────────────────────────────────────────────────────────────
-app = FastAPI(title="security", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+class Said(JSONResponse):
+    """Every answer of this app, in the office's language: in an English one its Hebrew sentences — a ban's reason, a
+    kept event, a refusal — go out through the table of english.py (DGO-3868). A Hebrew office's answers are untouched."""
+
+    def render(self, content) -> bytes:
+        return super().render(in_office_words(content))
+
+
+app = FastAPI(title="security", docs_url=None, redoc_url=None, openapi_url=None, default_response_class=Said)
 
 
 @app.on_event("startup")
@@ -2305,10 +2623,11 @@ def access_get():
             "devices_since": doc.get("devices_since") or 0, "days": days, "readiness": access_readiness()}
 
 
-def _host_app(host: str) -> str:
-    """The app a host is, as the owner knows it: its first label through the routers' titles."""
+def _host_app(host: str, lang: str = "he") -> str:
+    """The app a host is, as the owner knows it: its first label through the routers' titles (in the
+    office's language, `lang`: the manifest's name_en where it declares one — DGO-15)."""
     label = (host or "").split(":")[0].split(".")[0]
-    return routers.title(label, "") or label
+    return routers.title(label, "", lang) or label
 
 
 @app.get("/api/usage")
@@ -2325,7 +2644,7 @@ def usage_get(day: str = "", hours: float = 0):
         since, until = start.timestamp(), (start + _dt.timedelta(days=1)).timestamp()
     else:
         since, until = window(hours or 24), time.time()
-    rows = [{**r, "app": _host_app(r["host"])} for r in store.usage(since, until)]
+    rows = [{**r, "app": _host_app(r["host"], office_language())} for r in store.usage(since, until)]
     people = sorted({r["user"] for r in rows})
     return {"since": since, "until": until, "people": len(people), "minutes": sum(r["minutes"] for r in rows),
             "rows": rows}
@@ -2480,19 +2799,21 @@ async def access_mode_put(req: Request):
 
 
 @app.get("/api/digest")
-def digest_get(hours: float = 24, counted: int = 0):
+def digest_get(hours: float = 24, counted: int = 0, lang: str = ""):
     """The account the owner gets once a day (digest_tick), for any window, now; `counted=1` is the
-    version that leaves the office."""
-    title, body = digest_now(hours, counted=bool(counted))
-    return {"title": title, "body": body, "at": f"{DIGEST_HOUR:02d}:{DIGEST_MINUTE:02d}", "tz": DIGEST_TZ,
-            "sent": store.get("digest_day")}
+    version that leaves the office. `lang` (`en`|`he`) overrides the office's compiled language (DGO-15)."""
+    title, body = digest_now(hours, counted=bool(counted), lang=lang)
+    # in the language asked for already: never through Said
+    return JSONResponse({"title": title, "body": body, "at": f"{DIGEST_HOUR:02d}:{DIGEST_MINUTE:02d}", "tz": DIGEST_TZ,
+                         "sent": store.get("digest_day")})
 
 
 @app.get("/api/report")
-def report_get(day: str = "", counted: int = 0):
+def report_get(day: str = "", counted: int = 0, lang: str = ""):
     """The account of a day as it was made and sent (kept 400 days, v040-118); with no `day`, the days kept. A day
     with no account kept (the office was down at the hour, or the day has not reached it) says so — it is not made
-    up afterwards: `/api/digest` makes one for any window, now."""
+    up afterwards: `/api/digest` makes one for any window, now. `lang` (`en`|`he`) picks the language of the kept
+    account; the office's compiled language by default (DGO-15)."""
     if not day:
         return {"days": store.report_days(), "at": f"{DIGEST_HOUR:02d}:{DIGEST_MINUTE:02d}", "tz": DIGEST_TZ}
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
@@ -2502,9 +2823,22 @@ def report_get(day: str = "", counted: int = 0):
         raise HTTPException(404, {"error": "no-report", "message": f"אין דוח שמור ל-{day}: הלשכה לא הייתה למעלה בשעה "
                                   f"{DIGEST_HOUR:02d}:{DIGEST_MINUTE:02d}, או שהיום עוד לא הגיע אליה."})
     whole = r["body"] is not None and not counted
-    return {"day": r["day"], "at": r["at"], "title": r["title"], "counted": not whole,
-            "body": r["body"] if whole else r["counted"],
-            **({} if whole or counted else {"note": "הדוח המלא נשמר 35 יום; זה הדוח הסופר."})}
+    code = (lang or "").strip().lower() or office_language()
+    title, body = r["title"], (r["body"] if whole else r["counted"])
+    if code == "en":
+        en = (store.get("report_en") or {}).get(day) or {}
+        full = (store.get("report_en_full") or {}).get(day) or {}
+        if en:
+            title = en.get("title") or title
+            if whole and full.get("body"):
+                body = full["body"]
+            else:
+                body = en.get("counted") or r["counted"]
+                whole = False          # this day has no whole English account kept: its counted twin is what there is
+    note = ("The full report is kept for 35 days; this is the counted one." if code == "en"
+            else "הדוח המלא נשמר 35 יום; זה הדוח הסופר.")
+    return JSONResponse({"day": r["day"], "at": r["at"], "title": title, "counted": not whole,
+                         "body": body, **({} if whole or counted else {"note": note})})
 
 
 @app.post("/api/report/resend")
@@ -2520,7 +2854,10 @@ async def report_resend(req: Request):
     notify(r["title"], r["counted"], "info", f"daily:{day}:again:{int(time.time())}",
            en=(en["title"], en.get("counted") or "") if en.get("title") else None)
     try:
-        BOT.send(f"🛡️ {r['title']}\n{r['counted']}")
+        if not BOT.lent:                          # the group's lent bot: its «door-daily» carries the account (digest_tick)
+            english_office = en.get("title") and office_language() == "en"
+            BOT.send(f"🛡️ {en['title']}\n{en.get('counted') or ''}" if english_office
+                     else f"🛡️ {r['title']}\n{r['counted']}")
     except (tgbot.TgError, urllib.error.URLError, OSError, ValueError) as e:
         store.event("telegram", "warn", "שליחה לטלגרם נכשלה", str(e)[:200])
     store.event("digest", "info", f"הדוח של {day} נשלח שוב", f"על ידי {actor(req)}")
@@ -2531,13 +2868,21 @@ async def report_resend(req: Request):
 def telegram_get():
     """The bot and its control group (tgbot.py): is there a token and where from, which bot, which group
     and who added it, groups waiting for their pairing code, and what is wrong — never the token."""
-    return {**BOT.health(), "slot": TG_SLOT, "lease_error": TG_LEASE["error"]}
+    return {**BOT.health(), "slot": TG_SLOT, "lease_error": TG_LEASE["error"],
+            "herd_asks": len(store.get("herd_asks") or {})}      # requests waiting for a linked office's group
 
 
 @app.post("/api/telegram/pair")
 def telegram_pair(req: Request):
     """A pairing code for the control group (tgbot.Bot.pair_code): said in the group as `/pair <code>`."""
     guard_write(req)
+    if BOT.lent:
+        TG_LEASE["at"] = 0.0                      # a slot filled a moment ago is this app's own bot now, before the code
+        BOT.refresh()
+    if BOT.lent:
+        raise HTTPException(409, {"error": "lent", "message": f"בקשות האישור יוצאות לקבוצה «{BOT.lent.get('title') or BOT.lent['id']}» "
+                                  "דרך הבוט של הקבוצה; אין מה לצמד. בוט משלה: ממלאים את המשבצת "
+                                  f"{TG_SLOT} ומבקשים קוד שוב."})
     if TG_CHAT:
         raise HTTPException(409, {"error": "pinned", "message": "SECURITY_TELEGRAM_CHAT קובע את הקבוצה; אין מה לצמד."})
     if not BOT.me:
@@ -2548,11 +2893,64 @@ def telegram_pair(req: Request):
     return {"code": code, "minutes": tgbot.PAIR_TTL // 60, "bot": BOT.me.get("username") or ""}
 
 
+@app.post("/callback")
+async def telegram_callback(req: Request):
+    """A tap on one of this app's buttons in the DGO's group, handed on by the group's relay — the lent bot's one
+    reader (botsource.py forwards a callback_query whose data starts with «sec:», and nothing else). The callback_query
+    as Telegram gave it; acted on by tgbot.Bot.tap only while the bot is lent, only in the group, and only once
+    Telegram took the tap's answer. → {"ok", "why"}: why it was not acted on, "" when it was."""
+    guard_write(req)
+    try:
+        cq = await req.json()
+    except ValueError:
+        raise HTTPException(400, {"error": "json", "message": "גוף הבקשה הוא callback_query של טלגרם (JSON)"})
+    if not isinstance(cq, dict):
+        raise HTTPException(400, {"error": "json", "message": "גוף הבקשה הוא callback_query של טלגרם (JSON)"})
+    try:
+        # Telegram is asked up to twice, 15 s each: on a worker thread, never on the loop every other request waits on
+        from starlette.concurrency import run_in_threadpool
+        why = await run_in_threadpool(BOT.tap, cq, on_tap)
+    except (tgbot.TgError, urllib.error.URLError, OSError, ValueError) as e:
+        store.event("telegram", "warn", "לחיצה בקבוצה לא הושלמה", str(e)[:200])
+        raise HTTPException(502, {"error": "telegram", "message": str(e)[:200]})
+    if why and why not in ("not-ours",):
+        store.event("telegram", "info", "לחיצה בקבוצה לא נלקחה", why)
+    return {"ok": not why, "why": why}
+
+
+# as kept, never through Said: the group it goes to speaks ITS office's language, not this one's
+@app.get("/api/herd/asks", response_class=JSONResponse)
+def herd_asks_get(req: Request):
+    """This office's approval requests for a linked office's group to put to its people (herd_post) — while this
+    office has no bot of its own; with one it asks nobody. A read: a linked office takes it over the link."""
+    if BOT.ready():
+        return {"office": OFFICE, "asks": []}
+    office = (req.headers.get("x-dgo-office") or "").strip().lower()
+    if HERD_APPROVERS and office not in HERD_APPROVERS:
+        return {"office": OFFICE, "asks": []}             # only to an office this one lets answer it
+    now = time.time()
+    asks = [a for a in (store.get("herd_asks") or {}).values() if now - float(a.get("at") or 0) < ASKED_SECONDS]
+    return {"office": OFFICE, "asks": sorted(asks, key=lambda a: a["at"])}
+
+
+@app.get("/api/herd/decisions", response_class=JSONResponse)
+def herd_decisions_get(req: Request):
+    """What this office's group answered to a linked office's requests (herd_tap) — to THAT office alone: the one
+    the serving door stamped (X-Dgo-Office). A caller that did not come over a link has no office, and no answers."""
+    office = (req.headers.get("x-dgo-office") or "").strip().lower()
+    if not office:
+        return {"office": OFFICE, "decisions": []}
+    now = time.time()
+    decs = [d for d in (store.get(f"herd_dec:{office}") or {}).values() if now - float(d.get("at") or 0) < ASKED_SECONDS]
+    return {"office": OFFICE, "decisions": decs}
+
+
 @app.get("/api/certs")
 def certs_get():
     """The HTTPS certificate of each public address as the edge presents it (certs_tick, every 6 hours):
     {at, hosts: [{host, ok, until | why}], line} — `line` is what the daily account says about them."""
-    return {**(store.get("certs") or {"at": 0, "hosts": []}), "line": certs_line(), "warn_days": CERT_WARN_DAYS}
+    return {**(store.get("certs") or {"at": 0, "hosts": []}), "line": certs_line_en() if office_language() == "en" else certs_line(),
+            "warn_days": CERT_WARN_DAYS}
 
 
 @app.get("/api/network")
@@ -2609,7 +3007,13 @@ def herd_view(hours: float = 24):
 
 @app.get("/api/events")
 def events(hours: float = 168, limit: int = 300):
-    return {"rows": store.q("SELECT * FROM event WHERE ts>=? ORDER BY ts DESC LIMIT ?", (window(hours), max(1, min(limit, 2000))))}
+    rows = store.q("SELECT * FROM event WHERE ts>=? ORDER BY ts DESC LIMIT ?", (window(hours), max(1, min(limit, 2000))))
+    if office_language() == "en":
+        # a day's account kept in Hebrew (before DGO-3868): its whole English twin, where the day has one
+        twins = store.get("report_en_full") or {}
+        rows = [{**r, "detail": (twins.get(_local(r["ts"], "%Y-%m-%d")) or {}).get("body") or r["detail"]}
+                if r["kind"] == "digest" and str(r["title"]).startswith("סיכום הכניסה ללשכה") else r for r in rows]
+    return {"rows": rows}
 
 
 @app.get("/timeline/spans")
@@ -2648,11 +3052,11 @@ def page(path: str):
     which moves the path into its hash. Declared last, so every API answers first; an unknown
     `api/…` stays a JSON 404."""
     if path.startswith(("api/", "static/")):
-        return JSONResponse({"error": "not-found", "message": "לא נמצא"}, status_code=404)
+        return Said({"error": "not-found", "message": "לא נמצא"}, status_code=404)
     return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-store"})
 
 
 @app.exception_handler(HTTPException)
 async def _http_error(_req: Request, exc: HTTPException):
     detail = exc.detail if isinstance(exc.detail, dict) else {"error": "error", "message": str(exc.detail)}
-    return JSONResponse(detail, status_code=exc.status_code)
+    return Said(detail, status_code=exc.status_code)

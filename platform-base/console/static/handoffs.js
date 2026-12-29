@@ -11,7 +11,9 @@
  * the app's `handoffs` declaration). Asked every few seconds while the page is in view:
  *
  *   · a hand-off `needed` FOR a tile the person can see → he is brought to the screen that needs him,
- *     once per episode — a person who walks away from it is not pulled back;
+ *     once per episode — a person who walks away from it is not pulled back, and one who came to the tile
+ *     after it was asked stays where he went (DGO-4408: a link to a work item opened the browser instead,
+ *     for half an hour after an agent had asked for a sign-in);
  *   · that episode `done` while he is still there → back to the app that asked;
  *   · `failed` → back as well, and the sentence that says why, on top (a card he closes) — so a
  *     failure is never only a log line while he watches a spinner.
@@ -35,6 +37,8 @@
  */
 (function () {
   "use strict";
+  // the DGO's language, read when a sentence is said (shell-lang.js `t`); Hebrew without it
+  const L = (he, en) => (typeof window !== "undefined" && typeof window.t === "function" ? window.t(he, en) : he);
 
   const KEEP = 20;                         // episodes remembered as handled (only the ids)
   // The person is to see the browser within 5 s of his press (DGO-1336): the record is written in ~1 s,
@@ -45,20 +49,24 @@
   // A failure nobody was switched for is said only while it is news: a tab opened later, on another device,
   // must not greet the person with an old attempt's card.
   const SAY_FRESH_S = 120;
+  // …and a hand-off asked before he came to the tile is not his press. Asked this lately, it is: a press may
+  // load the page again, or open the tile in a new tab.
+  const TAKE_FRESH_S = 30;
 
   // view(here) — where the person is, as the shell says it: {front, seen, addressed}, or older forms.
   //   front     — the tile he works in: the address's on the phone, the focused window's on the desktop
   //   seen      — every tile in view (front first; on the desktop every other open window)
+  //   since     — {tile: seconds he has had it in view} (`start` counts them)
   //   addressed — the tile the address names (where «back» may keep the inner route he pressed from)
   // An array is [front, …seen] and a string is the one tile in front; both mean addressed = front.
   function view(here) {
     if (here && typeof here === "object" && !Array.isArray(here)) {
       const front = typeof here.front === "string" ? here.front : "";
       const seen = [front].concat(Array.isArray(here.seen) ? here.seen : []).filter((x) => typeof x === "string");
-      return { front, seen, addressed: typeof here.addressed === "string" ? here.addressed : front };
+      return { front, seen, addressed: typeof here.addressed === "string" ? here.addressed : front, since: here.since || {} };
     }
     const seen = (Array.isArray(here) ? here : [here]).filter((x) => typeof x === "string");
-    return { front: seen[0] || "", seen, addressed: seen[0] || "" };
+    return { front: seen[0] || "", seen, addressed: seen[0] || "", since: {} };
   }
 
   // decide(list, here, hash, memory) → { action, memory, ended }
@@ -72,6 +80,8 @@
   function decide(list, here, hash, memory) {
     const v = view(here);
     const inView = (id) => !!id && v.seen.includes(id);
+    // was it asked while its tile was in his view? An age nobody knows counts as now, as it always did
+    const his = (h) => !(Number(h.age) > Math.max(TAKE_FRESH_S, Number(v.since[h.for]) || 0));
     // where «back» goes: the address he pressed from when it names the asking tile, else that tile itself
     const backTo = (h) => (v.addressed === h.for ? hash : "#/m/" + h.for);
     const acted = (memory && Array.isArray(memory.acted) ? memory.acted : []).slice(-KEEP);
@@ -101,7 +111,7 @@
       // reader of DGO-1434). The old trip ends quietly (`replaced`), and he is taken to the new one.
       // …never while he is working IN the browser for this trip: that is not a forgotten errand
       if (h.state === "needed" && v.front !== trip.at) {
-        const other = items.find((x) => x.state === "needed" && x.at && x.slug && !acted.includes(x.id) && inView(x.for) &&
+        const other = items.find((x) => x.state === "needed" && x.at && x.slug && !acted.includes(x.id) && inView(x.for) && his(x) &&
                                         !(x.at === trip.at && x.slug === trip.slug && x.for === trip.for));
         if (other) {
           const was = trip;
@@ -126,6 +136,7 @@
     for (const h of items) {
       if (!inView(h.for) || acted.includes(h.id)) continue;
       if (h.state === "needed" && h.at && h.slug) {
+        if (!his(h)) continue;
         acted.push(h.id);
         trip = { id: h.id, at: h.at, slug: h.slug, for: h.for, from: backTo(h), sentence: String(h.sentence || "") };
         return keep({ go: "#/m/" + h.at + "/handoff/" + h.slug });
@@ -172,9 +183,9 @@
     el.className = "modal-ov handoff-said"; el.setAttribute("role", "alertdialog"); el.setAttribute("aria-live", "assertive");
     const card = document.createElement("div"); card.className = "modal";
     const head = document.createElement("div"); head.className = "modal-h";
-    const title = document.createElement("h3"); title.textContent = "לא הושלם";
+    const title = document.createElement("h3"); title.textContent = L("לא הושלם", "Not completed");
     const text = document.createElement("span"); text.textContent = sentence;
-    const ok = document.createElement("button"); ok.className = "btn"; ok.type = "button"; ok.textContent = "הבדוגמה";
+    const ok = document.createElement("button"); ok.className = "btn"; ok.type = "button"; ok.textContent = L("הבדוגמה", "Got it");
     ok.onclick = () => el.remove();
     head.appendChild(title); card.append(head, text, ok); el.appendChild(card);
     document.body.appendChild(el);
@@ -189,6 +200,14 @@
     // the desktop's hand-off (desktop.js), while the desktop is up; null in the classic shell and on the phone
     const desk = () => (window.BinaDesktop && BinaDesktop.isOn() && BinaDesktop.handoff ? BinaDesktop.handoff : null);
     const where = () => { try { return view(here()); } catch (e) { return view(""); } };
+    // since when each tile is in his view; one he left, or a page he left, starts again
+    let came = {};
+    function watched() {
+      const v = where(), now = Date.now(), kept = {}, since = {};
+      for (const id of v.seen) if (id) { kept[id] = came[id] || now; since[id] = (now - kept[id]) / 1000; }
+      came = kept;
+      return { ...v, since };
+    }
 
     function tell(text) {
       const D = desk();
@@ -210,7 +229,7 @@
       if (D) D.end({ at: t.at, for: t.for, back: !!back, from: t.from, how });
       else if (back && t.from && location.hash !== t.from) location.hash = t.from;
       syncBar();
-      if (back && how === "done") tell("הושלם בדפדפן הלשכה · חזרה ל" + nameOf(t.for));
+      if (back && how === "done") tell(L("הושלם בדפדפן הלשכה · חזרה ל", "Done in the DGO's browser · back to ") + nameOf(t.for));
     }
     // the person ends it himself: «ביטול» on the desktop's band, the browser's window closed, the phone's way
     // back. He is taken back to the app; the errand itself is the app's (a press there starts a new one).
@@ -246,10 +265,10 @@
       const name = nameOf(t.for);
       const btn = bar.querySelector(".handoff-back-btn");
       btn.querySelector("span").textContent = name;
-      btn.title = "חזרה ל" + name;
+      btn.title = L("חזרה ל", "Back to ") + name;
       btn.setAttribute("aria-label", btn.title);
       const pill = bar.querySelector(".pill");
-      pill.textContent = "עבור " + name;
+      pill.textContent = L("עבור ", "For ") + name;
       pill.title = t.sentence || "";
     }
 
@@ -257,10 +276,11 @@
       if (busy || document.hidden) return;
       busy = true;
       try {
+        const seen = watched();
         const r = await fetch("/api/handoffs", { cache: "no-store", redirect: "manual" });
         if (!r.ok) return;
         const list = ((await r.json()) || {}).handoffs || [];
-        const out = decide(list, where(), location.hash, memory);
+        const out = decide(list, { ...where(), since: seen.since }, location.hash, memory);
         memory = out.memory; save(memory);
         const a = out.action;
         // the old trip's end first: a trip REPLACED by another app's ask gives its windows back before the
@@ -278,7 +298,7 @@
     if (window.BinaDesktop && BinaDesktop.handoff) BinaDesktop.handoff.onCancel(cancel);
     window.addEventListener("hashchange", syncBar);
     setInterval(tick, EVERY_MS);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) came = {}; else tick(); });
     tick();
   }
 

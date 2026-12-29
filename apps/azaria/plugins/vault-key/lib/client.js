@@ -66,6 +66,18 @@ window.__ModuleLoader__.load({
         ref: "OPENROUTER_API_KEY",
         connections: [{ id: "openrouter-key", title: "OpenRouter API key" }],
       },
+      // Bina Net: the office's own account with Bina, and the models Bina serves (DGO-4390)
+      "bina-net": {
+        ref: "BINA_NET_API_KEY",
+        connections: [{ id: "bina-net-key", title: "Bina Net API key" }],
+      },
+      // Google Gemini: route id «google-gemini», catalog «google» — the key the owner connected on Examplex while the
+      // Models page offered him no vault secret to pick for it (msg 6453, DGO-3866; the row's own id, as
+      // apps/azaria/tools/cloud-routes.mjs names it)
+      "google-gemini": {
+        ref: "GEMINI_API_KEY",
+        connections: [{ id: "gemini-key", title: "Google Gemini API key" }],
+      },
     };
 
     /** The settings namespaces the Models page draws provider cards for. */

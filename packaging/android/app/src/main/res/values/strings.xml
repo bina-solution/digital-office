@@ -21,24 +21,100 @@
     <string name="status">מצב</string>
     <!-- the console -->
     <string name="no_download">את הקובץ הזה אי אפשר להוריד מכאן</string>
+    <string name="download_kept">הקובץ נשמר: %1$s</string>
     <string name="webview_old_title">רכיב התצוגה של הטלפון ישן</string>
     <string name="webview_old">הלשכה לא תיפתח ברכיב התצוגה של הטלפון הזה (‎Android System WebView %1$s‎). עדכן אותו בחנות ופתח שוב.</string>
     <string name="webview_failed">הדף של הלשכה לא נטען ברכיב התצוגה של הטלפון הזה (‎Android System WebView %1$s‎). עדכון שלו בחנות פותר את זה בדרך כלל.</string>
     <string name="webview_update">עדכון</string>
     <string name="webview_continue">להמשיך בכל זאת</string>
+    <!-- a page under the phone's console host (a linked office's app, or a tile of the phone's own) asks for the
+         camera or the microphone (DGO-4247) -->
+    <string name="media_ask_title">יישום מבקש גישה</string>
+    <string name="media_ask_mic">לתת ל־\u200E%1$s\u200E את המיקרופון של הטלפון?</string>
+    <string name="media_ask_camera">לתת ל־\u200E%1$s\u200E את המצלמה של הטלפון?</string>
+    <string name="media_ask_both">לתת ל־\u200E%1$s\u200E את המצלמה ואת המיקרופון של הטלפון?</string>
+    <string name="media_allow">לתת</string>
+    <string name="media_deny">לא</string>
     <string name="webview_no_store">אין בטלפון חנות או דפדפן שיפתחו את העדכון</string>
     <!-- «הטלפון» (DGO-3686): what the owner gives his office of this phone (PhoneActivity), and the accessibility
          service's own name and words in the system's settings (PhoneControl) -->
     <string name="phone_title">הטלפון</string>
-    <string name="phone_lead">הלשכה שבטלפון יכולה להפעיל את הטלפון עצמו בשבילך: לשלוח הודעה, לחייג, לפתוח יישום ולהראות את המסך. היא עושה רק את מה שאתה נותן כאן, רק למי שמורשה להשתמש בלשכה שלך, וכל פעולה נרשמת ביומן של «הטלפון».</string>
+    <string name="phone_lead">הלשכה שבטלפון יכולה להפעיל את הטלפון עצמו בשבילך: לשלוח הודעה, לחייג, לפתוח יישום ולהראות את המסך, למצוא איש קשר, לדעת איפה הטלפון, להזכיר ולפתוח ניווט. היא עושה רק את מה שאתה נותן כאן, רק למי שמורשה להשתמש בלשכה שלך, וכל פעולה נרשמת ביומן של «הטלפון».</string>
     <string name="phone_sms">הודעות SMS</string>
     <string name="phone_sms_desc">לשלוח הודעה מהמספר שלך ולקרוא את ההודעות האחרונות.</string>
     <string name="phone_calls">שיחות</string>
     <string name="phone_calls_desc">לחייג, לנתק, ולקרוא את יומן השיחות.</string>
     <string name="phone_control">שליטה בטלפון</string>
     <string name="phone_control_desc">לפתוח יישומים, לצלם את המסך, לקרוא מה שכתוב עליו, להקיש ולגלול.</string>
-    <string name="phone_control_about">הלשכה הדיגיטלית מפעילה את הטלפון כשמבקשים ממנה: פותחת יישום, מצלמת את המסך, קוראת מה שכתוב עליו, מקישה וגוללת. היא פועלת רק לפי בקשה של מי שמורשה בלשכה שלך, וכל בקשה נרשמת ביומן של «הטלפון». כשהמתג כבוי, שום דבר מזה לא נעשה.</string>
+    <string name="phone_control_about">הלשכה הדיגיטלית מפעילה את הטלפון כשמבקשים ממנה: פותחת יישום, מצלמת את המסך, קוראת מה שכתוב עליו, מקישה וגוללת. כשעזריה עובד על המסך רואים אותו ואת מה שהוא עושה, ונגיעה במסך עוצרת אותו. היא פועלת רק לפי בקשה של מי שמורשה בלשכה שלך, וכל בקשה נרשמת ביומן של «הטלפון». כשהמתג כבוי, שום דבר מזה לא נעשה.</string>
     <string name="phone_give">לאשר</string>
     <string name="phone_given">מאושר</string>
     <string name="phone_foot">אנדרואיד שואל אותך בעצמו על כל אחד מהם. לביטול: הקשה על «מאושר» פותחת את ההגדרות של היישום, ושם מבטלים.</string>
+    <!-- Azaria by voice (DGO-4180): the phone's assistant (AssistActivity, AzariaVoice), «היי עזריה» (WakeService),
+         and their rows on «הטלפון» (PhoneActivity) -->
+    <string name="voice_title">עזריה בקול</string>
+    <string name="voice_lead">לחיצה ארוכה על כפתור ההפעלה, או «היי עזריה», פותחת את עזריה מעל מה שעל המסך, והוא מקשיב. מדברים אליו, כותבים לו או מצלמים לו, והוא עונה ופועל שם, באותה שיחה שביישום שלו.</string>
+    <string name="assistant_row">עזריה כעוזר של הטלפון</string>
+    <string name="assistant_desc">במקום Gemini. אנדרואיד מאפשר לבחור את העוזר רק במסך שלו: «אפליקציית עוזר דיגיטלי» ← «הלשכה הדיגיטלית». בסמסונג אחר כך: הגדרות ← תכונות מתקדמות ← המקש הצדדי ← לחיצה ארוכה ← «הפעלת עוזר דיגיטלי».</string>
+    <string name="assistant_set">להגדרות</string>
+    <string name="assistant_held">עזריה</string>
+    <string name="wake_row">«היי עזריה»</string>
+    <string name="wake_desc">הטלפון מקשיב למילים ופותח את עזריה. הכול נשמע בטלפון עצמו: שום קול לא נשמר ולא נשלח. בזמן ההקשבה יש הודעה קבועה וסימן מיקרופון של אנדרואיד. השבב החסכוני שמקשיב ל«Hey Google» כשהמסך כבוי שמור ליישומי המערכת של הטלפון, אז כאן המעבד מקשיב, וזה עולה סוללה.</string>
+    <string name="wake_cost">נמדד בטלפון הזה: ‎%1$s%%‎ ממעבד אחד בזמן ההקשבה. זוהה עד עכשיו: ‎%2$d‎.</string>
+    <string name="wake_battery">כדי שאנדרואיד לא יעצור את ההקשבה: לאשר ליישום «ללא הגבלה» בסוללה.</string>
+    <string name="wake_turn_on">להפעיל</string>
+    <string name="wake_is_on">פועל</string>
+    <string name="wake_stopped">המתג דולק אבל ההקשבה נעצרה (הפעלה מחדש של הטלפון). הקשה על «להפעיל» מחזירה אותה.</string>
+    <string name="own_row">הקול שלך</string>
+    <string name="own_desc">שלוש הקלטות שלך של «היי עזריה» עוזרות לטלפון לזהות דווקא אותך. הן נשמרות רק בטלפון.</string>
+    <string name="own_count">‎%1$d‎ הקלטות שמורות</string>
+    <string name="own_forget">למחוק אותן</string>
+    <string name="own_record">להקליט</string>
+    <string name="own_say">עכשיו: «היי עזריה»</string>
+    <string name="own_kept">נשמרה. עוד הקלטה משפרת עוד.</string>
+    <string name="own_too_little">לא נשמע קול ברור. עוד פעם, קרוב יותר לטלפון.</string>
+    <!-- Azaria's sheet (AssistActivity): the one line it says itself, before the console's bar is up to say the rest
+         (DGO-4357 — the conversation's own words are the bar's, platform-base/console/static/azaria-bubble.js) -->
+    <string name="assist_opening">עזריה נפתח…</string>
+    <string name="assist_unlock">קודם פותחים את הנעילה: עזריה פועל בשמך.</string>
+    <string name="assist_starting">הלשכה בטלפון עולה…</string>
+    <!-- …and what it says when it waits for him (AssistActivity.stuck, DGO-4506): the sheet stays, the app never opens by itself -->
+    <string name="assist_no_answer">הלשכה בטלפון לא עלתה.</string>
+    <string name="assist_late">עזריה לא נפתח כרגע.</string>
+    <string name="assist_none">עזריה עוד לא מחובר לטלפון הזה.</string>
+    <string name="assist_signin">צריך להיכנס ללשכה פעם אחת בטלפון הזה.</string>
+    <string name="assist_no_page">אנדרואיד מעדכן את רכיב הדפדפן. מנסים שוב בעוד רגע.</string>
+    <string name="assist_retry">לנסות שוב</string>
+    <string name="assist_enter">כניסה</string>
+    <string name="assist_open_app">פתיחת הלשכה</string>
+    <!-- «היי עזריה»'s notifications (WakeService) -->
+    <string name="wake_channel">«היי עזריה»</string>
+    <string name="wake_notice">מקשיב ל«היי עזריה»</string>
+    <string name="wake_notice_text">הכול נשמע בטלפון עצמו. הקשה פותחת את ההגדרות.</string>
+    <string name="wake_off">כיבוי</string>
+    <string name="wake_heard_channel">«היי עזריה» נשמע</string>
+    <string name="wake_heard">עזריה מקשיב: הקשה כאן</string>
+    <string name="wake_back">«היי עזריה» נעצר: הקשה מחזירה אותו</string>
+    <!-- the assistant's name in the system's settings (AzariaVoice) -->
+    <string name="voice_service">עזריה</string>
+    <!-- What Azaria at a press needs of the phone (DGO-4374): three more rows on «הטלפון» (PhoneActivity) -->
+    <string name="phone_contacts">אנשי קשר</string>
+    <string name="phone_contacts_desc">למצוא מספר של איש קשר לפי השם שלו, למשל «תתקשר לאמא».</string>
+    <string name="phone_location">מיקום</string>
+    <string name="phone_location_desc">לדעת איפה הטלפון עכשיו, למשל «מוסך קרוב». הלשכה שואלת גם כשהיישום לא פתוח על המסך, ולכן אחרי האישור הראשון אנדרואיד מבקש לבחור «כל הזמן».</string>
+    <string name="phone_location_more">להשלים</string>
+    <string name="phone_location_always">נשאר שלב אחד: לבחור «כל הזמן» במסך של אנדרואיד. בלי זה הלשכה יודעת איפה הטלפון רק כשעזריה פתוח על המסך.</string>
+    <string name="phone_reminders">תזכורות</string>
+    <string name="phone_reminders_desc">להציג תזכורת בטלפון בשעה שביקשת, בצליל של התראה, גם בלי רשת.</string>
+    <!-- a reminder as it rings (Reminders): the channel's name in the system's settings, and the notification's title -->
+    <string name="remind_channel">תזכורות</string>
+    <string name="remind_channel_desc">תזכורות שביקשת מעזריה. הן מופיעות בטלפון בשעה שנקבעה, בצליל של התראה.</string>
+    <string name="remind_title">תזכורת</string>
+    <string name="remind_title_late">תזכורת מ-%1$s</string>
+    <!-- approval in place (Confirm): the owner's tap, over Azaria's sheet, before a call or a message -->
+    <string name="confirm_call">לחייג?</string>
+    <string name="confirm_sms">לשלוח את ההודעה?</string>
+    <string name="confirm_yes">אישור</string>
+    <string name="confirm_no">ביטול</string>
+    <string name="confirm_wait">בלי אישור בתוך 30 שניות, הפעולה לא מתבצעת.</string>
 </resources>

@@ -1,0 +1,41 @@
+{
+ "description": "RDAP bootstrap file for Domain Name System registrations",
+ "publication": "2026-12-02T20:00:03Z",
+ "version": "1.0",
+ "services": [
+  [
+   [
+    "charity",
+    "foundation",
+    "gives",
+    "giving",
+    "ngo",
+    "ong",
+    "org",
+    "xn--c1avg",
+    "xn--i1b6b1a6a2e",
+    "xn--nqv7f",
+    "xn--nqv7fs00ema"
+   ],
+   [
+    "https://rdap.publicinterestregistry.org/rdap/"
+   ]
+  ],
+  [
+   [
+    "cloud"
+   ],
+   [
+    "https://rdap.registry.cloud/rdap/"
+   ]
+  ],
+  [
+   [
+    "com"
+   ],
+   [
+    "https://rdap.verisign.com/com/v1/"
+   ]
+  ]
+ ]
+}

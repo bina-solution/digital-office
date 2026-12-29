@@ -1,6 +1,8 @@
 """spans.py — this office's work items, as spans the ‏כל מקביל timeline can draw  (DGO-10)
 
     GET /timeline/spans?since=<unix_ms>   →   {"spans": [ … ]}
+    GET /search/items[?project=MEET|?skip=MEET][&offset=&limit=]   →   {"items": [ … ]}   every item kept, for
+        «חיפוש» (DGO-4127) and nobody else: its container's address (search_peer)
 
 WHY IT LIVES IN THE APP. ‏כל מקביל shows one picture of "who is doing what, when"; a service that knows
 WHEN something started and WHEN it ended beside the agent who did it belongs next to what it shows.
@@ -28,8 +30,11 @@ verify it: the state the item is in now.
 """
 from __future__ import annotations
 
+import html
 import json
 import os
+import re
+import socket
 import sys
 import threading
 import time
@@ -235,6 +240,7 @@ def build(since_ms: int | None) -> list | None:
     if projects is None:
         return None
     wanted = [p for p in projects if not DEFAULT_PROJECTS or p.get("identifier") in DEFAULT_PROJECTS]
+    _identifiers.update({p["id"]: p.get("identifier") or "" for p in wanted if p.get("id")})
     for proj in wanted:
         pid = proj["id"]
         # A read that could not happen makes the WHOLE build unusable, not just that project: measured
@@ -336,6 +342,106 @@ def tell_moves(prev: set | None, spans: list, pub=None, after: int = 0) -> int:
     return told
 
 
+# ── what «חיפוש» reads (DGO-4127) ───────────────────────────────────────────────────────────────────────────────────
+# The search app indexes every work item, not only the started and finished ones the timeline draws — and this file
+# already keeps every item of every project (`_kept`, read for the timeline), so the search reads THAT, never Plane
+# again: no request of its own reaches Plane's API. project-pln declares it in apps/project-pln/search.json (tasks,
+# and the meetings that are the MEET project's items); this answers it. Read-only, like everything on this port.
+_identifiers: dict = {}   # project id → its identifier (DGO, MEET…), as the last build read the projects
+_TAG = re.compile(r"<[^>]+>")
+SEARCH_TEXT_MAX = 6000    # what of a description the search gets: its start is what a person recognises
+
+
+def _text(it: dict) -> str:
+    d = it.get("description_stripped")
+    if not d:
+        d = html.unescape(_TAG.sub(" ", it.get("description_html") or ""))
+    return " ".join(str(d or "").split())[:SEARCH_TEXT_MAX]
+
+
+SEARCH_PAGE_MAX = 1000    # items in one answer: the search pages (offset, limit), so no answer is the whole estate
+#: who may read /search/items: the search's own container, by the address its service name resolves to on the network
+#: this one shares with it (descriptions and the MEET project's transcripts are an admins' record there)
+SEARCH_PEER = os.environ.get("PLANE_SEARCH_PEER", "search")
+_peer: dict = {"at": 0.0, "addrs": frozenset()}
+
+
+#: who may read /.well-known/calendar.json: the calendar's own container, in the same way (an item's name is its people's)
+CALENDAR_PEER = os.environ.get("PLANE_CALENDAR_PEER", "calendar")
+_calendar_peer: dict = {"at": 0.0, "addrs": frozenset()}
+
+
+def search_peer(name: str = "", seen: dict | None = None) -> frozenset:
+    """The search's address(es), re-read once a minute (15 s while none resolves). A name that answers with two
+    addresses of one family is not one container — another declared the name as its alias: then nobody reads (the
+    link door's rule, platform-base/forward-auth/signin.py `Link.addresses`). Loopback is this container itself."""
+    now, seen = time.monotonic(), _peer if seen is None else seen
+    if seen["at"] and 0 <= now - seen["at"] < (60 if seen["addrs"] else 15):
+        return seen["addrs"]
+    try:
+        got = {str(i[4][0]) for i in socket.getaddrinfo(name or SEARCH_PEER, None, proto=socket.IPPROTO_TCP)}
+    except OSError:
+        got = set()
+    v4 = {a for a in got if ":" not in a}
+    addrs = frozenset() if len(v4) > 1 or len(got - v4) > 1 else frozenset(got)
+    seen.update(at=now, addrs=addrs)
+    return addrs
+
+
+def search_items(only: str = "", skip: str = "", offset: int = 0, limit: int = SEARCH_PAGE_MAX) -> list:
+    """Every kept item as the search declares it (apps/project-pln/search.json): its key, its title, the start of its
+    description, its state, when it changed and the console route of its key — by key order, `limit` of them from
+    `offset`. `only`/`skip`: a project's identifier.
+
+    It goes through `cached` — the timeline's own way: a rebuild only when the pause after the last one allows it
+    (REBUILD_SPACING × its length, DGO-1340), one builder however many ask, NotReady before the first build. So the
+    search reads the items no fresher than the timeline does, and never adds a build of its own to Plane's load."""
+    cached(None)
+    chosen = []
+    for pid, k in list(_kept.items()):
+        ident = _identifiers.get(pid, "")
+        if not ident or (only and ident != only) or (skip and ident == skip):
+            continue
+        states = {st.get("id"): st.get("name", "") for st in (k.get("states") or [])}
+        for it in list(dict(k.get("items") or {}).values()):
+            if it.get("archived_at") or it.get("deleted_at") or it.get("sequence_id") is None:
+                continue
+            chosen.append((ident, int(it["sequence_id"]), it, states))
+    chosen.sort(key=lambda c: (c[0], c[1]))
+    out = []
+    for ident, seq, it, states in chosen[max(0, offset):max(0, offset) + max(1, min(limit, SEARCH_PAGE_MAX))]:
+        ref = f"{ident}-{seq}"
+        out.append({"ref": ref, "project": ident, "title": it.get("name") or "", "text": _text(it),
+                    "state": states.get(it.get("state"), ""), "at": it.get("updated_at") or "",
+                    "route": f"{WS}/browse/{ref}/"})
+    return out
+
+
+# ── what «יומן» reads (DGO-4175): the work items with a due date, whole days on that date ────────────────────────────
+def calendar() -> dict:
+    """The items that have a due date as a calendar (calendar.v1, apps/calendar/feeds.py): one whole day each, opening
+    the item's page. A cancelled or archived item is not there (an archived one goes at the next
+    whole read, as from the timeline); a finished one stays on its day, marked. From what the
+    timeline keeps, at its own pace, as the search's (search_items) — never a read of Plane of its own."""
+    cached(None)
+    events = []
+    for pid, k in list(_kept.items()):
+        ident = _identifiers.get(pid, "")
+        states = {st.get("id"): st for st in (k.get("states") or [])}
+        for it in list(dict(k.get("items") or {}).values()):
+            st = states.get(it.get("state")) or {}
+            if (not ident or not it.get("target_date") or it.get("archived_at") or it.get("deleted_at")
+                    or it.get("sequence_id") is None or st.get("group") == "cancelled"):
+                continue
+            ref = f"{ident}-{it['sequence_id']}"
+            done = "✓ " if st.get("group") == "completed" else ""
+            events.append({"key": ref, "title": f"{done}{' '.join(str(it.get('name') or ref).split())}"[:200],
+                           "start": str(it["target_date"])[:10], "all_day": True, "path": f"{WS}/browse/{ref}/",
+                           "notes": " · ".join(x for x in (ref, st.get("name", "")) if x)})
+    return {"schema": "calendar.v1", "he": "משימות", "en": "Tasks", "colour": "violet",
+            "events": sorted(events, key=lambda e: (e["start"], e["key"]))}
+
+
 class NotReady(Exception):
     """No snapshot yet — a first build is running, or the last one failed and the pause holds. Answered 503,
     never as an empty 200: the timeline takes its FIRST 200 as its seed and asks only for deltas after it, so an
@@ -395,6 +501,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):                                                # noqa: N802
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.rstrip("/") == "/search/items":
+            return self._search(urllib.parse.parse_qs(parsed.query))
+        if parsed.path == "/.well-known/calendar.json":
+            return self._calendar()
         if parsed.path.rstrip("/") not in ("/timeline/spans", ""):
             self.send_response(404)
             self.send_header("Content-Length", "0")
@@ -415,6 +525,48 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:                                       # noqa: BLE001
             body = json.dumps({"error": f"{type(e).__name__}: {e}"}).encode()
             self.send_response(500)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _calendar(self):
+        try:
+            if (self.client_address or ("",))[0] not in search_peer(CALENDAR_PEER, _calendar_peer):
+                raise PermissionError(f"only «יומן» reads this ({CALENDAR_PEER}'s address)")
+            got, code = calendar(), 200
+        except PermissionError as e:
+            got, code = {"error": str(e)}, 403
+        except NotReady as e:                         # 503, never an empty calendar: that would take every date out of it
+            got, code = {"error": str(e)}, 503
+        except Exception as e:                                       # noqa: BLE001
+            got, code = {"error": f"{type(e).__name__}: {e}"}, 500
+        body = json.dumps(got, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _search(self, q: dict):
+        try:
+            peer = (self.client_address or ("",))[0] if hasattr(self, "client_address") else ""
+            # the search's container and nobody else — not this container's own loopback either: Plane's own fetchers
+            # of a URL (a link's title, a webhook) run here, and the search never calls from here (second reader)
+            if peer not in search_peer():
+                raise PermissionError(f"only «חיפוש» reads this ({SEARCH_PEER}'s address)")
+            items = search_items((q.get("project") or [""])[0], (q.get("skip") or [""])[0],
+                                 int((q.get("offset") or ["0"])[0]), int((q.get("limit") or [str(SEARCH_PAGE_MAX)])[0]))
+            body, code = json.dumps({"items": items}, ensure_ascii=False).encode(), 200
+        except PermissionError as e:
+            body, code = json.dumps({"error": str(e)}).encode(), 403
+        except ValueError:
+            body, code = json.dumps({"error": "offset and limit are numbers"}).encode(), 400
+        except NotReady as e:
+            body, code = json.dumps({"error": str(e)}).encode(), 503
+        except Exception as e:                                       # noqa: BLE001
+            body, code = json.dumps({"error": f"{type(e).__name__}: {e}"}).encode(), 500
+        self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

@@ -55,6 +55,24 @@ FLOW_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,40}$")
 MAX_QUESTIONS = 5                                   # DGO-1183: pages with hundreds of «open questions» nobody had
 
 
+try:                                                # the DGO's language (DGO-3313): meet-start's own copy, beside this checkout
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "start"))
+    import kept_language
+except ImportError:
+    kept_language = None
+finally:
+    sys.path.pop(0)
+
+
+def said(he, en):
+    """What the page will say of this meeting, in the DGO's language."""
+    return en if kept_language and str(kept_language.declared()).lower().startswith("en") else he
+
+
+def some(n, he, one):
+    return f"{n} " + said(he, one if n == 1 else one + "s")
+
+
 def die(why):
     print(f"build_flow: {why}", file=sys.stderr)
     sys.exit(2)
@@ -161,7 +179,7 @@ def main(argv):
     # (`names: {"דובר 1": "שלמה"}`), because an algorithm must not invent somebody's name. A transcript
     # made before the diarizer has no labels, and then the analysis' own `speaker` is the fallback —
     # that is the line that used to make every speaker «שלמה».
-    speaker = str(an.get("speaker") or (an.get("who") or ["משתתף"])[0])
+    speaker = str(an.get("speaker") or (an.get("who") or [said("משתתף", "Participant")])[0])
     names = {str(k): str(v) for k, v in (an.get("names") or {}).items() if str(v).strip()}
     main_whisper = opts.get("main") == "whisper" and bool(wh)
     lines = (wh if main_whisper else he) or he or wh
@@ -170,6 +188,8 @@ def main(argv):
         label = line[3] or speaker
         if label not in labels:
             labels.append(label)
+    for label in labels:                            # a voice nobody named: the transcriber's «דובר 1», in the DGO's words
+        names.setdefault(label, re.sub(r"^דובר (\d+)$", lambda v: said(v.group(0), f"Speaker {v.group(1)}"), label))
     people = [names.get(label, label) for label in labels] or [speaker]
     colors = {}
     for i, name in enumerate(people):
@@ -238,7 +258,7 @@ def main(argv):
         except (KeyError, TypeError, ValueError):
             die(f"analysis.frames[{i}]: needs t")
     if video is not None:
-        docs.append({"title": "ההקלטה המקורית (בלי תמונה) · the original recording",
+        docs.append({"title": said("ההקלטה המקורית (בלי תמונה)", "The original recording (no picture)"),
                      "href": f"../../recordings/{session}/{os.path.basename(rec)}"})
     title = str(an.get("title") or room)
     used = ("whisper", "whisper") if main_whisper or not he else ("he", "he")    # the one the lines came from
@@ -247,12 +267,14 @@ def main(argv):
     data = {
         "meeting": {"id": room, "title": title, "duration": dur,
                     "subtitle": f"{started} · {', '.join(people[:8])}",
-                    "transcript_label": "תמלול מכונה במשרד (" + ("Whisper" if used[0] == "whisper" else "ivrit.ai") + ", לא נבדק)",
-                    "facts": [["סיכום", str(an.get("summary") or "")]] + ([["מודל התמלול", model]] if model else []),
+                    "transcript_label": (said("תמלול מכונה בלשכה (", "Machine transcript, made in the DGO (") + ("Whisper" if used[0] == "whisper" else "ivrit.ai")
+                                         + said(", לא נבדק)", ", not reviewed)")),
+                    "facts": [[said("סיכום", "Summary"), str(an.get("summary") or "")]]
+                             + ([[said("מודל התמלול", "Transcription model"), model]] if model else []),
                     "docs": docs},
         "colors": colors,
         "video": {"src": video or f"../../recordings/{session}/{os.path.basename(rec)}", "offset": 0, "duration": dur},
-        "audio": [{"id": "meet", "label": "הקלטת הפגישה", "src": None, "offset": 0, "duration": dur}],
+        "audio": [{"id": "meet", "label": said("הקלטת הפגישה", "Meeting recording"), "src": None, "offset": 0, "duration": dur}],
         "frames": frames, "screens": screens, "parallel": parallel, "floor": [], "presence": [], "turns": turns, "tail": tail, "captions": [],
         "topics": topics, "decisions": items(an.get("decisions"), "decisions", "D"), "tasks": tasks,
         "questions": questions, "likes": [], "insights": [], "moments": [],
@@ -261,7 +283,7 @@ def main(argv):
     words = sum(len(t["text"].split()) for t in turns)
     flow = {"room": room, "title": title, "started": started, "session": session, "length": dur, "who": people,
             "tags": list(an.get("tags") or []), "docs": docs,
-            "stages": {"best": {"state": "done", "detail": f"{len(turns)} שורות, {words} מילים"},
+            "stages": {"best": {"state": "done", "detail": f"{some(len(turns), 'שורות', 'line')}, {some(words, 'מילים', 'word')}"},
                        # «done» only when the transcript names voices; before the diarizer it was
                        # one name and no evidence (DGO-1627)
                        # «done» only when the transcript names more than one voice. The page's states
@@ -269,8 +291,9 @@ def main(argv):
                        # is the honest one while one voice is all the transcript has.
                        "speakers": {"state": "done" if len(labels) > 1 else "waiting",
                                     "detail": ", ".join(people) if people else "—"},
-                       "summary": {"state": "done", "detail": f"{len(topics)} נושאים · {len(data['decisions'])} החלטות · "
-                                                              f"{len(tasks)} משימות · {len(data['questions'])} שאלות"}}}
+                       "summary": {"state": "done", "detail": " · ".join((
+                           some(len(topics), "נושאים", "topic"), some(len(data["decisions"]), "החלטות", "decision"),
+                           some(len(tasks), "משימות", "task"), some(len(data["questions"]), "שאלות", "question")))}}}
     folder = os.path.join(os.path.dirname(rec), "flow")
     os.makedirs(folder, exist_ok=True)
     write_whole(os.path.join(folder, "data.js"),

@@ -3,7 +3,7 @@
   "title": { "he": "חשבונות", "en": "Accounts" },
   "summary": {
     "he": "החשבונות של הלשכה: לכל חשבון שם המשתמש, הישות שהוא — ושם כל הפרטים של האדם — ההרשאות, ודרכי הכניסה שלו",
-    "en": "The office's accounts: each one's user name, the entity it is — where everything about the person is kept — its permissions, and its ways in"
+    "en": "The DGO's accounts: each one's user name, the entity it is — where everything about the person is kept — its permissions, and its ways in"
   },
   "layer": 3,
   "accounts": {

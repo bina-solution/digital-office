@@ -1,24 +1,24 @@
 ---
-title: Ask Bina
-description: Give the office's agent, «Bina», a task and follow it, from the screen or from the terminal.
+title: Ask Azaria
+description: Give the office's agent, «Azaria», a task and follow it, from the screen or from the terminal.
 ---
 
 ## Why
 
-«Bina» (`azaria`) is the office's agent. It does not only answer: it acts in the apps that are on. Each app teaches it how to operate it, in its brief `AGENT.md`.
+«Azaria» (`azaria`) is the office's agent. It does not only answer: it acts in the apps that are on. Each app teaches it how to operate it, in its brief `AGENT.md`.
 
 ## Before you start
 
-- «Bina» is on. On a new install it is on.
-- You signed in as the owner. «Bina» is for administrators only.
-- A key for a language-model service, kept in «Connections». «Bina» knows three: DeepSeek, OpenAI and Anthropic. It is an outside service, and the key is yours.
+- «Azaria» is on. On a new install it is on.
+- You signed in as the owner. «Azaria» is for administrators only.
+- A key for a language-model service, kept in «Connections». «Azaria» knows three: DeepSeek, OpenAI and Anthropic. It is an outside service, and the key is yours.
 
 ## From the screen
 
 1. Open the «Azaria» tile in the centre, in the «Main» group.
 2. Write the request in your own words. For example: «Find me the file doc.pdf in Files».
 
-![«Bina» in the middle of a task, with the steps it takes](TODO-shot: azaria, a conversation with a request to find a file in «Files», demo office, desktop 1440x900, light and dark theme)
+![«Azaria» in the middle of a task, with the steps it takes](TODO-shot: azaria, a conversation with a request to find a file in «Files», demo office, desktop 1440x900, light and dark theme)
 
 ## From the terminal
 

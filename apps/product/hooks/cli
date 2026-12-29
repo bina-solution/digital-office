@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+#: product — every product of the organization, and in each everything there is to manage:  ./dgo product <verb> …
+#:
+#:   list [--json]                                           the products, each with its sections' meter
+#:   show <product> [<section>] [--json]                     a product's sections and every item, with its id and state
+#:   add <id> <name> [--en <name>] [--line <text>] [--json]  a new product, with its «base» section
+#:   section add <product> <name | kind> [--kind <id>] [--what <text>] [--json]
+#:                                                           a section: a declared kind («תמחור» = pricing) or a name of its own
+#:   item add <product> <section> <text> [--file <path> | --link <url> | --item <REF>] [--state live|draft|plan|missing] [--json]
+#:   item state <product> <section> <item id | words of its text> <live|draft|plan|missing> [--json]
+#:   items [--json]                                          every item of every product, flat (what «חיפוש» reads)
+#:   flow [-n N] [--once] [--json]                           what changed, the last 10 and then live
+#:
+#: --json: list → {organization, kinds, products[{id, name, counts, full, sections[{kind, name, as, n}]}], problems, orphans};
+#: show → the product {id, name, line, sections[{kind, name, what, counts, as, items[{id, t, k, s, ref, u, link}]}]};
+#: add/section add → the product; item add → {product, section, item}; item state → {product, section, item, was, changed}.
+#: Exit 0 answered · 1 refused (the line says why) · 2 usage · 3 «מוצרים» does not answer.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+case "${1:-}" in help|-h|--help|"") sed -n 's/^#: \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+if ! running "product-${DN}"; then
+  echo "[product] «מוצרים» does not run on this DGO — \`./dgo apps up product\`" >&2
+  exit 3
+fi
+dcx exec -T product python /app/cli.py "$@"

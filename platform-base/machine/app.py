@@ -1489,6 +1489,325 @@ def run_cleanup(action_id: str, dry_run: bool = False) -> dict[str, Any]:
     return {"action": action_id, "result": result, "generated_at": _iso_now()}
 
 
+# ── Storage: every byte of the disks, whose it is, and its cleanup (DGO-4071, DGO-4073) ───────────────────────────────
+# storage_index.py walks the disks as root (a process of its own, nice 19, the idle I/O class) and writes the index;
+# storage-rules.yaml says what every kind is and may have done to it; storage_apply.py plans and applies, measured on the
+# floor disk. A request reads the last index: it never waits for a walk (on the HP a full one is minutes).
+import uuid  # noqa: E402
+
+import storage_apply  # noqa: E402
+import storage_index  # noqa: E402
+from fastapi import Request  # noqa: E402
+
+STORAGE_DIR = Path(os.getenv("MACHINE_DATA_DIR", "/data/machine"))
+STORAGE_INDEX = STORAGE_DIR / "storage-index.json"
+STORAGE_HISTORY = STORAGE_DIR / "storage-history.jsonl"
+#: an index older than this is not acted on: what it says may have moved (the plan still reads it)
+STORAGE_APPLY_MAX_AGE_S = 26 * 3600
+_scan: dict[str, Any] = {"proc": None, "started": None, "full": False, "last_exit": None}
+_scan_lock = threading.Lock()
+_apply_state: dict[str, Any] = {"running": None}
+_apply_lock = threading.Lock()
+_index_cache: tuple[float, dict] | None = None
+
+
+def _storage_rules() -> "storage_index.Rules":
+    doc = storage_index.load_rules()
+    idx = _read_index() or {}
+    return storage_index.Rules(doc, storage_index.host_of(str(DEPLOYMENT_PATH)), idx.get("docker_root") or "/var/lib/docker")
+
+
+def _storage_allowed() -> set[str]:
+    return storage_index.Rules(storage_index.load_rules(), "/", "/").allowed(os.getenv("MACHINE_STORAGE_ACTIONS", ""))
+
+
+def _read_index() -> dict | None:
+    """The last index, read again only when its file changed."""
+    global _index_cache
+    try:
+        m = STORAGE_INDEX.stat().st_mtime
+    except OSError:
+        return None
+    if _index_cache is None or _index_cache[0] != m:
+        try:
+            _index_cache = (m, json.loads(STORAGE_INDEX.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return None
+    return _index_cache[1]
+
+
+def _scan_running() -> bool:
+    p = _scan.get("proc")
+    if p is not None and p.poll() is not None:
+        _scan["last_exit"], _scan["proc"] = p.returncode, None
+    return _scan.get("proc") is not None
+
+
+def _storage_scan(full: bool = False) -> bool:
+    """Start a pass (False when one is running). Its own process, at the lowest CPU and I/O priority there is."""
+    import sys
+    with _scan_lock:
+        if _scan_running():
+            return False
+        STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        cmd = ["nice", "-n", "19", "ionice", "-c3", sys.executable, str(APP_ROOT / "storage_index.py"),
+               "--out", str(STORAGE_INDEX), "--survey"] + (["--full"] if full else [])
+        log = open(STORAGE_DIR / "storage-scan.log", "ab")
+        _scan.update(proc=subprocess.Popen(cmd, stdout=log, stderr=log, cwd=str(APP_ROOT)), started=time.time(), full=full)
+        log.close()
+        return True
+
+
+def _storage_nightly() -> None:
+    """The nightly full pass at storage-rules' scan_hour (the machine's local hour), when the last full one is 20 h old;
+    a first pass five minutes after start when there is no index at all."""
+    time.sleep(300)
+    if _read_index() is None:
+        _storage_scan(full=True)
+    while True:
+        try:
+            rules = storage_index.load_rules()
+            hour = int((rules.get("settings") or {}).get("scan_hour", 3))
+            idx = _read_index() or {}
+            last_full = storage_index._ts(idx.get("last_full_at") or "") if idx else 0
+            if time.localtime().tm_hour == hour and time.time() - last_full > 20 * 3600:
+                _storage_scan(full=True)
+        except Exception:  # the loop outlives any one bad night
+            pass
+        time.sleep(600)
+
+
+@app.on_event("startup")
+async def _start_storage_nightly() -> None:
+    threading.Thread(target=_storage_nightly, daemon=True, name="storage-nightly").start()
+
+
+def _node_lean(n: dict) -> dict:
+    keep = ("id", "label", "path", "bytes", "kind", "owner", "in_use", "protected", "action", "gain", "last_touch",
+            "red", "withheld", "risk", "kept", "parent", "old_bytes", "volume", "tags", "worktree", "gain_estimated",
+            "measured_at", "live")
+    out = {k: n[k] for k in keep if k in n and n[k] not in (None, [], {})}
+    out["children"] = len(n.get("children") or [])
+    return out
+
+
+@app.get("/api/storage/index")
+def storage_index_api(nodes: int = 0) -> dict[str, Any]:
+    """The last index: the floor disk, every disk's bar by kind and what was not measured (with why), the cards, and the
+    first two levels of every disk. `?nodes=1` gives every node. Never waits for a walk."""
+    idx = _read_index()
+    scan = {"running": _scan_running(), "started": storage_index._iso(_scan.get("started")), "full": _scan.get("full"),
+            "last_exit": _scan.get("last_exit")}
+    if idx is None:
+        return {"generated_at": None, "scan": scan}
+    all_nodes = idx.get("nodes") or {}
+    out = {k: v for k, v in idx.items() if k != "nodes"}
+    out["scan"] = scan
+    if nodes:
+        out["nodes"] = {k: _node_lean(v) for k, v in all_nodes.items()}
+    else:
+        top: dict[str, dict] = {}
+        for d in idx.get("disks") or []:
+            dn = all_nodes.get(d.get("node") or "")
+            if not dn:
+                continue
+            top[dn["id"]] = {**_node_lean(dn), "children_ids": dn["children"]}
+            for c in dn["children"]:
+                cn = all_nodes.get(c)
+                if cn:
+                    top[c] = {**_node_lean(cn), "children_ids": cn["children"][:50]}
+        for r in idx.get("recommendations") or []:
+            for c in r.get("nodes") or []:
+                if c in all_nodes and c not in top:
+                    top[c] = _node_lean(all_nodes[c])
+        out["nodes"] = top
+    return out
+
+
+@app.get("/api/storage/node/{nid}")
+def storage_node(nid: str) -> dict[str, Any]:
+    """One node, the path up to its disk, and its children (largest first)."""
+    if not re.fullmatch(r"[0-9a-f]{12}", nid or ""):
+        raise HTTPException(status_code=400, detail="a node id is 12 hex characters")
+    idx = _read_index()
+    nodes = (idx or {}).get("nodes") or {}
+    n = nodes.get(nid)
+    if n is None:
+        raise HTTPException(status_code=404, detail="no such node in the last index")
+    up, p = [], n.get("parent")
+    while p and p in nodes and len(up) < 40:
+        up.append({"id": p, "label": nodes[p].get("label"), "bytes": nodes[p].get("bytes")})
+        p = nodes[p].get("parent")
+    return {"node": {**_node_lean(n), "self_bytes": n["bytes"] - sum(nodes[c]["bytes"] for c in n["children"] if c in nodes)},
+            "up": list(reversed(up)), "children": [_node_lean(nodes[c]) for c in n["children"] if c in nodes],
+            "generated_at": idx.get("generated_at")}
+
+
+@app.get("/api/storage/history")
+def storage_history(limit: int = 50) -> dict[str, Any]:
+    """The cleanups done, newest first (when, who, what, and what came back on the floor disk), and the one running."""
+    rows: list[dict] = []
+    try:
+        with STORAGE_HISTORY.open(encoding="utf-8") as f:
+            for line in f:
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    continue
+    except OSError:
+        pass
+    return {"running": _apply_state.get("running"), "history": list(reversed(rows))[:max(1, min(limit, 500))]}
+
+
+@app.post("/api/storage/scan")
+def storage_scan(full: int = 0) -> Response:
+    """Measure now. 202 when a pass started, 409 when one is running (its start is in the answer)."""
+    started = _storage_scan(full=bool(full))
+    body = {"started": started, "since": storage_index._iso(_scan.get("started")), "full": _scan.get("full")}
+    return Response(json.dumps(body), status_code=202 if started else 409, media_type="application/json")
+
+
+def _ids(body: dict | None) -> list[str]:
+    ids = (body or {}).get("nodes") or []
+    if not isinstance(ids, list) or len(ids) > 500 or not all(isinstance(i, str) and re.fullmatch(r"[0-9a-f]{12}", i)
+                                                             for i in ids):
+        # past 500 is refused, never cut: a selection cut short would be done in part, its rest silently not
+        raise HTTPException(status_code=400, detail='{"nodes": ["<12-hex node id>", …]} — at most 500')
+    return ids
+
+
+@app.post("/api/storage/plan")
+def storage_plan(body: dict | None = None) -> dict[str, Any]:
+    """What the selection frees (measured), its risk and what is kept, and the floor disk after — nothing is done."""
+    idx = _read_index()
+    if idx is None:
+        raise HTTPException(status_code=409, detail="no index yet — measure first (POST /api/storage/scan)")
+    return storage_apply.plan(idx, _ids(body), _storage_allowed())
+
+
+def _floor_free(idx: dict) -> int | None:
+    """The floor disk's free bytes now: C: through the bridge on WSL, else the floor's own mount."""
+    floor = (idx.get("floor") or {})
+    if floor.get("id") == "C":
+        st = storage_index.statvfs(str(HOST_ROOT / storage_index.WINDOWS_DRIVE))
+    else:
+        label = floor.get("label") or "/"
+        st = storage_index.statvfs(str(HOST_ROOT) + (label if label != "/" else ""))
+    return (st or {}).get("free")
+
+
+def _guest_trim(wait_s: float) -> dict | bool:
+    """Ask for a trim (data/power/fstrim.request) and wait until one ran: only then has a delete inside the DGO come back
+    to C:. Which side answered and its exit, or False when none did in time."""
+    t0 = time.time()
+    marks = storage_apply.trim_marks(POWER_DIR)       # before the request: a new answer is one that differs from these
+    try:
+        (POWER_DIR / "fstrim.request").write_text(_iso_now() + " storage apply\n")
+    except OSError:
+        return False
+    while time.time() - t0 < wait_s:
+        time.sleep(10)
+        got = storage_apply.trim_answer(POWER_DIR, marks)
+        if got:
+            return got
+    return False
+
+
+@app.post("/api/storage/apply")
+def storage_apply_api(request: Request, body: dict | None = None) -> Response:
+    """Do the selection: every node vetted, looked at again on the disk just before it goes, its action run, the floor
+    disk measured before and after (after the trim on WSL), one line in the history. 202 with the job; its progress and
+    result are in GET /api/storage/history. 403 when any node is refused — then nothing is done.
+
+    A linked office never reaches this directly: a request the link's door carried (`x-dgo-office`) is refused here,
+    and goes through the computers app of THIS office, which checks the door's signed identity and the herd
+    (DGO-4073; dgo-security.md §3.11)."""
+    if request.headers.get("x-dgo-office"):
+        raise HTTPException(status_code=403, detail="a linked office applies through this office's computers app, which "
+                                                    "checks who is asking — nothing was done")
+    idx = _read_index()
+    if idx is None:
+        raise HTTPException(status_code=409, detail="no index yet — measure first (POST /api/storage/scan)")
+    if time.time() - storage_index._ts(idx.get("generated_at") or "") > STORAGE_APPLY_MAX_AGE_S:
+        raise HTTPException(status_code=409, detail="the index is older than a day — measure again first; nothing was done")
+    ids = _ids(body)
+    by = (body or {}).get("by") if isinstance((body or {}).get("by"), dict) else {}
+    by = {k: str(v)[:120] for k, v in by.items() if k in ("user", "office", "via", "verified", "item")}
+    by.setdefault("via", "local")
+    # `by` is what the caller says; where the request came from is what the network says, and both are kept
+    by["from"] = (request.client.host if request.client else "") or "?"
+    allowed = _storage_allowed()
+    p = storage_apply.plan(idx, ids, allowed)
+    if not p["ok"]:
+        raise HTTPException(status_code=403, detail={"error": "refused — nothing was done",
+                                                     "items": [x for x in p["items"] if not x["ok"]]})
+    if not _apply_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="a cleanup is running — nothing was done")
+    try:
+        rules = _storage_rules()
+        on_wsl = (idx.get("floor") or {}).get("id") == "C"
+
+        def report(state: dict) -> None:
+            _apply_state["running"] = state
+
+        def said(error: Any, status: int | None, refused: bool) -> None:
+            """A job that ended without its own line is a line in the history too: who asked, what, and why. A Refused
+            is said before anything was done; anything else may have come after items were done, and says so."""
+            line = {"id": uuid.uuid4().hex[:12], "at": _iso_now(), "by": by, "index_at": idx.get("generated_at"),
+                    "expected": p["gain"], "items": [{"id": i} for i in ids], "status": status, "done_at": _iso_now(),
+                    **({"refused": error} if refused else
+                       {"failed": error, "note": "the job stopped on an error: what it did before is unknown here — "
+                                                 "measure again (POST /api/storage/scan) to see the disk as it is"})}
+            _apply_state["running"] = {"error": error, "status": status, "done_at": line["done_at"]}
+            try:
+                STORAGE_HISTORY.parent.mkdir(parents=True, exist_ok=True)
+                with STORAGE_HISTORY.open("a", encoding="utf-8") as f:
+                    f.write(json.dumps(line, ensure_ascii=False) + "\n")
+            except OSError:
+                pass
+
+        def run() -> None:
+            client = None
+            try:
+                client = docker.from_env(timeout=_cleanup_timeout())
+                try:
+                    image = client.api.inspect_container(f"machine-{DEPLOYMENT_NAME}")["Image"]
+                except Exception:
+                    image = "ghcr.io/bina-solution/digital-office/machine:latest"
+                ctrs = storage_index.docker_facts(client.api).get("containers") or []
+                keep_tmp = [w["path"] for w in storage_index.worktrees(rules.checkout, ctrs) if w["path"].startswith("/tmp/")]
+                ctx = {"api": client.api, "rules": rules, "image": image, "history": STORAGE_HISTORY, "report": report,
+                       "heavy": lambda: desk.heavy_slot(LOCKS_DIR, HOST_ROOT / "proc" / "locks"),
+                       "floor": lambda: _floor_free(idx), "keep_tmp": keep_tmp,
+                       "trim": (lambda: _guest_trim(rules.s("trim_wait_s", 420))) if on_wsl else None}
+                job = storage_apply.Applier(ctx).run(idx, ids, by, allowed)
+                _apply_state["running"] = None
+                _apply_state["last"] = job
+            except storage_apply.Refused as e:
+                said(e.detail, e.status, True)
+            except Exception as e:  # said in the answer the screen polls and in the history, never silent
+                said(str(e)[:300], None, False)
+            finally:
+                if client is not None:
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
+                _apply_lock.release()
+                global _overview_cache, _storage_cache
+                _overview_cache = None
+                _storage_cache = None
+                _storage_scan(full=False)            # the index says what is there now
+
+        _apply_state["running"] = {"at": _iso_now(), "by": by, "expected": p["gain"], "items": len(ids), "state": "starting"}
+        threading.Thread(target=run, daemon=True, name="storage-apply").start()
+    except BaseException:
+        _apply_lock.release()                # nothing started: the next cleanup is not locked out by this one
+        raise
+    return Response(json.dumps({"started": True, "expected": p["gain"], "floor": p["floor"], "items": p["items"]},
+                               ensure_ascii=False), status_code=202, media_type="application/json")
+
+
 # ── Power: how the office behaves when the machine it runs on locks, sleeps or closes its lid ──────
 # The office runs inside a VM on the owner's laptop, and a sleeping laptop freezes the VM and every
 # agent in it (measured 2026-09-29: 28 of 43 agent-hours spent frozen). Whether to stay awake is a

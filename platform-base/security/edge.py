@@ -48,12 +48,13 @@ class Routers:
         self.meta: dict = {}
         self.offices: dict = {}       # office id → label
         self.titles: dict = {}        # app / alias / service → Hebrew name
+        self.titles_en: dict = {}     # …and the office's English name, where the manifest declares one (DGO-15)
         self.sso_mw: set = set()
         self.at = 0.0
         self.lock = threading.Lock()
 
     def refresh(self) -> None:
-        meta, titles, offices = {}, {}, {}
+        meta, titles, titles_en, offices = {}, {}, {}, {}
         try:
             containers = self.docker.containers()
         except DockerError:
@@ -82,6 +83,8 @@ class Routers:
                         lab = rem.get("label") or {}
                         offices[office] = (lab.get("he") if isinstance(lab, dict) else lab) or office
                         titles[f"{office}/{d.get('alias')}"] = d.get("name") or d.get("alias")
+                        if d.get("name_en"):
+                            titles_en[f"{office}/{d.get('alias')}"] = d.get("name_en")
                 elif f == "office.apps.json":
                     try:
                         d = json.load(open(os.path.join(reg, f), encoding="utf-8"))
@@ -91,6 +94,8 @@ class Routers:
                         for key in (a.get("app"), a.get("alias"), a.get("service")):
                             if key:
                                 titles[key] = a.get("name") or key
+                                if a.get("name_en"):
+                                    titles_en[key] = a.get("name_en")
         except OSError:
             pass
         try:
@@ -101,10 +106,14 @@ class Routers:
                     titles.setdefault(str(m.get("id")), m.get("name") or m.get("id"))
                     if m.get("alias"):
                         titles.setdefault(str(m.get("alias")), m.get("name") or m.get("alias"))
+                    if m.get("name_en"):
+                        titles_en.setdefault(str(m.get("id")), m.get("name_en"))
+                        if m.get("alias"):
+                            titles_en.setdefault(str(m.get("alias")), m.get("name_en"))
         except Exception:                                      # noqa: BLE001 — names are a nicety
             pass
         with self.lock:
-            self.meta, self.titles, self.offices, self.at = meta, titles, offices, time.time()
+            self.meta, self.titles, self.titles_en, self.offices, self.at = meta, titles, titles_en, offices, time.time()
 
     def classify(self, router: str, path: str = "") -> dict:
         """→ {kind, app, office}.
@@ -164,11 +173,18 @@ class Routers:
             return {"kind": "auth", "app": who, "office": ""}
         return {"kind": "private", "app": base, "office": ""}
 
-    def title(self, app: str, office: str = "") -> str:
+    #: () -> the office's language, for a title asked without one (app.py sets it; DGO-3868)
+    language = staticmethod(lambda: "he")
+
+    def title(self, app: str, office: str = "", lang: str = "") -> str:
+        """The app's display name in the office's language — its English name where the manifest declares
+        one (`name_en`, DGO-15), its Hebrew name otherwise, and the key itself when neither exists."""
+        lang = lang or self.language()
         with self.lock:
-            if office:
-                return self.titles.get(f"{office}/{app}") or app
-            return self.titles.get(app) or app
+            key = f"{office}/{app}" if office else app
+            if lang == "en" and self.titles_en.get(key):
+                return self.titles_en[key]
+            return self.titles.get(key) or app
 
 
 class Tail(threading.Thread):

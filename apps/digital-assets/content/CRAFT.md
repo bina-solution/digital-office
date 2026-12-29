@@ -17,9 +17,20 @@ row was typed.
 
 ## 1. What we tell the world
 
-- **The one sentence** (the office's brief «מה אנחנו מספרים לעולם», 2026-11-04): *עסק שלם על מחשב אחד — עם AI
-  שמשרת אותך, לא מנוי שמשרת את עצמו.* Every piece proves it with a number, a screen or a verdict, never a
-  slogan.
+- **The one sentence** (the office's brief «מה אנחנו מספרים לעולם», 2026-11-04; reworded by the owner's rule
+  below, 2026-12-26): *עסק שלם על מחשב אחד — עם AI שעובד בשבילך.* Every piece proves it with a number, a screen
+  or a verdict, never a slogan.
+- **Speak from the good** (the owner, 2026-12-26, msg 8414: «אל תהיה שלילי ככה, תשתדל לדבר מהטוב»). Say what
+  we give, never what others are: no «לא מנוי ש…», no jab at a competitor or at subscriptions. A contrast is
+  shown by our own number or screen, not by a negative line.
+- **The product in a person's own words** (the owner, 2026-12-26, msg 8426: «שים לב להוסיף את המשפטים האלה כחלק
+  מהמיתוג והיעדים»). What people say to Azaria is the brand's voice and its goal at once: plain life, in Hebrew,
+  out loud, from the phone — «היי עזריה, מה נשמע?», «היי עזריה, בוא נתקדם», «היי עזריה תתקשר לאמא», «היי עזריה
+  תזכיר לי לקנות חלב», «היי עזריה תוסיף להזמנה השבועית ברמי לוי חלב ואגוזים», «היי עזריה כמה כסף הוצאתי החודש על
+  דלק», «היי עזריה כמה זמן יקח לי להגיע מהבית להופעה במנורה הערב», «היי עזריה תערר לי בבקשה על הדוח הזה», «היי
+  עזריה תמצא לי מוסך קרוב», «היי עזריה איפה אני יכול לקנות משהו לשתות פה». A piece shows one of them said and
+  done on a real screen (the group, the home's bubble, the phone's assistant button, DGO-4357). Each one is a
+  goal Azaria answers end to end, measured, never a slogan over a render (the goals: DGO-4360).
 - **Prove it by showing the office at work.** A real screen of a real office beats any render. Generated
   footage is B-roll at most, and is labelled as AI where the platform asks (§2, rules V11–V13).
 - **Israeli reality first**: Hebrew, מע״מ 18%, חשבוניות ישראל, WhatsApp, a shekel price with its date.

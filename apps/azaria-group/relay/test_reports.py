@@ -210,6 +210,19 @@ class SourceTests(unittest.TestCase):
         self.assertIn("dell — בלי שירות המכונה", lines[4])
         self.assertFalse(any("/hosts/dell/" in u for u in asked), "never asked of a computer that does not give it")
         self.assertTrue(all(ln.startswith(reports.RLM) for ln in lines))
+        # how critical each one is (the owner's msg 7401, DGO-4045): the MacBook that is off is not in the report, nor
+        # in its count; it is when it answers; and a base that does not answer is marked
+        herd["computers"][1]["tier"], herd["computers"][2]["tier"] = "other", "extra"
+        lines = reports.herd_report(fetch, now).split("\n")
+        self.assertIn("3 מחשבים", lines[0])
+        self.assertNotIn("macbook", "\n".join(lines))
+        herd["computers"][1]["gives"] = {"machine": False}        # as the real one: this DGO reads no machine of it
+        self.assertNotIn("macbook", reports.herd_report(fetch, now))
+        herd["computers"][1]["gives"] = {"machine": True}
+        herd["computers"][1]["tier"] = "base"
+        self.assertIn("🔴 macbook — לא ענה", reports.herd_report(fetch, now))
+        herd["computers"][2]["tier"] = "other"
+        self.assertIn("vps1", reports.herd_report(fetch, now), "one that is mostly off is in the report while it answers")
         with self.assertRaises(reports.Waits):
             reports.herd_report(lambda url: (_ for _ in ()).throw(OSError("down")), now)
         with self.assertRaises(reports.Waits):

@@ -14,7 +14,7 @@
   const KIND = {
     /* the computer's own folders (drive-host, DGO-2683): declared, admin-only, never the agents' default */
     host:   { icon: "server", he: "קבצי המחשב", en: "This computer's files" },
-    local:  { icon: "drive", he: "אחסון הלשכה", en: "Office storage" },
+    local:  { icon: "drive", he: "אחסון הלשכה", en: "DGO storage" },
     google: { icon: "cloud", he: "Google Drive", en: "Google Drive" },
     sa:     { icon: "cloud", he: "Google Drive · חשבון שירות", en: "Google Drive · service account" },
     other:  { icon: "drive", he: "כונן", en: "Drive" },
@@ -78,7 +78,7 @@
   async function remove(c) {
     if (!(await ask({ danger: true, title: L(`לנתק את «${nameOf(c)}»?`, `Disconnect «${nameOf(c)}»?`), ok: L("ניתוק", "Disconnect"),
       body: L("הקבצים בחשבון עצמו לא נמחקים — רק החיבור של הלשכה אליו מוסר. אפשר לחבר אותו שוב בכל רגע.",
-              "Nothing is deleted from the account itself — only the office's connection to it. It can be connected again at any time."),
+              "Nothing is deleted from the account itself — only the DGO's connection to it. It can be connected again at any time."),
       facts: [[L("כונן", "Drive"), kindHe(c)], [L("חשבון", "Account"), nameOf(c)]],
       run: () => api("connections/" + enc(c.id), { method: "DELETE" }) }))) return;
     if (currentId() === c.id) F.go({ view: "home", drive: "" });
@@ -101,9 +101,9 @@
           onClick=${(e) => F.ui.openMenu(actions(c), e, nameOf(c))}>${ic("more", "sm")}</button>
       </div>`)}
       ${ds.loaded && !ds.list.length && html`<div class="nav-i muted static" title=${ds.error || ""}>${ic("alert", "sm")}<span class="lbl">${ds.error ? L("רשימת הכוננים לא נטענה", "The drives did not load") : L("אין כוננים מחוברים", "No drives connected")}</span></div>`}
-      <button class="nav-i drv-add" data-place="connect-google" title=${L("הקבצים שלכם ב־Google Drive, כאן בלשכה — בהתחברות עם Google או בשיתוף תיקייה", "Your Google Drive files, here in the office — by signing in with Google or by sharing a folder")}
+      <button class="nav-i drv-add" data-place="connect-google" title=${L("הקבצים שלכם ב־Google Drive, כאן בלשכה — בהתחברות עם Google או בשיתוף תיקייה", "Your Google Drive files, here in the DGO — by signing in with Google or by sharing a folder")}
         onClick=${() => { set({ drawer: false }); set({ dialog: { type: "connect", provider: "google_drive" } }); }}>${ic("cloud")}<span class="lbl">${L("חיבור Google Drive", "Connect Google Drive")}</span></button>
-      <button class="nav-i drv-add" data-place="connect" title=${L("חיבור Google Drive או פרופיל של אחסון הלשכה", "Connect Google Drive or an office storage profile")}
+      <button class="nav-i drv-add" data-place="connect" title=${L("חיבור Google Drive או פרופיל של אחסון הלשכה", "Connect Google Drive or a DGO storage profile")}
         onClick=${() => { set({ drawer: false }); set({ dialog: { type: "connect" } }); }}>${ic("plus")}<span class="lbl">${L("חיבור חשבון", "Connect an account")}</span></button>`;
   }
 
@@ -138,7 +138,7 @@
       setSt({ step: "loading" });
       api("providers").then((r) => {
         const provs = r.providers || [], p = want && provs.find((x) => x.id === want);
-        if (want && !p) return setSt({ step: "error", provs, error: L("Google Drive אינו זמין בלשכה הזו — המנוע שלו אינו פועל.", "Google Drive is not available in this office — its engine is not running.") });
+        if (want && !p) return setSt({ step: "error", provs, error: L("Google Drive אינו זמין בלשכה הזו — המנוע שלו אינו פועל.", "Google Drive is not available in this DGO — its engine is not running.") });
         setSt(p ? { step: quick(p) ? "quick" : "method", prov: p, provs } : { step: "provider", provs });
       }).catch((e) => setSt({ step: "error", error: e.message }));
       return stop;
@@ -283,7 +283,7 @@
     } else if (st.step === "oauth") {
       const m = st.meth;
       body = html`<div class="cw-lead">${m.explain || ""}</div>
-        <div class="cw-note">${ic("lock", "sm")}<span>${L("הסיסמה נכתבת רק בחלון של Google — היא לעולם אינה עוברת דרך הלשכה.", "The password is typed only in Google's window — it never passes through the office.")}</span></div>
+        <div class="cw-note">${ic("lock", "sm")}<span>${L("הסיסמה נכתבת רק בחלון של Google — היא לעולם אינה עוברת דרך הלשכה.", "The password is typed only in Google's window — it never passes through the DGO.")}</span></div>
         ${st.waiting && html`<div class="cw-wait" role="status"><span class="spin">${ic("clock")}</span><span>${L("ממתין לאישור בחלון של Google… אם החלון נסגר — לא נוצר חיבור.", "Waiting for the consent in Google's window… if it was closed, nothing was connected.")}</span></div>`}
         ${st.blocked && html`<${Callout} kind="warn" icon="external" title=${L("הדפדפן חסם את החלון", "The browser blocked the window")}>
           <a class="cw-link" href=${st.blocked} target="_blank" rel="opener">${L("פתיחת החלון של Google", "Open Google's window")}</a></${Callout}>`}
@@ -317,7 +317,7 @@
         ${so && html`<section class="cw-way" data-way="signin" aria-label=${so.label}>
           <div class="cw-way-h"><b>${so.label}</b>${so.recommended && html`<span class="tag">${L("מומלץ", "Recommended")}</span>`}</div>
           <div class="cw-way-d">${so.can || ""}</div>
-          <div class="cw-note">${ic("lock", "sm")}<span>${L("הסיסמה נכתבת רק בחלון של Google — היא לעולם אינה עוברת דרך הלשכה.", "The password is typed only in Google's window — it never passes through the office.")}</span></div>
+          <div class="cw-note">${ic("lock", "sm")}<span>${L("הסיסמה נכתבת רק בחלון של Google — היא לעולם אינה עוברת דרך הלשכה.", "The password is typed only in Google's window — it never passes through the DGO.")}</span></div>
           ${st.waiting && html`<div class="cw-wait" role="status"><span class="spin">${ic("clock")}</span><span>${L("ממתין לאישור בחלון של Google… אם החלון נסגר — לא נוצר חיבור.", "Waiting for the consent in Google's window… if it was closed, nothing was connected.")}</span></div>`}
           ${st.blocked && html`<${Callout} kind="warn" icon="external" title=${L("הדפדפן חסם את החלון", "The browser blocked the window")}>
             <a class="cw-link" href=${st.blocked} target="_blank" rel="opener">${L("פתיחת החלון של Google", "Open Google's window")}</a></${Callout}>`}
@@ -325,11 +325,11 @@
             ${sh && html`<div class="cw-way-d">${ic("arrow-down", "sm")} ${L("בינתיים אפשר בדרך השנייה, כאן למטה — היא עובדת בלי ההתחברות.", "Meanwhile the second way, below, works without the sign-in.")}</div>`}`}
           <div class="cw-way-a"><button class="btn sm primary" data-act="signin" onClick=${() => startOauth(so)}>${ic("external", "sm")}${st.waiting ? L("פתיחה מחדש", "Open again") : so.label}</button></div>
         </section>`}
-        ${sh && html`<section class="cw-way" data-way="share" aria-label=${L("שיתוף תיקייה עם הלשכה", "Share a folder with the office")}>
-          <div class="cw-way-h"><b>${L("שיתוף תיקייה עם הלשכה", "Share a folder with the office")}</b></div>
+        ${sh && html`<section class="cw-way" data-way="share" aria-label=${L("שיתוף תיקייה עם הלשכה", "Share a folder with the DGO")}>
+          <div class="cw-way-h"><b>${L("שיתוף תיקייה עם הלשכה", "Share a folder with the DGO")}</b></div>
           <div class="cw-way-d">${sh.can || ""}</div>
           ${addr ? html`<ol class="cw-steps">
-              <li><span>${L("מעתיקים את הכתובת של הלשכה ב־Google:", "Copy the office's address at Google:")}</span>
+              <li><span>${L("מעתיקים את הכתובת של הלשכה ב־Google:", "Copy the DGO's address at Google:")}</span>
                 <div class="copyline"><code title=${addr.account_hint}>${addr.account_hint}</code><button class="icbtn" data-act="copy-address" title=${L("העתקה", "Copy")}
                   onClick=${() => copyText(addr.account_hint, L("הכתובת הועתקה", "The address was copied"))}>${ic("copy", "sm")}</button></div></li>
               <li><span>${L("ב־Google Drive: לחיצה ימנית על התיקייה › «שיתוף» › מדביקים את הכתובת › «עורך» › «שליחה».", "In Google Drive: right-click the folder › Share › paste the address › Editor › Send.")}</span>
@@ -342,14 +342,14 @@
             ${sv.error && html`<${Callout} kind="bad" title=${L("הבדיקה לא הצליחה", "The check failed")}>${sv.error}</${Callout}>`}
             <div class="cw-way-a"><button class="btn sm" data-act="check-share" disabled=${sv.busy} onClick=${() => checkShare(addr)}>${ic("refresh", "sm")}${sv.busy ? L("בודק…", "Checking…") : L("בדיקה — מה שותף?", "Check — what was shared?")}</button>
               ${found.length > 0 && html`<button class="btn sm primary" data-act="open-shared" onClick=${() => { close(); open(addr); }}>${ic("cloud", "sm")}${L("פתיחת מה ששותף", "Open what was shared")}</button>`}</div>`
-          : html`<div class="cw-way-d">${L("לשם כך ללשכה צריכה כתובת משלה ב־Google (חשבון שירות). מוסיפים אותה פעם אחת — מי שמנהל את הלשכה, עם קובץ ה־JSON שלה.", "For this the office needs an address of its own at Google (a service account). It is added once — by whoever runs the office, with its JSON file.")}</div>
-            <div class="cw-way-a"><button class="btn sm" data-act="add-address" onClick=${() => pickMethod(p, sh)}>${ic("plus", "sm")}${L("הוספת הכתובת של הלשכה", "Add the office's address")}</button></div>`}
+          : html`<div class="cw-way-d">${L("לשם כך ללשכה צריכה כתובת משלה ב־Google (חשבון שירות). מוסיפים אותה פעם אחת — מי שמנהל את הלשכה, עם קובץ ה־JSON שלה.", "For this the DGO needs an address of its own at Google (a service account). It is added once — by whoever runs the DGO, with its JSON file.")}</div>
+            <div class="cw-way-a"><button class="btn sm" data-act="add-address" onClick=${() => pickMethod(p, sh)}>${ic("plus", "sm")}${L("הוספת הכתובת של הלשכה", "Add the DGO's address")}</button></div>`}
         </section>`}`;
       foot = html`<button class="btn sm" onClick=${() => { stop(); go({ step: "provider", waiting: false, error: "", share: null }); }}>${L("חשבון מסוג אחר", "Another kind of account")}</button>
         <button class="btn sm ghost" onClick=${close}>${L("סגירה", "Close")}</button>`;
     } else if (st.step === "local") {
       const locals = drives.list.filter((c) => c.protocol === LOCAL);
-      body = html`${Callout({ kind: "ok", title: L("האחסון של הלשכה מובנה בה", "The office's storage is built in"), children: L("לכל פרופיל דרייב משלו — בחרו איזה לפתוח.", "Each profile has its own drive — choose which to open.") })}
+      body = html`${Callout({ kind: "ok", title: L("האחסון של הלשכה מובנה בה", "The DGO's storage is built in"), children: L("לכל פרופיל דרייב משלו — בחרו איזה לפתוח.", "Each profile has its own drive — choose which to open.") })}
         <div class="cw-cards one">${locals.map((c) => html`<button key=${c.id} class="cw-card" onClick=${() => { close(); open(c); }}
           title=${c.profile_id ? L("פרופיל ", "Profile ") + c.profile_id : undefined}>
           <span class="pt"><bdi>${nameOf(c)}</bdi>${c.is_admin && html`<span class="tag">${L("מנהל", "Admin")}</span>`}${isDefault(c) && html`<span class="tag">${L("ברירת מחדל", "Default")}</span>`}</span></button>`)}</div>`;
@@ -359,7 +359,7 @@
       const r = st.result, c = st.conn;
       if (!r) body = html`<div class="cw-wait" role="status"><span class="spin">${ic("clock")}</span><span>${L("בודק את החיבור מול ", "Checking the connection with ")}${(st.prov && st.prov.name) || kindHe(c)}…</span></div>`;
       else if (r.ok) {
-        body = html`<${Callout} kind="ok" title=${L("החשבון מחובר", "Connected")}>${L("הבדיקה עברה — הכונן זמין בלשכה, בחלון, לסוכנים ובשורת הפקודה.", "The check passed — the drive is in the office: here, for the agents and on the command line.")}</${Callout}>
+        body = html`<${Callout} kind="ok" title=${L("החשבון מחובר", "Connected")}>${L("הבדיקה עברה — הכונן זמין בלשכה, בחלון, לסוכנים ובשורת הפקודה.", "The check passed — the drive is in the DGO: here, for the agents and on the command line.")}</${Callout}>
           <dl class="cw-facts"><dt>${L("חשבון", "Account")}</dt><dd><bdi>${nameOf(c)}</bdi></dd><dt>${L("סוג", "Kind")}</dt><dd>${kindHe(c)}</dd></dl>`;
         // an address others share folders with (a service account): its next step is the sharing itself
         const shares = st.prov && quick(st.prov) && (st.prov.auth_methods || []).some((m) => m.share && m.protocol === c.protocol);
@@ -441,7 +441,7 @@
     let body, foot;
     if (st.view === "key") {
       const key = (st.key && st.key.key) || "";
-      body = html`${Callout({ kind: "ok", title: st.title, children: L("המפתח מוצג פעם אחת בלבד — הלשכה שומרת רק את טביעתו. שמרו אותו עכשיו.", "The key is shown once — the office keeps only its fingerprint. Save it now.") })}
+      body = html`${Callout({ kind: "ok", title: st.title, children: L("המפתח מוצג פעם אחת בלבד — הלשכה שומרת רק את טביעתו. שמרו אותו עכשיו.", "The key is shown once — the DGO keeps only its fingerprint. Save it now.") })}
         ${st.key && st.key.warning && Callout({ kind: "warn", title: st.key.warning })}
         <div class="cw-key mono" dir="ltr">${key}</div>`;
       foot = html`<button class="btn sm primary" onClick=${() => copyText(key, L("המפתח הועתק", "Key copied"))}>${ic("copy", "sm")}${L("העתקה", "Copy")}</button>

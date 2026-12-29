@@ -142,6 +142,29 @@ func enabledApps(root string) []string {
 	return on
 }
 
+// switchedBy is who switched each app of the office last, as its state file says (`by`).
+func switchedBy(root string) map[string]any {
+	doc, err := compiler.ReadState(root)
+	top, isMap := doc.(*yamlish.Map)
+	if err != nil || !isMap {
+		return nil
+	}
+	raw, _ := top.Get("apps")
+	apps, isMap := raw.(*yamlish.Map)
+	if !isMap {
+		return nil
+	}
+	by := map[string]any{}
+	for _, aid := range apps.Keys() {
+		if e, _ := apps.Get(aid); e != nil {
+			if m, isMap := e.(*yamlish.Map); isMap {
+				by[aid], _ = m.Get("by")
+			}
+		}
+	}
+	return by
+}
+
 func isFile(path string) bool {
 	st, err := os.Stat(path)
 	return err == nil && st.Mode().IsRegular()

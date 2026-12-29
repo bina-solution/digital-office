@@ -1,0 +1,5 @@
+{
+  "checks": [
+    {"run": "tests/test_gemini_needs_its_own_key.py", "he": "כל יישום משתמש רק במפתח שלו"}
+  ]
+}

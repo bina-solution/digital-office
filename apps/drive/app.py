@@ -40,9 +40,11 @@ from json import loads as json_loads
 
 import requests
 from flask import Flask, Response, jsonify, request, send_from_directory
+from flask.json.provider import DefaultJSONProvider
 
 import connections_client as cx
 import engines
+import english
 import extensions
 import uploads
 from engines import AdapterError, AuthError, ProfileError
@@ -67,11 +69,11 @@ except ImportError:
 # «got multiple values for argument 'kind'», which turned every upload into «שמירת הקובץ נכשלה» (ed670506).
 def _flow(type_, title, /, **data):
     if flowpub is not None:
-        flowpub.emit("drive", type_, title, data)
+        flowpub.emit("drive", type_, english.words(title), data)
 
 
 def _flow_span(kind, title, /, **data):
-    return flowpub.span("drive", kind, title, data) if flowpub is not None else contextlib.nullcontext()
+    return flowpub.span("drive", kind, english.words(title), data) if flowpub is not None else contextlib.nullcontext()
 
 
 def _upload_span(name, mime, size):
@@ -105,7 +107,17 @@ if _SENTRY_DSN:
     except Exception:  # never let telemetry break the app
         pass
 
+
+
+class _InOfficeWords(DefaultJSONProvider):
+    """Every JSON answer, its sentences in the office's language (english.py, DGO-3868)."""
+
+    def response(self, *args, **kwargs):
+        return super().response(english.answer(self._prepare_response_obj(args, kwargs)))
+
+
 app = Flask(__name__, static_folder="static", static_url_path="")
+app.json = _InOfficeWords(app)
 
 
 class _Surfaces:
@@ -157,8 +169,24 @@ def _engine_routes():
         return jsonify({"error": "נתיב לא תקין"}), 400
     for prefix, eid in engines.routes():
         if path.startswith(prefix):
-            return _hand_over(eid)
+            return _said_here(_hand_over(eid))
     return None
+
+
+def _said_here(rs):
+    """The profile plane's JSON (small, never a file) in the office's language, as this app's own answers are; a share
+    link's page and bytes, and everything on a Hebrew office, as the engine sent them (DGO-3868)."""
+    if not (english.on() and request.path.startswith("/engine/") and isinstance(rs, Response) and rs.mimetype == "application/json"
+            and not rs.headers.get("Content-Encoding")):
+        return rs
+    body = b"".join(rs.response)            # an engine's answer streams (direct_passthrough): read whole, and closed
+    rs.close()
+    try:
+        told = app.json.dumps(english.answer(json_loads(body))).encode()
+    except ValueError:
+        told = body
+    head = [(k, v) for k, v in rs.headers.items() if k.lower() not in ("content-length", "etag")]
+    return Response(told, status=rs.status_code, headers=head)
 
 
 def _hand_over(eid):
@@ -203,11 +231,25 @@ except Exception as _e:            # a read-only/corrupt /data must not stop the
     print("[drive] bootstrap retirement skipped:", _e, flush=True)
 
 
+# the page names its scripts and styles by their content, and the browser keeps those a year (DGO-4402): 15 of them were
+# asked about again on every opening. Mounted like flowpub; without it they are asked for as before.
+try:
+    import asset_version
+    asset_version.flask(app, "static", pages={"index"})
+except Exception as _e:            # not mounted, or broken: the app starts all the same, and says so
+    print("[drive] its files are asked for on every opening:", _e, file=sys.stderr, flush=True)
+
+
 @app.after_request
 def _cache_assets(resp):
     """Vendored viewer libraries are versioned by their directory name and never change in place."""
     if request.path.startswith("/vendor/") and resp.status_code == 200:
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    # A frame on the drive's page shows a file, never another site: a page a person started (viewer.js HtmlView) cannot
+    # send what was typed into it by going to an address. A HEADER, never a <meta> in the page: Chrome stops fetching
+    # ahead at a policy written in the page, and its 17 scripts came one after the other, 5.8 s on a phone (DGO-2989).
+    if request.endpoint in ("index", "static") and resp.mimetype == "text/html":
+        resp.headers.setdefault("Content-Security-Policy", "frame-src 'self'")
     return resp
 
 
@@ -543,7 +585,7 @@ def api_media():
 @app.get("/api/file/<fid>/thumb")
 def api_file_thumb(fid):
     """The file's picture (webp) at about `s` pixels; 404 when it has none. Kept for a week in the
-    browser: a file's bytes never change under its id."""
+    browser: the page asks with the content's md5 in the address (`v`, core.js thumbUrl)."""
     _, ad = _use()
     item = _need(ad, "_file", "תמונות ממוזערות")(fid)
     if not item:
@@ -931,7 +973,7 @@ def api_fs_content():
 def api_fs_put():
     """Write the request body as the file at `?path=/פגישות/2026-10-28/x.mp4` — folders are created
     on demand; `mode=new` (the default) keeps an existing file and names this one «x (2).mp4»,
-    `mode=replace` trashes the existing one first, `mode=exclusive` refuses (409) when the path is
+    `mode=replace` gives the existing one the new content, `mode=exclusive` refuses (409) when the path is
     taken. The body streams through a temp file (md5 and size must be known before storage takes it),
     so a recording of any size is fine.
 
@@ -945,8 +987,10 @@ def api_fs_put():
     trashed before the body is known to be acceptable: a multipart envelope is refused (415, it is not a
     file: POST /api/upload takes forms), an empty body is refused unless the caller asks for an empty file
     (`empty=1`), and so is one over the limit. And `mode=replace` trashes nothing until the new copy is
-    STORED: the new file goes in under a free name, then the old one goes to the trash and the new one takes
-    its name — a store that fails leaves the old copy where it was, and a rename that fails puts the old one
+    STORED: the new file goes in under a free name, then, where the engine can (`take_content`, drive-local), the
+    existing file takes its content and keeps its id, so every link to it that was sent opens the new content
+    (DGO-4184), and what it held goes to the trash; on another engine the old file goes to the trash and the new one
+    takes its name — a store that fails leaves the old copy where it was, and a rename that fails puts the old one
     back and the new one in the trash (C30, DGO-2623; the issue's open task: before, a store that failed after
     the trash left the only good copy in the trash)."""
     path = request.args.get("path") or ""
@@ -989,7 +1033,13 @@ def api_fs_put():
         mime = None if request.mimetype == "application/x-www-form-urlencoded" else request.headers.get("Content-Type")
         tmp.seek(0)
         item = _store(ad, tmp, size, h.hexdigest(), name, mime, folder)
-        if old_id:
+        if old_id and callable(getattr(ad, "take_content", None)):
+            try:
+                item = ad.take_content(old_id, item["id"])
+            except Exception:
+                ad.trash([item["id"]])                 # the file as it was, and the new copy where it can be found
+                raise
+        elif old_id:
             ad.trash([old_id])
             if item["name"] != parts[1]:
                 try:
@@ -1373,14 +1423,19 @@ def _theme_block():
 _THEME = _theme_block()
 
 
+def _lang_dir() -> str:
+    return 'lang="en" dir="ltr"' if english.on() else 'lang="he" dir="rtl"'
+
+
 def _oauth_page(ok, title, detail="", made=None, status=200):
     """The window Google returns to: what happened, said in words, told to the window that opened it
     (so the screen there moves on by itself), and closed when it was a pop-up."""
     import html as _h
     import json as _j
+    title, detail, close = english.words([title, detail, "סגירת החלון"])
     msg = _j.dumps({"type": "dgo:oauth", "ok": bool(ok), "made": made or [], "error": "" if ok else title}).replace("<", "\\u003c")
     accounts = "".join(f"<li><bdi>{_h.escape(m.get('account_hint') or '')}</bdi></li>" for m in (made or [])[:1])
-    page = f"""<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+    page = f"""<!doctype html><html {_lang_dir()}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_h.escape(title)}</title>
 <style>{_THEME}
 body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);
@@ -1393,7 +1448,7 @@ button{{margin-top:14px;height:34px;padding:0 16px;border-radius:9px;border:0;ba
 font:inherit;font-weight:700;cursor:pointer}}</style></head>
 <body><div class="card" role="status"><h1>{_h.escape(title)}</h1>
 {f"<p><bdi>{_h.escape(detail)}</bdi></p>" if detail else ""}{f"<ul>{accounts}</ul>" if accounts else ""}
-<button type="button" onclick="window.close()">סגירת החלון</button></div>
+<button type="button" onclick="window.close()">{close}</button></div>
 <script>(function(){{var m={msg};try{{if(window.opener)window.opener.postMessage(m,location.origin);}}catch(e){{}}
 if(window.opener&&m.ok)setTimeout(function(){{window.close();}},1600);}})();</script></body></html>"""
     # X-Dgo-Oauth marks THIS page as the app's own answer: the return page clears its secret only on it — never on
@@ -1495,19 +1550,21 @@ def oauth_google_return(name):
     proxy injects one at the app's mount (`/a/<alias>/`), and a bare relative URL went to `/a/<alias>/finish`.
     The secret is removed only on the app's own answer (X-Dgo-Oauth). When none came, the page says so and keeps
     the secret for a reload — and tells the screen nothing: its poller sees an account that was made anyway."""
-    page = f"""<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>מחבר את החשבון</title>
+    w = english.words(["מחבר את החשבון", "מחבר את החשבון…", "החשבון נבדק ונשמר בלשכה.", "שירות החשבונות של הלשכה אינו עונה",
+                       "לא ידוע אם החשבון נשמר. אפשר לטעון את החלון מחדש, או לחזור למסך."])
+    page = f"""<!doctype html><html {_lang_dir()}><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{w[0]}</title>
 <style>{_THEME}
 body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);
 font:14px/1.5 "Segoe UI",system-ui,-apple-system,"Noto Sans Hebrew",Arial,sans-serif}}
 .card{{width:min(420px,calc(100vw - 32px));box-sizing:border-box;background:var(--surface);border:1px solid var(--line);
 border-radius:16px;padding:22px;box-shadow:var(--shadow)}} h1{{margin:0 0 8px;font-size:16px;font-weight:800}}
 p{{margin:0;font-size:13px;color:var(--muted)}}</style></head>
-<body><div class="card" role="status"><h1 id="t">מחבר את החשבון…</h1><p id="d">החשבון נבדק ונשמר בלשכה.</p></div>
+<body><div class="card" role="status"><h1 id="t">{w[1]}</h1><p id="d">{w[2]}</p></div>
 <script>(function(){{var q=new URLSearchParams(location.search),key={_js(OAUTH_BIND_KEY)}+(q.get("state")||""),bind="";
 try{{bind=localStorage.getItem(key)||"";}}catch(e){{}}
-function fail(){{document.getElementById("t").textContent="שירות החשבונות של הלשכה אינו עונה";
-document.getElementById("d").textContent="לא ידוע אם החשבון נשמר. אפשר לטעון את החלון מחדש, או לחזור למסך.";}}
+function fail(){{document.getElementById("t").textContent="{w[3]}";
+document.getElementById("d").textContent="{w[4]}";}}
 fetch(new URL("finish",location.href),{{method:"POST",credentials:"same-origin",headers:{{"Content-Type":"application/json"}},
 body:JSON.stringify({{code:q.get("code")||"",state:q.get("state")||"",error:q.get("error")||"",bind:bind}})}})
 .then(function(r){{if(!r.headers.get("X-Dgo-Oauth"))throw new Error("HTTP "+r.status);return r.text();}})

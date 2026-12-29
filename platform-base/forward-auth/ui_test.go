@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -209,23 +210,31 @@ func TestASignInHandsBackTheReturnTosFragment(t *testing.T) {
 }
 
 // A link to the office shared in a chat lands on the sign-in page (DGO-3221, msg 6988: Telegram showed «Sign in» and
-// nothing else for console.willi…): the page carries the office's name, a line and its mark, the mark by an absolute
-// address of this app and a PNG — a preview shows no SVG — and in the office's language.
+// nothing else for console.willi…): the page carries the office's name, a line and a wide picture, by an absolute address
+// of this app, all in the office's language; the size the page declares is the size the picture is.
 func TestASharedLinkPreviewsTheOffice(t *testing.T) {
 	t.Setenv("FORWARD_AUTH_EXTERNAL_URL", "https://auth.example.test/")
-	withLang(t, "en")
 	s := testServer(t)
-	body := uiGet(t, s, "/login").Body.String()
-	for _, want := range []string{`<meta property="og:site_name" content="Digital Office">`,
-		`<meta property="og:title" content="Digital Office">`, `<meta property="og:description" content="All of the`,
-		`<meta property="og:image" content="https://auth.example.test/ui/og.png">`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the sign-in page has no %s", want)
+	for _, c := range []struct{ lang, name, says, picture string }{
+		{"he", "הלשכה הדיגיטלית", "כל היישומים של העסק", "/ui/og-he.jpg"},
+		{"en", "Digital Office", "All of the", "/ui/og-en.jpg"},
+	} {
+		withLang(t, c.lang)
+		body := uiGet(t, s, "/login").Body.String()
+		for _, want := range []string{`<meta property="og:site_name" content="` + c.name + `">`,
+			`<meta property="og:title" content="` + c.name + `">`, `<meta property="og:description" content="` + c.says,
+			`<meta property="og:image" content="https://auth.example.test` + c.picture + `?v=`,
+			`<meta property="og:image:width" content="1200">`, `<meta property="og:image:height" content="630">`,
+			`<meta name="twitter:card" content="summary_large_image">`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: the sign-in page has no %s", c.lang, want)
+			}
 		}
-	}
-	w := uiGet(t, s, "/ui/og.png")
-	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" ||
-		!bytes.HasPrefix(w.Body.Bytes(), []byte("\x89PNG")) {
-		t.Fatalf("/ui/og.png = %d %q, want 200 and a PNG", w.Code, w.Header().Get("Content-Type"))
+		w := uiGet(t, s, c.picture)
+		img, err := jpeg.DecodeConfig(bytes.NewReader(w.Body.Bytes()))
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" || err != nil ||
+			img.Width != 1200 || img.Height != 630 {
+			t.Errorf("%s = %d %q, %dx%d (%v), want 200 and a 1200x630 JPEG", c.picture, w.Code, w.Header().Get("Content-Type"), img.Width, img.Height, err)
+		}
 	}
 }

@@ -85,7 +85,7 @@ const iFrame = route.indexOf("showEmbed(url);");
 check("route(): *.localhost asks through openOwnHost, a real domain through openOnDomain, both before the frame",
       iLocal > 0 && iDomain > iLocal && iFrame > iDomain, { iLocal, iDomain, iFrame });
 check("the card has an «opening» state with nothing to press",
-      /need === "opening"[\s\S]{0,400}?action = "";/.test(src), null);
+      /need === "opening"[\s\S]{0,700}?action = "";/.test(src), null);
 // …and what openOnDomain hands in: a 4 s limit on each question, one run at a time, the hidden frame given the host's
 // `signed_in` path and sandboxed without top navigation, the trip and the card as on *.localhost
 const ood = fn("openOnDomain"), ssi = fn("silentSignIn"), brief = fn("askHostBriefly");

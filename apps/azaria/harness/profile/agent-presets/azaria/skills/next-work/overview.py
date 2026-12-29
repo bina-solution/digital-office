@@ -6,7 +6,7 @@ hp-laptop office, and the link between offices goes down — measured repeatedly
 invent a picture from a chat memory. The declared work DOES live in this repository, in the plan
 files that are applied INTO Plane: `apps/project-pln/plans/dgo-dev.yaml` (the DGO-Extend roadmap,
 phases p0…rel) and `apps/project-pln/plans/office.yaml` (everything else that is open). This script
-reads those two files and the open issue records, and prints a plain report — no network, no API key,
+reads those two files and prints a plain report — no network, no API key,
 no Plane, no state of its own.
 
 WHAT IT CANNOT KNOW. Whether an item is done. Completion lives in Plane (that is what `tasks list`
@@ -26,8 +26,6 @@ from pathlib import Path
 
 PRIORITY_ORDER = {"urgent": 0, "high": 1, "medium": 2, "low": 3, "none": 4}
 PLANS = ("dgo-dev", "office")
-OPEN_ISSUE_STATES = {"open", "in-progress", "blocked"}
-SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
 
 def find_root(start: Path) -> Path:
@@ -69,31 +67,6 @@ def plan_items(root: Path, which: str) -> tuple[list[dict], list[str]]:
     return items, [m.get("key") or "" for m in document.get("modules") or []]
 
 
-def open_issues(root: Path) -> list[dict]:
-    """Issue records that are not resolved — each one is a defect with measurements behind it."""
-    records: list[dict] = []
-    for path in sorted((root / "issues").glob("*.yaml")):
-        try:
-            document = load_yaml(path)
-        except Exception:  # noqa: BLE001 — one unreadable record must not hide the rest
-            continue
-        if not isinstance(document, dict):
-            continue
-        status = str(document.get("status") or "").lower()
-        if status not in OPEN_ISSUE_STATES:
-            continue
-        records.append({
-            "file": str(path.relative_to(root)),
-            "title": (document.get("title") or "").strip(),
-            "status": status,
-            "severity": str(document.get("severity") or "").lower(),
-            "category": str(document.get("category") or "").lower(),
-            "opened": str(document.get("opened") or ""),
-        })
-    records.sort(key=lambda r: (SEVERITY_ORDER.get(r["severity"], 9), r["opened"]))
-    return records
-
-
 def report(root: Path, plans: tuple[str, ...], limit: int) -> dict:
     items: list[dict] = []
     modules: dict[str, list[str]] = {}
@@ -113,7 +86,6 @@ def report(root: Path, plans: tuple[str, ...], limit: int) -> dict:
                           "items": len([i for i in items if i["plan"] == which])} for which in plans},
         "counts": {"items": len(items), "by_priority": by_priority, "by_module": by_module},
         "top": [i for i in items if i["priority"] in ("urgent", "high")][:limit],
-        "issues": open_issues(root),
     }
 
 
@@ -136,13 +108,6 @@ def render(data: dict) -> str:
         who = (" →" + item["assignee"]) if item["assignee"] else ""
         out.append("  %-9s %-8s %-9s %s%s%s"
                    % (item["priority"], item["module"], item["key"], item["name"][:96], labels, who))
-    out.append("")
-    out.append("OPEN ISSUE RECORDS (%d) — each one is a defect with measurements" % len(data["issues"]))
-    for issue in data["issues"]:
-        out.append("  %-9s %-12s %-9s %s"
-                   % (issue["severity"] or "-", issue["status"], issue["category"] or "-",
-                      issue["title"][:92]))
-        out.append("            %s" % issue["file"])
     return "\n".join(out)
 
 

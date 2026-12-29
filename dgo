@@ -1100,6 +1100,9 @@ $(printf '%s\n' "${held}" | sed 's/^/    /')
       done
     fi
     [ "${_dh_rc}" = 0 ] || run_problem soft "a store did not move to data/ (above): it runs from its volume, nothing was lost"
+    # An office that is installed and only OFF serves again in a minute, on what it has; the hooks and the builds below
+    # run beside it, as they do on a live office (lib.sh: office_relight, DGO-4533). Not going back, and not targeted.
+    [ $# -gt 0 ] || [ "${DGO_ALLOW_ROLLBACK:-}" = 1 ] || office_relight || true
     # A folder on the Windows drive (DGO-1999) is said on every run until it moves — warned, not refused yet: an office
     # that still runs there is told the one command and goes on (AGENTS.md rule 8: warn first, then refuse; DGO-2778).
     _wfs="$(folder_on_drvfs)"
@@ -2130,7 +2133,8 @@ for s in (d.get("services") or {}).values():
       done
     elif [ -z "${_fb}" ]; then
       # No verb and no declared fallback: the usage line is the answer.
-      die "usage: dgo ${cmd} <verb> [args]$(app_verbs_line "${_root}" "${_aid}")"
+      _vl="$(app_verbs_line "${_root}" "${_aid}")" || true   # it returns 1 when the app has no verbs: set -e would end here, silently
+      die "usage: dgo ${cmd} <verb> [args]${_vl:-  (no verbs of its own: status and api answer for it)}"
     fi
     # `api` (DGO-1245): any route of the app on THIS office, before a verb is written for it —
     #   dgo <app> api [--json]                 where it answers, and the ops it declares
@@ -2154,7 +2158,12 @@ for s in (d.get("services") or {}).values():
     # answered «error: unknown» (computers, project-pln, azaria-group; 5.8, 2026-12-16). An app WITH a fallback keeps
     # its own help (entities, accounts, link print a richer one): the fallback below gets «help» as before.
     if [ -z "${hook}" ] && [ -z "${_fb}" ]; then
-      case "${verb}" in help|-h|--help) app_help_block "${_root}/${_aid}"; exit 0 ;; esac
+      case "${verb}" in help|-h|--help)
+        # An app with no hooks has no section in `dgo help`: say what answers for it instead of printing nothing (DGO-4469).
+        _hb="$(app_help_block "${_root}/${_aid}")"
+        if [ -n "${_hb}" ]; then printf '%s\n' "${_hb}"
+        else printf 'dgo %s has no verbs of its own: dgo %s status and dgo %s api answer for it\n' "${cmd}" "${cmd}" "${cmd}"; fi
+        exit 0 ;; esac
     fi
     # `dgo <app>` with no verb runs the app's declared fallback with no arguments — a short name is a
     # command (`dgo link`), not a usage error. Only an app that declares `cli.fallback` gets this;

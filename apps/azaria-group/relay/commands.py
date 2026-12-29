@@ -96,7 +96,22 @@ def _hub_console():
     return HUB_CONSOLE
 
 
-CONSOLE = (os.environ.get("CONSOLE_PUBLIC_URL") or _hub_console()).rstrip("/")
+def own_console(env=None) -> str:
+    """THIS office's console as its people reach it: CONSOLE_PUBLIC_URL where the office names one (the HP: the hub's),
+    else its own CONSOLE_BASE_URL when that is a public name — a client's office, whose screens the hub's console does
+    not have (DGO-4559: «Update all» in a client's group opened «no such screen» there). A `.localhost` name or a port
+    opens on nobody's phone: the hub's, as before."""
+    env = os.environ if env is None else env
+    said = (env.get("CONSOLE_PUBLIC_URL") or "").strip().rstrip("/")
+    if said:
+        return said if "://" in said else "https://" + said
+    host = (env.get("CONSOLE_BASE_URL") or "").strip().split("://")[-1].split("/")[0].lower()
+    if re.fullmatch(r"(?!.*\.localhost$)[a-z0-9-]+(\.[a-z0-9-]+)+\.[a-z]{2,}", host):
+        return "https://" + host
+    return _hub_console().rstrip("/")
+
+
+CONSOLE = own_console()
 
 
 def herd_owners() -> set:
@@ -108,7 +123,8 @@ def herd_owners() -> set:
     return {x.strip() for x in (os.environ.get("GROUP_HERD_OWNER_IDS") or "").split(",") if x.strip()}
 
 
-PLANE_MODULE = os.environ.get("CONSOLE_PLANE_MODULE", "plane.hp-laptop")
+#: the Plane tile an item's link opens: the HP's on the hub's console; on an office's own console, its own (DGO-4559)
+PLANE_MODULE = os.environ.get("CONSOLE_PLANE_MODULE") or ("plane.hp-laptop" if CONSOLE == _hub_console() else "plane")
 DASHBOARD = os.environ.get("DASHBOARD_URL", "http://dashboard:80").rstrip("/")
 #: An address the office NAMED for its control centre; unnamed, the card reads the dashboard app on this office's own
 #: network, which an office that does not run it (Exampleu: not in its platform.state.yaml) has no name for (DGO-2026)
@@ -388,7 +404,8 @@ def model_word(name) -> bool:
 
 #: a provider's names whether it is connected or not, so «הגדר אופוס אנטרופיק» on a DGO with no such key gets the line that
 #: says who is connected, never a model's guess that it was set
-PROVIDER_SAID = ("אנטרופיק", "anthropic", "אופן ראוטר", "אופן-ראוטר", "openrouter", "דסקטופ", "desktop")  # @i18n-ok
+PROVIDER_SAID = ("אנטרופיק", "anthropic", "אופן ראוטר", "אופן-ראוטר", "openrouter", "בינה נט", "bina net", "bina-net",  # @i18n-ok
+                 "דסקטופ", "desktop")  # @i18n-ok
 
 
 def bare_model(name) -> bool:

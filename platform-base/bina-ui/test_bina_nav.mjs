@@ -285,6 +285,9 @@ ok("the element the menu was given becomes its container, so its own sizes apply
 const scrim = document.body.children.find((c) => c.classList.contains("bnv-scrim"));
 ok("opening the drawer raises a scrim and marks the menu open",
   root.classList.contains("is-open") && scrim && scrim.classList.contains("is-open"));
+// Before Chromium 129 the container is a stacking context: a scrim on the body lay over the open menu and took its touches.
+ok("…and the scrim lies in the menu's own container, under the menu, whatever the engine",
+  scrim.parentElement === root.parentElement);
 nav.close();
 ok("closing it takes both back down", !root.classList.contains("is-open") && !scrim.classList.contains("is-open"));
 
@@ -428,7 +431,7 @@ BinaNav2.adopt(doc2);
 const float2 = doc2.body.children.find((c) => c.classList.contains("is-float"));
 const nav5 = BinaNav2.mount(marked, { id: "late-selftest", brand: { name: "מחשבים", avatar: "מ" },
                                       sections: [{ id: "s", items: [{ id: "a", label: "אחד" }] }] });
-const openScrims = () => doc2.body.children.filter((c) => c.classList.contains("bnv-scrim") && c.classList.contains("is-open")).length;
+const openScrims = () => walk(doc2.body).filter((c) => c.classList.contains("bnv-scrim") && c.classList.contains("is-open")).length;
 float2 && float2.fire("click");
 const lateOpened = marked.classList.contains("is-open") && openScrims() === 1;
 nav5.close();

@@ -27,12 +27,6 @@ WHERE = "packaging/dgo/internal/"
 #: a package still in packaging/dgo/internal → where it goes, or why its place is not decided yet
 DEBT = {
     "native": "platform/ (the process that joins the core's servers, once main.go's own place is decided)",
-    "store": "to decide: read with the move of its Python original",
-    "versions": "to decide: read with the move of its Python original",
-    "engine": "to decide: bringing an engine up may be packaging's own",
-    "machine": "to decide: bringing a machine up may be packaging's own",
-    "adb": "to decide: the phone's pairing by cable or Wi-Fi",
-    "ci": "to decide: a tool of the build, not of the product",
 }
 
 

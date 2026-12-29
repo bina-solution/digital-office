@@ -26,9 +26,9 @@ import { fileURLToPath } from "node:url";
 import { StringDecoder } from "node:string_decoder";
 import { createSpanStore, liveSessions } from "./spans.mjs";
 import { createFlowTell } from "./flowtell.mjs";
-import { createWatch, desktopSignIn, desktopToken, logMark, startRefused } from "./signin-watch.mjs";
+import { TILE_EN, accountName, createWatch, desktopSignIn, desktopSignInLog, desktopToken, logMark, startRefused } from "./signin-watch.mjs";
 import { APP_ID, TILE, desktopContainer } from "./identity.mjs";
-import { createHomeFolder, recordsOf } from "./home-folder.mjs";
+import { accountEmail, createHomeFolder, currentAccount, recordsOf } from "./home-folder.mjs";
 import { capOf, createTurnQueue, maxAgeOf, LEFT_TRIES } from "./turn-queue.mjs";
 import { createWrites, changedOf, everyRecord, orphansOf, DEFAULT_DAYS as DEFAULT_WRITE_DAYS } from "./writes.mjs";
 import { bounded, contextStep, shrink, textOf, windowOf } from "./records.mjs";
@@ -128,14 +128,18 @@ if (fs.existsSync(process.env.FLOWPUB || "/opt/dgo/flowpub.py")) {
 
 // A sign-in that is lost is never silent (signin-watch.mjs; DGO-1684): once a minute, the desktop app's ONE
 // sign-in; a notice that rings the owner's phone, with the step, when it was signed in and is signed out.
-if (process.env.BINA_CLAUDE_SIGNIN_WATCH !== "off") {
-  createWatch({
-    read: () => ({ desktop: login().logged_in }),
-    stateFile: path.join(STATE, "signin-watch.json"),
-    notifications: (process.env.NOTIFICATIONS_URL || "http://notifications:8977").replace(/\/+$/, ""),
-    office: process.env.DEPLOYMENT_NAME || "",
-  }).start();
-}
+// …and a sign-in claude.ai refuses as too old (`stale`, DGO-3526), at its first reading — on Exampleu it stood an hour
+// before the app signed itself out — and the account it is on, recorded, its move to another one a notice of its own.
+// A signed-out app reads the stale face as unknown: its own notice says it then.
+const watch = process.env.BINA_CLAUDE_SIGNIN_WATCH === "off" ? null : createWatch({
+  read: () => { const lg = login(); return { desktop: lg.logged_in, stale: lg.logged_in === false ? null : !lg.stale }; },
+  account: () => { const uuid = currentAccount(DESK); return uuid ? { uuid, email: accountEmail(DESK, uuid) } : null; },
+  detail: () => ({ blocked: !!(staleNow() || {}).blocked }),
+  stateFile: path.join(STATE, "signin-watch.json"),
+  notifications: (process.env.NOTIFICATIONS_URL || "http://notifications:8977").replace(/\/+$/, ""),
+  office: process.env.DEPLOYMENT_NAME || "",
+});
+if (watch) watch.start(Number(process.env.BINA_CLAUDE_SIGNIN_WATCH_MS) > 0 ? Number(process.env.BINA_CLAUDE_SIGNIN_WATCH_MS) : 60000);
 
 // The office's folder is where a new session opens, from the first sign-in on (home-folder.mjs; DGO-1920).
 if (process.env.BINA_CLAUDE_HOME_FOLDER !== "off") {
@@ -155,6 +159,7 @@ function transcriptOf(rec) {
 
 function summary(rec, state) {
   const sid = rec.sessionId, line = turns.qids(sid), from = promiseOf(sid) || turns.promiseOf(sid);
+  const stopped = stoppedOf(rec, state);
   return {
     // a session taken from the warm pool is named by its request, never by the pool's brief (DGO-3349)
     id: sid, title: (pool && pool.titleOf(sid)) || rec.title || "", running: !!state && MID_TURN.has(state.status), blank: false,
@@ -179,6 +184,12 @@ function summary(rec, state) {
     // a turn with no step for HUNG_MS (DGO-3169): since its last step, and its last tool call
     ...(hung.has(sid) ? { hung: { since: iso(hung.get(sid).since), last_tool: hung.get(sid).tool,
                                   idle_min: Math.round((Date.now() - hung.get(sid).since) / 60000) } } : {}),
+    // it stopped mid-work — the account's limit, or killed mid-turn — and nothing of it moved since (stops.py, DGO-3646)
+    ...(stopped ? { stopped } : {}),
+    // its «busy» file is a killed process's (deadFile: the desktop's /proc has no such process): `running` stays as the
+    // file says for every other reader, and stops.py reads this as no turn (DGO-3646 — measured 2026-12-18: a session's
+    // `claude` killed while the app ran on said «running» for minutes after the app recorded «exited with code 137»)
+    ...(state && MID_TURN.has(state.status) && deadFile(state) ? { process_gone: true } : {}),
   };
 }
 
@@ -223,14 +234,15 @@ let modeHeld = null;
 // many since this door started, and each such session's {asked, got} for its summary
 let modeOffLast = null, modeOffCount = 0;
 const modeOffOf = new Map();
-// (`account-refused`: the app made no session of it — Anthropic refused its account a token, startSession)
-const UNSENT = new Set(["no-text", "not-sent", "dropped", "stale", "locked", "busy", "waiting", "no-window", "no-app", "no-app-session", "not-focused", "no-session", "no-exec", "view-crashed", "mode-unconfirmed", "account-refused"]);
+// (`account-refused`: the app made no session of it — Anthropic refused its account a token, startSession; `signin-stale`:
+// none was started on a sign-in claude.ai refuses as too old, staleFail — DGO-3526)
+const UNSENT = new Set(["no-text", "not-sent", "dropped", "stale", "locked", "busy", "waiting", "no-window", "no-app", "no-app-session", "not-focused", "no-session", "no-exec", "view-crashed", "mode-unconfirmed", "account-refused", "signin-stale"]);
 // what the line tries again (pressed nothing) — and logs itself, its first try and every tenth (turn-queue.mjs): never
 // a session that is gone, nor one the app holds for its person's yes, nor one its account was refused for (each try
 // types it into the app again, to the same refusal); also what saidRefused leaves to the line. Nor a start whose
 // model the app marks disabled (`modelOff`): nothing a minute changes — said at once, with its words, never tried for
-// half an hour and dropped as «stale» (the reader)
-const lineRetries = (e) => UNSENT.has(e.code) && !e.modelOff && !["no-session", "mode-unconfirmed", "account-refused"].includes(e.code);
+// half an hour and dropped as «stale» (the reader). Nor a sign-in too old: a person's sign-in ends it, not a minute
+const lineRetries = (e) => UNSENT.has(e.code) && !e.modelOff && !["no-session", "mode-unconfirmed", "account-refused", "signin-stale"].includes(e.code);
 // What the line TYPES AGAIN (DGO-3982): a start whose text was typed on the New page and never sent — «left-in-composer»,
 // the drive's `left`: one of the steps after the text (the folder, the model, the focus, the read of the box) was not
 // done in the drive's time. It was the end of its message: on the HP, 2026-12-22 16:41Z – 12-23 11:11Z, 36 of 42 refused
@@ -288,7 +300,8 @@ let deadLive = new Set(), deadAskedAt = 0;
 // answered ok:true for days while every new and send was refused «no-app-session» (2026-12-10,
 // issues/the-dells-claude-door-says-ok-in-health-while-it-cannot-take-a-single-message.yaml). null until the first answer.
 let handoff = { session: null, checked_ms: 0 };
-// The verdict counts for the cap and the line's readiness only — everywhere else the files are read as they are — and
+// The verdict counts for the cap, the line's readiness and a session's stopped mark (process_gone, DGO-3646) only —
+// everywhere else the files are read as they are — and
 // never against a file written in the last two minutes: a process that runs writes its own (DGO-2126).
 const deadFile = (s) => !!s && deadLive.has(`${s._file}:${s.startedAt ?? null}`) &&
   Date.now() - (Number(s.updatedAt) || Number(s.statusUpdatedAt) || 0) > 120000;
@@ -419,6 +432,58 @@ function wakeCut() {
   p.on("close", () => { clearTimeout(kill); waking = false; });
 }
 
+// A session that stopped mid-work — cut by the account's limit, or killed mid-turn by a restart (stops.py, DGO-3646):
+// on 2026-12-17 ten died in two app restarts and four more at the weekly limit; none wrote a line on its item, none was
+// resumed, and after the account switch nothing could resume them. Every 5 minutes stops.py runs from the checkout and
+// writes one line on each new stop's item; `GET /v1/stopped` lists them («נעצרו», every account's), `POST
+// /v1/stopped/<id>/resume` opens a new session from the transcript through this very door, and a session of the
+// signed-in account that stopped says `stopped` in its summary, so the desk ends a promise its maker can no longer keep.
+const STOPS = path.join(OFFICE, "apps", "bina-claude", "stops.py");
+const STOPPED = path.join(STATE, "stopped.json");
+function runStops(args, limitS = 600) {
+  return new Promise((resolve) => {
+    if (!fs.existsSync(STOPS)) return resolve({ code: 127, out: "", err: "stops.py is not in the checkout" });
+    const p = spawn("python3", ["-I", STOPS, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+    const out = [], err = [];
+    const kill = setTimeout(() => p.kill("SIGKILL"), limitS * 1000);
+    p.stdout.on("data", (d) => out.push(d));
+    p.stderr.on("data", (d) => err.push(d));
+    const end = (code) => { clearTimeout(kill); resolve({ code: code ?? 1, out: Buffer.concat(out).toString("utf8"),
+                                                          err: Buffer.concat(err).toString("utf8") }); };
+    p.on("error", () => end(127));
+    p.on("close", end);
+  });
+}
+let stopsRunning = false;
+async function stopsRound() {
+  if (stopsRunning) return;
+  stopsRunning = true;
+  try {
+    const { out, err } = await runStops(["round", "--apply", "--quiet"]);
+    for (const l of `${out}\n${err}`.split("\n")) if (l.trim()) console.error(`[bina-claude] stops: ${l}`);
+  } finally { stopsRunning = false; }
+}
+// stops.py's last snapshot, read again when it changes: {session id: {kind, at, why, cli, item}}. One older than
+// STOPPED_FRESH_MS says nothing — a round that fails every time, or the round turned off, never leaves a session
+// «stopped» for good (the second reader)
+let stoppedCache = { mtime: 0, at: 0, by: {} };
+const STOPPED_FRESH_MS = 15 * 60000;
+function stoppedOf(rec, state) {
+  if (!rec || process.env.BINA_CLAUDE_STOPS === "off") return null;
+  if (state && MID_TURN.has(state.status) && !deadFile(state)) return null;   // in a turn — unless its process is gone
+  try {
+    const m = fs.statSync(STOPPED).mtimeMs;
+    if (m !== stoppedCache.mtime) {
+      const j = JSON.parse(fs.readFileSync(STOPPED, "utf8"));
+      stoppedCache = { mtime: m, at: Date.parse(j.at) || 0, by: j.stopped || {} };
+    }
+  } catch { return null; }
+  if (Date.now() - stoppedCache.at > STOPPED_FRESH_MS) return null;
+  const s = stoppedCache.by[rec.sessionId];
+  // seen stopped by the round, and nothing of it moved since: a session woken after the round is not stopped
+  return s && Number(rec.lastActivityAt || 0) <= stoppedCache.at ? s : null;
+}
+
 // ── a turn that stopped moving (DGO-3169; issues/a-claude-turn-hung-on-one-tool-call-holds-one-of-the-four-turn-…) ──
 // Measured 2026-12-10: local_ccaa8b8b's turn called mcp__Claude_Browser__preview_start at 2026-12-09 20:28Z and the call
 // never returned. For 9 h it held one of the four slots and asked nothing, and nothing in the office noticed. A busy
@@ -510,7 +575,7 @@ function watchHung() {
   if (!id) return;
   tried.set(id, { since: h.since, at: t });
   const min = Math.round((t - h.since) / 60000);
-  drive(["cancel", id], "").then((j) => {
+  pressStop("hung", [id]).then((j) => {
     console.error(`[bina-claude] ${id} had no step for ${min} min (last: ${h.tool || "none read"}): ` +
                   (j.cancelled ? "its turn was cancelled — the session stays" : `nothing to cancel (${j.note || "no turn"})`));
   }, (e) => {
@@ -611,7 +676,7 @@ function watchWaits() {
   const first = w.question && (w.question.options || [])[0];
   const min = Math.round((t - w.since) / 60000);
   // none: declined — `cancel <id> question`, which presses Esc only while it STILL waits on a question
-  (first ? drive(["answer", id], JSON.stringify({ option: first.label })) : drive(["cancel", id, "question"], "")).then((j) => {
+  (first ? drive(["answer", id], JSON.stringify({ option: first.label })) : pressStop("question", [id, "question"])).then((j) => {
     w.done = true;
     if (!first && !j.cancelled) {
       w.outcome = `נסגרה מעצמה לפני שהלשכה ביטלה אותה.`;
@@ -669,7 +734,7 @@ function yieldForOwner(target) {
     yieldedAt = Date.now();
     if (wasHung) tried.set(id, { since, at: yieldedAt });   // one Esc for a hung turn, whoever presses it
     try {
-      const j = await drive(["cancel", id], "");
+      const j = await pressStop("yield", [id]);
       console.error(`[bina-claude] ${m.avail} MB available, under the floor of ${MIN_MB}: the owner's turn went first — ` +
                     `${id}'s turn ${j.cancelled ? "yielded (cancelled, the session stays)" : `had nothing to cancel (${j.note || "no turn"})`}`);
       if (j.cancelled && !wasHung) turns.enqueue("send", id, RESUME, false, true);
@@ -679,6 +744,104 @@ function yieldForOwner(target) {
       console.error(`[bina-claude] under the memory floor, ${id}'s turn could not yield (${e.code || e.message})`);
     }
   })().catch((e) => console.error(`[bina-claude] the yield failed: ${e.message}`)).finally(() => { yielding = false; });
+}
+
+// ── a start waits for the app's pulse while memory is critical (DGO-3982) ───────────────────────────────────────────
+// On the HP 2026-12-24 23:00–03:03Z (7,946 MB in all, 1.5–1.7 GB available, swap 98–99 %, load 34–50) not one start
+// began from the line in four hours: every typing ended «left» at the model step on the tree's own pulse («the app
+// answered one call only after 0.9 s — nothing else was asked of it»), 5–6 typings a start ~4–5 min apart, each a
+// whole call of the app's screen. The line typed into an app the tree was bound to refuse. So while the machine or the
+// app's container is CRITICAL — the reaper's own measure (memoryNow, boxOf) — a start is typed only once the tree's
+// `pulse` (ONE cheap call to the app: desktop/tree Tree._pulse, the tree's own verdict) says the app answers; until then
+// it waits in the line, its wait never counted against the line's limit (turn-queue `critical`), and a direct start
+// goes into the line too (`allows(…, "new")`). The pulse is asked only while a start could go, one at a time, at most
+// every PULSE_EVERY_MS; an answer that the app answered is good for PULSE_FRESH_MS. No tree, no app found, no answer
+// from docker: the old way — the drive says its own word, as before.
+const PULSE_EVERY_MS = Number(process.env.BINA_CLAUDE_PULSE_EVERY_MS) || 15000;
+const PULSE_FRESH_MS = Math.min(PULSE_EVERY_MS, 10000);
+const PULSE_PY = [
+  "import importlib.machinery, importlib.util, json, os",
+  "os.environ.setdefault('DISPLAY', ':1')",
+  "p = os.path.join(os.environ.get('BBOX_REPO_HOST') or '/workspace/office', 'apps', 'bina-claude', 'desktop', 'tree')",
+  "try:",
+  "    ld = importlib.machinery.SourceFileLoader('tree', p)",
+  "    t = importlib.util.module_from_spec(importlib.util.spec_from_loader('tree', ld)); ld.exec_module(t)",
+  "    a = t.ask('pulse')",
+  "except Exception as e:",
+  "    a = {'no_tree': repr(e)[:160]}",
+  "print(json.dumps({'pulse': a}))",
+].join("\n");
+const pulse = { at: 0, asked: 0, go: false, why: "", asking: false };
+// the pulse's answer → whether a start may be typed: the app answered (`ok`, or no app found to ask: `asked` false), or
+// nothing of the tree is here (no answer, no module, «bus»/«app»: the drive goes without it) — else why not
+export function pulseSays(a) {
+  if (!a || typeof a !== "object" || a.no_tree || a.ok || ["bus", "app"].includes(a.why)) return null;
+  return String(a.why || "no answer");
+}
+function askPulse() {
+  pulse.asking = true;
+  pulse.asked = Date.now();
+  let out = "", done = false;
+  const end = (a) => {
+    if (done) return;
+    done = true;
+    const why = pulseSays(a), was = pulse.go;
+    Object.assign(pulse, { at: Date.now(), go: !why, why: why || (a && a.took !== undefined ? `answered in ${a.took} s` : "answered"), asking: false });
+    if (was !== pulse.go) console.error(`[bina-claude] the app's pulse: ${pulse.go ? `${pulse.why} — the line's starts go` : `«${why}» — no start is typed while memory is critical`}`);
+    pulseWaiters.splice(0).forEach((w) => w());
+  };
+  let p;
+  try {
+    p = spawn("docker", ["exec", "-u", "abc", "-e", "HOME=/config", DESKTOP, "python3", "-I", "-c", PULSE_PY],
+              { stdio: ["ignore", "pipe", "ignore"] });
+  } catch { end(null); return; }
+  // the call cut after 30 s is the app not answering — the commonest form of it under full swap — never «no tree»
+  // (the second reader: read as `null`, it let the start be typed into the frozen app)
+  let cut = false;
+  const kill = setTimeout(() => { cut = true; p.kill("SIGKILL"); }, 30000);
+  p.stdout.on("data", (d) => { out += d; });
+  p.on("error", () => { clearTimeout(kill); end(null); });
+  p.on("close", () => {
+    clearTimeout(kill);
+    if (cut) return end({ ok: false, why: "the pulse had no answer in 30 s" });
+    let a = null;
+    try { a = (JSON.parse(out.trim().split("\n").pop()) || {}).pulse; } catch { /* no answer: the old way */ }
+    end(a);
+  });
+}
+// the machine or the app's container critical (the reaper's measure) → its words, else null
+function memCritical() {
+  const vm = memoryNow(), box = boxOf(poolMem);
+  if (!vm.critical && !box.critical) return null;
+  return box.critical ? `the app's container has ${box.room} MB of room${box.swap ? `, ${box.swap} MB in swap` : ""}`
+                      : `the machine has ${vm.avail} MB available, swap ${vm.swapUsed} of ${vm.swapTotal} MB`;
+}
+// why no start may be typed now, or null (turn-queue appWait)
+function appWait() {
+  const crit = memCritical();
+  if (!crit) return null;
+  const t = Date.now();
+  if (pulse.go && t - pulse.at < PULSE_FRESH_MS) return null;
+  if (!pulse.asking && (pulse.go || t - pulse.asked >= PULSE_EVERY_MS)) askPulse();
+  return `memory is critical (${crit}), and the app's pulse ${pulse.at && !pulse.go ? `said «${pulse.why}»` : "is being asked"}`;
+}
+// A start its request would type now (no drive, a free slot) waits first, while memory is critical, for the pulse's
+// answer — at most PULSE_HOLD_MS: an app that answers takes it at once, as before (201); one that does not, or not in
+// that time, puts it in the line (`allows(…, "new")` → 202), which types it once the app answers. A pulse that said
+// no within PULSE_EVERY_MS stands: nothing is asked again for it.
+const PULSE_HOLD_MS = 20000;
+const pulseWaiters = [];
+function pulseAnswer() {
+  if (!memCritical()) return Promise.resolve();
+  const t = Date.now();
+  if (pulse.go && t - pulse.at < PULSE_FRESH_MS) return Promise.resolve();
+  if (!pulse.asking && !pulse.go && pulse.asked && t - pulse.asked < PULSE_EVERY_MS) return Promise.resolve();
+  if (!pulse.asking) askPulse();
+  return new Promise((r) => {
+    const w = () => { clearTimeout(cut); r(); };
+    const cut = setTimeout(() => { const k = pulseWaiters.indexOf(w); if (k >= 0) pulseWaiters.splice(k, 1); r(); }, PULSE_HOLD_MS);
+    pulseWaiters.push(w);
+  });
 }
 
 const LINE_MAX_AGE = maxAgeOf(process.env.BINA_CLAUDE_LINE_MAX_AGE_MIN, (m) => console.error(m));
@@ -719,6 +882,8 @@ const turns = createTurnQueue({
   owners: (e) => e.code === "not-focused" || (e.code === "not-sent" && /composer is not empty/.test(String(e.message || ""))),
   blocked: () => { if (Date.now() - deadAskedAt > 60000) askDead(); },
   room,                                               // the memory floor: a worker's turn waits below it (DGO-3169)
+  critical: () => !!memCritical(),                    // every start's time is the app's while it holds (DGO-3982)
+  appWait,                                            // …and none is typed until the app answers its pulse
   // a promise's item still starts a session — not a later word for the session its refused start made (refusedTo): only
   // a start's wait for room is not counted against the line's limit (DGO-3670, the second reader)
   starts: (it) => { const pd = pending.get(it.target); return !(pd && pd.failed && pd.session); },
@@ -974,6 +1139,10 @@ async function takeMessage(rec, b) {
   const text = String(b.text || "").trim() || (files.length ? FILES_ONLY : "");
   if (!text) throw new Fail(400, "no-text", "a message needs text");
   tooLong(text);                                  // never typed into his composer to be refused at Send (94ba0a314)
+  // a session whose process is gone, on a sign-in the app refused a conversation on (DGO-3526): said now, never queued —
+  // the app would start it again at this message (sendTo refuses it there too)
+  const stale = staleFail();
+  if (stale) { const st = live().get(id); if (!st || deadFile(st)) throw stale; }
   if (b.steer === true) {
     // DGO-3301: a steer goes into the running turn now — typed into the session's composer while it works, as the owner
     // does — never held in the line, which waits for the turn's end. A turn it joins is no new turn, so the cap does
@@ -1580,6 +1749,10 @@ function parse(p, r) {
     // in each of the last 3,000 events, and the adapter died of its heap once a minute on the HP (DGO-2188).
     for (const c of r.message.content || []) {
       if (c.type === "text" && c.text) out.push(ev("assistant", { text: textOf(c.text) }));
+      // The model's line to the person between commands is a PROGRESS UPDATE, returned inside a thinking block: shown with
+      // display «updates», a block that has text is one, and the reasoning comes empty (platform.claude.com, thinking/
+      // progress-updates). Given as `reasoning`, the screen folded the words into its grey list of steps (DGO-4537).
+      else if (c.type === "thinking" && r.thinkingDisplay === "updates" && String(c.thinking || "").trim()) out.push(ev("assistant", { text: textOf(c.thinking).trim(), update: true }));
       else if (c.type === "thinking" && c.thinking) out.push(ev("reasoning", { text: textOf(c.thinking) }));
       else if (c.type === "tool_use") out.push(ev("tool.call", { id: c.id, name: c.name, args: bounded(c.input) }));
     }
@@ -1756,6 +1929,27 @@ function drive(args, text, wait = null, onKeys = null, owner = false) {
   });
 }
 
+// Every stop this door presses, one line in cancels.jsonl (DGO-3796): when it was pressed and answered, whose session, and
+// `by` — the app's transcript says «[Request interrupted by user]» whoever stopped it, and four stops of 2026-12-27 could
+// not be told from the owner's. stops.py reads it: a stop the office made by itself is a stop mid-work, a person's never.
+// by: hung · question · yield (the office's own), refused (a start opened on the wrong model or mode), door (asked for)
+const CANCELS = path.join(STATE, "cancels.jsonl");
+const CANCELS_MOST = 1 << 20;
+function pressStop(by, args, wait = null) {
+  let began = null;                       // null: it never got the hand, so nothing was pressed
+  const note = (o) => {
+    try {
+      if (fs.existsSync(CANCELS) && fs.statSync(CANCELS).size > CANCELS_MOST) fs.renameSync(CANCELS, CANCELS + ".1");
+      fs.appendFileSync(CANCELS, JSON.stringify({ at: new Date().toISOString(), began, session: args[0], by, ...o }) + "\n");
+    } catch (e) { console.error(`[bina-claude] a stop of ${args[0]} (${by}) could not be written down: ${e.message}`); }
+  };
+  const start = () => { began = new Date().toISOString(); };
+  if (!driving) start();
+  return drive(["cancel", ...args], "", wait && { ...wait, onRun: start }).then(
+    (j) => { note({ cancelled: !!j.cancelled, ...(j.note ? { note: j.note } : {}) }); return j; },
+    (e) => { note({ cancelled: UNSENT.has(e.code) ? false : null, error: e.code || "error" }); throw e; });
+}
+
 function run(what, args, text) {
   driving = true;
   what.phase = "running";
@@ -1803,7 +1997,9 @@ function run(what, args, text) {
       // the owner may still send it from the app, so it is «not known», never tried again blind (DGO-2126) — a start's,
       // on the New page, is typed again by the line after a look at what became of it (leftOnNewPage, DGO-3982)
       // (the drive's own code kept, `drove`: a warm start tells a session that became somebody's from one that did not)
-      else if (j && j.left) reject(was(Object.assign(new Fail(409, "left-in-composer", `${j.error || j.code} — the text may wait in the app's composer, unsent: look at the app before sending it again`), { drove: j.code || null })));
+      // (`late`: the drive's late end — no verdict about the page, what it reached left as it was (its `resumes`): under
+      // critical memory the line does not count that typing, DGO-3982)
+      else if (j && j.left) reject(was(Object.assign(new Fail(409, "left-in-composer", `${j.error || j.code} — the text may wait in the app's composer, unsent: look at the app before sending it again`), { drove: j.code || null, ...(j.resumes ? { late: true } : {}) })));
       // the account's limit is 402, never 429: the app TOOK that message (its line is in the session), and the group's
       // relay sends a 429 (or a 409) again — three copies of it (the third reader); עזריה reads 402 as a plan's refusal
       // (`restored`: the app keeps that session in a window it restored, nothing pressed — a state, not a driver failure)
@@ -1834,9 +2030,20 @@ const pool = POOL_MOST ? createPool({ statePath: path.join(STATE, "pool.json"), 
 // `priming`: a session asked for and not yet shown by the app — {said, at}; `primeBack`: no priming before then (a failed
 // one backs off); `warmText`: the request being sent into a warm session, so its retry is refused «locked», never queued
 let rounding = false, priming = null, primeBack = 0, warmText = null, poolMem = null;
+// the words of a priming typed and left on the New page (DGO-3982): typed again by the next priming, until a start
+// there is pressed (cold or primed: the box is empty then) or the session it made shows — kept on disk beside the
+// pool's state, so a restart of this driver (every deploy) does not bring a new mark beside them
+const PRIME_LEFT = path.join(STATE, "prime-left.txt");
+let primeLeft = (() => { try { return fs.readFileSync(PRIME_LEFT, "utf8") || null; } catch { return null; } })();
+function leavePrime(words) {
+  if ((words || null) === primeLeft) return;      // a cold start pressed with nothing kept: no write
+  primeLeft = words || null;
+  try { if (primeLeft) fs.writeFileSync(PRIME_LEFT, primeLeft); else fs.rmSync(PRIME_LEFT, { force: true }); }
+  catch (e) { console.error(`[bina-claude] pool: the left priming's words not kept on disk (${e.message})`); }
+}
 let primeOff = 0;                                 // primings in a row the app recorded on another model or effort than asked
 let poolHome = null;                              // the office's model the pool's last round saw (DGO-3700)
-const PRIME_SHOW_MS = 180000, PRIME_BACK_MS = Number(process.env.BINA_CLAUDE_PRIME_BACK_MS) || 600000;
+const PRIME_SHOW_MS = Number(process.env.BINA_CLAUDE_PRIME_SHOW_MS) || 180000, PRIME_BACK_MS = Number(process.env.BINA_CLAUDE_PRIME_BACK_MS) || 600000;
 // the app's container's memory (its cgroup) — the real limit, never the VM's /proc/meminfo
 // …counted as the machine counts what is available: memory.current charges the container its file cache too, which the
 // kernel takes back the moment a process needs it. Measured on the Dell 2026-12-14 10:0xZ, the first round of this
@@ -2014,6 +2221,7 @@ async function poolRound() {
         pool.add(hit.sessionId);
         console.error(`[bina-claude] pool: primed ${hit.sessionId} in ${Math.round((Date.now() - priming.at) / 1000)} s`);
         priming = null;
+        leavePrime(null);                         // its words became the session: none rest in the box
       } else if (Date.now() - priming.at > PRIME_SHOW_MS) {
         console.error(`[bina-claude] pool: the app showed no session for the priming in ${PRIME_SHOW_MS / 1000} s — next try in ${PRIME_BACK_MS / 60000} min`);
         priming = null; primeBack = Date.now() + PRIME_BACK_MS;
@@ -2037,21 +2245,33 @@ async function poolRound() {
     poolMem = await desktopMemory();
     // asked again after that look (a docker exec, up to 10 s): his message may have come meanwhile (the reader)
     if (driving || heldByOwner()) { poolAgain(); return; }
+    // a priming is a start too: never on a sign-in the app already refused one on (DGO-3526) — said once, as each reason
+    if ((staleNow() || {}).blocked) { poolSays("stale", "the app refused a conversation on a sign-in claude.ai calls too old (session_stale_relogin)"); return; }
     const box = poolTarget(poolMem), vm = memoryNow(), target = Math.min(box, machineTarget(vm));
     if (target) poolSays(null);                   // one is asked for below: no reason stands, the next is said anew
     else if (!poolMem) poolSays("unread", `the memory of the app's container (${DESKTOP}) was not read, or it has no limit of its own`);
     else if (!box) poolSays("box", `the app's container has ${poolMem.max - poolMem.current} MB of room` + (poolMem.swap ? ` and ${poolMem.swap} MB in swap` : ""));
     else poolSays("machine", `the machine has ${vm.avail} MB available, under its floor's ${MIN_MB} and one session's ${POOL_PER_MB}`);
     if (!pool.wanted(target)) return;
-    // a mark after the brief: this priming's session is told apart from any other the app shows
-    const words = `${BRIEF} (${crypto.randomUUID().slice(0, 8)})`;
+    // a mark after the brief: this priming's session is told apart from any other the app shows — the SAME words again
+    // while an earlier priming's may rest in the New page's box (primeLeft)
+    const words = primeLeft || `${BRIEF} (${crypto.randomUUID().slice(0, 8)})`;
     priming = { said: flatWords(words), at: Date.now() };
+    leavePrime(words);                            // before the drive: a restart mid-typing keeps them too (the reader)
     try {
       // primed on the office's model and effort, as every start that names none (DGO-3700, DGO-3976)
       const j = await drive(["new"], wrap(words, { nowait: true, ...(Object.keys(want).length ? { set: want } : {}) }));
+      leavePrime(null);                                       // Return was pressed: the box holds none of it
       if (j.id) { pool.add(j.id); priming = null; }           // a driver that waited for it
       else soon(20000);
     } catch (e) {
+      // ended before Return: its words may rest in the New page's box, and the next priming types them again — the
+      // drive finds its own text there, never a stranger's beside a new mark (DGO-3982, the drive's session: from
+      // 02:45Z the pool's 136 characters rested there, each next priming the same words with another mark). Not only
+      // when the answer says left: 06:09:45Z ended «not-sent» with no `left`, and the drive's own record kept that
+      // text as resting there until the next priming replaced it at 06:20:55Z. The same words are never wrong where
+      // nothing rests. Return pressed («not-confirmed»): the box is empty
+      leavePrime(e.code === "not-confirmed" ? null : words);
       // refused before Return: nothing was made. Any other end: the app may still show it — the next rounds look
       if (UNSENT.has(e.code)) { priming = null; primeBack = Date.now() + PRIME_BACK_MS; }
       // the drive's own words with its code: «left-in-composer» alone took a round to read back (10:25Z, DGO-3349)
@@ -2133,6 +2353,9 @@ async function startSessionNow(text, owner = false, { fromLine = false, cold = f
   // before this door knew them too (a promise made while the group was not read, a restart's line): as last read
   const said = setOf(text), full = officeSet(said);
   refuseModelOff(said);                          // …never on the app's own instead, a model nobody chose (the reader)
+  // a sign-in the app already refused a conversation on (DGO-3526): no start, warm or cold — nothing is typed
+  const stale = staleFail();
+  if (stale) { saidRefused("a sign-in too old", stale, fromLine); throw stale; }
   if (full.model !== said.model || full.effort !== said.effort) text = withSet(text, full);
   // the warm pool first: a primed session whose process is up and idle, in the settings asked — only while the hand is
   // free: behind another drive its send is refused «locked», the cold start after it too, and the session was spent
@@ -2197,14 +2420,18 @@ async function startSessionNow(text, owner = false, { fromLine = false, cold = f
   startsOpen++;
   const mark = logMark(DESK);                         // where the app's log ends before this start (DGO-3572)
   let j;
-  try { j = await drive(["new"], text, null, null, owner); }
+  try { j = await drive(["new"], text, null, null, owner); leavePrime(null); }   // pressed: the New page's box is empty
   catch (err) {
+    if (err && err.code === "not-confirmed") leavePrime(null);                    // …pressed too
     // A start the app could not make because Anthropic refused its account a token: the drive saw only that no
     // conversation showed its words (Examplex: «not-confirmed», said «not known whether sent» — the phone handed over for
     // minutes), while the app's own log says why, in the same seconds. Said as that, with Anthropic's code: no session
     // took the words, so they may go again once the account is fixed — never retried by the line (lineRetries).
     const r = err.code === "locked" ? null : startRefused(DESK, mark);
-    const e = !r ? err : Object.assign(new Fail(409, "account-refused", `nothing was sent: Anthropic refused the app's ` +
+    // …the app's own latch on a sign-in too old (DGO-3526): said as that, and the watch's notice asked for at once
+    const stale = r && r.code === "session_stale_relogin" ? (staleFail() || staleOf(r)) : null;
+    const e = stale ? Object.assign(stale, { ...(err.was ? { was: err.was } : {}), ...(err.was_effort ? { was_effort: err.was_effort } : {}) })
+      : !r ? err : Object.assign(new Fail(409, "account-refused", `nothing was sent: Anthropic refused the app's ` +
       `signed-in account a token (${r.code}), so the app could not start ${r.session} — ${refusalHint(r.code)}`),
       { refused: r.code, ...(err.was ? { was: err.was } : {}), ...(err.was_effort ? { was_effort: err.was_effort } : {}) });
     saidRefused("cold", e, fromLine);
@@ -2472,7 +2699,7 @@ function effortOff(j) {
 }
 function otherModel(j) {
   const { asked, got } = j.mismatch, said = `${j.id}: the app opened it on ${got}, not on ${asked}`;
-  drive(["cancel", j.id], "", { ms: STOP_WAIT_MS }).then(
+  pressStop("refused", [j.id], { ms: STOP_WAIT_MS }).then(
     (c) => console.error(`[bina-claude] ${said} — ${c.cancelled ? "its turn was stopped" : `nothing to stop (${c.note || "no turn"})`}`),
     (e) => console.error(`[bina-claude] ${said} — its turn could not be stopped (${e.code || e.message})`));
   return new Fail(409, "model-mismatch", `the app opened the new conversation on ${got}, not on ${asked}: refused — ` +
@@ -2500,7 +2727,7 @@ function modeOff(j) {
   const asked = String(j.mode_mismatch.asked || ""), got = j.mode_mismatch.got == null ? null : String(j.mode_mismatch.got);
   const said = `${j.id}: the app opened it in «${got ?? "?"}», not in the asked «${asked}»`;
   if (widerMode(asked, got)) {
-    drive(["cancel", j.id], "", { ms: STOP_WAIT_MS }).then(
+    pressStop("refused", [j.id], { ms: STOP_WAIT_MS }).then(
       (c) => console.error(`[bina-claude] ${said} — ${c.cancelled ? "its turn was stopped" : `nothing to stop (${c.note || "no turn"})`}`),
       (e) => console.error(`[bina-claude] ${said} — its turn could not be stopped (${e.code || e.message})`));
     return new Fail(409, "mode-mismatch", `the app opened the new conversation in «${got ?? "an unknown mode"}», not in ` +
@@ -2517,6 +2744,11 @@ function modeOff(j) {
 }
 
 async function sendTo(rec, text, owner = false, wait = null, onKeys = null) {
+  // a session whose process is gone is started again by the app at its next message: never on a sign-in the app
+  // already refused a conversation on (DGO-3526). One whose process is up takes it as it always did. (Its end is said by
+  // its caller's line: directEndLine, lineFailed)
+  const stale = staleFail();
+  if (stale) { const st = live().get(rec.sessionId); if (!st || deadFile(st)) throw stale; }
   const seq = refresh(rec).seq;   // what was there before this message
   const id = rec.sessionId, was = turns.owned(id);
   turns.own(id, owner);
@@ -2676,17 +2908,65 @@ function sse(res) {
 // `token` (DGO-3572): a sign-in is not a token — whether Anthropic gives the account one is the app's own last word on
 // it (signin-watch.mjs tokenState). It changes no `logged_in`: the relay and עזריה's door read that as «signed out»,
 // and a refused account is not one (its step is not a sign-in).
+// `stale` (DGO-3526): claude.ai refuses the sign-in as too old, as the app's own log says it (signin-watch.mjs
+// signInLog) — `blocked` once the app refused a conversation on it. It changes no `logged_in` either: latched, the
+// newer app still starts conversations on a held credential (Exampleu 2026-12-23); blocked, every start is refused here
+// (staleFail) and health says so. `account`: the one the DGO recorded as signed in (the watch's), else the config's.
 function login() {
-  const r = desktopSignIn(DESK), token = desktopToken(DESK);
-  return r.state === true ? { logged_in: true, method: "claude-desktop (its claude.ai session cookie)", token }
-    : { logged_in: r.state, method: null, how: r.why, token };
+  const r = desktopSignIn(DESK), token = desktopToken(DESK), stale = staleNow(), account = accountNow();
+  const more = { ...(stale ? { stale } : {}), ...(account ? { account } : {}) };
+  // the app's own word that it signed itself out is the answer, whatever its cookie still says (DGO-3526): on Exampleu
+  // the cookie stayed on disk from its /logout at 17:12:55 to the next sign-in, and the office read «signed in»
+  const out = r.state === true ? desktopSignInLog(DESK).out : null;
+  if (out) {
+    const who = accountName(account);
+    return { logged_in: false, method: null, token, ...more,
+             how: `the app signed itself out at ${out.at} (its log), though its cookie is still on disk — sign in again ` +
+                  `from «${TILE_EN}» in the console${who ? `, choosing ${who}` : ""}` };
+  }
+  return r.state === true ? { logged_in: true, method: "claude-desktop (its claude.ai session cookie)", token, ...more }
+    : { logged_in: r.state, method: null, how: r.why, token, ...more };
+}
+// The latch as the app's log says it now, or null: {since, at, blocked: bool, blocked_at?, session?, how}
+function staleNow() {
+  const s = desktopSignInLog(DESK).stale;
+  if (!s) return null;
+  const who = accountName(accountNow());
+  return { since: s.since, at: s.at, blocked: !!s.blocked, ...(s.blocked ? { blocked_at: s.blocked.at, session: s.blocked.session } : {}),
+           how: `claude.ai refuses this app's sign-in as too old (session_stale_relogin, since ${s.since} in the app's log) — ` +
+                `sign in again from «${TILE_EN}» in the console${who ? `, choosing ${who}` : ""}` };
+}
+function accountNow() {
+  const rec = watch ? watch.record() : null;
+  if (rec) return rec;
+  const uuid = currentAccount(DESK);
+  return uuid ? { uuid, email: accountEmail(DESK, uuid) } : null;
+}
+// A conversation is never started on a sign-in the app already refused one on (DGO-3526): on Exampleu the app signed
+// itself out five minutes after the office's second such start, and came back on the previous account. Refused here
+// before anything is typed — the app is not asked — and the watch is asked at once, so the notice with the tile's link
+// is out before any logout. null while there is no block.
+function staleFail() {
+  const s = staleNow();
+  if (!s || !s.blocked) return null;
+  if (watch) watch.tick();
+  return Object.assign(new Fail(409, "signin-stale", `nothing was sent: ${s.how}; the app refused ${s.session} on it at ` +
+                                `${s.blocked_at}, and the app signs itself out after such starts, so none is started on it`),
+                       { stale: true });
+}
+// …a start the app has just refused on it, should its log's tail not say the latch (startRefused saw the refusal)
+function staleOf(r) {
+  if (watch) watch.tick();
+  return Object.assign(new Fail(409, "signin-stale", `nothing was sent: claude.ai refuses this app's sign-in as too old ` +
+                                `(session_stale_relogin), so the app could not start ${r.session} — sign in again from «${TILE_EN}» in the console`),
+                       { stale: true });
 }
 // What a refused token asks of a person, by Anthropic's code (DGO-3572)
 function refusalHint(code) {
   return code === "missing_client_attestation"
     ? "an old claude-desktop is refused this (Examplex 2026-12-17: 5.11492.5 refused for a new account, 19.28495.1 not): " +
       "update the app's image (DGO-3574)"
-    : `open «${TILE}» in the console: the app says there what the account needs`;
+    : `open «${TILE_EN}» in the console: the app says there what the account needs`;
 }
 
 // ── the sign-in family (the owner's standard, msg 3410, DGO-2951) ────────────────────────────────
@@ -3058,7 +3338,10 @@ async function route(req, res, url) {
     const stale = handoff.checked_ms > 0 && Date.now() - handoff.checked_ms > 180000;
     // …and an account Anthropic refused a token is no door either: signed in, and no conversation can start (DGO-3572)
     const lg = login(), refused = lg.token && lg.token.state === false ? lg.token : null;
-    const out = { ok: handoff.session !== false && !stale && !refused, provider: APP_ID, version: VERSION, harness: "claude-desktop", harness_ms: 0,
+    // …nor a sign-in claude.ai refuses as too old, once the app refused a conversation on it (DGO-3526): latched alone it
+    // still starts them on a held credential, and stays a door
+    const tooOld = lg.stale && lg.stale.blocked ? lg.stale : null;
+    const out = { ok: handoff.session !== false && !stale && !refused && !tooOld, provider: APP_ID, version: VERSION, harness: "claude-desktop", harness_ms: 0,
                   uptime_s: Math.round((Date.now() - startedAt) / 1000), stream: true, desktop: DESKTOP, login: lg,
                   handoff,
                   signout: { since_ms: signout.began, seen: signout.seen, posted: signout.posted,
@@ -3094,6 +3377,9 @@ async function route(req, res, url) {
       : handoff.session === false
       ? { code: "no-app-session", error: "the running app's own session (its bus and keyring) was not found: no message " +
                                          "can be handed to the app (desktop/drive)" }
+      : tooOld
+      ? { code: "signin-stale", error: `${tooOld.how}; the app refused ${tooOld.session} on it at ${tooOld.blocked_at}: no ` +
+                                       "conversation is started on it" }
       : { code: "account-refused", refused: refused.code,
           error: `Anthropic refused the app's signed-in account a token (${refused.code}, ${refused.at} in the app's log): ` +
                  `no conversation can start — ${refusalHint(refused.code)}` });
@@ -3138,6 +3424,20 @@ async function route(req, res, url) {
   if (p === "/v1/opening") return { providers: ["claude"], balances: [] };
   // the checkout's uncommitted files whose writer this door no longer holds, with its session and item (DGO-3671)
   if (p === "/v1/orphans" && req.method === "GET") return orphansNow();
+  // the sessions that stopped mid-work, every account's («נעצרו»), and their resume in the signed-in one (DGO-3646)
+  if (p === "/v1/stopped" && req.method === "GET") {
+    const r = await runStops(["list", "--json", ...(["1", "true", "yes"].includes(url.searchParams.get("all")) ? ["--all"] : [])], 120);
+    try { return JSON.parse(r.out); } catch { throw new Fail(503, "stops", `stops.py could not say (${(r.err || r.out).trim().slice(-200)})`); }
+  }
+  const resume = p.match(/^\/v1\/stopped\/([A-Za-z0-9_:.-]+)\/resume$/);
+  if (resume && req.method === "POST") {
+    const b = await json(req);
+    const r = await runStops(["resume", "--json", ...(b && b.again ? ["--again"] : []), "--", resume[1]], 300);
+    let j;
+    try { j = JSON.parse(r.out.trim().split("\n").pop()); } catch { throw new Fail(503, "stops", `stops.py could not say (${(r.err || r.out).trim().slice(-200)})`); }
+    if (j.ok) return [j.code === "queued" ? 202 : 201, j];
+    throw new Fail({ "not-stopped": 404, ambiguous: 400, resumed: 409, "account-out": 409, busy: 409 }[j.code] || 502, j.code, j.why);
+  }
   if (p === "/v1/permissions") { const now = (composerNow() || {}).mode; return { permissions: MODES.map((m) => ({ ...m, isDefault: m.id === now })) }; }
   if (p === "/v1/sessions" && req.method === "GET") {
     const st = live();
@@ -3158,6 +3458,8 @@ async function route(req, res, url) {
     if (typeof b.text === "string" && b.text.trim()) {
       const payload = wrap(b.text.trim(), Object.keys(set).length ? { set } : {});
       tooLong(b.text.trim());                       // before any session is taken, or a place in the line (94ba0a314)
+      const stale = staleFail();                    // …and a sign-in the app refused a conversation on (DGO-3526)
+      if (stale) { saidRefused("a sign-in too old", stale); throw stale; }
       // at the cap, or while another message is being typed: a promise of the session, its message in the line. Not
       // when the drive under way is this very message, retried by a caller whose answer never came back: the line
       // would send it again — it gets the driver's «locked», as before the cap. Sent into a warm session, the drive is
@@ -3174,7 +3476,11 @@ async function route(req, res, url) {
         return [202, { id: waits, preset: "claude-desktop", queued: true, queue: place, qid: turns.qids(waits)[0], note: leftNote(place) }];
       }
       if (isTheDrive("new", null, payload) || warmText === payload || startsSaid.has(said)) throw lockedFail();
-      if (driving || !turns.allows(ownerOf(b))) {
+      if (!driving && turns.allows(ownerOf(b))) {   // memory critical: the app's pulse first (pulseAnswer, DGO-3982)
+        await pulseAnswer();
+        if (isTheDrive("new", null, payload) || warmText === payload || startsSaid.has(said)) throw lockedFail();
+      }
+      if (driving || !turns.allows(ownerOf(b), "new")) {   // (…or the app cannot take a start now: appWait, DGO-3982)
         const id = `pending-${crypto.randomUUID()}`;
         pending.set(id, { at: Date.now(), start: null, id: null, set, text: payload });
         // (what its caller said goes with it: should the line type it and leave it, the same start asked again is found)
@@ -3193,7 +3499,7 @@ async function route(req, res, url) {
         if (!leftOnNewPage(e) || b.queue === false) throw e;
         const id = `pending-${crypto.randomUUID()}`;
         pending.set(id, { at: Date.now(), start: null, id: null, set, text: payload });
-        const { place, qid } = turns.enqueue("new", id, payload, ownerOf(b), false, { since: began, said });   // `left`
+        const { place, qid } = turns.enqueue("new", id, payload, ownerOf(b), false, { since: began, said, late: !!e.late });   // `left`
         return [202, { id, preset: "claude-desktop", queued: true, queue: place, qid, note: leftNote(place) }];
       } finally { startsSaid.delete(said); }
       return [201, { id: sid, preset: "claude-desktop", ...(modeOffOf.has(sid) ? { mode_mismatch: modeOffOf.get(sid) } : {}),
@@ -3265,6 +3571,8 @@ async function route(req, res, url) {
       // said now, with the hand busy or at the cap too — never «queued» first and learned from the line (the reader).
       // Before the promise's earlier end is forgotten: this answer is its sender's, and the read keeps what it said
       if (!pd.start) refuseModelOff(setOf(text));
+      // …and a sign-in the app already refused a conversation on (DGO-3526): said now, never queued for the line to learn
+      if (!pd.start) { const stale = staleFail(); if (stale) throw stale; }
       delete pd.unsent; delete pd.endedAt;              // an earlier start that sent nothing is not this message's answer
       // at the cap, or a message of it already waits (it goes after it; a retry of the same keeps its place and id).
       // A start that may have been delivered keeps its answer in pd.start: a later message gets that answer. A sender
@@ -3274,7 +3582,9 @@ async function route(req, res, url) {
         throw new Fail(429, "at-cap", `a message of ${given} waits in the line: nothing was sent — send again when it is in`);
       }
       // While another drive runs it waits there too (its own start, under way, is pd.start: a retry awaits that).
-      if (!pd.start && pb.queue !== false && (turns.place(given) || driving || !turns.allows(ownerOf(pb)))) {
+      // Memory critical, a start it would type now waits for the app's pulse first (pulseAnswer, DGO-3982)
+      if (!pd.start && pb.queue !== false && !turns.place(given) && !driving && turns.allows(ownerOf(pb))) await pulseAnswer();
+      if (!pd.start && pb.queue !== false && (turns.place(given) || driving || !turns.allows(ownerOf(pb), "new"))) {
         if (!turns.place(given)) pd.text = text;        // the message that will start it (a later one waits behind)
         const { place, qid } = turns.enqueue("new", given, text, ownerOf(pb));
         return [202, { accepted: true, queued: true, queue: place, qid, id: given, note: queuedNote(place, false, true) }];
@@ -3299,7 +3609,7 @@ async function route(req, res, url) {
         if (!again(e) || pd.failed) throw e;
         if (!turns.place(given)) pd.text = text;        // the message that will start it (a later one waits behind)
         // (`left` only for the words that start typed: another message that awaited the same start was typed nowhere)
-        const { place, qid } = turns.enqueue("new", given, text, ownerOf(pb), false, sameSaid(pd.text, text) && { since: pd.began });
+        const { place, qid } = turns.enqueue("new", given, text, ownerOf(pb), false, sameSaid(pd.text, text) && { since: pd.began, late: !!e.late });
         return [202, { accepted: true, queued: true, queue: place, qid, id: given, note: leftNote(place) }];
       }
     }
@@ -3385,7 +3695,7 @@ async function route(req, res, url) {
     // session already under way is this one
     let stop = stopping.get(id);
     if (!stop) {
-      stop = drive(["cancel", id], "", { ms: CANCEL_WAIT_MS, first: true }).finally(() => stopping.delete(id));
+      stop = pressStop("door", [id], { ms: CANCEL_WAIT_MS, first: true }).finally(() => stopping.delete(id));
       stopping.set(id, stop);
     }
     const j = await stop.catch((e) => {
@@ -3450,6 +3760,10 @@ function main() {
   // the waker, half a round after the reaper: a cut session is the longest idle, the one the reaper ends first (DGO-2887)
   if (process.env.BINA_CLAUDE_WAKE_CUT !== "off") {
     setTimeout(() => setInterval(wakeCut, 5 * 60 * 1000).unref(), 150 * 1000).unref();
+  }
+  // the stops' round, between the waker's: a cut the waker wakes is no longer stopped by the next round (DGO-3646)
+  if (process.env.BINA_CLAUDE_STOPS !== "off") {
+    setTimeout(() => { stopsRound(); setInterval(stopsRound, 5 * 60 * 1000).unref(); }, 270 * 1000).unref();
   }
   console.error(`[bina-claude] at most ${MAX_SESSIONS || "any number of"} live session(s) (BINA_CLAUDE_MAX_SESSIONS)`);
   console.error(`[bina-claude] at most ${MAX_TURNS || "any number of"} workers' turn(s) at once (BINA_CLAUDE_MAX_TURNS) — ` +

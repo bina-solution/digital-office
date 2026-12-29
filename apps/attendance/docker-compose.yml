@@ -1,7 +1,7 @@
 # attendance — «נוכחות», the office's time clock (DGO-3503, msg 4979): hours per person per project,
 # a start/stop timer, manual entries, journal, month calendar, reports and paid/unpaid.
 # The screen (app.json routing, behind the office's sign-in) is one page; the data is one SQLite file in
-# data/attendance/state. People are «חשבונות» (accounts API), projects are this app's fixed list.
+# data/attendance/state. People are «חשבונות» (accounts API), projects are the office's own rows.
 services:
   attendance:
     image: attendance:${IMAGE_TAG:-latest}

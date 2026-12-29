@@ -90,6 +90,14 @@ class Snapshot(unittest.TestCase):
         self.assertIn("🛡 שליטה ובקרה: vps1 — צופה בלבד (לא חוסם בפועל), 1 חסומים", text)
         self.assertIn("🔔 יציבות: 1 שגיאות שלא נקראו — n8n לא עונה", text)
 
+    def test_an_office_that_is_mostly_off_and_is_off_is_not_in_the_herds_line(self):
+        """«מצב» does not mention the MacBook that is off (the owner's msg 7401, DGO-4045), nor count it."""
+        offs = [{"name": "המחשב הלבן", "state": "up"}, {"name": "המקבוק", "state": "off"}, {"name": "הדל", "state": "down"}]
+        text = "\n".join(snapshot.lines({"parts": {"herd": {"offices": offs}}}, {}, tz_offset=0))
+        self.assertIn("1 מתוך 2 מחוברים", text)
+        self.assertIn("הדל: לא עונה", text)
+        self.assertNotIn("המקבוק", text)
+
     def test_an_office_that_runs_its_own_security_says_it_first_as_here(self):
         snapshot._resolves = lambda host: host == "security"
         text = "\n".join(snapshot.lines(self.build(), {"vps1": "vps1"}, tz_offset=7200))

@@ -6,7 +6,7 @@ so the fleet is the list the console's account switcher shows, and survives this
 
 Vocabulary: a **machine** is an instance (`computer_local-local` is the host running the deployment,
 built in and **never deletable**); an **office key** is the ed25519 keypair this app minted into its
-own volume — it is not the owner's key and is never handed out; a machine is usable only once the
+own volume — not the owner's key, never handed out; a machine is usable only once the
 owner has approved the public half in that machine's `authorized_keys`.
 
 ## What you can do from here
@@ -21,13 +21,13 @@ curl -s http://computers:8977/api/computers/<id>/status
 ```
 
 `exec` returns `{code, stdout, stderr, timed_out}` — the remote shell's real exit code. `/exec` is
-the deliberate door for "this must run on the machine itself"; `ssh` (or the engine socket) from
+the door for "this must run on the machine itself"; `ssh` (or the engine socket) from
 inside a container is not.
 
 CLI: `./dgo computers <verb>` (`#:` lines are the help): `list`, `status|probe|audit <id|local>`,
 `exec <id|local> [--timeout S] [--stdin] [--json] -- <cmd…>` (the remote code; 1–3 look like the CLI's own,
 `--json` tells them apart; **60 s default, 600 max**),
-`flow` (who ran what), `transfer`, `ssh`, and `herd`/`map`/`callers` below.
+`flow` (who ran what; what was asked of a phone given to this DGO is `dgo:flow:phone`, `phone_flow.py`), `transfer`, `ssh`, and `herd`/`map`/`callers` below.
 
 ## The herd (DGO-890) and where each app belongs (DGO-911)
 
@@ -80,9 +80,9 @@ adds it with `POST /api/computers {"door",…}` and exec/probe/stream then go th
 
 - **Only machines in `GET /api/computers` exist.** Never construct a host from memory, and never
   act on the owner's Mac directly — it is reachable only as what the fleet says it is.
-- Choosing a **destination machine matters**: running on `computer_local-local` is running on the
-  box that runs the whole office, not a sandbox.
-- A command that needs a login shell, a TTY or an interactive prompt will hang until the timeout.
+- Choosing a **destination machine matters**: `computer_local-local` is the box that
+  runs the whole office, not a sandbox.
+- A command that needs a login shell, a TTY or an interactive prompt hangs until the timeout.
 - Adding a machine is an owner action in the UI (`/a/computers/`): the app shows the public key and
   the exact `authorized_keys` line. You never create, delete or re-key a machine on your own.
 - `CONNECTIONS_URL` down = an empty-looking fleet. `{"computers": []}` and "the vault is unreachable"
@@ -90,4 +90,4 @@ adds it with `POST /api/computers {"door",…}` and exec/probe/stream then go th
 - **A `stream` needs room for the archive AND the extracted copy** on the destination (about twice the
   data); the refusal says the number. `resume:false` trades that space for the ability to resume.
 - **One transfer at a time.** A second `stream` is refused by name (`active_job`), not queued: the
-  office's link is shared, and two copies at once is how both of them end up slow.
+  link is shared: two at once are both slow.

@@ -39,31 +39,33 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 import accounts
 import credentials
+import english
 import github_login
 import mirrors
 import proxy
 import repoindex
 import webhooks
 from adapters import GitError, adapter_for
+from words import JSONResponse
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("git")
 
 DEPLOYMENT_NAME = os.environ.get("DEPLOYMENT_NAME", "bina-deployment")
 READONLY_OPS = {"createRepo", "deleteRepo", "updateRepo", "setRepoSecret", "setRepoTopics",
-                "createIssue", "updateIssue", "commentIssue",
+                "createIssue", "updateIssue", "commentIssue", "updateComment",
                 "createPR", "mergePR", "commentPR", "submitReview", "createRelease",
                 "deleteRelease", "publishRelease", "rerunFailedJobs", "cancelRun", "dispatchWorkflow", "putFile",
                 "createBranch", "uploadReleaseAsset"}
 
 _STATIC = Path(__file__).parent / "static"
 
-app = FastAPI(title="git", docs_url=None, redoc_url=None)
+app = FastAPI(title="git", docs_url=None, redoc_url=None, default_response_class=JSONResponse)
 app.include_router(proxy.router, prefix="/git")
 
 
@@ -191,8 +193,7 @@ async def connections_select(request: Request):
 
 @app.post("/connections")
 async def connections_add(request: Request):
-    body = (await request.json()) if await request.body() else {}
-    return await api_accounts_post(body or {})
+    return await api_accounts_post(request)
 
 
 @app.delete("/connections/{cid}")
@@ -457,7 +458,7 @@ def api_overview(probe: int = 1):
         except Exception as e:                      # noqa: BLE001 — reported, not raised
             repos_err = getattr(e, "he_message", None) or f"{type(e).__name__}"
     return {"ok": True,
-            "service": "git", "title": "ניהול גרסאות",
+            "service": "git", "title": english.words("ניהול גרסאות"),
             "forge": _forge_card(),
             "local_account": local,
             "local_repos": repos, "local_repos_error": repos_err,
@@ -844,6 +845,24 @@ async def op_comment_issue(request: Request):
     return _run("commentIssue", body, lambda a: a.comment_issue(repo, number, text))
 
 
+@app.post("/updateComment")
+async def op_update_comment(request: Request):
+    """The words of a comment already on an issue or a PR, replaced (DGO-3631): `comment` is the id `commentIssue`
+    answered. Only a comment this account wrote: another person's words are theirs."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo, comment, text), bad = _need(body, "repo", "comment", "body")
+    if bad or (bad := _not_owner_name(repo)):
+        return bad
+    try:
+        cid = int(comment)
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False, "error": "comment חייב להיות מספר"}, status_code=400)
+    if not isinstance(text, str):
+        return JSONResponse({"ok": False, "error": "body חייב להיות טקסט"}, status_code=400)
+    return _run("updateComment", body, lambda a: a.update_comment(repo, cid, text))
+
+
 @app.post("/listPRs")
 async def op_list_prs(request: Request):
     body = (await request.json()) if await request.body() else {}
@@ -1208,7 +1227,7 @@ OPS = {
     "listCommits": op_list_commits, "getFile": op_get_file, "listDir": op_list_dir,
     "putFile": op_put_file,
     "listIssues": op_list_issues, "createIssue": op_create_issue,
-    "updateIssue": op_update_issue, "commentIssue": op_comment_issue,
+    "updateIssue": op_update_issue, "commentIssue": op_comment_issue, "updateComment": op_update_comment,
     "listPRs": op_list_prs, "getPR": op_get_pr, "createPR": op_create_pr,
     "mergePR": op_merge_pr, "commentPR": op_comment_pr, "submitReview": op_submit_review,
     "listReleases": op_list_releases, "createRelease": op_create_release, "listRuns": op_list_runs, "listRunJobs": op_list_run_jobs, "jobLog": op_job_log,

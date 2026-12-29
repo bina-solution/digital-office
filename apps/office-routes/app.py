@@ -50,6 +50,7 @@ import os
 import queue
 import re
 import socket
+import sys
 import threading
 import time
 import urllib.error
@@ -114,6 +115,15 @@ FIND_DEADLINE = 12.0
 FIND_LIMIT = 254
 
 app = FastAPI(title="office-routes", docs_url=None, redoc_url=None)
+
+# the page names its scripts and styles by their content, and the browser keeps those a year (DGO-4402). Mounted from the
+# platform; without it they are asked about on every opening, as before.
+sys.path.insert(0, "/opt/dgo")
+try:
+    import asset_version
+    asset_version.asgi(app, os.path.join(os.path.dirname(os.path.abspath(__file__)), "static"), pages={"index", "check_screen"}, prefix="static/")
+except Exception as _e:            # not mounted, or broken: the app starts all the same, and says so
+    print("[office-routes] its files are asked for on every opening:", _e, file=sys.stderr, flush=True)
 
 
 def http(method: str, url: str, body: dict | None = None, timeout: int = 60):

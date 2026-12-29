@@ -3,8 +3,9 @@
  *
  *     node platform-base/console/test_home_bar.mjs
  *
- * The bar only ROUTES to the office's real screens: its words to the agent's own tile (the copy the home opens), its
- * mic to the app that holds the bottom bar's centre (`tab: "center"`, the recorder) at that app's `go`. Each half is
+ * What the bar is MADE of, and where each half leads when it leads away: its mark to the agent's own tile (the copy the
+ * home opens), and — where the live bubble cannot run — its mic to the app that holds the bottom bar's centre
+ * (`tab: "center"`, the recorder) at that app's `go`. The conversation inside it is test_azaria_bubble.mjs's (DGO-3816). Each half is
  * there only when its app is, as the home has no tile for an app the office does not run. This runs the SHIPPED
  * functions, lifted out of static/app.js, over a set of tiles, and reads the markup they build.
  */
@@ -28,6 +29,7 @@ const parts = {
   ownHerd: constOf("ownHerd"), remoteInfo: fnOf("remoteInfo"), rather: fnOf("rather"), homeModel: fnOf("homeModel"),
   remoteTip: fnOf("remoteTip"), brandSvg: fnOf("brandSvg"), homeBar: fnOf("homeBar"),
   AZARIA_MARK: constLines("AZARIA_MARK"),   // homeBar's composer draws it since a2b4b0972
+  HB_SEND: constLines("HB_SEND"),           // …and its send button this (DGO-4441)
 };
 const missing = Object.keys(parts).filter((k) => !parts[k]);
 if (missing.length) {
@@ -42,11 +44,12 @@ const officeName = (r) => {
   const l = r.label;
   return l && typeof l === "object" ? (l.he || l.en || "") : (l || "");
 };
-// …and `t`, shell-lang's too: Hebrew, or the English office when a case says so (DGO-3311)
-const bar = (MODULES, en = false) => new Function("MODULES", "mIcon", "esc", "document", "modName", "officeName", "t",
+// …and `t`, shell-lang's too: Hebrew, or the English office when a case says so (DGO-3311). `sheet`: the page is the
+// assistant's sheet (app.js ASSIST), whose bar says that it listens (DGO-4506)
+const bar = (MODULES, en = false, sheet = false) => new Function("MODULES", "mIcon", "esc", "document", "modName", "officeName", "t", "ASSIST", "ASSIST_STAYS",
   `${Object.values(parts).join("\n")}\nreturn homeBar(homeModel().kinds);`)(
   MODULES, (n) => `<svg data-icon="${n}"></svg>`, (s) => String(s), { getElementById: () => null },
-  (m) => (m && ((en && m.name_en) || m.name)) || "", officeName, (he, e) => (en && e ? e : he));
+  (m) => (m && ((en && m.name_en) || m.name)) || "", officeName, (he, e) => (en && e ? e : he), sheet, sheet);
 const hrefs = (html) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
 
 let bad = 0;
@@ -61,6 +64,8 @@ const H = (kind, office, extra = {}) => T(`${kind}.${office}`, { alias: kind, re
 
 check("the words open the agent's own tile, the mic the centre's `go`, the camera its `video`",
   hrefs(bar([agent(), T("t-rec", { tab: "center", icon: "mic" }), T("t-files", { tab: true })])), [`#/m/${AGENT}`, "#/m/t-rec/go", "#/m/t-rec/video"]);
+check("the line that says he listens is the assistant's sheet's, never the home's",
+  [false, true].map((sheet) => bar([agent()], false, sheet).includes("hb-hear")), [false, true]);
 check("…the mic is drawn with the centre app's own glyph",
   bar([agent(), T("t-rec", { tab: "center", icon: "mic" })]).includes('data-icon="mic"'), true);
 check("no centre app: the words alone, no mic", hrefs(bar([agent(), T("t-files", { tab: true })])), [`#/m/${AGENT}`]);
@@ -85,6 +90,20 @@ check("the recorder another DGO gave, with no `tab`: the mic and the camera, on 
   hrefs(bar([agent(), H("recorder", "hp-laptop")])), [`#/m/${AGENT}`, "#/m/recorder.hp-laptop/go", "#/m/recorder.hp-laptop/video"]);
 check("…and the app that asks for the centre comes before it",
   hrefs(bar([agent(), H("recorder", "hp-laptop"), T("t-rec", { tab: "center" })]))[1], "#/m/t-rec/go");
+
+// Where his page may stand in the bar (barHolds), by this console's own address. The phone's console is `console.localhost`
+// and its Azaria another computer's, on his own host: refused there, every press on the bar only opened his app in full —
+// and no request of the bubble ever left the phone (DGO-4438, msg 8756; read in vps1's door log)
+const holds = (hostname, tile) => new Function("location", "tile",
+  `${["localhostFamily", "noNestedHost", "noNestedName", "remoteInfo", "isOff", "barHolds"].map(fnOf).join("\n")}
+  ${constOf("ownHerd")}\n${constOf("NO_NESTED_HOST")}\n${constOf("NO_NESTED_NAME")}\nreturn barHolds(tile);`)({ hostname }, tile);
+const his = (extra = {}) => ({ ...H(AGENT, "hp-laptop"), external: true, host: `${AGENT}.hp-laptop`, signed_in: "/.dgo/signed-in", ...extra });
+check("the phone's own console, his app another computer's: he answers in the bar", holds("console.localhost", his()), true);
+check("…on a real domain too", holds("console.example.org", his()), true);
+check("…and on this DGO's own path everywhere", ["console.localhost", "console", "192.168.1.5"].map((h) => holds(h, agent())), [true, true, true]);
+check("a name that cannot be looked up from here: his tile, which says why", ["console", "192.168.1.5"].map((h) => holds(h, his())), [false, false]);
+check("a localhost console whose tile names no door to ask: his tile", holds("console.localhost", his({ signed_in: undefined })), false);
+check("his DGO does not answer: his tile", holds("console.localhost", his({ remote: { office: "hp-laptop", ok: false } })), false);
 
 console.log(`test_home_bar: ${bad ? bad + " FAILED" : "ok"}`);
 process.exit(bad ? 1 : 0);

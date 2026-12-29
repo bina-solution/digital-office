@@ -8,9 +8,11 @@ answer is still the file's, the moment it changes; and nobody can spoil what is 
 
 Run: python -m pytest platform-base/app-management/test_catalog_reads.py -q
 """
+import builtins
 import importlib.util
 import os
 import pathlib
+import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -166,3 +168,31 @@ def test_screen_is_said_only_for_an_app_that_declared_one(tmp_path, monkeypatch)
     got = {a["id"]: (a["launch"]["screen"], bool(a["launch"]["url"])) for a in app._catalog() if a.get("launch")}
     assert got == {"service": (False, True), "declared": (True, True), "later": (True, True),
                    "door": (False, True)}, got
+
+
+def test_the_env_file_is_read_once_until_it_changes(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "REPO", str(tmp_path))
+    f, opened, real = tmp_path / ".env", [], open
+    f.write_text("# A=no\nAA=2\n  A = 'spaced'\nA=\"one\"\nA=again\nURL=https://${A}.x/?q=1\nB=${NONE:-dflt}\n", encoding="utf-8")
+    monkeypatch.setattr(builtins, "open", lambda p, *a, **k: (opened.append(str(p)), real(p, *a, **k))[1])
+    st = f.stat()
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns - 60 * 10**9))
+    want = {"A": "one", "AA": "2", "URL": "https://one.x/?q=1", "B": "dflt", "NONE": "", "# A": "no"}
+    for _ in range(3):
+        assert {n: app._repo_env(n) for n in want} == want          # the first line of a name, and only the name itself
+    assert opened.count(str(f)) == 1
+    for word in ("two", "six", "ten"):                               # the same size, and all in one tick of the clock
+        f.write_text(re.sub('"(one|two|six)"', f'"{word}"', f.read_text(encoding="utf-8")), encoding="utf-8")
+        os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
+        assert app._repo_env("URL") == f"https://{word}.x/?q=1"
+    f.unlink()
+    assert app._repo_env("A") == ""                                  # gone is gone, not the last one read
+
+
+def test_the_state_file_is_read_as_the_plain_loader_reads_it(tmp_path, monkeypatch):
+    f = tmp_path / "state.yaml"
+    f.write_text("apps:\n  a: {enabled: true}\n  b: {enabled: no, note: \"לא\"}\n  c:\n", encoding="utf-8")
+    monkeypatch.setattr(app, "STATE", str(f))
+    assert app._load_state() == app.yaml.safe_load(f.read_text(encoding="utf-8"))["apps"]
+    f.write_text("apps: [", encoding="utf-8")
+    assert app._load_state() == {}                                   # a file cut in the middle: no state, never a throw

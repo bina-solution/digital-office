@@ -53,14 +53,16 @@ end
 -- THE RECORDER TAKES ~13 s TO ARRIVE (Chrome starts, joins): measured on examplef 2026-10-26, a 15 s
 -- call kept 2 s. So the room is told the recording is starting, and told again when it is on — people
 -- wait for the second line instead of talking into nothing (issues/meet-recording-misses-the-first-13-seconds…).
-local SENDER = "הקלטה";
+local lang = module:require "meet_language";
+local said, OR = lang.said, lang.OR;
+local SENDER = "הקלטה" .. OR .. "Recording";
 local function tell_room(room, message)
     for _, occupant in room:each_occupant() do
         if not is_focus(occupant.nick) and not is_jibri(occupant) then
             for real_jid in occupant:each_session() do
                 room:route_stanza(st.message({ from = room.jid, to = real_jid, type = "groupchat" })
-                    :tag("body"):text(message):up()
-                    :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text(SENDER):up());
+                    :tag("body"):text(said(message, room)):up()
+                    :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text(said(SENDER, room)):up());
             end
         end
     end
@@ -69,7 +71,7 @@ end
 local function announce_until_on(room, left)
     if left <= 0 or not get_focus_occupant(room) then return; end
     if recording_status(room) == "on" then
-        tell_room(room, "⏺ ההקלטה פועלת — אפשר לדבר. · Recording is on — go ahead.");
+        tell_room(room, "⏺ ההקלטה פועלת — אפשר לדבר." .. OR .. "⏺ Recording is on — go ahead.");
         return;
     end
     module:add_timer(2, function () announce_until_on(room, left - 2); end);
@@ -95,7 +97,7 @@ local function start_recording(room)
                             app_data = json.encode({ file_recording_metadata = { share = false } }) }):up();
                     module:log("info", "recording %s from its start, for %s", room.jid, occupant.bare_jid);
                     prosody.core_post_stanza(session, iq, true);
-                    tell_room(room, "⏳ ההקלטה מתחילה (כ-15 שניות) — חכו להודעה שהיא פועלת. · Recording is starting (~15 s) — wait for the next line.");
+                    tell_room(room, "⏳ ההקלטה מתחילה (כ-15 שניות) — חכו להודעה שהיא פועלת." .. OR .. "⏳ Recording is starting (~15 s) — wait for the next line.");
                     announce_until_on(room, 60);
                     module:add_timer(CHECK_SECONDS, function ()
                         local status = recording_status(room);

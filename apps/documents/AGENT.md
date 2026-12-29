@@ -24,6 +24,12 @@ It reads the folder tree once, then each folder a thousand files a page, and wri
 lacks is skipped. `DOCUMENTS_DRIVE_PROFILE` pins the drive's account; empty, the drive's active connection
 answers — whichever account its connection bar was last set to.
 
+A fourth provider, `morning` (DGO-4051), lists the documents the business issued at morning (חשבונית ירוקה), for a DGO
+whose business issues them there. It reads the app `docs-morning-api-client`, and only the business's real account: a
+trial account is refused by name. Bind it with `DOCUMENTS_PROVIDERS` in the DGO's `.env` (`indox,drive,morning`). The
+books read this list, so a document of morning is booked like one of the ledger's. Issuing there is
+`./dgo morning prepare` and `issue`, never this app.
+
 The search reads Hebrew (DGO-2029). Every word must be there, at the start of a word, past up to two prefix
 letters (ו/ה/ב/כ/ל/מ/ש). Final letters match plain ones, and niqqud and ׳ ״ are ignored. «לחברת החשמל», «חשבון»
 and «מעמ» find «חברת החשמל», «חשבונות» and «מע״מ»; «מחיר» does not find «בחירה». A row's searchable words
@@ -54,7 +60,7 @@ are written once, when it is synced (`folded`).
 ## The books are NOT here (DGO-2753)
 
 This app has no accounting in it and must not grow any: it is an index of documents. The double-entry book —
-journal, ledger, trial balance, מע"מ תקופתי, מבנה אחיד 874/611/1214, closing a period — is «הנהלת חשבונות»
+journal, ledger, trial balance, מע"מ תקופתי, PCN874, closing a period — is «הנהלת חשבונות»
 (`accounting`, `http://accounting:8982`). That app READS this one (`documents.v1` list) and decides which
 document is an accounting event; a quote, an order or a delivery note stays here and is never posted. So:
 "why is this invoice not in the books" is answered by accounting's `/api/state` and `/api/journal`, not here.

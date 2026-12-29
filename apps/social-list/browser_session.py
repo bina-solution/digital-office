@@ -47,7 +47,9 @@ log = logging.getLogger("browser_session")
 
 DEFAULT_ENDPOINT = os.environ.get("BROWSER_SESSION_ENDPOINT", "http://browser42-caddy:80/mcp")
 TOKEN = os.environ.get("BROWSER42_MCP_TOKEN", "")
-TIMEOUT = int(os.environ.get("BROWSER_SESSION_TIMEOUT", "45"))
+#: Longer than the 120 s the browser's own server may take to attach to a loaded Chrome (browser42, DGO-4212): a caller
+#: that gives up first asks again, and the second question starts the same attach over.
+TIMEOUT = int(os.environ.get("BROWSER_SESSION_TIMEOUT", "130"))
 
 #: The states of the contract. `HUMAN` states stop everything and are reported, never retried.
 OK = "ok"

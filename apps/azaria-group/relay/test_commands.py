@@ -343,6 +343,29 @@ class Task(unittest.TestCase):
         self.assertEqual(commands.HUB_CONSOLE, "https://" + hub[0].split()[0])
         self.assertEqual(commands._hub_console(), commands.HUB_CONSOLE)
 
+    def test_a_link_in_the_group_opens_on_the_offices_own_console(self):
+        """DGO-4559, msg 9045: «Update all, or choose apps» in a client's group opened the hub's console, which has no
+        such screen — the relay was never told its office's console, and fell to the hub's."""
+        hub = commands._hub_console()
+        for env, want in (
+                ({"CONSOLE_BASE_URL": "console.client.example.co.il"}, "https://console.client.example.co.il"),
+                ({"CONSOLE_BASE_URL": "https://console.client.example.co/"}, "https://console.client.example.co"),
+                # the HP: its own name is local, and it names the console its people use
+                ({"CONSOLE_BASE_URL": "console.localhost", "CONSOLE_PUBLIC_URL": hub}, hub),
+                ({"CONSOLE_PUBLIC_URL": "console.said.example.co"}, "https://console.said.example.co"),
+                # a name no phone opens, or none at all: the hub's, as before
+                ({"CONSOLE_BASE_URL": "console.localhost"}, hub), ({"CONSOLE_BASE_URL": "console.x.localhost"}, hub),
+                ({"CONSOLE_BASE_URL": "console.localhost:8080"}, hub), ({}, hub),
+                ({"CONSOLE_BASE_URL": "", "CONSOLE_PUBLIC_URL": ""}, hub)):
+            self.assertEqual(commands.own_console(env), want, env)
+        # …and the relay's service is given both names (its container reads no .env)
+        compose = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docker-compose.yml")
+        if os.path.isfile(compose):
+            with open(compose, encoding="utf-8") as f:
+                relay = f.read().split("azaria-group-relay:", 1)[1]
+            for key in ("CONSOLE_PUBLIC_URL", "CONSOLE_BASE_URL"):
+                self.assertIn("%s: ${%s:-}" % (key, key), relay)
+
     def test_a_post_that_timed_out_after_plane_stored_it_is_one_item(self):
         ctx = Ctx(self.r, Plane(store_then_fail=True))
         in_thread(lambda: commands.take(self.r, ev(302, "משימה: פעם אחת"), "line", ctx))

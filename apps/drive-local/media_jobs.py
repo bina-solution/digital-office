@@ -455,3 +455,14 @@ def forget(ids):
                 pass
     if ids:
         q("DELETE FROM drive_media WHERE id = ANY(%s)", (list(ids),))
+
+
+def replaced(ids):
+    """A file whose content was replaced: what was measured of the old content goes, and goes again once a measurement
+    that had already begun on it has ended (the lock is held while one runs) — the caller does not wait for that."""
+    forget(ids)
+
+    def again():
+        with _one_at_a_time():
+            forget(ids)
+    threading.Thread(target=again, name="media-replaced", daemon=True).start()

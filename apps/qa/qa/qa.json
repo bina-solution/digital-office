@@ -1,0 +1,11 @@
+{
+  "also": ["platform-base/console/app.py", "platform-base/console/static/app.js"],
+  "checks": [
+    {
+      "id": "engine",
+      "run": "test_qa.py",
+      "he": "בדיקה שלא הצליחה לרוץ לא נחשבת כעברה, ומה שהשתנה נמדד ולא מנוחש",
+      "en": "A check that could not run never counts as passed, and what changed is measured, not guessed"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: status [--json] — is «קלוד קוד» up, and is it signed in to a Claude account:  ./dgo claude-code status
+#:   exit 0 signed in · 3 signed out (its screen signs it in) · 1 not running, or unknown
+# Asked from inside the app's container (adapter/cli.mjs), where the token is: no address, no key, nothing printed secret.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+# this copy: claude-code, or an instance's (`./dgo claude-code-2 status`: dgo sets DGO_INSTANCE_ID, DGO-1920)
+dcx exec -T "${DGO_INSTANCE_ID:-claude-code}" node /opt/claude-code/adapter/cli.mjs status "$@"

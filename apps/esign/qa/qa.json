@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {"run": "tests/test_fill.py", "he": "כמה אנשים ממלאים וחותמים בקישור אחד"},
+    {"run": "tests/test_http.py", "he": "קישור לחתימה פותח רק את המסמך שלו"},
+    {"run": "tests/test_pdf.py", "he": "שינוי במסמך אחרי החתימה מתגלה"},
+    {"run": "tests/test_store.py", "he": "יומן החתימות לא ניתן לעריכה"},
+    {"run": "tests/test_view_links.py", "he": "קישור לצפייה לא מאפשר לחתום"}
+  ]
+}

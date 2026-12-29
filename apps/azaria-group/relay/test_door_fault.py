@@ -160,6 +160,18 @@ class OneItemPerReason(unittest.TestCase):
         self.assertIn("could not be set", route.fault_reason(NO_MODEL))
         self.assertNotIn("10c44841", route.fault_reason(NO_MODEL))
 
+    def test_every_wording_of_one_fault_is_one_reason_and_another_fault_is_not(self):
+        door = 'the agent door: HTTP 502 {"error":"nothing was sent: %s'
+        model = [route.fault_reason(door % t) for t in (     # the HP's own lines, 2026-12-23..27 (DGO-4151)
+            'the model Opus 5.6 could not be set (Error: atspi_error: timeout from dbind (1)) — nothing was sent on another","code":"not-sent"}',
+            'the model Opus 5.5 could not be set (no «Model: …» button by the composer) — nothing was sent on another; the te',
+            'the model Opus 5.6 could not be set (TimeoutError: set_model ran out of its 20 s bef')]
+        self.assertEqual(len(set(model)), 1, model)
+        self.assertIn("could not be set", model[0])
+        other = {route.fault_reason(door % t) for t in ("the app's file chooser did not open (Ctrl+U)\"}",
+                                                        'a dialog is up over the app («Need more usage?») — nothing clicked"}')}
+        self.assertEqual(len(other | set(model)), 3)
+
 
 class TheLineNamesTheItem(unittest.TestCase):
     """The whole route, as msg 5697 went: the door refuses the cold start; the line he reads names the bug."""

@@ -32,9 +32,11 @@ local get_focus_occupant = util.get_focus_occupant;
 
 local SECRET = os.getenv("MEET_RECORDER_WATCH_SECRET") or "";
 local JIBRI_NS = "http://jitsi.org/protocol/jibri";
-local RECORDER = "הקלטה";
-local CAPTIONS = "כתוביות";
-local FAILED = "⚠️ ההקלטה נפלה (%s) — מהרגע הזה הדברים לא מוקלטים עד שההקלטה מופעלת שוב (כפתור ההקלטה, או יציאה וכניסה מחדש של המארח). · ⚠️ The recording stopped unexpectedly (%s): from now on nothing is recorded until it is started again (the record button, or the host leaves and rejoins).";
+local lang = module:require "meet_language";
+local said, OR = lang.said, lang.OR;
+local RECORDER = "הקלטה" .. OR .. "Recording";
+local CAPTIONS = "כתוביות" .. OR .. "Captions";
+local FAILED = "⚠️ ההקלטה נפלה (%s) — מהרגע הזה הדברים לא מוקלטים עד שההקלטה מופעלת שוב (כפתור ההקלטה, או יציאה וכניסה מחדש של המארח)." .. OR .. "⚠️ The recording stopped unexpectedly (%s): from now on nothing is recorded until it is started again (the record button, or the host leaves and rejoins).";
 
 module:depends("http");
 
@@ -53,8 +55,8 @@ local function tell_room(room, sender, message, quiet)
         if not is_focus(occupant.nick) and not is_jibri(occupant) then
             for real_jid in occupant:each_session() do
                 local msg = st.message({ from = room.jid, to = real_jid, type = "groupchat" })
-                    :tag("body"):text(message):up()
-                    :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text(sender):up();
+                    :tag("body"):text(said(message, room)):up()
+                    :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text(said(sender, room)):up();
                 if quiet then
                     msg:tag("delay", { xmlns = "urn:xmpp:delay", from = room.jid, stamp = datetime.datetime() }):up();
                 end
@@ -111,8 +113,10 @@ local function post(event, sender, quiet)
     end
     local rooms = recorded_rooms(type(body.room) == "string" and body.room or nil);
     local sent = 0;
+    -- the watchdog's own words come in both languages ({text, text_en}); a caption is what was said, in one
+    local text = body.text .. (type(body.text_en) == "string" and body.text_en ~= "" and #body.text_en <= 4000 and OR .. body.text_en or "");
     for _, room in ipairs(rooms) do
-        sent = sent + tell_room(room, sender, body.text, quiet);
+        sent = sent + tell_room(room, sender, text, quiet);
     end
     if not quiet then
         module:log("info", "the recorder's watchdog told %d room(s), %d session(s): %s", #rooms, sent, body.text:sub(1, 80));

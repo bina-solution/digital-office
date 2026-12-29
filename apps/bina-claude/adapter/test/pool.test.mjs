@@ -174,8 +174,16 @@ const done = () => {
   // FAKE_NEW_LEFT_ONCE: «left» the first time a text with these words comes — taken the next time
   if (argv.includes("new") && process.env.FAKE_NEW_LEFT_ONCE && input.includes(process.env.FAKE_NEW_LEFT_ONCE) && !fs.existsSync(path.join(root, "left-once"))) {
     fs.writeFileSync(path.join(root, "left-once"), "");
-    log({ verb: "new", refused: true });
+    // HARNESS CHANGED (DGO-3982): the words it was given are noted — a priming typed again must be the same words
+    log({ verb: "new", refused: true, input });
     return process.stdout.write(JSON.stringify({ ok: false, code: "not-sent", left: true, error: "nothing was sent: the model could not be set" }) + "\\n");
+  }
+  // HARNESS CHANGED (DGO-3982): FAKE_NEW_UNSENT_ONCE — «not-sent» with NO «left» the first time such words come, as the
+  // drive answered 2026-12-24 06:09:45Z while its own record kept the text as resting in the box
+  if (argv.includes("new") && process.env.FAKE_NEW_UNSENT_ONCE && input.includes(process.env.FAKE_NEW_UNSENT_ONCE) && !fs.existsSync(path.join(root, "unsent-once"))) {
+    fs.writeFileSync(path.join(root, "unsent-once"), "");
+    log({ verb: "new", refused: true, input });
+    return process.stdout.write(JSON.stringify({ ok: false, code: "not-sent", error: "nothing was sent: a key or a click for the composer the link filled was not made" }) + "\\n");
   }
   if (argv.includes("new") && process.env.FAKE_NEW_LEFT) {   // refused once the text was in the box: «left»
     log({ verb: "new", refused: true });
@@ -617,6 +625,48 @@ test("a new conversation the drive refused says its code and the drive's own wor
   // its session and the line types the same words again (turn-queue-http.test.mjs says the rest)
   assert.deepEqual([made.status, made.json.queued], [202, true], JSON.stringify(made.json));
   assert.ok(await a.until(() => /a new conversation refused \(cold; left-in-composer\): nothing was sent: the composer the link filled did not give the text back/.test(a.log())), a.log());
+});
+
+// DGO-3982, the drive's session 2026-12-24 04:29Z: from 02:45Z the pool's brief (136 characters) rested in the New
+// page's box, and each next priming typed the same words with ANOTHER mark — a stranger's text, to the drive
+test("a priming typed and left on the New page is typed again in its own words, its mark too (DGO-3982)", async (t) => {
+  const a = await adapter(`${1200 * MB}\n${4096 * MB}`, { FAKE_NEW_LEFT_ONCE: "opened in advance",
+                                                          BINA_CLAUDE_PRIME_BACK_MS: "300", BINA_CLAUDE_PRIME_SHOW_MS: "300" });
+  t.after(a.stop);
+  assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1, 120000), a.log());
+  const news = a.calls().filter((c) => c.verb === "new");
+  assert.deepEqual(news.map((c) => !!c.refused), [true, false], "left once, then taken: " + a.log());
+  assert.equal(wordsOf(news[1].input), wordsOf(news[0].input), "the same words, its mark too");
+});
+
+// …and after a restart of the driver (every deploy): its words are kept on disk beside the pool's state
+// …and «not-sent» with no `left` keeps them too: the box may hold what the answer did not call left
+test("a priming that ended «not-sent» with no `left` is typed again in its own words — on disk until Return is pressed (DGO-3982)", async (t) => {
+  let state = null;
+  const a = await adapter(`${1200 * MB}\n${4096 * MB}`, { FAKE_NEW_UNSENT_ONCE: "opened in advance",           // backed off 1.5 s: the file is read meanwhile
+                                                          BINA_CLAUDE_PRIME_BACK_MS: "1500" }, (desk) => { state = path.join(desk, "..", "state"); });
+  t.after(a.stop);
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "new" && c.refused), 60000), a.log());
+  assert.ok(await a.until(() => fs.existsSync(path.join(state, "prime-left.txt"))), "kept on disk: " + a.log());
+  assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1, 120000), a.log());
+  const news = a.calls().filter((c) => c.verb === "new");
+  assert.deepEqual(news.map((c) => !!c.refused), [true, false], a.log());
+  assert.equal(wordsOf(news[1].input), wordsOf(news[0].input), "the same words, its mark too");
+  assert.equal(fs.existsSync(path.join(state, "prime-left.txt")), false, "Return pressed: nothing rests in the box");
+});
+
+test("a left priming's words outlive a restart: the first priming after it types them, and its Return clears them (DGO-3982)", async (t) => {
+  const kept = `${BRIEF} (5eed0001)`;
+  let state = null;
+  const a = await adapter(`${1200 * MB}\n${4096 * MB}`, {}, (desk) => {
+    state = path.join(desk, "..", "state");
+    fs.writeFileSync(path.join(state, "prime-left.txt"), kept);
+  });
+  t.after(a.stop);
+  assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1, 120000), a.log());
+  const news = a.calls().filter((c) => c.verb === "new");
+  assert.equal(wordsOf(news[0].input), wordsOf(kept), "the words it found on disk, its mark too");
+  assert.equal(fs.existsSync(path.join(state, "prime-left.txt")), false, "pressed and shown: nothing rests in the box");
 });
 
 test("a start typed again after its text was left on the New page never takes a warm session: the same box, no copy left behind (DGO-3982)", async (t) => {

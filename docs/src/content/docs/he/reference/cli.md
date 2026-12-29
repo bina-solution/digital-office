@@ -29,7 +29,7 @@ description: כל פקודה של dgo, הפקודה של הלשכה, לפי נו
 | `dgo logs [svc] [-f]` | יומנים של כל השירותים או של אחד. `-f` ממשיך לעקוב. |
 | `dgo update <app…>` | פורס יישום שנבנה מחדש, מחכה שיהיה תקין, וחוזר אחורה אם לא. |
 | `dgo follow [--dry-run\|heal\|status\|install]` | הלשכה מעדכנת את עצמה מהענף שב-`DGO_FOLLOW`. |
-| `dgo azaria <verb>` | הסוכן של הלשכה מהמסוף. `dgo azaria --help` מראה הכול. |
+| `dgo azaria <verb>` | העוזר של הלשכה מהמסוף. `dgo azaria --help` מראה הכול. |
 | `dgo remote [office [alias [path]]]` | היישומים של לשכה מקושרת. |
 | `dgo via <office> <dgo args…>` | מריץ פקודת `dgo` על לשכה מקושרת. |
 | `dgo dialable [-Check\|-Undo]` | האם לשכה אחרת יכולה להתקשר ללשכה הזו. |

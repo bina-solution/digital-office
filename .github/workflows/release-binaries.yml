@@ -141,13 +141,13 @@ jobs:
       # In the public copy an oracle that needs the office's own state skips instead of failing: that tree has no
       # platform.state.yaml (the export holds it back) nor every app the oracles switch on, so there is nothing to ask.
       # They ran on dgo-stable, whole, before the version was cut (go-test.yml); every other test must pass here.
-      - name: vet + test — what a release ships (packaging/trust, installer, relsign, dgo)
+      - name: vet + test — what a release ships (platform-base/updates/core/trust, installer, relsign, dgo)
         env:
           DGO_ORACLE_REQUIRED: ${{ github.event.repository.private && '1' || '' }}
         run: |
           set -uo pipefail
           red=()
-          for m in packaging/trust packaging/installer packaging/relsign platform/golib platform-base/traefik/core platform-base/console/core platform-base/app-management/core apps/phone/core apps/dgo-extend/core packaging/dgo; do
+          for m in platform-base/updates/core/trust packaging/installer packaging/relsign platform/golib platform-base/traefik/core platform-base/console/core platform-base/app-management/core platform-base/updates/core platform-base/containers apps/ci/core apps/phone/core apps/dgo-extend/core packaging/dgo; do
             echo "::group::${m}"
             t="$(bash scripts/ci/go-test-limit "${m}")" || exit 1   # one limit for the three workflows that run these
             (cd "${m}" && go vet ./... && go test -p 2 -count=1 -timeout "${t}" ./...) || red+=("${m}")

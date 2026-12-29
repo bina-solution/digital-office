@@ -1,11 +1,11 @@
 {
-  "$comment": "The LLM router's price table (DGO-1893): USD per million tokens, as each provider bills Bina. A call costs (uncached input × in + cached input × cached + cache writes × write + output × out) / 1e6 USD, × usd_ils, × (1 + margin), in agorot rounded up. A model not listed here is refused, never served unpriced. The admin screen edits usd_ils and margin at run time; a model's prices change here, in a commit. Sources: Claude — the claude-api skill's model table (cached 2026-10-06); DeepSeek and OpenAI — the providers' public price pages as last read (UNCONFIRMED for 2026-11: check before launch, and on every provider price change).",
-  "updated": "2026-11-15",
+  "$comment": "The LLM router's price table (DGO-1893): USD per million tokens, as each provider bills Bina. A call costs (uncached input × in + cached input × cached + cache writes × write + output × out) / 1e6 USD, × usd_ils, × (1 + margin), in agorot rounded up. A model not listed here is refused, never served unpriced. The admin screen edits usd_ils and margin at run time; a model's prices change here, in a commit. A row with `offpeak` states its PEAK price, and outside DeepSeek's peak hours (router.py `price_at`) every number is multiplied by it. Sources: DeepSeek — https://api-docs.deepseek.com/quick_start/pricing, read 2026-12-27 (deepseek-chat and deepseek-reasoner are no longer on it: announced as discontinued for 2026-07-24); Claude — the claude-api skill's model table (cached 2026-10-06); OpenAI — its public price page as last read (UNCONFIRMED since 2026-11: check before a plan is sold, and on every provider price change).",
+  "updated": "2026-12-27",
   "usd_ils": 3.75,
   "margin": 0.10,
   "models": {
-    "deepseek-chat":      {"provider": "deepseek",  "label": "DeepSeek V3 (chat)",       "in": 0.28, "cached": 0.028, "out": 0.42},
-    "deepseek-reasoner":  {"provider": "deepseek",  "label": "DeepSeek (reasoner)",      "in": 0.28, "cached": 0.028, "out": 0.42},
+    "deepseek-flash":     {"provider": "deepseek",  "label": "DeepSeek Flash",           "in": 0.30, "cached": 0.006, "out": 1.20, "offpeak": 0.5, "context": 1000000, "most": 384000, "sees": ["text", "image"], "efforts": ["low", "high", "max"]},
+    "deepseek-v4-pro":    {"provider": "deepseek",  "label": "DeepSeek V4 Pro",          "in": 1.32, "cached": 0.044, "out": 3.96, "offpeak": 0.5, "context": 1000000, "most": 384000, "efforts": ["high", "max"]},
     "claude-haiku-5-5":   {"provider": "anthropic", "label": "Claude Haiku 5.5",         "in": 0.10, "cached": 0.01,  "write": 0.125, "out": 0.50},
     "claude-sonnet-5-5":  {"provider": "anthropic", "label": "Claude Sonnet 5.5",        "in": 2.00, "cached": 0.20,  "write": 2.50,  "out": 10.00},
     "claude-opus-5-5":    {"provider": "anthropic", "label": "Claude Opus 5.5",          "in": 4.00, "cached": 0.20,  "write": 5.00,  "out": 20.00},

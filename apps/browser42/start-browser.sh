@@ -112,6 +112,27 @@ chrome_stop() {
     kill -KILL "${pid}" 2>/dev/null || true
 }
 
+# tabs_aside [profile root] [mark] — the next Chrome opens without the tabs this one had. For the CDP watchdog alone
+# (§4g), and only at its second time within an hour: one outage may be the machine's, a second is the pages', which come
+# back together under --restore-last-session and choke the next Chrome too (the HP, 2026-12-24: 19 tabs, nine restarts in
+# a day, and no client got in between them; DGO-4212). Logins and cookies are not in this folder; a sign-in a page keeps
+# in its sessionStorage is. The addresses are in data/browser42/last-tabs.json, from which the reaper reopens what its cap
+# has room for; Chrome's own record stays beside, dated, the last three.
+tabs_aside() {
+    local root="${1:-/profile}" mark="${2:-/data/.cdp-choked}" now last dir old
+    now="$(date +%s)"
+    last="$(cat "${mark}" 2>/dev/null || true)"
+    case "${last}" in ''|*[!0-9]*) last=0 ;; esac
+    echo "${now}" > "${mark}" || true
+    [ $(( now - last )) -le 3600 ] || return 0
+    for dir in "${root}"/*/Default/Sessions; do
+        [ -d "${dir}" ] || continue
+        mv "${dir}" "${dir}.choked-${now}" || continue
+        echo "[cdp-watchdog] a second outage within an hour — the next Chrome opens without these tabs; they are in ${dir}.choked-${now}" >&2
+        for old in $(ls -d "${dir}".choked-* | sort -r | tail -n +4); do rm -rf "${old}"; done
+    done
+}
+
 SCREEN_W="${SCREEN_WIDTH:-1920}"
 SCREEN_H="${SCREEN_HEIGHT:-1080}"
 DISPLAY_NUM="${DISPLAY_NUM:-99}"
@@ -446,8 +467,8 @@ fi
 #     marks it unhealthy but never restarts). Instead of staying wedged forever,
 #     detect a SUSTAINED outage — 6 consecutive failed probes at 10s intervals
 #     (60s; transient page-load spikes and the 45s startup grace don't trigger it)
-#     — and kill PID 1 for a clean Docker restart. The restart clears every tab
-#     (the profile volume keeps logins/cookies), start-browser.sh clears stale
+#     — and kill PID 1 for a clean Docker restart. The second one within an hour leaves
+#     the tabs behind (tabs_aside; the profile keeps logins/cookies), start-browser.sh clears stale
 #     singleton locks, the reaper reconnects, and the live view self-heals.
 #     Launched before the exec below so it survives as a background supervisor.
 ( set +e
@@ -489,6 +510,7 @@ fi
         # below, and the container's end SIGKILLed it.
         pkill -STOP -f cloakserve 2>/dev/null || true
         chrome_stop
+        tabs_aside
         # Kill the CHILD, not PID 1: SIGKILL to PID 1 from inside its own namespace is
         # IGNORED by the kernel — proven 2026-08-04 when this watchdog logged the restart
         # mid-run but the container's StartedAt never changed and both tasks stayed wedged.

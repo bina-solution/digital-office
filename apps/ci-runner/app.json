@@ -3,7 +3,7 @@
   "title": { "he": "מריץ CI", "en": "CI runner" },
   "summary": {
     "he": "מריץ ה־GitHub Actions של הלשכה: מה רץ עכשיו ומי ביקש, מה ממתין בדלת ולמה, העבודות האחרונות, והשהיה וחידוש",
-    "en": "The office's GitHub Actions runner: what runs now and who asked, what waits at the door and why, the last jobs, pause and resume"
+    "en": "The DGO's GitHub Actions runner: what runs now and who asked, what waits at the door and why, the last jobs, pause and resume"
   },
   "layer": 3,
   "kind": "service",

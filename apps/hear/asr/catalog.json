@@ -17,6 +17,159 @@
     "card": "מדד שפרסם מי שאימן את המודל, על מערך משלו",
     "dell16": "נמדד אצלנו: 16 קטעי FLEURS על הדל, ליבה אחת"
   },
+  "en": {
+    "about": "The same words in English, by the model's id: what an English DGO shows (DGO-3313). Every Hebrew name, by, licence, verdict and not_here below has its line here; test_catalog.py refuses one that has not.",
+    "ivrit-zipformer": {
+      "name": "ivrit.ai Zipformer — streaming",
+      "verdict": "The best small model for Hebrew: 72 MB, streaming in real time. On podcasts as accurate as the large turbo (5.3), on voice messages slightly less (8.8 against 7.1), weak on formal words and foreign names."
+    },
+    "ivrit": {
+      "verdict": "The default for Hebrew: among the most accurate there are, and twice as fast as large-v3. Not streaming: it hears the whole recording and then writes."
+    },
+    "ivrit-large-v3": {
+      "verdict": "The most accurate open model for Hebrew (first on 4 of 5 sets). About twice turbo's time and memory, for 0.2–0.7 points."
+    },
+    "ivrit-turbo-int8": {
+      "by": "shtarty (converted from ivrit.ai)",
+      "verdict": "The same ivrit.ai turbo, already stored as int8: half the download and half the disk. Our engine runs int8 anyway, so accuracy and speed should be identical — no figure was published."
+    },
+    "ivrit-v2-d4": {
+      "verdict": "ivrit.ai's previous generation. Replaced by turbo and large-v3 — better than them at nothing."
+    },
+    "whisper-small-he": {
+      "name": "Whisper small — Hebrew",
+      "licence": "Not declared",
+      "verdict": "The good small Whisper for Hebrew, but 7 times the size of the Zipformer and worse on every set. Its licence is not declared."
+    },
+    "omniasr-300m": {
+      "verdict": "One model for 1,600 languages, Hebrew among them — and in practice weak at it: half of the words are wrong, and it is slower than real time. Not for work in Hebrew."
+    },
+    "whisper": {
+      "verdict": "Multilingual: works out by itself which language each part was spoken in. Weaker than ivrit.ai in Hebrew, weaker than Parakeet in English."
+    },
+    "whisper-large-v3": {
+      "verdict": "The original large Whisper. Twice the size of turbo, and in Hebrew still far from ivrit.ai."
+    },
+    "whisper-medium": {
+      "verdict": "A third of the words are wrong in Hebrew — no reason to choose it when there is ivrit.ai."
+    },
+    "whisper-small": {
+      "verdict": "Small and multilingual, but in Hebrew almost half of the words are wrong."
+    },
+    "whisper-base": {
+      "verdict": "Not usable for Hebrew (62% errors)."
+    },
+    "whisper-tiny": {
+      "verdict": "Not usable for Hebrew (72% errors)."
+    },
+    "parakeet": {
+      "verdict": "The default for English: twice as accurate as Whisper here, and 13 times faster."
+    },
+    "parakeet-ultra": {
+      "by": "moondream (based on NVIDIA)",
+      "verdict": "The most accurate English our engine runs today, at the same size as Parakeet v2."
+    },
+    "parakeet-v3": {
+      "verdict": "Like v2 and slightly less accurate in English; its advantage is 24 more European languages — Hebrew is not one of them."
+    },
+    "kroko-en": {
+      "name": "Kroko English — streaming",
+      "verdict": "English streaming in real time in 71 MB — for the live draft in English. Some of its “errors” are numbers written out as words."
+    },
+    "zipformer-en": {
+      "name": "k2 Zipformer English — streaming (2023)",
+      "verdict": "Streaming English trained on audiobooks (LibriSpeech); Kroko is better at the same size.",
+      "not_here": "Tested here (16 FLEURS clips): it leaves out whole sentences — 73% errors. Not offered for download."
+    },
+    "moonshine-tiny-en": {
+      "verdict": "English only, tiny and fast (6 times real time here) — for a quick first transcription in English; not streaming."
+    },
+    "whisper-small-en": {
+      "verdict": "A small Whisper for English only. Parakeet is more accurate at a similar size."
+    },
+    "distil-large-v3.5": {
+      "verdict": "A faster Whisper for English only; Parakeet is more accurate at half the size."
+    },
+    "telegram-tinyasr-he": {
+      "name": "Telegram TinyASR — Hebrew",
+      "verdict": "What Telegram downloads to the phone: 36 MB for Hebrew, streaming, followed by a second, more accurate pass.",
+      "not_here": "Runs only in Telegram's own engine (a Rust library, a .tzf file, GPL licence); there is no version of it for our engine."
+    },
+    "telegram-tinyasr-en": {
+      "verdict": "31.9 MB, English, Russian and Ukrainian in one model — last of the 91 on the English leaderboard.",
+      "not_here": "Runs only in Telegram's own engine (Rust, .tzf, GPL)."
+    },
+    "gemma-asr-he-en": {
+      "name": "EmbeddingGemma ASR Hebrew + English — streaming",
+      "verdict": "The only model that streams Hebrew and English together, showing words live every quarter of a second.",
+      "not_here": "PyTorch only, a graphics card is recommended; there is no ONNX version."
+    },
+    "parakeet-he": {
+      "name": "Parakeet TDT Hebrew (v4)",
+      "verdict": "9 times the size of the Zipformer and worse on every set.",
+      "not_here": "NeMo format only, no conversion to ONNX."
+    },
+    "nemotron-he": {
+      "name": "Nemotron 3.5 streaming — Hebrew",
+      "verdict": "Measured only on its own Knesset set (17.4) — it cannot be compared with others.",
+      "not_here": "NeMo format only."
+    },
+    "fast-hebrew-asr": {
+      "verdict": "Fast, but on voice messages it makes 1.7 times the Zipformer's errors.",
+      "not_here": "PyTorch only (the gigaam library)."
+    },
+    "buzzasr-he": {
+      "verdict": "Worse than ivrit.ai large-v3 (17.4 on the same set).",
+      "not_here": "transformers format; no conversion to CTranslate2."
+    },
+    "kroko-he": {
+      "name": "Kroko Hebrew — streaming",
+      "verdict": "Streaming Hebrew from the makers of Kroko — with no public accuracy figure.",
+      "not_here": "In the .data format of Kroko's engine; we have not checked whether our engine loads it."
+    },
+    "nemotron-stock": {
+      "verdict": "In Hebrew a third of the words in voice messages are wrong.",
+      "not_here": "Its Hebrew is “ready for tuning” — not usable as it is; NeMo format."
+    },
+    "nemotron-en-streaming": {
+      "verdict": "The most accurate streaming English (7.47) — the next one to test.",
+      "not_here": "There is a version for our engine, but we have not yet checked that it keeps up with real time on one core."
+    },
+    "cohere-2-nano": {
+      "verdict": "Second on the English leaderboard — it joins the catalog when the engine is updated.",
+      "not_here": "Needs a new version of the engine (sherpa-onnx after 2.0.4) that is not out yet. It has no Hebrew."
+    },
+    "cohere-2": {
+      "verdict": "The most accurate open English in the world today.",
+      "not_here": "No conversion for our engine; too large for a processor. It has no Hebrew."
+    },
+    "qwen3-asr": {
+      "verdict": "1.7B: 6.15 in English.",
+      "not_here": "It has no Hebrew (30 languages). For English, more accurate ones already run here."
+    },
+    "voxnexus-24m": {
+      "licence": "VoxNexus Community (commercial use requires registration)",
+      "verdict": "The small wonder of English: 30 MB and as accurate as Whisper large-v3.",
+      "not_here": "The download is locked behind a licence agreement that requires registration for commercial use."
+    },
+    "voxtral-realtime": {
+      "verdict": "Streaming, but heavy and no more accurate than Parakeet.",
+      "not_here": "4B parameters — for a graphics card; it has no Hebrew."
+    },
+    "vibevoice-asr": {
+      "verdict": "Hebrew is on its list of languages, without a figure.",
+      "not_here": "17 GB — for a graphics card; no figure was published for Hebrew."
+    },
+    "mms-1b": {
+      "verdict": "1,100 languages, without a figure for Hebrew.",
+      "not_here": "A non-commercial licence."
+    },
+    "hebrish": {
+      "licence": "CC-BY-NC-4.0 (locked)",
+      "verdict": "Does not transcribe Hebrew.",
+      "not_here": "Locked and non-commercial; it writes English with Hebrew terms, not Hebrew."
+    }
+  },
   "models": [
     {
       "id": "ivrit-zipformer",

@@ -55,6 +55,7 @@ const rpc = async (method, args) => {
       ZAI_API_KEY: { configured: true, source: "office-vault:zai-key", writable: true },
       GEMINI_API_KEY: { configured: false, source: "env", writable: true },   // offered since e50569409 (msg 4166), unset here
       OPENROUTER_API_KEY: { configured: false, source: "env", writable: true },   // offered since DGO-3871 (msg 6480), no key yet
+      BINA_NET_API_KEY: { configured: false, source: "env", writable: true },   // offered since DGO-4390, no key yet
     };
     return Object.fromEntries(args.refs.map((r) => [r, all[r]]));
   }
@@ -85,9 +86,10 @@ const got = await call("GET", "/ui/providers");
 check(got.status, 200, "GET /ui/providers answers");
 check(got.data.cloud.map((c) => [c.id, c.configured, c.vault, c.routable, c.models]),
   [["deepseek", true, true, true, 2], ["openai", false, false, false, 0], ["anthropic", true, false, false, 0],
-   ["glm", true, true, true, 2], ["google", false, false, false, 0], ["openrouter", false, false, false, 0]],
+   ["glm", true, true, true, 2], ["google", false, false, false, 0], ["openrouter", false, false, false, 0],
+   ["bina-net", false, false, false, 0]],
   "cloud: the key's presence, whether it comes from the secrets, whether it can run, its models");
-check(got.data.cloud.map((c) => c.connection), ["deepseek-key", "openai-key", "anthropic-key", "zai-key", "gemini-key", "openrouter-key"],
+check(got.data.cloud.map((c) => c.connection), ["deepseek-key", "openai-key", "anthropic-key", "zai-key", "gemini-key", "openrouter-key", "bina-net-key"],
   "each provider's connection");
 check(got.data.cloud.find((c) => c.id === "glm").name, "GLM (Z.ai)", "GLM has its row (msg 2597), by the route id the catalog uses");
 // the harness's own ids, as read on azaria-hp 2026-12-20 (msg 6209, DGO-3827): DeepSeek is `deepseek-official` and
@@ -122,8 +124,8 @@ check(got.data.local.map((l) => [l.id, l.computer.name, l.computer.here, l.compu
   "local: this office; the Dell (ours, by its alias) by its own label; an office outside the herd by its id, never by the name it gave itself; a route that is not a name is no computer");
 check(got.data.claude.installed, false, "the Claude app's state rides along");
 check(calls.find((c) => c[0] === "credentials/describe")[1],
-  { refs: ["DEEPSEEK_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ZAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"] },
-  "the six references are described in one call — no value is read");
+  { refs: ["DEEPSEEK_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ZAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "BINA_NET_API_KEY"] },
+  "the seven references are described in one call — no value is read");
 
 const models = await call("GET", "/ui/models");
 check(models.data.computers, { "dgo-ollama-local": "המחשב של הלשכה", "dgo-ollama-portable-ubuntu": "Dell", "dgo-ollama-exampleu": "exampleu · מחוץ לעדר" },
@@ -176,7 +178,7 @@ calls.length = 0;
   await blind(req("GET", "/ui/providers"), r2, "/ui/providers", new URLSearchParams());
   const p = JSON.parse(r2.text);
   check(p.cloud.map((c) => [c.configured, c.vault, c.routable]),
-    [[null, null, null], [null, null, null], [null, null, null], [null, null, null], [null, null, null], [null, null, null]],
+    [[null, null, null], [null, null, null], [null, null, null], [null, null, null], [null, null, null], [null, null, null], [null, null, null]],
     "a harness that does not answer: every provider «unknown», none «not connected»");
   check(p.keys_read, false, "…and the sheet is told the keys were not read");
 }

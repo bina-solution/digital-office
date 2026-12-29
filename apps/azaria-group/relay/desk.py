@@ -735,6 +735,24 @@ def lane_key(rec: dict) -> str:
     return "%s:%s" % (rec.get("chat_id"), rec.get("message_id"))
 
 
+def lanes_held(r) -> set:
+    """The requests a desk lane holds now (lanes.py's hash dgo:desk:lanes: lane → {key, …}), as lane_key — an empty set
+    when it cannot be read: then a request reads as nobody's lane, as before."""
+    try:
+        flat = r.cmd("HGETALL", "dgo:desk:lanes") or []
+    except Exception:                         # noqa: BLE001 — a list is still printed
+        return set()
+    out = set()
+    for raw in flat[1::2]:
+        try:
+            v = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(v, dict) and v.get("key"):
+            out.add(str(v["key"]))
+    return out
+
+
 def by_lanes(records: list, held) -> set:
     """The requests the desk's lanes carry, as lane_key: each one a lane holds (`held`, lanes.Lanes.keys_held — read
     from dgo:desk:lanes) and the same item's other open requests (lanes.siblings): those its brief named, answered with
@@ -783,23 +801,37 @@ def age(seconds: float) -> str:
     return "%dd" % (seconds // 86400)
 
 
-def one_line(rec: dict, t: float, width: int = 110) -> str:
+def nobody_carries(rec: dict, t: float, held=()) -> str:
+    """Why nobody carries an open request whose carrier died: the reason of the last promise its maker could no longer
+    keep (end_gone — the session gone, stopped mid-work, or never started), while no promise is still owed (in force
+    or only overdue: its maker is not called dead) and no lane (`held`, lane keys) holds it; "" otherwise. Such a
+    request is never shown «working»: on 2026-12-17 fourteen sessions died (two restarts, the weekly limit) and the desk
+    showed their requests «working» for hours (DGO-3646)."""
+    # a promise still owed (in force, or only overdue) has a maker nobody has called dead: it is not «nobody's»
+    if rec.get("state") not in OPEN or _owed(rec) or lane_key(rec) in {str(k) for k in held or ()}:
+        return ""
+    dead = [p for p in rec.get("promises") or [] if isinstance(p, dict) and p.get("ended_why")
+            and not p.get("kept") and not p.get("superseded")]
+    return str(dead[-1]["ended_why"]) if dead else ""
+
+
+def one_line(rec: dict, t: float, width: int = 110, held=()) -> str:
     text = " ".join((rec.get("text") or "").split())
     if len(text) > width:
         text = text[:width - 1] + "…"
-    bits = ["msg %s" % rec.get("message_id"), rec.get("state") or "?", age(t - parse_at(rec.get("at")))]
+    why = "" if overdue(rec, t) else nobody_carries(rec, t, held)
+    # «working» is said only while someone works on it: its carrier died → «stopped» (DGO-3646)
+    state = "stopped" if why and rec.get("state") == "working" else (rec.get("state") or "?")
+    bits = ["msg %s" % rec.get("message_id"), state, age(t - parse_at(rec.get("at")))]
     bits.append(",".join(rec.get("items") or []) or "no item")
     if not rec.get("answers"):
         bits.append("NOT ANSWERED")
     late = overdue(rec, t)
     if late:
         bits.append("promise overdue: «%s»" % late[0]["what"][:60])
-    elif rec.get("state") in OPEN and not carried(rec, t):
+    elif why:
         # a promise its maker can no longer keep (end_gone): why nobody carries it — «the worker never started» (DGO-3670)
-        dead = [p for p in rec.get("promises") or [] if isinstance(p, dict) and p.get("ended_why")
-                and not p.get("kept") and not p.get("superseded")]
-        if dead:
-            bits.append("nobody carries it: «%s»" % str(dead[-1]["ended_why"])[:90])
+        bits.append("nobody carries it: «%s»" % why[:90])
     if waits_on_him(rec, t):
         bits.append("WAITS ON HIM: «%s»" % str(rec["blocked"].get("needs") or "")[:60])
     return "  ".join(bits) + "  «" + text + "»"
@@ -1207,10 +1239,15 @@ def main(argv) -> int:
         recs = sorted(all_records(r), key=lambda x: parse_at(x.get("at")))
         if not a.all:
             recs = [x for x in recs if x.get("state") in OPEN or overdue(x, t)]
+        held = lanes_held(r)
         if a.json:
+            for x in recs:                    # what the line says, for a reader of the JSON too (DGO-3646)
+                why = nobody_carries(x, t, held)
+                if why:
+                    x["nobody_carries"] = why
             print(json.dumps(recs, ensure_ascii=False, indent=1))
         else:
-            print("\n".join(one_line(x, t) for x in recs) or "nothing open")
+            print("\n".join(one_line(x, t, held=held) for x in recs) or "nothing open")
         return 0
 
     if not a.msg.isdigit():

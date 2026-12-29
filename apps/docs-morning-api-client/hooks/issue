@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: issue <id> --code CODE --approved-by WHO --words "…" — creates the REAL document of a prepared one, once:  ./dgo morning issue <id> --code … --approved-by "…" --words "…" [--again] [--json]
+#: An OUTWARD action that cannot be taken back: only on a named person's yes to that exact document. A second call never makes a second one.
+#: Exit: 0 done, 1 refused (the line says why), 2 usage or bad input, 3 the app or morning not reachable.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+morning_cli issue "$@"

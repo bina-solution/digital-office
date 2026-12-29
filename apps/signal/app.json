@@ -8,7 +8,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "Signal Desktop, הלקוח הרשמי, בתוך הלשכה: המסך שלו בקונסול, מקושר לטלפון של הבעלים. בלי API: ל-Signal אין צד headless רשמי.",
-    "en": "Signal Desktop, the official client, inside the office: its screen in the console, linked to the owner's phone. No API: Signal has no official headless side."
+    "en": "Signal Desktop, the official client, inside the DGO: its screen in the console, linked to the owner's phone. No API: Signal has no official headless side."
   },
   "wraps": {
     "signin": "none — Signal links a device by scanning a QR code from the owner's phone: there is no address and no code a CLI could hand it",

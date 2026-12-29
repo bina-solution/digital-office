@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#: connect — where this copy of «קלוד קוד» is connected to a Claude account: the link to its screen, and its state now
+#:   ./dgo claude-code connect
+#: The sign-in is the person's own, on that screen, through Claude Code's sign-in at claude.ai: no command signs it in,
+#: and no code is ever typed by anyone but the person whose account it is (code.claude.com/docs/en/legal-and-compliance).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+APP="${DGO_INSTANCE_ID:-claude-code}"
+# the link is the ONE builder's (G95): the owner's main console's /go/<tile>, opened past the sign-in before it is
+# given — never built here (`<console>/a/<app>/` is that console's own app, not this office's tile on it)
+LINK="$("${REPO_ROOT}/dgo" console link "${APP}" 2>/dev/null | tail -n 1)"
+case "${LINK}" in
+  https://*) echo "the screen: ${LINK}  (button «חבר את חשבון Claude»)" ;;
+  *) echo "the screen: the «קלוד קוד» tile on the console (its link could not be opened now)" ;;
+esac
+dcx exec -T "${APP}" node /opt/claude-code/adapter/cli.mjs status

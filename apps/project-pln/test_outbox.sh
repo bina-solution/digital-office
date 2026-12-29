@@ -48,7 +48,7 @@ EOF
 cat > "${T}/dgo" <<'EOF'
 #!/usr/bin/env bash
 echo "dgo $*" >> "${STUB_LOG}"
-[ "${STUB_BBOX_RC:-0}" = 0 ] || { echo "  [project-pln] Plane refused (HTTP 500)" >&2; exit "${STUB_BBOX_RC}"; }
+[ "${STUB_DGO_RC:-0}" = 0 ] || { echo "  [project-pln] Plane refused (HTTP 500)" >&2; exit "${STUB_DGO_RC}"; }
 case " $* " in *" ${STUB_MISSING_REF:-<none>} "*)        # an item Plane answers does not exist (tasks.py `find`)
   echo "  [project-pln] no work item ${STUB_MISSING_REF} in DGO — Plane answered «The requested resource does not exist.»" >&2
   exit 4 ;;
@@ -56,6 +56,9 @@ esac
 case " $* " in *" ${STUB_FOREIGN_REF:-<none>} "*)        # the hub refuses a replay for its language (DGO-3486)
   echo "  [project-pln] Refused (tasks comment ${STUB_FOREIGN_REF} — the comment): not in the DGO's language" >&2
   exit 6 ;;
+esac
+case " $* " in *" --no-such-flag "*)                     # tasks.py refuses the command's own words (DGO-4511)
+  echo "[project-pln] tasks: unknown flag --no-such-flag" >&2; exit 7 ;;
 esac
 case " $* " in *" attach "*)                           # an attach Plane answers by refusing part of it
   [ -z "${STUB_ATTACH_RC:-}" ] || { echo "  [project-pln] mock.html: NOT attached — Plane refused it (HTTP 400)" >&2; exit "${STUB_ATTACH_RC}"; } ;;
@@ -73,7 +76,7 @@ run() {   # run <name> <want exit> <want in output> <must not be in output|-> --
   local name="$1" want="$2" must="$3" mustnot="$4"; shift 5
   out="$(cd "${T}" && env ${UNSET_SESSION[@]+"${UNSET_SESSION[@]}"} -u PLANE_API_URL -u PLN_OUTBOX_DIR \
          -u PLN_OUTBOX_REPLAY STUB_LOG="${LOG}" STUB_RUNNING="${RUNNING:-0}" \
-         STUB_PROBE_RC="${PROBE_RC:-0}" STUB_DCX_RC="${DCX_RC:-0}" STUB_BBOX_RC="${BBOX_RC:-0}" \
+         STUB_PROBE_RC="${PROBE_RC:-0}" STUB_DCX_RC="${DCX_RC:-0}" STUB_DGO_RC="${DGO_RC:-0}" \
          STUB_DCX_SAY="${DCX_SAY:-}" STUB_ATTACH_RC="${ATTACH_RC:-}" STUB_MISSING_REF="${MISSING_REF:-}" \
          STUB_FOREIGN_REF="${FOREIGN_REF:-}" \
          bash "${T}/apps/project-pln/hooks/tasks" "$@" 2>&1)"; rc=$?
@@ -121,7 +124,7 @@ RUNNING=1 run "path back: a second run sends nothing again" 0 "" "did project-pl
 clean
 run "queue while offline (1)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "a"
 run "and one more"            0 "בתור, 2 ממתין" - -- comment DGO-1 "b"
-BBOX_RC=1 RUNNING=1 run "a failing send is reported, not lost" 0 "נשאר בתור, 2 ממתין" - -- show DGO-1
+DGO_RC=1 RUNNING=1 run "a failing send is reported, not lost" 0 "נשאר בתור, 2 ממתין" - -- show DGO-1
 [ "$(entries)" = 2 ] && echo "PASS  a failed replay keeps both entries" \
   || { echo "FAIL  a failed replay left $(entries)"; FAILS=$((FAILS + 1)); }
 
@@ -159,6 +162,15 @@ grep -q "^dgo project-pln tasks attach DGO-1 .*/files/0/loans-model.md" "${LOG}"
   && ! grep -q 'plane-attach-' "${LOG}" \
   && echo "PASS  attach: the replay attaches the kept copy" \
   || { echo "FAIL  attach: replay line «$(grep '^dgo' "${LOG}" | head -1)»"; FAILS=$((FAILS + 1)); }
+
+# ── 7b. an exit 4 is an ANSWER whatever words it carries: `new --module` whose item was made and whose placement timed
+#       out says «timed out» and exits 4 — kept, its replay would have made a twin of the item (DGO-3753's second reader)
+clean
+RUNNING=1 DCX_RC=4 DCX_SAY="DGO-77 was made, but is in no module: POST /m/module-issues/ → HTTP -1: URLError: <urlopen error timed out>" \
+  run "made, its placement timed out (exit 4): answered, never kept to be sent again" 4 "DGO-77 was made" "ממתין" \
+  -- new DGO "שם הפריט" --module "דיווח"
+[ "$(entries)" = 0 ] && echo "PASS  exit 4: nothing in the outbox" \
+  || { echo "FAIL  exit 4: $(entries) kept in the outbox"; FAILS=$((FAILS + 1)); }
 
 # ── 8. a replayed attach that Plane ANSWERED and refused in part (exit 4: a file of a type it takes not) is
 #       said and leaves the queue — kept, it would fail at every replay and hold the office's every later write
@@ -207,7 +219,7 @@ MISSING_REF=DGO-3581 RUNNING=1 run "Plane: no such item for an attach — kept i
 # …a 1 is still a failure that may pass: kept first in line, as before
 clean
 run "offline: a comment is kept" 0 "בתור, 1 ממתין" - -- comment DGO-1 "kept"
-BBOX_RC=1 RUNNING=1 run "a 1 from a comment is a failure: kept (flush exits 3)" 3 "נשאר בתור, 1 ממתין" - -- flush
+DGO_RC=1 RUNNING=1 run "a 1 from a comment is a failure: kept (flush exits 3)" 3 "נשאר בתור, 1 ממתין" - -- flush
 [ "$(entries)" = 1 ] && echo "PASS  a failure that may pass does not drop its write" \
   || { echo "FAIL  a 1 from a comment left $(entries) entries, wanted 1"; FAILS=$((FAILS + 1)); }
 # …a kept write whose words are no command (desk.to_items queued `[DGO-3086, --comment, …]`, 2026-12-07) is never
@@ -553,6 +565,17 @@ FOREIGN_REF=DGO-7 RUNNING=1 run "a replay refused for its language (6) is set as
   && echo "PASS  a write refused for its language does not hold the queue, and its words are kept in held/" \
   || { echo "FAIL  a refused replay: $(entries) waiting, replayed «$(grep '^dgo' "${LOG}" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
 unset OFFICE_LOCALE_FILE
+
+# 16. a write kept with a flag tasks.py does not know (exit 7, DGO-4511) leaves the line, and the next one goes out
+clean
+python3 "${T}/apps/project-pln/outbox.py" --dir "${T}/.state/outbox/project-pln" queue --verb done -- done DGO-9 --no-such-flag x >/dev/null
+python3 "${T}/apps/project-pln/outbox.py" --dir "${T}/.state/outbox/project-pln" queue --verb comment -- comment DGO-1 "הערה אחריו" >/dev/null
+: > "${LOG}"
+RUNNING=1 run "a replay whose own words are wrong (7) is set aside in held/, said" 0 "held/000001-done-DGO-9" - -- flush
+[ "$(entries)" = 0 ] && grep -q '^dgo project-pln tasks comment DGO-1 הערה אחריו' "${LOG}" \
+  && [ -f "${T}/.state/outbox/project-pln/held/000001-done-DGO-9/entry.json" ] \
+  && echo "PASS  a wrong flag does not hold the queue, and its write is kept in held/" \
+  || { echo "FAIL  a wrong flag: $(entries) waiting, replayed «$(grep '^dgo' "${LOG}" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
 
 echo
 [ "${FAILS}" = 0 ] && { echo "outbox: all cases passed"; exit 0; }

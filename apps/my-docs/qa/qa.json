@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {"run": "line/test_line.py", "he": "מסמך לקוח נבנה מהנתונים, ונתון חסר נעצר"},
+    {"run": "test_living_links.py", "he": "קישור למסמך נפתח, ונסגר כשמבטלים אותו"},
+    {"run": "test_page_base.py", "he": "המסך נטען נכון גם דרך הלשכה הראשית"},
+    {"run": "test_refusals_and_links.py", "he": "פעולה שאסורה נחסמת עם הסבר"},
+    {"run": "test_signatures.py", "he": "מסמך נשלח לחתימה והמצב שלו מתעדכן"}
+  ]
+}

@@ -7,11 +7,13 @@ reads the stream (the contract's rule). New mail arriving is the mail server's (
 not told here.
 
 Through the office's ONE publisher, flowpub.py, mounted read-only at /opt/dgo by the compose file. Not mounted (a
-test, an image run on its own) is no stream. Standard library only; it never raises.
+test, an image run on its own) is no stream. It never raises.
 """
 from __future__ import annotations
 
 import sys
+
+import english
 
 sys.path.insert(0, "/opt/dgo")
 try:
@@ -52,6 +54,6 @@ def tell(verb: str, b: dict, r, kind: str, pub=None) -> bool:
         return False
     try:
         typ, title, data = event(verb, b if isinstance(b, dict) else {}, r, kind)
-        return bool(pub.emit(APP, typ, title, data=data))
+        return bool(pub.emit(APP, typ, english.words(title), data=data))
     except Exception:                                                # noqa: BLE001 — never in the mail's way
         return False

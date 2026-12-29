@@ -11,7 +11,7 @@
   "system": true,
   "summary": {
     "he": "הסודות של הלשכה — מפתחות, סיסמאות, חיבורים ו-OAuth, וקישור להדבקת סוד חדש מכל מקום",
-    "en": "The office's secrets — keys, passwords, connections, the OAuth broker, and a link to paste a new secret from anywhere"
+    "en": "The DGO's secrets — keys, passwords, connections, the OAuth broker, and a link to paste a new secret from anywhere"
   },
   "capabilities": [
     {
@@ -69,6 +69,7 @@
         "icon": "key",
         "embed": true,
         "alias": "connections",
+        "url_env": "CONNECTIONS_URL",
         "id": "connections",
         "name": "סודות",
         "desc": "המפתחות, הסיסמאות והחיבורים של הלשכה — וקישור להדבקת סוד חדש",

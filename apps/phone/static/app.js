@@ -15,16 +15,21 @@
   var OP = {
     "sms.send": "שליחת SMS", "sms.list": "קריאת הודעות", call: "חיוג", "call.end": "ניתוק", calls: "יומן שיחות",
     apps: "רשימת היישומים", "app.open": "פתיחת יישום", screen: "צילום מסך", "screen.read": "קריאת המסך",
-    tap: "הקשה", swipe: "גלילה", type: "הקלדה", key: "מקש", give: "מי שולט בטלפון"
+    tap: "הקשה", swipe: "גלילה", type: "הקלדה", key: "מקש", give: "מי שולט בטלפון",
+    // what Azaria at a press asks of the phone (DGO-4374) — the log names the act, never the name, the place or the words
+    "contacts.find": "חיפוש איש קשר", location: "מיקום הטלפון", remind: "תזכורת", reminders: "רשימת התזכורות",
+    "reminder.cancel": "ביטול תזכורת", navigate: "פתיחת ניווט", "app.ask": "בקשה מיישום", tile: "יישום ללשכות"
   };
   var CODE = {
     permission: "הבעלים לא אישר", rate: "יותר מדי בדקה", bridge: "היישום לא רץ בטלפון",
     unsupported: "האנדרואיד הזה לא יכול", input: "בקשה שגויה", failed: "נכשל",
-    pending: "ממתין לאישור הרשת", busy: "הטלפון היה עסוק", asked: "התבקש, בלי תשובה"
+    pending: "ממתין לאישור הרשת", busy: "הטלפון היה עסוק", asked: "התבקש, בלי תשובה",
+    declined: "לא אושר בטלפון"
   };
   // not failures: what happened is not known yet, and the row says so in its own colour
   var UNSURE = {pending: true, asked: true};
-  var GIVES = [["sms", "הודעות SMS"], ["calls", "שיחות"], ["control", "שליטה בטלפון"]];
+  var GIVES = [["sms", "הודעות SMS"], ["calls", "שיחות"], ["control", "שליטה בטלפון"],
+    ["contacts", "אנשי קשר"], ["location", "מיקום"], ["reminders", "תזכורות"]];
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -259,6 +264,156 @@
       note($("screen-note"), "bad", e.message);
     }).then(function () { busy(btn, false); logRows(); });
   }
+  // ── the mirror ─────────────────────────────────────────────────────────────
+  // The picture asked again as soon as the last one came (Android gives one a second), while this page is seen.
+  var living = false;
+  function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+  function frame() {
+    return fetch(api("screen"), { credentials: "same-origin" }).then(function (r) {
+      if (r.ok) return r.blob();
+      return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || ("הלשכה ענתה " + r.status)); });
+    }).then(function (png) {
+      if (!living) return;
+      var old = shown, img = $("shot").querySelector("img");
+      shown = URL.createObjectURL(png);
+      if (!img) { img = el("img"); img.alt = "המסך של הטלפון"; $("shot").textContent = ""; $("shot").appendChild(img); }
+      img.src = shown;
+      if (old) URL.revokeObjectURL(old);
+    });
+  }
+  function mirror(on) {
+    living = on;
+    $("live").setAttribute("aria-pressed", String(on));
+    $("live").textContent = on ? "להפסיק את השיקוף" : "שיקוף חי";
+    $("shot").classList.toggle("live", on);
+    note($("screen-note"), "", "");
+    (function next() {
+      if (!living) return;
+      if (document.visibilityState === "hidden") { wait(1000).then(next); return; }
+      frame().then(function () { return wait(400); }).then(next, function (e) { mirror(false); note($("screen-note"), "bad", e.message); });
+    })();
+  }
+  // a tap on the picture is a tap on the phone, at the same place of its real screen
+  function tapAt(ev) {
+    var img = ev.target;
+    if (!living || bringing || img.tagName !== "IMG" || !img.naturalWidth) return;
+    var box = img.getBoundingClientRect();
+    ask("input", { action: "tap", x: Math.round((ev.clientX - box.left) * img.naturalWidth / box.width),
+      y: Math.round((ev.clientY - box.top) * img.naturalHeight / box.height) })
+      .catch(function (e) { note($("screen-note"), "bad", e.message); });
+  }
+
+  // ── this page as ONE of the phone's apps ────────────────────────────────────
+  // A linked office opens «YT Music» or «Waze» as an app of its own (core/tiles.go): the same page, that app brought
+  // to the front of the phone, its asks beside the live screen.
+  var one = null;
+  function whichApp() {
+    return ask("tile").then(function (j) { one = j.tile || null; }, function () { one = null; }).then(function () {
+      if (!one) return;
+      document.body.classList.add("one");
+      document.title = one.he;
+      $("title").textContent = one.he;
+      $("lead").textContent = "על המסך של הטלפון";
+      $("uses-title").textContent = "לבקש";
+      window.addEventListener("focus", bring);
+      return bring();
+    });
+  }
+  // That app in front on the phone, and only then its picture: a frame asked while the phone still shows its own office
+  // is refused, and that ends the mirror. Again whenever this window is come back to — another of the phone's apps may
+  // have been opened from a window beside it, and a tap here must land in the app named here.
+  var bringing = false;
+  function bring() {
+    if (bringing) return Promise.resolve();
+    bringing = true;
+    return ask("apps/open", { package: one.package }).then(function () { return wait(900); })
+      .then(function () { bringing = false; if (!living) mirror(true); },
+        function (e) { bringing = false; note($("screen-note"), "bad", e.message); });
+  }
+
+  // ── which apps the linked offices see ──────────────────────────────────────
+  function tiles() {
+    return Promise.all([ask("tiles"), ask("apps")]).then(function (got) {
+      if (got[0].remote) return;                     // decided on the phone alone, as who holds it is
+      var body = $("tiles-body"), pick = $("tile-pick"), on = {};
+      body.textContent = "";
+      (got[0].tiles || []).forEach(function (t) {
+        on[t.package] = true;
+        var c = el("span", "chip ok", t.he);
+        if (t.added) {
+          var off = el("button", "", "✕");
+          off.type = "button";
+          off.title = "להסיר את " + t.he;
+          off.setAttribute("aria-label", off.title);
+          off.addEventListener("click", function () { setTile(t.package, false, off); });
+          c.appendChild(off);
+        }
+        body.appendChild(c);
+      });
+      pick.textContent = "";
+      (got[1].apps || []).forEach(function (a) {
+        if (on[a.package]) return;
+        var o = el("option", "", a.name);
+        o.value = a.package;
+        pick.appendChild(o);
+      });
+      $("tiles").hidden = false;
+    }).catch(function () { $("tiles").hidden = true; });
+  }
+  function setTile(pkg, on, btn) {
+    busy(btn, true);
+    ask("tiles", { package: pkg, on: on }).then(function () {
+      note($("tiles-note"), "ok", on ? "נוסף. הלשכות המקושרות יראו אותו בתוך כמה דקות." : "הוסר.");
+    }, function (e) { note($("tiles-note"), "bad", e.message); }).then(function () { busy(btn, false); tiles(); logRows(); });
+  }
+
+  // ── the apps that can be asked for something ───────────────────────────────
+  // Drawn from the core's own table (GET /api/use): an app added there is here with no line of its own.
+  function uses() {
+    return ask("use").then(function (j) {
+      var body = $("uses-body");
+      body.textContent = "";
+      (j.apps || []).filter(function (a) { return !one || a.package === one.package; }).forEach(function (a) {
+        var tile = el("form", "use"), head = el("div", "head"), names = Object.keys(a.acts || {});
+        tile.autocomplete = "off";
+        head.appendChild(el("span", "name", a.he));
+        var open = el("button", "", "לפתוח");
+        open.type = "button";
+        open.title = a.package;
+        var done = function (btn, run, say) {
+          busy(btn, true);
+          run.then(function () { note($("uses-note"), "ok", say); if (!living && !ANDROID) mirror(true); },
+            function (e) { note($("uses-note"), "bad", e.message); }).then(function () { busy(btn, false); logRows(); });
+        };
+        open.addEventListener("click", function () { done(open, ask("apps/open", { package: a.package }), a.he + " נפתח בטלפון."); });
+        head.appendChild(open);
+        tile.appendChild(head);
+        if (names.length) {
+          var q = el("input");
+          q.maxLength = 500;
+          q.placeholder = "מה לבקש מ" + a.he;
+          q.setAttribute("aria-label", "מה לבקש מ" + a.he);
+          tile.appendChild(q);
+          var row = el("div", "row");
+          names.forEach(function (n, i) {
+            var b = el("button", i ? "" : "main", a.acts[n].he), bare = !!a.acts[n].bare;
+            b.type = i ? "button" : "submit";
+            var go = function (ev) {
+              ev.preventDefault();
+              if (!bare && !q.value.trim()) { q.focus(); return; }
+              done(b, ask("use", { app: a.id, act: n, q: bare ? "" : q.value }), a.he + ": הבקשה הגיעה לטלפון.");
+            };
+            if (i) b.addEventListener("click", go); else tile.addEventListener("submit", go);
+            row.appendChild(b);
+          });
+          tile.appendChild(row);
+        }
+        body.appendChild(tile);
+      });
+      $("uses").hidden = !body.childNodes.length;
+    }, function () { $("uses").hidden = true; });
+  }
+
   function key(name, btn) {
     busy(btn, true);
     ask("input", { action: "key", key: name }).then(function () {
@@ -362,6 +517,8 @@
 
   // ── wiring ─────────────────────────────────────────────────────────────────────────────────────
   $("shoot").addEventListener("click", shoot);
+  $("live").addEventListener("click", function () { mirror(!living); });
+  $("shot").addEventListener("click", tapAt);
   $("key-home").addEventListener("click", function () { key("home", $("key-home")); });
   $("key-back").addEventListener("click", function () { key("back", $("key-back")); });
   $("apps-show").addEventListener("click", apps);
@@ -399,7 +556,11 @@
   $("give-yes").addEventListener("click", function () { if (giveTo) setGiven(giveTo, true, $("give-yes")); });
   $("give-no").addEventListener("click", giveSettle);
 
+  $("tile-add").addEventListener("click", function () { if ($("tile-pick").value) setTile($("tile-pick").value, true, $("tile-add")); });
+
+  whichApp().then(uses);
   device();
+  tiles();
   peers();
   logRows();
   setInterval(device, 15000);

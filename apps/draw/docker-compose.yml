@@ -47,9 +47,9 @@ services:
     deploy:
       resources:
         limits:
-          # the same two numbers app.json declares (G30 reads both)
+          # the same two numbers app.json declares (G30 reads both); `prepare` writes 10g where the CPU draws
           cpus: "3.0"
-          memory: 6g
+          memory: ${DRAW_MEMORY:-6g}
     logging:
       driver: ${LOGGING_DRIVER:-json-file}
       options:

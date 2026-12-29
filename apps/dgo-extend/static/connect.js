@@ -112,7 +112,7 @@ function parseInvite(text) {
   }
   if (!obj || typeof obj !== "object" || obj.v !== 1) throw new Error(L("גרסת ההזמנה אינה מוכרת", "The invite's version is not known"));
   var m = /^https:\/\/([a-z0-9.\-]+)(:\d+)?\/?$/.exec(String(obj.hub || ""));
-  if (!m) throw new Error(L("כתובת הלשכה שבהזמנה אינה https://<host>", "The office address in the invite is not https://<host>"));
+  if (!m) throw new Error(L("כתובת הלשכה שבהזמנה אינה https://<host>", "The DGO address in the invite is not https://<host>"));
   return { host: m[1] + (m[2] || ""), label: String(obj.label || m[1]).slice(0, 60),
            office: String(obj.office || ""), direction: String(obj.direction || "") };
 }
@@ -142,7 +142,7 @@ function parseOffer(text) {
   var missing = OFFER_FIELDS.filter(function (f) { return obj[f] === undefined || obj[f] === null || obj[f] === ""; });
   if (missing.length) throw new Error(L("בהצעה חסרים שדות: ", "The offer is missing fields: ") + missing.join(", "));
   var ident = obj.identity || {};
-  if (typeof ident !== "object" || !ident.ed25519) throw new Error(L("בהצעה אין זהות של הלשכה המצטרפת", "The offer carries no identity of the joining office"));
+  if (typeof ident !== "object" || !ident.ed25519) throw new Error(L("בהצעה אין זהות של הלשכה המצטרפת", "The offer carries no identity of the joining DGO"));
   return {
     office_id: String(obj.office),
     label: String(obj.label || obj.office),
@@ -225,7 +225,7 @@ function replaceRefusal(err) {
   var status = Number((err || {}).status) || 0;
   var message = String((err || {}).message || "");
   if (status !== 409 || !/replace/.test(message)) return "";
-  return message.replace(/\s*כדי להחליף[^.]*\.?\s*$/, "").trim();
+  return message.replace(/\s*(?:כדי להחליף|To replace it)[^.]*\.?\s*$/, "").trim();
 }
 
 // describeOffer — what a person must see BEFORE agreeing, in the order they need it.
@@ -259,7 +259,7 @@ function shortFingerprint(pub) {
 function cameraReason(e, secure) {
   var name = (e && e.name) || "";
   if (secure === false)
-    return L("הדפדפן חוסם מצלמה בחיבור לא מאובטח — פתחו את הלשכה ב־https", "The browser blocks the camera on an insecure connection — open the office over https");
+    return L("הדפדפן חוסם מצלמה בחיבור לא מאובטח — פתחו את הלשכה ב־https", "The browser blocks the camera on an insecure connection — open the DGO over https");
   if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError")
     return L("לא ניתנה הרשאה למצלמה. בטלפון: בהגדרות הטלפון ← DGO ← הרשאות ← מצלמה; בדפדפן: סמל המנעול שליד הכתובת. אחר כך לוחצים שוב.",
              "The camera was not allowed. On a phone: Settings → Apps → DGO → Permissions → Camera; in a browser: the lock beside the address. Then press again.");
@@ -422,7 +422,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     }
     var missing = !e.said && (e.status === 404 || e.status === 405 || e.status === 501);
     alerts(missing
-      ? "<b>" + L("השרת של הלשכה הזאת אינו מכיר את הפעולה.", "This office's server does not know the action.") + "</b> " +
+      ? "<b>" + L("השרת של הלשכה הזאת אינו מכיר את הפעולה.", "This DGO's server does not know the action.") + "</b> " +
         L("חסרה לו הפקודה", "It lacks the command") + " <span class='tok'>" +
         esc(path) + "</span> " + L("— הוא מריץ גרסה שקודמת לצימוד מהמסך.", "— it runs a version older than pairing from the screen.")
       : "<b>" + L("הפעולה נכשלה:", "The action failed:") + "</b> " + sentence(e.message), missing ? "warn" : "bad");
@@ -435,11 +435,11 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     var el = $("sideNav"); if (!el) return null;
     NAV = BinaNav.mount(el, {
       id: "dgo-connect",
-      brand: { name: L("הצטרפות לשכה", "Pair an office"), sub: L("הרחבת הלשכה", "DGO Extend"), avatar: L("ה", "D") },
+      brand: { name: L("הצטרפות לשכה", "Pair a DGO"), sub: L("הרחבת הלשכה", "DGO Extend"), avatar: L("ה", "D") },
       sections: [
         { id: "way", title: L("דרך החיבור", "The way to link"), items: [] }
       ],
-      footer: { text: L("הקוד נוצר בלשכה הזו · עשר דקות", "The code is made in this office · ten minutes") }
+      footer: { text: L("הקוד נוצר בלשכה הזו · עשר דקות", "The code is made in this DGO · ten minutes") }
     });
     return NAV;
   }
@@ -554,11 +554,11 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       '<span class="cx-timer" id="ttl" data-low="' + (left < 60 ? 1 : 0) + '">' + formatCountdown(left) + "</span>";
     var box = document.createElement("div");
     box.className = "cx-kv";
-    box.innerHTML = '<div><div class="k">' + L("מזהה הלשכה", "Office ID") + '</div><div class="v mono">' + esc(d.office_id) + "</div></div>" +
+    box.innerHTML = '<div><div class="k">' + L("מזהה הלשכה", "DGO ID") + '</div><div class="v mono">' + esc(d.office_id) + "</div></div>" +
       '<div><div class="k">' + L("טביעת זהות", "Fingerprint") + '</div><div class="v mono">' + esc(d.fingerprint) + "</div></div>" +
       '<div><div class="k">' + L("כתובת למנהרה", "Tunnel address") + '</div>' + (d.endpoints.length
         ? '<div class="v mono">' + esc(d.endpoints.join(" · ")) + "</div>"
-        : '<div class="v">' + L("אין — הלשכה הזאת רק מחייגת", "None — this office only dials out") + '</div>') + "</div>" +
+        : '<div class="v">' + L("אין — הלשכה הזאת רק מחייגת", "None — this DGO only dials out") + '</div>') + "</div>" +
       '<div><div class="k">' + L("מזהה הזדמנות", "Rendezvous ID") + '</div><div class="v mono" title="' + esc(d.rendezvous_id) + '">' +
         esc(d.rendezvous_id.slice(0, 8)) + "</div></div>";
     var prev = $("qrBox").querySelector(".cx-kv"); if (prev) prev.remove();
@@ -566,7 +566,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     $("showConfirm").innerHTML = L(
       '<div class="callout"><b>השלב הבא:</b> בלשכה המארחת סורקים את הקוד הזה, והיא מציגה <b>קוד תשובה</b>. ' +
       'את קוד התשובה קוראים כאן — ב„סריקה במצלמה” או ב„הדבקת קוד” — ואז שני המסכים מציגים את אותן שש ספרות.</div>',
-      '<div class="callout"><b>Next step:</b> the hosting office scans this code, and it shows an <b>answer code</b>. ' +
+      '<div class="callout"><b>Next step:</b> the hosting DGO scans this code, and it shows an <b>answer code</b>. ' +
       'The answer code is read here — with “Scan with the camera” or “Paste a code” — and then both screens show the same six digits.</div>');
     tick();
   }
@@ -659,16 +659,16 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     // compute them until it has read it. Public material and a sealed grant — it may be photographed.
     var codeBox =
       '<div class="callout ok" id="confirmBox"><b>' + L("קוד האישור", "The confirmation code") + "</b> " +
-      L("— ודאו שהוא זהה בשתי הלשכות לפני האישור.", "— make sure it is the same in both offices before you confirm.") +
+      L("— ודאו שהוא זהה בשתי הלשכות לפני האישור.", "— make sure it is the same in both DGOs before you confirm.") +
       '<div class="cx-code" id="sasCode">' + esc(digitsOf(code).replace(/(\d{3})(\d{3})/, "$1 $2")) + "</div>" +
-      (peer.office_id ? '<div class="small">' + L("הלשכה השנייה:", "The other office:") + ' <span class="tok">' + esc(peer.office_id) +
+      (peer.office_id ? '<div class="small">' + L("הלשכה השנייה:", "The other DGO:") + ' <span class="tok">' + esc(peer.office_id) +
         '</span> · ' + L("טביעת זהות", "fingerprint") + ' <span class="tok">' + esc(peer.fingerprint || "") + "</span></div>" : "") +
       "</div>" +
       '<div class="cx-actions"><button class="btn" id="btnConfirm" type="button">' + L("הקודים זהים — אישור", "The codes match — confirm") + "</button>" +
       '<span class="pg-hint">' + L("אישור כאן כותב את הקישור ואת המפתחות. אין דרך חזרה חוץ מהסרת הקישור.", "Confirming here writes the link and the keys. There is no way back except removing the link.") + "</span></div>";
     var reply = replyText
       ? '<div class="callout"><b>' + L("קוד התשובה", "The answer code") + "</b> " +
-        L("— הלשכה המצטרפת סורקת אותו (או מדביקה את הטקסט) במסך הצימוד שלה.", "— the joining office scans it (or pastes the text) on its pairing screen.") +
+        L("— הלשכה המצטרפת סורקת אותו (או מדביקה את הטקסט) במסך הצימוד שלה.", "— the joining DGO scans it (or pastes the text) on its pairing screen.") +
         '<div class="cx-actions"><button class="btn ghost sm" id="btnCopyReply" type="button">' + L("העתקת קוד התשובה", "Copy the answer code") + "</button></div></div>" +
         '<div class="field"><label>' + L("קוד התשובה כטקסט", "The answer code as text") + '</label><div class="keybox" id="replyText"></div></div>' +
         '<div class="cx-qr"><canvas id="replyQr" width="0" height="0"></canvas></div>'
@@ -713,30 +713,30 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     // the KEY says which side this office is, the value is only the address: a sentence and an
     // address in one cell was cut at every width (the screenshots of 2026-10-05)
     var relay = link.dial === "relay";
-    var tunnelKey = relay ? L("המנהרה", "The tunnel") : (listens ? L("הלשכה הזאת מאזינה בכתובת", "This office listens at") : L("הלשכה הזאת מחייגת אל", "This office dials"));
+    var tunnelKey = relay ? L("המנהרה", "The tunnel") : (listens ? L("הלשכה הזאת מאזינה בכתובת", "This DGO listens at") : L("הלשכה הזאת מחייגת אל", "This DGO dials"));
     var addr = relay ? "" : (link.endpoint || "") + ":" + (link.port || "");
     var dir = { use: L("משתמשים כאן ביישומים שלה", "We use its apps here"), serve: L("היא משתמשת ביישומים מכאן", "It uses the apps from here"),
                 both: L("דו־כיווני", "Both ways") }[link.direction] || "";
     $("doneOut").innerHTML =
       (joined
-        ? '<div class="callout ok"><b>' + L("הלשכה הזאת הצטרפה.", "This office joined.") + "</b> " +
+        ? '<div class="callout ok"><b>' + L("הלשכה הזאת הצטרפה.", "This DGO joined.") + "</b> " +
           L("הקישור נכתב בשתי הלשכות — ההזמנה הייתה האישור של הלשכה השנייה — והמנהרה עולה דרך דלת הקישור שלה.",
-            "The link is written in both offices — the invite was the other office's approval — and the tunnel comes up through its link door.") + "</div>"
-        : '<div class="callout ok"><b>' + L("הצימוד נכתב בלשכה הזאת.", "The pairing is written in this office.") + "</b> " +
-          L("הקישור עולה כשגם הלשכה השנייה מאשרת את אותו קוד אצלה.", "The link comes up when the other office confirms the same code too.") + "</div>") +
+            "The link is written in both DGOs — the invite was the other DGO's approval — and the tunnel comes up through its link door.") + "</div>"
+        : '<div class="callout ok"><b>' + L("הצימוד נכתב בלשכה הזאת.", "The pairing is written in this DGO.") + "</b> " +
+          L("הקישור עולה כשגם הלשכה השנייה מאשרת את אותו קוד אצלה.", "The link comes up when the other DGO confirms the same code too.") + "</div>") +
       (r.ok === false ? '<div class="callout warn"><b>' + L("המנהרה עוד לא רונדרה:", "The tunnel is not rendered yet:") + "</b> " + esc(r.error || "") + "</div>" : "") +
       '<div class="cx-kv">' +
-      '<div><div class="k">' + L("לשכה", "Office") + '</div><div class="v">' + esc(link.label || link.office || "") +
+      '<div><div class="k">' + L("לשכה", "DGO") + '</div><div class="v">' + esc(link.label || link.office || "") +
         ' <span class="mono">' + esc(link.office || "") + "</span></div></div>" +
       '<div><div class="k">' + L("טביעת זהות", "Fingerprint") + '</div><div class="v mono">' + esc(link.fingerprint || "") + "</div></div>" +
       '<div><div class="k">' + L("מה הקישור מאפשר", "What the link allows") + '</div><div class="v">' + esc(dir) + "</div></div>" +
       '<div><div class="k">' + esc(tunnelKey) + "</div>" + (relay
-        ? '<div class="v">' + L("דרך לשכה שלישית", "Through a third office") + "</div>"
+        ? '<div class="v">' + L("דרך לשכה שלישית", "Through a third DGO") + "</div>"
         : '<div class="v"><span class="tok">' + esc(addr) + "</span></div>") + "</div>" +
       "</div>" +
       '<div class="cx-actions"><button class="btn" id="btnDoneList" type="button" ' +
-      'title="' + L("חוזר לרשימת הלשכות המחוברות — הלשכה הזאת מופיעה שם עם מצב הקישור", "Back to the list of linked offices — this office appears there with the link's state") + '">' +
-      L("לרשימת הלשכות המחוברות", "To the list of linked offices") + "</button></div>";
+      'title="' + L("חוזר לרשימת הלשכות המחוברות — הלשכה הזאת מופיעה שם עם מצב הקישור", "Back to the list of linked DGOs — this DGO appears there with the link's state") + '">' +
+      L("לרשימת הלשכות המחוברות", "To the list of linked DGOs") + "</button></div>";
     $("btnDoneList").addEventListener("click", function () { location.href = "./"; });
     $("panelDone").classList.remove("hidden");
     setMode(mode);
@@ -931,15 +931,15 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       return;
     }
     if (offerExpired(offer)) {
-      box.innerHTML = '<div class="callout warn"><b>' + L("תוקף הקוד פג.", "The code expired.") + "</b> " + L("בקשו מהלשכה השנייה קוד חדש.", "Ask the other office for a new code.") + "</div>";
+      box.innerHTML = '<div class="callout warn"><b>' + L("תוקף הקוד פג.", "The code expired.") + "</b> " + L("בקשו מהלשכה השנייה קוד חדש.", "Ask the other DGO for a new code.") + "</div>";
       return;
     }
     state.offer = offer;
     var d = describeOffer(offer);
     box.innerHTML =
-      '<div class="callout"><b>' + L("נקראה הצעת הצטרפות.", "A join offer was read.") + "</b> " + L("זה מה שהיא אומרת — ודאו שזו הלשכה שהתכוונתם אליה.", "This is what it says — make sure it is the office you meant.") + "</div>" +
+      '<div class="callout"><b>' + L("נקראה הצעת הצטרפות.", "A join offer was read.") + "</b> " + L("זה מה שהיא אומרת — ודאו שזו הלשכה שהתכוונתם אליה.", "This is what it says — make sure it is the DGO you meant.") + "</div>" +
       '<div class="cx-kv">' +
-      '<div><div class="k">' + L("הלשכה", "Office") + '</div><div class="v">' + esc(offer.label || d.office_id) +
+      '<div><div class="k">' + L("הלשכה", "DGO") + '</div><div class="v">' + esc(offer.label || d.office_id) +
         ' <span class="mono">' + esc(d.office_id) + "</span></div></div>" +
       '<div><div class="k">' + L("טביעת זהות", "Fingerprint") + '</div><div class="v mono">' + esc(d.fingerprint) + "</div></div>" +
       '<div><div class="k">' + L("כתובת למנהרה", "Tunnel address") + '</div>' + (d.endpoints.length
@@ -953,8 +953,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       // with why this office cannot be dialed and what would change it — not after another code
       // was made, exchanged and refused.
       (!d.endpoints.length && DIAL_ONLY
-        ? '<div class="callout warn" id="noListener"><b>' + L("אי אפשר לצמד את שתי הלשכות האלה ישירות.", "These two offices cannot be paired directly.") + "</b> " +
-          L("שתיהן רק מחייגות, ואין מי שיקבל את החיוג.", "Both only dial out, and there is no one to take the call.") + " <b>" + L("הלשכה הזאת:", "This office:") + "</b> " + ticks(DIAL_ONLY.reason) + " " +
+        ? '<div class="callout warn" id="noListener"><b>' + L("אי אפשר לצמד את שתי הלשכות האלה ישירות.", "These two DGOs cannot be paired directly.") + "</b> " +
+          L("שתיהן רק מחייגות, ואין מי שיקבל את החיוג.", "Both only dial out, and there is no one to take the call.") + " <b>" + L("הלשכה הזאת:", "This DGO:") + "</b> " + ticks(DIAL_ONLY.reason) + " " +
           ticks(DIAL_ONLY.fix) + "</div>"
         : '<div class="cx-actions"><button class="btn" id="btnClaim" type="button">' + L("יצירת קוד תשובה וקוד אישור", "Create the answer code and the confirmation code") + "</button></div>");
     var go = $("btnClaim");
@@ -986,8 +986,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   //    opens — and one press joins: this office's server signs its offer with the invite and asks that door.
   //    The answer is the joiner's own state; a join that waits (the host asks a person) or fails is followed
   //    here until it ends, and said in the server's own words.
-  var JOIN_SAID = { asking: L("שולח את הבקשה ללשכה המזמינה…", "Sending the request to the inviting office…"), waiting: L("ממתין לאישור במסך של הלשכה המזמינה", "Waiting for approval on the inviting office's screen"),
-                    failed: L("ההצטרפות נכשלה", "The join failed"), refused: L("הלשכה המזמינה דחתה את הבקשה", "The inviting office refused the request"), invalid: L("הקוד לא נקרא", "The code was not read"),
+  var JOIN_SAID = { asking: L("שולח את הבקשה ללשכה המזמינה…", "Sending the request to the inviting DGO…"), waiting: L("ממתין לאישור במסך של הלשכה המזמינה", "Waiting for approval on the inviting DGO's screen"),
+                    failed: L("ההצטרפות נכשלה", "The join failed"), refused: L("הלשכה המזמינה דחתה את הבקשה", "The inviting DGO refused the request"), invalid: L("הקוד לא נקרא", "The code was not read"),
                     off: L("אין הצטרפות פעילה", "No active join") };
   function acceptInvite(text, side) {
     var box = $(side === "scan" ? "scanOut" : "pasteOut");
@@ -1000,22 +1000,22 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     }
     // the invite's direction is the INVITING office's sentence (join_api.invite_create; its «הזמנה» dialog: use = «הלשכה
     // הזאת רואה את שלה», this = the host): read here, on the joining side, it is said mirrored (DGO-3799)
-    var dirSaid = { serve: L("הלשכה הזאת תראה את שלה", "This office will see its apps"), use: L("היא תראה את הלשכה הזאת", "It will see this office"),
+    var dirSaid = { serve: L("הלשכה הזאת תראה את שלה", "This DGO will see its apps"), use: L("היא תראה את הלשכה הזאת", "It will see this DGO"),
                     both: L("שתיהן יראו זו את זו", "Both will see each other") }[inv.direction] || "";
     box.innerHTML =
       '<div class="callout"><b>' + L("נקראה הזמנה.", "An invite was read.") + "</b> " +
       L("קוד אחד, בלי קוד תשובה ובלי השוואת ספרות: הלשכה שהזמינה כבר הסכימה, והזהות שלה חתומה בהזמנה.",
-        "One code, with no answer code and no comparing digits: the inviting office already agreed, and its identity is signed into the invite.") + "</div>" +
+        "One code, with no answer code and no comparing digits: the inviting DGO already agreed, and its identity is signed into the invite.") + "</div>" +
       '<div class="cx-kv">' +
-      '<div><div class="k">' + L("מזמינה", "Inviting office") + '</div><div class="v">' + esc(inv.label) + "</div></div>" +
+      '<div><div class="k">' + L("מזמינה", "Inviting DGO") + '</div><div class="v">' + esc(inv.label) + "</div></div>" +
       '<div><div class="k">' + L("דלת הקישור שלה", "Its link door") + '</div><div class="v"><span class="tok">' + esc(inv.host) + "</span></div></div>" +
       '<div><div class="k">' + L("למי ההזמנה", "Who the invite is for") + '</div><div class="v">' + (inv.office
         ? L('<span class="mono">' + esc(inv.office) + "</span> בלבד", 'Only <span class="mono">' + esc(inv.office) + "</span>")
-        : L("לכל לשכה, פעם אחת", "Any office, once")) + "</div></div>" +
+        : L("לכל לשכה, פעם אחת", "Any DGO, once")) + "</div></div>" +
       (dirSaid ? '<div><div class="k">' + L("מה יקושר", "What will be linked") + '</div><div class="v">' + esc(dirSaid) + "</div></div>" : "") +
       "</div>" +
       '<div class="cx-actions"><button class="btn" id="btnJoin" type="button" ' +
-      'title="' + L("הלשכה הזאת מצטרפת ללשכה המזמינה דרך דלת הקישור שלה — בלי .env ובלי הפעלה מחדש", "This office joins the inviting office through its link door — no .env and no restart") + '">' +
+      'title="' + L("הלשכה הזאת מצטרפת ללשכה המזמינה דרך דלת הקישור שלה — בלי .env ובלי הפעלה מחדש", "This DGO joins the inviting DGO through its link door — no .env and no restart") + '">' +
       L("הצטרפות", "Join") + "</button></div>" +
       '<div id="joinState" aria-live="polite"></div>';
     $("btnJoin").addEventListener("click", function () { join(text, side); });
@@ -1028,7 +1028,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
                "<b>" + esc(JOIN_SAID[s] || s) + "</b>" + (st.error ? " — " + sentence(st.error) : "") +
                (st.note ? " " + ticks(st.note) : "") + "</div>";
     if (s === "waiting" && st.fingerprint) {
-      html += '<div class="cx-kv"><div><div class="k">' + L("טביעת הזהות של הלשכה הזאת", "This office's fingerprint") + '</div><div class="v mono">' +
+      html += '<div class="cx-kv"><div><div class="k">' + L("טביעת הזהות של הלשכה הזאת", "This DGO's fingerprint") + '</div><div class="v mono">' +
               esc(st.fingerprint) + "</div></div></div>";
     }
     if (s === "failed" || s === "refused") {
@@ -1100,8 +1100,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   function renderReach() {
     var el = $("reachLine"); if (!el) return;
     el.innerHTML = DIAL_ONLY
-      ? '<div class="callout" id="dialOnly"><b>' + L("הלשכה הזאת רק מחייגת", "This office only dials out") + "</b> " +
-        L("— אפשר לצמד אותה רק ללשכה שאפשר לחייג אליה. ", "— it can be paired only with an office it can dial. ") +
+      ? '<div class="callout" id="dialOnly"><b>' + L("הלשכה הזאת רק מחייגת", "This DGO only dials out") + "</b> " +
+        L("— אפשר לצמד אותה רק ללשכה שאפשר לחייג אליה. ", "— it can be paired only with a DGO it can dial. ") +
         ticks(DIAL_ONLY.reason) + " " + ticks(DIAL_ONLY.fix) + "</div>"
       : "";
   }
@@ -1115,8 +1115,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       renderReach();
       if (!h.id) return;
       $("selfLine").innerHTML = (h.named
-        ? L("הלשכה הזאת:", "This office:") + " <b>" + esc(h.label) + "</b>"
-        : L("ללשכה הזאת עוד אין שם — בלשכה השנייה היא תופיע כ־", "This office has no name yet — in the other office it will appear as ") + '<span class="tok">' + esc(h.id) +
+        ? L("הלשכה הזאת:", "This DGO:") + " <b>" + esc(h.label) + "</b>"
+        : L("ללשכה הזאת עוד אין שם — בלשכה השנייה היא תופיע כ־", "This DGO has no name yet — in the other DGO it will appear as ") + '<span class="tok">' + esc(h.id) +
           '</span>. <a class="link" href="./">' + L("מתן שם", "Name it") + "</a>") +
         " · " + L("טביעת זהות", "fingerprint") + ' <span class="tok">' + esc(h.fingerprint || "") + "</span>";
     } catch (e) {
@@ -1131,7 +1131,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
         el.innerHTML = '<div class="callout warn" id="selfRefused">' + sentence(e.message) + "</div>";
         // ...and the one verb that could only be refused the same way is not offered
         var mint = $("btnOffer");
-        if (mint) { mint.disabled = true; mint.title = L("ללשכה הזאת עוד אין זהות — ראו למעלה", "This office has no identity yet — see above"); }
+        if (mint) { mint.disabled = true; mint.title = L("ללשכה הזאת עוד אין זהות — ראו למעלה", "This DGO has no identity yet — see above"); }
       }
     }
   }
@@ -1143,18 +1143,18 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   function renderGiveLine() {
     var el = $("giveLine"); if (!el) return;
     var dir = $("direction").value, g = GIVING;
-    if (!g || dir === "use") { el.innerHTML = dir === "use" && g ? L("בקישור הזה הלשכה הזאת רק לוקחת — היא לא נותנת יישומים.", "In this link this office only takes — it gives no apps.") : ""; return; }
+    if (!g || dir === "use") { el.innerHTML = dir === "use" && g ? L("בקישור הזה הלשכה הזאת רק לוקחת — היא לא נותנת יישומים.", "In this link this DGO only takes — it gives no apps.") : ""; return; }
     var change = ' <a class="link" href="./">' + L("שינוי", "Change") + "</a>";
     // …and its doors for machines (DGO-945), so "nothing" is never said over a door that is open
     var doors = (g.doors || []).length;
     var doorsLine = doors ? (doors === 1 ? L(" היא נותנת גם דלת אחת למכונות (בלי מסך).", " It also gives one door for machines (with no screen).")
       : L(" היא נותנת גם " + esc(doors) + " דלתות למכונות (בלי מסך).", " It also gives " + esc(doors) + " doors for machines (with no screen).")) : "";
-    el.innerHTML = g.mode === "all" ? L("הלשכה הזאת נותנת את כל היישומים שלה (" + esc(g.count) + ").", "This office gives all of its apps (" + esc(g.count) + ").") + doorsLine + change
-      : g.mode === "some" ? L("הלשכה הזאת נותנת " + esc(g.count) + " מתוך " + esc(g.total) + " יישומים.", "This office gives " + esc(g.count) + " of " + esc(g.total) + " apps.") + doorsLine + change
-      : doors ? L("הלשכה הזאת לא נותנת יישומים — הלשכה השנייה לא תראה יישומים שלה.", "This office gives no apps — the other office will not see any of its apps.") + doorsLine + change
-      : (g.chosen ? L("הלשכה הזאת הוגדרה לא לתת דבר — הלשכה השנייה לא תראה יישומים שלה.", "This office is set to give nothing — the other office will not see any of its apps.") + change
+    el.innerHTML = g.mode === "all" ? L("הלשכה הזאת נותנת את כל היישומים שלה (" + esc(g.count) + ").", "This DGO gives all of its apps (" + esc(g.count) + ").") + doorsLine + change
+      : g.mode === "some" ? L("הלשכה הזאת נותנת " + esc(g.count) + " מתוך " + esc(g.total) + " יישומים.", "This DGO gives " + esc(g.count) + " of " + esc(g.total) + " apps.") + doorsLine + change
+      : doors ? L("הלשכה הזאת לא נותנת יישומים — הלשכה השנייה לא תראה יישומים שלה.", "This DGO gives no apps — the other DGO will not see any of its apps.") + doorsLine + change
+      : (g.chosen ? L("הלשכה הזאת הוגדרה לא לתת דבר — הלשכה השנייה לא תראה יישומים שלה.", "This DGO is set to give nothing — the other DGO will not see any of its apps.") + change
                   : L("עם אישור הצימוד הלשכה הזאת תיתן את כל היישומים שלה (" + esc(g.total) + "). אפשר לצמצם אחר כך במסך הלשכות.",
-                      "Once the pairing is confirmed this office gives all of its apps (" + esc(g.total) + "). It can be narrowed later on the offices screen."));
+                      "Once the pairing is confirmed this DGO gives all of its apps (" + esc(g.total) + "). It can be narrowed later on the DGOs screen."));
   }
   async function loadGiving() {
     try { GIVING = await api("api/pair/giving"); } catch (e) { GIVING = null; }
@@ -1313,7 +1313,13 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
               (inv.office ? " · " + esc(L("בשם ", "named ")) + '<span class="tok">' + esc(inv.office) + "</span>" : "") + "</div>" +
               (unsaid ? '<div class="callout warn">' + sentence(unsaid) + "</div>" : "") +
               '<div class="cx-actions"><button class="btn jn-go" id="btnPhoneApps" type="button">' + esc(L("ליישומים", "To the apps")) + "</button></div>");
-    $("btnPhoneApps").addEventListener("click", function () {
+    // the apps come over the new connection some seconds after it is made, and a home drawn before them stays empty for
+    // minutes: it is opened once they are here, or after 20 s without them
+    $("btnPhoneApps").addEventListener("click", async function () {
+      this.disabled = true; this.textContent = L("היישומים בדרך…", "The apps are on their way…");
+      for (var end = Date.now() + 20000; Date.now() < end; await sleep(700)) {
+        try { if ((await (await fetch("/api/modules", { cache: "no-store" })).json()).modules.some(function (m) { return m.remote; })) break; } catch (e) { /* asked again */ }
+      }
       try { window.top.location.href = "/"; } catch (e) { location.href = "./"; }
     });
   }
@@ -1447,7 +1453,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     var nav = mountNav();
     if (nav) nav.setItems("way", [
       { id: "phone", label: L("חיבור טלפון", "Connect a phone"), icon: "phone", active: true, onClick: function () {} },
-      { id: "pair", label: L("הצטרפות לשכה", "Pair an office"), icon: "link", onClick: function () { location.href = "connect"; } }
+      { id: "pair", label: L("הצטרפות לשכה", "Pair a DGO"), icon: "link", onClick: function () { location.href = "connect"; } }
     ], 0);
     var q = new URLSearchParams(location.search);
     if (q.get("from") === "phone") { hubAsk(q.get("n") || ""); return; }

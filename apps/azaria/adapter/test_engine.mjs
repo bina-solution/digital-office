@@ -180,6 +180,12 @@ check((await ask("POST", "/v1/sessions", { text: "x" })).json.id, "session-h2", 
 check((await ask("POST", "/v1/sessions/local_new2/messages", { text: "still 2" })).json.app, "bina-claude-2", "…and a Claude conversation still reaches its own app");
 check((await ask("PUT", "/v1/engine", { engine: "claude" })).json.engine, "claude", "(back on Claude for the last checks)");
 
+// 6b. which app holds each conversation outlives a restart of this door (DGO-4336: two Claude apps, both `local_…`)
+await new Promise((r) => setTimeout(r, 700));
+const reborn = createEngines({ home, deployment: "office", apiOf: (a) => `http://127.0.0.1:${port}/${a}`, tokenReader: async () => "x" });
+check([reborn.appFor("local_new2"), reborn.appFor("local_new1")], ["bina-claude-2", "bina-claude"],
+  "after a restart, a conversation still goes to the app that holds it, not to the default's");
+
 // 7. an app that cannot be reached: nothing left this door, and the list says it is partial
 fake.close();
 await new Promise((r) => setTimeout(r, 50));

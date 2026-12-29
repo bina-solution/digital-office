@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {"run": "test_alarm_languages.py", "he": "אזעקה כתובה בשתי השפות"},
+    {"run": "test_c_drive_api.py", "he": "המקום הפנוי בכונן הוא מה שווינדוס מדד"},
+    {"run": "test_cheap_stats.py", "he": "המדידה עצמה לא מעמיסה על המחשב"},
+    {"run": "test_cleanup.py", "he": "ניקוי אומר מה באמת התפנה"},
+    {"run": "test_desk.py", "he": "הלשכה יודעת אם מישהו ליד המחשב"},
+    {"run": "test_desk_beat.py", "he": "המצב ליד המחשב נכתב רק כשהוא משתנה"},
+    {"run": "test_disk_host_drive.py", "he": "התראת מקום אומרת איזה כונן מתמלא"},
+    {"run": "test_follow_state.py", "he": "רואים למה עדכון נכנס או לא נכנס"},
+    {"run": "test_history.py", "he": "נשמר חודש של מדידות"},
+    {"run": "test_idle_alarm.py", "he": "יישום שעובד סתם בזמן מנוחה נאמר פעם אחת"},
+    {"run": "test_keep_warm.py", "he": "המסך נפתח מיד, גם אחרי זמן שלא נפתח"},
+    {"run": "test_load_alarm.py", "he": "מחשב עמוס מתריע פעם אחת, ונסגר כשנרגע"},
+    {"run": "test_memory_alarm.py", "he": "מחשב שהזיכרון שלו נגמר מתריע, ונסגר כשמתפנה"},
+    {"run": "test_power_host.py", "he": "הזיכרון הפנוי של המחשב עצמו נראה במסך"},
+    {"run": "test_prune.py", "he": "ניקוי לא מוחק את הגרסה הקודמת של יישום"},
+    {"run": "test_record_host_free.py", "he": "הזיכרון של המחשב נרשם בכל דקה"},
+    {"run": "test_storage_index.py", "he": "רשימת הקבצים הגדולים מדויקת, וגם הניקוי שלה"},
+    {"run": "test_windows_disk.py", "he": "המדידה של ווינדוס נקראת נכון"},
+    {"run": "test_windows_drive.py", "he": "במחשב ווינדוס רואים את הכונן האמיתי"}
+  ]
+}

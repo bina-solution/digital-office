@@ -105,9 +105,20 @@ jobs:
           elif [ -n "${BEFORE}" ] && git fetch -q --no-tags --depth=1 origin "${BEFORE}" 2>/dev/null; then
             from="${BEFORE}"
           fi
+          # …and on the version's line, since the last PUBLIC APK: v0.4.6's last candidate changed nothing of the phone
+          # over the candidate before it, whose own APK was never made, so the run was green and the version had no APK
+          # (run 51524548136, measured 2026-12-28). android-public.sh takes only an APK of the version's own commit.
+          if [ "${GITHUB_REF:-}" = refs/heads/dgo-stable ]; then
+            last="$(git ls-remote --tags --refs https://github.com/bina-solution/digital-office 'android-0.*' | awk '{print $2}' | sort -V | tail -1)" || last=""
+            if [ -n "${last}" ] && git fetch -q --no-tags --depth=1 origin "${last}" 2>/dev/null; then
+              from="$(git rev-parse 'FETCH_HEAD^{commit}')"
+            else
+              build=yes   # no public APK to compare with, or it cannot be read: one is made
+            fi
+          fi
           if [ "${build}" = no ] && git rev-parse -q --verify "${from}^{commit}" >/dev/null 2>&1; then
             if git diff --name-only "${from}" HEAD -- \
-                 packaging/android packaging/dgo apps/dgo-extend/core apps/dgo-extend/carrier apps/phone/core platform/golib platform-base/console platform-base/app-management/core platform-base/traefik/core platform-base/forward-auth \
+                 packaging/android packaging/dgo apps/dgo-extend/core apps/dgo-extend/carrier apps/phone/core platform/golib platform-base/console platform-base/containers platform-base/updates/core apps/ci/core platform-base/app-management/core platform-base/traefik/core platform-base/forward-auth \
                  platform.state.core.yaml | grep . >/dev/null; then
               build=yes
             fi
@@ -221,7 +232,7 @@ jobs:
       # assets, the APK: ~1.4 GB each), and the runner starts with ~13 GB free — runs 41246745111 and
       # 41247182390 died on "No space left on device" (the second after dotnet, ghc and CodeQL were gone).
       # What this job never uses goes: those, Swift, PowerShell, Chromium, the cached Docker images, and
-      # the SDK's NDKs (nothing native is built here: dgo is Go, QEMU comes built). The SDK itself stays.
+      # the SDK's NDKs (the one the Python engine is linked by is taken again below). The SDK itself stays.
       # On GitHub's own machine only: on ours (the Dell runs an office) neither its system's directories nor
       # its Docker images are this job's to remove.
       - name: Room
@@ -270,7 +281,8 @@ jobs:
           root="${host}/office-root"
           mkdir -p "${host}"
           (cd packaging/dgo && CGO_ENABLED=0 go build -trimpath -o "${host}/dgo" .)
-          DGO="${host}/dgo" bash packaging/android/native/office-root.sh "${root}"
+          DGO="${host}/dgo" DGO_ROOT_ENGINES="--python libpython-engine.so" \
+            bash packaging/android/native/office-root.sh "${root}"
           cd "${host}"
           DGO_OFFICE_ROOT="${root}" DGO_CONTROL_PLANE= ./dgo be-child control --listen 127.0.0.1:0 \
             --container http://127.0.0.1:9 2> control.log &
@@ -530,6 +542,15 @@ jobs:
         if: runner.environment != 'github-hosted'
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
+
+      # The Python engine (DGO-4049): python.org's own Android release, pinned, for every ABI of this APK — with it the
+      # office's Python apps run on the phone with no container. build-local.sh makes it with the same script.
+      - name: The Python engine
+        run: |
+          set -euo pipefail
+          main=packaging/android/app/src/main
+          DGO_ENGINE_CACHE="${RUNNER_TEMP}/engines" bash packaging/android/native/engine-python.sh \
+            "${main}/jniLibs" "${main}/assets/python.zip" ${DGO_ABIS//,/ }
 
       # An x86_64 Android (the emulator on the Dell's KVM, DGO-1723): the same dgo and forward-auth, for
       # android/amd64 — which Go links only through the NDK's, 16 KB pages as Play requires from February 2027.

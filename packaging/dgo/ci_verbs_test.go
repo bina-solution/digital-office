@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bina-solution/digital-office/packaging/dgo/internal/ci"
+	ci "github.com/bina-solution/digital-office/apps/ci/core"
 )
 
-// The CI's word (internal/ci, DGO-2582) is answered in-process on every OS, before the WSL hand-off: it reads git.
+// The CI's word (apps/ci/core, DGO-2582) is answered in-process on every OS, before the WSL hand-off: it reads git.
 func TestCiIsNativeOnEveryOS(t *testing.T) {
 	root := checkout(t)
 	for _, goos := range []string{"linux", "darwin", "windows"} {

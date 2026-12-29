@@ -94,6 +94,9 @@ class Doors(unittest.TestCase):
     def tearDown(self):
         for body in self.tg.sent:
             self.assertNotIn(ti.TOKEN, json.dumps(body))
+        for t in threading.enumerate():              # app.taken's «tell» writes into the folder: it ends before the folder goes
+            if t.name == "tell":
+                t.join(10)
         self.dir.cleanup()
 
     def ask(self, method, path, body=None):

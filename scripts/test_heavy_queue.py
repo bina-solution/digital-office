@@ -192,6 +192,28 @@ class HeavyQueue(unittest.TestCase):
         self.assertEqual(set(got), {"a", "early", "proof"}, self.err("proof") + self.err("early"))
         self.assertLess(got["proof"], got["early"])
 
+    def test_a_head_start_passes_who_came_within_it_and_nobody_older(self):
+        """DGO-3654: a CI job at its door holds the machine's only runner while it waits. HEAVY_QUEUE_AHEAD_S stands it
+        ahead of who came within those seconds; who has waited longer keeps its turn. A value that is no number, or is
+        more than a day, changes nothing."""
+        q = self.locks / "heavy.queue"
+        lib = REPO / "scripts" / "ops" / "heavy-queue.sh"
+
+        def join(ahead: str) -> str:
+            r = subprocess.run(["bash", "-c", f'. "{lib}"; t="$(heavy_queue_join "{self.locks}" $$ ci)" || exit 9; '
+                                              f'heavy_queue_ahead "{self.locks}" "$t"; rm -f "$t"'],
+                               env=self.env(HEAVY_QUEUE_AHEAD_S=ahead), capture_output=True, text=True, timeout=20)
+            self.assertEqual(r.stderr, "")
+            return r.stdout.strip()
+
+        self.plant(0, "pid:[1]", 7)                     # a waiter elsewhere that came 300 s ago, and still beats
+        self.assertEqual(len(list(q.iterdir())), 1)
+        self.assertEqual(join(""), "1 a waiter elsewhere", "with no head start it is behind who came before it")
+        self.assertEqual(join("1800"), "", "the waiter came within the head start")
+        self.assertEqual(join("0100"), "1 a waiter elsewhere", "who has waited longer than the head start was passed")
+        for odd in ("soon", "-1800", "99999", "1800000"):
+            self.assertEqual(join(odd), "1 a waiter elsewhere", odd)
+
     def test_a_waiter_killed_while_it_waits_holds_nobody(self):
         a = self.admit("A", 3)
         self.assertIn("A", self.wait_for(["A"], 15))
@@ -236,11 +258,11 @@ class HeavyQueue(unittest.TestCase):
         self.assertIn("B", self.wait_for(["B"], 6), f"it waited behind a line it could not join\n{self.err('B')}")
 
     def test_a_free_slot_with_a_waiter_in_line(self):
-        a = self.admit("A", 2)
-        self.assertIn("A", self.wait_for(["A"], 15))
+        a = self.admit("A", 120)
+        self.assertIn("A", self.wait_for(["A"], 30))
         self.admit("W", 1, DGO_HEAVY_POLL_S="30")       # in line, and asleep when the slot frees
-        self.in_line(1, timeout=3)
-        a.wait()
+        self.in_line(1, timeout=30)                     # A holds until W stands there, however loaded the box is
+        self.end(a)
         time.sleep(0.5)
         # the follow cycle's own job goes first (heavy.first's rule, unchanged)…
         self.admit("F", 0, DGO_HEAVY_FIRST="1")

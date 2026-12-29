@@ -1,0 +1,18 @@
+{
+  "about": "How Azaria moves while he works on a screen (DGO-4493). One file, read by the phone (Figure.java) and by the simulation (digital-office/sim/build-azaria-screen-mock.py): what the owner approves is what runs. The channels are those of apps/azaria/web/lineman.js: the hip (x, up), the spine and the head (sp, hd), the arms (la lf ra rf, 0 hangs down, +90 to the right, 180 up), the feet (lx ly rx ry) and the side each knee bends to (lk rk). A channel that is not named is 0, a knee 1. A move is a round of poses: [ms to reach it, {the pose}]. k is 1 for the mark (the standing line) and 0 for the figure.",
+  "times": { "glide_min": 140, "glide_max": 260, "glide_per_dp": 0.35, "land": 90, "ring": 380, "letter": 28, "blend": 120 },
+  "moves": {
+    "mark":  { "k": 1, "round": [[200, {}]] },
+    "stand": { "round": [[600, {"lx": -0.3, "rx": 0.3, "la": -10, "lf": -5, "ra": 10, "rf": 5}], [600, {"lx": -0.3, "rx": 0.3, "la": -14, "lf": -4, "ra": 14, "rf": 4, "hd": 3}]] },
+    "read":  { "round": [[260, {"sp": 14, "hd": 10, "x": -0.1, "ra": 100, "rf": 215, "la": -18, "lf": -12, "lx": -0.42, "rx": 0.42}], [420, {"sp": -8, "hd": -10, "x": 0.1, "ra": 100, "rf": 215, "la": -18, "lf": -12, "lx": -0.42, "rx": 0.42}]] },
+    "think": { "round": [[340, {"lx": -0.3, "rx": 0.34, "sp": 4, "hd": 10, "la": -52, "lf": 38, "ra": 35, "rf": 193}], [420, {"lx": -0.3, "rx": 0.34, "sp": 4, "hd": 18, "la": -52, "lf": 38, "ra": 35, "rf": 193}]] },
+    "fly":   { "round": [[90, {"up": 0.2, "la": -128, "lf": -96, "ra": 128, "rf": 96, "lx": -0.95, "ly": 0.7, "rx": 0.95, "ry": 0.7, "lk": -1, "rk": 1}], [110, {"up": 0.2, "la": -120, "lf": -104, "ra": 120, "rf": 104, "lx": -0.85, "ly": 0.8, "rx": 0.85, "ry": 0.8, "lk": -1, "rk": 1}]] },
+    "land":  { "round": [[60, {"up": -1.0, "sp": 10, "hd": 6, "la": -70, "lf": -96, "ra": 70, "rf": 96, "lx": -0.55, "rx": 0.55, "lk": -1, "rk": 1}], [140, {"la": -30, "lf": -20, "ra": 30, "rf": 20, "lx": -0.4, "rx": 0.4, "lk": -1, "rk": 1}]] },
+    "type":  { "round": [[70, {"sp": 9, "hd": 14, "la": 46, "lf": 104, "ra": 58, "rf": 78, "lx": -0.3, "rx": 0.3}], [70, {"sp": 9, "hd": 16, "la": 46, "lf": 78, "ra": 58, "rf": 104, "lx": -0.3, "rx": 0.3}]] },
+    "pull":  { "round": [[120, {"la": -160, "lf": -174, "ra": 160, "rf": 174, "up": 0.1, "ly": 0.3, "ry": 0.3, "lx": -0.2, "rx": 0.2}], [180, {"up": -0.7, "la": -96, "lf": -60, "ra": 96, "rf": 60, "lx": -0.5, "rx": 0.5, "lk": -1, "rk": 1}]] },
+    "ask":   { "round": [[300, {"lx": -0.34, "rx": 0.4, "la": -56, "lf": 40, "ra": 142, "rf": 176, "hd": -5}], [420, {"lx": -0.34, "rx": 0.4, "la": -56, "lf": 40, "ra": 150, "rf": 166, "hd": 4}]] },
+    "aside": { "round": [[520, {"up": -2.27, "x": -0.75, "lx": 0.75, "rx": 0.75, "sp": 27, "hd": 34, "la": 55, "lf": -15, "ra": 55, "rf": -15}], [520, {"up": -2.27, "x": -0.75, "lx": 0.75, "rx": 0.75, "sp": 19, "hd": 22, "la": 55, "lf": -15, "ra": 55, "rf": -15}]] },
+    "done":  { "once": true, "round": [[170, {"up": 0.6, "ly": 0.5, "ry": 0.5, "lx": -0.5, "rx": 0.5, "la": -140, "lf": -150, "ra": 140, "rf": 150}], [130, {"up": -0.24, "lx": -0.8, "rx": 0.8, "la": -130, "lf": -136, "ra": 130, "rf": 136, "lk": -1, "rk": 1}], [170, {"up": 0.5, "ly": 0.4, "ry": 0.4, "lx": -0.5, "rx": 0.5, "la": -140, "lf": -150, "ra": 140, "rf": 150}], [160, {"lx": -0.4, "rx": 0.4, "la": -130, "lf": -140, "ra": 130, "rf": 140}], [600, {"lx": -0.3, "rx": 0.3, "la": -10, "lf": -5, "ra": 10, "rf": 5}]] },
+    "oops":  { "round": [[260, {"lx": -0.3, "rx": 0.3, "sp": 8, "hd": 24, "la": -10, "lf": -4, "ra": 78, "rf": 204}], [500, {"lx": -0.3, "rx": 0.3, "sp": 10, "hd": 30, "la": -10, "lf": -4, "ra": 78, "rf": 204}]] }
+  }
+}

@@ -10,3 +10,16 @@ techglob.co.il:53 {
     any
     errors
 }
+
+# The offices' certificate answers (DGO-2614): one public address has one port 53, and it is this server's. The names
+# under acme.techglob.co.il are dgo-cloud's, answered from its database (apps/dgo-cloud/dnsd.py, authoritative, on this
+# machine's 127.0.0.1:5353): the DNS-01 answers behind an office's one certificate for all its apps. The zone is a cut
+# of our own techglob.co.il because InterNIC's editor has no NS type, so nothing under digital-office.co.il can be
+# delegated from there (measured 2026-12-27). Only this zone is passed on: every other name stays REFUSED.
+acme.techglob.co.il:53 {
+    bind {$DNS_BIND}
+    forward . 127.0.0.1:5353
+    reload
+    any
+    errors
+}

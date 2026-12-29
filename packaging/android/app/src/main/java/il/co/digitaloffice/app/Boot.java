@@ -43,6 +43,12 @@ public class Boot extends BroadcastReceiver {
     public void onReceive(Context c, Intent intent) {
         String action = intent == null ? null : intent.getAction();
         if (!Intent.ACTION_BOOT_COMPLETED.equals(action) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
+        Reminders.rearm(c);                     // Android forgot every alarm: the reminders' file has them (DGO-4374)
+        try {
+            WakeService.boot(c);                // «היי עזריה», when its switch was on (DGO-4180)
+        } catch (RuntimeException e) {
+            // a notification that could not be posted: the listening comes back when the owner opens the app
+        }
         if (!NativeService.installed(c) || !NativeService.log(c).isFile() || NativeService.running()) return;
         if (stopped(c).exists()) return;
         try {

@@ -320,7 +320,11 @@ def _sign_in(endpoint: str | None) -> dict:
             raise LoginStop("login_selector_missing", "the sign-in page has no user-name field the app recognises")
         clicked = sess.call("browser_click", sess.element_args("browser_click", _marked("user")))
         if clicked.get("is_error"):
-            raise LoginStop("login_selector_missing", "the user-name field could not be clicked")
+            # the field is on the page (it was just marked): the browser itself did not answer. Said as what it is, a
+            # write is kept and done when the browser is back (app.py browser_unavailable) — on 2026-12-24 a starved
+            # Chrome's «502» was told as a missing field, and the address change was dropped (EXK-10)
+            raise bs.SessionError("the office browser did not answer a click on the user-name field",
+                                  detail=(clicked.get("text") or "")[:300])
         time.sleep(1)
         now = _page(sess, origin)
         if not (now.get("user_len") and now.get("password_len")):
@@ -363,7 +367,7 @@ def _sign_in(endpoint: str | None) -> dict:
             filled = False       # never run the page's own code on someone else's site
         return stop.answer()
     except bs.SessionError as e:
-        return {"ok": False, "state": e.state, "reason": e.message, "live_view": LIVE_VIEW}
+        return {"ok": False, "state": e.state, "reason": e.message, "live_view": LIVE_VIEW, **({"detail": e.detail} if e.detail else {})}
     finally:
         if filled:
             _clear(sess)

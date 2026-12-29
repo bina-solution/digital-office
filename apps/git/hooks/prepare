@@ -38,8 +38,13 @@ forgejo() {   # run the forge's admin CLI the only way it works: as the git user
 # ── 1. the forge must be up before it can be provisioned ─────────────────────────────────────────
 if ! running "$(cn "${FORGE_SVC}")"; then
   say "[git] starting the local forge…"
-  dcx up -d "${FORGE_SVC}" >/dev/null 2>&1 \
-    || say "${cy}[git] the forge did not start — the code library will be unreachable${c0}"
+  if ! _why="$(dcx up -d "${FORGE_SVC}" 2>&1)" && ! running "$(cn "${FORGE_SVC}")"; then
+    # said with its reason, and not waited for: the loop below asked 30 times, minutes of every `dgo run` (DGO-4269)
+    # (compose quotes the line of .env it could not read, value and all: that one is not repeated)
+    case "${_why}" in *'failed to read'*) _why="compose could not read a settings file" ;; esac
+    say "${cr}[git] the forge did not start — the code library will be unreachable: $(grep -v '^[[:space:]]*$' <<<"${_why}" | tail -1)${c0}"
+    exit 0
+  fi
 fi
 for _ in $(seq 1 30); do
   if dcx exec -T "${FORGE_SVC}" curl -fsS http://localhost:3000/api/healthz >/dev/null 2>&1; then

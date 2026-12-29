@@ -36,7 +36,7 @@ dcx() {                                         # exec -T ollama-engine <cmd…>
     "ollama show") [ -n "${STUB_PRESENT:-}" ] ;;
     "ollama pull") return "${STUB_PULL_RC:-0}" ;;
     "df -Pk") printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/e 1 1 %s 1%% /root/.ollama\n' \
-                     "${STUB_ENGINE_FREE_KB:-200000305}" ;;
+                     "${STUB_ENGINE_FREE_KB:-200000321}" ;;
   esac
 }
 STUB

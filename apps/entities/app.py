@@ -18,6 +18,7 @@ Who may call (the office's one door for a Python app, platform-base/forward-auth
 """
 from __future__ import annotations
 
+import contextvars
 import os
 import sys
 from pathlib import Path
@@ -26,6 +27,7 @@ from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
+import english
 import patterns
 import store
 
@@ -67,8 +69,22 @@ def _startup() -> None:
     store.init()
 
 
+# what the page asked to be answered in: the screen sends the DGO's language (DGO-3313); a service and the CLI, Hebrew
+_IN_ENGLISH: contextvars.ContextVar[bool] = contextvars.ContextVar("in_english", default=False)
+
+
+@app.middleware("http")
+async def _language(request: Request, call_next):
+    _IN_ENGLISH.set((request.headers.get("accept-language") or "").strip().lower() == "en")
+    return await call_next(request)
+
+
+def _said(text: str) -> str:
+    return english.english(text) if _IN_ENGLISH.get() else text
+
+
 def _err(message: str, status: int = 400) -> JSONResponse:
-    return JSONResponse({"detail": message}, status_code=status)
+    return JSONResponse({"detail": _said(message)}, status_code=status)
 
 
 def _actor(request: Request) -> str:
@@ -216,7 +232,8 @@ async def api_unrelate(rid: str, request: Request):
 
 @app.get("/api/events")
 async def api_events(entity: str = "", limit: int = 50):
-    return {"events": await run_in_threadpool(store.events, entity, limit)}
+    rows = await run_in_threadpool(store.events, entity, limit)
+    return {"events": [{**r, "summary": _said(r["summary"] or ""), "actor": _said(r["actor"] or "")} for r in rows]}
 
 
 @app.post("/api/import")

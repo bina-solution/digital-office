@@ -62,13 +62,20 @@
   const modules = () => (typeof MODULES !== "undefined" && Array.isArray(MODULES) ? MODULES : []);
   // ONE IS SAID AS ONE (DGO-530): a count of one is its own sentence — «נפתחו 1 יישומים» is not Hebrew —
   // and any other count is the number with the plural. The rule is written out in the shell's app.js.
-  const num = n => Number(n).toLocaleString("he-IL");
+  const num = n => Number(n).toLocaleString(typeof shellLocale === "function" ? shellLocale() : "he-IL");
   const one = (n, single, many) => (Number(n) === 1 ? single : `${num(n)} ${many}`);
+  // THE DESK SPEAKS THE DGO'S LANGUAGE (DGO-3313: an American client's computer showed its whole desk in Hebrew):
+  // shell-lang.js's `t`, resolved at call time — the desk is built after the language is known (app.js boot) — and an
+  // app's and an office's name in that language.
+  const say = (he, en) => (typeof window.t === "function" ? window.t(he, en) : he);
+  const nm = m => (typeof window.modName === "function" ? window.modName(m) : "") || (m && m.name) || "";
+  const ofc = r => (typeof window.officeName === "function" ? window.officeName(r) : "") || (r && r.label) || "";
+  const apps = n => say(one(n, "יישום אחד", "יישומים"), one(n, "one app", "apps"));
   const modById = id => modules().find(m => m.id === id);
   // name, icon (and embed/service) of what a window shows: a module, a native tool, or an external
   // app (its own host, framed as is — see openExternal)
   const metaOf = w => modById(w.mid) ||
-    (w.native && natives[w.native] ? { id: w.mid, name: natives[w.native].name, icon: natives[w.native].icon }
+    (w.native && natives[w.native] ? { id: w.mid, name: natives[w.native].name, name_en: natives[w.native].name_en, icon: natives[w.native].icon }
       : w.ext ? { id: w.mid, name: w.ext.name, icon: w.ext.icon || "external" } : { id: w.mid, name: w.mid, icon: "app" });
   const icon = name => (typeof mIcon === "function" ? mIcon(name) : "");
   // The shell's ONE reading of a remote app (app.js: `remote: {office, label}` on a module entry —
@@ -146,14 +153,13 @@
       // owner: «לא הצלחתי להדביק מהלוח בתוך הקלוד דסקטופ בתוך הלשכה … וגם הדבקת תמונות»)
       // `name`: the page inside reads it as `window.name` on any origin — how a console framed here (a linked office's
       // «המרכז», on its own host too) knows it is a desk's window and grows no desk of its own (inDesk)
-      : '<div class="dk-body"><iframe name="' + DESK_FRAME + '" title="' + escH(m.name) + '" allow="' +
+      : '<div class="dk-body"><iframe name="' + DESK_FRAME + '" title="' + escH(nm(m)) + '" allow="' +
         (typeof frameAllow === "function" ? frameAllow(m) : "camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *; clipboard-read 'none'") + '"></iframe>' +
-        '<div class="dk-sleep">' + icon(m.icon) + '<div>' + escH(m.name) + ' במנוחה · לחצו כדי להעיר</div></div></div>';
+        '<div class="dk-sleep">' + icon(m.icon) + '<div>' + escH(nm(m)) + say(" במנוחה · לחצו כדי להעיר", " is resting · click to wake it") + '</div></div></div>';
+    const light = (cls, act, word) => `<button class="dk-l ${cls}" data-a="${act}" aria-label="${word}" title="${word}"></button>`;
     e.innerHTML =
-      '<div class="dk-tb"><div class="dk-lights">' +
-      '<button class="dk-l close" data-a="close" aria-label="סגירה" title="סגירה"></button>' +
-      '<button class="dk-l min" data-a="stash" aria-label="שליחה לצד" title="שליחה לצד"></button>' +
-      '<button class="dk-l zoom" data-a="max" aria-label="הגדלה" title="הגדלה"></button></div>' +
+      '<div class="dk-tb"><div class="dk-lights">' + light("close", "close", say("סגירה", "Close")) +
+      light("min", "stash", say("שליחה לצד", "Send aside")) + light("zoom", "max", say("הגדלה", "Maximize")) + '</div>' +
       '<div class="dk-title">' + icon(m.icon) + '<span class="dk-t"></span></div><div class="dk-end"></div></div>' + body +
       ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map(d => '<div class="dk-rz ' + d + '" data-rz="' + d + '"></div>').join("") +
       '<div class="dk-wg"><button class="dk-wg-btn" type="button"></button><span class="dk-wg-lbl"></span></div>';
@@ -458,13 +464,13 @@
       const a = w.widget.action;
       w.wgBtn.className = "dk-wg-btn";
       w.wgBtn.innerHTML = (a && GLYPH[a.icon]) || icon(m.icon);
-      w.wgBtn.setAttribute("aria-label", a && a.label ? a.label : m.name);
-      label(w, w.widget.label ? m.name + " · " + w.widget.label : m.name);
+      w.wgBtn.setAttribute("aria-label", a && a.label ? a.label : nm(m));
+      label(w, w.widget.label ? nm(m) + " · " + w.widget.label : nm(m));
     } else {
       w.wgBtn.className = "dk-wg-btn " + colorFor(w.mid);
       w.wgBtn.innerHTML = icon(m.icon);
-      w.wgBtn.setAttribute("aria-label", "החזרת " + m.name + " למרכז");
-      label(w, w.title || m.name);
+      w.wgBtn.setAttribute("aria-label", say("החזרת " + nm(m) + " למרכז", "Bring " + nm(m) + " back to the middle"));
+      label(w, w.title || nm(m));
     }
   }
 
@@ -493,7 +499,7 @@
   }
   function setTitle(w, t, force) {
     const m = metaOf(w);
-    const name = m.name;
+    const name = nm(m);
     t = String(t || "").trim();
     // a console view in a window is the shell itself: its page title is the brand line, not a place
     if (!m.embed || t === document.title) t = "";
@@ -504,7 +510,7 @@
     const full = (t && t !== name && !t.startsWith(name) ? name + " · " + t : (t || name)) +
       // a remote window's title carries the office, for the same reason the bar does: the two
       // entries of one alias are the same name in the same shell
-      (r ? " · " + r.label + (r.off ? " (אין חיבור כרגע)" : "") : "");
+      (r ? " · " + ofc(r) + (r.off ? " (" + say("אין חיבור כרגע", "not connected") + ")" : "") : "");
     if (!force && w.titleFull === full) return;
     w.titleFull = full;
     w.title = t;
@@ -570,7 +576,7 @@
     // what the office's own task tool hands the owner), and the content frame has always applied it
     // (app.js openModule); the desktop dropped it, so that link opened Plane at its home screen.
     if (m && m.external && typeof externalUrl === "function") {
-      return openExternal({ id: m.id, name: m.name, url: externalUrl(m), route: rest, icon: m.icon,
+      return openExternal({ id: m.id, name: nm(m), url: externalUrl(m), route: rest, icon: m.icon,
                             remote: remoteInfo(m), ask: (m.signed_in && noNestedHost(location.hostname)) || m.remote ? m : null }, o);
     }
     const same = wins.filter(x => x.mid === m.id).sort((a, b) => b.lastFocus - a.lastFocus);
@@ -587,7 +593,7 @@
   function openWin(m, rest, o) {
     o = o || {};
     if (!m) return null;
-    if (wins.length >= CFG.MAX_WINS) { toast("הגעתם למספר החלונות המרבי"); return null; }
+    if (wins.length >= CFG.MAX_WINS) { toast(say("הגעתם למספר החלונות המרבי", "That is the most windows the desk can hold")); return null; }
     const n = wins.length % 7, zw = G.zr - G.zl, wh = G.bottom - G.top;
     const ww = o.w || Math.round(clamp(zw * 0.7, 520, 1180));
     const hh = o.h || Math.round(clamp(wh * 0.84, 360, 880));
@@ -655,14 +661,15 @@
     w.el.classList.add("external");
     const out = h("button", "dk-tbtn", icon("external"));
     out.type = "button";
-    out.title = "פתיחה בלשונית נפרדת";
-    out.setAttribute("aria-label", "פתיחה בלשונית נפרדת");
+    out.title = say("פתיחה בלשונית נפרדת", "Open in a separate tab");
+    out.setAttribute("aria-label", out.title);
     out.addEventListener("pointerdown", e => e.stopPropagation());
     out.addEventListener("click", e => { e.stopPropagation(); window.open(ext.url, "_blank", "noopener"); });
     w.el.querySelector(".dk-end").appendChild(out);
     if (!ext.ask) {                     // a host that is asked first never comes up empty unexplained
       const hint = h("div", "dk-exthint");
-      hint.textContent = "אם החלון נשאר ריק, היישום אינו מאפשר הטמעה · אפשר לפתוח אותו בלשונית (הכפתור בכותרת, או בתפריט של שם היישום)";
+      hint.textContent = say("אם החלון נשאר ריק, היישום אינו מאפשר הטמעה · אפשר לפתוח אותו בלשונית (הכפתור בכותרת, או בתפריט של שם היישום)",
+        "If the window stays empty, the app does not allow being shown inside another page · you can open it in a tab (the button in the title, or the menu under the app's name)");
       w.el.querySelector(".dk-body").appendChild(hint);
       setTimeout(() => hint.classList.add("gone"), 7000);
     }
@@ -965,7 +972,7 @@
     });
     packSide(L, -1);
     packSide(R, 1);
-    if (fromShake) { flash = { t0: performance.now(), dur: 900 }; drawFx(); toast("ניעור · שאר החלונות נשלחו לצדדים"); }
+    if (fromShake) { flash = { t0: performance.now(), dur: 900 }; drawFx(); toast(say("ניעור · שאר החלונות נשלחו לצדדים", "Shake · the other windows went to the sides")); }
     saveSoon();
   }
 
@@ -1126,12 +1133,12 @@
       const m = modById(w.mid);
       if (m) openWin(m, w.route, { w: w.w, h: w.h, cx: clamp(w.cx + 60, G.zl, G.zr), cy: clamp(w.cy + 40, G.top + 120, G.bottom - 120), noFocus: true });
     });
-    toast("החלונות הוכפלו · נסו עכשיו ניעור");
+    toast(say("החלונות הוכפלו · נסו עכשיו ניעור", "The windows were doubled · now try a shake"));
   }
   function openAll() {
     const todo = modules().filter(m => !wins.some(w => w.mid === m.id));
     todo.forEach(m => openWin(m, "", { noFocus: true }));
-    if (todo.length) toast("נפתחו " + one(todo.length, "יישום אחד", "יישומים"));
+    if (todo.length) toast(say("נפתחו ", "Opened ") + apps(todo.length));
   }
   function closeAll() { wins.slice().forEach(closeWin); }
   // A FRESH DESK OPENS NOTHING BY ITSELF (DGO-2132). It used to open the registry's first three apps in windows —
@@ -1144,7 +1151,7 @@
     const hm = typeof parseModuleHash === "function" ? parseModuleHash() : null;
     const m = hm && modById(hm[1]);
     if (m) openModule(m, hm[2] || ""); else openHome();
-    toast("שולחן העבודה אופס");
+    toast(say("שולחן העבודה אופס", "The desk was reset"));
   }
   function cycle(dir) {
     if (order.length < 2) return;
@@ -1277,11 +1284,11 @@
     const markT = document.getElementById("brandMark");
     const mark = markT && markT.content ? markT.content.querySelector("svg") : null;
     bar.innerHTML =
-      '<button class="dk-logo" data-menu="sys" aria-label="תפריט הלשכה">' + (mark ? mark.outerHTML : "ל") + '</button>' +
+      '<button class="dk-logo" data-menu="sys" aria-label="' + say("תפריט הלשכה", "The DGO's menu") + '">' + (mark ? mark.outerHTML : say("ל", "D")) + '</button>' +
       '<button class="dk-appname" data-menu="app"></button>' +
-      '<button data-menu="win">חלון</button><button data-menu="view">תצוגה</button><button data-menu="help">עזרה</button>' +
+      '<button data-menu="win">' + say("חלון", "Window") + '</button><button data-menu="view">' + say("תצוגה", "View") + '</button><button data-menu="help">' + say("עזרה", "Help") + '</button>' +
       '<span class="dk-grow"></span>' +
-      '<button class="dk-srch" data-act="palette" title="חיפוש (Ctrl K)">' + SEARCH_SVG + '<span>חיפוש</span></button>' +
+      '<button class="dk-srch" data-act="palette" title="' + say("חיפוש", "Search") + ' (Ctrl K)">' + SEARCH_SVG + '<span>' + say("חיפוש", "Search") + '</span></button>' +
       '<span class="dk-clock" aria-live="off"></span>' +
       // THE ACCOUNT, WHERE EVERY OTHER BAR KEEPS IT (DGO-1892, and bs114: «ואפשרות התנתקות»): the person's
       // initial in a circle at the bar's last slot, opening the SAME menu the phone's bar opens — who is signed
@@ -1385,10 +1392,10 @@
     // office's MARK rides on that second half (flt-004) — the animal beside its name, the hue on the
     // name itself — so the answer is in the bar itself and not only in a tooltip.
     const r = focused ? remoteOfWin(focused) : null;
-    if (n) n.innerHTML = escH(focused ? metaOf(focused).name : "הלשכה הדיגיטלית") + (!r ? ""
+    if (n) n.innerHTML = escH(focused ? nm(metaOf(focused)) : say("הלשכה הדיגיטלית", "Digital Office")) + (!r ? ""
       : ` · <span class="dk-office"${r.hue ? ` data-office-hue="${escH(r.hue)}"` : ""}>` +
         (r.animal ? `<span class="office-animal">${icon(r.animal)}</span>` : "") +
-        escH(r.label) + (r.off ? " (אין חיבור כרגע)" : "") + "</span>");
+        escH(ofc(r)) + (r.off ? " (" + say("אין חיבור כרגע", "not connected") + ")" : "") + "</span>");
     syncBarSearch();
     // the account's circle (buildBar), filled from the shell's own answer about who is signed in — repainted
     // here because the desk builds its bar before /api/me has answered, and again if the person changes
@@ -1400,22 +1407,22 @@
     const c = bar && bar.querySelector(".dk-clock");
     if (!c) return;
     try {
-      c.textContent = new Intl.DateTimeFormat("he-IL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date());
+      c.textContent = new Intl.DateTimeFormat(typeof shellLocale === "function" ? shellLocale() : "he-IL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date());
     } catch (e) { c.textContent = new Date().toLocaleTimeString(); }
   }
-  function winLabel(w) { return w.titleFull || metaOf(w).name; }
+  function winLabel(w) { return w.titleFull || nm(metaOf(w)); }
   function menuItems(name) {
     const f = focused, fm = f && !f.native ? modById(f.mid) : null;
     // the menus the bar had no room for (fitBar) open from here, at the mark
     const folded = bar && bar.classList.contains("f-menus") ? bar.querySelector(".dk-logo") : null;
     if (name === "sys") return (folded ? [
-      { label: "חלון", kbd: "‹", act: () => openMenu("win", folded) },
-      { label: "תצוגה", kbd: "‹", act: () => openMenu("view", folded) },
-      { label: "עזרה", kbd: "‹", act: () => openMenu("help", folded) },
+      { label: say("חלון", "Window"), kbd: say("‹", "›"), act: () => openMenu("win", folded) },
+      { label: say("תצוגה", "View"), kbd: say("‹", "›"), act: () => openMenu("view", folded) },
+      { label: say("עזרה", "Help"), kbd: say("‹", "›"), act: () => openMenu("help", folded) },
       "-",
     ] : []).concat([
-      { label: "הגדרות מסוף…", act: openSettings },
-      { label: "קיצורי מקלדת", kbd: "?", act: () => toggleHelp(true) },
+      { label: say("הגדרות…", "Settings…"), act: openSettings },
+      { label: say("קיצורי מקלדת", "Keyboard shortcuts"), kbd: "?", act: () => toggleHelp(true) },
       "-",
       // (no «חזרה לתצוגה הרגילה»: the desk IS the computer's console since DGO-2132 — there is no other view to go to)
       // the way out (DGO-1621): the office's own sign-out, as the phone's account menu offers it — read once
@@ -1428,9 +1435,9 @@
         const u = window.BinaMe && window.BinaMe.signout ? window.BinaMe.signout() : null;
         const leave = () => { location.href = u + (u.includes("?") ? "&" : "?") + "rd=" + encodeURIComponent(location.origin + "/"); };
         return u === null
-          ? { label: "התנתקות…", disabled: true,
+          ? { label: say("התנתקות…", "Sign out…"), disabled: true,
               act: () => { window.BinaMe.ask().then((v) => { if (v) { location.href = v + (v.includes("?") ? "&" : "?") + "rd=" + encodeURIComponent(location.origin + "/"); } }); } }
-          : { label: "התנתקות", disabled: !u, act: leave };
+          : { label: say("התנתקות", "Sign out"), disabled: !u, act: leave };
       })(),
       // C1 — the build, visible: "is this the version with the fix?" is answered here on a computer (app.js reads it
       // once at boot, STAMP), as the phone's account menu answers it. Words, not a control.
@@ -1438,37 +1445,37 @@
         ? ["-", { label: "digital-office " + STAMP.version, disabled: true }] : []),
     ]);
     if (name === "app") return [
-      { label: fm ? "חלון נוסף של " + fm.name : "חלון נוסף", disabled: !fm, act: () => openWin(fm, f.route) },
+      { label: fm ? say("חלון נוסף של ", "Another window of ") + nm(fm) : say("חלון נוסף", "Another window"), disabled: !fm, act: () => openWin(fm, f.route) },
       // a compact desk draws no window title bar, and an app on its own host keeps its way out here
-      ...(f && f.ext ? [{ label: "פתיחה בלשונית נפרדת", act: () => window.open(f.ext.url, "_blank", "noopener") }] : []),
-      { label: "טעינה מחדש", disabled: !f, act: () => { if (f.sleeping) wake(f); else loadFrame(f); } },
-      { label: "שליחה לצד", disabled: !f, act: () => stashWins([f], false) },
-      { label: "הגדלה / שחזור", disabled: !f, act: () => toggleMax(f) },
-      { label: "סגירת החלון", disabled: !f, act: () => closeWin(f) },
+      ...(f && f.ext ? [{ label: say("פתיחה בלשונית נפרדת", "Open in a separate tab"), act: () => window.open(f.ext.url, "_blank", "noopener") }] : []),
+      { label: say("טעינה מחדש", "Reload"), disabled: !f, act: () => { if (f.sleeping) wake(f); else loadFrame(f); } },
+      { label: say("שליחה לצד", "Send aside"), disabled: !f, act: () => stashWins([f], false) },
+      { label: say("הגדלה / שחזור", "Maximize / restore"), disabled: !f, act: () => toggleMax(f) },
+      { label: say("סגירת החלון", "Close the window"), disabled: !f, act: () => closeWin(f) },
     ];
     if (name === "win") {
       const list = order.slice().reverse().map(w => ({ label: winLabel(w), chk: w === focused, act: () => { if (!inZone(w) || w.mode !== "win") bringToZone(w); focusWin(w); } }));
       return [
-        { label: "ניעור: כל השאר לצדדים", kbd: "S", disabled: !f, act: () => stashWins(wins.filter(x => x !== focused), true) },
-        { label: "החזרת הכל למרכז", act: gatherAll },
-        { label: "כל החלונות", kbd: "E", act: toggleExpose },
-        { label: "זיכרון: סיפור, עוגנים וציר זמן", kbd: "M", disabled: !natives.memory, act: () => openNative("memory") },
+        { label: say("ניעור: כל השאר לצדדים", "Shake: all the others to the sides"), kbd: "S", disabled: !f, act: () => stashWins(wins.filter(x => x !== focused), true) },
+        { label: say("החזרת הכל למרכז", "Bring everything back to the middle"), act: gatherAll },
+        { label: say("כל החלונות", "All windows"), kbd: "E", act: toggleExpose },
+        { label: say("זיכרון: סיפור, עוגנים וציר זמן", "Memory: story, anchors and timeline"), kbd: "M", disabled: !natives.memory, act: () => openNative("memory") },
         "-",
-        { label: "פתיחת כל היישומים", act: openAll },
-        { label: "הכפלת החלונות (הדגמה)", kbd: "D", act: doubleWins },
-        { label: "איפוס שולחן העבודה", kbd: "4", act: resetDesk },
-        { label: "סגירת כל החלונות", disabled: !wins.length, act: closeAll },
+        { label: say("פתיחת כל היישומים", "Open every app"), act: openAll },
+        { label: say("הכפלת החלונות (הדגמה)", "Double the windows (demo)"), kbd: "D", act: doubleWins },
+        { label: say("איפוס שולחן העבודה", "Reset the desk"), kbd: "4", act: resetDesk },
+        { label: say("סגירת כל החלונות", "Close all windows"), disabled: !wins.length, act: closeAll },
       ].concat(list.length ? ["-"].concat(list) : []);
     }
     if (name === "view") return [
-      { label: "רקע רשת מתיחה", kbd: "G", chk: prefs.bg === "grid", act: () => setPref("bg", prefs.bg === "grid" ? "wallpaper" : "grid") },
-      { label: "תפריט עליון ממורכז", kbd: "1", chk: prefs.pill, act: () => setPref("pill", !prefs.pill) },
-      { label: "מסילות אור בגרירה", chk: prefs.rails, act: () => setPref("rails", !prefs.rails) },
-      { label: "כיפוף בצדדים (ניסוי שנדחה)", kbd: "0", chk: prefs.morph, act: () => setPref("morph", !prefs.morph) },
+      { label: say("רקע רשת מתיחה", "Stretching-grid background"), kbd: "G", chk: prefs.bg === "grid", act: () => setPref("bg", prefs.bg === "grid" ? "wallpaper" : "grid") },
+      { label: say("תפריט עליון ממורכז", "Centred top menu"), kbd: "1", chk: prefs.pill, act: () => setPref("pill", !prefs.pill) },
+      { label: say("מסילות אור בגרירה", "Light rails while dragging"), chk: prefs.rails, act: () => setPref("rails", !prefs.rails) },
+      { label: say("כיפוף בצדדים (ניסוי שנדחה)", "Bend at the sides (a rejected experiment)"), kbd: "0", chk: prefs.morph, act: () => setPref("morph", !prefs.morph) },
     ];
     return [
-      { label: "קיצורי מקלדת", kbd: "?", act: () => toggleHelp(true) },
-      { label: "הגדרות שולחן העבודה", act: openSettings },
+      { label: say("קיצורי מקלדת", "Keyboard shortcuts"), kbd: "?", act: () => toggleHelp(true) },
+      { label: say("הגדרות שולחן העבודה", "Desk settings"), act: openSettings },
     ];
   }
   function openMenu(name, btn) {
@@ -1491,7 +1498,8 @@
     const mw = menuEl.offsetWidth;
     menuEl.style.top = (r.bottom + 6) + "px";
     // the screen's width, not the desk's: a compact desk keeps the width it had (G) for its windows
-    menuEl.style.left = clamp(r.right - mw, 6, window.innerWidth - mw - 6) + "px";
+    const from = getComputedStyle(root).direction === "rtl" ? r.right - mw : r.left;   // the menu opens from its button's start edge
+    menuEl.style.left = clamp(from, 6, window.innerWidth - mw - 6) + "px";
     menuName = name;
     btn.classList.add("open");
   }
@@ -1603,10 +1611,11 @@
       const r = remoteInfo(m);
       const b = h("button", "dk-stack-i" + (i === 0 ? " is-own" : ""),
         icon(m.icon) + '<span class="dk-stack-t"></span><span class="dk-stack-o"></span>');
-      b.querySelector(".dk-stack-t").textContent = m.name || m.id;
-      b.querySelector(".dk-stack-o").textContent = r ? r.label : "הלשכה הזאת";
+      const place = r ? ofc(r) : say("הלשכה הזאת", "This DGO");
+      b.querySelector(".dk-stack-t").textContent = nm(m) || m.id;
+      b.querySelector(".dk-stack-o").textContent = place;
       if (r && r.hue) b.dataset.officeHue = r.hue;
-      b.setAttribute("aria-label", (m.name || m.id) + " — " + (r ? r.label : "הלשכה הזאת"));
+      b.setAttribute("aria-label", (nm(m) || m.id) + " — " + place);
       b.addEventListener("click", ev => {
         ev.stopPropagation();
         const mm = modById(m.id);
@@ -1623,7 +1632,7 @@
     const m = g.primary;
     const b = h("button", "dk-ic " + colorFor(m.id) + remoteCls(m), icon(m.icon) + '<span class="tip"></span>');
     b.querySelector(".tip").textContent = g.items.length > 1
-      ? (m.name || "") + " · " + one(g.items.length, "עותק אחד", "עותקים")
+      ? nm(m) + " · " + say(one(g.items.length, "עותק אחד", "עותקים"), one(g.items.length, "one copy", "copies"))
       : remoteTip(m);
     const r = remoteInfo(m);
     if (r && r.hue) b.dataset.officeHue = r.hue;
@@ -1692,9 +1701,10 @@
     // (hp-laptop, 2026-10-06). Three dots is what "there is more behind this" looks like everywhere.
     const b = h("button", "dk-ic dk-c6 dk-more-ic",
       icon("more") + '<span class="tip"></span><span class="dk-more-n num"></span>');
-    b.querySelector(".tip").textContent = "עוד " + one(behind.length, "יישום אחד", "יישומים");
+    const rest = say("עוד " + apps(behind.length), one(behind.length, "one more app", "more apps"));
+    b.querySelector(".tip").textContent = rest;
     b.querySelector(".dk-more-n").textContent = String(behind.length);
-    b.setAttribute("aria-label", "עוד " + one(behind.length, "יישום אחד", "יישומים") + " — כל היישומים");
+    b.setAttribute("aria-label", rest + " — " + say("כל היישומים", "all the apps"));
     b.setAttribute("aria-haspopup", "dialog");
     b.addEventListener("click", () => openHome(null, b));
     return b;
@@ -1722,31 +1732,35 @@
     const ov = h("div", "dk-more dk-home");
     ov.setAttribute("role", "dialog");
     ov.setAttribute("aria-modal", "true");
-    ov.setAttribute("aria-label", "בית — כל היישומים");
+    ov.setAttribute("aria-label", say("בית — כל היישומים", "Home — all the apps"));
+    const back = () => `<button type="button" class="btn ghost sm dk-home-back" title="${say("חזרה לכל היישומים", "Back to all the apps")}">` +
+      `${icon("back")}<span>${say("כל היישומים", "All apps")}</span></button>`;
     const box = h("div", "dk-more-box");
     const head = h("div", "dk-more-head");
     const q = h("input", "dk-more-q");
     q.type = "search";
-    q.placeholder = "חיפוש יישום או לשכה…";
-    q.setAttribute("aria-label", "חיפוש יישום או לשכה");
+    q.placeholder = say("חיפוש יישום או לשכה…", "Find an app or a DGO…");
+    q.setAttribute("aria-label", say("חיפוש יישום או לשכה", "Find an app or a DGO"));
     const list = h("div", "dk-more-list");
     const draw = () => {
       const { kinds, offices } = homeModel();
       const typed = q.value;
-      const o = at ? offices.find(x => x.id === at) : null;
-      if (at && !o) at = null;            // an office that is not linked (any more): every app
-      if (o) {
-        head.innerHTML = `<button type="button" class="btn ghost sm dk-home-back" title="חזרה לכל היישומים">` +
-          `${icon("back")}<span>כל היישומים</span></button>`;
+      const o = at && !at.copies ? offices.find(x => x.id === at) : null;
+      if (at && !at.copies && !o) at = null;            // an office that is not linked (any more): every app
+      if (at && at.copies) {              // one app's copies, each in its computer's colour (the middle of a divided ring)
+        head.innerHTML = back();
+        list.innerHTML = `<section class="lh-sec"><h2 class="lh-h">${escH(at.name)}</h2><div class="lh-grid">${at.copies.map(copyTile).join("")}</div></section>`;
+      } else if (o) {
+        head.innerHTML = back();
         list.innerHTML = officePage(o, o.mods.filter(m => moduleMatches(m, typed)));
       } else {
         const outs = others.filter(m => moduleMatches(m, typed));
-        head.innerHTML = `<b>כל היישומים</b><small class="num">${kinds.length + others.length}</small>`;
+        head.innerHTML = `<b>${say("כל היישומים", "All apps")}</b><small class="num">${kinds.length + others.length}</small>`;
         // nothing found is «אין תוצאות»; nothing at all — a registry that came back empty — is said as the phone says it
         list.innerHTML = homeBody(kinds.filter(e => e.copies.some(m => moduleMatches(m, typed))),
-          offices.filter(x => moduleMatches({ name: x.label, id: x.id }, typed)), outs) ||
-          `<div class="dk-more-none">${String(typed).trim() || kinds.length || others.length ? "אין תוצאות"
-            : "רשימת היישומים חזרה ריקה. ודאו שהשירותים פועלים, ורעננו את הדף."}</div>`;
+          offices.filter(x => moduleMatches({ name: x.label, name_en: x.known, id: x.id }, typed)), outs) ||
+          `<div class="dk-more-none">${String(typed).trim() || kinds.length || others.length ? say("אין תוצאות", "No results")
+            : say("רשימת היישומים חזרה ריקה. ודאו שהשירותים פועלים, ורעננו את הדף.", "The list of apps came back empty. Check that the services are running, and refresh the page.")}</div>`;
       }
     };
     // One listener for every tile and card the panel draws (they are redrawn on every keystroke).
@@ -1762,7 +1776,14 @@
       const t = ev.target.closest("[data-hid]");
       if (!t) return;
       ev.preventDefault();
-      const mm = modById(t.dataset.hid);
+      const ring = t.dataset.copies ? ringPress(ev, t) : null;       // a key's press is the middle: every copy is offered
+      if (ring && !ring.one) {
+        at = { copies: ring.all, name: ring.name }; q.value = ""; draw(); list.scrollTop = 0;
+        const back = head.querySelector(".dk-home-back");
+        if (back) back.focus();
+        return;
+      }
+      const mm = ring ? ring.one : modById(t.dataset.hid);
       const out = mm ? null : others.find(x => x.id === t.dataset.hid);
       closeHome();
       if (out) { openOutside(out); return; }
@@ -1817,8 +1838,8 @@
     seenKinds = new Set(d.all.map(g => g.kind));
     // «בית» first, always — the right edge, the page being right to left — as on the phone's bar: every app, in the
     // home's groups (openHome). A fixed slot of the budget (dockBudget), like the desk's own tools.
-    const home = h("button", "dk-ic dk-c0 dk-home-ic", icon("home") + '<span class="tip">בית — כל היישומים</span>');
-    home.setAttribute("aria-label", "בית — כל היישומים");
+    const home = h("button", "dk-ic dk-c0 dk-home-ic", icon("home") + '<span class="tip">' + say("בית — כל היישומים", "Home — all the apps") + '</span>');
+    home.setAttribute("aria-label", say("בית — כל היישומים", "Home — all the apps"));
     home.setAttribute("aria-haspopup", "dialog");
     home.addEventListener("click", () => openHome(null, home));
     dock.appendChild(home);
@@ -1832,14 +1853,14 @@
     d.keys.forEach(key => {
       const sp = natives[key];
       const b = h("button", "dk-ic " + (sp.color || "dk-c2"), icon(sp.icon) + '<span class="tip"></span>');
-      b.querySelector(".tip").textContent = sp.name;
+      b.querySelector(".tip").textContent = nm(sp);
       b.dataset.mid = "native:" + key;
-      b.setAttribute("aria-label", sp.name);
+      b.setAttribute("aria-label", nm(sp));
       b.addEventListener("click", () => openNative(key));
       dock.appendChild(b);
     });
-    const all = h("button", "dk-ic dk-c6", icon("grid") + '<span class="tip">כל החלונות</span>');
-    all.setAttribute("aria-label", "כל החלונות");
+    const all = h("button", "dk-ic dk-c6", icon("grid") + '<span class="tip">' + say("כל החלונות", "All windows") + '</span>');
+    all.setAttribute("aria-label", say("כל החלונות", "All windows"));
     all.addEventListener("click", toggleExpose);
     dock.appendChild(all);
     if (d.behind.length) dock.appendChild(moreTile(d.behind));
@@ -1854,21 +1875,22 @@
   // ── help, toast, keys ───────────────────────────────────────────────────────────────────
   function buildHelp() {
     const rows = [
-      ["S", "ניעור: כל החלונות האחרים נשלחים לצדדים. אפשר גם לנער חלון בזמן שגוררים אותו"],
-      ["E", "כל החלונות: התצוגה הישנה, להשוואה. בוחרים חלון כדי לצאת"],
-      ["D", "הכפלת החלונות, כדי לראות איך הסידור עומד בעומס"],
-      ["1", "תפריט עליון: ממורכז לאזור המיקוד, או לכל הרוחב"],
-      ["G", "רקע: רשת מתיחה או טפט"],
-      ["0", "כיפוף החלונות בצדדים (ניסוי שנדחה)"],
-      ["4", "איפוס שולחן העבודה"],
-      ["M", "זיכרון: מה עשיתם, מה היה חשוב, ומה עשתה המערכת באותו זמן"],
-      ["Alt `", "מעבר בין חלונות"],
-      ["Ctrl K", "חיפוש ופתיחה של יישום"],
-      ["Shift", "בגרירה: הצמדה לחצי המסך או להגדלה. בלחיצה על כותרת: שליחה לצד"],
-      ["?", "הצגה או הסתרה של הכרטיס הזה"],
+      ["S", say("ניעור: כל החלונות האחרים נשלחים לצדדים. אפשר גם לנער חלון בזמן שגוררים אותו", "Shake: every other window goes to the sides. You can also shake a window while dragging it")],
+      ["E", say("כל החלונות: התצוגה הישנה, להשוואה. בוחרים חלון כדי לצאת", "All windows: the old view, for comparison. Pick a window to leave")],
+      ["D", say("הכפלת החלונות, כדי לראות איך הסידור עומד בעומס", "Double the windows, to see how the layout holds under load")],
+      ["1", say("תפריט עליון: ממורכז לאזור המיקוד, או לכל הרוחב", "Top menu: centred over the focus area, or the full width")],
+      ["G", say("רקע: רשת מתיחה או טפט", "Background: a stretching grid or a wallpaper")],
+      ["0", say("כיפוף החלונות בצדדים (ניסוי שנדחה)", "Bend the windows at the sides (a rejected experiment)")],
+      ["4", say("איפוס שולחן העבודה", "Reset the desk")],
+      ["M", say("זיכרון: מה עשיתם, מה היה חשוב, ומה עשתה המערכת באותו זמן", "Memory: what you did, what mattered, and what the system did meanwhile")],
+      ["Alt `", say("מעבר בין חלונות", "Switch between windows")],
+      ["Ctrl K", say("חיפוש ופתיחה של יישום", "Find and open an app")],
+      ["Shift", say("בגרירה: הצמדה לחצי המסך או להגדלה. בלחיצה על כותרת: שליחה לצד", "While dragging: snap to half the screen or maximize. On a title click: send aside")],
+      ["?", say("הצגה או הסתרה של הכרטיס הזה", "Show or hide this card")],
     ];
-    helpEl.innerHTML = "<h3>שולחן העבודה</h3><dl>" + rows.map(r => "<dt><kbd>" + r[0] + "</kbd></dt><dd>" + r[1] + "</dd>").join("") + "</dl>" +
-      '<p class="dk-note">גררו חלון אל אחד הצדדים: הוא מתכווץ לאורך הרשת ונשאר חי ופעיל. חלון שמפרסם יישומון הופך לכפתור.</p>';
+    helpEl.innerHTML = "<h3>" + say("שולחן העבודה", "The desk") + "</h3><dl>" + rows.map(r => "<dt><kbd>" + r[0] + "</kbd></dt><dd>" + r[1] + "</dd>").join("") + "</dl>" +
+      '<p class="dk-note">' + say("גררו חלון אל אחד הצדדים: הוא מתכווץ לאורך הרשת ונשאר חי ופעיל. חלון שמפרסם יישומון הופך לכפתור.",
+        "Drag a window to one of the sides: it shrinks along the grid and stays live. A window that publishes a widget becomes a button.") + '</p>';
   }
   function toggleHelp(show) {
     const on = show == null ? !helpEl.classList.contains("show") : show;
@@ -2015,10 +2037,10 @@
     if (!r) {
       r = h("div", "dk-ho");
       r.setAttribute("role", "status");
-      r.innerHTML = '<span class="dk-ho-pulse" aria-hidden="true"></span><span class="dk-ho-t">ממתין לך בדפדפן הלשכה</span>' +
+      r.innerHTML = '<span class="dk-ho-pulse" aria-hidden="true"></span><span class="dk-ho-t">' + say("ממתין לך בדפדפן הלשכה", "Waiting for you in the DGO's browser") + '</span>' +
         '<span class="dk-ho-grow"></span>' +
-        '<button type="button" class="btn sm ghost" data-ho="show" title="מביא את חלון הדפדפן לחזית">הצגת הדפדפן</button>' +
-        '<button type="button" class="btn sm ghost" data-ho="cancel" title="סוגר את מה שנפתח בשביל החלון הזה ומחזיר אותו לחזית">ביטול</button>';
+        '<button type="button" class="btn sm ghost" data-ho="show" title="' + say("מביא את חלון הדפדפן לחזית", "Brings the browser's window to the front") + '">' + say("הצגת הדפדפן", "Show the browser") + '</button>' +
+        '<button type="button" class="btn sm ghost" data-ho="cancel" title="' + say("סוגר את מה שנפתח בשביל החלון הזה ומחזיר אותו לחזית", "Closes what was opened for this window and brings it back to the front") + '">' + say("ביטול", "Cancel") + '</button>';
       r.addEventListener("click", ev => {
         const b = ev.target.closest("[data-ho]");
         if (!b) return;
@@ -2033,7 +2055,7 @@
   function hoPill(w, spec) {
     let p = w.el.querySelector(".dk-ho-pill");
     if (!p) { p = h("span", "pill need dk-ho-pill"); w.el.querySelector(".dk-title").appendChild(p); }
-    p.textContent = "עבור " + (spec.name || "");
+    p.textContent = say("עבור ", "For ") + (spec.name || "");
     p.title = spec.sentence || "";
   }
   function hoUnmark(x) {
@@ -2122,7 +2144,7 @@
     root = h("div", "dk");
     root.id = "dk";
     root.tabIndex = -1;
-    root.setAttribute("aria-label", "שולחן עבודה");
+    root.setAttribute("aria-label", say("שולחן עבודה", "Desk"));
     cvBg = h("canvas");
     cvFx = h("canvas");
     layer = h("div", "dk-layer");
@@ -2131,7 +2153,7 @@
     bar = h("div", "dk-bar");
     bar.setAttribute("role", "menubar");
     dock = h("nav", "dk-dock");
-    dock.setAttribute("aria-label", "יישומים");
+    dock.setAttribute("aria-label", say("יישומים", "Apps"));
     snapEl = h("div", "dk-snap");
     helpEl = h("div", "dk-help");
     toastEl = h("div", "dk-toast");
@@ -2232,9 +2254,10 @@
     const b = bar && bar.querySelector(".dk-srch");
     if (!b) return;
     const o = offerOf(focused);
-    b.querySelector("span").textContent = o ? o.label : "חיפוש";
-    b.title = o ? o.label + " (Ctrl K: חיפוש מסך)" : "חיפוש (Ctrl K)";
-    b.setAttribute("aria-label", o ? o.label : "חיפוש");   // its word may be folded away (fitBar)
+    const word = o ? o.label : say("חיפוש", "Search");
+    b.querySelector("span").textContent = word;
+    b.title = word + (o ? say(" (Ctrl K: חיפוש מסך)", " (Ctrl K: find a screen)") : " (Ctrl K)");
+    b.setAttribute("aria-label", word);   // its word may be folded away (fitBar)
   }
   window.addEventListener("message", e => {
     if (e.origin !== location.origin || !e.data || e.data.type !== "bina:search-offer" || !root) return;
@@ -2242,7 +2265,7 @@
     if (!w) return;                       // the classic frame's offer is app.js's
     let doc = null;
     try { doc = w.frame.contentWindow.document; } catch (err) { return; }
-    w.offer = { doc, label: String(e.data.label || "").trim().slice(0, 40) || "חיפוש" };
+    w.offer = { doc, label: String(e.data.label || "").trim().slice(0, 40) || say("חיפוש", "Search") };
     if (compact) postTo(w, "bina:search-taken");
     if (w === focused) syncBarSearch();
   });
@@ -2290,95 +2313,6 @@
     else if (k === "live") enforceLive();
   }
 
-  // ── the settings view (classic #content, or a bare window inside the desktop) ───────────
-  function renderSettings(c) {
-    // inside a desktop window the switches steer the desktop around it, not this bare copy
-    let host = null;
-    try { if (BARE && window.parent !== window && window.parent.BinaDesktop) host = window.parent.BinaDesktop; } catch (e) { /* ignore */ }
-    const target = host || api;
-    prefs = Object.assign({}, DEF_PREFS, load(K.prefs, {}));
-    const row = (k, label, note, on) => '<label class="dk-row"><input type="checkbox" data-k="' + k + '"' + (on ? " checked" : "") + "><b>" + label + "</b>" +
-      (note ? '<span class="sub">' + note + "</span>" : "") + "</label>";
-    // in the office's language (shell-lang.js `window.t`, DGO-3311): an English office read this card in Hebrew
-    const say = (he, en) => (window.t ? window.t(he, en) : he);
-    // No switch for the desk itself: on a screen 1024px wide or wider it IS the console (DGO-2132).
-    c.innerHTML = '<div class="wcard dk-set"><h3>' + say("שולחן עבודה", "Desktop") + "</h3>" +
-      '<div class="sub">' + say("במחשב כל יישום נפתח בחלון משלו. במרכז המסך אזור המיקוד; חלון שנגרר אל אחד הצדדים מתכווץ ונשאר חי ופעיל. " +
-        "ניעור של חלון שולח את כל השאר לצדדים, וחלון שמפרסם יישומון הופך לכפתור.",
-        "On a computer every app opens in its own window. The middle of the screen is the focus area; a window dragged to " +
-        "either side shrinks and stays live. Shaking a window sends all the others to the sides, and a window that " +
-        "publishes a widget becomes a button.") + "</div>" +
-      row("grid", say("רקע רשת מתיחה", "Stretch-grid background"),
-        say("הרשת נדחסת בצדדים באותה עקומה שמכווצת את החלונות", "The grid tightens at the sides along the curve that shrinks the windows"),
-        prefs.bg === "grid") +
-      row("pill", say("תפריט עליון ממורכז", "Centred top menu"), say("התפריט נמשך אל אזור המיקוד", "The menu follows the focus area"), prefs.pill) +
-      row("rails", say("מסילות אור בזמן גרירה", "Light rails while dragging"), "", prefs.rails) +
-      row("morph", say("כיפוף חלונות בצדדים", "Bend windows at the sides"),
-        say("ניסוי שנדחה בהרצאה: הטקסט מפסיק להיות קריא", "An experiment turned down in the talk: the text stops being readable"), prefs.morph) +
-      row("history", say("היסטוריית עבודה", "Work history"),
-        say("נשמרת בדפדפן הזה בלבד ל-30 יום, בלי תוכן: זמן, גלילה ומספר פעולות",
-          "Kept in this browser only, for 30 days, with no content: time, scrolling and the number of actions"), prefs.history !== false) +
-      '<label class="dk-row"><b>' + say("חלונות פעילים בו-זמנית", "Windows live at once") + '</b><select data-k="live">' +
-      [6, 10, 14, 20].map(n => "<option" + (prefs.live === n ? " selected" : "") + ">" + n + "</option>").join("") +
-      '</select><span class="sub">' + say("חלונות ותיקים יותר נכנסים למנוחה עד שנוגעים בהם", "Older windows rest until they are touched") +
-      "</span></label>" +
-      '<div class="dk-row"><button class="btn ghost sm" type="button" data-k="reset">' + say("איפוס סידור החלונות", "Reset the window layout") +
-      "</button></div></div>" +
-      // The office's language, in Settings (DGO-3313, msg 4658: «a clear place to change the language in Settings»):
-      // the control plane owns the write (/api/language → app-management → reconcile lang); the row is filled by GET.
-      '<div class="wcard dk-set"><h3>' + say("שפת הלשכה", "Office language") + "</h3>" +
-      '<div class="sub">' + say("אחת לכל הלשכה — המסכים, הסוכנים וההודעות. החלפה בונה את הלשכה מחדש ועשויה לקחת כמה דקות.",
-        "One for the whole office — the screens, the agents and the messages. A switch rebuilds the office and may take a few minutes.") + "</div>" +
-      '<label class="dk-row"><b>' + say("שפה", "Language") + '</b><select id="dk-lang" aria-label="' +
-      say("שפת הלשכה", "Office language") + '"></select><span class="sub" id="dk-lang-note"></span></label></div>';
-    c.querySelectorAll("[data-k]").forEach(inp => {
-      const k = inp.dataset.k;
-      if (k === "reset") { inp.addEventListener("click", () => target.reset()); return; }
-      inp.addEventListener("change", () => {
-        if (k === "grid") target.setPref("bg", inp.checked ? "grid" : "wallpaper");
-        else if (k === "live") target.setPref("live", Number(inp.value) || DEF_PREFS.live);
-        else target.setPref(k, inp.checked);
-      });
-    });
-    // the language row: filled when GET /api/language answers; a switch is asked first (binaAsk), then the plane
-    // writes it and the whole shell is loaded again in the new language (the contract settings-app.js uses too).
-    const langSel = c.querySelector("#dk-lang");
-    if (langSel) {
-      const langNote = c.querySelector("#dk-lang-note");
-      fetch("/api/language", { cache: "no-store" }).then(r => r.json()).then(doc => {
-        const langs = (doc && doc.available) || [];
-        if (!langs.length) { if (langNote) langNote.textContent = say("אין כאן רשימת שפות", "No list of languages came back"); return; }
-        langSel.innerHTML = langs.map(l => '<option value="' + escH(l.code) + '"' + (l.code === doc.active ? " selected" : "") + ">" +
-          escH(l.label || l.code) + "</option>").join("");
-        langSel.addEventListener("change", () => {
-          const pick = langSel.value, was = doc.active;
-          if (pick === was) return;
-          langSel.value = was;                       // asked first; the select shows what IS
-          const from = langs.find(l => l.code === was) || {}, to = langs.find(l => l.code === pick) || {};
-          const noAnswer = () => new Error(say("אין תשובה מהשירות", "The service did not answer"));
-          const run = () => fetch("/api/language", {
-            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: pick }),
-          }).then(r => { if (!r.ok) throw new Error(say("לא הצלחתי להחליף שפה — נסו שוב", "The language could not be changed — try again")); },
-                  () => { throw noAnswer(); });
-          const asked = window.binaAsk ? window.binaAsk({
-            title: say("להעביר את הלשכה ל" + (to.label || pick) + "?", "Move the office to " + (to.label_en || to.label || pick) + "?"),
-            body: say("השפה אחת לכל הלשכה — כל המסכים, הסוכנים וההודעות עוברים אליה. הלשכה נבנית מחדש בשפה החדשה, וזה לוקח עד כמה דקות.",
-              "The language is one for the whole office — every screen, agent and message moves to it. The office is rebuilt in the new language, which can take a few minutes."),
-            facts: [[say("עכשיו", "Now"), from.label || was], [say("אחרי", "After"), to.label || pick]],
-            ok: say("העברה", "Move"), cancel: say("ביטול", "Cancel"), run,
-          }) : run().then(() => true, () => false);
-          asked.then(done => {
-            if (!done) return;
-            setTimeout(() => { try { (window.top || window).location.reload(); } catch (e) { location.reload(); } }, 800);
-          });
-        });
-      }).catch(() => { if (langNote) langNote.textContent = say("אין תשובה מהשירות", "The service did not answer"); });
-    }
-    // What the office does when this machine locks, turns its display off or closes its lid —
-    // the machine service owns it; power-settings.js draws the card.
-    if (window.BinaPower) window.BinaPower.render(c);
-  }
-
   const api = {
     // called by app.js boot() once MODULES is loaded, right before the first route(): a wide screen gets the desk
     boot() {
@@ -2396,7 +2330,6 @@
     refresh() { if (!root) return; buildDock(); if (homeRedraw) homeRedraw(); },
     askOwnHosts() { wins.forEach(w => { if (w.ext && (w.ext.ask || realDomainTile(w)) && !w.sleeping) askOwnHost(w); }); },
     askAnyway(id) { const w = wins.find(x => x.mid === "ext:" + id); if (w) { w.ext.anyway = true; askOwnHost(w); } },
-    renderSettings,
     setPref,
     reset() { if (root) resetDesk(); else try { localStorage.removeItem(K.layout); } catch (e) { /* ignore */ } },
     // The desk is not a choice (DGO-2132): this only puts it up NOW where it is not up yet and the screen is wide

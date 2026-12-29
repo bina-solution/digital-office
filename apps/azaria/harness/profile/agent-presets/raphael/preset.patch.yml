@@ -183,8 +183,13 @@
               - id: tool-workflow
                 name: '@deepseek-ai/dsh-tool-workflow'
 
+          # Timed, never the default `legacy`: a legacy question is invisible to the office's screen and
+          # waits forever (DGO-4371; the reason in full is on the same row of agent-presets/azaria).
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
+            config:
+              mode: timed
+              timeout: 5
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:

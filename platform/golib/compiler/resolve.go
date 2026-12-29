@@ -15,7 +15,7 @@ import (
 var hard = map[string]bool{"requires": true, "requisite": true, "binds_to": true}
 
 // Hard reports whether a use[] strength pulls its provider in — asked by the store's resolver
-// (internal/store) so the set stays one.
+// (platform-base/updates/core/store) so the set stays one.
 func Hard(strength string) bool { return hard[strength] }
 
 // ContainerRuntime mirrors CONTAINER_RUNTIME: the capability an app that runs in containers requires, whose

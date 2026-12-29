@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {"run": "test_bidi_tokens.py", "he": "מילה באנגלית בתוך משפט בעברית נשארת במקומה"},
+    {"run": "test_enum_words.py", "he": "אותו מצב נקרא באותו שם בכל מסך"},
+    {"run": "tests/test_actions_word.py", "he": "פעולות נקראות «פעולות»"},
+    {"run": "tests/test_browser_writes_name_the_table.py", "he": "שינוי נכתב לטבלה שעל המסך"},
+    {"run": "tests/test_bs_extractor_ai_gate.py", "he": "קריאת מאזן פונה למודל רק באישור הלשכה"},
+    {"run": "tests/test_drain_cli.py", "he": "אפשר לעצור ולהפעיל את התור משורת הפקודה"},
+    {"run": "tests/test_every_model_is_behind_the_switch.py", "he": "אף מודל לא נקרא כשהוא כבוי"},
+    {"run": "tests/test_export_follows_the_table.py", "he": "הייצוא הוא בדיוק הטבלה שעל המסך"},
+    {"run": "tests/test_front_door_default.py", "he": "אינדוקס נפתח במופע של הלשכה"},
+    {"run": "tests/test_page_sizes.py", "he": "גודל העמוד שבחרתם הוא מה שמוצג"},
+    {"run": "tests/test_safe_fallbacks.py", "he": "כשהגדרה חסרה, הכלל שלכם עדיין תקף"},
+    {"run": "tests/test_sync_converge_names_instance.py", "he": "סנכרון כותב למופע שממנו קרא"},
+    {"run": "tests/test_timeline_targets.py", "he": "ציר הזמן מראה רק את המופע שנבחר"},
+    {"run": "tests/test_web_ui_scopes_every_call.py", "he": "כל מסך פונה רק למופע שמוצג בו"}
+  ]
+}

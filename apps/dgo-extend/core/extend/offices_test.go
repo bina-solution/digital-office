@@ -23,7 +23,8 @@ func TestAJoinedPhoneShowsItsOffices(t *testing.T) {
 	s.c.Give = func(office, alias string, on bool) error { given[office] = on; return nil }
 	s.c.Own = func() []map[string]any { return []map[string]any{{"alias": "calc", "title": "מחשבון"}} }
 	var catalog map[string]any
-	_ = json.Unmarshal([]byte(`{"office":"hub","label":{"he":"הראשית","en":"Main"},"commit":"abc","herd":"Ours","apps":[{"alias":"drive","app":"drive","title":{"he":"הדרייב"},"icon":"folder"}]}`), &catalog)
+	_ = json.Unmarshal([]byte(`{"office":"hub","label":{"he":"הראשית","en":"Main"},"commit":"abc","herd":"Ours","apps":[{"alias":"drive","app":"drive","title":{"he":"הדרייב"},"icon":"folder"},
+		{"alias":"machine","app":"machine","title":{"he":"מכונה"},"tile":false}]}`), &catalog) // no tile of its own: not listed, not counted
 	hub := link.Office{ID: "hub", First: true, Slot: 5, Door: "wss://link.example.org/carry"}
 	s.c.Linked = func() []link.Office { return []link.Office{hub} }
 

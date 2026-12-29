@@ -485,8 +485,8 @@ excluded:
   - path: context/private/docs/exampleu
     why: "a client's (Exampleu's) business models and their sources — never in another office's vault"
   # met again at batch 34 (2026-11-10, the Mac's 37 commits):
-  - path: context/private/docs/dgo-net.md
-    why: "the business's own plan for its public DGO net (DGO-1757) — the herd's, not a client's to read"
+  - path: context/private/docs/bina-net.md
+    why: "the business's own plan for Bina Net (DGO-4078, «DGO net» until 2026-12-23) — the herd's, not a client's to read"
   - path: context/dgo/platform-language.md
     why: "a product doc (the office's language contract, DGO-971); excluded until someone places it under notes:"
   - path: context/private/docs/dgo-herd-design.md

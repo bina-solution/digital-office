@@ -31,8 +31,8 @@ if (missing.length) {
   console.log(`FAIL  static/app.js has no top-level ${missing.join(", ")}`);
   process.exit(1);
 }
-const search = (modules, typed) => new Function("MODULES", "typed",
-  `${Object.values(parts).join("\n")}\nreturn searchRows(typed);`)(modules, typed);
+const search = (modules, typed) => new Function("MODULES", "typed", "t", "officeName", "modName",
+  `${Object.values(parts).join("\n")}\nreturn searchRows(typed);`)(modules, typed, (he) => he, (r) => (r && r.label && (r.label.he || r.label)) || "", (m) => (m && m.name) || "");
 
 const HP = { en: "HP", he: "המחשב הלבן" }, DELL = { en: "Dell", he: "הדל הישן" };
 const own = (id, name, desc) => ({ id, alias: id, name, desc });

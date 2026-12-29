@@ -12,14 +12,14 @@ const cut = (from, to) => {
   if (i < 0 || j < 0) { console.error(`FAIL could not find «${from.trim()}» in web/app.js`); process.exit(1); }
   return src.slice(i, j);
 };
-const code = cut("  const TOOL_KIND = [", "  // a «work» row in words") + cut("  const opened = (key)", "  function sigOf(b)") + cut("  function sigOf(b) {", "      case \"sum\"") + "default: return ''; } }\n"
+const code = cut("  const isPic = ", "  // …and his own files before") + cut("  const TOOL_KIND = [", "  // a «work» row in words") + cut("  const opened = (key)", "  function sigOf(b)") + cut("  function sigOf(b) {", "      case \"sum\"") + "default: return ''; } }\n"
   + cut("  const STEP_IC =", "  function blockHTML(b)");
 // the tap on a work row, as the screen's click handler runs it
 const tapCode = `function tapped(k, on) {\n${cut('      const rows = toBlocks(st.events).filter((x) => x.k === "work")', "      if (b.dataset.step) {")}\n}\n`;
-const make = new Function("esc", "ic", "L", "st", "workLabel", `${code}\n${tapCode}return { tapped, toBlocks, stepRow, stepKey, stepWords, sigOf, openedWork, plainOut };`);
+const make = new Function("esc", "ic", "L", "st", "workLabel", "BASE", `${code}\n${tapCode}return { tapped, toBlocks, stepRow, stepKey, stepWords, sigOf, openedWork, plainOut };`);
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const st = { cur: "s1", openTools: new Set(), events: [] };
-const app = make(esc, (n) => `<svg ${n}>`, (he) => he, st, () => ({ text: "w" }));
+const app = make(esc, (n) => `<svg ${n}>`, (he) => he, st, () => ({ text: "w" }), new URL("https://console.example/a/bina/"));
 
 let failed = 0;
 const check = (ok, what, got = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok ? "" : ` — ${JSON.stringify(got).slice(0, 600)}`}`); if (!ok) failed += 1; };
@@ -122,6 +122,13 @@ check(!app.openedWork(app.toBlocks(ten)[0]) && st.openTools.size === 0, "closed,
 const two = [...ten, { type: "assistant", seq: 30, text: "words" }, { type: "tool.call", seq: 32, id: "q", name: "bash", args: { command: "q" } }];
 st.events = two; const [r1, , r2] = app.toBlocks(two); app.tapped(`s1:${r1.key}`, true); app.tapped(`s1:${r2.key}`, true); app.tapped(`s1:${r2.key}`, false);
 check(app.openedWork(r1) && !app.openedWork(r2), "closing one row leaves the row above it open");
+
+// a picture a step brought back (a browser's screenshot) is drawn under its row, its marker out of the result (DGO-3651)
+{
+  const pic = { kind: "image", id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "page.png", w: 800, h: 600, marker: "[image page.png]" };
+  const { b, html } = draw([call("p1", "browser_shot", { url: "x" }), { ...result("p1", "done[image page.png]"), files: [pic] }], 0, false);
+  check(html.includes("ui/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") && b.steps[0].out === "done", "a step's picture is drawn under its row, folded too, and its marker is not in its words", [b.steps[0].out, html]);
+}
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
 console.log("all passed");

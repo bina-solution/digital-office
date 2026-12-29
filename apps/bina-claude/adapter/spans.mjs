@@ -34,6 +34,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { L } from "./identity.mjs";
 import { shrink } from "./records.mjs";
 
 const LABEL_MAX = 120;
@@ -132,7 +133,7 @@ function endTurn(t, ts, status, reason) {
 
 function openTurn(t, ts, text) {
   t.turn += 1;
-  t.turnRow = put(t, { id: `${t.cli}:turn:${t.turn}`, label: text ? `סבב ${t.turn} · ${clamp(text, EXCERPT)}` : `סבב ${t.turn}`,
+  t.turnRow = put(t, { id: `${t.cli}:turn:${t.turn}`, label: `${L("סבב", "Turn")} ${t.turn}${text ? ` · ${clamp(text, EXCERPT)}` : ""}`,
                        status: "running", s: ts, e: null, meta: { kind: "turn", turn: t.turn } });
   t.turnOpen = true;
   t.lastError = false;
@@ -163,12 +164,12 @@ function user(t, r, ts) {
   const human = r.origin && r.origin.kind === "human";
   const kind = !human && (r.promptSource === "system" || /^<[a-z][a-z-]*>/.test(text))
     ? String((r.origin && r.origin.kind) || (/^<([a-z][a-z-]*)>/.exec(text) || [])[1] || "system") : "";
-  const words = kind ? `התראה · ${kind}` : text;
+  const words = kind ? `${L("התראה", "Notice")} · ${kind}` : text;
   if (t.turnOpen) {
     // Into a running turn — a message queued while Claude works, a notice — it is part of that turn.
     const quiet = t.lastLine !== null && ts - t.lastLine > SILENCE_MS;
     if (!t.lastError && !quiet) {
-      put(t, { id: `${t.cli}:queued:${r.uuid || ts}`, label: `בתוך הסבב · ${clamp(words, EXCERPT)}`, status: "success", s: ts, e: ts,
+      put(t, { id: `${t.cli}:queued:${r.uuid || ts}`, label: `${L("בתוך הסבב", "Within the turn")} · ${clamp(words, EXCERPT)}`, status: "success", s: ts, e: ts,
                meta: { kind: "message", turn: t.turn } });
       return;
     }
@@ -183,7 +184,7 @@ function assistant(t, r, ts) {
   const m = r.message;
   if (r.isApiErrorMessage) {
     // Claude Code's own answer when the API gave up: the turn ends there, in error.
-    put(t, { id: `${t.cli}:api:${r.uuid || ts}`, label: `שגיאת API · ${clamp(promptText(m.content), EXCERPT)}`,
+    put(t, { id: `${t.cli}:api:${r.uuid || ts}`, label: `${L("שגיאת API", "API error")} · ${clamp(promptText(m.content), EXCERPT)}`,
              status: "error", s: ts, e: ts, meta: { kind: "api-error", turn: t.turn } });
     t.lastError = true;
     if (t.turnOpen) endTurn(t, ts, "error", "the API gave up");
@@ -194,7 +195,7 @@ function assistant(t, r, ts) {
   for (const c of m.content || []) {
     if (!c || c.type !== "tool_use" || !c.id || t.rows.has(`${t.cli}:tool:${c.id}`)) continue;
     const arg = argOf(c.input);
-    t.tools.set(c.id, put(t, { id: `${t.cli}:tool:${c.id}`, label: `${c.name || "כלי"}${arg ? ` · ${arg}` : ""}`,
+    t.tools.set(c.id, put(t, { id: `${t.cli}:tool:${c.id}`, label: `${c.name || L("כלי", "Tool")}${arg ? ` · ${arg}` : ""}`,
                                status: "running", s: ts, e: null, meta: { kind: "tool", tool: String(c.name || ""), turn: t.turn } }));
   }
   t.lastError = false;
@@ -216,12 +217,12 @@ function system(t, r, ts) {
   }
   if (r.subtype === "api_error") {
     // A retry, not the end: the turn dies only when Claude Code gives up (isApiErrorMessage, above).
-    put(t, { id: `${t.cli}:api:${r.uuid || ts}`, label: `שגיאת API · ניסיון ${r.retryAttempt ?? "?"}/${r.maxRetries ?? "?"}`,
+    put(t, { id: `${t.cli}:api:${r.uuid || ts}`, label: `${L("שגיאת API · ניסיון", "API error · try")} ${r.retryAttempt ?? "?"}/${r.maxRetries ?? "?"}`,
              status: "error", s: ts, e: ts, meta: { kind: "api-error", turn: t.turn } });
     return;
   }
   if (r.subtype === "compact_boundary") {
-    put(t, { id: `${t.cli}:compact:${r.uuid || ts}`, label: "דחיסת הקשר", status: "success", s: ts, e: ts,
+    put(t, { id: `${t.cli}:compact:${r.uuid || ts}`, label: L("דחיסת הקשר", "Context compaction"), status: "success", s: ts, e: ts,
              meta: { kind: "compaction", turn: t.turn } });
   }
 }
@@ -256,7 +257,7 @@ function openState(t, to, quietMs) {
 
 function view(t, to, quietMs) {
   const sid = (t.info && t.info.id) || t.cli;
-  const base = { svc: `סשן ${t.cli.slice(0, 8)}`, svcid: t.cli };
+  const base = { svc: `${L("סשן", "Session")} ${t.cli.slice(0, 8)}`, svcid: t.cli };
   const out = [];
   let open = null;
   for (const row of t.rows.values()) {
@@ -273,7 +274,7 @@ function view(t, to, quietMs) {
     const busy = t.turnOpen || t.tools.size > 0;
     const st = busy ? (open || openState(t, to, quietMs)) : { status: "success", e: t.last };
     out.push({
-      id: t.cli, ...base, label: clamp(title || `סשן ${t.cli.slice(0, 8)}`), status: st.status, s: t.first, e: st.e, derived: busy,
+      id: t.cli, ...base, label: clamp(title || `${L("סשן", "Session")} ${t.cli.slice(0, 8)}`), status: st.status, s: t.first, e: st.e, derived: busy,
       meta: { kind: "session", session: sid, where: t.where, claude_session: t.cli, title: clamp(title),
               turns: t.turn, cwd: t.cwd, model: t.model, ...(st.reason ? { reason: st.reason } : {}) },
     });

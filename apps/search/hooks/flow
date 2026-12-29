@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#: flow — what the index did (a source read with its changes, a source that failed and came back), the last 10 and then live:  ./dgo search flow [-n N] [--once] [--json]
+# The app's stream on the office's event stream (flow.v1, DGO-1402): the platform's reader, for `dgo:flow:search`.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "${SCRIPT_DIR}/../../../platform-base/redis/hooks/flow" search "$@"

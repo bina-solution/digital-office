@@ -81,12 +81,34 @@ check(el('btnConn').disabled === !vm.runInContext('S.machine', ctx),
 vm.runInContext('S.machine = null; paintMachine();', ctx);
 check(el('btnConn').disabled === true, '…off with none chosen');
 // the fleet is computers' own list, read without probing, and mapped to what the screen draws
-check(seen[0] === 'api/computers?probe=0', `the machines come from computers itself (${seen[0]})`);
+check(seen.length === 2 && seen[0] === 'api/computers?probe=0&last=1' && seen[1] === 'api/computers?probe=0',
+      `the machines come from computers itself: as it last said, at once, and the list itself beside it (${seen.join(' | ')})`);
 const ms = vm.runInContext('S.machines', ctx);
 check(ms.length === 2 && ms[0].label === 'שרת' && ms[0].ssh === true && ms[1].shell === false
       && vm.runInContext('S.last', ctx) === 'SHA256:abc',
       `…mapped: label, ssh, a linked office's machine that cannot take a shell, the office key (${JSON.stringify(ms.map((m) => [m.id, m.shell]))})`);
 const flush = () => new Promise((r) => setImmediate(r));
+
+// the list drawn over the last one: nothing a person did on the first is undone by the second (DGO-2989)
+const row = (id, more) => ({ id, label: id, host: 'h', state: 'ok', ok: true, ...more });
+const lists = (...rows) => { ctx.__d = { computers: rows }; vm.runInContext('takeMachines(__d)', ctx); };
+const now = () => JSON.parse(vm.runInContext('JSON.stringify([S.machine.id, S.machine.ok, S.session, S.machines.length])', ctx));
+lists(row('a'), row('far'));
+vm.runInContext('pick("far")', ctx);
+lists(row('a'));
+check(JSON.stringify(now()) === '["far",false,null,2]', `a chosen machine whose office did not answer stays the one chosen, its state not known (${now()})`);
+lists(row('a'), row('far'));
+vm.runInContext('S.session = "5e55"; S.alive = true;', ctx);
+seen.length = 0;
+lists(row('a'), row('far', { label: 'renamed' }));
+check(JSON.stringify(now()) === '["far",true,"5e55",2]' && !seen.length, `an open terminal goes on when the list comes again (${now()}, asked ${seen.length})`);
+lists(row('a'));
+check(JSON.stringify(now()) === '["far",true,"5e55",2]' && !seen.length, `…and when its machine is not in it (${now()}, asked ${seen.length})`);
+vm.runInContext('S.session = null; S.alive = false; S.opening = true;', ctx);
+el('mHint').textContent = 'opening';
+lists(row('a'), row('far'));
+check(now()[0] === 'far' && el('mHint').textContent === 'opening', `one that is opening is left to open (${el('mHint').textContent})`);
+vm.runInContext('S.opening = false;', ctx);
 
 async function race(first) {
   vm.runInContext(`S.machine = {id: "m1"}; S.session = "0a1b2c3d4e5f6071"; S.cursor = 10; S.alive = true;

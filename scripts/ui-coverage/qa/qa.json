@@ -1,0 +1,8 @@
+{
+  "checks": [
+    {"run": "test_drawn.py", "he": "מסך מצולם רק אחרי שהוא באמת צויר"},
+    {"run": "test_guards.py", "he": "מסך שנוסף ולא נרשם במפה מתגלה"},
+    {"run": "test_indox_ui_names_instance.py", "he": "בדיקת המסכים של אינדוקס רצה על המופע הנכון"},
+    {"run": "test_resolve_params_instance.py", "he": "בדיקת המסכים לא כותבת לנתונים אמיתיים"}
+  ]
+}

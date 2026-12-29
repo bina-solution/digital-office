@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AzariaVoice.Recognizer (DGO-4180): the pass-through an assistant must name. Never offered as the phone's own
+     recognizer (Android 12+): every keyboard's voice typing would then run through this app. -->
+<recognition-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:selectableAsDefault="false" />

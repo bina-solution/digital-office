@@ -21,6 +21,20 @@ export function currentAccount(desk) {
   }
 }
 
+// That account's address, so a notice names the account to choose by what a person picks on the sign-in page
+// (DGO-3526), or null. The app itself writes it nowhere (its config holds the uuid alone; its log names none — read on
+// the HP, 2026-12-25); its Claude Code record does: `.claude.json` `oauthAccount` — of the account a conversation last
+// ran on, so only when that is the uuid asked, never another account's address under this one's name.
+export function accountEmail(desk, uuid) {
+  if (!uuid) return null;
+  try {
+    const a = (JSON.parse(fs.readFileSync(path.join(desk, ".claude.json"), "utf8")) || {}).oauthAccount || {};
+    return a.accountUuid === uuid && typeof a.emailAddress === "string" && a.emailAddress ? a.emailAddress : null;
+  } catch {
+    return null;
+  }
+}
+
 // The record files of the sessions the app can open: the signed-in account's store only — another account's stay on
 // disk after a switch, and the app cannot open them (2026-12-04, the HP: the group's answerer was one of them). An
 // account the config does not name keeps every store, as before.

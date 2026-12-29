@@ -12,26 +12,29 @@ case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; es
 . "${REPO_ROOT}/scripts/lib.sh"
 
 now="$(read_env_value DRAW_DRI)"
-if [ -n "${now}" ] && [ "${now}" != "/dev/dri" ]; then exit 0; fi   # an operator's own device: never touched
 # The render node is looked for in /sys, the host's own list of its devices wherever this hook runs: `dgo apps up`
 # runs it inside app-management, which has no /dev/dri of its own, and there /dev alone read «no GPU» on the Dell
 # and left its card unused (2026-12-23, DGO-3811). Only a node of a real device counts — one with a PCI vendor:
 # WSL lists a renderD128 of `vgem` (a virtual device, no vendor) and has no /dev/dri, so mapping it would break the
 # start (the HP, measured the same day). DRAW_DRI names the HOST's path, which compose maps.
+DRM="${DRAW_DRM_ROOT:-/sys/class/drm}"     # the test's own tree; the machine's otherwise
 gpu_node() {
   local n
-  for n in /sys/class/drm/renderD*; do [ -e "${n}/device/vendor" ] && return 0; done
+  for n in "${DRM}"/renderD*; do [ -e "${n}/device/vendor" ] && return 0; done
   return 1
 }
-if gpu_node; then
+budget=""
+if [ -n "${now}" ] && [ "${now}" != "/dev/dri" ]; then   # an operator's own device: never touched
+  [ "${now}" = /dev/null ] || budget=own
+elif gpu_node; then
   if [ "${now}" != "/dev/dri" ]; then
     env_set DRAW_DRI /dev/dri
     echo "[draw] this machine has a GPU render node: the engine is given /dev/dri (.env)"
   fi
   # the VRAM budget: the largest card's own memory less 0.4 GiB for the driver and the screen — on the Dell
   # 4.0 → 3.6, the budget its first image was drawn with (2026-12-23). An operator's own value is kept.
-  vram="$(cat /sys/class/drm/card*/device/mem_info_vram_total 2>/dev/null | sort -n | tail -1)"
-  budget=""
+  # (A card with none of its own — Intel's — has no such file: that is an answer, not a failure of this step.)
+  vram="$(cat "${DRM}"/card*/device/mem_info_vram_total 2>/dev/null | sort -n | tail -1 || true)"
   [ -n "${vram}" ] && [ "${vram}" -gt 1073741824 ] 2>/dev/null \
     && budget="$(awk -v b="${vram}" 'BEGIN{printf "%.1f", b/1073741824 - 0.4}')"
   mark="$(read_env_value DRAW_MAX_VRAM_AUTO)"; have="$(read_env_value DRAW_MAX_VRAM)"
@@ -43,6 +46,28 @@ if gpu_node; then
 elif [ -n "${now}" ]; then
   env_unset DRAW_DRI
   echo "[draw] no GPU render node here: the engine draws on the CPU"
+fi
+
+# THE MEMORY. The cap is 6g (docker-compose.yml), the Dell's: there the card holds the diffusion model. Where the CPU
+# draws — no card with memory of its own, or an operator's DRAW_BACKEND=cpu or DRAW_DRI=/dev/null — every weight is in
+# RAM, ~6.5GB, and a drawing is killed at 6g: 10g is the cap the first office that drew on its CPU ran with (GEN-18). A
+# machine under 12 GiB keeps 6g: the drawing alone is killed there, never the machine. An AMD APU with over 1 GiB set
+# aside for it reads as a card here and is none to engine.py (`uma: 1`): there the operator writes DRAW_MEMORY.
+# DRAW_MEMORY_AUTO marks the value written here; an operator's own is never touched.
+mmark="$(read_env_value DRAW_MEMORY_AUTO)"; mhave="$(read_env_value DRAW_MEMORY)"
+[ "$(read_env_value DRAW_BACKEND)" != cpu ] || budget=""
+if [ -z "${mhave}" ] || [ "${mhave}" = "${mmark}" ]; then
+  mwant=""; ram="$(awk '/^MemTotal:/{print int($2/1048576)}' "${DRAW_MEMINFO:-/proc/meminfo}" 2>/dev/null || true)"
+  [ -n "${budget}" ] || [ "${ram:-0}" -lt 12 ] || mwant=10g
+  if [ -n "${mwant}" ] && [ "${mhave}" != "${mwant}" ]; then
+    env_set DRAW_MEMORY "${mwant}"
+    env_set DRAW_MEMORY_AUTO "${mwant}"
+    echo "[draw] the CPU draws here, with every weight in RAM: the memory cap is ${mwant} (.env)"
+  elif [ -z "${mwant}" ] && [ -n "${mhave}" ]; then
+    env_unset DRAW_MEMORY
+    env_unset DRAW_MEMORY_AUTO
+    echo "[draw] the memory cap is the app's own again"
+  fi
 fi
 
 # THE DRIVE a drawing is filed in («קבצים», server.py publish()): this office's own when it runs one (compose's

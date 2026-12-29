@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+#: design — every product and app as a design project: its live screens, changed by hand or by you, then built:  ./dgo design <verb> …
+#:
+#:   list [--json]                                        the projects, with their screens and the changes that wait
+#:   show <project> [--json]                              its sections and screens; a screen's name here is <screen>/<phone|desktop>
+#:   find <project> <screen> <words | .class | #id>       the parts of a screen, each with its path (sel)
+#:   page <project> <screen>                              the whole page of a screen, as HTML
+#:   set <project> <screen> <sel> <css property> <value> [--note <text>]
+#:   text <project> <screen> <sel> <words>   ·   hide <project> <screen> <sel>
+#:   html <project> <screen> <sel> after|before|in|replace <HTML>
+#:   css <project> <screen | '*'> <rules>                 several parts at once; '*' is every screen of the project
+#:   changes <project> [<screen>] [--state open|sent|done|undone] [--json]
+#:   undo | redo | done <project> <change id>…            done = it is in the product now
+#:   copy <project> <screen> [<name>]   ·   rename <project> <screen> <name>   ·   remove <project> <a copied screen>
+#:   link <project> [<screen>]                            the address the person opens, on a phone too
+#:   refresh <project>                                    ask the runner to take the project again
+#:
+#:   plan [<project>]                                     what is declared: every project, its screens and files
+#:   capture [<project>…] [--screens | --files] [--only <screen>[,…]] [--wake]     take them now, here
+#:   put <project> <name> <file> [--section <id>]         a page, a picture, an animation or a film into a project
+#:   flow [-n N] [--once] [--json]                        what changed, the last 10 and then live
+#:
+#: Every change is one line on the screen the person sees within seconds. Colours are the DGO's variables
+#: (var(--accent)), never numbers. Exit 0 done · 1 refused, or a screen did not come · 2 usage · 3 «עיצוב» does not answer.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+case "${1:-}" in
+  help|-h|--help|"") sed -n 's/^#: \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+  # these start the DGO's browser: on the machine, never in the app's container
+  plan|capture|put) export PYTHONDONTWRITEBYTECODE=1 BBOX_REPO_HOST="${BBOX_REPO_HOST:-${REPO_ROOT}}"; exec python3 -u "$(npath "${REPO_ROOT}")/apps/design/capture/run.py" "$@" ;;
+esac
+if ! running "design-${DN}"; then
+  echo "[design] «עיצוב» does not run on this DGO — \`./dgo apps up design\`" >&2
+  exit 3
+fi
+dcx exec -T -e "DESIGN_BY=${DESIGN_BY:-}" design python /app/cli.py "$@"

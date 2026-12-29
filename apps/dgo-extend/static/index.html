@@ -186,7 +186,7 @@
   global.L = pick;
 })(window);
 /* @bina-lang:end */</script>
-<title data-lang-he="לשכות מחוברות" data-lang-en="Linked offices">לשכות מחוברות</title>
+<title data-lang-he="לשכות מחוברות" data-lang-en="Linked DGOs">לשכות מחוברות</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2356693f'/%3E%3Crect x='6' y='7' width='20' height='14' rx='2' fill='%23f3f5f7'/%3E%3Cpath d='M12 24h8v2h-8z' fill='%23f3f5f7'/%3E%3C/svg%3E">
 <!-- the design system, bundled: every app carries its own copy on purpose (it must stay
      independently installable), and gate G27 keeps the token block identical to the source -->
@@ -764,10 +764,10 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
       <!-- The pairing screens (DGO-34). The joiner normally opens /connect on the machine being
            joined, but the host has to be able to start it from here too — a screen reachable only
            by typing its URL is a screen nobody uses. -->
-      <a class="btn ghost sm" id="btnConnect" href="connect" title="פותח את מסך הצימוד: הצגת קוד, סריקה או הדבקה" data-lang-attr="title" data-lang-he="פותח את מסך הצימוד: הצגת קוד, סריקה או הדבקה" data-lang-en="Opens the pairing screen: show a code, scan it or paste it"><span data-lang-he="צימוד לשכה" data-lang-en="Pair an office">צימוד לשכה</span></a>
-      <button class="btn ghost sm" id="btnMap" type="button" title="מפת ה-DGOs: העדרים, הלשכות בכל עדר, הקישורים ומה כל לשכה נותנת" data-lang-attr="title" data-lang-he="מפת ה-DGOs: העדרים, הלשכות בכל עדר, הקישורים ומה כל לשכה נותנת" data-lang-en="The DGOs map: the herds, the offices of each herd, the links and what each office gives"><span data-lang-he="מפת ה-DGOs" data-lang-en="DGOs map">מפת ה-DGOs</span></button>
-      <button class="btn ghost sm" id="btnRefresh" type="button" title="קריאה מחודשת של מצב הלשכות עכשיו" data-lang-attr="title" data-lang-he="קריאה מחודשת של מצב הלשכות עכשיו" data-lang-en="Read the offices' state again now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v4h-4"/></svg><span data-lang-he="רענון" data-lang-en="Refresh">רענון</span></button>
-      <button class="btn ghost sm" id="btnAdd" type="button" title="מצהיר על לשכה חדשה על מחשב שמחובר ביישום מחשבים" data-lang-attr="title" data-lang-he="מצהיר על לשכה חדשה על מחשב שמחובר ביישום מחשבים" data-lang-en="Declares a new office on a computer linked in the Computers app"><span data-lang-he="התקנת לשכה על מחשב" data-lang-en="Install an office on a computer">התקנת לשכה על מחשב</span></button>
+      <a class="btn ghost sm" id="btnConnect" href="connect" title="פותח את מסך הצימוד: הצגת קוד, סריקה או הדבקה" data-lang-attr="title" data-lang-he="פותח את מסך הצימוד: הצגת קוד, סריקה או הדבקה" data-lang-en="Opens the pairing screen: show a code, scan it or paste it"><span data-lang-he="צימוד לשכה" data-lang-en="Pair a DGO">צימוד לשכה</span></a>
+      <button class="btn ghost sm" id="btnMap" type="button" title="מפת ה-DGOs: העדרים, הלשכות בכל עדר, הקישורים ומה כל לשכה נותנת" data-lang-attr="title" data-lang-he="מפת ה-DGOs: העדרים, הלשכות בכל עדר, הקישורים ומה כל לשכה נותנת" data-lang-en="The DGOs map: the herds, the DGOs of each herd, the links and what each DGO gives"><span data-lang-he="מפת ה-DGOs" data-lang-en="DGOs map">מפת ה-DGOs</span></button>
+      <button class="btn ghost sm" id="btnRefresh" type="button" title="קריאה מחודשת של מצב הלשכות עכשיו" data-lang-attr="title" data-lang-he="קריאה מחודשת של מצב הלשכות עכשיו" data-lang-en="Read the DGOs' state again now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v4h-4"/></svg><span data-lang-he="רענון" data-lang-en="Refresh">רענון</span></button>
+      <button class="btn ghost sm" id="btnAdd" type="button" title="מצהיר על לשכה חדשה על מחשב שמחובר ביישום מחשבים" data-lang-attr="title" data-lang-he="מצהיר על לשכה חדשה על מחשב שמחובר ביישום מחשבים" data-lang-en="Declares a new DGO on a computer linked in the Computers app"><span data-lang-he="התקנת לשכה על מחשב" data-lang-en="Install a DGO on a computer">התקנת לשכה על מחשב</span></button>
     </div>
   </header>
   <div id="alerts"></div>
@@ -779,10 +779,10 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
        compares, where its tunnel is dialed. All of it is this app's own record, so it is drawn even
        on an office that cannot read its own machine. The version sits under it, when it is known. -->
   <div class="card listview">
-    <h3><span data-lang-he="הלשכה הזאת" data-lang-en="This office">הלשכה הזאת</span>
+    <h3><span data-lang-he="הלשכה הזאת" data-lang-en="This DGO">הלשכה הזאת</span>
       <span class="cardacts">
-        <button class="btn ghost sm" id="btnRename" type="button" title="קובע את השם שבו הלשכה הזאת מופיעה בלשכות שמחוברות אליה" data-lang-attr="title" data-lang-he="קובע את השם שבו הלשכה הזאת מופיעה בלשכות שמחוברות אליה" data-lang-en="Sets the name this office appears under in the offices linked to it"><span data-lang-he="שינוי שם" data-lang-en="Rename">שינוי שם</span></button>
-        <button class="btn ghost sm hidden" id="btnGive" type="button" title="בוחר אילו יישומים של הלשכה הזאת רואות ופותחות הלשכות שמחוברות אליה" data-lang-attr="title" data-lang-he="בוחר אילו יישומים של הלשכה הזאת רואות ופותחות הלשכות שמחוברות אליה" data-lang-en="Chooses which of this office's apps the offices linked to it see and open"><span data-lang-he="מה היא נותנת לכולם" data-lang-en="What it gives everyone">מה היא נותנת לכולם</span></button>
+        <button class="btn ghost sm" id="btnRename" type="button" title="קובע את השם שבו הלשכה הזאת מופיעה בלשכות שמחוברות אליה" data-lang-attr="title" data-lang-he="קובע את השם שבו הלשכה הזאת מופיעה בלשכות שמחוברות אליה" data-lang-en="Sets the name this DGO appears under in the DGOs linked to it"><span data-lang-he="שינוי שם" data-lang-en="Rename">שינוי שם</span></button>
+        <button class="btn ghost sm hidden" id="btnGive" type="button" title="בוחר אילו יישומים של הלשכה הזאת רואות ופותחות הלשכות שמחוברות אליה" data-lang-attr="title" data-lang-he="בוחר אילו יישומים של הלשכה הזאת רואות ופותחות הלשכות שמחוברות אליה" data-lang-en="Chooses which of this DGO's apps the DGOs linked to it see and open"><span data-lang-he="מה היא נותנת לכולם" data-lang-en="What it gives everyone">מה היא נותנת לכולם</span></button>
       </span></h3>
     <div id="self"><div class="small muted" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div>
     <div id="home"></div>
@@ -793,7 +793,7 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
   <div class="card hidden" id="joinCard">
     <h3><span data-lang-he="הזמנות ובקשות הצטרפות" data-lang-en="Invites and requests to join">הזמנות ובקשות הצטרפות</span>
       <span class="cardacts">
-        <button class="btn ghost sm hidden" id="btnInvite" type="button" title="יוצר קוד הזמנה: לשכה שמצהירה עליו מצטרפת לכאן בעצמה, בלי אף מסך" data-lang-attr="title" data-lang-he="יוצר קוד הזמנה: לשכה שמצהירה עליו מצטרפת לכאן בעצמה, בלי אף מסך" data-lang-en="Creates an invite code: an office that declares it joins here by itself, with no screen at all"><span data-lang-he="הזמנת לשכה" data-lang-en="Invite an office">הזמנת לשכה</span></button>
+        <button class="btn ghost sm hidden" id="btnInvite" type="button" title="יוצר קוד הזמנה: לשכה שמצהירה עליו מצטרפת לכאן בעצמה, בלי אף מסך" data-lang-attr="title" data-lang-he="יוצר קוד הזמנה: לשכה שמצהירה עליו מצטרפת לכאן בעצמה, בלי אף מסך" data-lang-en="Creates an invite code: a DGO that declares it joins here by itself, with no screen at all"><span data-lang-he="הזמנת לשכה" data-lang-en="Invite a DGO">הזמנת לשכה</span></button>
       </span></h3>
     <div id="join"></div>
   </div>
@@ -802,26 +802,26 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
   <div class="card" id="mapCard">
     <h3><span data-lang-he="מפת ה-DGOs" data-lang-en="DGOs map">מפת ה-DGOs</span>
       <span class="cardacts"><span class="small muted" id="mapAt"></span>
-        <button class="btn ghost sm" id="btnMapList" type="button" title="חזרה לרשימת הלשכות" data-lang-attr="title" data-lang-he="חזרה לרשימת הלשכות" data-lang-en="Back to the list of offices"><span data-lang-he="לרשימה" data-lang-en="To the list">לרשימה</span></button></span></h3>
+        <button class="btn ghost sm" id="btnMapList" type="button" title="חזרה לרשימת הלשכות" data-lang-attr="title" data-lang-he="חזרה לרשימת הלשכות" data-lang-en="Back to the list of DGOs"><span data-lang-he="לרשימה" data-lang-en="To the list">לרשימה</span></button></span></h3>
     <div id="map"><div class="spin" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div>
   </div>
 </div>
 
 <div class="modal-ov hidden" id="dlg">
   <div class="modal wide">
-    <div class="modal-h"><h3 id="dlgTitle" data-lang-he="לשכה חדשה" data-lang-en="New office">לשכה חדשה</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
+    <div class="modal-h"><h3 id="dlgTitle" data-lang-he="לשכה חדשה" data-lang-en="New DGO">לשכה חדשה</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
     <div class="row2">
       <div class="field"><label data-lang-he="מזהה (באנגלית)" data-lang-en="ID (Latin letters)">מזהה (באנגלית)</label><input id="fId" class="mono" placeholder="vps1"></div>
-      <div class="field"><label data-lang-he="שם" data-lang-en="Name">שם</label><input id="fLabel" placeholder="לשכת השרת" data-lang-attr="placeholder" data-lang-he="לשכת השרת" data-lang-en="The server's office"></div>
+      <div class="field"><label data-lang-he="שם" data-lang-en="Name">שם</label><input id="fLabel" placeholder="לשכת השרת" data-lang-attr="placeholder" data-lang-he="לשכת השרת" data-lang-en="The server's DGO"></div>
     </div>
     <div class="field"><label data-lang-he="מחשב" data-lang-en="Computer">מחשב</label><select id="fMachine"></select>
       <div class="hint"><span data-lang-he="מחשב חדש מוסיפים ביישום" data-lang-en="A new computer is added in the">מחשב חדש מוסיפים ביישום</span> <a href="/a/computers/" target="_top" data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</a><span data-lang-he="." data-lang-en=" app.">.</span></div></div>
     <div class="row2">
       <div class="field"><label data-lang-he="תיקיית ההתקנה במחשב" data-lang-en="Install folder on the computer">תיקיית ההתקנה במחשב</label><input id="fPath" class="mono" placeholder="/opt/digital-office/vps1"></div>
-      <div class="field"><label>&nbsp;</label><button class="btn ghost sm" id="btnInspect" type="button" data-lang-he="בדיקה אם כבר מותקנת שם לשכה" data-lang-en="Check whether an office is already installed there">בדיקה אם כבר מותקנת שם לשכה</button></div>
+      <div class="field"><label>&nbsp;</label><button class="btn ghost sm" id="btnInspect" type="button" data-lang-he="בדיקה אם כבר מותקנת שם לשכה" data-lang-en="Check whether a DGO is already installed there">בדיקה אם כבר מותקנת שם לשכה</button></div>
     </div>
     <div id="inspectOut" class="small"></div>
-    <div class="field"><label data-lang-he="דומיין הלשכה" data-lang-en="The office's domain">דומיין הלשכה</label><input id="fDomain" class="mono" list="domList" placeholder="office2.example.co.il">
+    <div class="field"><label data-lang-he="דומיין הלשכה" data-lang-en="The DGO's domain">דומיין הלשכה</label><input id="fDomain" class="mono" list="domList" placeholder="office2.example.co.il">
       <datalist id="domList"></datalist>
       <div class="hint" data-lang-he="כל יישום מקבל &lt;שם&gt;.הדומיין (console., auth., …). צריך רשומת A (או *.) שמצביעה על המחשב — השלב &quot;דומיין ו־DNS&quot; בודק ואומר בדיוק מה חסר." data-lang-en="Every app gets &lt;name&gt;.the-domain (console., auth., …). It needs an A record (or *.) that points at the computer — the &quot;Domain and DNS&quot; step checks it and says exactly what is missing.">כל יישום מקבל &lt;שם&gt;.הדומיין (console., auth., …). צריך רשומת A (או *.) שמצביעה על המחשב — השלב "דומיין ו־DNS" בודק ואומר בדיוק מה חסר.</div></div>
     <div class="row2">
@@ -831,10 +831,10 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
     <div class="row2">
       <div class="field"><label data-lang-he="ענף" data-lang-en="Branch">ענף</label><input id="fBranch" class="mono"></div>
       <div class="field"><label data-lang-he="גרסה (commit)" data-lang-en="Version (commit)">גרסה (commit)</label><input id="fCommit" class="mono">
-        <div class="hint"><span class="link" id="useHome" data-lang-he="הגרסה של הלשכה הזו" data-lang-en="This office's version">הגרסה של הלשכה הזו</span></div></div>
+        <div class="hint"><span class="link" id="useHome" data-lang-he="הגרסה של הלשכה הזו" data-lang-en="This DGO's version">הגרסה של הלשכה הזו</span></div></div>
     </div>
-    <div class="field"><label data-lang-he="יישומים בלשכה החדשה" data-lang-en="Apps in the new office">יישומים בלשכה החדשה</label><div class="apps" id="fApps"></div>
-      <div class="hint" data-lang-he="מה שלא מסומן — כבוי. בסיס הפלטפורמה תמיד פעיל. „מוצג כאן” = היישום רץ בלשכה הזו וממשיך להופיע ולהיפתח בלשכה שאתה נמצא בה (הוא יכובה שם)." data-lang-en="Whatever is not ticked is off. The platform base is always on. “Shown here” = the app runs in the new office and keeps appearing and opening in the office you are in (it is switched off there).">מה שלא מסומן — כבוי. בסיס הפלטפורמה תמיד פעיל. „מוצג כאן” = היישום רץ
+    <div class="field"><label data-lang-he="יישומים בלשכה החדשה" data-lang-en="Apps in the new DGO">יישומים בלשכה החדשה</label><div class="apps" id="fApps"></div>
+      <div class="hint" data-lang-he="מה שלא מסומן — כבוי. בסיס הפלטפורמה תמיד פעיל. „מוצג כאן” = היישום רץ בלשכה הזו וממשיך להופיע ולהיפתח בלשכה שאתה נמצא בה (הוא יכובה שם)." data-lang-en="Whatever is not ticked is off. The platform base is always on. “Shown here” = the app runs in the new DGO and keeps appearing and opening in the DGO you are in (it is switched off there).">מה שלא מסומן — כבוי. בסיס הפלטפורמה תמיד פעיל. „מוצג כאן” = היישום רץ
         בלשכה הזו וממשיך להופיע ולהיפתח בלשכה שאתה נמצא בה (הוא יכובה שם).</div></div>
     <div class="field"><label><input type="checkbox" id="fReplace"> <span data-lang-he="להחליף את Docker אם מותקנת גרסה אחרת מ־28 (Docker 29 שובר את הניתוב)" data-lang-en="Replace Docker if a version other than 28 is installed (Docker 29 breaks the routing)">להחליף את Docker אם מותקנת גרסה אחרת מ־28 (Docker 29 שובר את הניתוב)</span></label></div>
     <div id="dlgErr"></div>
@@ -845,10 +845,10 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
 
 <div class="modal-ov hidden" id="renameDlg">
   <div class="modal narrow">
-    <div class="modal-h"><h3 data-lang-he="שם הלשכה הזאת" data-lang-en="This office's name">שם הלשכה הזאת</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
-    <div class="field"><label for="fName" data-lang-he="השם שבו היא מופיעה בלשכות המחוברות" data-lang-en="The name it appears under in the linked offices">השם שבו היא מופיעה בלשכות המחוברות</label>
+    <div class="modal-h"><h3 data-lang-he="שם הלשכה הזאת" data-lang-en="This DGO's name">שם הלשכה הזאת</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
+    <div class="field"><label for="fName" data-lang-he="השם שבו היא מופיעה בלשכות המחוברות" data-lang-en="The name it appears under in the linked DGOs">השם שבו היא מופיעה בלשכות המחוברות</label>
       <input id="fName" maxlength="60" autocomplete="off">
-      <div class="hint" data-lang-he="מופיע בכרטיס הצימוד בלשכה השנייה, ובאריח של כל יישום שהלשכה הזאת נותנת. לשכה שכבר מחוברת רואה את השם החדש בסנכרון הבא, בתוך כדקה." data-lang-en="Shown on the pairing card in the other office, and on the tile of every app this office gives. An office already linked sees the new name at the next sync, within about a minute.">מופיע בכרטיס הצימוד בלשכה השנייה, ובאריח של כל יישום שהלשכה הזאת נותנת. לשכה שכבר מחוברת רואה את השם החדש בסנכרון הבא, בתוך כדקה.</div></div>
+      <div class="hint" data-lang-he="מופיע בכרטיס הצימוד בלשכה השנייה, ובאריח של כל יישום שהלשכה הזאת נותנת. לשכה שכבר מחוברת רואה את השם החדש בסנכרון הבא, בתוך כדקה." data-lang-en="Shown on the pairing card in the other DGO, and on the tile of every app this DGO gives. A DGO already linked sees the new name at the next sync, within about a minute.">מופיע בכרטיס הצימוד בלשכה השנייה, ובאריח של כל יישום שהלשכה הזאת נותנת. לשכה שכבר מחוברת רואה את השם החדש בסנכרון הבא, בתוך כדקה.</div></div>
     <div id="renameErr"></div>
     <div class="rowacts"><button class="btn" id="btnRenameSave" type="button" data-lang-he="שמירה" data-lang-en="Save">שמירה</button>
       <button class="btn ghost" data-close type="button" data-lang-he="ביטול" data-lang-en="Cancel">ביטול</button></div>
@@ -861,7 +861,7 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
 <div class="modal-ov hidden" id="giveDlg">
   <div class="modal">
     <div class="modal-h"><h3 id="giveTitle"></h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
-    <div class="pg-note" id="giveNote" data-lang-he="לשכה שמחוברת בקישור שבו הלשכה הזאת נותנת רואה את היישומים האלה אצלה כאריחים, ופותחת אותם דרך המנהרה. ההצהרה אחת — לכל הלשכות המחוברות." data-lang-en="An office linked by a link in which this office gives sees these apps as tiles of its own, and opens them through the tunnel. There is one declaration — for every linked office.">לשכה שמחוברת בקישור שבו הלשכה הזאת נותנת רואה את היישומים האלה אצלה כאריחים, ופותחת אותם דרך המנהרה. ההצהרה אחת — לכל הלשכות המחוברות.</div>
+    <div class="pg-note" id="giveNote" data-lang-he="לשכה שמחוברת בקישור שבו הלשכה הזאת נותנת רואה את היישומים האלה אצלה כאריחים, ופותחת אותם דרך המנהרה. ההצהרה אחת — לכל הלשכות המחוברות." data-lang-en="A DGO linked by a link in which this DGO gives sees these apps as tiles of its own, and opens them through the tunnel. There is one declaration — for every linked DGO.">לשכה שמחוברת בקישור שבו הלשכה הזאת נותנת רואה את היישומים האלה אצלה כאריחים, ופותחת אותם דרך המנהרה. ההצהרה אחת — לכל הלשכות המחוברות.</div>
     <div class="field"><label for="giveMode" data-lang-he="היקף" data-lang-en="Scope">היקף</label>
       <select id="giveMode">
         <option value="same" data-lang-he="כמו כל מי שמחובר" data-lang-en="Like everyone connected">כמו כל מי שמחובר</option>
@@ -877,10 +877,10 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
          is a control that does nothing. -->
     <div class="field hidden" id="giveMachinesBox"><label for="giveMachinesMode" data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</label>
       <select id="giveMachinesMode">
-        <option value="all" data-lang-he="כל המחשבים של הלשכה" data-lang-en="All of the office's computers">כל המחשבים של הלשכה</option>
+        <option value="all" data-lang-he="כל המחשבים של הלשכה" data-lang-en="All of the DGO's computers">כל המחשבים של הלשכה</option>
         <option value="some" data-lang-he="רק המחשבים המסומנים" data-lang-en="Only the ticked computers">רק המחשבים המסומנים</option>
       </select>
-      <div class="hint" data-lang-he="לשכה שקיבלה מכונה רואה אותה ברשימת «מחשבים» שלה, מריצה עליה פקודות ופותחת עליה טרמינל — עם המפתח של הלשכה הזאת, בלי שאף מפתח עובר בקישור." data-lang-en="An office given a machine sees it in its own “Computers” list, runs commands on it and opens a terminal on it — with this office's key, and no key ever crosses the link.">לשכה שקיבלה מכונה רואה אותה ברשימת «מחשבים» שלה, מריצה עליה פקודות ופותחת עליה טרמינל — עם המפתח של הלשכה הזאת, בלי שאף מפתח עובר בקישור.</div></div>
+      <div class="hint" data-lang-he="לשכה שקיבלה מכונה רואה אותה ברשימת «מחשבים» שלה, מריצה עליה פקודות ופותחת עליה טרמינל — עם המפתח של הלשכה הזאת, בלי שאף מפתח עובר בקישור." data-lang-en="A DGO given a machine sees it in its own “Computers” list, runs commands on it and opens a terminal on it — with this DGO's key, and no key ever crosses the link.">לשכה שקיבלה מכונה רואה אותה ברשימת «מחשבים» שלה, מריצה עליה פקודות ופותחת עליה טרמינל — עם המפתח של הלשכה הזאת, בלי שאף מפתח עובר בקישור.</div></div>
     <div class="field hidden" id="giveMachinesList"><label data-lang-he="אילו מחשבים" data-lang-en="Which computers">אילו מחשבים</label>
       <div class="apps" id="giveMachines"><span class="muted small" data-lang-he="טוען את רשימת המחשבים…" data-lang-en="Loading the list of computers…">טוען את רשימת המחשבים…</span></div>
       <div class="hint" id="giveMachinesHint"></div></div>
@@ -893,15 +893,15 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
 <!-- AN INVITE: one code that lets ONE office join by itself. Shown once, in this dialog only. -->
 <div class="modal-ov hidden" id="inviteDlg">
   <div class="modal">
-    <div class="modal-h"><h3 data-lang-he="הזמנת לשכה" data-lang-en="Invite an office">הזמנת לשכה</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
-    <div class="pg-note"><span data-lang-he="קוד אחד: מדביקים או סורקים אותו במסך «צימוד לשכה» של הלשכה המצטרפת, והיא מצטרפת לכאן מיד, דרך דלת הקישור — בלי קוד תשובה ובלי השוואת ספרות. לשכה בלי מסך (sandbox) מצהירה עליו ב-" data-lang-en="One code: paste or scan it on the joining office's “Pair an office” screen, and it joins here at once, through the link door — no answer code and no comparing digits. An office with no screen (a sandbox) declares it in its ">קוד אחד: מדביקים או סורקים אותו במסך «צימוד לשכה» של הלשכה המצטרפת, והיא מצטרפת לכאן מיד, דרך דלת הקישור — בלי קוד תשובה ובלי השוואת ספרות. לשכה בלי מסך (sandbox) מצהירה עליו ב-</span><span class="tok">.env</span><span data-lang-he=" שלה (" data-lang-en=" ("> שלה (</span><span class="tok">DGO_JOIN=…</span><span data-lang-he=") ומצטרפת בעצמה. הקוד הוא מפתח: מי שמחזיק בו מצטרף בשם שנקבע כאן, עד שהוא פג או מבוטל." data-lang-en=") and joins by itself. The code is a key: whoever holds it joins under the name set here, until it expires or is revoked.">) ומצטרפת בעצמה. הקוד הוא מפתח: מי שמחזיק בו מצטרף בשם שנקבע כאן, עד שהוא פג או מבוטל.</span></div>
+    <div class="modal-h"><h3 data-lang-he="הזמנת לשכה" data-lang-en="Invite a DGO">הזמנת לשכה</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
+    <div class="pg-note"><span data-lang-he="קוד אחד: מדביקים או סורקים אותו במסך «צימוד לשכה» של הלשכה המצטרפת, והיא מצטרפת לכאן מיד, דרך דלת הקישור — בלי קוד תשובה ובלי השוואת ספרות. לשכה בלי מסך (sandbox) מצהירה עליו ב-" data-lang-en="One code: paste or scan it on the joining DGO's “Pair a DGO” screen, and it joins here at once, through the link door — no answer code and no comparing digits. A DGO with no screen (a sandbox) declares it in its ">קוד אחד: מדביקים או סורקים אותו במסך «צימוד לשכה» של הלשכה המצטרפת, והיא מצטרפת לכאן מיד, דרך דלת הקישור — בלי קוד תשובה ובלי השוואת ספרות. לשכה בלי מסך (sandbox) מצהירה עליו ב-</span><span class="tok">.env</span><span data-lang-he=" שלה (" data-lang-en=" ("> שלה (</span><span class="tok">DGO_JOIN=…</span><span data-lang-he=") ומצטרפת בעצמה. הקוד הוא מפתח: מי שמחזיק בו מצטרף בשם שנקבע כאן, עד שהוא פג או מבוטל." data-lang-en=") and joins by itself. The code is a key: whoever holds it joins under the name set here, until it expires or is revoked.">) ומצטרפת בעצמה. הקוד הוא מפתח: מי שמחזיק בו מצטרף בשם שנקבע כאן, עד שהוא פג או מבוטל.</span></div>
     <div id="inviteForm">
-      <div class="field"><label for="iOffice" data-lang-he="מזהה הלשכה המוזמנת" data-lang-en="The invited office's ID">מזהה הלשכה המוזמנת</label><input id="iOffice" class="mono" placeholder="claude-cloud" autocomplete="off"></div>
+      <div class="field"><label for="iOffice" data-lang-he="מזהה הלשכה המוזמנת" data-lang-en="The invited DGO's ID">מזהה הלשכה המוזמנת</label><input id="iOffice" class="mono" placeholder="claude-cloud" autocomplete="off"></div>
       <div class="field"><label for="iDirection" data-lang-he="כיוון" data-lang-en="Direction">כיוון</label>
         <select id="iDirection">
           <option value="both" data-lang-he="שתיהן רואות זו את זו" data-lang-en="Both see each other">שתיהן רואות זו את זו</option>
-          <option value="use" data-lang-he="הלשכה הזאת רואה את שלה" data-lang-en="This office sees its apps">הלשכה הזאת רואה את שלה</option>
-          <option value="serve" data-lang-he="היא רואה את הלשכה הזאת" data-lang-en="It sees this office">היא רואה את הלשכה הזאת</option>
+          <option value="use" data-lang-he="הלשכה הזאת רואה את שלה" data-lang-en="This DGO sees its apps">הלשכה הזאת רואה את שלה</option>
+          <option value="serve" data-lang-he="היא רואה את הלשכה הזאת" data-lang-en="It sees this DGO">היא רואה את הלשכה הזאת</option>
         </select></div>
       <div class="field" id="iGiveBox"><label for="iGive" data-lang-he="מה היא תקבל מכאן" data-lang-en="What it will get from here">מה היא תקבל מכאן</label>
         <select id="iGive">
@@ -922,10 +922,10 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
         <button class="btn ghost" data-close type="button" data-lang-he="ביטול" data-lang-en="Cancel">ביטול</button></div>
     </div>
     <div id="inviteOut" class="hidden">
-      <div class="callout warn"><b data-lang-he="הקוד מוצג פעם אחת בלבד." data-lang-en="The code is shown once only.">הקוד מוצג פעם אחת בלבד.</b> <span data-lang-he="סרקו אותו עכשיו מהמסך של הלשכה המוזמנת, או העתיקו והדביקו אותו שם. אפשר לבטל אותו בכל עת מהרשימה." data-lang-en="Scan it now from the invited office's screen, or copy it and paste it there. You can revoke it at any time from the list.">סרקו אותו עכשיו מהמסך של הלשכה המוזמנת, או העתיקו והדביקו אותו שם. אפשר לבטל אותו בכל עת מהרשימה.</span></div>
+      <div class="callout warn"><b data-lang-he="הקוד מוצג פעם אחת בלבד." data-lang-en="The code is shown once only.">הקוד מוצג פעם אחת בלבד.</b> <span data-lang-he="סרקו אותו עכשיו מהמסך של הלשכה המוזמנת, או העתיקו והדביקו אותו שם. אפשר לבטל אותו בכל עת מהרשימה." data-lang-en="Scan it now from the invited DGO's screen, or copy it and paste it there. You can revoke it at any time from the list.">סרקו אותו עכשיו מהמסך של הלשכה המוזמנת, או העתיקו והדביקו אותו שם. אפשר לבטל אותו בכל עת מהרשימה.</span></div>
       <img id="inviteQr" class="hidden" alt="קוד ההזמנה כקוד QR" data-lang-attr="alt" data-lang-he="קוד ההזמנה כקוד QR" data-lang-en="The invite code as a QR code" style="display:block;margin:8px auto;max-width:100%;height:auto;image-rendering:pixelated">
       <textarea id="inviteText" class="mono" rows="5" readonly dir="ltr" style="width:100%"></textarea>
-      <div class="pg-note"><span data-lang-he="ללשכה בלי מסך: השורה " data-lang-en="For an office with no screen: the line ">ללשכה בלי מסך: השורה </span><span class="tok">DGO_JOIN=</span><span data-lang-he=" ואחריה הקוד, ב-" data-lang-en=" followed by the code, in its "> ואחריה הקוד, ב-</span><span class="tok">.env</span><span data-lang-he=" שלה." data-lang-en="."> שלה.</span></div>
+      <div class="pg-note"><span data-lang-he="ללשכה בלי מסך: השורה " data-lang-en="For a DGO with no screen: the line ">ללשכה בלי מסך: השורה </span><span class="tok">DGO_JOIN=</span><span data-lang-he=" ואחריה הקוד, ב-" data-lang-en=" followed by the code, in its "> ואחריה הקוד, ב-</span><span class="tok">.env</span><span data-lang-he=" שלה." data-lang-en="."> שלה.</span></div>
       <div class="rowacts"><button class="btn" id="btnInviteCopy" type="button" data-lang-he="העתקה" data-lang-en="Copy">העתקה</button>
         <button class="btn ghost" data-close type="button" data-lang-he="סגירה" data-lang-en="Close">סגירה</button></div>
     </div>

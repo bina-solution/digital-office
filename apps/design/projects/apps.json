@@ -1,0 +1,14 @@
+{
+  "about": "Every app that is on and has a screen gets a project by itself, from the DGO's own registry. Here: what is not an app's screen (skip), the apps of a linked DGO, as <app>.<its id> (linked), and what was drawn for an app before (files).",
+  "skip": [
+    "bina",
+    "console-home",
+    "azaria-group",
+    "bina-claude",
+    "browser42",
+    "terminal"
+  ],
+  "crawl": 6,
+  "linked": [],
+  "files": {}
+}

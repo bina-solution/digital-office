@@ -8,8 +8,10 @@ The owner, msg 7598 (2026-12-23 16:40 UTC): «תהפוך את פרוטוקול �
     python3 scripts/azaria-live.py status [--json]      # on or off, the cycle, the slot now, the session, the 100 cells
     python3 scripts/azaria-live.py on [HH:MM]            # every day a 24-hour cycle from HH:MM (18:00), ten by ten
     python3 scripts/azaria-live.py off                   # the cycle stops; nothing else of the office changes
-    python3 scripts/azaria-live.py session <app> <id>    # the session the guard keeps on the slot (app: bina-claude|office)
+    python3 scripts/azaria-live.py session <app> <id>    # the session the guard keeps on the slot (app: a Claude app|office)
+    python3 scripts/azaria-live.py session release [<id>]  # the manager is done: Live holds no session (with <id>: only if it holds that one)
     python3 scripts/azaria-live.py watch [--dry]         # the guard, once: `shabbat.py kick` runs it every 5 minutes
+    python3 scripts/azaria-live.py retired               # JSON: the sessions it let go, which no one wakes (DGO-4347)
 
 THE CYCLE is the office's run clock, scripts/shabbat.py, and nothing of its own: `on` writes the ONE daily line of the
 declared windows («daily 18:00 24 1,1,1,1,1,1,1,1,1,1» — ten equal phases of 2.4 h, each cut into ten slots of 14.4
@@ -27,6 +29,11 @@ each tick, while Live is on and a run is inside its window, it reads three thing
 Every act is one line in `<notes>/live.md` and the last verdict is kept in the state, which `status` and the screen read.
 At most NUDGES nudges per slot (one per tick): a session that heard the slot three times and still wrote nothing is
 replaced. The verdicts are measured, never assumed: a start is «started» only when the session itself is seen.
+
+THE MODEL is the one chosen for Live in Azaria's settings (`dgo azaria faces live`, DGO-4344), read on every tick: a
+session opens on it — the other doors only when its own did not hold one, and the log says so —, and a choice changed
+while Live runs is taken on the next tick: the session itself is moved to it, or, on another engine, the slot goes on in
+a new session there and the one before is let go.
 
 THE STATE is one file, context/private/daily/azaria-live.json (DGO_LIVE_FILE), beside the declared windows it drives.
 """
@@ -65,10 +72,12 @@ BUSY = "another call is driving the app right now"
 STAMP = re.compile(r"^- (\d{2}):(\d{2})\b", re.M)          # a stamped entry, as the run clock counts it (check_cell)
 NUDGES = 3                            # nudges per slot before the session is replaced
 GRACE_MIN = 10                        # a start the door has not shown in this long is a start that did not happen
+LOST_READS = 3                        # a promise read failed/gone this many ticks in a row is let go (DGO-4147)
 QUEUED_MIN = 30                       # …and one the door shows waiting in its line: another opened now would only wait
                                       # behind it (12-23 22:35 one opened at #3, 22:50 called dead and dropped)
-VIA = ("bina-claude", "office")       # where a session is opened, in turn (shabbat.py's own order)
-MODEL = os.environ.get("DGO_SHABBAT_MODEL") or "anthropic/claude-opus-5-5"   # the office's agent: never its default
+VIA = ("bina-claude", "office")       # where a session is opened, in turn (shabbat.py's own order), after the door of
+#                                       the model chosen for Live in Azaria's settings (`choice`, DGO-4344)
+MODEL = os.environ.get("DGO_SHABBAT_MODEL") or "anthropic/claude-opus-5-6"   # the office's agent: never its default
 DGO = os.environ.get("DGO_LIVE_DGO") or str(ROOT / "dgo")
 LOG = "live.md"                       # the guard's own lines in a run's folder (shabbat.py OFFICE_WRITES: not a manager)
 TITLE = "עזריה לייב"
@@ -98,6 +107,30 @@ def stamp(now: dt.datetime) -> str:
     return now.isoformat(timespec="seconds")
 
 
+KEEP_DAYS = 8                         # a session this guard opened or let go is remembered this long: a week's limit
+#                                       resets within 7 days, and `opened` (40 entries) and `dropped` (one run) are
+#                                       too short for it — the waker read 14 of 40 names it could never match (DGO-4347)
+
+
+def remember(st: dict, key: str, sid: str, now: dt.datetime, **rec) -> None:
+    """One record per session under `key` — `ran` (opened by this guard, or what a promise of its became) or `let_go`
+    (replaced, told to stand down, a start lost) —, entries older than KEEP_DAYS dropped as it is written."""
+    if not sid:
+        return
+    old = st.get(key) if isinstance(st.get(key), dict) else {}
+    since = now - dt.timedelta(days=KEEP_DAYS)
+
+    def fresh(v):
+        try:
+            return dt.datetime.fromisoformat(str(v.get("at"))) >= since
+        except (TypeError, ValueError):
+            return False
+    keep = {k: v for k, v in old.items() if isinstance(v, dict) and fresh(v)}
+    had = keep.get(str(sid), {})                      # the first why stays: replaced, then told to stand down
+    keep[str(sid)] = {**had, **rec, **({"why": had["why"]} if had.get("why") else {}), "at": stamp(now)}
+    st[key] = keep
+
+
 def turn_on(now: dt.datetime, at: str = AT, by: str = "") -> dict:
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at or ""):
         raise ValueError("on HH:MM — the hour the 24-hour cycle starts, 18:00 by default")
@@ -117,12 +150,29 @@ def turn_off(now: dt.datetime, by: str = "") -> dict:
 
 
 def set_session(app: str, sid: str, now: dt.datetime) -> dict:
-    if app not in VIA or not sid:
-        raise ValueError("session <bina-claude|office> <id>")
+    if not re.fullmatch(r"office|(bina-claude|claude-code)(-[A-Za-z0-9_.-]+)?", app) or not sid:
+        raise ValueError("session <bina-claude|claude-code|office> <id>")
     st = load()
     st["session"] = {"app": app, "id": sid, "since": stamp(now), "how": "set", "run": ""}
     save(st)
     return {"session": st["session"]}
+
+
+def release_session(sid: str, now: dt.datetime) -> dict:
+    """`session release [<id>]` (DGO-4448): the manager that wrote its report lets go, so the next run's slots are not
+    told to a finished session. With an id it lets go only of that id, so a manager names its own and never releases its
+    successor; with none it lets go of whatever is held. The id joins the run's dropped ones, which `adopt` skips: the
+    run's manager, still titled for this run, is not taken back at the next tick."""
+    st = load()
+    ses = st.get("session") or {}
+    if not ses or (sid and ses.get("id") != sid):
+        return {"released": False, "session": ses}
+    st.pop("session")
+    ids = st.setdefault("dropped", {}).setdefault(run_now(now)["key"], [])
+    if ses.get("id") and ses["id"] not in ids:
+        ids.append(ses["id"])
+    save(st)
+    return {"released": True, "was": ses}
 
 
 # ── the run and its slots ─────────────────────────────────────────────────────────────────────────────────────
@@ -177,6 +227,76 @@ def grade(run: dict, now: dt.datetime) -> list[dict]:
     return out
 
 
+TICK_MIN = 5                          # the run clock's tick (`shabbat.py kick`): how often the guard looks
+
+
+def reading(st: dict, run: dict, now: dt.datetime, cells: list[dict], q: dict) -> dict:
+    """What the screen tells beside the grades (DGO-4128), read from what the guard already keeps — nothing is written
+    here. Into each slot of `cells`: its question, its last stamped line, the session that wrote in it. Answered, for
+    the status: where the slot of the moment stands with the guard (`now`: when it looked and looks again, how often it
+    told the slot, silent since when, another session opened when), a state that says on while no slot runs (`armed`,
+    `starts_at`), and the run's `account`."""
+    key, ses = run["key"], st.get("session") or {}
+    mine = ses if ses.get("id") and ses.get("run") in ("", key) else {}      # as the guard takes it (watch, step 1)
+    held = st.get("held")
+    held = held.get(key) if isinstance(held, dict) else None
+    held = held if isinstance(held, dict) else {}     # a state damaged by hand costs the names, not the reading
+    last_line = None                                  # the run's latest stamped line so far
+    for row, c in zip(cells, run["cells"]):
+        row["question"] = q.get(c["n"], "")
+        if row["state"] == "future":
+            continue
+        a, b = dt.datetime.fromisoformat(c["starts"]), dt.datetime.fromisoformat(c["ends"])
+        row["written_at"] = written_since(run["notes"] / c["file"], a, min(b, now))
+        if row["written_at"]:
+            lo = a.replace(second=0, microsecond=0)
+            t = lo.replace(hour=int(row["written_at"][:2]), minute=int(row["written_at"][3:]))
+            last_line = t if t >= lo else t + dt.timedelta(days=1)       # a slot across midnight
+        # who wrote in it, as the guard saw it; the slot of the moment: the run's session, a promise of the door's
+        # line («pending-…») being no session yet
+        sid = held.get(c["n"]) or (mine.get("id", "") if row["state"] == "now" else "")
+        if sid and isinstance(sid, str) and not sid.startswith("pending-"):
+            row["session"] = sid
+    done = [r for r in cells if r["state"] in ("worked", "thin", "empty")]
+    out = {"account": {"closed": len(done), "real": sum(r.get("real", 0) for r in done),
+                       "cover_avg": round(sum(r.get("cover", 0) for r in done) / len(done)) if done else 0}}
+    cur = run["now"]
+    if not st.get("on"):
+        return out
+    if cur is None:                                   # never with the 24-hour line: a slot always runs then
+        out["armed"] = True
+        if run["start"] > now:
+            out["starts_at"] = run["start"].isoformat(timespec="minutes")
+        return out
+    look, heard = st.get("last") or {}, st.get("unheard") or {}
+    unheard = heard.get("n", 0) if mine and heard.get("id") == mine["id"] else 0
+    at = dt.datetime.fromisoformat(look["at"]) if look.get("at") else None
+    if at and at < run["start"]:                      # a look of the run before is not this run's
+        at = None
+    told = [x for x in st.get("nudges", []) if x.get("run") == key and x.get("slot") == cur["n"]]
+    # `unheard` is the guard's own count, in a row and across slots — what `replace_at` goes by: it also counts a look
+    # that found its last word still waiting in the door's line, which is no nudge of the slot
+    cell = {"nudges": sum(1 for x in told if x.get("ok")), "nudges_failed": sum(1 for x in told if not x.get("ok")),
+            "unheard": unheard}
+    # a guard whose next look is overdue (a stopped timer, a look held in a door) promises no hour
+    late = bool(at) and now - at > dt.timedelta(minutes=TICK_MIN + 1)
+    if at:
+        cell["checked_at"] = stamp(at)
+        cell.update({"guard_late": True} if late else {"next_tick": stamp(at + dt.timedelta(minutes=TICK_MIN))})
+    # silent: no stamped line for the guard's stale time. A run with no line yet is quiet since it began — or since Live
+    # was switched on — and is given the same time: a slot one minute old is not silent (the screen calls it stalled)
+    on = dt.datetime.fromisoformat(st["since"]) if st.get("since") else run["start"]
+    quiet = last_line or max(run["start"], on)
+    if now - quiet > dt.timedelta(minutes=STALE_MIN):
+        cell["silent_since"] = stamp(quiet)
+        # told NUDGES times in a row with nothing written, the look after that opens another session (watch, `dead`):
+        # the earliest hour of it — a look that finds the driver busy, or a door that does not answer, puts it off
+        if at and not late and 1 <= unheard <= NUDGES:
+            cell["replace_at"] = stamp(at + dt.timedelta(minutes=TICK_MIN * (NUDGES - unheard + 1)))
+    out["now"] = cell
+    return out
+
+
 # ── the session, read from its own door ───────────────────────────────────────────────────────────────────────
 def dgo(args: list[str], timeout: int = 90, err: bool = False) -> tuple[int, str]:
     """(exit code, stdout — and stderr when it failed, or when `err`: a write whose door speaks there on success)."""
@@ -200,6 +320,42 @@ def gist(rc: int, out: str) -> str:
 
 def app_args(app: str) -> list[str]:
     return [] if app == "office" else ["--app", app]
+
+
+# ── the model chosen for Live (Azaria's settings, DGO-4344) ─────────────────────────────────────────────────────
+def choice(st: dict) -> dict:
+    """The model Live runs on, as Azaria's settings have it now (GET /v1/faces, `live`); a door that does not say
+    leaves the last one read. {} when it was never read: the guard opens as it did before there was a choice."""
+    rc, out = dgo(["azaria", "faces", "live", "--json"], timeout=40)
+    got = js(out) if rc == 0 else None
+    got = got.get("live") if isinstance(got, dict) else None
+    # (Azaria's own with no model named: the door did not read its catalog — no choice was made)
+    if isinstance(got, dict) and (got.get("engine") == "claude" or got.get("model")):
+        st["choice"] = {k: got[k] for k in ("engine", "app", "provider", "model", "effort") if got.get(k)}
+    return st.get("choice") or {}
+
+
+def door_of(pick: dict) -> str:
+    return str(pick.get("app") or "") if pick.get("engine") == "claude" else "office" if pick else ""
+
+
+def model_of(pick: dict) -> str:
+    """The choice as `dgo azaria … --model` takes it; "" for a Claude app on its own model."""
+    return (f"{pick.get('provider') or 'anthropic'}/{pick['model']}" + (f"@{pick['effort']}" if pick.get("effort") else "")
+            if pick.get("model") else "")
+
+
+def key_of(pick: dict) -> str:
+    return f"{door_of(pick)} {model_of(pick)}".strip()
+
+
+def new_args(app: str, pick: dict) -> list[str]:
+    """What `new` is given to open on the choice — or, through another door than the choice's, what it always was."""
+    mine = app == door_of(pick)
+    named = ["--model", model_of(pick)] if mine and model_of(pick) else []
+    if app != "office":
+        return ["--lane", "owner", *named]
+    return ["--engine", "azaria", *named] if named else ["--model", MODEL]
 
 
 def js(text: str):
@@ -245,11 +401,11 @@ def session_state(ses: dict) -> dict:
             "line": len(s.get("line") or []), "line_failed": str(failed[-1].get("code") or "") if failed else ""}
 
 
-def adopt(run: dict, skip: tuple = ()) -> dict | None:
+def adopt(run: dict, skip: tuple = (), pick: dict | None = None) -> dict | None:
     """The run's manager when the run clock's start hook opened it (its title: «Run <date> — manager»), or one this
     guard opened for this run (its title: «עזריה לייב <date> — <slot>»): the newest such session made since the run
     began — never the previous run's, which shares no date with this one's title."""
-    for app in VIA:
+    for app in doors(pick or {}):
         rc, out = dgo(["azaria", *app_args(app), "--json", "list"], timeout=40)
         rows = js(out) if rc == 0 else None
         if isinstance(rows, dict):
@@ -266,7 +422,10 @@ def adopt(run: dict, skip: tuple = ()) -> dict | None:
                 continue
             # the Claude app may name a session from its first words, not from `-t` (12-23 19:37: «עזריה לייב — you are
             # this…»): such a one is this run's only when it was made inside the run
+            # and the run clock's own start (scripts/shabbat-on-start.sh, `-t "Run <date> — manager"`) may be named from
+            # its brief's first words (12-24 18:02: «The run 2026-12-24T18:00+02:00 → …»), which carry the run's date
             if (t.startswith(f"Run {run['start']:%Y-%m-%d}") or t.startswith(f"{TITLE} {run['start']:%Y-%m-%d}")
+                    or t.startswith(f"The run {run['start']:%Y-%m-%d}T")
                     or (t.startswith(f"{TITLE} — ") and at >= run["start"])):
                 if best is None or made > str(best.get("created_at") or best.get("updated_at") or ""):
                     best = s
@@ -293,13 +452,12 @@ def brief(run: dict, cell: dict, q: dict, qfrom: str, now: dt.datetime, first: b
             f"{cell['n']}`. When the slot ends, go straight on to the next one.")
 
 
-def open_session(run: dict, cell: dict, text: str, app: str) -> dict:
+def open_session(run: dict, cell: dict, text: str, app: str, pick: dict) -> dict:
     title = f"{TITLE} {run['start']:%Y-%m-%d} — {cell['n']}"
     # the door's own patience, as the group's relay gives it (`--timeout 270`): under load the Claude app's driver takes
     # minutes to open a page, and the guard runs handed off from the clock's tick, so it can wait for it
     args = ["azaria", *app_args(app), "--timeout", "270", "new", "--json", "-t", title]
-    args += ["--lane", "owner"] if app == "bina-claude" else ["--model", MODEL]
-    rc, out = dgo(args + [text], timeout=290)
+    rc, out = dgo(args + new_args(app, pick) + [text], timeout=290)
     got = js(out) if rc == 0 else None
     if not isinstance(got, dict) or not got.get("id"):
         return {"ok": False, "said": gist(rc, out)}
@@ -348,6 +506,27 @@ def written_since(f: Path, since: dt.datetime, until: dt.datetime | None = None)
     return f"{best:%H:%M}" if best else ""
 
 
+def writers(run: dict, i: int, ses: dict, was: str, since: dt.datetime, now: dt.datetime) -> dict:
+    """Who wrote in the slot a look found at work, and in the slot before it — {"now": {slot: id}, "before": {slot:
+    id}} — for the screen's «to the conversation» of a slot (DGO-4128). Only the session the look began with (`was`:
+    its id then, or the promise of the door's line it grew out of), and only lines stamped since it took the run
+    (`since`): one adopted, opened or set wrote nothing of what stood there before it. The slot before: its last
+    lines may have come after its last look."""
+    sid = ses.get("id", "")
+    if not sid or sid.startswith("pending-") or was not in (sid, ses.get("from")):
+        return {}
+    out, cur = {}, run["cells"][i]
+    a = dt.datetime.fromisoformat(cur["starts"]) - dt.timedelta(minutes=1)   # a stamp a minute early is the slot too
+    if written_since(run["notes"] / cur["file"], max(a, since), now):
+        out["now"] = {cur["n"]: sid}
+    if i > 0:
+        p = run["cells"][i - 1]
+        a, b = dt.datetime.fromisoformat(p["starts"]), dt.datetime.fromisoformat(p["ends"])
+        if since < b and written_since(run["notes"] / p["file"], max(a, since), b):
+            out["before"] = {p["n"]: sid}
+    return out
+
+
 def log(run: dict, now: dt.datetime, line: str) -> None:
     d = run["notes"]
     if not d.is_dir():
@@ -358,11 +537,20 @@ def log(run: dict, now: dt.datetime, line: str) -> None:
     clock._own(d / LOG)
 
 
-def next_door(st: dict, run: dict) -> str:
-    """The door the next open goes through: VIA in turn, counted by this run's opens, past a door whose session refused."""
-    tries = [t for t in st.get("opened", []) if t.get("run") == run["key"] and not t.get("dropped")]
-    order = [a for a in VIA if a not in (st.get("refused") or {}).get(run["key"], [])] or list(VIA)
-    return order[len(tries) % len(order)]
+def doors(pick: dict) -> list[str]:
+    return list(dict.fromkeys([d for d in (door_of(pick), *VIA) if d]))
+
+
+def next_door(st: dict, run: dict, pick: dict) -> str:
+    """The door the next open goes through: the chosen model's, then VIA in turn, counted by this run's opens on this
+    choice since one last worked, past a door whose session refused."""
+    tries = 0
+    for t in reversed([t for t in st.get("opened", []) if t.get("run") == run["key"] and not t.get("dropped")]):
+        if t.get("worked") or t.get("pick", key_of(pick)) != key_of(pick):
+            break
+        tries += 1
+    order = [a for a in doors(pick) if a not in (st.get("refused") or {}).get(run["key"], [])] or doors(pick)
+    return order[tries % len(order)]
 
 
 def watch(now: dt.datetime, dry: bool = False) -> dict:
@@ -374,6 +562,7 @@ def watch(now: dt.datetime, dry: bool = False) -> dict:
     cell = run["now"]
     if cell is None:
         return {"live": "on", "duty": run["duty"], "next": f"{run['start']:%Y-%m-%d %H:%M}"}
+    pick = choice(st)
     q, qfrom = questions(run["notes"])
     f = run["notes"] / cell["file"]
     a = dt.datetime.fromisoformat(cell["starts"])
@@ -399,16 +588,41 @@ def watch(now: dt.datetime, dry: bool = False) -> dict:
 
     # 1. the session: the one set, else the run's manager, else one opened now
     if ses.get("run") not in ("", run["key"]) or not ses.get("id"):
-        ses = adopt(run, skip=tuple(dropped)) or {}
+        ses = adopt(run, skip=tuple(dropped), pick=pick) or {}
         if ses:
             ses.update(run=run["key"], since=stamp(now))
+    elif not ses.get("run"):
+        # one set by hand (`session <app> <id>` names no run) is this run's from the tick that takes it, and so not
+        # the next run's: 12-24 18:01, the session set at 04:39 for the 12-23 run was told the 12-24 run's slot 1.1
+        # while the run clock's own manager was starting (DGO-4147)
+        ses["run"] = run["key"]
     state = session_state(ses) if ses.get("id") else {"state": "none"}
     if state.get("id") and state["id"] != ses.get("id") and not str(state["id"]).startswith("pending-"):
         ses["from"], ses["id"] = ses.get("id", ""), state["id"]   # a promise of the door's line became its session
+        if not dry and ses["from"] in (st.get("ran") or {}):     # the session it became is this guard's too
+            remember(st, "ran", ses["id"], now, run=st["ran"][ses["from"]].get("run", run["key"]), was=ses["from"])
     since = dt.datetime.fromisoformat(ses["since"]) if ses.get("since") else now
     late = now - since > dt.timedelta(minutes=GRACE_MIN)
     if fresh:                                         # it works: whatever it was told before was heard
         unheard = busy = 0
+        for t in st.get("opened", []):
+            if t.get("run") == run["key"] and t.get("id") in (ses.get("id"), ses.get("from") or ses.get("id")):
+                t["worked"] = True
+    # the model chosen for Live was changed since this session took it: on the same door the session itself is moved to
+    # it, on another the slot goes on in a new session there. One that was never told a choice is on the one there is
+    moved = ""
+    if pick and ses.get("id") and ses.setdefault("pick", key_of(pick)) != key_of(pick):
+        refused = (st.get("refused") or {}).get(run["key"], [])
+        if door_of(pick) in refused:                  # refused on the model before this one
+            refused.remove(door_of(pick))
+        if ses.get("app") != door_of(pick) or not model_of(pick):
+            moved = f"Live's model was changed to {key_of(pick)}"
+        elif state["state"] in ("running", "waiting", "idle") and not dry:
+            rc, out = dgo(["azaria", *app_args(ses["app"]), "model", ses["id"], "--set", model_of(pick)], timeout=120)
+            log(run, now, f"Live's model was changed to {key_of(pick)}: {ses['id'][:18]} "
+                          + ("is on it" if rc == 0 else f"is NOT on it yet: {gist(rc, out)}") + " (scripts/azaria-live.py, DGO-4344)")
+            if rc == 0:
+                ses["pick"] = key_of(pick)
     # the run clock's own start hook opened (or queued) its manager on this tick or just before: it is given
     # GRACE_MIN to show in the door's list before a second one is opened
     mark = run["notes"] / f".started-{run['start']:%H%M}"
@@ -424,38 +638,50 @@ def watch(now: dt.datetime, dry: bool = False) -> dict:
     # a start in the door's line waits QUEUED_MIN only when the next open would go through that same door (another
     # would wait behind it); through the other door, GRACE_MIN as for any start. One that was queued is given its
     # GRACE_MIN to show AFTER that wait: it leaves the line `starting`, and was killed as it began (the second reader)
-    wait = QUEUED_MIN if next_door(st, run) == ses.get("app") else GRACE_MIN
-    dead = (state["state"] in ("none", "gone", "failed")
+    wait = QUEUED_MIN if next_door(st, run, pick) == ses.get("app") else GRACE_MIN
+    dead = (state["state"] in ("none", "gone", "failed") or bool(moved)
             or (state["state"] == "starting"
                 and now - since > dt.timedelta(minutes=wait + GRACE_MIN if ses.get("queued") else GRACE_MIN))
             or (state["state"] == "queued" and now - since > dt.timedelta(minutes=wait))
             or (unheard >= NUDGES and not fresh))     # told the slot NUDGES times in a row, across slots, unheard
-    if dead and state["state"] in ("none", "gone", "failed", "queued", "starting"):
+    missed = any(t.get("run") == run["key"] and t.get("failed") and t.get("pick") == key_of(pick) for t in st.get("opened", []))
+    if dead and (missed if moved else state["state"] in ("none", "gone", "failed", "queued", "starting")):
         # an open the door called failed may have started all the same (12-23 19:35: «did not answer», and the session
         # began at 19:37): one of this run's that is up is taken before another is opened
-        alt = adopt(run, skip=(ses.get("id"), *dropped))
+        alt = adopt(run, skip=(ses.get("id"), *dropped), pick=pick)
         alt_state = session_state(alt) if alt else {}
-        if alt and alt_state.get("state") in ("running", "waiting", "idle"):
+        if (alt and alt_state.get("state") in ("running", "waiting", "idle")
+                and (not moved or alt["app"] == door_of(pick) and str(alt.get("title")).startswith(TITLE))):
             if not dry:
                 log(run, now, f"adopted {alt['id'][:18]} ({alt_state['state']}), this run's — the session "
-                              f"{ses.get('id', '')[:18]} is {state['state']} (scripts/azaria-live.py, DGO-4099)")
-            ses = {**alt, "run": run["key"], "since": stamp(now)}
+                              f"{ses.get('id', '')[:18]} is {state['state']}{'; ' + moved if moved else ''} (scripts/azaria-live.py, DGO-4099)")
+                if moved:                             # the one before is let go, and told to stand down in step 3
+                    remember(st, "let_go", ses["id"], now, run=run["key"], slot=cell["n"], why="replaced: Live's model was changed")
+                    st.setdefault("opened", []).append({"run": run["key"], "slot": cell["n"], "at": stamp(now),
+                                                        "via": ses.get("app", ""), "id": ses["id"], "dropped": True})
+            ses = {**alt, "run": run["key"], "since": stamp(now), **({"pick": key_of(pick)} if pick else {})}
             state, unheard, dead = alt_state, 0, False
     if dead:
         # a door whose session refused every turn is not tried again this run (a driver that missed is: it is
         # intermittent); when every door refused, they are all tried again in turn
         refused = st.setdefault("refused", {})
-        if state.get("refused") and ses.get("app"):
+        if state.get("refused") and ses.get("app") and not moved:
             refused[run["key"]] = sorted(set(refused.get(run["key"], [])) | {ses["app"]})
         st["refused"] = {k: v for k, v in refused.items() if k == run["key"]}
-        app = next_door(st, run)
+        app = next_door(st, run, pick)
         why = (f"the session {ses.get('id', '')[:18]} is {state['state']}"
                + (f" ({state['said'][:120]})" if state.get("said") else "") if ses.get("id") else "no session on this run")
-        if unheard >= NUDGES and not fresh and state["state"] not in ("none", "gone", "failed"):
-            why = f"the session {ses['id'][:18]} was told its slot {unheard} times in a row and wrote nothing"
+        if (moved or unheard >= NUDGES and not fresh) and state["state"] not in ("none", "gone", "failed"):
+            why = moved or f"the session {ses['id'][:18]} was told its slot {unheard} times in a row and wrote nothing"
+            let_go = "replaced: Live's model was changed" if moved else "replaced for never hearing its slot"
             if not dry and ses["id"] not in dropped:
                 dropped.append(ses["id"])             # its own key, never trimmed with `opened` (the second reader)
+                for was, ids in (st.get("dropped") or {}).items():   # a run before's, dropped from the list next:
+                    for sid in ids if was != run["key"] and isinstance(ids, list) else []:   # kept as let go
+                        remember(st, "let_go", sid, now, run=was, why="replaced")
                 st["dropped"] = {run["key"]: dropped}
+                for sid in {ses["id"], ses.get("from") or ses["id"]}:   # never woken to go on (DGO-4347)
+                    remember(st, "let_go", sid, now, run=run["key"], slot=cell["n"], why=let_go)
                 # step 3 reaches it through `opened`: its own start's entry (by its id, or the promise it came from) is
                 # marked, and still counts as an open; one this guard never opened gets an entry that does not
                 mine = [t for t in st.get("opened", []) if t.get("run") == run["key"]
@@ -469,13 +695,20 @@ def watch(now: dt.datetime, dry: bool = False) -> dict:
         if dry:
             acted = f"would open a session through {app}: {why}"
         else:
-            got = open_session(run, cell, brief(run, cell, q, qfrom, now, True), app)
+            got = open_session(run, cell, brief(run, cell, q, qfrom, now, True), app, pick)
+            if pick and app != door_of(pick):         # never another model in silence
+                why += f" — not on the model chosen for Live ({key_of(pick)}): its door did not hold a session"
             st.setdefault("opened", []).append({"run": run["key"], "slot": cell["n"], "at": stamp(now), "via": app,
+                                                **({"pick": key_of(pick)} if pick else {}),
                                                 **({"id": got["id"]} if got["ok"] else {"failed": got["said"]})})
+            for t in st["opened"][:-40]:              # trimmed away: still remembered as this guard's (DGO-4347)
+                if t.get("id"):
+                    remember(st, "ran", t["id"], now, run=t.get("run", ""), slot=t.get("slot", ""))
             st["opened"] = st["opened"][-40:]
             if got["ok"]:
+                remember(st, "ran", got["id"], now, run=run["key"], slot=cell["n"])
                 ses = {"app": app, "id": got["id"], "since": stamp(now), "how": "opened", "run": run["key"],
-                       **({"queued": True} if got["queued"] else {})}
+                       **({"pick": key_of(pick)} if pick else {}), **({"queued": True} if got["queued"] else {})}
                 unheard = busy = 0
                 try:                                  # the run's start claimed: the clock's hook never opens a second
                     fd = os.open(mark, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
@@ -537,6 +770,8 @@ def watch(now: dt.datetime, dry: bool = False) -> dict:
             if oid in seen:                           # one session behind two entries (its start's, its drop's)
                 continue
             seen.add(oid)
+            if oid != t["id"] and not str(oid).startswith("pending-"):   # what a promise of this guard's became
+                remember(st, "ran", oid, now, run=t.get("run", run["key"]), was=t["id"])
             if oid == ses["id"]:                      # a start that became this run's manager: nothing to stand down
                 t["released"] = stamp(now)
                 continue
@@ -556,11 +791,24 @@ def watch(now: dt.datetime, dry: bool = False) -> dict:
                     for x in st.get("opened", []):    # every entry of that session: its start's and its drop's
                         if x.get("run") == run["key"] and x.get("id") in (t["id"], oid):
                             x["released"] = stamp(now)
+                    for sid in {t["id"], oid}:        # never woken to go on (DGO-4347)
+                        remember(st, "let_go", sid, now, run=run["key"], slot=t.get("slot", ""),
+                                 why="told to stand down: another session is the run's manager")
                 log(run, now, f"{other['id'][:18]} started beside the manager {ses['id'][:18]}: told to stand down "
                               f"({'delivered' if ok2 else 'NOT delivered, try ' + str(t['down_tries'])}) "
                               "(scripts/azaria-live.py, DGO-4099)")
             elif other["state"] in ("failed", "gone"):
-                t["released"] = stamp(now)
+                # a promise of the door's line read failed or gone may start all the same: 12-24 04:10 one was released
+                # on one such read and began at 04:14 beside the manager, never told (DGO-4147) — a promise is let go
+                # on its LOST_READS-th such read in a row; a session's own id read gone is gone
+                t["lost"] = t.get("lost", 0) + 1
+                if not str(t["id"]).startswith("pending-") or t["lost"] >= LOST_READS:
+                    t["released"] = stamp(now)
+                    remember(st, "let_go", t["id"], now, run=run["key"], slot=t.get("slot", ""),
+                             why=f"its start was read {other['state']}")
+            elif other["state"] in ("queued", "starting"):
+                t.pop("lost", None)                   # in the door's line again: not in a row any more (a door that
+                #                                       did not answer, «unknown», says nothing of it: the second reader)
     ok_now = bool(fresh) and state["state"] in ("running", "idle", "waiting") and not acted
     # `kind`: what the screen says in the office's language; `did` is the log's own line
     verdict.update(session=ses.get("id", ""), app=ses.get("app", ""), session_state=state["state"], ok=ok_now,
@@ -573,11 +821,18 @@ def watch(now: dt.datetime, dry: bool = False) -> dict:
         elif last.get("slot") != cell["n"] or bool(last.get("ok")) != verdict["ok"] or last.get("did"):
             log(run, now, f"slot {cell['n']} {said}: {cell['file']}" + (f" written {fresh}" if fresh else "")
                           + (f", {ses['id'][:18]} {state['state']}" if ses.get("id") else "") + " (scripts/azaria-live.py)")
+        # who wrote in the slots this look saw (DGO-4128): read before the state is loaded for the save
+        wrote = writers(run, i, ses, json.loads(ses0).get("id", ""), since, now) if verdict["ok"] else {}
         # the save is the guard's own fields only, onto the state as it is NOW: a switch pressed off, or a session set,
         # while this tick spent minutes in the doors is never written back over (the second reader, DGO-4099)
         cur = load()
         mine = {"last": verdict, "unheard": {"id": ses.get("id", ""), "n": unheard, "busy": busy}}
-        for k in ("nudges", "opened", "refused", "dropped"):
+        if wrote:                                     # one run's map (≤ 100 slots): the run before's goes with its key
+            had = cur.get("held")
+            had = had.get(run["key"]) if isinstance(had, dict) else None
+            mine["held"] = {run["key"]: {**wrote.get("before", {}), **(had if isinstance(had, dict) else {}),
+                                         **wrote.get("now", {})}}
+        for k in ("nudges", "opened", "refused", "dropped", "ran", "let_go", "choice"):
             if k in st:
                 mine[k] = st[k]
         if json.dumps(cur.get("session") or {}, sort_keys=True) == ses0:
@@ -607,11 +862,70 @@ def status(now: dt.datetime) -> dict:
     cells = grade(run, now) if run["duty"] == "shabbat" else []
     out["cells"] = cells
     out["count"] = {k: sum(1 for c in cells if c["state"] == k) for k in ("worked", "thin", "empty", "now", "future")}
+    try:                                              # the screen's reading: a fault in it never costs the status
+        more = reading(st, run, now, cells, q)
+        if "now" in more:
+            out["now"].update(more.pop("now"))
+        out.update(more)
+    except Exception as e:                            # noqa: BLE001
+        out["reading_failed"] = f"{type(e).__name__}: {e}"[:200]
     try:
         lines = (run["notes"] / LOG).read_text(encoding="utf-8").splitlines()
         out["log"] = lines[-8:]
     except OSError:
         out["log"] = []
+    return out
+
+
+def kept(st: dict) -> list:
+    """The run's manager while Live is on — its id and the promise it began as: never let go (DGO-4347)."""
+    ses = st.get("session") or {}
+    return sorted({ses.get("id"), ses.get("from")} - {None, ""}) if st.get("on") else []
+
+
+def retired(st: dict | None = None, now: dt.datetime | None = None) -> dict:
+    """{session id: why} of the sessions Azaria Live let go — the Claude app's waker (apps/bina-claude/wake-cut.py)
+    leaves each of them, so none goes on with a slot that is over (DGO-4347).
+
+    On 2026-12-26 at 20:00 the account's week reset, and the waker woke 15 sessions of the 12-24 run, each told to
+    «continue your item»: every one of them had been replaced and told to stand down on 12-25 03:35–08:25, and the
+    owner had switched Live off at 11:10. Let go means:
+      * replaced for never hearing its slot, told to stand down, or a start read lost (`let_go`, kept KEEP_DAYS; and
+        what `dropped` and `opened` still hold of a replacement). Not `released` alone: a start is marked released
+        also when it becomes the manager (the second reader);
+      * a session this guard opened (`ran`, and `opened`) for a run other than the one the clock is in now. Switched
+        off, the clock is in no daily run any more: the owner's switch ends them; a Shabbat goes on without Live, and
+        a manager Live opened for it is still that Shabbat's (the second reader).
+    Never the run's manager while Live is on (`kept`, which the waker also keeps out of what a promise became), and
+    never one this guard only adopted or was given."""
+    st = load() if st is None else st
+    on = bool(st.get("on"))
+    keep = kept(st)
+    run = run_now(now or dt.datetime.now(TZ))
+    current = run["key"] if run["duty"] == "shabbat" else None
+    out = {}
+
+    def add(sid, why):
+        if sid and str(sid) not in keep:
+            out.setdefault(str(sid), why)
+    for sid, rec in (st.get("let_go") or {}).items():
+        if isinstance(rec, dict):
+            add(sid, f"{rec.get('why') or 'let go'} ({rec.get('run', '')} run, slot {rec.get('slot', '')}, "
+                     f"{rec.get('at', '')})")
+    for run, ids in (st.get("dropped") or {}).items():
+        for sid in ids if isinstance(ids, list) else []:
+            add(sid, f"replaced for never hearing its slot ({run} run)")
+    opened = [t for t in st.get("opened") or [] if isinstance(t, dict) and t.get("id")]
+    for t in opened:
+        if t.get("dropped") or t.get("dropped_at"):
+            add(t["id"], f"replaced for never hearing its slot ({t.get('run', '')} run, slot {t.get('slot', '')})")
+    ran = [(sid, rec.get("run", "")) for sid, rec in (st.get("ran") or {}).items() if isinstance(rec, dict)]
+    for sid, of in ran + [(t["id"], t.get("run", "")) for t in opened]:
+        if of != current:
+            add(sid, f"opened by the {of} run, which is over")
+    if not on:
+        off = f"Azaria Live switched off at {st.get('off_since') or st.get('since') or '?'} by {st.get('by') or '?'}"
+        out = {k: f"{v}; {off}" for k, v in out.items()}
     return out
 
 
@@ -646,12 +960,23 @@ def main(argv: list[str]) -> int:
                           by=os.environ.get("DGO_LIVE_BY", ""))
         elif verb == "off":
             got = turn_off(now, by=os.environ.get("DGO_LIVE_BY", ""))
+        elif verb == "session" and rest[:1] == ["release"]:
+            got = release_session(rest[1] if len(rest) > 1 else "", now)
         elif verb == "session":
             got = set_session(*(rest + ["", ""])[:2], now)
+        elif verb == "new-args":                      # scripts/shabbat-on-start.sh: Live's manager opens on its model
+            pick = choice(load()) if load().get("on") else {}
+            print("\n".join([door_of(pick), *new_args(door_of(pick), pick)]) if pick else "")
+            return 0
         elif verb == "watch":
             held = one_guard()
             got = (watch(now, dry="--dry" in rest) if held is not False
                    else {"live": "on", "busy": "another guard is watching this tick"})
+        elif verb == "retired":
+            st = load()
+            if not st and STATE.is_file() and STATE.stat().st_size:   # an answer of «none» would wake them all
+                raise ValueError(f"{STATE} cannot be read")
+            got = {"live": bool(st.get("on")), "retired": retired(st, now), "kept": kept(st)}
         elif verb == "status":
             got = status(now)
             if "--json" not in rest:

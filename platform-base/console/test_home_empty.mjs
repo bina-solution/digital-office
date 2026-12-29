@@ -55,7 +55,7 @@ if (missing.length) {
 }
 
 // `REGISTRY` is the read's own record: the card is drawn from it, so the test sets it the way refreshModules does.
-const card = (REGISTRY) => new Function("REGISTRY", "esc", `${parts.emptyRegistryCard}\nreturn emptyRegistryCard();`)(REGISTRY, (s) => String(s));
+const card = (REGISTRY) => new Function("REGISTRY", "esc", "t", `${parts.emptyRegistryCard}\nreturn emptyRegistryCard();`)(REGISTRY, (s) => String(s), (he) => he);
 // `t` is shell-lang.js's (loaded before app.js): the Hebrew words, as an office that is not English reads them
 const body = (REGISTRY, kinds = [], offices = []) => new Function(
   "REGISTRY", "kinds", "offices", "esc", "homeSection", "officeCard", "t",

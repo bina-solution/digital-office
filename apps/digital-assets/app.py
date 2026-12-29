@@ -25,19 +25,20 @@ import re
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Response,
-                               StreamingResponse)
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 import blueprints
 import brand_fields
 import clients
+import english
 import files
 import posting
 import propagate
 import store
 import webengine
+from words import JSONResponse
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("digital-assets")
@@ -51,7 +52,7 @@ TEXT_KINDS = {"text", "richtext", "link", "handle", "list", "price-list", "hours
               "phone", "email", "color", "palette"}
 INBOX = "media.inbox"
 
-app = FastAPI(title=SERVICE, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title=SERVICE, docs_url=None, redoc_url=None, openapi_url=None, default_response_class=JSONResponse)
 import gallery  # noqa: E402 — the Drive-backed gallery (gallery.py), before the catch-all routes
 app.include_router(gallery.router)
 
@@ -77,7 +78,7 @@ def _actor(request: Request, body: dict | None = None) -> str:
 
 
 def _label(s: dict | None) -> str:
-    return ((s or {}).get("label") or {}).get("he") or (s or {}).get("key") or ""
+    return english.name((s or {}).get("label"), (s or {}).get("key") or "")
 
 
 # ── health and the platform-service contract ─────────────────────────────────────────────────────
@@ -193,7 +194,7 @@ async def api_slots(section: str = "", q: str = ""):
         out = [_slot_view(s, actives, counts) for s in store.list_slots(section or None)]
         if q:
             ql = q.strip().lower()
-            out = [s for s in out if ql in s["key"].lower() or ql in _label(s).lower()]
+            out = [s for s in out if ql in s["key"].lower() or any(ql in (x or "").lower() for x in (s.get("label") or {}).values())]
         return {"slots": out}
     return await run_in_threadpool(work)
 
@@ -417,7 +418,7 @@ def _pub_view(p: dict) -> dict:
     ch = store.get_channel(p["channel_id"])
     return {**p, "slot_label": _label(s),
             "channel_label": "המוצרים של הלשכה" if p["channel_id"] == "brand"
-            else (((ch or {}).get("label") or {}).get("he") or p["channel_id"]),
+            else english.name((ch or {}).get("label"), p["channel_id"]),
             "field_label": propagate.FIELD_HE.get(p.get("field") or "", "")}
 
 
@@ -441,7 +442,8 @@ def _ensure_inbox() -> None:
     if not store.get_slot(INBOX):
         store.upsert_slot({"key": INBOX, "section": "media", "grp": "inbox", "kind": "set",
                            "label": {"he": "מדיה שטרם שובצה", "en": "Unfiled media"}, "ord": -1,
-                           "brief": {"he": "כל מה שנוצר או הועלה בלי משבצת — משם משבצים."}})
+                           "brief": {"he": "כל מה שנוצר או הועלה בלי משבצת — משם משבצים.",
+                                     "en": "Everything made or uploaded without a slot — it is placed from here."}})
 
 
 @app.get("/api/media")
@@ -529,7 +531,7 @@ async def api_channel_bind(cid: str, request: Request):
     ch = store.set_channel_binding(cid, body)
     if not ch:
         return _err("לא נמצא ערוץ כזה", 404)
-    store.event("channel", f"ערוץ {((ch.get('label') or {}).get('he')) or cid} עודכן", actor=_actor(request, body),
+    store.event("channel", f"ערוץ {english.name(ch.get('label'), cid)} עודכן", actor=_actor(request, body),
                 data={k: body.get(k) for k in ("account_id", "site_id", "lang", "enabled")})
     return ch
 
@@ -634,7 +636,7 @@ async def api_site_scan(request: Request):
             a = actives.get(m["key"])
             asset = store.get_asset(a["asset_id"]) if a else None
             m["active"] = (asset or {}).get("text") if asset and asset.get("text") is not None else (
-                "קובץ" if asset else None)
+                english.words("קובץ") if asset else None)
         return out
     return await run_in_threadpool(work)
 
@@ -667,7 +669,7 @@ def api_events():
             while True:
                 try:
                     ev = q.get(timeout=15)
-                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                    yield f"data: {json.dumps(english.answer(ev), ensure_ascii=False)}\n\n"
                 except queue.Empty:
                     yield ": keepalive\n\n"
         finally:

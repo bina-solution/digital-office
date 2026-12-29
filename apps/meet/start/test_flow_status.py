@@ -79,7 +79,7 @@ class OnePage(unittest.TestCase):
 class Captions(unittest.TestCase):
     def test_the_watchdogs_own_reason(self):
         rec = rec_of(capture={"captions": 0, "captions_live": {"on": False, "why": "cores", "cores": 2, "min_cores": 4, "mem_mb": 2232, "min_mb": 1536}})
-        self.assertEqual(server.captions_why(rec), ("cores", "לשרת המשרד יש 2 ליבות, וכתוביות חיות צריכות 4"))
+        self.assertEqual(server.captions_why(rec), ("cores", "לשרת הלשכה יש 2 ליבות, וכתוביות חיות צריכות 4"))
         rec = rec_of(capture={"captions_live": {"on": False, "why": "memory", "cores": 8, "min_cores": 4, "mem_mb": 900, "min_mb": 1536}})
         self.assertEqual(server.captions_why(rec)[1], "לשרת היו 900 MB פנויים, וכתוביות חיות צריכות 1536")
 
@@ -97,7 +97,7 @@ class Captions(unittest.TestCase):
         rec = rec_of(capture={"captions": 0, "captions_live": {"on": False, "why": "cores", "cores": 2, "min_cores": 4}})
         st = by_key(server.flow_stages("first", None, {"live": False, "words": 0}, rec, True, [], time.time()))
         self.assertEqual(st["captions"]["state"], "off")
-        self.assertEqual(st["captions"]["why"], "לשרת המשרד יש 2 ליבות, וכתוביות חיות צריכות 4")
+        self.assertEqual(st["captions"]["why"], "לשרת הלשכה יש 2 ליבות, וכתוביות חיות צריכות 4")
         st = by_key(server.flow_stages("first", None, {"live": False, "words": 812}, rec, True, [], time.time()))
         self.assertEqual((st["captions"]["state"], st["captions"]["detail"]), ("done", "812 מילים"))
 

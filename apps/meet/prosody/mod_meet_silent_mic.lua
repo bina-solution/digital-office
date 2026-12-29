@@ -71,27 +71,29 @@ local TICK = 5;
 local RING = (os.getenv("MEET_SILENT_MIC_RING") or "0") == "1";
 local REPEAT = tonumber(os.getenv("MEET_SILENT_MIC_REPEAT_SECONDS") or "") or 600;
 
-local SENDER = "פגישות לשכה";
+local lang = module:require "meet_language";
+local said, OR = lang.said, lang.OR;
+local SENDER = "פגישות לשכה" .. OR .. "DGO Meetings";
 -- 3. heard, then silent
 local GONE = "⚠️ הקול שלך לא מגיע לפגישה — המיקרופון לא מושתק, אבל כבר %d שניות לא מגיע ממנו שום קול.";
 local GONE_RECORDED = "⚠️ הקול שלך לא מגיע לפגישה ולא להקלטה — המיקרופון לא מושתק, אבל כבר %d שניות לא מגיע ממנו שום קול.";
 local HOW = " באנדרואיד זה קורה כשההתראות של יישום Jitsi כבויות ועוברים ליישום אחר: חזור ל-Jitsi, הפעל לו התראות (הגדרות ← אפליקציות ← Jitsi Meet ← התראות), צא מהפגישה והיכנס שוב."
-    .. " · ⚠️ Your voice stopped reaching the meeting %d s ago although the microphone is not muted. On Android: return to Jitsi, allow its notifications (Settings → Apps → Jitsi Meet → Notifications), leave and rejoin.";
-local BACK = "✅ הקול שלך מגיע שוב לפגישה. · ✅ Your voice reaches the meeting again.";
-local OTHERS = "⚠️ הקול של %s לא מגיע לפגישה כבר %d שניות, אף שהמיקרופון לא מושתק — כדאי לומר ל-%s בקול. · ⚠️ %s's voice has not reached the meeting for %d s although the microphone is not muted — say so aloud.";
-local OTHERS_BACK = "✅ הקול של %s מגיע שוב לפגישה. · ✅ %s's voice reaches the meeting again.";
+    .. OR .. "⚠️ Your voice stopped reaching the meeting %d s ago although the microphone is not muted. On Android: return to Jitsi, allow its notifications (Settings → Apps → Jitsi Meet → Notifications), leave and rejoin.";
+local BACK = "✅ הקול שלך מגיע שוב לפגישה." .. OR .. "✅ Your voice reaches the meeting again.";
+local OTHERS = "⚠️ הקול של %s לא מגיע לפגישה כבר %d שניות, אף שהמיקרופון לא מושתק — כדאי לומר ל-%s בקול." .. OR .. "⚠️ %s's voice has not reached the meeting for %d s although the microphone is not muted — say so aloud.";
+local OTHERS_BACK = "✅ הקול של %s מגיע שוב לפגישה." .. OR .. "✅ %s's voice reaches the meeting again.";
 -- 1. no microphone track — the fix is the browser's permission (or the device)
 local FIX = " התיקון: לחצו על סמל המנעול 🔒 בשורת הכתובת ← מיקרופון ← אפשר, ואז רעננו את העמוד (בטלפון: הגדרות ← אפליקציות ← Jitsi Meet ← הרשאות ← מיקרופון).";
 local FIX_EN = " Fix: click the lock icon 🔒 in the address bar → Microphone → Allow, then reload (on a phone: Settings → Apps → Jitsi Meet → Permissions → Microphone).";
 local NO_MIC = "🎤 אין לך מיקרופון פעיל בפגישה — הדפדפן לא נתן גישה למיקרופון (או שאין מכשיר שמע), והקול שלך לא מגיע לפגישה%s." .. FIX
-    .. " · 🎤 You have no working microphone in this meeting — the browser gave no microphone access (or there is no audio device): your voice is not reaching the meeting%s." .. FIX_EN;
-local OTHERS_NO_MIC = "⚠️ ל-%s אין מיקרופון פעיל (אין הרשאה בדפדפן, או אין מכשיר שמע) — הקול שלו/ה לא מגיע לפגישה%s. כדאי לומר זאת בקול. · ⚠️ %s has no working microphone (no browser permission, or no audio device) — their voice is not reaching the meeting%s. Say so aloud.";
+    .. OR .. "🎤 You have no working microphone in this meeting — the browser gave no microphone access (or there is no audio device): your voice is not reaching the meeting%s." .. FIX_EN;
+local OTHERS_NO_MIC = "⚠️ ל-%s אין מיקרופון פעיל (אין הרשאה בדפדפן, או אין מכשיר שמע) — הקול שלו/ה לא מגיע לפגישה%s. כדאי לומר זאת בקול." .. OR .. "⚠️ %s has no working microphone (no browser permission, or no audio device) — their voice is not reaching the meeting%s. Say so aloud.";
 -- 2. unmuted, never heard
 local NEVER_HEARD = "⚠️ הקול שלך לא מגיע לפגישה%s — המיקרופון מסומן כפתוח, אבל מאז ההצטרפות (%d שניות) לא הגיע ממנו שום קול. בדקו: סמל המנעול 🔒 בשורת הכתובת ← מיקרופון ← אפשר; בהגדרות ← התקנים שנבחר המיקרופון הנכון; ואז רעננו."
-    .. " · ⚠️ Your voice is not reaching the meeting%s — the microphone shows as on, but no audio has arrived since you joined (%d s). Check: the lock icon 🔒 in the address bar → Microphone → Allow; Settings → Devices → the right microphone; then reload.";
-local OTHERS_NEVER = "⚠️ הקול של %s לא מגיע לפגישה%s — המיקרופון מסומן כפתוח, אבל שום קול לא הגיע ממנו מאז ההצטרפות (%d שניות). כדאי לומר ל-%s בקול. · ⚠️ %s's voice is not reaching the meeting%s — the microphone shows as on but no audio has arrived since joining (%d s). Say so aloud.";
-local FIRST = "✅ הקול שלך מגיע לפגישה. · ✅ Your voice reaches the meeting.";
-local OTHERS_FIRST = "✅ הקול של %s מגיע עכשיו לפגישה. · ✅ %s's voice now reaches the meeting.";
+    .. OR .. "⚠️ Your voice is not reaching the meeting%s — the microphone shows as on, but no audio has arrived since you joined (%d s). Check: the lock icon 🔒 in the address bar → Microphone → Allow; Settings → Devices → the right microphone; then reload.";
+local OTHERS_NEVER = "⚠️ הקול של %s לא מגיע לפגישה%s — המיקרופון מסומן כפתוח, אבל שום קול לא הגיע ממנו מאז ההצטרפות (%d שניות). כדאי לומר ל-%s בקול." .. OR .. "⚠️ %s's voice is not reaching the meeting%s — the microphone shows as on but no audio has arrived since joining (%d s). Say so aloud.";
+local FIRST = "✅ הקול שלך מגיע לפגישה." .. OR .. "✅ Your voice reaches the meeting.";
+local OTHERS_FIRST = "✅ הקול של %s מגיע עכשיו לפגישה." .. OR .. "✅ %s's voice now reaches the meeting.";
 
 -- The room a conference of the bridge is, on whichever MUC of this server holds it (the main one, or
 -- the breakout rooms' component).
@@ -134,8 +136,8 @@ end
 local function tell(room, occupant, message, quiet)
     for real_jid in occupant:each_session() do
         local msg = st.message({ from = room.jid, to = real_jid, type = "groupchat" })
-            :tag("body"):text(message):up()
-            :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text(SENDER):up();
+            :tag("body"):text(said(message, room)):up()
+            :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text(said(SENDER, room)):up();
         if quiet then
             msg:tag("delay", { xmlns = "urn:xmpp:delay", from = room.jid, stamp = datetime.datetime() }):up();
         end
@@ -148,10 +150,10 @@ local function person(occupant)
 end
 
 -- The name the others see for this person (their presence's nick), or a plain word.
-local function name_of(occupant)
+local function name_of(room, occupant)
     local presence = occupant:get_presence();
     local nick = presence and presence:get_child_text("nick", "http://jabber.org/protocol/nick");
-    return (nick and nick ~= "") and nick or "משתתף";
+    return (nick and nick ~= "") and nick or said("משתתף" .. OR .. "Participant", room);
 end
 
 local function tell_others(room, occupant, message)
@@ -194,7 +196,7 @@ local function check(room, rates, connected, now)
             -- their media is up: the bridge says ICE connected, or their audio arrives (which it cannot without)
             if endpoint and (connected[endpoint] or (pps and pps > 0)) then s.connected = s.connected or now; end
             local mic, raw = microphone(occupant);
-            local name = name_of(occupant);
+            local name = name_of(room, occupant);
             -- Heard means audio, not the handful of packets a track sends as it is unmuted (measured
             -- 2026-10-26: a microphone fed digital silence counted as "heard" for one round and was
             -- then judged by the 20-s rule instead of the 10-s one): speech-rate packets in one

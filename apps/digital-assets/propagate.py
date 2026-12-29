@@ -24,6 +24,7 @@ import time
 
 import brand_fields
 import clients
+import english
 import files
 import store
 import webengine
@@ -101,7 +102,7 @@ def plan(slot_key: str, asset_id: str | None = None) -> dict:
         ch = channels.get(cid)
         if not ch:
             continue
-        label = (ch.get("label") or {}).get("he") or cid
+        label = english.name(ch.get("label"), cid)
         base = {"channel": cid, "channel_label": label, "kind": ch["kind"], "field": field or "",
                 "field_label": FIELD_HE.get(field or "", "")}
         if not ch.get("enabled"):
@@ -119,7 +120,7 @@ def plan(slot_key: str, asset_id: str | None = None) -> dict:
             cover = _specific_cover(slot, cid, field, actives)
             if cover:
                 items.append({**base, "action": "skip",
-                              "why": f"מכוסה על ידי „{(cover.get('label') or {}).get('he', cover['key'])}”",
+                              "why": f"מכוסה על ידי „{english.name(cover.get('label'), cover['key'])}”",
                               "covered_by": cover["key"]})
                 continue
             if not ch.get("account_id"):
@@ -202,7 +203,7 @@ def publish(slot_key: str, asset_id: str, *, actor: str, choose: list[int] | Non
                                      result={"error": "השליחה נכשלה"})
     if any(it["action"] == "push" for _, it in rows):
         webengine.submit(f"watch:{rid}", _watch, {"run": rid},
-                         title=f"פרסום „{(slot.get('label') or {}).get('he', slot_key)}”",
+                         title=f"פרסום „{english.name(slot.get('label'), slot_key)}”",
                          invalidates=[f"slot:{slot_key}"])
     store.event("publish", f"הופעל פרסום ל-{len(rows)} ערוצים", slot_key=slot_key, actor=actor,
                 data={"run": rid, "asset": asset_id})

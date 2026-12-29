@@ -1,0 +1,55 @@
+# web-search — «חיפוש ברשת»: the DGO's own web search, one door every agent asks (DGO-4351).
+#
+# The owner, msg 8272: the office's web search must be open, free, need no API key, stay stable for years, and be fast.
+# It is SearXNG, the open-source metasearch engine (AGPL-3.0), run as is from its official image: it asks several engines
+# at once and answers in about a second, and when every engine refuses it says which and why (`unresponsive_engines`).
+# The engines and why each: settings.yml. Its callers, all over this network and none over a route:
+#   Azaria's harness   web_search, for every model it runs (apps/azaria/plugins/web-search-office)
+#   the MCP tool       web_search, for Claude and Azaria alike (apps/mcp/mcp.py, the bridge azaria-tools)
+#   the CLI            ./dgo web-search find "<words>"
+# No route and no tile: nothing outside the office reaches it, and a person searches through an agent.
+services:
+  web-search:
+    image: searxng/searxng:2026.12.26-34c191342@sha256:65fbc80818551d6709ec3e231a4c33fa10fa51102be750fae1cffa0f5d29103b
+    pull_policy: missing
+    container_name: web-search-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: web-search
+    restart: unless-stopped
+    # the secret signs nothing that outlives the process here (no limiter, no image proxy, no saved preferences), so it
+    # is made at each start and never written anywhere: no row in .env, nothing to leak
+    entrypoint:
+      - /bin/sh
+      - -c
+      - export SEARXNG_SECRET="$$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9)"; exec /usr/local/searxng/entrypoint.sh
+    environment:
+      # the settings file is mounted read-only: the entrypoint must not chown it
+      - FORCE_OWNERSHIP=false
+      # Wikimedia's User-Agent policy names a contact; SearXNG's wikipedia engine does not load without one
+      - SEARXNG_CONTACT_URL=https://${COMPANY_BASE_DOMAIN:-digital-office.co.il}
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          # measured 117 MiB after a round of searches (one Granian worker); a search is ~1 s of network waits and
+          # ~0.24 s of CPU (parsing seven engines' pages: 1.2 s of cpuacct for five searches, 2026-12-27) — a 0.25 cap
+          # would stretch each search to its CPU time over the cap
+          cpus: '0.5'
+          memory: 256M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

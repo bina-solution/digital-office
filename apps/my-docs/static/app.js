@@ -23,8 +23,10 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 // הגדרת העסק» over a working office. What was not read is said once, by the office's notice, with the way to ask
 // again; what is on the screen stays as it was.
 let UNREAD = null;
+const AHEAD = {};                       // a read asked for before the screen that needs it: start()
 const read = async (p) => {
-  const r = await api(p).catch(binaNoAnswer);
+  const asked = AHEAD[p]; delete AHEAD[p];
+  const r = await (asked || api(p).catch(binaNoAnswer));
   const d = r.ok ? await r.json().catch(() => null) : null;
   if (d === null && !(UNREAD && UNREAD.isConnected))
     UNREAD = binaTell('הנתונים לא נטענו', 'bad', { more: binaSaid(r.status), stay: true, act: ['נסה שוב', start] });
@@ -73,7 +75,7 @@ const EVENT_HE = { create: 'נוצר', update: 'עודכן', issue: 'הופק', 
 const SIG_HE = { secured: 'חתימה מאובטחת', certified: 'חתימה מאושרת' };
 // …and the system a history was imported from, where the import writes it — «morning · <file>», «… (morning)» —
 // and nowhere else: an address or a name holding the word stays as it is (DGO-2042; the trail read «import · morning ·
-// 40001.pdf», and a first cut drew «person58@example.com» as «office@מורנינג.co»). The file after it keeps its own
+// 40001.pdf», and a first cut drew «person60@example.com» as «office@מורנינג.co»). The file after it keeps its own
 // direction, all of it (U+2068…U+2069): in the Hebrew line «40001.pdf» was drawn «pdf.40001»
 const SOURCE_HE = { morning: 'מורנינג' };
 const FSI = String.fromCharCode(0x2068), PDI = String.fromCharCode(0x2069);
@@ -603,11 +605,12 @@ const MONTHS_HE = ['ינו', 'פבר', 'מרץ', 'אפר', 'מאי', 'יונ', '
 /** EVERY document of the ledger, page by page. The list and the dashboard read the newest 500 and said nothing of the
  *  rest — past them, the year's income was wrong and older documents gone from the list and its search (the code
  *  audit, B; an imported history passes 500). Null when a page does not come: never a part read as the whole. */
+const docsPage = off => '/documents?limit=500&offset=' + off;
 let DOCS_CAP = 20000, _capSaid = null;
 async function readAllDocs() {
   const all = [], seen = new Set();
   for (let off = 0; off < DOCS_CAP; off += 500) {
-    const page = await read('/documents?limit=500&offset=' + off);
+    const page = await read(docsPage(off));
     if (!page) return null;
     // a document written between two pages moves every row down one, and the row at a page's edge came again: the
     // dashboard counted it twice (the second reader; the ledger orders a tie by id since, so the pages are one order)
@@ -1933,6 +1936,9 @@ api('/me').then(r => r.json()).then(u => { $('#userBox').innerHTML = `מחובר
 
 // (a function of its own, not one run in place: the notice's «נסה שוב» starts the screen again)
 async function start() {
+  // the documents are asked for beside the business, not after it: from the owner's phone each wait is 0.3-0.4 s, and
+  // the page stood without its numbers for both (DGO-2989)
+  if (['dash', 'docs'].includes(filter.view || 'dash')) AHEAD[docsPage(0)] = api(docsPage(0)).catch(binaNoAnswer);
   const biz = await loadBiz();
   if (biz && !biz.onboarded) { openOnboarding(); }
   show(filter.view || 'dash');

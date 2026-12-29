@@ -116,7 +116,8 @@ class Version(unittest.TestCase):
 
     def test_the_repository_it_follows_by_name_never_its_address(self):
         self.assertEqual(version.fact(self.repo)["origin"], "")
-        for url, want in (("https://x-access-token:REDACTED",
+        # in two strings: whole, the public export reads a token there, blanks it to the end, and the copy's test is red
+        for url, want in (("https://x-access-token:" "SECRET" "@github.com/bina-solution/digital-office.git",
                            "bina-solution/digital-office"),
                           ("http://git:8978/bina-solution/digital-office", "bina-solution/digital-office"),
                           ("git@github.com:bina-solution/digital-office.git", "bina-solution/digital-office")):

@@ -85,7 +85,8 @@ android {
             // kept as built: dgo is built stripped (-s -w), and the engine's QEMU and libraries were edited by
             // patchelf, which a strip after it is known to break — whether AGP strips depends on an NDK found
             // (the unpacker too: with an x86_64 build an NDK is installed, and AGP would strip the arm64 one — patchelf'd)
-            keepDebugSymbols += ['**/libdgo.so', '**/libforward-auth.so', '**/libqemu-system-aarch64.so', '**/libdgoq-*.so', '**/libzstd-cli.so']
+            keepDebugSymbols += ['**/libdgo.so', '**/libforward-auth.so', '**/libqemu-system-aarch64.so', '**/libdgoq-*.so', '**/libzstd-cli.so',
+                                 '**/libpython*.so', '**/lib*_python.so']
         }
     }
 

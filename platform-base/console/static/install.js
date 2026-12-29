@@ -145,18 +145,29 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 const API = "/a/app-management/api";
 const TERMS_VERSION = "2026-10-09.1";
 const AI_APP = "azaria";           // the one app checked by default: "get to work with AI very fast"
-const ANIMALS = [["elephant", "פיל"], ["deer", "צבי"], ["eagle", "נשר"]];
-const HUES = [["olive", "זית"], ["lime", "ליים"], ["sky", "שמיים"], ["plum", "שזיף"], ["violet", "סגול"], ["muted", "אפור"]];
+const ANIMALS = [["elephant", "פיל", "Elephant"], ["deer", "צבי", "Deer"], ["eagle", "נשר", "Eagle"]];
+const HUES = [["olive", "זית", "Olive"], ["lime", "ליים", "Lime"], ["sky", "שמיים", "Sky"], ["plum", "שזיף", "Plum"], ["violet", "סגול", "Violet"], ["muted", "אפור", "Grey"]];
 const JOB_POLL_MS = 3000, JOB_MAX_MS = 15 * 60 * 1000;
 
 const st = {
   step: 0, terms: false, termsAt: "", name: "", animal: "elephant", hue: "muted",
+  lang: "he", langs: null, langError: "", langBusy: false, langAsked: false,
   apps: null, appsError: "", chosen: new Set(), installing: false, done: false, error: "", results: {},
 };
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => (s == null ? "" : String(s)).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const utc = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+// ── the office's language, chosen here before anything else is read (DGO-3804) ────────────────────
+// ONE language for the office: the write is the control plane's own (/api/language → reconcile.py `lang`,
+// the console's door to it), and this wizard draws itself in it — he reads the terms he is asked to accept.
+const T = (he, en) => (st.lang === "en" ? en : he);
+const dirOf = (code) => (code === "en" ? "ltr" : "rtl");
+function setDocLang(code) {
+  const root = document.documentElement;
+  root.lang = code || "he";
+  root.dir = dirOf(code || "he");
+}
 function icon(name) {
   const inner = BINA_ICONS[name] || BINA_ICONS.app;
   return '<svg class="ic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + "</svg>";
@@ -168,7 +179,22 @@ async function said(r) {
 }
 
 // ── the steps ────────────────────────────────────────────────────────────────────────────────────
-const TERMS = `
+function terms() {
+  if (st.lang === "en") return `
+<h3>1. What the DGO is</h3>
+<p>The DGO is software installed on your computer that runs business applications — documents, mail, automations and an AI agent — inside your DGO, on your machine.</p>
+<h3>2. Your data</h3>
+<p>Your data stays on the computer where the DGO is installed. The DGO sends no data anywhere unless you connect an account or an outside service yourself (a mail account, for example), and then under that service's own terms.</p>
+<h3>3. Applications and components</h3>
+<p>Every application you choose to install is downloaded and run as it is. Open-source components the DGO uses are under their own licences. You are responsible for what you run in the DGO and for whom you give access to it.</p>
+<h3>4. Updates</h3>
+<p>The DGO may update itself and the applications installed in it to fix and improve them. An update does not change your data and does not install an application you did not choose.</p>
+<h3>5. Warranty</h3>
+<p>The software is provided as it is. There is no warranty that it fits any purpose or runs without interruption, and no warranty for damage caused by using it, as far as the law allows.</p>
+<h3>6. Privacy</h3>
+<p>The DGO collects no information about you and sends none to its developers. System logs stay on your computer only.</p>
+<p class="sub">Terms version: ${TERMS_VERSION}</p>`;
+  return `
 <h3>1. מהי הלשכה הדיגיטלית</h3>
 <p>הלשכה הדיגיטלית היא תוכנה שמותקנת על המחשב שלכם ומריצה יישומים עסקיים — מסמכים, דואר, אוטומציות וסוכן בינה מלאכותית — בתוך הלשכה שלכם, על המכונה שלכם.</p>
 <h3>2. הנתונים שלכם</h3>
@@ -182,82 +208,119 @@ const TERMS = `
 <h3>6. פרטיות</h3>
 <p>הלשכה אינה אוספת מידע עליכם ואינה שולחת מידע למפתחיה. יומני המערכת נשמרים במחשב שלכם בלבד.</p>
 <p class="sub">גרסת התנאים: ${TERMS_VERSION}</p>`;
+}
 
 function view(step) {
   if (step === 0) return `
-<h2>ברוכים הבאים ללשכה הדיגיטלית</h2>
-<p>הלשכה מותקנת על המחשב הזה. בשלבים הבאים תאשרו את תנאי השימוש, תיתנו ללשכה שם וסימן, ותבחרו אילו יישומים להתקין.</p>
-<p class="sub">שום דבר לא מותקן בלי בחירה שלכם. אפשר לשנות כל בחירה לפני לחיצה על «התקנה», ולהוסיף יישומים אחר כך ממסך היישומים.</p>`;
-  if (step === 1) return `
-<h2>תנאי שימוש</h2>
-<div class="terms" id="terms">${TERMS}</div>
-<label class="check"><input type="checkbox" id="accept" ${st.terms ? "checked" : ""}/> קראתי ואני מקבל/ת את תנאי השימוש</label>`;
+<h2>${T("ברוכים הבאים ללשכה הדיגיטלית", "Welcome to your DGO")}</h2>
+<p>${T("הלשכה מותקנת על המחשב הזה. בשלבים הבאים תבחרו את השפה, תאשרו את תנאי השימוש, תיתנו ללשכה שם וסימן, ותבחרו אילו יישומים להתקין.",
+      "The DGO is installed on this computer. In the next steps you choose the language, accept the terms of use, give the DGO a name and a mark, and choose which applications to install.")}</p>
+<p class="sub">${T("שום דבר לא מותקן בלי בחירה שלכם. אפשר לשנות כל בחירה לפני לחיצה על «התקנה», ולהוסיף יישומים אחר כך ממסך היישומים.",
+      "Nothing is installed without your choice. Every choice can be changed before pressing «Install», and applications can be added later from the apps screen.")}</p>`;
+  if (step === 1) return langView();
   if (step === 2) return `
-<h2>הלשכה הזאת</h2>
-<p class="sub">כשכמה לשכות מקושרות, כל יישום נושא את הסימן של הלשכה שלו — חיה וצבע — כדי שיֵדעו ממבט אחד של מי הוא.</p>
-<div class="field"><label for="oname">שם הלשכה</label><input type="text" id="oname" maxlength="60" placeholder="למשל: דפוס כהן" value="${esc(st.name)}"/></div>
-<div class="field"><label>חיה</label><div class="picks" id="animals">${ANIMALS.map(([id, he]) =>
-    `<button type="button" class="pick" data-animal="${id}" aria-pressed="${st.animal === id}">${icon(id)}<span>${he}</span></button>`).join("")}</div></div>
-<div class="field"><label>צבע</label><div class="picks" id="hues">${HUES.map(([id, he]) =>
-    `<button type="button" class="pick" data-hue="${id}" aria-pressed="${st.hue === id}" style="--pick-hue:var(--${id})"><span class="swatch"></span><span>${he}</span></button>`).join("")}</div></div>
-<div class="mark-row"><span class="mark" style="--pick-hue:var(--${st.hue})">${icon(st.animal)}</span><span class="sub">כך תיראה הלשכה אצל לשכה מקושרת</span></div>`;
-  if (step === 3) return appsView();
-  if (step === 4) return installView();
+<h2>${T("תנאי שימוש", "Terms of use")}</h2>
+<div class="terms" id="terms">${terms()}</div>
+<label class="check"><input type="checkbox" id="accept" ${st.terms ? "checked" : ""}/> ${T("קראתי ואני מקבל/ת את תנאי השימוש", "I have read and accept the terms of use")}</label>`;
+  if (step === 3) return `
+<h2>${T("הלשכה הזאת", "This DGO")}</h2>
+<p class="sub">${T("כשכמה לשכות מקושרות, כל יישום נושא את הסימן של הלשכה שלו — חיה וצבע — כדי שיֵדעו ממבט אחד של מי הוא.",
+      "When several DGOs are linked, every application carries its own DGO's mark — an animal and a colour — so it is clear at a glance whose it is.")}</p>
+<div class="field"><label for="oname">${T("שם הלשכה", "DGO name")}</label><input type="text" id="oname" maxlength="60" placeholder="${T("למשל: דפוס כהן", "e.g. Cohen Print")}" value="${esc(st.name)}"/></div>
+<div class="field"><label>${T("חיה", "Animal")}</label><div class="picks" id="animals">${ANIMALS.map(([id, he, en]) =>
+    `<button type="button" class="pick" data-animal="${id}" aria-pressed="${st.animal === id}">${icon(id)}<span>${st.lang === "en" ? en : he}</span></button>`).join("")}</div></div>
+<div class="field"><label>${T("צבע", "Colour")}</label><div class="picks" id="hues">${HUES.map(([id, he, en]) =>
+    `<button type="button" class="pick" data-hue="${id}" aria-pressed="${st.hue === id}" style="--pick-hue:var(--${id})"><span class="swatch"></span><span>${st.lang === "en" ? en : he}</span></button>`).join("")}</div></div>
+<div class="mark-row"><span class="mark" style="--pick-hue:var(--${st.hue})">${icon(st.animal)}</span><span class="sub">${T("כך תיראה הלשכה אצל לשכה מקושרת", "This is how the DGO looks at a linked DGO")}</span></div>`;
+  if (step === 4) return appsView();
+  if (step === 5) return installView();
   return "";
 }
 
+// the language step (DGO-3804): the office's ONE language, from the document /api/language answers —
+// the list is the office's own (`available`), never a second vocabulary kept here.
+function langView() {
+  const head = `<h2>${T("שפה", "Language")}</h2>`;
+  if (!st.langs) return head + `<p class="sub">${T("טוען את השפות…", "Loading the languages…")}</p>`;
+  return head + `
+<p class="sub">${T("כל הלשכה מדברת בשפה אחת — המסכים, היישומים וההודעות שלה. אפשר להחליף אותה אחר כך בהגדרות.",
+      "The whole DGO speaks one language — its screens, its applications and its messages. It can be switched later in the settings.")}</p>
+<div class="picks" id="langs">${langsList()}</div>` +
+    (st.langError ? `<p class="bad" role="alert">${esc(st.langError)}</p>` : "");
+}
+function langsList() {
+  return (st.langs || []).map(l =>
+    `<button type="button" class="pick" data-lang="${esc(l.code)}" aria-pressed="${st.lang === l.code}" ${st.langBusy ? "disabled" : ""}>` +
+    `<span>${esc(st.lang === "en" ? (l.label_en || l.label) : (l.label || l.label_en))}</span></button>`).join("");
+}
+
 function appsView() {
-  if (st.appsError) return `<h2>יישומים</h2><p class="bad">${esc(st.appsError)}</p><button type="button" class="btn ghost sm" id="retryApps">נסו שוב</button>`;
-  if (!st.apps) return `<h2>יישומים</h2><p class="sub">טוען את רשימת היישומים…</p>`;
+  if (st.appsError) return `<h2>${T("יישומים", "Applications")}</h2><p class="bad">${esc(st.appsError)}</p><button type="button" class="btn ghost sm" id="retryApps">${T("נסו שוב", "Try again")}</button>`;
+  if (!st.apps) return `<h2>${T("יישומים", "Applications")}</h2><p class="sub">${T("טוען את רשימת היישומים…", "Loading the applications…")}</p>`;
   const rows = st.apps.map(a => {
     const had = a.installed || a.enabled;
     const on = had || st.chosen.has(a.id);
     return `<label class="app"><input type="checkbox" data-app="${esc(a.id)}" ${on ? "checked" : ""} ${had ? "disabled" : ""}/>` +
-      `<span><span class="name">${icon(a.icon)}${esc(a.name)}${had ? ' <span class="pill ok">כבר מותקן</span>' : ""}</span>` +
-      `<span class="sum">${esc(a.summary)}</span></span></label>`;
+      `<span><span class="name">${icon(a.icon)}${esc(st.lang === "en" && a.name_en ? a.name_en : a.name)}${had ? ` <span class="pill ok">${T("כבר מותקן", "already installed")}</span>` : ""}</span>` +
+      `<span class="sum">${esc(st.lang === "en" && a.summary_en ? a.summary_en : a.summary)}</span></span></label>`;
   }).join("");
-  return `<h2>אילו יישומים להתקין?</h2>
-<p class="sub">מסומן רק יישום הבינה — כדי להתחיל לעבוד עם AI מהר. השאר לבחירתכם, עכשיו או אחר כך. תלויות (למשל אוטומציות למסמכים נכנסים) מגיעות מעצמן.</p>
-<div class="apps">${rows || '<p class="sub">אין יישומים להתקנה בחבילה הזאת.</p>'}</div>
-<div class="count">נבחרו ${st.chosen.size} להתקנה</div>`;
+  return `<h2>${T("אילו יישומים להתקין?", "Which applications to install?")}</h2>
+<p class="sub">${T("מסומן רק יישום הבינה — כדי להתחיל לעבוד עם AI מהר. השאר לבחירתכם, עכשיו או אחר כך. תלויות (למשל אוטומציות למסמכים נכנסים) מגיעות מעצמן.",
+      "Only the AI application is ticked — to get to work with AI fast. The rest is your choice, now or later. Dependencies (for example automations for incoming documents) come by themselves.")}</p>
+<div class="apps">${rows || `<p class="sub">${T("אין יישומים להתקנה בחבילה הזאת.", "There are no applications to install in this bundle.")}</p>`}</div>
+<div class="count">${T(`נבחרו ${st.chosen.size} להתקנה`, `${st.chosen.size} chosen to install`)}</div>`;
 }
 
 function installView() {
   const ids = [...st.chosen];
   const rows = ids.map(id => {
     const a = st.apps.find(x => x.id === id) || { name: id, icon: "app" };
-    const r = st.results[id] || { st: "", text: "ממתין" };
-    return `<div class="app"><span class="st ${r.st}">${esc(r.text)}</span><span><span class="name">${icon(a.icon)}${esc(a.name)}</span></span></div>`;
+    const r = st.results[id] || { st: "", text: T("ממתין", "waiting") };
+    return `<div class="app"><span class="st ${r.st}">${esc(r.text)}</span><span><span class="name">${icon(a.icon)}${esc(st.lang === "en" && a.name_en ? a.name_en : a.name)}</span></span></div>`;
   }).join("");
   // an app that did not install is said in the heading, not under «ready» (DGO-2097, DGO-1984 line 15): the office is
   // up and the rest works, and the one row that failed says why below
   // an app the herd runs elsewhere is reached through the link, not missing: never counted here (the second reader)
   const failed = ids.filter(id => { const r = st.results[id] || {}; return r.st === "bad" && !r.herd; }).length;
-  if (st.done && failed) return `<h2>הלשכה הותקנה — ${failed === 1 ? "יישום אחד לא הותקן" : `${failed} יישומים לא הותקנו`}</h2><p>${esc(st.name || "הלשכה")} פועלת. מה שלא הותקן מסומן למטה עם הסיבה, ואפשר להתקין אותו שוב ממסך היישומים.</p><div class="apps">${rows}</div>`;
-  if (st.done) return `<h2>הלשכה מוכנה</h2><p>${esc(st.name || "הלשכה")} הותקנה. ${ids.length ? "היישומים שבחרתם:" : "לא נבחרו יישומים — אפשר להוסיף ממסך היישומים."}</p><div class="apps">${rows}</div>`;
-  if (st.error) return `<h2>ההתקנה לא הושלמה</h2><p class="bad">${esc(st.error)}</p><div class="apps">${rows}</div>`;
-  return `<h2>מתקינה…</h2><p class="sub">כל יישום מופעל בתורו. אפשר להשאיר את החלון פתוח; התקנה ארוכה ממשיכה גם אם נסגר.</p><div class="apps">${rows}</div>`;
+  const name = esc(st.name || T("הלשכה", "the DGO"));
+  if (st.done && failed) return `<h2>${T(`הלשכה הותקנה — ${failed === 1 ? "יישום אחד לא הותקן" : `${failed} יישומים לא הותקנו`}`, `The DGO is installed — ${failed === 1 ? "one application did not install" : `${failed} applications did not install`}`)}</h2><p>${T(`${name} פועלת. מה שלא הותקן מסומן למטה עם הסיבה, ואפשר להתקין אותו שוב ממסך היישומים.`, `${name} is running. What did not install is marked below with the reason, and can be installed again from the apps screen.`)}</p><div class="apps">${rows}</div>`;
+  if (st.done) return `<h2>${T("הלשכה מוכנה", "The DGO is ready")}</h2><p>${T(`${name} הותקנה. ${ids.length ? "היישומים שבחרתם:" : "לא נבחרו יישומים — אפשר להוסיף ממסך היישומים."}`, `${name} is installed. ${ids.length ? "The applications you chose:" : "No applications were chosen — they can be added from the apps screen."}`)}</p><div class="apps">${rows}</div>`;
+  if (st.error) return `<h2>${T("ההתקנה לא הושלמה", "The installation did not finish")}</h2><p class="bad">${esc(st.error)}</p><div class="apps">${rows}</div>`;
+  return `<h2>${T("מתקינה…", "Installing…")}</h2><p class="sub">${T("כל יישום מופעל בתורו. אפשר להשאיר את החלון פתוח; התקנה ארוכה ממשיכה גם אם נסגר.", "Each application is switched on in turn. You can leave the window open; a long installation goes on even if it is closed.")}</p><div class="apps">${rows}</div>`;
 }
 
 // ── drawing ──────────────────────────────────────────────────────────────────────────────────────
 function render() {
+  const names = [T("ברוכים הבאים", "Welcome"), T("שפה", "Language"), T("תנאי שימוש", "Terms of use"),
+    T("הלשכה", "The DGO"), T("יישומים", "Apps"), T("התקנה", "Install")];
   document.querySelectorAll("#steps li").forEach(li => {
     const n = Number(li.dataset.step);
+    if (names[n]) li.textContent = names[n];
     li.classList.toggle("on", n === st.step);
     li.classList.toggle("done", n < st.step);
   });
+  setDocLang(st.lang);
+  // …and the page around the steps: the tab's name, the brand line, the steps' own label
+  document.title = T("התקנת הלשכה הדיגיטלית", "Set up your DGO");
+  $("#steps").setAttribute("aria-label", T("שלבי ההתקנה", "Installation steps"));
+  const brand = document.querySelector(".brand-text");
+  if (brand) brand.innerHTML = `<b>${T("הלשכה הדיגיטלית", "Digital Office")}</b><small>${T("התקנה ראשונה", "First setup")}</small>`;
   $("#view").innerHTML = view(st.step);
+  // the language is /api/language's document, asked once at the first draw: a DGO already set to English greets in it
+  if (!st.langs && !st.langAsked) { st.langAsked = true; setTimeout(loadLangs, 0); }
   const back = $("#back"), next = $("#next"), note = $("#note");
   back.hidden = st.step === 0 || st.installing || st.done;
+  back.textContent = T("הקודם", "Back");
   note.textContent = ""; note.className = "wiz-note";
-  if (st.step === 1) { next.textContent = "הבא"; next.disabled = !st.terms; if (!st.terms) note.textContent = "סמנו שקראתם את התנאים כדי להמשיך"; }
-  else if (st.step === 2) { next.textContent = "הבא"; next.disabled = false; }
-  else if (st.step === 3) { next.textContent = st.chosen.size ? `התקנה (${st.chosen.size})` : "המשך בלי יישומים"; next.disabled = !st.apps; }
-  else if (st.step === 4) {
-    if (st.done) { next.textContent = "אל הלשכה"; next.disabled = false; }
-    else if (st.error) { next.textContent = "נסו שוב"; next.disabled = false; back.hidden = false; }
-    else { next.textContent = "מתקינה…"; next.disabled = true; }
-  } else { next.textContent = "הבא"; next.disabled = false; }
+  if (st.step === 1) { next.textContent = T("הבא", "Next"); next.disabled = !st.lang || st.langBusy; }
+  else if (st.step === 2) { next.textContent = T("הבא", "Next"); next.disabled = !st.terms; if (!st.terms) note.textContent = T("סמנו שקראתם את התנאים כדי להמשיך", "Tick that you have read the terms to continue"); }
+  else if (st.step === 3) { next.textContent = T("הבא", "Next"); next.disabled = false; }
+  else if (st.step === 4) { next.textContent = st.chosen.size ? T(`התקנה (${st.chosen.size})`, `Install (${st.chosen.size})`) : T("המשך בלי יישומים", "Continue without applications"); next.disabled = !st.apps; }
+  else if (st.step === 5) {
+    if (st.done) { next.textContent = T("אל הלשכה", "To the DGO"); next.disabled = false; }
+    else if (st.error) { next.textContent = T("נסו שוב", "Try again"); next.disabled = false; back.hidden = false; }
+    else { next.textContent = T("מתקינה…", "Installing…"); next.disabled = true; }
+  } else { next.textContent = T("הבא", "Next"); next.disabled = false; }
   wire();
 }
 
@@ -266,21 +329,52 @@ function wire() {
   if (accept) accept.onchange = () => { st.terms = accept.checked; if (st.terms) st.termsAt = utc(); render(); };
   const oname = $("#oname");
   if (oname) oname.oninput = () => { st.name = oname.value; };
+  document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { setLang(b.dataset.lang); });
   document.querySelectorAll("[data-animal]").forEach(b => b.onclick = () => { st.animal = b.dataset.animal; render(); });
   document.querySelectorAll("[data-hue]").forEach(b => b.onclick = () => { st.hue = b.dataset.hue; render(); });
   document.querySelectorAll("[data-app]").forEach(c => c.onchange = () => {
     if (c.checked) st.chosen.add(c.dataset.app); else st.chosen.delete(c.dataset.app);
-    $(".count").textContent = `נבחרו ${st.chosen.size} להתקנה`;
-    $("#next").textContent = st.chosen.size ? `התקנה (${st.chosen.size})` : "המשך בלי יישומים";
+    $(".count").textContent = T(`נבחרו ${st.chosen.size} להתקנה`, `${st.chosen.size} chosen to install`);
+    $("#next").textContent = st.chosen.size ? T(`התקנה (${st.chosen.size})`, `Install (${st.chosen.size})`) : T("המשך בלי יישומים", "Continue without applications");
   });
   const retry = $("#retryApps");
   if (retry) retry.onclick = () => { st.appsError = ""; st.apps = null; render(); loadApps(); };
 }
 
+// the office's language: the list is /api/language's own document, the write the same door's POST.
+async function loadLangs() {
+  try {
+    const r = await fetch("/api/language", { cache: "no-store" });
+    if (!r.ok) throw new Error(String(r.status));
+    const d = await r.json();
+    st.langs = (d && Array.isArray(d.available)) ? d.available : [];
+    if (d && typeof d.active === "string" && d.active) { st.lang = d.active; setDocLang(d.active); }
+  } catch (e) {
+    st.langError = T("רשימת השפות לא נטענה.", "The list of languages did not load.");
+  }
+  render();
+}
+
+async function setLang(code) {
+  if (st.langBusy || !code || code === st.lang) { render(); return; }
+  st.langBusy = true; st.langError = ""; render();
+  let r = null;
+  try {
+    r = await fetch("/api/language", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: code }) });
+  } catch (e) { r = null; }
+  const body = r ? await r.json().catch(() => null) : null;
+  if (r && r.ok && !(body && body.ok === false)) {
+    st.lang = code; setDocLang(code);
+  } else {
+    st.langError = T("השפה לא נשמרה: ", "The language was not saved: ") + ((body && (body.error || body.message)) || binaSaid(r ? r.status : 0));
+  }
+  st.langBusy = false; render();
+}
+
 async function loadApps() {
   let r;
-  try { r = await fetch(API + "/apps"); } catch (e) { st.appsError = "מסך היישומים אינו זמין כרגע."; render(); return; }
-  if (!r.ok) { st.appsError = "רשימת היישומים לא נטענה: " + await said(r); render(); return; }
+  try { r = await fetch(API + "/apps"); } catch (e) { st.appsError = T("מסך היישומים אינו זמין כרגע.", "The applications screen is not available right now."); render(); return; }
+  if (!r.ok) { st.appsError = T("רשימת היישומים לא נטענה: ", "The list of applications did not load: ") + await said(r); render(); return; }
   const d = await r.json().catch(() => null);
   const apps = (d && Array.isArray(d.apps)) ? d.apps : [];
   // what a person may choose: the installable layer — never the core (it IS the office) and never a
@@ -300,25 +394,25 @@ async function followJob(id) {
     const r = await fetch(API + "/apps/" + encodeURIComponent(id) + "/job").catch(() => null);
     if (!r) continue;
     const body = await r.json().catch(() => ({}));
-    if (r.status === 202) { st.results[id] = { st: "", text: "מתקינה… " + esc(body.step || "") }; render(); continue; }
+    if (r.status === 202) { st.results[id] = { st: "", text: T("מתקינה… ", "Installing… ") + esc(body.step || "") }; render(); continue; }
     return { ok: r.ok && body.ok !== false, body };
   }
-  return { ok: false, body: { error: "ההתקנה עדיין רצה ברקע — בדקו במסך היישומים" } };
+  return { ok: false, body: { error: T("ההתקנה עדיין רצה ברקע — בדקו במסך היישומים", "The installation is still running in the background — check the applications screen") } };
 }
 
 async function install() {
-  st.step = 4; st.installing = true; st.error = ""; st.results = {}; render();
+  st.step = 5; st.installing = true; st.error = ""; st.results = {}; render();
   const record = {
-    name: st.name.trim() || "הלשכה הדיגיטלית", animal: st.animal, hue: st.hue,
+    name: st.name.trim() || T("הלשכה הדיגיטלית", "The Digital Office"), animal: st.animal, hue: st.hue,
     terms_version: TERMS_VERSION, terms_accepted_at: st.termsAt || utc(), installed_at: utc(),
   };
   let r;
   try {
     r = await fetch(API + "/office", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(record) });
   } catch (e) { r = null; }
-  if (!r || !r.ok) { st.error = "רישום הלשכה נכשל: " + (r ? await said(r) : "אין תשובה מהמערכת"); st.installing = false; render(); return; }
+  if (!r || !r.ok) { st.error = T("רישום הלשכה נכשל: ", "Recording the DGO failed: ") + (r ? await said(r) : T("אין תשובה מהמערכת", "no answer from the system")); st.installing = false; render(); return; }
   for (const id of st.chosen) {
-    st.results[id] = { st: "", text: "מתקינה…" }; render();
+    st.results[id] = { st: "", text: T("מתקינה…", "Installing…") }; render();
     let e, body = {};
     try {
       e = await fetch(API + "/apps/" + encodeURIComponent(id) + "/enable", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
@@ -328,8 +422,8 @@ async function install() {
     if (e && e.status === 202) { const f = await followJob(id); ok = f.ok; body = f.body; }
     // an app the herd runs on another office (DGO-579) is said in the office's words, with where it runs
     const herd = e && e.status === 409 && body && body.herd;
-    st.results[id] = ok ? { st: "ok", text: "הותקן" }
-      : herd ? { st: "bad", herd: true, text: `בעדר הוא רץ ב-${herd.label || herd.home} ומגיע לכאן דרך הקישור — עותק שני מפעילים ממסך היישומים` }
+    st.results[id] = ok ? { st: "ok", text: T("הותקן", "installed") }
+      : herd ? { st: "bad", herd: true, text: T(`בעדר הוא רץ ב-${herd.label || herd.home} ומגיע לכאן דרך הקישור — עותק שני מפעילים ממסך היישומים`, `It runs in the herd at ${herd.label || herd.home} and is reached here through the link — a second copy is switched on from the applications screen`) }
       : { st: "bad", text: (body && body.error) || binaSaid(e ? e.status : 0) };
     render();
   }
@@ -338,9 +432,9 @@ async function install() {
 
 // ── the two buttons ──────────────────────────────────────────────────────────────────────────────
 $("#next").onclick = () => {
-  if (st.step === 1 && !st.terms) return;
-  if (st.step === 3) { install(); return; }
-  if (st.step === 4) {
+  if (st.step === 2 && !st.terms) return;
+  if (st.step === 4) { install(); return; }
+  if (st.step === 5) {
     if (st.done) {
       // The shell is served at "/" now that the record carries installed_at — but from "/" a change
       // of hash alone is NOT a navigation (measured 2026-10-09: the wizard simply stayed), so the
@@ -351,7 +445,7 @@ $("#next").onclick = () => {
     return;
   }
   st.step += 1; render();
-  if (st.step === 3 && !st.apps && !st.appsError) loadApps();
+  if (st.step === 4 && !st.apps && !st.appsError) loadApps();
 };
 $("#back").onclick = () => { if (st.step > 0 && !st.installing) { st.step -= 1; render(); } };
 

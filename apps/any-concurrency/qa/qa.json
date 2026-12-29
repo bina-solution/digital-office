@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {"run": "test_app_names.py", "he": "כל יישום נקרא בשם המוכר שלו"},
+    {"run": "test_edge_status.py", "he": "בקשה שממתינה לא נראית כתקלה"},
+    {"run": "test_flow_source.py", "he": "הפעולות של כל יישום מופיעות בציר הזמן"},
+    {"run": "test_follow_alive.py", "he": "יישום שקט לא נראה מושבת"},
+    {"run": "test_hud_counts.mjs", "he": "«רץ עכשיו» סופר רק מה שבאמת רץ"},
+    {"run": "test_idle_pace.py", "he": "המסך נח כשאף אחד לא מסתכל"},
+    {"run": "test_linked_flow.py", "he": "גם לשכה מקושרת מופיעה בציר הזמן"},
+    {"run": "test_redact.py", "he": "סוד לא מופיע בציר הזמן"},
+    {"run": "test_versions.py", "he": "רואים איזו גרסה רצה בכל לשכה"}
+  ]
+}

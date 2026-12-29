@@ -414,6 +414,8 @@ class Pictures(unittest.TestCase):
         self.assertEqual(out[4 * (y0 * w + x0 + 1):4 * (y0 * w + x0 + 1) + 3], bytes((200, 30, 10)))  # its colour kept
 
     def test_a_real_render_reads(self):
+        if not os.path.isdir(os.path.join(BRAND, "png")) and not os.path.exists(FIXTURE):
+            self.skipTest("logo.py's renders are not in this copy (the public one holds them back): nothing to read")
         with open(FIXTURE, "rb") as fh:
             w, h, px = look.png_rgba(fh.read())
         self.assertEqual((w, h), (1024, 1024))

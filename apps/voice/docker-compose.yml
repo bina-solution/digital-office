@@ -1,0 +1,59 @@
+# voice — «קול», the DGO's voice (DGO-3809, the owner's msg 6179): everything that speaks, speaks through it, as
+# everything that hears goes through «שמע» (apps/hear). Local first: BlueTTS on the CPU, Hebrew and English.
+#
+# It holds nothing: no volume, no words and no audio kept. No route and no tile yet: its screen goes through «עיצוב».
+services:
+  voice:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: voice-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: voice
+    restart: unless-stopped
+    environment:
+    - LOG_LEVEL=${VOICE_LOG_LEVEL:-INFO}
+    - VOICE_DEFAULT=${VOICE_DEFAULT:-daniel}
+    # the first sentence's steps, and every later one's: 5 is the model's own. 2 is quicker, and was
+    # heard with wrong words in it (AGENT.md, DGO-3809)
+    - VOICE_FIRST_STEPS=${VOICE_FIRST_STEPS:-5}
+    - VOICE_STEPS=${VOICE_STEPS:-5}
+    # The model is about 1 GB in memory, so it is held only while somebody talks: released after ten idle minutes, and
+    # loaded again by the next text or by POST /warm. 0 keeps it for good — only where that gigabyte is free.
+    - VOICE_IDLE_UNLOAD_SECONDS=${VOICE_IDLE_UNLOAD_SECONDS:-600}
+    - VOICE_MAX_CHARS=${VOICE_MAX_CHARS:-20000}
+    - VOICE_MAX_ACTIVE=${VOICE_MAX_ACTIVE:-4}
+    # ONNX Runtime counts the machine's cores, not the container's: more threads than the cap only wait for each other
+    - ORT_NUM_THREADS=${VOICE_THREADS:-2}
+    # every answer is one bar on the event stream (flow.v1): `dgo:flow:voice`
+    - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    volumes:
+    # the office's ONE flow.v1 publisher — the platform's file, never a copy of it here
+    - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    networks:
+    - traefik-network
+    security_opt:
+    - no-new-privileges:true
+    healthcheck:
+      # 200 while the model is released too: an idle voice is a healthy one
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 8 r <&3; [[ $$r == HTTP/1.?' 200 '* ]]"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 20s
+    # no swap: a model paged out answers slower than one loaded again, and past its limit it is killed alone
+    memswap_limit: ${VOICE_MEM:-1536M}
+    deploy:
+      resources:
+        limits:
+          cpus: ${VOICE_CPUS:-1.5}
+          # the measured peak is about 1.1 GB, loading and a 13-second sentence included (AGENT.md, «What it costs»)
+          memory: ${VOICE_MEM:-1536M}
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

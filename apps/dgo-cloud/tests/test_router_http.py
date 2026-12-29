@@ -15,6 +15,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -117,17 +118,87 @@ class TestRouterHTTP(unittest.TestCase):
         return self.srv.store.one("SELECT * FROM usage ORDER BY id DESC LIMIT 1")
 
     def test_1_deepseek_plain_on_its_own_path(self):
-        st, body = self.call("/chat/completions", {"model": "deepseek-chat", "messages": [{"role": "user",
-                                                                                          "content": "hi"}]})
+        st, body = self.call("/chat/completions", {"model": "deepseek-flash", "messages": [{"role": "user",
+                                                                                           "content": "hi"}]})
         self.assertEqual(st, 200)
         self.assertEqual(json.loads(body)["choices"][0]["message"]["content"], "hi")
-        path, headers, _ = SEEN[-1]
+        path, headers, sent = SEEN[-1]
+        self.assertEqual(sent["max_tokens"], 8192)                               # what is held is also the cap
         self.assertEqual(path, "/chat/completions")
         self.assertEqual(headers["Authorization"], "Bearer sk-up-deepseek")      # the client's key never goes up
         u = self.usage()
         self.assertEqual((u["in_tokens"], u["out_tokens"], u["cached_tokens"]), (2000, 300, 1000))
-        # 1000 × 0.28 + 1000 × 0.028 + 300 × 0.42 = $0.000434 → × 3.75 × 1.1 = ₪0.00179 → 1 agora (rounded up)
+        # at peak 1000 × 0.30 + 1000 × 0.006 + 300 × 1.20 = $0.000666 → × 3.75 × 1.1 = ₪0.00275 → 1 agora (rounded up)
         self.assertEqual(u["cost"], 1)
+
+    def test_1b_the_cap_that_was_held_is_the_cap_that_goes_up(self):
+        hi = [{"role": "user", "content": "hi"}]
+        self.call("/v1/chat/completions", {"model": "deepseek-flash", "messages": hi, "max_completion_tokens": 10,
+                                           "max_tokens": 380000})                # DeepSeek reads max_tokens alone
+        self.assertEqual({k: v for k, v in SEEN[-1][2].items() if "max" in k}, {"max_tokens": 10})
+        self.call("/v1/chat/completions", {"model": "gpt-5-mini", "messages": hi, "max_tokens": 20})
+        self.assertEqual({k: v for k, v in SEEN[-1][2].items() if "max" in k}, {"max_completion_tokens": 20})
+        n = len(SEEN)                                       # eight answers of 100,000 tokens are held as eight: too much
+        st, _ = self.call("/v1/chat/completions", {"model": "gpt-5", "messages": hi, "max_tokens": 100000, "n": 8})
+        self.assertEqual((st, len(SEEN)), (402, n))
+
+    def test_1bb_fields_a_client_sends_wrong_or_empty(self):
+        hi = [{"role": "user", "content": "hi"}]
+        for bad in (0, -1, "many", float("inf")):
+            st, _ = self.call("/v1/chat/completions", {"model": "deepseek-flash", "messages": hi, "max_tokens": bad})
+            self.assertEqual(st, 400, bad)
+        st, _ = self.call("/v1/chat/completions", {"model": "gpt-5-mini", "messages": hi, "stream": True,
+                                                   "stream_options": None, "max_tokens": None})
+        self.assertEqual((st, SEEN[-1][2]["stream_options"]), (200, {"include_usage": True}))
+
+    def test_1bc_the_vaults_keys_reach_the_router(self):
+        """The whole path: app.json blanks the router's names, the vault leases each connection by the catalog's name
+        (platform-base/connections app.py `export_env`), and the router finds a key for every provider."""
+        import re
+        import router
+        root = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+        with open(os.path.join(root, "apps", "dgo-cloud", "app.json"), encoding="utf-8") as f:
+            app = json.load(f)
+        catalog = {}
+        folder = os.path.join(root, "platform-base", "connections", "providers")
+        for n in sorted(os.listdir(folder)):
+            if n.endswith(".yaml"):
+                with open(os.path.join(folder, n), encoding="utf-8") as f:
+                    for row in re.split(r"(?m)^- id: ", f.read())[1:]:
+                        env = re.search(r"(?m)^  env: (\S+)", row)
+                        catalog[row.split()[0]] = env and env.group(1)
+        env = dict.fromkeys(app["broker"]["blank_env"], "")
+        env.update({catalog[c["id"]]: "sk-" + c["id"] for c in app["connections"]})
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual({p: self.srv.router.upstream_key(p) for p in router.UPSTREAM},
+                             {p: f"sk-{p}-key" for p in router.UPSTREAM})
+        with mock.patch.dict(os.environ, {**env, "OPENAI_API_KEY": "sk-your-openai-key",
+                                          "ANTHROPIC_API_KEY": "sk-ant-your-key"}):
+            self.assertEqual({m["owned_by"] for m in self.srv.router.models()["data"]}, {"deepseek"})
+
+    def test_1bd_a_picture_is_not_held_as_text(self):
+        import router
+        pic, text = "A" * 1_000_000, "B" * 1_000_000
+        shapes = ([{"type": "image_url", "image_url": {"url": "data:image/png;base64," + pic}}],
+                  [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": pic}}],
+                  [{"type": "tool_result", "content": [{"type": "image", "source": {"type": "base64", "data": pic}}]}])
+        for content in shapes:
+            req = {"messages": [{"role": "user", "content": content}]}
+            self.assertLess(router.text_bytes(req, json.dumps(req).encode()), router.IMAGE_TOKENS * 3 + 500)
+        for content in (text, [{"type": "text", "text": text}], [{"type": "image_url", "image_url": {"url": text}}]):
+            req = {"messages": [{"role": "user", "content": content}]}
+            self.assertGreater(router.text_bytes(req, json.dumps(req).encode()), 1_000_000)
+        for odd in ({}, {"messages": None}, {"messages": ["x", {"content": None}, {"content": ["x", {"type": "image"}]}]}):
+            self.assertEqual(router.text_bytes(odd, b"x" * 9), 9)
+
+    def test_1c_deepseeks_off_peak_hours_cost_half(self):
+        import calendar
+        import router
+        at = lambda *t: calendar.timegm((2026, 12, *t, 0, 0))  # noqa: E731
+        row = {"in": 0.3, "cached": 0.006, "out": 1.2, "offpeak": 0.5}
+        self.assertEqual([router.price_at(row, at(*t))["out"] for t in ((28, 0), (28, 1), (28, 4), (28, 6), (28, 10), (27, 7))],
+                         [0.6, 1.2, 0.6, 1.2, 0.6, 0.6])                         # 28.12.2026 is a Monday, the 27th a Sunday
+        self.assertEqual(router.price_at({"in": 1, "out": 2}, at(28, 0))["out"], 2)
 
     def test_2_openai_stream_through_the_front_path(self):
         st, body = self.call("/llm/v1/chat/completions", {"model": "gpt-5-mini", "stream": True,
@@ -175,11 +246,36 @@ class TestRouterHTTP(unittest.TestCase):
     def test_5_refusals(self):
         st, body = self.call("/v1/chat/completions", {"model": "no-such-model", "messages": []})
         self.assertEqual(st, 404)
-        st, body = self.call("/v1/chat/completions", {"model": "deepseek-chat", "messages": []}, key="dk_wrong")
+        st, body = self.call("/v1/chat/completions", {"model": "deepseek-flash", "messages": []}, key="dk_wrong")
         self.assertEqual(st, 401)
         req = urllib.request.Request(self.url + "/v1/models", headers={"Host": "dgo-llm.example.test"})
         models = json.load(urllib.request.urlopen(req, timeout=5))
         self.assertIn("claude-opus-5-5", [m["id"] for m in models["data"]])
+        flash = next(m for m in models["data"] if m["id"] == "deepseek-flash")   # what an office's agent reads (DGO-4390)
+        self.assertEqual((flash["context_length"], flash["top_provider"], flash["architecture"]["input_modalities"]),
+                         (1000000, {"max_completion_tokens": 384000}, ["text", "image"]))
+        self.assertEqual(flash["reasoning"], {"supported_efforts": ["low", "high", "max"]})
+        self.assertAlmostEqual(float(flash["pricing"]["completion"]) * 1e6, 1.2 * 1.1)          # what a buyer pays
+
+    def test_5a_our_own_account_refused_is_our_fault_and_free(self):
+        class Refuses(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(int(self.server.code))
+                self.end_headers()
+                self.wfile.write(b'{"error":{"message":"Your api key: ****241a is invalid"}}')
+        up, url = serve(Refuses)
+        before = self.usage()
+        with mock.patch.dict(os.environ, {"ROUTER_DEEPSEEK_URL": url}):
+            for up.code in (401, 402):
+                st, body = self.call("/v1/chat/completions", {"model": "deepseek-flash", "messages": []})
+                self.assertEqual(st, 503)
+                self.assertNotIn("241a", body)
+        up.shutdown()
+        self.assertEqual((self.usage(), self.srv.router._held[self.aid]), (before, 0))
 
     def test_5b_a_client_that_hangs_up_mid_stream_is_still_metered(self):
         body = json.dumps({"model": "gpt-5-nano", "stream": True, "messages": [{"role": "user", "content": "hi"}]})

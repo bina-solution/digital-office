@@ -18,7 +18,7 @@ Turn it on from the apps screen, which goes all the way, or from the command lin
 
 ## It only reads
 
-Its sources: n8n's database (read only), its queue and its event log, the edge router's log, the container engine's events, logs that apps declare, time bars that apps serve (for example «INDOX», Plane, «Bina» and «Security»), bars sent to it, and every app's [event stream](/en/apps/redis). It does not stop, start or delete anything. To act on what you see, go to the app responsible for it.
+Its sources: n8n's database (read only), its queue and its event log, the edge router's log, the container engine's events, logs that apps declare, time bars that apps serve (for example «INDOX», Plane, «Azaria» and «Security»), bars sent to it, and every app's [event stream](/en/apps/redis). It does not stop, start or delete anything. To act on what you see, go to the app responsible for it.
 
 ## From the command line
 

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#: state — what the catalog holds, as `<name> <value>` lines for a data move's before/after (counts only, no text)
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+running "product-${DN}" || exit 0
+dcx exec -T product python /app/cli.py state

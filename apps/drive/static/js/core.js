@@ -271,7 +271,9 @@
     return body || {};
   }
   const contentUrl = (id, dl) => BASE + scoped("api/file/" + encodeURIComponent(id) + "/content" + (dl ? "?dl=1" : ""));
-  const thumbUrl = (it, s) => BASE + scoped("api/file/" + encodeURIComponent(it.id) + "/thumb?s=" + (s || 256) + "&v=" + String(it.md5 || it.size || "").slice(0, 8));
+  // a file's content can be replaced under its id: what is kept in the browser is asked for with the content's mark
+  const contentMark = (it) => "v=" + String(it.md5 || it.size || "").slice(0, 8);
+  const thumbUrl = (it, s) => BASE + scoped("api/file/" + encodeURIComponent(it.id) + "/thumb?s=" + (s || 256) + "&" + contentMark(it));
 
   /* notices and questions are the office's own (bina-ask.js, stamped into app.js): the page's own
      dialog, never the browser's — `confirm()` is not a question this office asks */
@@ -290,6 +292,6 @@
     h, render, html, Fragment, hooks, L, ic, P,
     fmtSize, fmtWhen, fmtMonth, fmtDur, asDate, splitName, systemName, shownName,
     state, set, useStore, localGet, localSet,
-    BASE, parse, go, setUrl, pathOf, api, scoped, contentUrl, thumbUrl, tell, ask, copyText, count, sawBuild, NewVersion,
+    BASE, parse, go, setUrl, pathOf, api, scoped, contentUrl, contentMark, thumbUrl, tell, ask, copyText, count, sawBuild, NewVersion,
   };
 })();

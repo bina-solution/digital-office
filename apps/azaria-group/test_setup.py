@@ -658,6 +658,23 @@ class ConnectionTestTests(unittest.TestCase):
         self.assertNotIn("getUpdates", [m for m, _ in self.calls], "the relay is the bot's one reader")
         self.assertNotIn(TOKEN, json.dumps(out, ensure_ascii=False))
 
+    def test_an_english_dgo_reads_english_and_sends_english(self):
+        """DGO-3313: no Hebrew in the list, nor in the message its customers read in the group — every branch."""
+        was, server.release.lang = server.release.lang, lambda: "en"
+        self.addCleanup(setattr, server.release, "lang", was)
+        well = {"at": now_iso(3), "session": "local_1"}
+        self.answers["getChatMember"] = ({"status": "administrator"}, "")
+        outs = [self.run_test(relay=well), self.run_test(relay=dict(well, session="pending-1")), self.run_test()]
+        self.assertEqual([p["text"] for m, p in self.calls if m == "sendMessage"], [server.TEST_TEXT_EN] * 3)
+        self.answers["sendMessage"] = (None, "Telegram refused the request")
+        for where in ("member", "left"):
+            self.answers["getChatMember"] = ({"status": where}, "")
+            outs.append(self.run_test(relay=well))
+        server.bot_rows = lambda: []
+        outs.append(self.run_test())
+        said = " ".join(c["he"].replace("הלשכה של דוגמה", "") for o in outs for c in o["checks"])
+        self.assertNotRegex(said, "[\u0590-\u05ff]")
+
     def test_a_member_that_hears_only_mentions_and_a_refused_send_are_said(self):
         self.answers["getChatMember"] = ({"status": "member"}, "")
         self.answers["sendMessage"] = (None, "לבוט אין הרשאה לכתוב בקבוצה — מנהל הקבוצה נותן לו אותה")

@@ -1,0 +1,98 @@
+{
+  "id": "claude-code",
+  "title": {
+    "he": "קלוד קוד",
+    "en": "Claude Code"
+  },
+  "layer": 3,
+  "kind": "service",
+  "version": "0.1.0",
+  "people": "admins",
+  "page": "ai",
+  "summary": {
+    "he": "Claude Code הרשמי של Anthropic בתוך הלשכה, כספק של עזריה לצד «קלוד דסקטופ»: מתחברים פעם אחת לחשבון Claude במסך שלו, ועזריה עובד דרכו על המנוי — בלי מסך מרוחק, עם קבלות. מופע נוסף = חשבון Claude נוסף",
+    "en": "Anthropic's official Claude Code inside the DGO, as an app provider of Azaria beside «Claude Desktop»: sign in to a Claude account once on its screen, and Azaria works through it on that subscription — no remote screen, with receipts. Another instance is another Claude account"
+  },
+  "capabilities": [
+    {
+      "name": "claude-agent",
+      "type": "protocol",
+      "interface": "agent.v1",
+      "endpoint": "http://claude-code:3091",
+      "required_ops": [
+        "health",
+        "listSessions",
+        "createSession",
+        "getSession",
+        "sendMessage",
+        "listMessages"
+      ],
+      "token_readers": [
+        "azaria-group"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "identity",
+      "strength": "requires",
+      "after": true
+    }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "routing": [
+    {
+      "host": "claude-code",
+      "port": 8080,
+      "auth": "sso",
+      "service": "claude-code",
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "bot",
+        "embed": true,
+        "alias": "claude-code",
+        "id": "claude-code",
+        "clipboard": "read",
+        "name": "קלוד קוד",
+        "desc": "Claude Code הרשמי, ספק של עזריה — חיבור החשבון בכפתור אחד",
+        "order": 3,
+        "service": "claude-code",
+        "url": "http://claude-code:8080",
+        "url_env": "CLAUDE_CODE_BASE_URL"
+      },
+      "sso": {
+        "slug": "claude-code",
+        "display_name": "Claude Code",
+        "default_host": "claude-code.localhost",
+        "base_url_env": "CLAUDE_CODE_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://claude-code:8080/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/claude-code/home"
+    ],
+    "on_uninstall": "keep"
+  },
+  "resources": {
+    "cpus": "2",
+    "memory": "3g"
+  },
+  "multi_instance": true,
+  "recreate": "when-idle",
+  "agent_api_service": "claude-code",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 5
+  }
+}

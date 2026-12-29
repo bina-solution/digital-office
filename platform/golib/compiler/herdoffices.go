@@ -12,10 +12,14 @@ import (
 var (
 	herdName    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 	wgPublicKey = regexp.MustCompile(`^[A-Za-z0-9+/]{43}=$`)
+	// CLIENT_DOOR: a client's link door — an office's doors are labels on its one address (link., console.)
+	clientDoor = regexp.MustCompile(`^https://link\.([a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+)/?$`)
+	herdTiers  = map[string]bool{"base": true, "extra": true, "other": true} // HERD_TIERS (DGO-4045)
 )
 
 // herdOffices is herd_offices() (DGO-1800): computers' registry of the herd — {"offices": {id: {"wg_public_key",
-// "aliases"}}, "keys": every office's key, sorted}. An office is the herd's by its WireGuard key, never by a name
+// "aliases", "tier"}}, "keys": every office's key, sorted, "consoles": {a client office's id or alias: its own
+// console's host, from its `clients:` line's door}} (DGO-4559). An office is the herd's by its WireGuard key, never by a name
 // (herd.yaml: a client's machine may be called `portable`). herd.yaml read as YAML, as safe_load reads it; a file
 // that cannot be read gives no office, and an office without a well-formed key is none of the herd's. A reader
 // gap (yamlish refusing what PyYAML reads) is said, not answered differently.
@@ -48,6 +52,11 @@ func herdOffices(repo string) (*yamlish.Map, error) {
 				entry := yamlish.NewMap()
 				entry.Set("wg_public_key", key)
 				entry.Set("aliases", named)
+				tier, _ := get(o, "tier").(string)
+				if !herdTiers[tier] {
+					tier = "other"
+				}
+				entry.Set("tier", tier)
 				out.Set(oid, entry)
 				keySet[key] = true
 			}
@@ -62,8 +71,37 @@ func herdOffices(repo string) (*yamlish.Map, error) {
 	for _, k := range keys {
 		flat = append(flat, k)
 	}
+	consoles := yamlish.NewMap()
+	if m, ok := doc.(*yamlish.Map); ok && err == nil {
+		if clients, ok := get(m, "clients").(*yamlish.Map); ok {
+			for _, cid := range clients.Keys() {
+				c, _ := get(clients, cid).(*yamlish.Map)
+				door, _ := get(c, "door").(string)
+				hit := clientDoor.FindStringSubmatch(door)
+				if _, isString := clients.TypedKey(cid).(string); c == nil || hit == nil || !isString {
+					continue
+				}
+				names := []any{cid}
+				if list, ok := get(c, "aliases").([]any); ok {
+					names = append(names, list...)
+				}
+				for _, n := range names {
+					s, ok := n.(string)
+					if !ok || !herdName.MatchString(s) {
+						continue
+					}
+					_, ours := out.Get(s)
+					if _, said := consoles.Get(s); ours || said {
+						continue
+					}
+					consoles.Set(s, "console."+hit[1])
+				}
+			}
+		}
+	}
 	res := yamlish.NewMap()
 	res.Set("offices", out)
 	res.Set("keys", flat)
+	res.Set("consoles", consoles)
 	return res, nil
 }

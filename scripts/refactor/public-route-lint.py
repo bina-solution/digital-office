@@ -311,6 +311,12 @@ def self_test():
         got = L.judge(L.from_files(d, yaml.safe_load), [], sso_on=True)
         check("live: a file that defines `authentik` itself (traefik keeps the first) — authentik@file is no sign-in",
               "peer" in [r["name"] for r in got["open"]])
+        pathlib.Path(d, "00-a.yaml").write_text("http:\n  middlewares:\n    authentik-asks:\n      headers:\n"
+                                                "        customRequestHeaders: {X-authentik-username: akadmin}\n",
+                                                encoding="utf-8")
+        got = L.judge(L.from_files(d, yaml.safe_load), [], sso_on=True)
+        check("live: …and so is a file that defines the part of it that asks, `authentik-asks`",
+              "peer" in [r["name"] for r in got["open"]])
     check("live: a nested || without a Host proves nothing",
           L.provable_hosts("(Host(`meet.o`) || PathPrefix(`/`)) && Method(`GET`)") is None
           and L.provable_hosts("((Host(`a`) || Host(`b`))) && PathPrefix(`/p`)") == ["a", "b"])

@@ -673,7 +673,10 @@ def catalog_entries() -> list[dict[str, Any]]:
     path = _env("SPEECH_CATALOG", os.path.join(os.path.dirname(os.path.abspath(__file__)), "catalog.json"))
     try:
         with open(path, encoding="utf-8") as f:
-            return list(json.load(f).get("models") or [])
+            doc = json.load(f)
+        english = doc.get("en") or {}
+        # each entry with its own words in English beside it: the screen picks by the office's language (DGO-3313)
+        return [{**entry, "en": english.get(entry.get("id")) or {}} for entry in doc.get("models") or []]
     except (OSError, ValueError) as exc:
         LOG.warning("no model catalogue at %s: %s", path, exc)
         return []
@@ -728,7 +731,7 @@ class Choices:
         out: dict[str, str | None] = {}
         for role in ROLES:
             out[role] = chosen.get(role) or next(
-                (e.name for e in ENGINES.values() if e.entry and role in (e.entry.get("default_for") or [])), None)
+                (e.name for e in list(ENGINES.values()) if e.entry and role in (e.entry.get("default_for") or [])), None)
         return out
 
     def get(self, role: str) -> str | None:

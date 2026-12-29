@@ -55,7 +55,7 @@ PMSET = "/usr/bin/pmset"
 # it), and the «frozen» path above recovers it at the next two checks. At most once per ENGINE_RECOVER_GAP_S (its stamp,
 # data/power/engine-freeze.json, written before the verb runs: no freeze without it), and only when that recovery may
 # follow: a freeze that no recovery boots leaves the engine frozen AND stalled. engine_recover "off" only says it.
-ENGINE_SH = os.environ.get("BBOX_ENGINE_SH") or str(Path(__file__).resolve().parent / "engine.sh")
+ENGINE_SH = os.environ.get("DGO_ENGINE_SH") or str(Path(__file__).resolve().parent / "engine.sh")
 ENGINE_CHECK_S = 300
 ENGINE_RECOVER_GAP_S = 6 * 3600
 ENGINE_FREEZE_S = 120   # the verb's limit: its own look (a guest call of ≤ 25 s), the signal (≤ 25 s), and a look after

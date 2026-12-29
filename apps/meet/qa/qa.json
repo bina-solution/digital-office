@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {"run": "jibri/test_pull.py", "he": "ההקלטה מתחילה כשפגישה מבקשת אותה"},
+    {"run": "jibri/test_watch.py", "he": "הקלטה שנתקעה מזוהה, והקלטה שהסתיימה לא"},
+    {"run": "tests/test_workflow_language.mjs", "he": "פריט ההקלטה ב«פרויקטים» נכתב בשפת הלשכה"},
+    {"run": "start/test_drive_rev.py", "he": "קבצי פגישה לא נטענים שוב כשלא השתנו"},
+    {"run": "start/test_drive_trash.py", "he": "מה שזרקתם לפח לא חוזר לבד"},
+    {"run": "start/test_flow_approve.py", "he": "משימות מפגישה נכנסות לבד"},
+    {"run": "start/test_flow_client.mjs", "he": "מצב הפגישה כתוב במשפט אחד"},
+    {"run": "start/test_flow_status.py", "he": "רואים מה נעשה עם הפגישה ועד מתי"},
+    {"run": "start/test_language_warning.py", "he": "מה שנאמר בפגישה נשמר בשפה שבה נאמר"},
+    {"run": "start/test_link_person.py", "he": "מי שבא מלשכה מקושרת נכנס לפגישה"},
+    {"run": "start/test_notice_twin.py", "he": "התראה על פגישה כתובה בשתי השפות"},
+    {"run": "start/test_provider_relay.py", "he": "ההקלטה מגיעה גם מפגישות של ספקים אחרים"},
+    {"run": "start/test_recorded_seconds.py", "he": "אורך ההקלטה נכון"},
+    {"run": "start/test_reused_room.py", "he": "חדר שנפתח שוב הוא פגישה חדשה"},
+    {"run": "start/test_to_drive.py", "he": "ההקלטות נשמרות בקבצים, גם הגדולות"},
+    {"run": "start/test_transcription_settings.py", "he": "שפות התמלול הן אלה שבחרתם"},
+    {"run": "test_plane_home.py", "he": "פגישה נשמרת בפרויקט הנכון"},
+    {"run": "test_plane_key.py", "he": "הפגישות פותחות משימות בשם הלשכה"},
+    {"run": "test_start_memory.py", "he": "פגישה לא חורגת מהזיכרון שלה"}
+  ]
+}

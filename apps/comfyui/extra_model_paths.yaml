@@ -1,0 +1,5 @@
+# the models this image carries: loaded beside whatever an operator puts in /data/models
+image:
+  base_path: /opt/models
+  upscale_models: upscale_models
+  background_removal: background_removal

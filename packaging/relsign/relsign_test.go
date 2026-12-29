@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bina-solution/digital-office/packaging/trust"
+	"github.com/bina-solution/digital-office/platform-base/updates/core/trust"
 )
 
 // now is the signing clock of every test: relsign takes it as an argument, so a test is deterministic.

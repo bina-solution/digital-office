@@ -87,7 +87,7 @@ check([0, 850, 1000, 12500, 200000, 412003, 999499, 999500, 1000000, 1500000].ma
 
 // the run mode and its ring are ONE unit of the bar, the ring right after the mode (paintContext's previousElementSibling):
 // as two items of a wrapping bar, a line that just held the shieldless mode would drop the ring alone onto the next one
-const controls = part(/\n  function claudeControls\(s, app\) \{[\s\S]*?\n  \}\n/, "claudeControls");
+const controls = part(/\n  function modelPill\(s, c\) \{[\s\S]*?\n  \}\n/, "modelPill");
 check(/<span class="cmodex"><button [^>]*data-act="cmode"[^>]*>[\s\S]*?<\/button>\$\{s \? `<span class="cctx" id="cctx"[^`]*<\/span>` : ""\}<\/span>/.test(controls), true,
   "the run mode and the ring's place are one .cmodex, the ring right after the mode");
 check(/\n\.cmodex\{display:inline-flex;[^}]*\}/.test(css) && !/\n\.cmodex\{[^}]*flex-wrap:wrap/.test(css), true, "…a unit that never breaks between them");

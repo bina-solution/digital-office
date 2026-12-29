@@ -5,12 +5,13 @@
     "en": "Accounting"
   },
   "summary": {
-    "he": "הספרים של העסק במקום אחד — יומן, כרטסת, מע״מ, מספר הקצאה והמבנה האחיד, עם קורס החשבונאות הישראלי המלא",
+    "he": "הספרים של העסק במקום אחד — יומן, כרטסת, מע״מ, מספר הקצאה והדוחות לרשות המסים, עם קורס החשבונאות הישראלי המלא",
     "en": "The business's books in one place: journal, ledger, VAT, allocation numbers and the Israeli uniform structure — beside the full Israeli accounting course"
   },
   "layer": 3,
   "kind": "service",
   "version": "0.1.0",
+  "runtime": { "engine": "python", "entry": "core/server/app.py", "port": 8982, "env": { "ACCOUNTING_DATA": "{data}", "DOCUMENTS_URL": "" } },
   "capabilities": [
     {
       "name": "accounting",
@@ -32,6 +33,12 @@
         "sync-documents",
         "course"
       ]
+    },
+    {
+      "name": "accounting-calendar",
+      "type": "service",
+      "interface": "calendar-feed.v1",
+      "endpoint": "http://accounting:8982"
     }
   ],
   "use": [
@@ -50,7 +57,7 @@
       "strength": "wants",
       "after": false,
       "dependency": "weak",
-      "note": "«זהות»: the business's number for the 874 report — read, never copied."
+      "note": "«זהות»: the business's number for the 874 report, and its kind for what it files and when — read, never copied."
     }
   ],
   "connections": [],
@@ -71,7 +78,7 @@
         "alias": "accounting",
         "id": "accounting",
         "name": "הנהלת חשבונות",
-        "desc": "הספרים, המע״מ, המבנה האחיד — והקורס שמסביר אותם",
+        "desc": "הספרים, המע״מ, הדוחות לרשות המסים — והקורס שמסביר אותם",
         "order": 24,
         "url_env": "ACCOUNTING_URL",
         "url": "http://accounting:8982"

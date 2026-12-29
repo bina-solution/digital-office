@@ -32,6 +32,10 @@ services:
       # public base of the credential plane — the guided connect flow sends the browser to ITS
       # consent broker (never to a provider directly), and it returns there too
       - CONNECTIONS_PUBLIC_URL=${CONNECTIONS_PUBLIC_URL:-https://${CONNECTIONS_BASE_URL:-connections.localhost}}
+      # what `dgo drive put` prints: the console's link that opens the file it put (DGO-4138)
+      - CONSOLE_PUBLIC_URL=${CONSOLE_PUBLIC_URL:-}
+      - CONSOLE_BASE_URL=${CONSOLE_BASE_URL:-}
+      - DGO_OFFICE_ID=${DGO_OFFICE_ID:-}
       # the engines are found BY NAME (drive-*) in the compiled registries mounted below (engines.py);
       # DRIVE_ENGINE_<ID>_OFFICE picks the office when two linked offices give the same engine
       - DRIVE_REGISTRY_DIR=/registry
@@ -44,6 +48,7 @@ services:
       - ../../.generated/registry:/registry:ro   # compiled registries: which drive-* engine apps exist (G9)
       # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
       - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+      - ../../platform-base/bina-ui/asset_version.py:/opt/dgo/asset_version.py:ro   # its files kept by version (DGO-4402)
     networks:
       - traefik-network
     labels:

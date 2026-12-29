@@ -293,7 +293,7 @@ def house_pdf(kind: str) -> bytes:
         c.drawString(60, 288, pdfsign.he("תאריך"))
     elif kind == "contract":
         # a contract's last lines: «חתימת הלקוח» and the business's «חתימה», each with its number printed under it
-        for x0, x1, word, number in ((330, 520, "חתימת הלקוח", "ח.פ. 515550001"), (70, 255, "חתימה", "ע.מ. 300000015")):
+        for x0, x1, word, number in ((330, 520, "חתימת הלקוח", "ח.פ. 515550001"), (70, 255, "חתימה", "ע.מ. 300000023")):
             c.rect(x0, 300, x1 - x0, 1.0, stroke=0, fill=1)
             c.drawRightString(x1, 288, pdfsign.he(word))
             c.drawRightString(x1, 277, pdfsign.he(number))

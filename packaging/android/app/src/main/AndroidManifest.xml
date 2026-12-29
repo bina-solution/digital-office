@@ -37,12 +37,31 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Azaria by voice (DGO-4180, DGO-4357): the microphone, asked of the owner by Android's own dialog the first time
+         the bar in Azaria's sheet records (AssistActivity, PageMedia — and the camera above the first time it films)
+         or he turns «היי עזריה» on (PhoneActivity); «היי עזריה» listens in a
+         foreground service of the microphone type (WakeService), and asks once to be left out of the battery's
+         optimisation so Android does not stop it. A phone with no microphone installs the app all the same. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- the apps a person can open on this phone (Phone.apps): Android 11+ shows an app only the packages it
-         says it looks for — every launcher entry, and nothing else of them -->
+         says it looks for — every launcher entry, and nothing else of them; and the phone's speech recognizers,
+         which the assistant's own pass-through hands every request to (AzariaVoice.Recognizer) -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- the phone's maps apps (Phone.navigate, DGO-4374): which one opens a geo: address — Android 11+ answers
+             «none» to an app that did not say it looks for them -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
         </intent>
     </queries>
 
@@ -124,6 +143,68 @@
                 android:resource="@xml/phone_control" />
         </service>
 
+        <!-- Azaria's sheet (DGO-4180, DGO-4357): the phone's assistant — a long press of the power or home key (ASSIST),
+             a headset's voice button (VOICE_COMMAND) — opens Azaria listening, over whatever was on the screen: the
+             console's own bar, with his conversation in it, in a WebView on a clear ground.
+             Android lists an app among «אפליקציית עוזר דיגיטלי» by this screen. Its own task: it never brings the
+             console's screens up behind it. -->
+        <activity
+            android:name=".AssistActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="il.co.digitaloffice.app.assist"
+            android:theme="@style/Assist"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- «היי עזריה» (DGO-4180): heard on the phone itself, while the owner keeps the switch on -->
+        <service
+            android:name=".WakeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Azaria as the phone's assistant, Android's own way (AzariaVoice, DGO-4180): on Android 12+ only
+             (@bool/vis_on). Only the system binds the first two. -->
+        <service
+            android:name=".AzariaVoice"
+            android:enabled="@bool/vis_on"
+            android:exported="true"
+            android:label="@string/voice_service"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction" />
+        </service>
+        <service
+            android:name=".AzariaVoice$Sessions"
+            android:enabled="@bool/vis_on"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <!-- the recognizer an assistant must name: a pass-through to the phone's own (Android's RecognitionService
+             itself refuses a caller that does not hold the microphone) -->
+        <service
+            android:name=".AzariaVoice$Recognizer"
+            android:enabled="@bool/vis_on"
+            android:exported="true"
+            android:label="@string/voice_service">
+            <meta-data
+                android:name="android.speech"
+                android:resource="@xml/recognizer" />
+        </service>
+
         <!-- the pairing code, typed into the notification while Settings' dialog stays open -->
         <receiver
             android:name=".Pairing$Code"
@@ -165,5 +246,34 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Runs this phone's office: its sign-in and its console, two processes of the app's own, while the user keeps it on" />
         </service>
+
+        <!-- «תזכורות» (DGO-4374): Android's alarm at a reminder's time — here it rings (Reminders). Only the app's own
+             alarm reaches it. -->
+        <receiver
+            android:name=".Reminders$Ring"
+            android:exported="false" />
     </application>
+
+    <!-- What Azaria at a press needs of the phone (DGO-4374) — each asked of the owner on PhoneActivity («אנשי קשר»,
+         «מיקום», «תזכורות») and given by Android's own dialog or page, none used before he gives it (Phone answers
+         "permission" by name).
+         Contacts: a number found by a name («תתקשר לאמא»).
+         Location: where the phone is now. BACKGROUND, because the DGO asks while the app is not on the screen and the
+         core that asks runs in a foreground service the phone's restart started: Android gives such a service no
+         place at all without it, whatever the service's type (Phone.always). A store listing must declare it
+         (DGO-1073).
+         Exact alarms: a reminder rings at its minute. USE_EXACT_ALARM is Android's permission for exactly that (13+,
+         held from the install); 12 and 12L have only SCHEDULE_EXACT_ALARM, given by default there. A phone with no
+         GPS installs the app all the same. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
 </manifest>

@@ -123,7 +123,7 @@ class GoogleAuthError(Exception):
     answered a flat 503. A file that genuinely does not exist in Drive therefore came back as
     "Service unavailable - try again later or consider setting this node to retry automatically",
     so n8n classified a PERMANENT miss as a transient outage and re-tried one dead file id
-    (`lf0000000000000000000001`) 24 times in five minutes — 24 of the window's `drive api` errors,
+    (`lf000000000000000000000000000`) 24 times in five minutes — 24 of the window's `drive api` errors,
     all one document. 404/410 now pass through as themselves; auth, quota and transport faults keep
     the 503 that the account bar and /readyz are built on.
     """

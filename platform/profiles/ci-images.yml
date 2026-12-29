@@ -65,6 +65,8 @@ services:
     image: ghcr.io/bina-solution/digital-office/ollama:${IMAGE_TAG:-latest}
   project-pln:
     image: ghcr.io/bina-solution/digital-office/project-pln:${IMAGE_TAG:-latest}
+  qa-runner:
+    image: ghcr.io/bina-solution/digital-office/qa:${IMAGE_TAG:-latest}
   sites:
     image: ghcr.io/bina-solution/digital-office/sites:${IMAGE_TAG:-latest}
   social-list:
@@ -106,10 +108,14 @@ services:
     image: ghcr.io/bina-solution/digital-office/cameras:${IMAGE_TAG:-latest}
   ci-runner:
     image: ghcr.io/bina-solution/digital-office/ci-runner:${IMAGE_TAG:-latest}
+  claude-code:
+    image: ghcr.io/bina-solution/digital-office/claude-code:${IMAGE_TAG:-latest}
   claude-connect:
     image: ghcr.io/bina-solution/digital-office/claude-connect:${IMAGE_TAG:-latest}
   dgo-cloud:
     image: ghcr.io/bina-solution/digital-office/dgo-cloud:${IMAGE_TAG:-latest}
+  docs-morning-api-client:
+    image: ghcr.io/bina-solution/digital-office/docs-morning-api-client:${IMAGE_TAG:-latest}
   domain-internic:
     image: ghcr.io/bina-solution/digital-office/domain-internic:${IMAGE_TAG:-latest}
   draw:
@@ -140,6 +146,12 @@ services:
     image: ghcr.io/bina-solution/digital-office/meet-zoom:${IMAGE_TAG:-latest}
   newsflow:
     image: ghcr.io/bina-solution/digital-office/newsflow:${IMAGE_TAG:-latest}
+  product:
+    image: ghcr.io/bina-solution/digital-office/product:${IMAGE_TAG:-latest}
+  design:
+    image: ghcr.io/bina-solution/digital-office/design:${IMAGE_TAG:-latest}
+  search:
+    image: ghcr.io/bina-solution/digital-office/search:${IMAGE_TAG:-latest}
   security:
     image: ghcr.io/bina-solution/digital-office/security:${IMAGE_TAG:-latest}
   security-sensor:
@@ -151,3 +163,7 @@ services:
   sms-019:
     image: ghcr.io/bina-solution/digital-office/sms-019:${IMAGE_TAG:-latest}
 
+  voice:
+    image: ghcr.io/bina-solution/digital-office/voice:${IMAGE_TAG:-latest}
+  comfyui:
+    image: ghcr.io/bina-solution/digital-office/comfyui:${IMAGE_TAG:-latest}

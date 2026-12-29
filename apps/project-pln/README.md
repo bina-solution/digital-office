@@ -178,6 +178,7 @@ The owner's login comes from `.env`:
 
 ```
 PLANE_OWNER_EMAIL      the login. Empty → N8N_OWNER_EMAIL (the same human as everywhere else here).
+                       That one an example (`…@example.com`) or empty → owner@<this DGO's domain>, kept here.
 PLANE_OWNER_PASSWORD   the password. Empty → minted into .env by hooks/onboard on first use.
 ```
 

@@ -13,7 +13,7 @@ import threading
 import unittest
 import unittest.mock
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "core"))
 os.environ["CAMERAS_DATA"] = tempfile.mkdtemp()
 import server  # noqa: E402
 
@@ -110,6 +110,63 @@ class Find(unittest.TestCase):
         self.assertFalse(s["reachable"])
         self.assertIn("Wi-Fi", s["error"])
         self.assertEqual(s["found"], [])
+
+    def test_a_new_office_has_no_camera_of_anybody_and_finds_its_own(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(server, "DATA", d), \
+                unittest.mock.patch.object(server, "DOORS", {self.cam_port: "ccapi"}):
+            self.assertEqual(server.cameras(), [])
+            none = ("camera1", "מצלמה", "")
+            self.assertIn("עוד לא נקבעה", server.status(none)["error"])
+            with unittest.mock.patch.object(server, "LAN", "127.0.0.1/32"):
+                self.assertTrue(server.status(none)["reachable"])
+
+    def test_a_phone_looks_through_a_network_only_when_asked(self):
+        none = ("camera1", "מצלמה", "")
+        with unittest.mock.patch.object(server, "LAN", "here"), \
+                unittest.mock.patch.object(server, "lan", lambda: "127.0.0.1/32"), \
+                unittest.mock.patch.object(server, "DOORS", {self.cam_port: "ccapi"}):
+            s = server.status(none)
+            self.assertIn("חפש ברשת", s["error"])
+            self.assertNotIn("found", s)
+            self.assertTrue(server.status(none, asked=True)["reachable"])
+        with unittest.mock.patch.object(server, "LAN", "here"), unittest.mock.patch.object(server, "lan", lambda: ""):
+            self.assertIn("Wi-Fi", server.status(none, asked=True)["error"])
+
+    def test_a_camera_that_is_there_and_busy_is_not_said_to_be_silent(self):
+        busy, port = serve({"/ccapi": CAMERA["/ccapi"], "/ccapi/ver100/deviceinformation": (503, b"busy")})
+        try:
+            with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(server, "DATA", d), \
+                    unittest.mock.patch.object(server, "LAN", "here"), \
+                    unittest.mock.patch.object(server, "lan", lambda: "127.0.0.1/32"), \
+                    unittest.mock.patch.object(server, "DOORS", {port: "ccapi"}):
+                asked = server.status(("camera1", "מצלמה", ""), asked=True)["error"]
+                self.assertIn("נמצאה בכתובת 127.0.0.1:%d" % port, asked)
+                self.assertIn("503", asked)
+                self.assertNotIn("חפש ברשת", asked)
+                self.assertIn("503", server.status(("camera1", "מצלמה", "http://127.0.0.1:%d" % port))["error"])
+        finally:
+            busy.shutdown()
+            busy.server_close()
+
+    def test_a_phone_on_a_carriers_network_looks_nowhere(self):
+        for mine, want in (("192.168.7.9", "192.168.7.0/24"), ("10.41.7.9", ""), ("100.80.1.2", "")):
+            sock = unittest.mock.MagicMock()
+            sock.__enter__.return_value.getsockname.return_value = (mine, 1)
+            with unittest.mock.patch.object(server, "LAN", "here"), \
+                    unittest.mock.patch.object(server.socket, "socket", return_value=sock):
+                self.assertEqual(server.lan(), want)
+
+    def test_an_office_whose_network_is_not_known_is_told_that(self):
+        with unittest.mock.patch.object(server, "LAN", ""):
+            self.assertIn("לא ידועה הרשת", server.status(("camera1", "מצלמה", ""), asked=True)["error"])
+
+    def test_with_no_files_app_a_picture_stays_on_the_card_and_is_shown(self):
+        jpeg = b"\xff\xd8picture"
+        with unittest.mock.patch.object(server, "DRIVE", ""), unittest.mock.patch.object(server.time, "sleep"), \
+                unittest.mock.patch.object(server, "newest_on_card", lambda cam: ("card1", "100CANON", "IMG_1.JPG")), \
+                unittest.mock.patch.object(server, "call", lambda cam, method, path, body=None, raw=False, timeout=None: jpeg if raw else ""):
+            got = server.shoot(("camera1", "מצלמה", "http://127.0.0.1:1"))
+        self.assertEqual((got["file"], got["drive"], got["bytes"]), ("IMG_1.JPG", "", len(jpeg)))
 
 
 if __name__ == "__main__":

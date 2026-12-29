@@ -28,12 +28,16 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   // ONE IS SAID AS ONE (DGO-530): a count of one is its own sentence — «טבלה · 1 פריטים» is not
   // Hebrew — and any other count is the number with the plural. The rule is written out in app.js.
-  const num = n => Number(n).toLocaleString("he-IL");
+  // The DGO's language, read when a word is said (shell-lang.js `t`), as desktop.js does (DGO-3313).
+  const say = (he, en) => (typeof window.t === "function" ? window.t(he, en) : he);
+  const loc = () => (typeof shellLocale === "function" ? shellLocale() : "he-IL");
+  const num = n => Number(n).toLocaleString(loc());
   const one = (n, single, many) => (Number(n) === 1 ? single : `${num(n)} ${many}`);
-  const hm = t => new Date(t).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
-  const dur = ms => { const m = Math.round(ms / 60000); return m < 1 ? "פחות מדקה" : m < 60 ? m + " דק׳" : Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0") + " שע׳"; };
+  const items = n => one(n, say("פריט אחד", "one item"), say("פריטים", "items"));
+  const hm = t => new Date(t).toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit" });
+  const dur = ms => { const m = Math.round(ms / 60000); return m < 1 ? say("פחות מדקה", "under a minute") : m < 60 ? m + say(" דק׳", " min") : Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0") + say(" שע׳", " h"); };
   const placeOf = w => (w && !w.native ? w.mid + (w.route || "") : null);
-  const nameOf = mid => { const m = wm.modById(mid); return m ? m.name : mid; };
+  const nameOf = mid => { const m = wm.modById(mid); return m ? (typeof window.modName === "function" && window.modName(m)) || m.name : mid; };
   const iconOf = mid => { const m = wm.modById(mid); return wm.icon(m ? m.icon : "app"); };
 
   // ── storage ──────────────────────────────────────────────────────────────────────────────
@@ -53,7 +57,7 @@
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
     });
-    dbp.catch(() => { if (!dbFailed) { dbFailed = true; wm.toast("אחסון הדפדפן אינו זמין · האוסף וההיסטוריה לא יישמרו"); } });
+    dbp.catch(() => { if (!dbFailed) { dbFailed = true; wm.toast(say("אחסון הדפדפן אינו זמין · האוסף וההיסטוריה לא יישמרו", "The browser's storage is not available · the collection and the history will not be kept")); } });
     return dbp;
   }
   const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -84,8 +88,8 @@
     if (!slot || slot.querySelector(".dk-tbtn")) return;
     const b = h("button", "dk-tbtn", wm.icon("box") + '<span class="n"></span>');
     b.type = "button";
-    b.title = "אוסף: פריטים שנאספו למקום הזה";
-    b.setAttribute("aria-label", "אוסף");
+    b.title = say("אוסף: פריטים שנאספו למקום הזה", "Collection: items gathered for this place");
+    b.setAttribute("aria-label", say("אוסף", "Collection"));
     b.addEventListener("pointerdown", e => e.stopPropagation());   // not a title-bar drag
     b.addEventListener("dblclick", e => e.stopPropagation());
     b.addEventListener("click", e => { e.stopPropagation(); togglePanel(w); });
@@ -114,15 +118,15 @@
 
   function makePanel(w) {
     const el = h("aside", "dk-col");
-    el.setAttribute("aria-label", "אוסף");
+    el.setAttribute("aria-label", say("אוסף", "Collection"));
     el.innerHTML =
-      '<header><b>אוסף</b><span class="place"></span><span class="grow"></span>' +
-      '<button type="button" data-a="grab" title="הוספת הטקסט המסומן בחלון הזה">' + wm.icon("plus") + "</button>" +
-      '<button type="button" data-a="trace" title="מקור: ריחוף על פריט מסמן מאיפה הגיע">מקור</button>' +
-      '<button type="button" data-a="acts" title="פעולות על הפריטים המסומנים">פעולות</button>' +
-      '<button type="button" data-a="close" title="סגירת האוסף">' + wm.icon("x") + "</button></header>" +
+      '<header><b>' + say("אוסף", "Collection") + '</b><span class="place"></span><span class="grow"></span>' +
+      '<button type="button" data-a="grab" title="' + say("הוספת הטקסט המסומן בחלון הזה", "Add the text selected in this window") + '">' + wm.icon("plus") + "</button>" +
+      '<button type="button" data-a="trace" title="' + say("מקור: ריחוף על פריט מסמן מאיפה הגיע", "Source: pointing at an item marks where it came from") + '">' + say("מקור", "Source") + '</button>' +
+      '<button type="button" data-a="acts" title="' + say("פעולות על הפריטים המסומנים", "Actions on the selected items") + '">' + say("פעולות", "Actions") + '</button>' +
+      '<button type="button" data-a="close" title="' + say("סגירת האוסף", "Close the collection") + '">' + wm.icon("x") + "</button></header>" +
       '<nav class="crumbs"></nav><div class="list" tabindex="0" role="listbox" aria-multiselectable="true"></div>' +
-      '<div class="hint">גררו לכאן טקסט, קישור, תמונה או קובץ, או הדביקו (Ctrl V)</div>' +
+      '<div class="hint">' + say("גררו לכאן טקסט, קישור, תמונה או קובץ, או הדביקו (Ctrl V)", "Drag text, a link, a picture or a file here, or paste (Ctrl V)") + '</div>' +
       '<section class="view"></section>';
     const p = { el, w, open: false, owner: placeOf(w), items: [], sel: new Set(), folder: null, trace: false, viewing: null,
       list: el.querySelector(".list"), crumbs: el.querySelector(".crumbs"), view: el.querySelector(".view") };
@@ -134,7 +138,7 @@
       const a = b.dataset.a;
       if (a === "close") togglePanel(w, false);
       else if (a === "grab") grabSelection(w);
-      else if (a === "trace") { p.trace = !p.trace; b.classList.toggle("on", p.trace); if (!p.trace) unreveal(); wm.toast(p.trace ? "מקור פעיל · רחפו על פריט" : "מקור כבוי"); }
+      else if (a === "trace") { p.trace = !p.trace; b.classList.toggle("on", p.trace); if (!p.trace) unreveal(); wm.toast(p.trace ? say("מקור פעיל · רחפו על פריט", "Source is on · point at an item") : say("מקור כבוי", "Source is off")); }
       else if (a === "acts") actionsMenu(w, b);
     });
     // drop anything here: page selections and links, images, files from the computer
@@ -175,26 +179,27 @@
   }
 
   const KIND_ICON = { text: "file-text", link: "link", image: "palette", file: "box", folder: "folder", table: "grid", note: "sparkles" };
-  const KIND_HE = { text: "קטע", link: "קישור", image: "תמונה", file: "קובץ", folder: "תיקייה", table: "טבלה", note: "סיכום" };
+  const KINDS = { text: ["קטע", "Text"], link: ["קישור", "Link"], image: ["תמונה", "Picture"], file: ["קובץ", "File"], folder: ["תיקייה", "Folder"], table: ["טבלה", "Table"], note: ["סיכום", "Summary"] };
+  const kindOf = k => (KINDS[k] ? say(KINDS[k][0], KINDS[k][1]) : "");
 
   function renderList(w) {
     const p = panels.get(w.id);
     const shown = p.items.filter(it => (it.parent || null) === p.folder);
     const folder = p.folder && p.items.find(it => it.id === p.folder);
-    p.crumbs.innerHTML = folder ? '<button type="button" data-up="1">' + wm.icon("back") + " כל האוסף</button><b>" + esc(folder.title) + "</b>" : "";
+    p.crumbs.innerHTML = folder ? '<button type="button" data-up="1">' + wm.icon("back") + " " + say("כל האוסף", "The whole collection") + "</button><b>" + esc(folder.title) + "</b>" : "";
     const up = p.crumbs.querySelector("[data-up]");
     if (up) up.onclick = () => { p.folder = null; renderList(w); };
-    p.list.innerHTML = shown.length ? "" : '<div class="empty">' + (folder ? "התיקייה ריקה" : "האוסף ריק · אספו לכאן חומר שאינכם מטפלים בו עכשיו") + "</div>";
+    p.list.innerHTML = shown.length ? "" : '<div class="empty">' + (folder ? say("התיקייה ריקה", "The folder is empty") : say("האוסף ריק · אספו לכאן חומר שאינכם מטפלים בו עכשיו", "The collection is empty · gather here what can wait for later")) + "</div>";
     shown.forEach(it => {
       const row = h("div", "it" + (p.sel.has(it.id) ? " sel" : ""));
       row.dataset.id = it.id;
       row.draggable = true;
       row.setAttribute("role", "option");
       const kids = it.kind === "folder" ? p.items.filter(x => x.parent === it.id).length : 0;
-      const src = it.src && it.src.mid ? '<button type="button" class="src" data-src="1" title="פתיחת המקור">' + iconOf(it.src.mid) + esc(nameOf(it.src.mid)) + "</button>"
-        : it.src && it.src.kind === "os" ? '<span class="src">מהמחשב</span>' : it.src && it.src.kind === "clip" ? '<span class="src">מההדבקה</span>' : "";
+      const src = it.src && it.src.mid ? '<button type="button" class="src" data-src="1" title="' + say("פתיחת המקור", "Open the source") + '">' + iconOf(it.src.mid) + esc(nameOf(it.src.mid)) + "</button>"
+        : it.src && it.src.kind === "os" ? '<span class="src">' + say("מהמחשב", "from the computer") + '</span>' : it.src && it.src.kind === "clip" ? '<span class="src">' + say("מההדבקה", "pasted") + '</span>' : "";
       row.innerHTML = '<span class="ic">' + wm.icon(KIND_ICON[it.kind] || "app") + "</span>" +
-        '<div class="tx"><b></b><small>' + esc(KIND_HE[it.kind] || "") + (kids ? " · " + one(kids, "פריט אחד", "פריטים") : "") + " · " + hm(it.created) + " " + src + "</small></div>";
+        '<div class="tx"><b></b><small>' + esc(kindOf(it.kind)) + (kids ? " · " + items(kids) : "") + " · " + hm(it.created) + " " + src + "</small></div>";
       row.querySelector("b").textContent = it.title || "";
       row.addEventListener("click", e => {
         if (e.target.closest("[data-src]")) { openSource(it); return; }
@@ -252,11 +257,11 @@
   async function grabSelection(w) {
     let text = "";
     try { const d = w.frame && w.frame.contentDocument; text = d && d.getSelection ? d.getSelection().toString() : ""; } catch (e) { /* not ours */ }
-    if (!text.trim()) { wm.toast("סמנו טקסט בחלון, ואז לחצו על הפלוס"); return; }
+    if (!text.trim()) { wm.toast(say("סמנו טקסט בחלון, ואז לחצו על הפלוס", "Select text in the window, then press the plus")); return; }
     await addItem(w, { kind: "text", text, title: firstLine(text), src: { mid: w.mid, route: w.route || "", place: placeOf(w), title: w.titleFull, text: text.slice(0, 600) } });
   }
   async function addFile(w, f, src) {
-    if (f.size > 25 * 1024 * 1024) { wm.toast("הקובץ " + f.name + " גדול מ-25MB ולא נשמר"); return; }
+    if (f.size > 25 * 1024 * 1024) { wm.toast(say("הקובץ " + f.name + " גדול מ-25MB ולא נשמר", "The file " + f.name + " is over 25 MB and was not kept")); return; }
     const blob = uid();
     try { await put("blobs", { id: blob, data: f }); } catch (e) { return; }
     await addItem(w, { kind: /^image\//.test(f.type) ? "image" : "file", title: f.name, mime: f.type, size: f.size, blob, src });
@@ -293,8 +298,8 @@
     p.viewing = id;
     p.el.classList.add("two-up");
     const v = p.view;
-    v.innerHTML = '<header><b></b><span class="grow"></span><button type="button" data-a="closeview" title="סגירה">' + wm.icon("x") + "</button></header><div class=\"vb\"></div>";
-    v.querySelector("b").textContent = it.title || KIND_HE[it.kind];
+    v.innerHTML = '<header><b></b><span class="grow"></span><button type="button" data-a="closeview" title="' + say("סגירה", "Close") + '">' + wm.icon("x") + "</button></header><div class=\"vb\"></div>";
+    v.querySelector("b").textContent = it.title || kindOf(it.kind);
     v.querySelector("[data-a=closeview]").onclick = () => closeView(w);
     const vb = v.querySelector(".vb");
     if (it.kind === "text" || it.kind === "note") {
@@ -304,7 +309,7 @@
       ta.addEventListener("input", () => { clearTimeout(t); t = setTimeout(async () => { it.text = ta.value; it.title = firstLine(ta.value) || it.title; await put("items", it); loadPanel(w); }, 500); });
       vb.appendChild(ta);
     } else if (it.kind === "link") {
-      vb.innerHTML = '<p class="url"></p><div class="row"><button type="button" class="btn sm">פתיחה</button></div>';
+      vb.innerHTML = '<p class="url"></p><div class="row"><button type="button" class="btn sm">' + say("פתיחה", "Open") + '</button></div>';
       vb.querySelector(".url").textContent = it.url;
       vb.querySelector("button").onclick = () => openUrl(it.url);
     } else if (it.kind === "image" || it.kind === "file") {
@@ -313,7 +318,7 @@
       const meta = h("p", "meta");
       meta.textContent = (it.mime || "") + (it.size ? " · " + Math.round(it.size / 1024) + " KB" : "");
       vb.appendChild(meta);
-      if (url && it.blob) { const a = h("a", "btn sm ghost", "שמירה במחשב"); a.href = url; a.download = it.title || "file"; vb.appendChild(a); }
+      if (url && it.blob) { const a = h("a", "btn sm ghost", say("שמירה במחשב", "Save to the computer")); a.href = url; a.download = it.title || "file"; vb.appendChild(a); }
     } else if (it.kind === "table") {
       vb.innerHTML = tableHtml(it);
     }
@@ -364,13 +369,13 @@
     const pool = sel.length ? sel : p.items.filter(it => (it.parent || null) === p.folder && it.kind !== "folder");
     const m = h("div", "acts");
     const add = (label, fn, dis) => { const b = h("button", "", ""); b.type = "button"; b.textContent = label; b.disabled = !!dis; b.onclick = () => { m.remove(); fn(); }; m.appendChild(b); };
-    add("קיבוץ לתיקייה" + (sel.length ? " (" + sel.length + ")" : ""), () => groupFolder(w, sel), !sel.length);
-    add("טבלה מהפריטים", () => deriveTable(w, pool), !pool.length);
-    add("סיכום הפריטים", () => deriveNote(w, pool), !pool.length);
-    add("ארגון לפי מקור", () => organizeBySource(w), p.items.length < 2);
-    add("העתקה כטקסט", () => copyText(pool), !pool.length);
-    add("פתיחת הקישורים", () => pool.filter(it => it.kind === "link").forEach(it => openUrl(it.url)), !pool.some(it => it.kind === "link"));
-    add("מחיקה" + (sel.length ? " (" + sel.length + ")" : ""), () => removeItems(w, [...p.sel]), !sel.length);
+    add(say("קיבוץ לתיקייה", "Group into a folder") + (sel.length ? " (" + sel.length + ")" : ""), () => groupFolder(w, sel), !sel.length);
+    add(say("טבלה מהפריטים", "A table of the items"), () => deriveTable(w, pool), !pool.length);
+    add(say("סיכום הפריטים", "A summary of the items"), () => deriveNote(w, pool), !pool.length);
+    add(say("ארגון לפי מקור", "Arrange by source"), () => organizeBySource(w), p.items.length < 2);
+    add(say("העתקה כטקסט", "Copy as text"), () => copyText(pool), !pool.length);
+    add(say("פתיחת הקישורים", "Open the links"),() => pool.filter(it => it.kind === "link").forEach(it => openUrl(it.url)), !pool.some(it => it.kind === "link"));
+    add(say("מחיקה", "Delete") + (sel.length ? " (" + sel.length + ")" : ""), () => removeItems(w, [...p.sel]), !sel.length);
     p.el.appendChild(m);
     const r = btn.getBoundingClientRect(), pr = p.el.getBoundingClientRect(), k = pr.width / p.el.offsetWidth || 1;
     m.style.top = ((r.bottom - pr.top) / k + 4) + "px";
@@ -378,29 +383,29 @@
   async function groupFolder(w, sel) {
     const p = panels.get(w.id);
     const n = p.items.filter(it => it.kind === "folder").length + 1;
-    const f = await addItem(w, { kind: "folder", title: "תיקייה " + n });
+    const f = await addItem(w, { kind: "folder", title: say("תיקייה ", "Folder ") + n });
     if (!f) return;
     for (const it of sel) { it.parent = f.id; await put("items", it); }
     await loadPanel(w);
   }
   async function deriveTable(w, pool) {
-    const rows = [["כותרת", "סוג", "מקור", "נאסף"]].concat(pool.map(it => [it.title || it.url || "", KIND_HE[it.kind] || "", it.src && it.src.mid ? nameOf(it.src.mid) : "", hm(it.created)]));
-    await addItem(w, { kind: "table", title: "טבלה · " + one(pool.length, "פריט אחד", "פריטים"), rows, parents: pool.map(it => it.id) });
+    const rows = [[say("כותרת", "Title"), say("סוג", "Kind"), say("מקור", "Source"), say("נאסף", "Collected")]].concat(pool.map(it => [it.title || it.url || "", kindOf(it.kind), it.src && it.src.mid ? nameOf(it.src.mid) : "", hm(it.created)]));
+    await addItem(w, { kind: "table", title: say("טבלה · ", "Table · ") + items(pool.length), rows, parents: pool.map(it => it.id) });
   }
   async function deriveNote(w, pool) {
     const byKind = {}, bySrc = {};
-    pool.forEach(it => { byKind[KIND_HE[it.kind]] = (byKind[KIND_HE[it.kind]] || 0) + 1; const s = it.src && it.src.mid ? nameOf(it.src.mid) : "ללא מקור"; bySrc[s] = (bySrc[s] || 0) + 1; });
-    const text = "סיכום של " + one(pool.length, "פריט אחד", "פריטים") + "\n\n" +
-      "לפי סוג: " + Object.entries(byKind).map(([k, v]) => k + " " + v).join(", ") + "\n" +
-      "לפי מקור: " + Object.entries(bySrc).map(([k, v]) => k + " " + v).join(", ") + "\n\n" +
+    pool.forEach(it => { const k = kindOf(it.kind); byKind[k] = (byKind[k] || 0) + 1; const s = it.src && it.src.mid ? nameOf(it.src.mid) : say("ללא מקור", "No source"); bySrc[s] = (bySrc[s] || 0) + 1; });
+    const text = say("סיכום של ", "Summary of ") + items(pool.length) + "\n\n" +
+      say("לפי סוג: ", "By kind: ") + Object.entries(byKind).map(([k, v]) => k + " " + v).join(", ") + "\n" +
+      say("לפי מקור: ", "By source: ") + Object.entries(bySrc).map(([k, v]) => k + " " + v).join(", ") + "\n\n" +
       pool.map(it => "• " + (it.title || it.url || "")).join("\n");
-    await addItem(w, { kind: "note", text, title: "סיכום · " + one(pool.length, "פריט אחד", "פריטים"), parents: pool.map(it => it.id) });
+    await addItem(w, { kind: "note", text, title: say("סיכום · ", "Summary · ") + items(pool.length), parents: pool.map(it => it.id) });
   }
   async function organizeBySource(w) {
     const p = panels.get(w.id);
     const loose = p.items.filter(it => !it.parent && it.kind !== "folder");
     const groups = {};
-    loose.forEach(it => { const k = it.src && it.src.mid ? nameOf(it.src.mid) : it.src && it.src.kind === "os" ? "מהמחשב" : "אחר"; (groups[k] = groups[k] || []).push(it); });
+    loose.forEach(it => { const k = it.src && it.src.mid ? nameOf(it.src.mid) : it.src && it.src.kind === "os" ? say("מהמחשב", "From the computer") : say("אחר", "Other"); (groups[k] = groups[k] || []).push(it); });
     for (const k of Object.keys(groups)) {
       if (groups[k].length < 2) continue;
       const f = await addItem(w, { kind: "folder", title: k });
@@ -412,7 +417,7 @@
   }
   function copyText(pool) {
     const text = pool.map(it => it.kind === "table" ? tableText(it) : (it.text || it.url || it.title || "")).join("\n\n");
-    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => wm.toast("הועתק"), () => wm.toast("ההעתקה נחסמה בדפדפן"));
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => wm.toast(say("הועתק", "Copied")), () => wm.toast(say("ההעתקה נחסמה בדפדפן", "The browser blocked the copy")));
   }
   async function removeItems(w, ids) {
     const p = panels.get(w.id);
@@ -434,7 +439,7 @@
     if (!it.src || !it.src.mid) return;
     const wins = wm.wins();
     const sw = wins.find(x => x.mid === it.src.mid && (x.route || "") === (it.src.route || "")) || wins.find(x => x.mid === it.src.mid);
-    if (!sw) { wm.toast("המקור (" + nameOf(it.src.mid) + ") סגור · לחיצה על שם המקור פותחת אותו"); return; }
+    if (!sw) { wm.toast(say("המקור (" + nameOf(it.src.mid) + ") סגור · לחיצה על שם המקור פותחת אותו", "The source (" + nameOf(it.src.mid) + ") is closed · press its name to open it")); return; }
     sw.el.classList.add("dk-origin");
     revealed = { w: sw, doc: null };
     if (!it.src.text || !sw.frame) return;
@@ -651,9 +656,9 @@
   function renderMemory(body) {
     body.innerHTML =
       '<div class="dk-mem"><header class="mh">' +
-      '<nav class="tabs" role="tablist">' + [["story", "סיפור"], ["anchors", "עוגנים"], ["timeline", "ציר זמן"], ["records", "רשומות"]]
+      '<nav class="tabs" role="tablist">' + [["story", say("סיפור", "Story")], ["anchors", say("עוגנים", "Anchors")], ["timeline", say("ציר זמן", "Timeline")], ["records", say("רשומות", "Records")]]
         .map(([k, l]) => '<button type="button" role="tab" data-t="' + k + '">' + l + "</button>").join("") + "</nav>" +
-      '<span class="grow"></span><nav class="range">' + [[1, "שעה"], [6, "6 שעות"], [24, "יממה"], [168, "שבוע"]]
+      '<span class="grow"></span><nav class="range">' + [[1, say("שעה", "Hour")], [6, say("6 שעות", "6 hours")], [24, say("יממה", "Day")], [168, say("שבוע", "Week")]]
         .map(([k, l]) => '<button type="button" data-r="' + k + '">' + l + "</button>").join("") + "</nav></header>" +
       '<div class="mb"></div></div>';
     const root = body.querySelector(".dk-mem"), mb = root.querySelector(".mb");
@@ -661,7 +666,7 @@
       root.querySelectorAll("[data-t]").forEach(b => { b.classList.toggle("on", b.dataset.t === MV.tab); b.setAttribute("aria-selected", String(b.dataset.t === MV.tab)); });
       root.querySelectorAll("[data-r]").forEach(b => b.classList.toggle("on", +b.dataset.r === MV.hours));
       const f = { story: viewStory, anchors: viewAnchors, timeline: viewTimeline, records: viewRecords }[MV.tab];
-      f(mb).catch(e => { mb.innerHTML = '<div class="empty">לא ניתן להציג · ' + esc(e && e.message) + "</div>"; });
+      f(mb).catch(e => { mb.innerHTML = '<div class="empty">' + say("לא ניתן להציג", "Cannot be shown") + ' · ' + esc(e && e.message) + "</div>"; });
     };
     root.addEventListener("click", e => {
       const t = e.target.closest("[data-t]"), r = e.target.closest("[data-r]");
@@ -675,9 +680,10 @@
   // E6: where the time went, one sentence per stretch of work
   async function viewStory(mb) {
     const vs = await loadVisits(MV.hours);
-    if (!vs.length) { mb.innerHTML = '<div class="empty">' + (recording() ? "עדיין אין היסטוריה בטווח הזה. עבדו בחלונות, והסיפור ייבנה כאן." : "רישום ההיסטוריה כבוי (לשונית רשומות).") + "</div>"; return; }
+    if (!vs.length) { mb.innerHTML = '<div class="empty">' + (recording() ? say("עדיין אין היסטוריה בטווח הזה. עבדו בחלונות, והסיפור ייבנה כאן.", "No history in this range yet. Work in the windows, and the story builds up here.") : say("רישום ההיסטוריה כבוי (לשונית רשומות).", "History is not being recorded (the Records tab).")) + "</div>"; return; }
     const ss = sessions(vs).reverse();
-    mb.innerHTML = '<p class="lead">המסלול של העבודה, מקובץ לרצפים. רצף נחתך אחרי ' + GAP_MS / 60000 + " דקות בלי פעילות. בכל רצף מוצגים המקומות שקיבלו את רוב תשומת הלב.</p>";
+    mb.innerHTML = '<p class="lead">' + say("המסלול של העבודה, מקובץ לרצפים. רצף נחתך אחרי " + GAP_MS / 60000 + " דקות בלי פעילות. בכל רצף מוצגים המקומות שקיבלו את רוב תשומת הלב.",
+      "The path of the work, grouped into stretches. A stretch ends after " + GAP_MS / 60000 + " minutes with no activity, and shows the places that got most of the attention.") + "</p>";
     ss.forEach(s => {
       const places = aggregate(s.visits);
       const main = places.filter(p => p.anchor).sort((a, b) => a.first - b.first);
@@ -685,10 +691,10 @@
       const flows = [];
       const seq = s.visits.slice().sort((a, b) => a.t0 - b.t0);
       seq.forEach((v, i) => { if (v.copy || v.cut) { const to = seq.slice(i + 1).find(x => x.paste && x.place !== v.place); if (to) flows.push([v, to]); } });
-      card.innerHTML = '<header><b>' + hm(s.t0) + " – " + hm(s.t1) + "</b><small>" + dur(s.t1 - s.t0) + " · " + one(places.length, "מקום אחד", "מקומות") + " · " + one(s.visits.length, "מעבר אחד", "מעברים") + "</small></header>";
+      card.innerHTML = '<header><b>' + hm(s.t0) + " – " + hm(s.t1) + "</b><small>" + dur(s.t1 - s.t0) + " · " + one(places.length, say("מקום אחד", "one place"), say("מקומות", "places")) + " · " + one(s.visits.length, say("מעבר אחד", "one visit"), say("מעברים", "visits")) + "</small></header>";
       const chain = h("div", "chain");
       main.forEach((p, i) => {
-        if (i) chain.appendChild(h("span", "arrow", "←"));
+        if (i) chain.appendChild(h("span", "arrow", say("←", "→")));
         const c = h("button", "chip " + wm.colorFor(p.mid), iconOf(p.mid) + "<b></b><small></small>");
         c.type = "button";
         c.querySelector("b").textContent = nameOf(p.mid);
@@ -700,7 +706,7 @@
       card.appendChild(chain);
       if (flows.length) {
         const fl = h("p", "flows");
-        fl.textContent = "הועבר חומר: " + flows.slice(0, 4).map(([a, b]) => "מ" + nameOf(a.mid) + " אל " + nameOf(b.mid)).join(" · ");
+        fl.textContent = say("הועבר חומר: ", "Material moved: ") + flows.slice(0, 4).map(([a, b]) => say("מ" + nameOf(a.mid) + " אל " + nameOf(b.mid), "from " + nameOf(a.mid) + " to " + nameOf(b.mid))).join(" · ");
         card.appendChild(fl);
       }
       mb.appendChild(card);
@@ -711,12 +717,13 @@
   async function viewAnchors(mb) {
     const vs = await loadVisits(MV.hours);
     const P = aggregate(vs);
-    if (!P.length) { mb.innerHTML = '<div class="empty">אין עדיין מקומות בטווח הזה.</div>'; return; }
+    if (!P.length) { mb.innerHTML = '<div class="empty">' + say("אין עדיין מקומות בטווח הזה.", "No places in this range yet.") + '</div>'; return; }
     const W = Math.max(640, mb.clientWidth - 24), H = Math.max(420, mb.clientHeight - 90);
     const anchors = P.filter(p => p.anchor).sort((a, b) => a.first - b.first);
     const sats = P.filter(p => !p.anchor);
-    // anchors along the time they first mattered, right to left like the page
-    anchors.forEach((p, i) => { p.x = W - 90 - (anchors.length > 1 ? i * (W - 180) / (anchors.length - 1) : (W - 180) / 2); p.y = H / 2 + (i % 2 ? -1 : 1) * Math.min(90, H / 6); });
+    // anchors along the time they first mattered, in the page's own reading direction
+    const rtl = getComputedStyle(mb).direction === "rtl";
+    anchors.forEach((p, i) => { const along = 90 + (anchors.length > 1 ? i * (W - 180) / (anchors.length - 1) : (W - 180) / 2); p.x = rtl ? W - along : along; p.y = H / 2 + (i % 2 ? -1 : 1) * Math.min(90, H / 6); });
     sats.forEach(s => {
       const home = anchors.find(a => a.nb.has(s.place)) || anchors.reduce((b, a) => Math.abs(a.first - s.first) < Math.abs(b.first - s.first) ? a : b, anchors[0]);
       s.home = home;
@@ -725,7 +732,7 @@
     sats.forEach(s => { const l = around.get(s.home) || []; l.push(s); around.set(s.home, l); });
     around.forEach((l, a) => l.forEach((s, i) => { const ang = (i / l.length) * Math.PI * 2 - Math.PI / 2, r = 78 + (i % 2) * 18; s.x = a.x + Math.cos(ang) * r; s.y = a.y + Math.sin(ang) * r; }));
     const maxS = Math.max.apply(null, anchors.map(a => a.score)) || 1;
-    let svg = '<svg class="anchors" viewBox="0 0 ' + W + " " + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="עוגנים">';
+    let svg = '<svg class="anchors" viewBox="0 0 ' + W + " " + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="' + say("עוגנים", "Anchors") + '">';
     // how work moved between anchors
     const seq = vs.slice().sort((a, b) => a.t0 - b.t0), of = pl => { const p = P.find(x => x.place === pl); return p && (p.anchor ? p : p.home); };
     const edges = new Map();
@@ -749,10 +756,11 @@
       svg += '<g class="anchor t' + a.tier + '" data-p="' + esc(a.place) + '" transform="translate(' + (a.x - w / 2) + " " + (a.y - hh / 2) + ')">' +
         '<rect width="' + w + '" height="' + hh + '" rx="12"/><text x="' + w / 2 + '" y="' + (hh / 2 - 2) + '" text-anchor="middle">' + esc(nameOf(a.mid)) + "</text>" +
         '<text class="sub" x="' + w / 2 + '" y="' + (hh / 2 + 14) + '" text-anchor="middle">' + esc(dur(a.focus) + (a.copy + a.paste ? " · " + (a.copy + a.cut) + "↑ " + a.paste + "↓" : "")) + "</text>" +
-        "<title>" + esc((a.title || "") + "\nמיקוד " + dur(a.focus) + " · גלילה " + a.scroll + "% · הקלדות " + a.typing + " · העתקות " + (a.copy + a.cut) + " · הדבקות " + a.paste + " · שליחות " + a.submit + " · נאסף " + a.clip) + "</title></g>";
+        "<title>" + esc((a.title || "") + "\n" + say("מיקוד ", "Focus ") + dur(a.focus) + say(" · גלילה ", " · scrolled ") + a.scroll + say("% · הקלדות ", "% · keystrokes ") + a.typing + say(" · העתקות ", " · copies ") + (a.copy + a.cut) + say(" · הדבקות ", " · pastes ") + a.paste + say(" · שליחות ", " · submissions ") + a.submit + say(" · נאסף ", " · collected ") + a.clip) + "</title></g>";
     });
     svg += "</svg>";
-    mb.innerHTML = '<p class="lead">' + P.length + " מקומות צומצמו ל-" + anchors.length + " עוגנים, בחשבון פשוט ובלי בינה מלאכותית: זמן מיקוד כפול עומק הגלילה, העתקות, הדבקות, שליחות, פריטים שנאספו ומספר המקומות שעוברים דרכם. קו מקווקו מסמן חומר שהועתק ממקום אחד והודבק במקום אחר.</p>" + svg;
+    mb.innerHTML = '<p class="lead">' + say(P.length + " מקומות צומצמו ל-" + anchors.length + " עוגנים, בחשבון פשוט ובלי בינה מלאכותית: זמן מיקוד כפול עומק הגלילה, העתקות, הדבקות, שליחות, פריטים שנאספו ומספר המקומות שעוברים דרכם. קו מקווקו מסמן חומר שהועתק ממקום אחד והודבק במקום אחר.",
+      "Places: " + P.length + ", condensed to anchors: " + anchors.length + ", by plain arithmetic and without AI: focus time multiplied by scroll depth, copies, pastes, submissions, items collected, and how many places lead through them. A dashed line marks material copied in one place and pasted in another.") + "</p>" + svg;
     mb.querySelectorAll("[data-p]").forEach(n => n.addEventListener("click", () => { const p = P.find(x => x.place === n.getAttribute("data-p")); if (p) openPlace(p); }));
   }
 
@@ -763,12 +771,13 @@
     const places = aggregate(vs), tierOf = pl => { const p = places.find(x => x.place === pl); return p ? p.tier : 1; };
     let spans = [], sysNote = "";
     const hasAC = (typeof MODULES !== "undefined" ? MODULES : []).some(m => m.embed === "/a/any-concurrency/");
+    const AC = say("כל מקביל", "Any Concurrency");
     if (hasAC) {
       try {
         const r = await fetch("/a/any-concurrency/api/spans?hours=" + hours);
-        if (r.ok) spans = await r.json(); else sysNote = "כל מקביל לא ענה (" + r.status + ")";
-      } catch (e) { sysNote = "כל מקביל אינו זמין"; }
-    } else sysNote = "כל מקביל אינו מותקן, ולכן אין נתיבי מערכת";
+        if (r.ok) spans = await r.json(); else sysNote = say(AC + " לא ענה (", AC + " did not answer (") + r.status + ")";
+      } catch (e) { sysNote = say(AC + " אינו זמין", AC + " is not available"); }
+    } else sysNote = say(AC + " אינו מותקן, ולכן אין נתיבי מערכת", AC + " is not installed, so there are no system lanes");
     const W = Math.max(700, mb.clientWidth - 24), LBL = 150, X0 = 12, X1 = W - LBL - 8, LANE = 26;
     const x = t => X0 + (X1 - X0) * (t - t0) / (now - t0);
     const mids = [...new Set(vs.map(v => v.mid))];
@@ -781,23 +790,23 @@
     const stepMin = hours <= 1 ? 10 : hours <= 6 ? 60 : hours <= 24 ? 180 : 1440;
     const first = Math.ceil(t0 / (stepMin * 60000)) * stepMin * 60000;
     for (let t = first; t <= now; t += stepMin * 60000) {
-      const lbl = stepMin >= 1440 ? new Date(t).toLocaleDateString("he-IL", { weekday: "short", day: "numeric" }) : hm(t);
+      const lbl = stepMin >= 1440 ? new Date(t).toLocaleDateString(loc(), { weekday: "short", day: "numeric" }) : hm(t);
       svg += '<line class="tick" x1="' + x(t) + '" y1="22" x2="' + x(t) + '" y2="' + H + '"/><text class="tickl" x="' + x(t) + '" y="16" text-anchor="middle">' + lbl + "</text>";
     }
     let y = 34;
-    svg += '<text class="grp" x="' + (W - 8) + '" y="' + (y + 14) + '" text-anchor="end">אתה</text>';
+    svg += '<text class="grp" x="' + (W - 8) + '" y="' + (y + 14) + '" text-anchor="end">' + say("אתה", "You") + '</text>';
     y += LANE;
     mids.forEach(mid => {
       svg += '<text class="lane" x="' + (W - 8) + '" y="' + (y + 17) + '" text-anchor="end">' + esc(nameOf(mid)) + '</text><line class="lanel" x1="' + X0 + '" y1="' + (y + LANE - 2) + '" x2="' + X1 + '" y2="' + (y + LANE - 2) + '"/>';
       vs.filter(v => v.mid === mid).forEach(v => {
         const a = x(Math.max(v.t0, t0)), b = Math.max(a + 2, x(v.t1 || now)), tier = tierOf(v.place), hh = (LANE - 6) * (tier === 3 ? 1 : tier === 2 ? 0.72 : 0.45);
         svg += '<rect class="blk ' + wm.colorFor(mid) + '" data-v="' + esc(v.id) + '" x="' + a + '" y="' + (y + LANE - 3 - hh) + '" width="' + (b - a) + '" height="' + hh + '" rx="3"><title>' +
-          esc((v.title || nameOf(mid)) + "\n" + hm(v.t0) + " · " + dur((v.t1 || now) - v.t0) + " · גלילה " + (v.scroll || 0) + "% · הקלדות " + (v.typing || 0) + " · העתקות " + ((v.copy || 0) + (v.cut || 0)) + " · הדבקות " + (v.paste || 0)) + "</title></rect>";
+          esc((v.title || nameOf(mid)) + "\n" + hm(v.t0) + " · " + dur((v.t1 || now) - v.t0) + say(" · גלילה ", " · scrolled ") + (v.scroll || 0) + say("% · הקלדות ", "% · keystrokes ") + (v.typing || 0) + say(" · העתקות ", " · copies ") + ((v.copy || 0) + (v.cut || 0)) + say(" · הדבקות ", " · pastes ") + (v.paste || 0)) + "</title></rect>";
       });
       y += LANE;
     });
     y += 30;
-    svg += '<text class="grp" x="' + (W - 8) + '" y="' + (y - 8) + '" text-anchor="end">מערכת' + (sysNote ? " · " + esc(sysNote) : " · כל מקביל") + "</text>";
+    svg += '<text class="grp" x="' + (W - 8) + '" y="' + (y - 8) + '" text-anchor="end">' + say("מערכת", "System") + " · " + esc(sysNote || AC) + "</text>";
     const bins = Math.max(60, Math.floor((X1 - X0) / 4)), bw = (X1 - X0) / bins;
     srcNames.forEach(src => {
       const cnt = new Array(bins).fill(0), err = new Array(bins).fill(0);
@@ -808,13 +817,14 @@
         if (!c) return;
         const hh = 3 + (LANE - 8) * Math.log(1 + c) / Math.log(1 + mx);
         svg += '<rect class="bin' + (err[i] ? " err" : "") + '" x="' + (X0 + i * bw) + '" y="' + (y + LANE - 3 - hh) + '" width="' + Math.max(1, bw - 0.6) + '" height="' + hh + '"><title>' +
-          esc(src + " · " + one(c, "אירוע אחד", "אירועים") + (err[i] ? " · " + one(err[i], "שגיאה אחת", "שגיאות") : "") + " · " + hm(t0 + i * (now - t0) / bins)) + "</title></rect>";
+          esc(src + " · " + one(c, say("אירוע אחד", "one event"), say("אירועים", "events")) + (err[i] ? " · " + one(err[i], say("שגיאה אחת", "one error"), say("שגיאות", "errors")) : "") + " · " + hm(t0 + i * (now - t0) / bins)) + "</title></rect>";
       });
       y += LANE;
     });
     svg += '<line class="cursor" x1="-10" y1="22" x2="-10" y2="' + H + '"/></svg>';
-    mb.innerHTML = '<p class="lead">הנתיבים העליונים הם העבודה שלך בשולחן העבודה; התחתונים הם מה שהמערכת עשתה באותו זמן, כפי שכל מקביל רושם. לחיצה על הסרגל בוחרת רגע; לחיצה על קטע פותחת את המקום.</p>' +
-      '<div class="tlbar"><span class="at">בחרו רגע על ציר הזמן</span><button type="button" class="btn sm" data-restore disabled>שחזור החלונות מהרגע הזה</button></div>' + svg;
+    mb.innerHTML = '<p class="lead">' + say("הנתיבים העליונים הם העבודה שלך בשולחן העבודה; התחתונים הם מה שהמערכת עשתה באותו זמן, כפי שכל מקביל רושם. לחיצה על הסרגל בוחרת רגע; לחיצה על קטע פותחת את המקום.",
+      "The upper lanes are your work on the desktop; the lower ones are what the system did at the same time, as Any Concurrency records it. Press the ruler to pick a moment; press a block to open its place.") + '</p>' +
+      '<div class="tlbar"><span class="at">' + say("בחרו רגע על ציר הזמן", "Pick a moment on the timeline") + '</span><button type="button" class="btn sm" data-restore disabled>' + say("שחזור החלונות מהרגע הזה", "Restore the windows of this moment") + '</button></div>' + svg;
     const sv = mb.querySelector("svg.tl"), cursor = sv.querySelector(".cursor"), at = mb.querySelector(".at"), rb = mb.querySelector("[data-restore]");
     let pick = 0;
     sv.addEventListener("click", e => {
@@ -825,7 +835,7 @@
       pick = t0 + (px - X0) / (X1 - X0) * (now - t0);
       cursor.setAttribute("x1", px);
       cursor.setAttribute("x2", px);
-      at.textContent = "נבחר: " + new Date(pick).toLocaleString("he-IL", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+      at.textContent = say("נבחר: ", "Picked: ") + new Date(pick).toLocaleString(loc(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
       rb.disabled = false;
     });
     rb.addEventListener("click", () => restoreAt(pick));
@@ -836,7 +846,7 @@
     let snaps = [];
     try { snaps = await allSnaps(); } catch (e) { /* storage unavailable */ }
     const s = snaps.filter(x => x.t <= t).sort((a, b) => b.t - a.t)[0];
-    if (!s) { wm.toast("אין תמונת מצב של החלונות מלפני הרגע הזה"); return; }
+    if (!s) { wm.toast(say("אין תמונת מצב של החלונות מלפני הרגע הזה", "No snapshot of the windows from before this moment")); return; }
     const kx = s.W ? wm.geom().W / s.W : 1;
     let n = 0;
     s.wins.forEach(x => {
@@ -847,38 +857,42 @@
       wm.openModule(m, x.route || "");
       n++;
     });
-    wm.toast(n ? "שוחזרו " + one(n, "חלון אחד", "חלונות") + " מ-" + hm(s.t) : "כל החלונות של " + hm(s.t) + " כבר פתוחים");
+    wm.toast(n ? say("שוחזרו " + one(n, "חלון אחד", "חלונות") + " מ-" + hm(s.t), "Restored " + one(n, "one window", "windows") + " from " + hm(s.t))
+      : say("כל החלונות של " + hm(s.t) + " כבר פתוחים", "All the windows of " + hm(s.t) + " are already open"));
   }
 
   // what is recorded, in the open, with the switch and the eraser
   async function viewRecords(mb) {
     const vs = (await loadVisits(MV.hours)).sort((a, b) => b.t0 - a.t0);
     mb.innerHTML =
-      '<div class="rec-h"><label class="sw"><input type="checkbox" data-hist' + (recording() ? " checked" : "") + "> רישום ההיסטוריה פעיל</label>" +
-      '<button type="button" class="btn sm ghost" data-export>ייצוא לקובץ</button><button type="button" class="btn sm ghost" data-wipe>מחיקת כל ההיסטוריה</button></div>' +
-      '<p class="lead">נרשם בדפדפן הזה בלבד, ל-30 יום: איזה מקום היה בחזית ולכמה זמן, עד כמה הדף נגלל, וכמה הקלדות, העתקות, הדבקות ושליחות היו בו. ' +
-      "לא נרשם אף פעם: מה הוקלד, מה הועתק, תוכן הדפים או צילומי מסך.</p>" +
-      '<table class="rec"><thead><tr><th>זמן</th><th>מקום</th><th>משך</th><th>גלילה</th><th>הקלדות</th><th>העתקות</th><th>הדבקות</th><th>שליחות</th><th>נאסף</th><th>הגעה</th></tr></thead><tbody></tbody></table>';
+      '<div class="rec-h"><label class="sw"><input type="checkbox" data-hist' + (recording() ? " checked" : "") + "> " + say("רישום ההיסטוריה פעיל", "Record the history") + "</label>" +
+      '<button type="button" class="btn sm ghost" data-export>' + say("ייצוא לקובץ", "Export to a file") + '</button><button type="button" class="btn sm ghost" data-wipe>' + say("מחיקת כל ההיסטוריה", "Delete the whole history") + '</button></div>' +
+      '<p class="lead">' + say("נרשם בדפדפן הזה בלבד, ל-30 יום: איזה מקום היה בחזית ולכמה זמן, עד כמה הדף נגלל, וכמה הקלדות, העתקות, הדבקות ושליחות היו בו. " +
+        "לא נרשם אף פעם: מה הוקלד, מה הועתק, תוכן הדפים או צילומי מסך.",
+        "Kept in this browser only, for 30 days: which place was in front and for how long, how far the page was scrolled, and how many keystrokes, copies, pastes and submissions it had. " +
+        "Never recorded: what was typed, what was copied, the pages' content, or screenshots.") + "</p>" +
+      '<table class="rec"><thead><tr>' + [say("זמן", "Time"), say("מקום", "Place"), say("משך", "Duration"), say("גלילה", "Scrolled"), say("הקלדות", "Keystrokes"), say("העתקות", "Copies"),
+        say("הדבקות", "Pastes"), say("שליחות", "Submissions"), say("נאסף", "Collected"), say("הגעה", "Arrived by")].map(x => "<th>" + x + "</th>").join("") + '</tr></thead><tbody></tbody></table>';
     const tb = mb.querySelector("tbody");
-    const HOW = { open: "פתיחה", "switch": "מעבר", navigate: "ניווט", "return": "חזרה" };
+    const HOW = { open: say("פתיחה", "Opening"), "switch": say("מעבר", "Switching"), navigate: say("ניווט", "Navigation"), "return": say("חזרה", "Return") };
     vs.slice(0, 400).forEach(v => {
       const tr = h("tr");
       [hm(v.t0), (v.title || nameOf(v.mid)), dur((v.t1 || Date.now()) - v.t0), (v.scroll || 0) + "%", v.typing || 0, (v.copy || 0) + (v.cut || 0), v.paste || 0, v.submit || 0, v.clip || 0, HOW[v.how] || ""]
         .forEach(c => { const td = h("td"); td.textContent = String(c); tr.appendChild(td); });
       tb.appendChild(tr);
     });
-    if (!vs.length) tb.innerHTML = '<tr><td colspan="10" class="empty">אין רשומות בטווח הזה</td></tr>';
+    if (!vs.length) tb.innerHTML = '<tr><td colspan="10" class="empty">' + say("אין רשומות בטווח הזה", "No records in this range") + '</td></tr>';
     mb.querySelector("[data-hist]").addEventListener("change", e => {
       wm.setPref("history", e.target.checked);
       if (!e.target.checked) endVisit(); else { const f = wm.focused(); if (f) startVisit(f, "return"); }
-      wm.toast(e.target.checked ? "רישום ההיסטוריה הופעל" : "רישום ההיסטוריה הושהה");
+      wm.toast(e.target.checked ? say("רישום ההיסטוריה הופעל", "The history is being recorded") : say("רישום ההיסטוריה הושהה", "Recording the history is paused"));
     });
     const wipe = mb.querySelector("[data-wipe]");
     wipe.addEventListener("click", async () => {
-      if (!wipe.dataset.sure) { wipe.dataset.sure = "1"; wipe.textContent = "לחצו שוב כדי למחוק הכל"; setTimeout(() => { delete wipe.dataset.sure; wipe.textContent = "מחיקת כל ההיסטוריה"; }, 4000); return; }
+      if (!wipe.dataset.sure) { wipe.dataset.sure = "1"; wipe.textContent = say("לחצו שוב כדי למחוק הכל", "Press again to delete everything"); setTimeout(() => { delete wipe.dataset.sure; wipe.textContent = say("מחיקת כל ההיסטוריה", "Delete the whole history"); }, 4000); return; }
       try { (await os("visits", "readwrite")).clear(); (await os("snaps", "readwrite")).clear(); } catch (e) { /* storage unavailable */ }
       cur = null;
-      wm.toast("ההיסטוריה נמחקה");
+      wm.toast(say("ההיסטוריה נמחקה", "The history was deleted"));
       viewRecords(mb);
     });
     mb.querySelector("[data-export]").addEventListener("click", () => {
@@ -891,5 +905,5 @@
     });
   }
 
-  wm.registerNative({ key: "memory", name: "זיכרון", icon: "brain", color: "dk-c2", render: body => renderMemory(body) });
+  wm.registerNative({ key: "memory", name: "זיכרון", name_en: "Memory", icon: "brain", color: "dk-c2", render: body => renderMemory(body) });
 })();

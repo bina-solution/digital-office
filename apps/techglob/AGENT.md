@@ -59,6 +59,8 @@ fails a check or its sources do not read; `status` says how many and why.
 - **The domain's DNS is ours, not InterNIC's** (2026-12-04). `techglob.co.il` is registered at InterNIC, but its name
   servers are `ns1/ns2.staging.digital-office.co.il` — names that already point at vps1 — and the zone is
   `dns/techglob.co.il.zone`, served by CoreDNS (`dgo-dns`, host network, 93.184.216.2:53 only, authoritative only).
+  The same server passes `acme.techglob.co.il` to dgo-cloud on 127.0.0.1:5353 (DGO-2614, vps1's `DGOCLOUD_ZONE`): the
+  offices' certificate answers. Delegated in the zone file, since InterNIC's editor has no NS type.
   Why: InterNIC's zone editor answers «not managed by us» for every domain of the account, and the office holds no
   other DNS provider. A record change: edit the zone, raise its serial, `dns deploy`, `dns check`. Undo: `dns down`,
   and the name servers back to `ns1/ns2.sitesdepot.com` on the portal's «שינוי DNS» screen.

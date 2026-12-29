@@ -590,8 +590,9 @@ def _app_provider(app_id: str) -> Optional[dict]:
     contract under a name of its own (bina-claude: `claude-agent`), so it never competes for the
     default. Addressed by id, any capability with `interface: agent.v1` is its door. From a container
     on the office network the door is the service itself; from the host it is the loopback port the
-    compose file publishes, which every agent app publishes under the same number — except an INSTANCE
-    (DGO-1920), whose port the engine picked: `docker port` says which.
+    compose file publishes, which `docker port` says: an INSTANCE's port is the engine's pick (DGO-1920),
+    and two apps may not publish the same number (claude-code's 3091 is the host's 3093, beside
+    bina-claude's 3091 — DGO-4336). The container port is the fallback when the engine cannot say.
     """
     j = _manifest(app_id)
     for c in j.get("capabilities") or []:
@@ -602,7 +603,7 @@ def _app_provider(app_id: str) -> Optional[dict]:
             service, port = m.group(1), int(m.group(2) or 80)
             host, hport = _peer_host(service), port
             # the HOST's loopback (not the provider's own, where its container port answers as declared)
-            if host == "127.0.0.1" and j.get("instance_of") and socket.gethostname() != service:
+            if host == "127.0.0.1" and socket.gethostname() != service:
                 hport = _published_port(service, port) or port
             return {"app": j["id"], "service": service, "port": hport, "url": f"http://{host}:{hport}"}
     return None

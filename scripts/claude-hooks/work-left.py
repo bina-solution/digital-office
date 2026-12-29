@@ -15,6 +15,9 @@ WHAT IT CHECKS
      already has this branch (a mirror). A commit only on this laptop is not delivered. Remotes that
      name the same repository (GitHub straight, and through the office's git proxy) are one.
   2. staged changes with no commit — work in flight that a session end would strand.
+     Checks 1–2 read the checkout's git state, which every session in it shares, so they hold only a session whose
+     own transcript ran a git command that writes (commit, add, merge…). A conversation that wrote nothing is never
+     held on another session's commits (DGO-4356); with no readable transcript they hold as before.
   3. unchecked `- [ ]` items in context/private/agents/WORKLEFT.md, the session's own worklist.
   4. OPT-IN, per checkout — the office's own task list. When the file `context/private/agents/until-done` exists
      (untracked; one line, the Plane project's identifier, e.g. `DGO`), the office's Plane is asked,
@@ -191,13 +194,13 @@ def _save(path, doc):
 def guest_env(limit):
     """The environment of one `dgo` call that this side gives up on after `limit` s."""
     # the guest ends the command a little before this side gives up, so a call that runs out frees its ssh session in
-    # the Mac's engine instead of holding it (BBOX_GUEST_TIMEOUT, packaging/macos/engine.sh guest_shell, DGO-1783);
+    # the Mac's engine instead of holding it (DGO_GUEST_TIMEOUT, packaging/macos/engine.sh guest_shell, DGO-1783);
     # and the CLI's own Plane read stops before it too (PLANE_READ_DEADLINE, which hooks/tasks carries into the
     # container): a read this side has given up on kept Plane building pages for nobody until the CLI's 120 s, and
     # a `list` in a hurry reads only what changed, leaving its whole read to a caller with time (DGO-3095). From
     # Windows the call is dgo.cmd → wsl.exe, which takes into WSL only the variables WSLENV names
     wslenv = [v for v in (os.environ.get("WSLENV") or "").split(":") if v and v.split("/")[0] != "PLANE_READ_DEADLINE"]
-    return {**os.environ, "BBOX_GUEST_TIMEOUT": str(max(1, int(limit) - 5)),
+    return {**os.environ, "DGO_GUEST_TIMEOUT": str(max(1, int(limit) - 5)),
             "PLANE_READ_DEADLINE": str(max(1, int(limit) - 4)), "WSLENV": ":".join(wslenv + ["PLANE_READ_DEADLINE"])}
 
 
@@ -555,6 +558,113 @@ def read_ever(payload, head):
         return False
 
 
+_WORD = r"""(?:[^\s"'`]|"[^"]*"|'[^']*')+"""          # one shell word, quotes and all
+_GAP = r"(?:\s|\\\n)+"                                # spaces, or a line continued with a backslash
+#: a git command that writes the checkout's git state (makes commits, or stages): run as a command, with its own
+#: options before the verb (`git -C dir commit`, `git -c user.name="Bina Claude (hp-laptop)" commit`,
+#: `DGO_GIT_OVERRIDE=1 git merge`, `bash -c 'git commit …'`). Each option has one way to match, so a long run of them
+#: never backtracks.
+GIT_WRITE = re.compile(r"(?:^|[;&|(\s\"'`])git(?:" + _GAP + r"(?:-[cC]" + _GAP + _WORD + r"|--?\w[\w-]*(?:=" + _WORD
+                       + r")?))*" + _GAP + r"(?:commit|am|merge|cherry-pick|revert|rebase|pull|add|rm|mv|apply|stash|"
+                       r"reset|restore|update-index)\b", re.M)
+
+
+def wrote_git(payload):
+    """Did this session write to git itself — a GIT_WRITE command among its Bash calls, over its whole transcript?
+    None when the transcript cannot be read: then nobody knows, and checks 1-2 hold as they always did."""
+    try:
+        with open(payload.get("transcript_path") or "", "rb") as fh:
+            for raw in fh:
+                if b'"Bash"' not in raw or b"git" not in raw:
+                    continue
+                try:
+                    row = json.loads(raw.decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                msg = row.get("message") if isinstance(row, dict) else None
+                for c in (msg.get("content") if isinstance(msg, dict) else None) or []:
+                    if (isinstance(c, dict) and c.get("type") == "tool_use" and c.get("name") == "Bash"
+                            and isinstance(c.get("input"), dict)
+                            and GIT_WRITE.search(str(c["input"].get("command") or ""))):
+                        return True
+    except (OSError, TypeError, ValueError):
+        return None
+    return False
+
+
+QUICK_CALLS, QUICK_WORDS = 2, 25
+_HELLO = (r"(?:היי|הי|שלום|אהלן|הלו|(?:בוקר|ערב|לילה|צהריים) (?:טוב|טובים)|תודה(?: רבה)?|hi|hey|hello|thanks|thank you|"
+          r"good (?:morning|evening|night))(?: עזריה| azaria)?")
+#: words that ask for nothing, whole: only they may be answered with a question («how can I help?»)
+GREETING = re.compile(r"\W*(?:%s|מה (?:נשמע|קורה|שלומך))\W*" % _HELLO, re.I)
+#: a question, never an order: a question word opens it, after a greeting if there is one, or a question mark ends it
+QUESTION = re.compile(r"\W*(?:%s\W+)?(?:ו?(?:מה|מי|מתי|איפה|היכן|כמה|איך|איזה|איזו|האם|למה|מדוע)|what|who|when|where|how|which|why|is|are|"
+                      r"does|did)\b[^\n]*|[^\n]*\?\s*" % _HELLO, re.I)
+#: the calls that only read; anything else may have left work behind it, and is asked about
+READ_TOOLS = {"Read", "Grep", "Glob", "LS", "ToolSearch", "WebSearch", "WebFetch"}
+READ_CMD = re.compile(r"\s*(?:[A-Z_]+=\S*\s+)*(?:date|cal|uptime|df|du|free|ls|cat|head|tail|grep|wc|pwd|whoami|hostname|nproc|ps|"
+                      r"git\s+(?:status|log|show|diff|rev-parse))(?:\s|$)")
+
+
+def only_reads(block):
+    """Is this tool call one that only reads — each command of the line a known reader, nothing redirected into a file?"""
+    inp = block.get("input") if isinstance(block.get("input"), dict) else {}
+    if block.get("name") != "Bash":
+        return block.get("name") in READ_TOOLS
+    cmd = re.sub(r"[12]?>\s*(?:&[12]|/dev/null)", " ", str(inp.get("command") or ""))
+    if inp.get("run_in_background") or re.search(r"[>`]|\$\(", cmd):
+        return False
+    cmd = re.sub(r"'[^']*'|\"[^\"]*\"", "''", cmd)            # a mark inside quotes parts no commands
+    return all(READ_CMD.match(part) for part in re.split(r"[;|&\n]+", cmd) if part.strip())
+
+
+def quick_answer(payload):
+    """Is this stop the end of a short question, answered, in a conversation that did no work (DGO-2907)? Then nothing
+    here is about it, and it ends at once. The owner's «היי מה השעה» was answered at 6.2 s and ended at 8.5: the
+    checklist sent the model back for a turn of its own, whose only product was «no open work is left» on his screen.
+    All of it must hold: the person asked or greeted, in few words, and gave no order; at most QUICK_CALLS calls since;
+    every call of the whole conversation only read; the answer neither waits nor asks. Anything unread is not quick."""
+    said, calls, words = "", 0, []
+    try:
+        with open(payload.get("transcript_path") or "", "rb") as fh:
+            if os.fstat(fh.fileno()).st_size > TRAIL_TAIL:
+                return False                             # a long conversation is no quick question
+            rows = fh.read().decode("utf-8", "replace").splitlines()
+    except (OSError, TypeError, ValueError):
+        return False
+    for line in rows:
+        if '"message"' not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            return False
+        msg = row.get("message") if isinstance(row, dict) else None
+        # (the CLI also keeps copies of what it sent the model, `api-request-blob`, whose `user` is no person)
+        if not isinstance(msg, dict) or row.get("type") not in ("user", "assistant") or row.get("isSidechain"):
+            continue
+        content = msg.get("content")
+        blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+        blocks = [b for b in blocks if isinstance(b, dict)]
+        text = "\n".join(str(b.get("text") or "") for b in blocks if b.get("type") == "text")
+        if msg.get("role") == "user":
+            if text.strip() and not row.get("isMeta"):
+                said, calls = text, 0
+            words = []
+        elif msg.get("role") == "assistant":
+            used = [b for b in blocks if b.get("type") == "tool_use"]
+            if not all(only_reads(b) for b in used):
+                return False
+            calls += len(used)
+            if text.strip():
+                words.append(text)
+    said = re.sub(r"\n\n\([^\n]*\)\s*$", "", said)          # without the line Azaria's app adds under a first message
+    closing = str(payload.get("last_assistant_message") or "").strip() or " ".join(words)
+    if not closing or calls > QUICK_CALLS or len(said.split()) > QUICK_WORDS or waiting(closing):
+        return False
+    return bool(GREETING.fullmatch(said)) or ("?" not in closing and bool(QUESTION.fullmatch(said.strip())))
+
+
 def reported(ref, cmd):
     """Does this command report the item (`tasks comment|done|rm|attach <ref>`, the ref whole), or run a batch?"""
     if BATCH.search(cmd):
@@ -645,6 +755,11 @@ def main():
     # (spinning), and check 5 is never asked twice.
     again = bool(payload.get("stop_hook_active"))
 
+    # a short question, answered, in a conversation that did no work: it ends here (an office that asked for «until done»
+    # is held all the same)
+    if parsed and not project and quick_answer(payload):
+        return 0
+
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
     if branch is None:                      # not a git repo, or no git — nothing to assert
         return 0
@@ -665,11 +780,15 @@ def main():
                 findings.append('    Take one, do it, prove it, then: dgo project-pln tasks done <REF> --comment "..."')
                 findings.append("    (to turn this check off: delete context/private/agents/until-done)")
 
+    # Checks 1-2 read the checkout's git state, which every session in it shares: they hold only a session that wrote
+    # to git itself (DGO-4356). A conversation in Azaria's app that said «היי» was held on nine commits other sessions
+    # made, and told the person about them. An unreadable transcript holds as before.
+    own_git = wrote_git(payload) is not False
     work = []
-    for rem, n in unpushed(branch):
+    for rem, n in (unpushed(branch) if own_git else []):
         work.append(undelivered_line(n, branch, rem))
 
-    staged = git("diff", "--cached", "--name-only")
+    staged = git("diff", "--cached", "--name-only") if own_git else ""
     if staged:
         names = staged.splitlines()
         work.append("%d file(s) staged but never committed: %s%s"

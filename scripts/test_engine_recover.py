@@ -30,7 +30,7 @@ and «ok» all night. What is asked of that:
   * power-agent.py runs it after the SECOND stalled check in a row, once per ENGINE_RECOVER_GAP_S (its stamp), only
     when a recovery may follow (the recovery's stamp is old), and the «frozen» path then recovers; "off" only says it.
 The functions are cut out of the real engine.sh and run with stubs for everything that would reach an engine, so
-nothing here touches one; the agent runs a fake engine.sh (BBOX_ENGINE_SH). On a Mac the shell is /bin/bash, the
+nothing here touches one; the agent runs a fake engine.sh (DGO_ENGINE_SH). On a Mac the shell is /bin/bash, the
 3.2 the engine's scripts run under there.
 """
 import importlib.util
@@ -554,7 +554,7 @@ class AgentRecovers(unittest.TestCase):
             "esac",
         ]) + "\n", encoding="utf-8")
         os.environ["FAKE_DIR"] = str(self.tmp)
-        os.environ["BBOX_ENGINE_SH"] = str(self.fake)
+        os.environ["DGO_ENGINE_SH"] = str(self.fake)
         spec = importlib.util.spec_from_file_location("power_agent_under_test", AGENT_PY)
         self.mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.mod)
@@ -563,7 +563,7 @@ class AgentRecovers(unittest.TestCase):
         self.policy = self.mod.load_policy(self.tmp / "no-policy.json")
 
     def tearDown(self):
-        for k in ("BBOX_ENGINE_SH", "FAKE_DIR", "FAKE_RECOVER_S"):
+        for k in ("DGO_ENGINE_SH", "FAKE_DIR", "FAKE_RECOVER_S"):
             os.environ.pop(k, None)
         if self.agent.recovering is not None:
             self.agent.recovering.wait(timeout=10)

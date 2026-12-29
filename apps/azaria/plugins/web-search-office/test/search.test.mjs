@@ -2,7 +2,11 @@
 //   node --test apps/azaria/plugins/web-search-office/test/
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { OfficeSearchProvider, PROVIDER_ID, apply, citeUrl, googleSources, googleUrl, ownContainer, parse, target, text } from '../lib/index.js'
+import { BUDGET_MS, DOOR, OfficeSearchProvider, PROVIDER_ID, apply, citeUrl, doorSources, everyEngineRefused, googleSources, googleUrl, ownContainer, parse, refusals, target, text } from '../lib/index.js'
+
+/** An office that does not run the app web-search (DGO-4351): the door's host does not resolve, as fetch says it. */
+const unreachable = () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }
+const noDoor = (fetchImpl) => async (url, init) => (String(url).startsWith(DOOR + '/') ? unreachable() : fetchImpl(url, init))
 
 // the shape DuckDuckGo's HTML endpoint served on 2026-12-18 (azaria-hp, «Z.ai GLM models API»: 200, 10 results)
 const PAGE = `<div id="links" class="results">
@@ -40,7 +44,7 @@ test('an address is the result itself, never the engine', () => {
 
 test('the provider searches by the page\'s form, with no key, and leaves the cap to the seam', async () => {
   const calls = []
-  const p = new OfficeSearchProvider(async (url, init) => { calls.push([url, init]); return page(200, PAGE)() })
+  const p = new OfficeSearchProvider(noDoor(async (url, init) => { calls.push([url, init]); return page(200, PAGE)() }))
   assert.equal(p.id, PROVIDER_ID)
   assert.equal(p.available(), true)
   const got = await p.search({ query: 'glm models', maxResults: 1 })
@@ -53,9 +57,9 @@ test('the provider searches by the page\'s form, with no key, and leaves the cap
 })
 
 test('an empty results page is no results; a block is a failure that says what came back', async () => {
-  const empty = new OfficeSearchProvider(page(200, '<div class="no-results">No results.</div>'))
+  const empty = new OfficeSearchProvider(noDoor(page(200, '<div class="no-results">No results.</div>')))
   assert.deepEqual(await empty.search({ query: 'zzzz' }), { sources: [], truncated: false })
-  const blocked = new OfficeSearchProvider(page(202, '<html>Unfortunately, bots use DuckDuckGo too.</html>'))
+  const blocked = new OfficeSearchProvider(noDoor(page(202, '<html>Unfortunately, bots use DuckDuckGo too.</html>')))
   await assert.rejects(blocked.search({ query: 'x' }), /answered 202 without a results page \(Unfortunately, bots/)
 })
 
@@ -68,13 +72,15 @@ const ROWS = [
 ]
 const BLOCK = '<html>Unfortunately, bots use DuckDuckGo too.</html>'
 
-/** A fake of the three hosts: DuckDuckGo (blocking), the vault and browser42's door; every call recorded. */
-function herd({ tokens = ['t1'], js = JSON.stringify(ROWS), refuseFirst = false } = {}) {
+/** A fake of the four hosts: the DGO's web search (absent by default), DuckDuckGo (blocking), the vault and browser42's
+ * door; every call recorded. */
+function herd({ tokens = ['t1'], js = JSON.stringify(ROWS), refuseFirst = false, door = unreachable } = {}) {
   const calls = []
   let n = 0
   const fetchImpl = async (url, init = {}) => {
     const argv = init.body && url.endsWith('/v1/task') ? JSON.parse(init.body).argv : null
     calls.push({ url, argv, auth: init.headers?.Authorization || '' })
+    if (url.startsWith(DOOR + '/')) return door(url, init)
     if (url.startsWith('https://html.duckduckgo.com')) return page(202, BLOCK)()
     if (url.includes('/api/agent-token/browser42-task-runner')) {
       return { ok: true, status: 200, json: async () => ({ token: tokens[Math.min(n++, tokens.length - 1)] }) }
@@ -109,7 +115,9 @@ test('a result\'s own link wins over its cite breadcrumb, which drops ids', () =
 
 test('when DuckDuckGo blocks, the office browser\'s Google answers — with the vault\'s token, the tab finished', async () => {
   const h = herd()
-  const got = await new OfficeSearchProvider(h.fetchImpl).search({ query: 'ענן הכנסת' })
+  const p = new OfficeSearchProvider(h.fetchImpl)
+  const got = await p.search({ query: 'ענן הכנסת' })
+  await p.closing   // the tab is finished behind the answer
   assert.equal(got.sources[0].url, 'https://knesset.cloud/')
   assert.equal(got.sources[0].title, 'ענן הכנסת')
   const verbs = h.calls.filter(c => c.argv).map(c => c.argv[0])
@@ -125,14 +133,18 @@ test('a runner token the runner rotated is asked of the vault again, once', asyn
   assert.ok(h.calls.filter(c => c.argv?.[0] === 'js').every(c => c.auth === 'Bearer t2'))
 })
 
-test('both ways failing is said with both reasons, and the tab is still finished', async () => {
+test('every way failing is said with each one\'s reason, and the tab is still finished', async () => {
   const h = herd({ js: '[]' })
-  await assert.rejects(new OfficeSearchProvider(h.fetchImpl).search({ query: 'x' }),
-    /answered 202 without a results page .*; and the office browser: Google in the office browser showed no results/)
+  const p = new OfficeSearchProvider(h.fetchImpl)
+  await assert.rejects(p.search({ query: 'x' }),
+    /the DGO's web search: not reachable \(ENOTFOUND\).*; DuckDuckGo: answered 202 without a results page .*; the office browser: Google there showed no results/)
+  await p.closing
   assert.equal(h.calls.filter(c => c.argv?.[0] === 'finish').length, 1)
 })
 
-test('the office browser takes one search at a time', async () => {
+// DGO-4351 changed this: the browser used to QUEUE a second search behind the first (38 s each), which is how three
+// queries of one call spent 3 × 38 s and died at the harness's 60 s. A second search is now told at once.
+test('a search that finds the office browser busy is told so at once, never queued behind it', async () => {
   const order = []
   const h = herd()
   const slow = async (url, init) => {
@@ -141,8 +153,121 @@ test('the office browser takes one search at a time', async () => {
     return h.fetchImpl(url, init)
   }
   const p = new OfficeSearchProvider(slow)
-  await Promise.all([p.search({ query: 'a' }), p.search({ query: 'b' })])
-  assert.deepEqual(order, ['start', 'js', 'screenshot', 'verify', 'finish', 'start', 'js', 'screenshot', 'verify', 'finish'])
+  const [a, b] = await Promise.allSettled([p.search({ query: 'a' }), p.search({ query: 'b' })])
+  assert.equal(a.status, 'fulfilled')
+  assert.equal(b.status, 'rejected')
+  assert.match(b.reason.message, /the office browser: busy with another search/)
+  await p.closing
+  assert.deepEqual(order, ['start', 'js', 'screenshot', 'verify', 'finish'], 'one tab, opened once')
+  assert.equal(p.browserBusy, false, 'free again once its tab is finished')
+})
+
+// SearXNG's JSON as the app web-search answered it from inside azaria, 2026-12-27 («ענן הכנסת», trimmed)
+const DOOR_ANSWER = {
+  query: 'ענן הכנסת',
+  results: [
+    { url: 'https://knesset.cloud/', title: 'ענן הכנסת — כל הקולות של ישראל במקום אחד', content: 'הקולות של ישראל במקום אחד', engines: ['google cse', 'yahoo'] },
+    { url: 'https://knesset.cloud/news', title: 'חדשות — ענן הכנסת', content: '', engines: ['google cse'] },
+    { url: 'https://knesset.cloud/', title: 'again', engines: ['bing'] },
+    { url: 'javascript:void(0)', title: 'not an address' },
+  ],
+  unresponsive_engines: [['duckduckgo', 'CAPTCHA']],
+}
+const json = (status, body) => async () => ({ ok: status >= 200 && status < 300, status, json: async () => body })
+
+test('the DGO\'s web search answers first: its results, each address once, and nothing else is asked', async () => {
+  assert.deepEqual(doorSources(DOOR_ANSWER), [
+    { url: 'https://knesset.cloud/', title: 'ענן הכנסת — כל הקולות של ישראל במקום אחד', snippet: 'הקולות של ישראל במקום אחד' },
+    { url: 'https://knesset.cloud/news', title: 'חדשות — ענן הכנסת' },
+  ])
+  assert.equal(refusals(DOOR_ANSWER), 'duckduckgo: CAPTCHA')
+  const h = herd({ door: json(200, DOOR_ANSWER) })
+  const got = await new OfficeSearchProvider(h.fetchImpl).search({ query: 'ענן הכנסת' })
+  assert.equal(got.sources[0].url, 'https://knesset.cloud/')
+  assert.equal(h.calls.length, 1, 'no DuckDuckGo, no vault, no browser')
+  const u = new URL(h.calls[0].url)
+  assert.equal(u.origin + u.pathname, DOOR + '/search')
+  assert.equal(u.searchParams.get('q'), 'ענן הכנסת')
+  assert.equal(u.searchParams.get('format'), 'json')
+})
+
+test('the door with every engine refusing falls to the next way, and its reason names the engines', async () => {
+  const refused = { results: [], unresponsive_engines: [['google cse', 'too many requests'], ['bing', 'timeout']] }
+  const h = herd({ door: json(200, refused), js: '[]' })
+  const p = new OfficeSearchProvider(h.fetchImpl)
+  await assert.rejects(p.search({ query: 'x' }),
+    /the DGO's web search: every engine refused \(google cse: too many requests; bing: timeout\); DuckDuckGo: answered 202/)
+  await p.closing
+})
+
+test('the door with every engine answering and nothing found is the true answer: no results, no fallback', async () => {
+  const h = herd({ door: json(200, { results: [], unresponsive_engines: [] }) })
+  assert.deepEqual(await new OfficeSearchProvider(h.fetchImpl).search({ query: 'zzzz' }), { sources: [], truncated: false })
+  assert.equal(h.calls.length, 1)
+})
+
+test('the office browser is not started when the search\'s budget is spent — said, not waited for', async () => {
+  const h = herd()
+  let t = 0
+  const now = () => t
+  const slowDoor = async (url, init) => { if (String(url).startsWith(DOOR + '/')) t += BUDGET_MS - 10000; return h.fetchImpl(url, init) }
+  await assert.rejects(new OfficeSearchProvider(slowDoor, now).search({ query: 'x' }),
+    /the office browser: not tried: 10 s left of the search's 55 s/)
+  assert.equal(h.calls.filter(c => c.argv).length, 0, 'no tab was opened')
+})
+
+// the second reader's findings (DGO-4351), each a test
+const CONFIG = { engines: [
+  { name: 'google cse', enabled: true, categories: ['general', 'web'] }, { name: 'bing', enabled: true, categories: ['general', 'web'] },
+  { name: 'duckduckgo', enabled: true, categories: ['general', 'web'] }, { name: 'currency', enabled: false, categories: ['general'] },
+  { name: 'google cse images', enabled: true, categories: ['images', 'web'] }] }
+const doorWith = (search, config = CONFIG) => async (url) => json(200, String(url).includes('/config') ? config : search)()
+
+test('no results while one engine refuses is the true «nothing found» — the door\'s other engines answered', async () => {
+  const none = { results: [], unresponsive_engines: [['duckduckgo', 'CAPTCHA']] }
+  assert.equal(everyEngineRefused(none, ['google cse', 'bing', 'duckduckgo']), false)
+  assert.equal(everyEngineRefused(none, null), true, 'the door\'s list unknown: any refusal counts')
+  assert.equal(everyEngineRefused({ results: [], unresponsive_engines: [] }, null), false)
+  const h = herd({ door: doorWith(none) })
+  assert.deepEqual(await new OfficeSearchProvider(h.fetchImpl).search({ query: 'zzzz' }), { sources: [], truncated: false })
+  assert.equal(h.calls.filter(c => c.argv).length, 0, 'the shared browser was not taken')
+  assert.equal(h.calls.filter(c => c.url.startsWith('https://html.duckduckgo.com')).length, 0)
+})
+
+test('no results with every web engine of the door refusing falls on, and names them', async () => {
+  const all = { results: [], unresponsive_engines: [['bing', 'timeout'], ['duckduckgo', 'CAPTCHA'], ['google cse', 'too many requests']] }
+  const h = herd({ door: doorWith(all), js: '[]' })
+  const p = new OfficeSearchProvider(h.fetchImpl)
+  await assert.rejects(p.search({ query: 'x' }), /every engine refused \(bing: timeout; duckduckgo: CAPTCHA; google cse: too many requests\)/)
+  await p.closing
+})
+
+test('the door\'s titles are plain text: nothing decoded or stripped, and an impossible code point is no crash', () => {
+  const got = doorSources({ results: [{ url: 'https://e.com/', title: 'std::vector<int>  &#1114112; a&amp;b', content: ' x\n y ' }] })
+  assert.deepEqual(got, [{ url: 'https://e.com/', title: 'std::vector<int> &#1114112; a&amp;b', snippet: 'x y' }])
+  assert.equal(text('&#1114112;'), '&#1114112;')
+})
+
+test('a browser search aborted before its tab opens leaves the browser free at once, with no tab', async () => {
+  const h = herd()
+  const p = new OfficeSearchProvider(h.fetchImpl)
+  const ctl = new AbortController()
+  const run = p.search({ query: 'x' }, ctl.signal)
+  setTimeout(() => ctl.abort(new Error('a sibling failed')), 20)
+  await assert.rejects(run)
+  assert.equal(p.browserBusy, false)
+  assert.equal(h.calls.filter(c => c.argv).length, 0, 'no tab opened')
+})
+
+test('the owner\'s call (msg 8272): three queries at once all answer from the door, in well under the 60 s', async () => {
+  const h = herd({ door: json(200, DOOR_ANSWER) })
+  const p = new OfficeSearchProvider(h.fetchImpl)
+  const t0 = Date.now()
+  const got = await Promise.all(['פריט בורסה תל אביב חדשות היום מדדים שיא', 'סיכום יום מסחר בבורסה היום תל אביב', 'Israel TA-35 index news today']
+    .map(query => p.search({ query })))
+  assert.ok(got.every(r => r.sources.length === 2))
+  assert.ok(Date.now() - t0 < 1000)
+  assert.equal(h.calls.filter(c => c.argv).length, 0, 'the shared browser was never needed')
 })
 
 test('the vault knows the caller by its container id', () => {

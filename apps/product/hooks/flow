@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#: flow — what changed in the products (a product, a section or an item added, an item's state), the last 10 and then live:  ./dgo product flow [-n N] [--once] [--json]
+# The app's stream on the office's event stream (flow.v1, DGO-1402): the platform's reader, for `dgo:flow:product`.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "${SCRIPT_DIR}/../../../platform-base/redis/hooks/flow" product "$@"

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#: play — find a song and start it on the owner's phone, by its id and not by a search on the screen:  ./dgo knesset-cloud play הנני זושא
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in ''|-h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../../../scripts/lib.sh"   # npath, and python writes Hebrew as UTF-8
+PYTHONDONTWRITEBYTECODE=1 exec python3 "$(npath "${SCRIPT_DIR}")/../kc/music.py" play "$@"

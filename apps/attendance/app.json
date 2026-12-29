@@ -3,7 +3,7 @@
   "title": { "he": "נוכחות", "en": "Attendance" },
   "summary": {
     "he": "שעון נוכחות הלשכה — שעות עבודה לכל ישות, לפי פרויקט, עם התחלה וסיום, יומן, לוח שנה ודוחות, וסטטוס שולם/לא שולם לכל שעה",
-    "en": "The office's time clock — work hours per person, by project: start/stop timer, day journal, month calendar, reports, and a paid/unpaid mark on every entry"
+    "en": "The DGO's time clock — work hours per person, by project: start/stop timer, day journal, month calendar, reports, and a paid/unpaid mark on every entry"
   },
   "layer": 3,
   "kind": "service",

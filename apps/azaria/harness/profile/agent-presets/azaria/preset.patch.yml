@@ -161,8 +161,18 @@
                 name: '@deepseek-ai/dsh-tool-workflow'
 
           # ── remaining model-facing rows ───────────────────────────────────────
+          # Timed, never the default `legacy` (DGO-4371): a legacy call is never folded into the `userQuestions`
+          # projection — the only thing the office's screen draws a question card from (adapter/server.mjs
+          # `questions`, web/app.js) — and it blocks with no deadline on dsh's own question UI, which nobody opens:
+          # every question of Azaria's hung until someone pressed stop. Timed folds the call as `open` (the card
+          # shows), and after `timeout` seconds with no dsh UI holding it the tool returns `pending` and the call
+          # turns `continued` — the one state `userQuestions/answer` accepts, so the screen's answer is steered
+          # into the conversation. Short on purpose: during the foreground wait the screen's answer is refused (409).
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
+            config:
+              mode: timed
+              timeout: 5
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:

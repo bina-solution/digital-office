@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {"run": "test_handoff.py", "he": "כשצריך אדם, נפתחת לו הלשונית הנכונה"},
+    {"run": "test_keyboard.mjs", "he": "אפשר להקליד בדפדפן של הלשכה מהטלפון"},
+    {"run": "test_login_flow.py", "he": "עזריה נכנס לאתרים בלי לראות את הסיסמה"},
+    {"run": "test_logins_bridge.py", "he": "לכל אתר יש כניסה אחת, זו שהגדרתם"},
+    {"run": "test_logins_sessions.py", "he": "הרשימה אומרת לאילו אתרים הדפדפן באמת מחובר"},
+    {"run": "test_shot_args.py", "he": "צילום של דף מקבל רק כתובת של דף"},
+    {"run": "test_start_browser.py", "he": "הדפדפן עולה עם הכניסות שלו ובלי להמתין"},
+    {"run": "test_worker.mjs", "he": "הדפדפן מתאושש לבד כשהחיבור אליו נקטע"},
+    {"run": "test_exec_guard.py", "he": "פקודה מסוכנת בדפדפן נחסמת"},
+    {"run": "test_group_manager.py", "he": "לשוניות של משימה נשמרות יחד"},
+    {"run": "test_reaper.py", "he": "לשוניות שננטשו נסגרות"},
+    {"run": "test_task_runner.py", "he": "משימת דפדפן רצה עד הסוף"},
+    {"run": "test_task_watchdog.py", "he": "משימת דפדפן שנתקעה נעצרת"}
+  ]
+}

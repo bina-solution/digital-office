@@ -137,7 +137,7 @@ class Remote(unittest.TestCase):
 
 class DgoCallers(unittest.TestCase):
     """The callers on a Mac's host that run `./dgo …` with a limit of their own hand the limit to the guest in
-    BBOX_GUEST_TIMEOUT (engine.sh guest_shell), a little under theirs; with no limit they set nothing."""
+    DGO_GUEST_TIMEOUT (engine.sh guest_shell), a little under theirs; with no limit they set nothing."""
 
     def capture(self, module, call):
         seen = []
@@ -153,20 +153,20 @@ class DgoCallers(unittest.TestCase):
     def test_over_computer_probe(self):
         from dgo_agent import over_computer
         env = self.capture(over_computer, lambda: over_computer._dgo(["computers", "list"], timeout=60))
-        self.assertEqual(env[0]["BBOX_GUEST_TIMEOUT"], "55")
-        os.environ["BBOX_GUEST_TIMEOUT"] = "7"                          # inherited: a long session must not carry it
+        self.assertEqual(env[0]["DGO_GUEST_TIMEOUT"], "55")
+        os.environ["DGO_GUEST_TIMEOUT"] = "7"                          # inherited: a long session must not carry it
         try:
             env = self.capture(over_computer, lambda: over_computer._dgo(["x"], capture=False))
         finally:
-            del os.environ["BBOX_GUEST_TIMEOUT"]
-        self.assertNotIn("BBOX_GUEST_TIMEOUT", env[0])
+            del os.environ["DGO_GUEST_TIMEOUT"]
+        self.assertNotIn("DGO_GUEST_TIMEOUT", env[0])
 
     def test_the_stop_hooks_plane_read(self):
         spec = importlib.util.spec_from_file_location("work_left_under_test", HERE.parent / "scripts/claude-hooks/work-left.py")
         wl = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(wl)
         env = self.capture(wl, lambda: wl.tasks(str(HERE.parent), 24, "list"))
-        self.assertEqual(env[0]["BBOX_GUEST_TIMEOUT"], "19")
+        self.assertEqual(env[0]["DGO_GUEST_TIMEOUT"], "19")
         self.assertEqual(env[0].get("PATH"), os.environ.get("PATH"))          # the rest of the environment kept
 
 

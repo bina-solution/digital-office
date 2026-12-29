@@ -122,6 +122,19 @@ def test_a_tile_this_console_does_not_have_is_said_with_its_name():
     assert "to" not in hit and "browser42.hp-laptop" in hit["why"]
 
 
+def test_an_app_of_an_office_whose_screens_are_not_here_opens_on_its_own_console():
+    # DGO-4559: a client's group gave /go/azaria-group.exw-vps/reports on the hub's console: «no such screen»
+    at = {"exw-vps": "console.client.example"}
+    hit = links.resolve("azaria-group.exw-vps/reports", "a=1", VPS1, "vps1", "bina", at)
+    assert "to" not in hit and hit["why"] and hit["away"] == \
+        "https://console.client.example/go/azaria-group.exw-vps/reports?a=1"
+    # an office nobody names, this office itself, and a bare name: said, never sent anywhere
+    for ref in ("azaria-group.nobody", "azaria-group.vps1", "exw-vps", ".exw-vps"):
+        assert "away" not in links.resolve(ref, "", VPS1, "vps1", "bina", {**at, "vps1": "console.x.example"}), ref
+    # a tile that IS here is opened here, whatever the list says
+    assert links.resolve("bina-claude.hp-laptop", "", VPS1, "vps1", "bina", {"hp-laptop": "x.example"})["to"]
+
+
 def test_nothing_and_garbage_are_said():
     for ref in ("", "/", "..", "a b", "<script>", "x/../../etc", "DGO-1433\n", "bina\r\nSet-Cookie: x"):
         hit = go(ref)
@@ -186,6 +199,21 @@ def test_go_answers_a_redirect_to_the_shell_route():
     assert r.status_code == 302
     assert r.headers["Location"] == "/#/m/plane.hp-laptop/bina/browse/DGO-1433/"
     assert r.headers.get("Cache-Control") == "no-store"
+
+
+def test_go_sends_a_client_offices_link_to_its_own_console(tmp_path):
+    import json
+    app = _console()
+    herd = {"offices": {"vps1": {"aliases": []}}, "keys": [], "consoles": {"exw-vps": "console.client.example"}}
+    (tmp_path / "herd.offices.json").write_text(json.dumps(herd), encoding="utf-8")
+    app.GENERATED = str(tmp_path)
+    r = app.app.test_client().get("/go/azaria-group.exw-vps/reports", headers={"Accept": "text/html"})
+    assert r.status_code == 302
+    assert r.headers["Location"] == "https://console.client.example/go/azaria-group.exw-vps/reports"
+    # an office the herd does not name (a client's own) sends nobody anywhere: its card, as before
+    app = _console(office="someone-else")
+    app.GENERATED = str(tmp_path)
+    assert app.app.test_client().get("/go/azaria-group.exw-vps/reports").status_code == 404
 
 
 def test_the_consoles_own_office_comes_from_its_environment():

@@ -32,11 +32,11 @@ const check = (name, ok, detail) => {
 };
 
 // 1 — the two lines the widget draws: the screen's own label, and a window's title in icon mode.
-const composed = js.includes('w.widget.label ? m.name + " · " + w.widget.label : m.name');
-const titled = js.includes("w.title || m.name");
+const composed = js.includes('w.widget.label ? nm(m) + " · " + w.widget.label : nm(m)');
+const titled = js.includes("w.title || nm(m)");
 check("the widget's line is still composed from the tile and the screen's label", composed,
-  "desktop.js no longer composes `m.name + ' · ' + widget.label` — DGO-532's measurement named this line");
-check("a window pushed aside as an icon still draws its title", titled, "`w.title || m.name` is gone");
+  "desktop.js no longer composes `nm(m) + ' · ' + widget.label` — DGO-532's measurement named this line");
+check("a window pushed aside as an icon still draws its title", titled, "`w.title || nm(m)` is gone");
 
 // 2 — and every place that sets it puts the whole line in a title too, through ONE helper.
 const setter = /function\s+label\s*\(\s*w\s*,\s*text\s*\)\s*\{([^}]*)\}/.exec(js);

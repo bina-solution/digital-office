@@ -32,8 +32,8 @@ PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4
 SHA = 'c' * 64
 BRAND = {}
 BASE = {'name': 'בינה סולושנס', 'name_en': 'Bina Solutions', 'legal_name': 'ישראל ישראלי',
-        'entity_type': 'עוסק פטור', 'business_number': '300000015',
-        'address': 'אסף שמחוני 19, פתח תקווה', 'phone': '+972 50-000-0001', 'email': 'person11-x@example.com',
+        'entity_type': 'עוסק פטור', 'business_number': '300000023',
+        'address': 'הרצל 1, פתח תקווה', 'phone': '+972 50-000-0001', 'email': 'person11-x@example.com',
         'website': 'https://bina-solutions.co.il/', 'signatory': 'ישראל ישראלי', 'signatory_title': 'בעלים',
         'color': '#002e5f', 'color_secondary': '#00bfff',
         # the address «זהות» names itself by — unreachable from here, as from another office
@@ -105,8 +105,8 @@ class TestIdentityFromBrand(unittest.TestCase):
         b = entities.get_business()
         self.assertEqual(b['identity']['source'], 'brand')
         self.assertEqual((b['name'], b['name_en'], b['company_id'], b['business_type']),
-                         ('בינה סולושנס', 'Bina Solutions', '300000015', 'patur'))
-        self.assertEqual((b['street'], b['city'], b['zip']), ('אסף שמחוני 19', 'פתח תקווה', ''))
+                         ('בינה סולושנס', 'Bina Solutions', '300000023', 'patur'))
+        self.assertEqual((b['street'], b['city'], b['zip']), ('הרצל 1', 'פתח תקווה', ''))
         self.assertEqual((b['phone'], b['email'], b['website']),
                          ('050-000-0001', 'person11-x@example.com', 'bina-solutions.co.il'))
         self.assertEqual((b['signatory'], b['signatory_title']), ('ישראל ישראלי', 'בעלים'))
@@ -218,7 +218,7 @@ class TestIdentityFromBrand(unittest.TestCase):
         b = entities.get_business()
         self.assertEqual(b['identity']['source'], 'mirror')
         self.assertEqual((b['name'], b['company_id'], b['email']),
-                         ('בינה סולושנס', '300000015', 'person11-x@example.com'))
+                         ('בינה סולושנס', '300000023', 'person11-x@example.com'))
         self.assertTrue(entities.issuer_party()['logo'].startswith('data:image/png;base64,'))
         with self.assertRaises(entities.IdentityHeld):
             entities.save_business({'company_id': '111'})
@@ -230,7 +230,7 @@ class TestIdentityFromBrand(unittest.TestCase):
             self.assertEqual(entities._il_phone(given), printed, given)
 
     def test_9_an_address_is_street_city_and_zip(self):
-        for text, parts in (('אסף שמחוני 19, פתח תקווה', ('אסף שמחוני 19', 'פתח תקווה', '')),
+        for text, parts in (('הרצל 1, פתח תקווה', ('הרצל 1', 'פתח תקווה', '')),
                             ('Assaf Simhoni 19, Petah Tikva, Israel', ('Assaf Simhoni 19', 'Petah Tikva', '')),
                             ('הרצל 1, חיפה, 3100000', ('הרצל 1', 'חיפה', '3100000')),
                             ('הרצל 1', ('הרצל 1', '', ''))):

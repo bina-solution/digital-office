@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {"run": "test_attach.sh", "he": "כמה קבצים עולים למשימה יחד"},
+    {"run": "test_caddy_visitor_host.py", "he": "קובץ של משימה נפתח מכל כתובת של הלשכה"},
+    {"run": "test_comment_files.sh", "he": "תגובה מקובץ נשמרת במלואה"},
+    {"run": "test_dbstats.py", "he": "המשימות נשארות מהירות גם כשיש הרבה"},
+    {"run": "test_empty_404.py", "he": "תשובה ריקה נשאלת שוב ולא נחשבת «אין»"},
+    {"run": "test_small_spinner.py", "he": "סמל הטעינה מופיע מיד, ואינו מעכב את הפתיחה"},
+    {"run": "test_tasks_help.sh", "he": "העזרה של המשימות מונה כל פעולה, כולל שינוי עדיפות"},
+    {"run": "test_first_paint.py", "he": "קישור למשימה נפתח מהר: הדף מבקש מראש כל מה שהמסך צריך"},
+    {"run": "test_flow_event.py", "he": "כל שינוי במשימה מופיע פעם אחת בציר הזמן"},
+    {"run": "test_kept_language.py", "he": "משימה נכתבת בשפה של הלשכה"},
+    {"run": "test_office_identity.py", "he": "משימה של לשכה מקושרת מזוהה נכון"},
+    {"run": "test_outbox.sh", "he": "מה שנכתב כשאין חיבור נשלח כשהוא חוזר"},
+    {"run": "test_plan.py", "he": "תוכנית עבודה הופכת למשימות בלי כפילויות"},
+    {"run": "test_report.py", "he": "דיווח שלכם הופך למשימה עם המילים שלכם"},
+    {"run": "test_report_hook.sh", "he": "דיווח אומר אם המשימה נוצרה או רק נשמרה"},
+    {"run": "test_spans_flow.py", "he": "מעבר של משימה בין מצבים נראה בציר הזמן"},
+    {"run": "test_spans_incremental.py", "he": "ציר הזמן קורא רק מה שהשתנה"},
+    {"run": "test_spans_pause.py", "he": "ציר הזמן לא מעמיס על המשימות"},
+    {"run": "test_tasks_batch.py", "he": "כמה פעולות על משימות נעשות בבת אחת"},
+    {"run": "test_tasks_delta.py", "he": "הרשימה קוראת רק משימות שהשתנו"},
+    {"run": "test_tasks_identity.py", "he": "כל פעולה נרשמת בשם מי שעשה אותה"},
+    {"run": "test_tasks_item.py", "he": "משימה נוצרת, משתנה ונמחקת נכון"},
+    {"run": "test_tasks_module.py", "he": "רואים לאיזה נושא משימה שייכת"},
+    {"run": "test_where_probe.py", "he": "קישור למשימה מוביל לכתובת שעונה"}
+  ]
+}

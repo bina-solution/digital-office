@@ -1,0 +1,57 @@
+# docs-morning-api-client — «מורנינג», the client of morning's API (context/dgo/provider-apps.md, AGENT.md).
+#
+# NO SECRET IS IN THIS FILE, IN .env OR IN THIS APP. The key is a row of the credential plane («חיבורים ומפתחות»):
+# `docs-morning-api` (the business's account) or `docs-morning-sandbox` (the trial one). The service leases it at the
+# moment of each call (app.py lease) and holds it only in that call's locals.
+services:
+  docs-morning-api-client:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: docs-morning-api-client-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: docs-morning-api-client
+    restart: unless-stopped
+    environment:
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      - CONNECTIONS_URL=${CONNECTIONS_URL:-http://connections:8990}
+      - DOCS_MORNING_DATA_DIR=/data
+      # which account: sandbox (nothing in it is a real document) until the DGO says production
+      - DOCS_MORNING_ENV=${DOCS_MORNING_ENV:-sandbox}
+      # who may approve a document on the real account: names, with commas. Empty: nothing is issued there
+      - DOCS_MORNING_APPROVERS=${DOCS_MORNING_APPROVERS:-}
+      - TZ=${TZ:-Asia/Jerusalem}
+      # the DGO's event stream (flow.v1): dgo:flow:docs-morning-api-client on its redis
+      - REDIS_HOST_INTERNAL=${REDIS_HOST_INTERNAL:-redis}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    volumes:
+      # what was prepared, who approved it and what became of it; morning's own book is never copied here
+      - ../../data/docs-morning-api-client:/data
+      # the DGO's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    networks:
+      - traefik-network
+    healthcheck:
+      # python, never curl: python:3.12-slim has no curl (gate G18).
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8965 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 8 r <&3; [[ $$r == HTTP/1.?' 200 '* ]]"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          # one small HTTP service on the standard library and a sqlite file
+          cpus: '0.1'
+          memory: 64M
+        reservations:
+          cpus: '0.01'
+          memory: 16M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

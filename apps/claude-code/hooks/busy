@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#: busy — exit 0 and a line while this copy of «קלוד קוד» has a turn running or waiting, exit 1 when it has none:
+#:   ./dgo claude-code busy
+# The contract of every app's hooks/busy (app.json "recreate": "when-idle", lib.sh compose_when_idle_up; DGO-2129): every
+# session runs in this app's own container, so a recreate cuts a turn mid-work. A container that does not run cuts
+# nothing (exit 1). One that runs and cannot be asked is at work (exit 0, and why): a recreate is never taken on a guess —
+# and so is any exit this hook did not choose (a bash error exits 1, which would read as idle).
+set -uo pipefail
+trap 'rc=$?; if [ "${rc}" -ne 0 ] && [ -z "${IDLE:-}" ]; then echo "the busy hook of ${DGO_INSTANCE_ID:-claude-code} failed (exit ${rc}): taken as at work"; exit 0; fi' EXIT
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh" || { echo "scripts/lib.sh cannot be read, so it is taken as at work"; exit 0; }
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; IDLE=1; exit 0 ;; esac
+APP="${DGO_INSTANCE_ID:-claude-code}"
+# here-strings, never `docker ps | grep -q`: under pipefail a grep that leaves early fails its writer (DGO-1848)
+names="$(docker ps --filter "label=com.docker.compose.project=$(office_project)" \
+  --filter "label=com.docker.compose.service=${APP}" --format '{{.Names}}' 2>/dev/null)" \
+  || { echo "the engine cannot be asked whether ${APP} runs"; exit 0; }
+if [ -z "${names}" ]; then
+  any="$(docker ps --filter "label=com.docker.compose.service=${APP}" --format '{{.Names}}' 2>/dev/null)" \
+    || { echo "the engine cannot be asked whether ${APP} runs"; exit 0; }
+  [ -n "${any}" ] || { IDLE=1; exit 1; }
+  echo "${APP} runs ($(head -1 <<<"${any}")), but not in the project $(office_project): taken as at work"; exit 0
+fi
+TO="$(timeout_bin)"
+out="$(${TO:+${TO} -k 5 20} docker exec "$(head -1 <<<"${names}")" node /opt/claude-code/adapter/cli.mjs busy 2>&1)"; rc=$?
+[ "${rc}" -eq 1 ] && { IDLE=1; exit 1; }
+echo "${out:-${APP} did not answer: taken as at work}"
+exit 0

@@ -40,23 +40,25 @@ end
 local REPEAT = tonumber(os.getenv("MEET_NO_PICTURE_REPEAT_SECONDS") or "") or 300;
 local TICK = 10;
 
-local SENDER = "פגישות לשכה";
+local lang = module:require "meet_language";
+local said, OR = lang.said, lang.OR;
+local SENDER = "פגישות לשכה" .. OR .. "DGO Meetings";
 local EMPTY = "📺 ההקלטה לא רואה כלום — כבר %s אף אחד לא משתף מסך ואף מצלמה לא פתוחה, וההקלטה מראה רק עיגול עם שם."
     .. " אם מראים משהו על מחשב (מחשבון, מסמך, אתר) — לחצו «שיתוף מסך» (סמל המסך בסרגל התחתון) ובחרו את החלון; אחרת מה שרואים לא יישמר."
     .. " בטלפון: שיתוף מסך בתפריט «עוד» (⋯), או הפעילו מצלמה."
-    .. " · 📺 The recording sees nothing — for %s nobody has shared a screen and no camera is on; it records only a name in a circle."
+    .. OR .. "📺 The recording sees nothing — for %s nobody has shared a screen and no camera is on; it records only a name in a circle."
     .. " If you are showing something on a computer, click «Share screen» (the screen icon in the bottom bar) and pick the window, or what you see will not be kept."
     .. " On a phone: Share screen in the «More» (⋯) menu, or turn a camera on.";
-local BACK = "✅ ההקלטה רואה עכשיו תמונה (%s). · ✅ The recording now has a picture (%s).";
+local BACK = "✅ ההקלטה רואה עכשיו תמונה (%s)." .. OR .. "✅ The recording now has a picture (%s).";
 
 local function person(occupant)
     return not is_focus(occupant.nick) and not is_jibri(occupant);
 end
 
-local function name_of(occupant)
+local function name_of(room, occupant)
     local presence = occupant:get_presence();
     local nick = presence and presence:get_child_text("nick", "http://jabber.org/protocol/nick");
-    return (nick and nick ~= "") and nick or "משתתף";
+    return (nick and nick ~= "") and nick or said("משתתף" .. OR .. "Participant", room);
 end
 
 -- What this person sends as picture: "screen" (an unmuted desktop source), "camera" (an unmuted
@@ -90,8 +92,8 @@ local function tell_all(room, message)
         if person(occupant) then
             for real_jid in occupant:each_session() do
                 room:route_stanza(st.message({ from = room.jid, to = real_jid, type = "groupchat" })
-                    :tag("body"):text(message):up()
-                    :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text(SENDER):up());
+                    :tag("body"):text(said(message, room)):up()
+                    :tag("display-name", { xmlns = "http://jitsi.org/protocol/display-name" }):text(said(SENDER, room)):up());
             end
         end
     end
@@ -112,7 +114,7 @@ local function check(room, now)
         if person(occupant) then
             people = people + 1;
             local p = picture(occupant);
-            if p ~= "none" then shown, who = p, name_of(occupant); break; end
+            if p ~= "none" then shown, who = p, name_of(room, occupant); break; end
         end
     end
     if people == 0 then room.meet_picture = nil; return; end

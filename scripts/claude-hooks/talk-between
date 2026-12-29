@@ -1,0 +1,37 @@
+#!/bin/bash
+# talk-between — a Claude Code session never runs a long stretch of commands with no word to the person reading it (DGO-4537).
+#
+# A PostToolBatch hook: it runs once a batch of tool calls is done, before the model's next step. It counts the session's tool
+# calls since its last words, in the transcript the hook's own input names, and past 3 of them its answer tells the next step
+# to speak and go on — never a refusal (the owner, msg 6765). The same floor as apps/azaria/plugins/talk-between (Azaria's own
+# engine) and apps/claude-code/adapter/between.mjs («קלוד קוד», counted from its live stream). This one is for the sessions of
+# «קלוד דסקטופ», which only their transcript tells of: registered by apps/bina-claude/entrypoint.sh in the app's settings.
+#
+# WORDS are a text block, or a progress update: the current models' line between commands, a thinking block that has text and
+# came with display «updates» (their reasoning comes empty there). Under «summarized» the two cannot be told apart, and the
+# screen shows neither as words, so neither counts. The CLI writes one block per line; a sub-agent's lines and batches are not
+# the session's. The transcript's last 8 MB are read: a screenshot's row is hundreds of KB, and four of them filled a smaller
+# window, so a silent run of them was never counted. The hook's input is read to its end: it carries every tool's output, and
+# a hook that leaves it unread is a failed one to the CLI, its answer with it (EPIPE).
+# IT ALWAYS EXITS 0: a hook that fails here must hold nothing.
+head=""
+LC_ALL=C IFS= read -r -d '' -N 4096 -t 5 head 2>/dev/null || true
+cat >/dev/null 2>&1 || true
+head=${head%%\"tool_calls\"*}
+case "$head" in *'"agent_id":"'*) exit 0 ;; esac
+case "$head" in *'"transcript_path":"'*) f=${head#*\"transcript_path\":\"}; f=${f%%\"*} ;; *) exit 0 ;; esac
+[ -r "$f" ] || exit 0
+n=$(tail -c 8000000 "$f" 2>/dev/null | LC_ALL=C awk '
+  index($0, "\"isSidechain\":true") { next }
+  index($0, "\"role\":\"assistant\"") {
+    if (index($0, "\"type\":\"tool_use\"")) n++
+    else if (index($0, "\"type\":\"text\",\"text\":\"") && !index($0, "\"type\":\"text\",\"text\":\"\"")) n = 0
+    else if (index($0, "\"thinkingDisplay\":\"updates\"") && index($0, "\"type\":\"thinking\",\"thinking\":\"") && !index($0, "\"type\":\"thinking\",\"thinking\":\"\"")) n = 0
+    next
+  }
+  index($0, "\"role\":\"user\",\"content\":\"") { n = 0 }
+  END { print n + 0 }' 2>/dev/null)
+case "$n" in ''|*[!0-9]*) exit 0 ;; esac
+[ "$n" -gt 3 ] || exit 0
+printf '{"hookSpecificOutput":{"hookEventName":"PostToolBatch","additionalContext":"The person reading you has heard nothing from you for %d commands. They see only your words, never your commands or your thinking. Before your next command, tell them in a sentence or two, in the language you answer them in, what you found and what comes next. Then go on working: do not stop, and do not end the turn."}}\n' "$n"
+exit 0

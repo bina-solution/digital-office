@@ -43,7 +43,7 @@ import requests
 import yaml
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import catalog
@@ -54,6 +54,7 @@ import move as mv
 import pair_api
 import peers
 import projection
+from words import JSONResponse, in_office_words, language
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("dgo-extend")
@@ -76,7 +77,8 @@ DOMAIN_RE = declaration.DOMAIN_RE
 APP_ID_RE = catalog.APP_ID_RE
 HEADER_RE = catalog.HEADER_RE
 
-app = FastAPI(title="dgo-extend", docs_url=None, redoc_url=None)
+app = FastAPI(title="dgo-extend", docs_url=None, redoc_url=None, default_response_class=JSONResponse)
+app.state.own_screen = True         # its answers are in this office's language (words.py, DGO-3868); link_app's are not
 
 #: What a linked office is told when it asks this app to change anything (DGO-624).
 LINKED_WRITE_REFUSAL = ("בקשה שהגיעה מלשכה מקושרת אינה משנה דבר בלשכה הזאת — את ההצהרות, הקישורים "
@@ -99,7 +101,7 @@ class _NoWritesFromALinkedOffice:
     async def __call__(self, scope, receive, send):
         if scope.get("type") == "http" and scope.get("method") not in ("GET", "HEAD", "OPTIONS") \
                 and any(name.lower() == b"x-dgo-office" for name, _value in scope.get("headers") or ()):
-            body = json.dumps({"error": LINKED_WRITE_REFUSAL}, ensure_ascii=False).encode("utf-8")
+            body = json.dumps(in_office_words({"error": LINKED_WRITE_REFUSAL}), ensure_ascii=False).encode("utf-8")
             await send({"type": "http.response.start", "status": 403,
                         "headers": [(b"content-type", b"application/json; charset=utf-8"),
                                     (b"content-length", str(len(body)).encode())]})
@@ -1328,6 +1330,8 @@ def render_carry_plan() -> dict:
     base = Path(os.environ.get("DGO_TUNNEL_DIR", "/tunnel"))
     base.mkdir(parents=True, exist_ok=True)
     _write_if_changed(base / "carry.json", json.dumps(plan, indent=2))
+    # the door's own page is in this office's language, and the door mounts the plan alone (DGO-3868)
+    _write_if_changed(base / "locale.json", json.dumps({"active": language()}))
     return plan
 
 
@@ -1889,11 +1893,33 @@ def _handed_withheld(office: str, fetched: dict, origins: set) -> frozenset:
     return full | {i for i in ids if any(i.startswith(f"{w}-") for w in full)}
 
 
+def _origin_named(home: dict, office: str, origins) -> dict:
+    """{origin: names} — what the herd file's `give:` writes from each origin this office hands on TO `office`
+    (give.given_between, DGO-4050): by them an admin app of that origin's passes on to `office` (catalog.reshare
+    `named`), beside what `_reshared`'s own withholding already leaves out. The owner's phone links vps1 alone, and he
+    wants every app of every office of ours on it (msg 7990); each office says so of its own apps in its own `give:`
+    line. Only to a PHONE (pair_api.is_phone): a computer of the herd that wants another's admin app links that
+    office itself (a LAN pair, the Computers app), so the hub carries none to it, whatever a line names — the
+    withholding stays for every other DGO. A read that fails names nothing (said once): what is withheld stays
+    withheld."""
+    if not pair_api.is_phone(office):
+        return {}
+    import give
+    try:
+        doc, records = give.load_herd(), cv.declarations()
+        return {o: n for o in origins or () if (n := give.given_between(doc, home, records, o, office))}
+    except Exception as e:                              # noqa: BLE001 — see the docstring
+        give._once("the herd's give: names were not read for a hand-on (%s: %s)", type(e).__name__, str(e)[:200])
+        return {}
+
+
 def _reshared(home: dict, office: str) -> list[dict]:
     """The `shared` sections for `office`: from the catalogs this office pulled (what each origin gave
     it), through this office's own door to each origin (its plan), minus what it hides itself. A read
     that fails hands on nothing — never a guess — and says so once in the log. The origins `serve.shared`
-    names are handed on as they always were; those the herd adds (`_handing_on`), with `_handed_withheld`."""
+    names are handed on as they always were — by `_admin_withheld`, which this office's own `give:` names for `office`
+    narrow (DGO-1433) — and those the herd adds (`_handing_on`) by `_handed_withheld`, which no name of this office's
+    narrows. On both, an app held back also passes by what its ORIGIN's `give:` line names for `office` (`_origin_named`)."""
     serve = home.get("serve")
     added = _handing_on(home)
     if not catalog.shared_for(serve) and not added:
@@ -1905,11 +1931,12 @@ def _reshared(home: dict, office: str) -> list[dict]:
         fetched, hidden, me = catalog.load_all(STATE_DIR), projection.load_exclude(STATE_DIR), str(home.get("id") or "")
         tileless = ({str(r.get("app")) for r in catalog.load_registry(REGISTRY_DIR).get("apps") or []
                      if isinstance(r, dict) and r.get("tile") is False} if pair_api.is_phone(office) else None)
-        out = catalog.reshare(serve, office, me, fetched, doors, hidden, _admin_withheld(office), tileless) \
+        named = _origin_named(home, office, fetched)
+        out = catalog.reshare(serve, office, me, fetched, doors, hidden, _admin_withheld(office), tileless, named) \
             if catalog.shared_for(serve) else []
         if added:
             out += catalog.reshare(dict(serve, shared=sorted(added)), office, me, fetched, doors, hidden,
-                                   _handed_withheld(office, fetched, added), tileless)
+                                   _handed_withheld(office, fetched, added), tileless, named)
         return sorted(out, key=lambda s: s["office"])
     except Exception as e:                              # noqa: BLE001 — the catalog itself must answer
         # …for EVERY linked office: one origin's stored catalog is another machine's output, and a
@@ -2223,9 +2250,17 @@ def _project_once() -> dict:
     peers.publish_link(verdicts)
     _record_link_history(items, result.get("healed"))
     try:
-        _alert_link_drops(items, home=str((link_doc.get("home") or {}).get("id") or ""))
+        ctx = _herd_ctx()
+        tiers = {str(d.get("id")): _link_tier(d, ctx) for d in all_declarations() if isinstance(d, dict)}
+        _alert_link_drops([{**it, "tier": tiers.get(str(it.get("office")), "")} for it in items],
+                          home=str((link_doc.get("home") or {}).get("id") or ""))
     except Exception as e:                              # noqa: BLE001 — telling is not the plan
         log.warning("link alert failed: %s: %s", type(e).__name__, e)
+    try:
+        import voice                                    # the group hears that the office which speaks there is silent
+        voice.run(_herd_ctx(), STATE_DIR, LINK_ALERTS_FILE, verdicts)
+    except Exception as e:                              # noqa: BLE001 — telling is not the plan
+        log.warning("voice failed: %s: %s", type(e).__name__, e)
     try:
         _repair_far_delivery(items)
     except Exception as e:                              # noqa: BLE001 — a repair is not the plan
@@ -2389,6 +2424,29 @@ def _link_alert_after(oid: str, doc: dict | None = None, home: str = "") -> floa
         return v if v > 0 else LINK_ALERT_AFTER
 
     return max(declared(oid), declared(home)) if home else declared(oid)
+
+
+#: how critical an office of the herd is (`tier:` in the herd file, the owner's msg 7401, DGO-4045)
+TIERS = ("base", "extra", "other")
+
+
+def _link_tier(decl: dict, ctx: tuple | None = None) -> str | None:
+    """How critical this office's link to the one `decl` records is: `base` (its silence is a fault), `extra` (the work
+    goes on with fewer resources) or `other` (mostly off by its nature; what an office of the herd with no tier is). A
+    link is as critical as its LESS critical end: the MacBook on the road does not tell that the base fell. By KEY, on
+    both ends (give.herd_peer), and "" for any other linked office — a client's server is told as before, and a machine
+    of a client's that happens to be called `macbook` is never silenced. None when no herd file could be read: then an
+    outage stays what it was. `ctx` is `_herd_ctx()`, read once for many."""
+    import give
+    doc, me, home = ctx or _herd_ctx()
+    if not doc:
+        return None
+    if not give.herd_peer(doc, home, decl):
+        return ""
+    ends = [(doc["offices"].get(name) or {}).get("tier") for name in (give.entry_of(doc, str(decl.get("id") or "")), me)]
+    return max((t if t in TIERS else "other" for t in ends), key=TIERS.index)
+
+
 LINK_ALERTS_FILE = "link-alerts.json"
 NOTIFICATIONS_URL = os.environ.get("NOTIFICATIONS_URL", "http://notifications:8977").rstrip("/")
 
@@ -2421,7 +2479,10 @@ def _alert_link_drops(items: list[dict], now: int | None = None, notify=_notify,
 
     The clock is kept in `link-alerts.json` (office → when its outage began, and whether it was told),
     so a restart of this app neither forgets an outage nor tells it twice. An office that is not
-    measured yet (`ok: null`) moves no clock. Returns the source ids it told, for the test."""
+    measured yet (`ok: null`) moves no clock. Returns the source ids it told, for the test.
+
+    An item's `tier` (`_link_tier`, DGO-4045) says what a silence is: of an `other` office nobody is told; of an `extra`
+    one the board alone, once, as a warning (`link-slow-`, which neither the group's link rule nor a phone takes)."""
     path = Path(STATE_DIR) / LINK_ALERTS_FILE
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
@@ -2448,6 +2509,8 @@ def _alert_link_drops(items: list[dict], now: int | None = None, notify=_notify,
                             if rec.get("kind") == "slow" else
                             (f"{label} עונה שוב", f"אחרי {minutes} דקות של מנהרה חיה בלי תשובה לבדיקה.")
                             if rec.get("stuck") else
+                            (f"יש שוב תשובה מ{label}", f"אחרי {minutes} דקות.")
+                            if rec.get("kind") == "less" else
                             (f"הקישור ל{label} חזר", f"אחרי {minutes} דקות בלי תשובה."))
                     # the English twin (DGO-3313)
                     said_en = ((f"{label} answers the check again",
@@ -2456,6 +2519,8 @@ def _alert_link_drops(items: list[dict], now: int | None = None, notify=_notify,
                                (f"{label} answers again",
                                 f"After {minutes} minutes of a live tunnel with no answer to the check.")
                                if rec.get("stuck") else
+                               (f"{label} answers again", f"After {minutes} minutes.")
+                               if rec.get("kind") == "less" else
                                (f"The link to {label} is back", f"After {minutes} minutes with no answer."))
                     if notify(sid, said[0], said[1], "info", en=said_en):
                         told.append(sid)
@@ -2463,8 +2528,31 @@ def _alert_link_drops(items: list[dict], now: int | None = None, notify=_notify,
                 changed = True
             continue
         if not rec.get("down_since"):
-            state[oid] = {"down_since": now, "hop": v.get("hop") or ""}
+            state[oid] = {"down_since": now, "hop": v.get("hop") or "", "tier": it.get("tier") or ""}
             changed = True
+            continue
+        tier = it.get("tier")
+        if tier is None:                                 # no herd file read this pass: what it was
+            tier = rec.get("tier") or ""
+        elif tier != rec.get("tier"):
+            if rec.get("tier") == "other" and not rec.get("alerted"):
+                rec["down_since"] = now                  # days of a silence that was nobody's are not an outage: from now
+            if rec.get("kind") == "less" and tier != "other":
+                rec.pop("alerted", None)                 # told as «fewer resources», and it is more than that now
+                rec.pop("kind", None)
+            rec["tier"] = tier
+            state[oid], changed = rec, True
+        if tier == "other":
+            continue
+        if tier == "extra":
+            if not rec.get("alerted") and now - int(rec["down_since"]) >= _link_alert_after(oid, herd, home):
+                since = time.strftime("%H:%M", time.localtime(int(rec["down_since"])))
+                sid = f"link-slow-{oid}-{int(rec['down_since'])}"
+                if notify(sid, f"אין תשובה מ{label}", f"מאז {since}. העבודה נמשכת, עם פחות משאבים.", "warning",
+                          en=(f"No answer from {label}", f"Since {since}. The work goes on, with fewer resources.")):
+                    rec["alerted"], rec["kind"] = True, "less"
+                    state[oid], changed = rec, True
+                    told.append(sid)
             continue
         if rec.get("alerted") and rec.get("kind") == "slow":
             # told «connected, the check did not answer», and it stays so past LINK_SLOW_IS_DOWN: told as an office that
@@ -3202,13 +3290,17 @@ def _herd_relay() -> str:
 def _herd_relay_for() -> list[str]:
     """On the herd's hub: every OTHER office of the herd as `name=<WireGuard public key>` (the `DGO_RELAY_FOR`
     form) — no key pasted by hand. The key is the one this office's own record of it holds when there is one
-    (the pair's real key, found by name or alias), else the herd file's; two that differ are said."""
+    (the pair's real key, found by name or alias), else the herd file's; two that differ are said. Never a PHONE
+    (an office named, or aliased, `phone-…`: pair_api.is_phone): it links the hub alone, and its core has no relay —
+    the owner's phone is the herd's by key since DGO-4050, and no pair of it with another office ever exists to carry."""
     doc, me = _herd()
     if not me or me != _herd_hub(doc):
         return []
     out = []
     for name in doc["offices"]:
-        if str(name) == me:
+        o = doc["offices"].get(name)
+        aliases = o.get("aliases") if isinstance(o, dict) and isinstance(o.get("aliases"), list) else []
+        if str(name) == me or any(pair_api.is_phone(str(a)) for a in [name, *aliases]):
             continue
         file_key, record_key = _herd_key(doc, str(name)), _record_key(doc, str(name))
         if file_key and record_key and file_key != record_key:

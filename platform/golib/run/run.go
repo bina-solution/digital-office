@@ -12,6 +12,7 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -32,6 +33,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -70,6 +72,7 @@ type Runner struct {
 	stop chan struct{}
 	once sync.Once
 	born chan func()
+	base []string // what every app's environment holds, whoever it is
 }
 
 var idRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -98,7 +101,17 @@ func New(cfg Config) (*Runner, error) {
 			return nil, err
 		}
 	}
-	r := &Runner{cfg: cfg, apps: map[string]*app{}, stop: make(chan struct{}), born: make(chan func())}
+	r := &Runner{cfg: cfg, apps: map[string]*app{}, stop: make(chan struct{}), born: make(chan func()),
+		// compiled Python is kept here and not beside its source, which an office may not write to: a phone starts an app
+		// again after every rest, and would compile the standard library each time
+		base: []string{"PYTHONPYCACHEPREFIX=" + filepath.Join(cfg.Dir, "pyc"), "PYTHONUNBUFFERED=1", "PYTHONUTF8=1"}}
+	if cfg.Has("python") {
+		if roots, err := trusted(cfg.Dir); err != nil {
+			cfg.Logf("run: an app that calls a site will trust none: %v", err)
+		} else if roots != "" {
+			r.base = append(r.base, "SSL_CERT_FILE="+roots)
+		}
+	}
 	go r.births()
 	if cfg.Idle > 0 {
 		go r.reap()
@@ -106,10 +119,34 @@ func New(cfg Config) (*Runner, error) {
 	return r, nil
 }
 
-// Has says whether this machine can run an app of that engine: `static` always, the others when their engine is here.
-func (r *Runner) Has(engine string) bool {
-	return engine == "static" || r.cfg.Engines[engine] != ""
+// trusted is the system's trusted roots as one file, for a system that names only their folder (SSL_CERT_DIR): Android's
+// files are named by a hash that OpenSSL has stopped looking for, so Python, given the folder, trusts no site at all. The
+// first folder that holds any is taken. "" is a system that finds its own.
+func trusted(dir string) (string, error) {
+	if os.Getenv("SSL_CERT_FILE") != "" {
+		return "", nil // it is handed on as it is
+	}
+	for _, from := range filepath.SplitList(os.Getenv("SSL_CERT_DIR")) {
+		files, _ := os.ReadDir(from) // a folder this Android does not have
+		var all []byte
+		for _, f := range files {
+			if b, err := os.ReadFile(filepath.Join(from, f.Name())); err == nil && bytes.Contains(b, []byte("BEGIN CERTIFICATE")) {
+				all = append(append(all, b...), '\n')
+			}
+		}
+		if len(all) > 0 {
+			file := filepath.Join(dir, "roots.pem")
+			return file, os.WriteFile(file, all, 0o600)
+		}
+	}
+	return "", nil
 }
+
+// Has says whether this machine can run an app of that engine: `static` always, the others when their engine is here.
+func (r *Runner) Has(engine string) bool { return r.cfg.Has(engine) }
+
+// Has is a Runner's, asked before there is one.
+func (c Config) Has(engine string) bool { return engine == "static" || c.Engines[engine] != "" }
 
 // Door is the app as a handler: it answers the app's own paths, from "/".
 func (r *Runner) Door(a App) (http.Handler, error) {
@@ -186,7 +223,7 @@ func (r *Runner) Status() []map[string]any {
 		row := map[string]any{"id": a.ID, "engine": a.Engine, "running": a.cmd != nil}
 		if a.cmd != nil {
 			row["pid"], row["since"] = a.cmd.Process.Pid, a.since.UTC().Format(time.RFC3339)
-		} else if a.why != "" {
+		} else if a.why != "" && !a.killed {
 			row["why"] = a.why
 		}
 		a.mu.Unlock()
@@ -202,6 +239,9 @@ func (r *Runner) Stop(id, why string) {
 	r.mu.Unlock()
 	if a != nil {
 		a.end(why, 0)
+		a.mu.Lock()
+		a.fell, a.why = time.Time{}, "" // switched on again, it starts with nothing against it
+		a.mu.Unlock()
 	}
 }
 
@@ -273,6 +313,8 @@ type app struct {
 	open     int // requests in it now
 	fell     time.Time
 	why      string
+	heard    bool // this process listened
+	killed   bool // …and the system killed it, as Android does to make room: no fault of the app, up at its next request
 }
 
 // after an app fell, it is not started again before this: a page asks several times a second
@@ -338,7 +380,7 @@ func (a *app) up() error {
 	}
 	gone := make(chan struct{})
 	a.mu.Lock()
-	a.cmd, a.gone, a.ending, a.since, a.why = cmd, gone, false, time.Now(), ""
+	a.cmd, a.gone, a.ending, a.since, a.why, a.heard, a.killed = cmd, gone, false, time.Now(), "", false, false
 	closed = a.closed // Close may have come while it was being started, and found nothing to stop
 	a.mu.Unlock()
 	go func() {
@@ -346,6 +388,10 @@ func (a *app) up() error {
 		a.mu.Lock()
 		asked := a.ending
 		a.cmd = nil
+		if st := cmd.ProcessState; st != nil && a.heard {
+			ws, known := st.Sys().(syscall.WaitStatus)
+			a.killed = known && ws.Signaled() && ws.Signal() == syscall.SIGKILL
+		}
 		a.mu.Unlock()
 		if !asked {
 			_ = a.fall(fmt.Sprintf("%s ended (%v): %s", a.ID, err, said.last()))
@@ -360,6 +406,9 @@ func (a *app) up() error {
 	for {
 		if c, err := net.DialTimeout("unix", a.sock, time.Second); err == nil {
 			c.Close()
+			a.mu.Lock()
+			a.heard = true
+			a.mu.Unlock()
 			a.r.cfg.Logf("run: %s runs (%s, pid %d) after %d ms", a.ID, a.Engine, cmd.Process.Pid, time.Since(a.since).Milliseconds())
 			return nil
 		}
@@ -413,14 +462,14 @@ func (a *app) end(why string, idle time.Duration) {
 // env is all an app's process is given. The core's own environment holds the sign-in's secret and the machine's
 // token, so nothing of it is handed on but what a program needs to run at all.
 func (a *app) env(data string) []string {
-	out := []string{"DGO_APP=" + a.ID, "DGO_DATA=" + data, "DGO_SOCKET=" + a.sock, "DGO_PORT=" + strconv.Itoa(a.Port),
-		"HOME=" + data, "PYTHONDONTWRITEBYTECODE=1", "PYTHONUNBUFFERED=1", "PYTHONUTF8=1"}
+	out := []string{"DGO_APP=" + a.ID, "DGO_DATA=" + data, "DGO_SOCKET=" + a.sock, "DGO_PORT=" + strconv.Itoa(a.Port), "HOME=" + data}
 	for _, k := range []string{"PATH", "TMPDIR", "TZ", "LANG", "LD_LIBRARY_PATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "PYTHONHOME",
 		"ANDROID_ROOT", "ANDROID_DATA", "ANDROID_TZDATA_ROOT", "ANDROID_I18N_ROOT", "SYSTEMROOT", "TEMP", "TMP"} {
 		if v, ok := os.LookupEnv(k); ok {
 			out = append(out, k+"="+v)
 		}
 	}
+	out = append(out, a.r.base...) // the last of a name is the one that holds: an empty SSL_CERT_FILE is not
 	keys := make([]string, 0, len(a.Env))
 	for k := range a.Env {
 		keys = append(keys, k)

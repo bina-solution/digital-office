@@ -9,8 +9,8 @@
   "page": "services",
   "version": "0.1.0",
   "summary": {
-    "he": "המצלמה של הלשכה — Canon EOS 77D דרך CCAPI: תצוגה חיה, צילום, חשיפה, וכל תמונה נשמרת ב«קבצים»",
-    "en": "The office's camera — a Canon EOS 77D over CCAPI: live view, shutter, exposure, every picture filed in «קבצים»"
+    "he": "מצלמת Canon עם Wi-Fi (CCAPI): תצוגה חיה, צילום וחשיפה. התמונות נשמרות ב«קבצים», ובלעדיו בכרטיס המצלמה",
+    "en": "A Canon camera over Wi-Fi (CCAPI): live view, shutter, exposure. Pictures are filed in «Files», or stay on the camera's card without it"
   },
   "capabilities": [],
   "use": [
@@ -21,6 +21,7 @@
     }
   ],
   "connections": [],
+  "runtime": { "engine": "python", "entry": "core/server.py", "port": 8996, "env": { "CAMERAS_DATA": "{data}", "CAMERAS_DRIVE_URL": "", "CAMERAS_LAN": "here" } },
   "compose": "docker-compose.yml",
   "agent": {
     "context": "AGENT.md",
@@ -39,7 +40,7 @@
         "alias": "cameras",
         "id": "cameras",
         "name": "מצלמות",
-        "desc": "תצוגה חיה, צילום והעלאה ל«קבצים» ממצלמת הלשכה — Canon EOS 77D",
+        "desc": "תצוגה חיה, צילום וחשיפה ממצלמת Canon עם Wi-Fi",
         "order": 10,
         "service": "cameras",
         "url_env": "CAMERAS_URL",

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+#: web-search — the DGO's web search (SearXNG, no key):  ./dgo web-search <verb> …
+#:
+#:   find <words…> [-n N] [--json]   one search: results and the engines that did not answer, with why
+#:   engines [--json]                which engines are on, and each one's last errors (blocked, suspended)
+#:
+#: --json: find → {q, took_ms, total, results[{url, title, snippet, engines}], unresponsive[[engine, why]]}.
+#: Exit 0 answered · 1 nothing usable (the line says why) · 2 usage · 3 «חיפוש ברשת» does not run here.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+case "${1:-}" in help|-h|--help|"") sed -n 's/^#: \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+if ! running "web-search-${DN}"; then
+  echo "[web-search] «חיפוש ברשת» does not run on this DGO — \`./dgo apps up web-search\`" >&2
+  exit 3
+fi
+# the client runs in the container, beside SearXNG: the image's own python3, the file given on stdin — opened by this
+# shell (the redirect comes first), so no host path ever reaches a native binary (G10)
+< "${SCRIPT_DIR}/../cli.py" dcx exec -T web-search python3 - "$@"

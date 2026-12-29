@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+#: slice <model.stl> [-o <out.gcode>] [--printer <name>] [--set key=value]… [--json] — the G-code of an STL, with the printer's own Cura profile:  ./dgo cura slice cube.stl --printer ender3v2
+#: The G-code lands beside the model (cube.gcode) or where -o says. --printer is the printer's name in Cura or a part
+#: of it; without it, the one active on Cura's screen. --set changes one setting for this slice only
+#: (--set infill_sparse_density=20). --json prints the slice as one JSON object.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+. "${SCRIPT_DIR}/../cli.sh"
+usage() { echo "usage: ./dgo cura slice <model.stl> [-o <out.gcode>] [--printer <name>] [--set key=value]… [--json]" >&2; exit 2; }
+model="" out="" json="" pass=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -o|--out) [ $# -ge 2 ] && [ -n "$2" ] || usage; out="$2"; shift 2 ;;
+    --printer|--set) [ $# -ge 2 ] && [ -n "$2" ] || usage; pass+=("$1" "$2"); shift 2 ;;
+    --json) json="--json"; shift ;;
+    -*) echo "cura: unknown flag: $1" >&2; usage ;;
+    *) [ -z "${model}" ] || usage; model="$1"; shift ;;
+  esac
+done
+[ -n "${model}" ] || usage
+[ -f "${model}" ] || { echo "cura: no such file: ${model}" >&2; exit 1; }
+[ -n "${out}" ] || case "${model}" in *.[sS][tT][lL]) out="${model%.*}.gcode" ;; *) out="${model}.gcode" ;; esac
+said="$(cura_cli slice --name "$(basename -- "${model}")" ${pass[@]+"${pass[@]}"} ${json} < "${model}")" || exit $?
+job="$(printf '%s\n' "${said}" | sed -n 1p | tr -d '\r')"
+# whole or not at all: a G-code cut in the middle is a print that stops in the middle
+if ! cura_cli gcode "${job}" < /dev/null > "${out}.part" || ! mv -f "${out}.part" "${out}"; then
+  rm -f "${out}.part"
+  echo "cura: the slice is done (${job}) and its G-code could not be written to ${out} — ./dgo cura gcode ${job} > <file>" >&2
+  exit 1
+fi
+printf '%s\n' "${said}" | sed 1d
+echo "→ ${out}" >&2

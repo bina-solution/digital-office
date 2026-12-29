@@ -81,6 +81,15 @@ An entry the gate refuses (wider than /8, a netmask form) while the edge trusts 
 - **The bot**: its token is the slot `security-telegram-bot-token` in «חיבורים ומפתחות». A knock on the closed
   office that looks like a person (near an address that signed in, or retrying for 40 s) reaches the group with
   «אשר ל-24 שעות» / «התעלם».
+- **No bot of its own — the group's, lent (DGO-2619).** With the slot and `SECURITY_TELEGRAM_TOKEN` both empty, the
+  approvals and alerts go into the office's own group through that group's bot, where the group app hears its group
+  through it (`group.source: bot`). The group app declares where it is (`contributes.env`: `SECURITY_GROUP_APP_URL`,
+  `SECURITY_GROUP_BOT_TOKEN`), so this base app names none. A bot has one `getUpdates` reader, and that is the
+  group's relay: this app only sends, its buttons carry `sec:`, and the relay hands each such tap to `POST /callback`,
+  which acts only once Telegram took its answer. The group's words rules hold (no emoji, right-to-left lines, silent
+  in Shabbat by `scripts/shabbat.py`, mounted read-only). The day's account is not posted again (the group's
+  «door-daily» brings it); pairing is refused while lent. Filling the slot makes this app's own bot the way again,
+  with the group it had bound.
 
 ## What was changed on the way in, and why
 

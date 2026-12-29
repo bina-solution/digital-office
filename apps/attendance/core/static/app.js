@@ -15,7 +15,7 @@ var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירו�
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
 const MOUNT = (() => { try { const p = new URL(document.baseURI || location.href).pathname; return p.endsWith("/") ? p : p.replace(/[^/]*$/, ""); } catch (e) { return "/"; } })();
-const TABS = ["today", "journal", "calendar", "reports", "people"];
+const TABS = ["today", "journal", "calendar", "reports", "projects", "people"];
 let S = null, R = { tab: "today", month: "", who: "me" }, fetchedAt = Date.now(), editing = null, confirming = 0, selDay = "", tick = null, msgT = null;
 
 const esc = x => String(x == null ? "" : x).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -277,6 +277,25 @@ function renderReports() {
   };
 }
 
+/* ── פרויקטים: the office's own list — an admin adds one and renames one ───────────────────────────────── */
+function renderProjects() {
+  const mine = S.me.admin;
+  const rows = S.projects.map(p => !mine ? `<li>${esc(p.name)}</li>`
+    : editing === p.id
+      ? `<li class="row"><input type="text" maxlength="80" data-name="${esc(p.id)}" aria-label="שם הפרויקט" value="${esc(p.name)}">
+           <button class="primary small" data-rename="${esc(p.id)}">שמור</button> <button class="small" data-cancel="1">ביטול</button></li>`
+      : `<li class="row"><span class="grow">${esc(p.name)}</span><button class="small" data-pedit="${esc(p.id)}">שינוי שם</button></li>`).join("");
+  document.getElementById("view").innerHTML = `<section class="card"><h2>פרויקטים</h2><ul class="list">${rows}</ul></section>` +
+    (mine ? `<section class="card"><h2>פרויקט חדש</h2><form class="row" id="p-new">
+      <label class="grow">שם <input type="text" maxlength="80" id="p-name" placeholder="לקוח, או עבודה פנימית"></label>
+      <button class="primary">הוסף</button></form></section>` : "");
+  const save = async (body, said) => { try { await api("POST", "api/projects", body); editing = null; await load(); showMsg(said); } catch (e) { showMsg(e.message); } };
+  document.querySelectorAll("[data-pedit]").forEach(b => b.onclick = () => { editing = b.dataset.pedit; render(); });
+  document.querySelectorAll("[data-rename]").forEach(b => b.onclick = () => save({ id: b.dataset.rename, name: document.querySelector(`[data-name="${b.dataset.rename}"]`).value }, "השם שונה"));
+  const add = document.getElementById("p-new");
+  if (add) add.onsubmit = ev => { ev.preventDefault(); save({ name: document.getElementById("p-name").value }, "הפרויקט נוסף"); };
+}
+
 /* ── אנשים: the office's people and accounts ──────────────────────────────────────────────────────────── */
 function renderPeople() {
   const role = r => r === "admin" ? "הרשאות מלאות" : r === "agent" ? "עזריה" : "חבר";  // the office's agent is Azaria by name (msg 6296, DGO-3834)
@@ -299,6 +318,7 @@ function render() {
   else if (R.tab === "journal") renderJournal();
   else if (R.tab === "calendar") renderCalendar();
   else if (R.tab === "reports") renderReports();
+  else if (R.tab === "projects") renderProjects();
   else renderPeople();
   wireRows();
 }

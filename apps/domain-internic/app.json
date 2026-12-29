@@ -11,7 +11,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "ספק הדומיינים אינטרניק — הכניסה לפורטל, אימות במייל, קריאת הדומיינים ואזורי ה-DNS וכתיבת רשומות, דרך הדפדפן של הלשכה",
-    "en": "The InterNIC domain provider — the portal sign-in, mail verification, reading domains and DNS zones and writing records, through the office browser"
+    "en": "The InterNIC domain provider — the portal sign-in, mail verification, reading domains and DNS zones and writing records, through the DGO's browser"
   },
   "capabilities": [
     {
@@ -124,7 +124,7 @@
     "connection_providers": [
       {
         "id": "domain-internic-login",
-        "title": "InterNIC portal login — the office signs in to portal.internic.co.il with this",
+        "title": "InterNIC portal login — the DGO signs in to portal.internic.co.il with this",
         "title_he": "כניסה לפורטל אינטרניק — הלשכה מתחברת עם זה ל-portal.internic.co.il",
         "kind": "password",
         "env": "DOMAIN_INTERNIC_PASSWORD",

@@ -37,6 +37,22 @@ if [ "${rc}" = 0 ] || [ "${rc}" = 4 ]; then
   printf '%s\n' "${bot_out}" | tail -1
   exit "${rc}"
 fi
+# Above 20 MB the Bot API refuses («file is too big»): the same bot reads the file over MTProto, which has no such
+# ceiling (bot_media.py, DGO-4486) — minutes for a big one, its progress on stderr
+case "${bot_said}" in *"file is too big"*)
+  # beside the path and then moved onto it: a run cut in the middle never leaves half a file under the file's name
+  part="${OUT}.part"; errf="$(mktemp)"
+  trap 'rm -f -- "${part}" "${errf}"' EXIT
+  # An office whose bot is only in its .env (DGO-4492): the token goes in as the program's own first lines, on stdin —
+  # never on a command line, where `ps` shows it — and only when it is written as Telegram writes one
+  tok="$(read_env_value AZARIA_GROUP_BOT_TOKEN)"; [[ "${tok}" =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]] || tok=""
+  { [ -z "${tok}" ] || printf 'import os\nos.environ["AZARIA_GROUP_BOT_TOKEN"] = "%s"\n' "${tok}"
+    cat -- "${REPO_ROOT}/apps/telegram/bot_media.py"; } \
+    | dcx exec -T telegram python - "${CHAT}" "${MSG}" 2>&1 > "${part}" | tee "${errf}" >&2; rc=${PIPESTATUS[1]}
+  if [ "${rc}" = 0 ] && [ -s "${part}" ]; then mv -f -- "${part}" "${OUT}" && echo "${OUT}" && exit 0; fi
+  big_said="$(tail -1 "${errf}" 2>/dev/null)"
+  bot_said="${bot_said} — and over MTProto: ${big_said}" ;;
+esac
 URL="${TELEGRAM_URL:-http://telegram:8984}/api/media?chat_id=${CHAT}&message_id=${MSG}"
 code=$(curl -sS -m 60 -o "${OUT}" -w '%{http_code}' "${URL}" 2>/dev/null) || code="no answer"
 if [ "${code}" != "200" ]; then

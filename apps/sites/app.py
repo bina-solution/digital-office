@@ -46,7 +46,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 import checks
@@ -58,6 +58,7 @@ import runtime
 import scheduler
 import store
 from machines import MachineError
+from words import JSONResponse
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("sites")
@@ -67,7 +68,7 @@ RENDER_DIR = Path(os.environ.get("SITES_RENDER_DIR", "/renders"))
 DEFAULT_ROOT = runtime.DEFAULT_ROOT
 _STATIC = Path(__file__).parent / "static"
 
-app = FastAPI(title="sites", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="sites", docs_url=None, redoc_url=None, openapi_url=None, default_response_class=JSONResponse)
 
 
 def _err(message: str, status: int = 400, **extra) -> JSONResponse:

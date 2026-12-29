@@ -14,8 +14,12 @@
 # tasks unlabel DGO-12 נותח[,<label>…]    # take off exactly the labels named
 # tasks link MEET-15 DGO-1003 EXF-2 …    # related both ways, across projects (Plane's `relates_to`)
 # tasks new DGO "name" [--comment "description" | --comment @file] [--priority urgent|high|medium|low|none]
-#                                        # a new work item; --comment is its description (the request's words)
-# tasks edit DGO-12 [--name "…"] [--priority p] [--comment "new description" | --comment @file]
+#           [--module "<module name>"] [--due 2027-01-15]
+#                                        # a new work item; --comment is its description (the request's words);
+#                                        # --module puts it in an EXISTING module of the project as it is made
+# tasks module DGO-12 <module name>      # an item already made into an existing module of its project
+# tasks edit DGO-12 [--name "…"] [--priority p] [--due YYYY-MM-DD|none] [--comment "new description" | --comment @file]
+#                                        # --due: the day it is due, which «יומן» shows (DGO-4175); `none` takes it off
 #                                        # the old description is kept first, as a comment on the item
 # tasks rm DGO-12 --comment "why"        # NEVER deletes: the item moves to the project's cancelled state with
 #                                        # the reason as a comment; `tasks start` brings it back
@@ -98,6 +102,9 @@ ANSWERED_REFUSED = 4
 #: path to Plane, the hub or the outbox (`PLN_CHECK_ONLY=1 python3 tasks.py <the same words>` → `check`): this file runs
 #: from stdin in the container, where the rule (kept_language.py, beside it) is not. Same number as its REFUSED.
 LANGUAGE_REFUSED = 6
+#: The exit of a command whose own words are wrong (a flag this command does not know, a flag with no value): no replay
+#: can change it (DGO-4511). Same number as outbox.py's USAGE_REFUSED.
+USAGE_REFUSED = 7
 CHECK_ONLY = bool(os.environ.get("PLN_CHECK_ONLY"))
 #: what this write keeps, (where, text) — filled by `main` under PLN_CHECK_ONLY, judged by `check`
 KEPT: list = []
@@ -644,6 +651,42 @@ def members_key(pid: str, module_ids) -> str:
     return f"{pid}:module-members:" + hashlib.sha1(",".join(sorted(module_ids)).encode()).hexdigest()[:10]
 
 
+def module_by_name(p, P: str, pid: str, modules: dict, project: str, name: str, final: bool = False) -> str:
+    """The id of an EXISTING module of the project, by its name: the kept list first, then read fresh once. A name the
+    project does not have exits with the names near it, and nothing is changed — a typo never makes a module, and
+    `new --module` asks this BEFORE the item is made, so a wrong name makes no item either (DGO-3753).
+
+    `final` (`new`'s): a fresh list that Plane gave and that lacks the name is an ANSWER, exit ANSWERED_REFUSED — as a
+    project it lacks is. A `new` kept in the outbox while Plane was away and replayed with a wrong name exited 1, and
+    a 1 is kept at the queue's head: every later write of the DGO waited behind it (the second reader)."""
+    by_name = {v: k for k, v in modules.items()}
+    fresh = []
+    if name not in by_name:
+        fresh = cached(f"{pid}:modules", lambda: p.page(f"{P}/modules/"), fresh=True)
+        by_name.update({m["name"]: m["id"] for m in fresh})
+    if name not in by_name:
+        near = [n for n in by_name if name.lower() in n.lower()][:5]
+        said = (f"[project-pln] {project} has no module «{name}» — nothing was changed"
+                + (f" (close: {', '.join(near)})" if near else ""))
+        if final and fresh:
+            print(said, file=sys.stderr)
+            sys.exit(ANSWERED_REFUSED)
+        sys.exit(said)
+    return by_name[name]
+
+
+def place_in_module(p, P: str, pid: str, modules: dict, item_id, mid: str) -> None:
+    """The item into the module — and what `show` reads (module_members' kept map) learns it now: a module read
+    before this write said «—» for the item until the read expired, a success line with nothing behind it (the
+    first try of `tasks module`, 2026-12-14 03:3x)."""
+    p.call("POST", f"{P}/modules/{mid}/module-issues/", {"issues": [item_id]})
+    key = members_key(pid, modules)
+    hit = cache_peek(key)
+    if isinstance(hit, dict) and isinstance(hit.get("map"), dict):
+        hit["map"][str(item_id)] = mid   # item id → module ID, as module_members keeps it (the reader)
+        cache_put(key, hit)
+
+
 def _module_items(p, P: str, mid: str):
     """One module's item ids, through http(): None when Plane did not answer it — that module's failure, not the
     verb's (p.page exits on any refusal, and one bad page of ~98 modules ended `tasks show`: the second reader)."""
@@ -973,6 +1016,27 @@ class Plane:
 _ISSUES: dict = {}
 
 
+class Usage(SystemExit):
+    """A command refused for its own words: exits USAGE_REFUSED, and reads as its reason (`batch` prints it)."""
+
+    def __init__(self, why: str):
+        super().__init__(USAGE_REFUSED)
+        self.why = why
+
+    def __str__(self) -> str:
+        return self.why
+
+
+def refuse(line: str):
+    """Refuse the command's own words: the line, and an exit that says no replay can change it."""
+    print(line, file=sys.stderr)
+    raise Usage(line)
+
+
+def usage(why: str):
+    refuse(f"[project-pln] tasks: {why}")
+
+
 def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip() if __doc__ else "")
@@ -983,6 +1047,8 @@ def main(argv: list[str]) -> int:
     project = ""
     new_name = ""
     priority = ""
+    due = ""          # `new|edit --due YYYY-MM-DD`, `edit --due none`: Plane's target_date (DGO-4175)
+    new_module = ""   # `new --module <name>`: the module the item is made in (DGO-3753)
     slug = os.environ.get("PLANE_AS") or ""      # empty: default_identity() chooses by the verb (DGO-3629)
     want_mine = False
     assignee = ""
@@ -1015,13 +1081,26 @@ def main(argv: list[str]) -> int:
             want_comments = True
         elif a == "--mine":
             want_mine = True
-        elif a in ("--project", "--assignee", "--state", "--comment", "--as", "--name", "--priority") and i + 1 < len(args):
+        elif a in ("--project", "--assignee", "--state", "--comment", "--as", "--name", "--priority",
+                   "--module", "--due") and i + 1 < len(args):
             val = args[i + 1]
             i += 1
             if a == "--name":
                 new_name = val
+            elif a == "--module":
+                new_module = val.strip()
+                if not new_module:   # an empty shell variable would make the item in no module, said by nothing
+                    refuse("[project-pln] tasks: --module needs a module's name — nothing was changed")
             elif a == "--priority":
                 priority = val
+            elif a == "--due":
+                due = val.strip()
+                try:
+                    good = due == "none" or datetime.date.fromisoformat(due).isoformat() == due
+                except ValueError:
+                    good = False
+                if not good:
+                    refuse(f"[project-pln] tasks: --due is a day, YYYY-MM-DD, or none — not {val!r}")
             elif a == "--project":
                 project = val
             elif a == "--assignee":
@@ -1037,10 +1116,11 @@ def main(argv: list[str]) -> int:
             # word: `tasks comment X --file r.html` posted the text «r.html» (2026-11-10, the drive
             # split: three reports went in as paths). Every caller in the repo uses the flags above
             # only (git grep, DGO-1727), so an unknown one is refused by name, before anything is sent.
-            if a in ("--project", "--assignee", "--state", "--comment", "--as", "--name", "--priority"):
-                sys.exit(f"[project-pln] tasks: {a} needs a value")
-            sys.exit(f"[project-pln] tasks: unknown flag {a} — this command takes --project --assignee "
-                     "--state --comment --as --name --priority --json --no-modules --whole --body --comments --mine; a comment "
+            if a in ("--project", "--assignee", "--state", "--comment", "--as", "--name", "--priority", "--module", "--due"):
+                usage(f"{a} needs a value")
+            usage(f"unknown flag {a} — this command takes --project --assignee "
+                     "--state --comment --as --name --priority --module --due --json --no-modules --whole --body --comments "
+                     "--mine; a comment "
                      "from a "
                      "file is "
                      "`--comment @<file>`")
@@ -1059,6 +1139,15 @@ def main(argv: list[str]) -> int:
     if re.fullmatch(r"@\S+", said.strip()):
         log(f"WARNING: tasks {verb} {ref}: the comment is only «{said.strip()}» — a file that was not read, "
             "posted as typed. Write `--comment @<file>` with a file this dgo can read; this will be refused")
+
+    # --name and --priority belong to `new` and `edit` alone, --module to `new`: taken by another verb they would be
+    # dropped in silence, the very thing DGO-1727 closed for unknown flags — `batch` too, so this is asked before it
+    # (its lines carry their own words; the second reader of DGO-3753 found `batch @f --module X` dropped the flag)
+    if (new_name or priority or due) and verb not in ("new", "edit"):
+        refuse(f"[project-pln] tasks {verb}: --name, --priority and --due are for `new` and `edit` only")
+    if new_module and verb != "new":
+        refuse(f"[project-pln] tasks {verb}: --module is for `new` only — an item already made goes in with "
+                 "`tasks module <REF> <module name>`")
 
     if verb == "batch":
         # `tasks batch @actions.jsonl` — the hook puts the file's text where the ref would be. Each line
@@ -1103,10 +1192,6 @@ def main(argv: list[str]) -> int:
             KEPT[at:] = [(f"batch #{n}: {w}", t) for w, t in KEPT[at:]]
         return rc
 
-    # --name and --priority belong to `new` and `edit` alone: taken by another verb they would be dropped in
-    # silence, the very thing DGO-1727 closed for unknown flags
-    if (new_name or priority) and verb not in ("new", "edit"):
-        sys.exit(f"[project-pln] tasks {verb}: --name and --priority are for `new` and `edit` only")
     # `new` takes a PROJECT where the others take an item: `tasks new DGO "name"`, or `--project DGO "name"`.
     if verb == "new":
         pos = [x for x in [ref] + words if x]
@@ -1115,18 +1200,18 @@ def main(argv: list[str]) -> int:
         elif pos and not project:
             project, pos = pos[0], pos[1:]
         if new_name and pos:
-            sys.exit(f"[project-pln] tasks new: the name is given twice (--name and «{' '.join(pos)}») — give it once")
+            refuse(f"[project-pln] tasks new: the name is given twice (--name and «{' '.join(pos)}») — give it once")
         new_name = new_name or " ".join(pos)
         ref, words = "", []
         if not re.fullmatch(r"[A-Z][A-Z0-9]*", project or "") or not new_name.strip():
-            sys.exit('[project-pln] tasks new <PROJECT> "name" [--comment "description" | --comment @file] '
-                     '[--priority p]')
+            refuse('[project-pln] tasks new <PROJECT> "name" [--comment "description" | --comment @file] '
+                     '[--priority p] [--module "<module name>"]')
     if verb in ("edit", "rm", "park"):
         if words:
-            sys.exit(f"[project-pln] tasks {verb} {ref}: «{' '.join(words)}» is not a flag's value — the name is "
+            refuse(f"[project-pln] tasks {verb} {ref}: «{' '.join(words)}» is not a flag's value — the name is "
                      "--name, the words are --comment")
         if project and ref and "-" in ref and ref.rsplit("-", 1)[0] != project:
-            sys.exit(f"[project-pln] tasks {verb} {ref}: the ref names {ref.rsplit('-', 1)[0]}, not {project}")
+            refuse(f"[project-pln] tasks {verb} {ref}: the ref names {ref.rsplit('-', 1)[0]}, not {project}")
     # What the DGO keeps is in the DGO's language (the owner, msg 4834, DGO-3486): its items' names and descriptions,
     # their comments and the reasons a verb carries — and the task updates the group reads from them. Under
     # PLN_CHECK_ONLY this run only says what Plane would keep, and stops before Plane: `check` judges it (stage 2,
@@ -1139,7 +1224,7 @@ def main(argv: list[str]) -> int:
                          + ("the description" if verb in ("new", "edit") else "the comment"), said))
         return 0
     if priority and priority not in ("urgent", "high", "medium", "low", "none"):
-        sys.exit(f"[project-pln] tasks: --priority is urgent|high|medium|low|none, not {priority!r}")
+        refuse(f"[project-pln] tasks: --priority is urgent|high|medium|low|none, not {priority!r}")
     # A ref NAMES its project: `DGO-12` is in DGO. So `--project` is only needed to list, and a verb
     # that takes one item never has to be told twice which project it is in.
     if not project and ref and "-" in ref:
@@ -1351,7 +1436,9 @@ def main(argv: list[str]) -> int:
     if verb == "show":
         if not ref:
             sys.exit("[project-pln] tasks show <REF>")
-        t = shape(find(ref))
+        it = find(ref)
+        t = shape(it)
+        t["due"] = it.get("target_date") or ""
         if not t["module"] and modules:
             t["module"] = module_members(p, pid, modules, want=str(t["id"])).get(str(t["id"]), "")   # DGO-962
         # the files on it — what the store confirmed, by the name and size the item shows
@@ -1385,6 +1472,7 @@ def main(argv: list[str]) -> int:
             print(json.dumps({"tasks": [t]}, ensure_ascii=False))
         else:
             print(f"{t['ref']}  {t['name']}\n  state: {t['state']} ({t['group']})   priority: {t['priority']}"
+                  f"{'   due: ' + t['due'] if t.get('due') else ''}"
                   f"\n  assignees: {', '.join(t['assignees']) or '—'}"
                   f"\n  labels: {', '.join(l for l in t['labels'] if l) or '—'}"
                   f"\n  module: {t['module'] or '—'}"
@@ -1451,12 +1539,30 @@ def main(argv: list[str]) -> int:
             body["description_html"] = para(comment)
         if priority:
             body["priority"] = priority
+        if due and due != "none":
+            body["target_date"] = due
+        # its module is found BEFORE the item is made: 665 open items of DGO were in no module on 12-24 (DGO-3753),
+        # because `new` could not say one — and a wrong name makes nothing at all
+        mid = module_by_name(p, P, pid, modules, proj["identifier"], new_module, final=True) if new_module else ""
         made = p.call("POST", f"{P}/issues/", body)
         new_ref = f"{proj['identifier']}-{made.get('sequence_id')}"
         log(f"{new_ref} created")
         t = shape(made)
+        placed = ""
+        if mid:
+            try:
+                place_in_module(p, P, pid, modules, made["id"], mid)
+                placed = new_module
+                log(f"{new_ref} in module «{new_module}»")
+            except SystemExit as e:
+                # the item IS made: its ref is said, and the exit is final — a replay (the outbox) would make a twin
+                print(f"  {t['ref']}  {t['state']}  {t['url']}")
+                print(f"[project-pln] {new_ref} was made, but is in no module: {e} — "
+                      f"`tasks module {new_ref} {new_module}` puts it there", file=sys.stderr)
+                sys.exit(ANSWERED_REFUSED)
         if as_json:
-            print(json.dumps({"ok": True, **{k: t[k] for k in ("ref", "id", "state", "group", "url")}}, ensure_ascii=False))
+            print(json.dumps({"ok": True, **{k: t[k] for k in ("ref", "id", "state", "group", "url")},
+                              **({"module": placed} if placed else {})}, ensure_ascii=False))
         else:
             print(f"  {t['ref']}  {t['state']}  {t['url']}")
         return 0
@@ -1505,22 +1611,7 @@ def main(argv: list[str]) -> int:
         name = " ".join(more).strip()
         if not name:
             sys.exit("[project-pln] tasks module <REF> <module name>")
-        by_name = {v: k for k, v in modules.items()}
-        if name not in by_name:
-            by_name.update({m["name"]: m["id"] for m in cached(f"{pid}:modules", lambda: p.page(f"{P}/modules/"),
-                                                                fresh=True)})
-        if name not in by_name:
-            near = [n for n in by_name if name.lower() in n.lower()][:5]
-            sys.exit(f"[project-pln] {proj['identifier']} has no module «{name}» — nothing was changed"
-                     + (f" (close: {', '.join(near)})" if near else ""))
-        p.call("POST", f"{P}/modules/{by_name[name]}/module-issues/", {"issues": [it["id"]]})
-        # what `show` reads (module_members' kept map) learns it now: a module read before this write said «—» for
-        # the item until the read expired — a success line with nothing behind it (the first try, 03:3x)
-        key = members_key(pid, modules)
-        hit = cache_peek(key)
-        if isinstance(hit, dict) and isinstance(hit.get("map"), dict):
-            hit["map"][str(it["id"])] = by_name[name]   # item id → module ID, as module_members keeps it (the reader)
-            cache_put(key, hit)
+        place_in_module(p, P, pid, modules, it["id"], module_by_name(p, P, pid, modules, proj["identifier"], name))
         log(f"{ref} in module «{name}»")
         if as_json:
             print(json.dumps({"ok": True, "ref": ref, "module": name}, ensure_ascii=False))
@@ -1696,6 +1787,8 @@ def main(argv: list[str]) -> int:
             change["name"] = new_name.strip()[:255]
         if priority:
             change["priority"] = priority
+        if due:
+            change["target_date"] = None if due == "none" else due
         if comment:
             # the words being replaced are kept ON the item first: a request quoted verbatim must never be lost
             # to an edit (the owner's own words are the brief, AGENTS.md)
@@ -1709,7 +1802,7 @@ def main(argv: list[str]) -> int:
                        {"comment_html": "<p>%s</p>\n" % (BEFORE_EDIT.get(LANGUAGE) or BEFORE_EDIT["he"]) + old})
             change["description_html"] = para(comment)
         if not change:
-            sys.exit('[project-pln] tasks edit <REF> [--name "…"] [--priority p] '
+            sys.exit('[project-pln] tasks edit <REF> [--name "…"] [--priority p] [--due YYYY-MM-DD|none] '
                      '[--comment "new description" | --comment @file]')
         p.call("PATCH", f"{P}/issues/{it['id']}/", change)
         log(f"{ref} edited: {', '.join(k.replace('_html', '') for k in change)}")

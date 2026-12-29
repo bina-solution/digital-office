@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {"run": "tests/test_acme_role_http.py", "he": "תעודה מונפקת רק לכתובת של הלשכה שביקשה"},
+    {"run": "tests/test_cloud.py", "he": "הזמנה, תשלום ושרת חדש עוברים מקצה לקצה"},
+    {"run": "tests/test_member.py", "he": "חשבון בינה נט מאושר מקבל זוזים בכל שבוע, ומפתח לא עובר את התקציב שלו"},
+    {"run": "tests/test_router_http.py", "he": "בקשה למודל עוברת ונספרת"},
+    {"run": "tests/test_site_http.py", "he": "כל דף באתר נפתח רק למי שמותר לו"}
+  ]
+}

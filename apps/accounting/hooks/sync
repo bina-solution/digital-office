@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: sync [--dry] — read «מסמכים» now and book what is new; --dry only says which belong in the books:  ./dgo accounting sync --dry [--json]
+#: Exit: 0 done, 1 refused, 2 usage, 3 the books or «מסמכים» not reachable.
+# Pipes the app's own CLI (cli.py) into its container: no address, no key, no rebuild.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${REPO_ROOT}/scripts/lib.sh"
+if [ -z "$(cn accounting)" ]; then echo "[accounting] the books are not running on this DGO: ./dgo run accounting" >&2; exit 3; fi
+dcx exec -T accounting python3 - sync "$@" < "$(npath "${REPO_ROOT}")/apps/accounting/cli.py"

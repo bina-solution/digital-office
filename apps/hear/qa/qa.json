@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {"run": "tests/test_asr_flow.py", "he": "כל תמלול מופיע כשורה אחת בציר הזמן"},
+    {"run": "tests/test_catalog.py", "he": "רשימת מודלי התמלול נכונה, וגם הטיוטה החיה"},
+    {"run": "tests/test_cli_route.py", "he": "תמלול מגיע למחשב שיודע לתמלל"},
+    {"run": "tests/test_diarize.py", "he": "כל משפט בתמלול משויך לדובר הנכון"},
+    {"run": "tests/test_parakeet.py", "he": "לאנגלית יש מודל משלה, והיא מגיעה אליו"}
+  ]
+}

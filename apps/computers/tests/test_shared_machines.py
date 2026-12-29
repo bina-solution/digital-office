@@ -166,6 +166,51 @@ check(not SEEN and not d1.get("shared_from") and not d2.get("shared_from"),
 requests.get(U, params={"probe": 0}, timeout=15)
 check(any(s["path"] == "/api/computers?probe=0&shared=0" for s in SEEN), "…and this office asks its peers with shared=0")
 
+# 5b. `last=1` asks nobody and waits for nobody: the rows as they were last said, however old, of the offices still
+#     linked; before anyone was asked there are none (DGO-2989: one office asleep held every terminal's list for 4 s)
+app._SHARED["at"] = 1.0
+SEEN.clear()
+d = requests.get(U, params={"probe": 0, "last": 1}, timeout=15).json()
+check(not SEEN and "computer_local-local.peer" in [c["id"] for c in d["computers"]]
+      and {s["office"]: s["ok"] for s in d["shared_from"]} == {"peer": True, "down": False},
+      f"last=1 answers what was last said, and asks no one ({len(SEEN)}, {[c['id'] for c in d['computers']]})")
+d = requests.get(U, params={"probe": 0, "last": 1}, headers={"x-dgo-office": "hp-laptop"}, timeout=15).json()
+check(not d["shared_from"] and not d["computers"], "…and an office asking through a door is given none of it")
+away = REG / "remote.peer.computers.json"
+kept = away.read_text(encoding="utf-8")
+away.unlink()
+d = requests.get(U, params={"probe": 0, "last": 1}, timeout=15).json()
+check(not SEEN and not d["computers"] and [s["office"] for s in d["shared_from"]] == ["down"],
+      f"…nor is a machine of an office that is linked no more ({d['computers']}, {d['shared_from']})")
+away.write_text(kept, encoding="utf-8")
+
+# 5c. the linked offices are asked beside the probes of this office's own machines, not after them
+app.vault_list = lambda: ([{"id": "x"}], None)
+app.computer_record = lambda inst, host: {"id": "computer_ssh-own", "label": "own"}
+app._computer_ctx = lambda rec, host: ({}, rec)
+app.probe_computer = lambda rec, sec, max_age=0: (time.sleep(1.0), {"ok": True, "state": "ok"})[1]
+real_fetch = app.remote.fetch
+app.remote.fetch = lambda *a, **k: (time.sleep(1.0), real_fetch(*a, **k))[1]
+app._SHARED["at"] = 0.0
+t = time.time()
+d = requests.get(U, timeout=15).json()
+took = time.time() - t
+check(took < 1.8 and {"computer_ssh-own", "computer_local-local.peer"} <= {c["id"] for c in d["computers"]},
+      f"a probe of 1 s and an office of 1 s take 1 s together ({took:.2f} s)")
+app.vault_list = lambda: ([], None)
+
+# 5d. …and all of them at once, however many there are: nine offices that take 0.5 s each take 0.5 s, not three turns
+real_apps = app.remote.apps
+app.remote.apps = lambda *a: [{"office": f"o{n}", "label": f"o{n}", "base": "http://127.0.0.1:9"} for n in range(9)]
+app.remote.fetch = lambda *a, **k: (time.sleep(0.5), (599, {"error": "asleep"}))[1]
+app._SHARED["at"] = 0.0
+t = time.time()
+d = requests.get(U, params={"probe": 0}, timeout=15).json()
+took = time.time() - t
+check(took < 0.95 and len(d["shared_from"]) == 9, f"nine offices of 0.5 s take 0.5 s together ({took:.2f} s, {len(d['shared_from'])})")
+app.remote.fetch, app.remote.apps = real_fetch, real_apps
+app._SHARED["at"] = 0.0
+
 # 6. only what the far office's door would let through goes: a command, a terminal and its poll on the machine it
 #    gives — not a delete, not another machine, not a request that itself came through a door
 SEEN.clear()

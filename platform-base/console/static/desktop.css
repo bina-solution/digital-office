@@ -17,7 +17,7 @@ html.dk-on #app,html.dk-on .bottomnav,html.dk-on .skiplink{display:none!importan
   --dk-glass:color-mix(in srgb,var(--surface) 86%,transparent);   /* a bar over the sky: with the sky behind it, muted text still reads 4.56 */
   --dk-tint:color-mix(in srgb,var(--ink) 9%,transparent);         /* a key under the pointer */
   position:fixed;inset:0;z-index:100;overflow:hidden;background:var(--desk);color:var(--ink);
-  font-family:var(--font);direction:rtl;user-select:none;-webkit-user-select:none;outline:none
+  font-family:var(--font);direction:inherit;user-select:none;-webkit-user-select:none;outline:none
 }
 .dk.wall{background:linear-gradient(135deg,var(--sky-line),var(--desk))}
 .dk canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -107,12 +107,12 @@ html.dk-on #app,html.dk-on .bottomnav,html.dk-on .skiplink{display:none!importan
 .dk-n{position:absolute;inset-block-start:-3px;inset-inline-end:-3px;min-width:16px;height:16px;padding:0 4px;
   border-radius:8px;background:var(--ink);color:var(--surface);font-size:10.5px;font-weight:700;
   display:grid;place-items:center;z-index:2;pointer-events:none}
-.dk-stack{position:absolute;inset-block-end:calc(100% + 10px);inset-inline-start:50%;transform:translateX(calc(50% + var(--stack-dx))) translateY(8px);
+.dk-stack{position:absolute;inset-block-end:calc(100% + 10px);left:50%;transform:translateX(calc(-50% + var(--stack-dx))) translateY(8px);
   --stack-dx:0px;display:grid;gap:2px;min-width:190px;padding:6px;border-radius:14px;background:var(--dk-glass);
   backdrop-filter:blur(18px) saturate(1.3);-webkit-backdrop-filter:blur(18px) saturate(1.3);
   border:1px solid var(--line);box-shadow:var(--shadow-lg);
   opacity:0;pointer-events:none;transition:opacity var(--dur-base) var(--ease-standard),transform var(--dur-base) var(--ease-standard);z-index:9001}
-.dk-slot:hover .dk-stack,.dk-stack:hover{opacity:1;pointer-events:auto;transform:translateX(calc(50% + var(--stack-dx))) translateY(0)}
+.dk-slot:hover .dk-stack,.dk-stack:hover{opacity:1;pointer-events:auto;transform:translateX(calc(-50% + var(--stack-dx))) translateY(0)}
 .dk-stack-i{display:grid;grid-template-columns:20px 1fr auto;align-items:center;gap:8px;padding:7px 9px;border:0;border-radius:10px;
   background:transparent;color:inherit;font:inherit;font-size:13px;text-align:start;cursor:default;white-space:nowrap}
 .dk-stack-i:hover{background:color-mix(in srgb,CanvasText 9%,transparent)}
@@ -197,13 +197,13 @@ html.dk-on #app,html.dk-on .bottomnav,html.dk-on .skiplink{display:none!importan
 /* the window in front stands nearer: the same shadow, and a second one that falls close under it */
 .dk-win.focused{box-shadow:var(--shadow-lg),0 10px 30px var(--scrim),0 0 0 1px var(--sky-d)}
 .dk-tb{height:36px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--surface-2);border-bottom:1px solid var(--line);touch-action:none}
-/* The three Macintosh window controls. They mirror WITH the bar: `.dk` is `direction:rtl`, so the
+/* The three Macintosh window controls. They mirror WITH the bar: `.dk` takes the page's direction, so in Hebrew the
    cluster is anchored at the title bar's start — the right corner, as a Mac window's cluster sits
    in its left one — and the dots run close, min, zoom OUTWARD from that corner (red outermost).
-   Do NOT pin this to `direction:ltr`: that mirrors the group but not its contents, so the green
+   In English the cluster goes left, red outermost. Do NOT pin this to `direction:ltr`: that mirrors the group but not its contents, so the green
    zoom dot ends up in the corner and close lands innermost, which is the bug the owner reported
-   on 2026-10-05. Inheriting the direction is also the only version that stays correct if the
-   desktop is ever rendered LTR, where the cluster goes left with red outermost. */
+   on 2026-10-05. (`.dk` itself was pinned to rtl until DGO-3313: an English desk had its words
+   in English and its layout in Hebrew.) */
 .dk-lights{display:flex;gap:8px;flex:none}
 .dk-l{width:13px;height:13px;border-radius:50%;border:0;padding:0;background:var(--line);cursor:default}
 .dk-win.focused .dk-l.close,.dk-win:hover .dk-l.close{background:var(--plum)}
@@ -355,8 +355,7 @@ html.dk-on #app,html.dk-on .bottomnav,html.dk-on .skiplink{display:none!importan
 .dk-col .empty{color:var(--muted);text-align:center;padding:30px 16px;line-height:1.6}
 .dk-col .hint{flex:none;padding:8px 10px;border-top:1px dashed var(--line);color:var(--muted);font-size:11.5px;text-align:center}
 .dk-col .view{display:none}
-.dk-col.two-up .view{display:flex;flex-direction:column;position:absolute;top:0;bottom:0;left:0;width:320px;border-inline-end:1px solid var(--line);background:var(--surface)}
-.dk-col.side-r.two-up .view{left:auto;right:0}
+.dk-col.two-up .view{display:flex;flex-direction:column;position:absolute;top:0;bottom:0;inset-inline-end:0;width:320px;border-inline-start:1px solid var(--line);background:var(--surface)}   /* the list keeps the start side, in either direction */
 .dk-col.two-up.side-r .list,.dk-col.two-up.side-r .hint,.dk-col.two-up.side-r .crumbs{margin-inline-start:0}
 .dk-col .view header{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line)}
 .dk-col .view header b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

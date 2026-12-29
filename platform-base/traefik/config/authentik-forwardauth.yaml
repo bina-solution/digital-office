@@ -27,10 +27,23 @@
 ## signed-in person who is not an admin. With the SSO off (a developer's laptop) and under authentik (an office not
 ## yet moved to forward-auth) the two are the same: neither knows the rule, and an office on authentik keeps
 ## today's behaviour until it moves.
+##
+## AND WHAT A SCREEN IS MADE OF LEAVES COMPRESSED (DGO-2989): each of the two is a chain, `edge-gzip` and then the
+## sign-in itself. 27 of the HP's 37 apps sent their files as they are, 11.4 MB for 4.6. Here and not on the entrypoint:
+## there every router is copied per entrypoint under a new name, and the security app knows an app by that name in the
+## access log. gzip alone: a linked office reads another's app with python's requests, which decodes nothing newer.
+## Only these types: a stream (SSE, ndjson), a download and JSON pass as they are.
 http:
   middlewares:
+    edge-gzip:
+      compress:
+        encodings: [gzip]
+        includedContentTypes: [text/html, text/css, text/javascript, application/javascript, image/svg+xml]
 {{- range $mw := list "authentik" "authentik-admins" }}
     {{ $mw }}:
+      chain:
+        middlewares: [edge-gzip, {{ $mw }}-asks]
+    {{ $mw }}-asks:
 {{- if eq (env "BBOX_SSO") "off" }}
       headers:
         customRequestHeaders:

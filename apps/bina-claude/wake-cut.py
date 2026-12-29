@@ -24,6 +24,12 @@ WHO IS WOKEN. Each cut once: <state>/wake-cut.log keeps one JSON line per step, 
   * not one the owner stopped (the app's record says `interruptedAwaitingPerson`): a stop is his;
   * not a run of a scheduled task (its record's `scheduledTaskId`): the schedule starts the next run, and a woken
     stand-in beside it is two managers;
+  * not one its opener let go: Azaria Live (scripts/azaria-live.py `retired`, BINA_CLAUDE_LIVE) names each session it
+    replaced or told to stand down, each it opened for a run that is over, and while it is off each it opened at all.
+    A promise it names (`pending-…`) is asked of the adapter every round while the adapter still knows what it
+    became, and kept in <state>/wake-cut-promises.json. On 2026-12-26 the week's reset woke 15 such sessions of a run
+    the owner had switched off 33 hours before, each told to go on with a slot long over (DGO-4347). Left for good,
+    and said once;
   * once now ≥ its reset + 60 s and the window has room. The app samples the account's use every 10–15 minutes
     (.config/Claude/plan-usage-history.json: `fh` the 5-hour %, `sd` the 7-day %, per org). A sample taken after the
     reset must read fh < 85 and sd < 98; with no sample since the reset, the reset itself is the rule. A cut of the
@@ -48,6 +54,7 @@ import fcntl
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -70,7 +77,8 @@ TEXT = ("You were cut by the account's usage limit at {at}; the window has reset
 UNSENT = {"no-text", "not-sent", "dropped", "stale", "locked", "busy", "waiting", "no-window", "no-app", "no-app-session",
           "not-focused", "no-session", "no-exec", "view-crashed", "token", "no-route", "not-started",
           "mode-unconfirmed",  # the app's mode dialog waited for a person: nothing was pressed (e8107eee9)
-          "account-refused"}   # Anthropic refused the app's account a token: no session took the words (DGO-3572)
+          "account-refused",   # Anthropic refused the app's account a token: no session took the words (DGO-3572)
+          "signin-stale"}      # claude.ai refuses the app's sign-in as too old: nothing was typed (DGO-3526)
 WOKEN = {"sent", "queued", "maybe"}
 
 LIMIT = re.compile(r"^You['’]ve hit your\b.*\blimit\b|usage limit reached", re.I)
@@ -226,14 +234,14 @@ def ago(seconds):
     return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min"
 
 
-def choose(sessions, now, woken, recent, usage, within_s=7200, most=3, tried=None):
+def choose(sessions, now, woken, recent, usage, within_s=7200, most=3, tried=None, retired=None):
     """Which cut sessions to wake now, oldest cut first, and why each other is left.
 
     sessions: [{id, title, running, waiting, queue, stopped, task, org, cut}], `cut` from cut_of (None: not cut);
     now: epoch s; woken: {cut id: when (s)} of the log; recent: how many wakes the log has in the last RATE_S;
-    usage: usage_of(...); tried: {cut id: when (s)} of a wake that pressed nothing. → (wake [session], left
-    [(session, why)])"""
-    tried = tried or {}
+    usage: usage_of(...); tried: {cut id: when (s)} of a wake that pressed nothing; retired: {session id: why} of the
+    sessions their opener let go (retired_of). → (wake [session], left [(session, why)])"""
+    tried, retired = tried or {}, retired or {}
     cuts = sorted((s for s in sessions if s.get("cut")), key=lambda s: s["cut"]["at"])
     ahead = [s["cut"]["reset"].timestamp() for s in cuts if s["cut"].get("kind") in WIDE and s["cut"]["reset"]
              and s["cut"]["reset"].timestamp() > now]
@@ -252,6 +260,8 @@ def choose(sessions, now, woken, recent, usage, within_s=7200, most=3, tried=Non
         due = max([reset] + held) + GRACE_S if reset else None
         if c["id"] in woken:
             why = f"woken already, {ago(now - woken[c['id']])} ago"
+        elif s["id"] in retired:
+            why = f"left: retired — {retired[s['id']]}"
         elif s.get("running"):
             why = "in a turn"
         elif s.get("waiting"):
@@ -387,6 +397,81 @@ def gather(w):
     return out, usage
 
 
+def retired_of(timeout=30):
+    """({session id: why} of the sessions their opener let go, [the ids it keeps]): Azaria Live's own answer
+    (scripts/azaria-live.py retired, DGO-4347), from the checkout this runs from — beside this file when the adapter
+    runs it, BBOX_REPO_HOST when `dgo bina-claude wake-cut` pipes it in (its __file__ is then «<stdin>»: the second
+    reader); BINA_CLAUDE_LIVE names another script, or none when empty. One that cannot be found or asked leaves
+    nothing out, and says so: a cut is woken as before rather than lost."""
+    live = os.environ.get("BINA_CLAUDE_LIVE")
+    if live is None:
+        here = os.path.abspath(__file__) if os.path.isfile(__file__) else ""
+        roots = ([os.path.dirname(os.path.dirname(os.path.dirname(here)))] if here else []) + \
+            [os.environ.get("BBOX_REPO_HOST") or ""]
+        live = next((p for p in (os.path.join(r, "scripts", "azaria-live.py") for r in roots if r)
+                     if os.path.isfile(p)), None)
+        if live is None:
+            print("wake-cut: Azaria Live (scripts/azaria-live.py) is not found beside this file nor in BBOX_REPO_HOST — "
+                  "none left out", file=sys.stderr)
+            return {}, []
+    if not live or not os.path.isfile(live):
+        return {}, []
+    try:
+        p = subprocess.run([sys.executable, "-I", live, "retired"], capture_output=True, text=True, timeout=timeout,
+                           stdin=subprocess.DEVNULL)
+        got = json.loads((p.stdout.strip().splitlines() or ["{}"])[-1]) if p.returncode == 0 else None
+        if not isinstance(got, dict) or not isinstance(got.get("retired"), dict):
+            raise ValueError(f"exit {p.returncode}: {(p.stderr or p.stdout).strip()[-160:]}")
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print(f"wake-cut: Azaria Live's let-go sessions cannot be read ({type(e).__name__}: {e}) — none left out",
+              file=sys.stderr)
+        return {}, []
+    kept = got.get("kept") if isinstance(got.get("kept"), list) else []
+    return {str(k): str(v) for k, v in got["retired"].items()}, [str(k) for k in kept]
+
+
+def promised(w, retired, kept=(), save=False, most=10, timeout=3, now=None):
+    """`retired` and the sessions its promises (`pending-…`, a start still in the line when it was let go) became —
+    never one Live keeps (its manager: a promise released because it became the manager, the second reader). The
+    adapter knows what a promise became for a day only (turns.keptOf) and a week's reset comes later, so each one read
+    is kept in <state>/wake-cut-promises.json for as long as Live still names it: the session it became, None for one
+    the adapter does not know, or when it was last asked while still a promise. At most `most` are asked a round,
+    the never asked first, then the longest unasked."""
+    now = time.time() if now is None else now
+    path = os.path.join(w["state"], "wake-cut-promises.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            known = json.load(fh)
+    except (OSError, ValueError):
+        known = {}
+    known = {k: v for k, v in (known if isinstance(known, dict) else {}).items() if k in retired}
+    due = [p for p in retired if p.startswith("pending-") and (p not in known or isinstance(known[p], (int, float)))]
+    for pid in sorted(due, key=lambda p: known.get(p, 0))[:most]:
+        try:
+            _, s = call(w, "GET", f"/v1/sessions/{pid}", timeout=timeout)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:                         # one the adapter no longer knows: not asked again
+                known[pid] = None
+            continue
+        except (OSError, ValueError):
+            continue
+        real = s.get("id") if isinstance(s, dict) else None
+        known[pid] = str(real) if real and not str(real).startswith("pending-") else now   # still a promise
+    if save:
+        try:
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(known, fh)
+            os.replace(tmp, path)
+        except OSError as e:
+            print(f"wake-cut: {path} cannot be written ({type(e).__name__}: {e})", file=sys.stderr)
+    out = dict(retired)
+    for pid, real in known.items():
+        if isinstance(real, str) and real not in kept:
+            out.setdefault(real, f"{retired[pid]} (it began as {pid})")
+    return out
+
+
 def still_cut(w, s):
     """Right before its wake (the round's sends take a while): None while the session is still idle on the same cut,
     else why not — the owner may have written to it since the round began."""
@@ -471,7 +556,11 @@ def round_(a, w):
               file=sys.stderr)
         return 1
     woken, recent, tried, said = read_log(w["log"], now)
-    wake, left = choose(sessions, now, woken, recent, usage, within_s=a.within * 3600, most=a.max, tried=tried)
+    # every round, cut or not: a promise Live let go is read while the adapter still knows what it became
+    retired, kept = retired_of()
+    retired = promised(w, retired, kept=kept, save=a.apply, now=now) if retired else {}
+    wake, left = choose(sessions, now, woken, recent, usage, within_s=a.within * 3600, most=a.max, tried=tried,
+                        retired=retired)
     sent, given_up = [], []
     late = "the round ran long: the next round"
     if a.apply:

@@ -364,12 +364,489 @@ var binaAsk, binaTell;
 /* @bina-ask:end */
 
 ;
+/* @bina-sheet:start */
+(function (global) {
+  "use strict";
+  if (global.binaSheet) return;
+  var doc = global.document;
+  var CSS = [
+    /* the layer over the screen; its dim is a layer of its own, so the sheet never fades with it */
+    ".bs-scrim{position:fixed;inset:0;z-index:var(--bs-z,50);display:flex;flex-direction:column;justify-content:flex-end;align-items:center;overscroll-behavior:contain;-webkit-tap-highlight-color:transparent}",
+    ".bs-scrim::before{content:\"\";position:absolute;inset:0;background:var(--scrim);opacity:var(--bs-dim,1);transition:opacity .32s ease}",
+    ".bs-scrim.bs-out::before{opacity:0}",
+    ".bs{--bs-r:22px;--bs-gap:32px;position:relative;box-sizing:border-box;width:100%;max-width:640px;max-height:calc(100% - var(--bs-gap));display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border-radius:var(--bs-r) var(--bs-r) 0 0;box-shadow:var(--shadow-lg);padding-bottom:env(safe-area-inset-bottom,0px);outline:none;touch-action:none;transition:height .32s cubic-bezier(.2,.85,.25,1),transform .32s cubic-bezier(.2,.85,.25,1),opacity .2s ease}",
+    ".bs.bs-out{transform:translateY(calc(100% + 40px))}",
+    ".bs.bs-drag,.bs.bs-still,.bs-scrim.bs-drag::before,.bs-scrim.bs-still::before{transition:none}",
+    /* the grabber: the pill is what the eye finds, the whole strip is what the thumb takes */
+    ".bs-grab{display:flex;align-items:center;justify-content:center;flex:none;width:100%;height:22px;margin:0;padding:0;border:0;border-radius:var(--bs-r) var(--bs-r) 0 0;background:none;color:inherit;font:inherit;cursor:grab;touch-action:none}",
+    ".bs-grab::before{content:\"\";width:36px;height:4px;border-radius:999px;background:var(--muted);opacity:.5}",
+    ".bs-grab:active{cursor:grabbing}",
+    ".bs-head{display:flex;align-items:center;gap:10px;flex:none;min-height:48px;padding:0 16px 6px;padding-inline-end:10px;cursor:grab}",
+    ".bs.bs-scrolled .bs-head{box-shadow:0 1px 0 var(--line)}",
+    ".bs-ic{display:inline-flex;flex:none;color:var(--accent-d)}",
+    ".bs-title{flex:1 1 auto;min-width:0;margin:0;font-size:16px;font-weight:700;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    ".bs-head>:not(.bs-title){flex:none}",
+    ".bs-x{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;margin:0;padding:0;border:0;border-radius:999px;background:var(--surface-2);color:var(--ink);cursor:pointer}",
+    ".bs-x:hover{background:var(--line)}",
+    /* ONE track that may shrink below its content: a long line is a grid item's min-content, and an auto track drew it
+       past the sheet's own box on a phone (Azaria, group msg 3631) */
+    ".bs-body{flex:1 1 auto;min-height:0;overflow:hidden;overscroll-behavior:contain;touch-action:none;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;padding:4px 16px 16px}",
+    ".bs-body>*{min-width:0}",
+    ".bs.bs-top .bs-body{overflow-y:auto;touch-action:pan-y}",
+    ".bs-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 16px 12px;border-top:1px solid var(--line);background:var(--surface);border-radius:0}",
+    "@media (pointer:coarse){.bs-x{width:44px;height:44px}}",
+    /* a wide screen with a mouse: a dialog in the middle */
+    "@media (min-width:761px) and (hover:hover) and (pointer:fine){" +
+      ".bs-scrim{justify-content:center;padding:16px;box-sizing:border-box}" +
+      ".bs{width:min(480px,100%);height:auto!important;max-height:86%;border-radius:16px;padding-bottom:0;touch-action:auto}" +
+      ".bs.bs-small{width:min(380px,100%)}" +
+      ".bs.bs-out{transform:translateY(10px) scale(.98);opacity:0}" +
+      ".bs-grab{display:none}" +
+      ".bs-head{padding-top:12px;cursor:auto}" +
+      ".bs-body{overflow-y:auto;touch-action:auto}" +
+      ".bs-foot{border-radius:0 0 16px 16px}}",
+    /* where a hand drags the sheet closed, the X is one control too many (group msg 7647: «האיקס מיותר אם אפשר
+       לגרור»): the drag, a tap beside the sheet and «back» close it. It stays for a screen reader and a keyboard —
+       and is drawn the moment a key reaches it. The query is the dialog's own, turned over: one rule or the other */
+    "@media not all and (min-width:761px) and (hover:hover) and (pointer:fine){" +
+      ".bs-x:not(:focus-visible){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}",
+    "@media (prefers-reduced-motion:reduce){.bs,.bs-scrim::before{transition:none!important}}",
+  ].join("\n");
+
+  var mq = function (q) { return global.matchMedia ? global.matchMedia(q) : { matches: false }; };
+  var RM = mq("(prefers-reduced-motion: reduce)");
+  var WIDE = mq("(min-width: 761px) and (hover: hover) and (pointer: fine)");
+  var still = function () { return !!RM.matches; };
+  var sheetMode = function () { return !WIDE.matches; };
+  var L = function (he, en) { return typeof global.L === "function" ? global.L(he, en) : he; };
+  var now = function () { return global.performance && performance.now ? performance.now() : Date.now(); };
+  var live = new WeakMap();          // scrim -> its state
+  var memo = new WeakMap();          // container -> what the open sheet was (a re-render keeps it)
+  var opened = [];                   // the open sheets, the newest last (Esc closes the newest)
+  var FIELD = "input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]),textarea,select,[contenteditable=true]";
+  var FOCUSABLE = "a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),iframe,summary,[tabindex]:not([tabindex='-1'])";
+
+  function style() {
+    if (doc.getElementById("bina-sheet-style")) return;
+    var s = doc.createElement("style");
+    s.id = "bina-sheet-style";
+    s.textContent = CSS;
+    (doc.head || doc.documentElement).appendChild(s);
+  }
+
+  // ── heights, measured off the sheet's own layout ───────────────────────────────────────────────
+  // what the body's content takes: the lowest edge of what it shows, not its scrollHeight — that never drops below the
+  // body's own box, so a sheet whose content shrank (a fold closed) would never come back down to it
+  function contentH(b) {
+    if (!b) return 0;
+    var cs = global.getComputedStyle(b), top = b.getBoundingClientRect().top, low = 0;
+    var walk = function (el) {
+      for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
+        if (global.getComputedStyle(c).display === "contents") { walk(c); continue; }
+        var r = c.getBoundingClientRect();
+        if (r.height > 0 && r.bottom - top > low) low = r.bottom - top;
+      }
+    };
+    walk(b);
+    return Math.ceil((low ? low + b.scrollTop : parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0));
+  }
+  function measure(s) {
+    var H = s.scrim.clientHeight;
+    var gap = parseFloat(global.getComputedStyle(s.bs).getPropertyValue("--bs-gap")) || 32;
+    var full = Math.max(0, H - gap);
+    var chrome = 0, kids = s.bs.children;
+    for (var i = 0; i < kids.length; i++) if (kids[i] !== s.body) chrome += kids[i].offsetHeight;
+    var cs = global.getComputedStyle(s.bs);
+    chrome += (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    var natural = chrome + contentH(s.body);
+    var fit = Math.min(full, Math.ceil(natural));
+    var half = Math.round(H * 0.5);
+    // PEEK: everything that stays in sight (the grabber, the head, the footer) and the body's first row whole — with the
+    // footer left out, it took the row's room and the peek showed half a search box (the simulation's own picture)
+    var first = s.body && s.body.firstElementChild;
+    var pad = s.body ? parseFloat(global.getComputedStyle(s.body).paddingTop) || 0 : 0;
+    var peek = Math.max(96, Math.ceil(chrome + pad + (first ? Math.min(first.offsetHeight, 56) : 40) + 12));
+    var allow = s.bs.hasAttribute("data-bs-detents") ? s.bs.getAttribute("data-bs-detents") : "peek half";
+    var d = {};
+    if (fit <= half + 48) d.fit = fit;                 // a short sheet: its own height, and down closes it
+    else {
+      if (/\bpeek\b/.test(allow) && peek < half - 48) d.peek = peek;
+      if (/\bhalf\b/.test(allow) && half < fit - 48) d.half = half;
+      d[fit >= full - 1 ? "full" : "fit"] = fit;
+    }
+    s.d = d; s.H = H;
+    s.top = names(s).pop();
+  }
+  function names(s) {
+    return Object.keys(s.d).sort(function (a, b) { return s.d[a] - s.d[b]; });
+  }
+  function openName(s) {
+    var o = s.bs.getAttribute("data-bs-open") || "half";
+    if (o === "full" || o === "top") return s.top;
+    return s.d[o] != null ? o : s.d.half != null ? "half" : s.top;
+  }
+  function nearest(s, h) {
+    var best = s.top, dist = Infinity;
+    names(s).forEach(function (n) { var x = Math.abs(s.d[n] - h); if (x < dist) { dist = x; best = n; } });
+    return best;
+  }
+  function dim(s, h) {
+    var ref = s.d.half != null ? s.d.half : s.d[s.top] || 1;
+    s.scrim.style.setProperty("--bs-dim", Math.max(0, Math.min(1, h / ref)).toFixed(3));
+  }
+
+  // ── settle on a height ─────────────────────────────────────────────────────────────────────────
+  function set(s, name, anim) {
+    if (!sheetMode()) { s.cur = ""; s.bs.style.height = ""; s.bs.classList.add("bs-top"); s.scrim.style.removeProperty("--bs-dim"); remember(s); return; }
+    if (s.d[name] == null) name = s.top;
+    s.cur = name; s.h = s.d[name];
+    if (!anim) { s.bs.classList.add("bs-still"); s.scrim.classList.add("bs-still"); }
+    s.bs.style.height = s.h + "px";
+    s.bs.classList.toggle("bs-top", name === s.top);
+    s.bs.setAttribute("data-bs-at", name);
+    if (name !== s.top && s.body && s.body.scrollTop) { s.body.scrollTop = 0; s.bs.classList.remove("bs-scrolled"); }
+    dim(s, s.h);
+    if (!anim) { void s.bs.offsetHeight; s.bs.classList.remove("bs-still"); s.scrim.classList.remove("bs-still"); }
+    remember(s);
+    s.scrim.dispatchEvent(new CustomEvent("bina-sheet", { bubbles: true, detail: { at: name, h: s.h, d: s.d } }));
+  }
+  function relayout(s) {
+    if (s.raf || s.closing) return;
+    s.raf = global.requestAnimationFrame(function () {
+      s.raf = 0;
+      if (s.closing || !s.scrim.isConnected || (s.g && s.g.mode === "drag")) return;
+      // while a field is being typed in, the sheet keeps its height: a search that hides rows must not pull it down
+      // under the keyboard
+      var a = doc.activeElement;
+      if (a && s.bs.contains(a) && a.matches && a.matches(FIELD) && s.cur) return;
+      // a sheet at its top stays at its top: a fold opened in a short sheet (only FIT) gives it new heights, and the
+      // nearest to the old one was PEEK — it shrank and hid the rows just opened (the second reader's finding)
+      var was = s.cur, h = s.h, wasTop = !!was && was === s.top;
+      measure(s);
+      // no height yet: it was the dialog of a wide window until now, and opens as a sheet does
+      set(s, !was ? openName(s) : wasTop ? s.top : s.d[was] != null ? was : nearest(s, h), true);
+    });
+  }
+  function remember(s) {
+    var m = s.box && memo.get(s.box);
+    if (!m || m.s !== s) return;
+    // «at its top» is a choice only where there was another height: a one-row «checking…» sheet has just its own, and
+    // when its list arrives it opens as a list does, at half
+    m.cur = s.cur; m.top = !!s.cur && s.cur === s.top && names(s).length > 1; m.scroll = s.body ? s.body.scrollTop : 0; m.ret = s.ret;
+  }
+  // what takes the focus is brought into sight: a chosen row far down the list, a field under the fold. Below the top the
+  // content does not scroll, so the sheet goes to its top first. Never under a finger: a tapped row is in sight already
+  function bring(s, el) {
+    var b = s.body;
+    if (!b || el === b || !b.contains(el)) return;
+    var r = el.getBoundingClientRect(), v = b.getBoundingClientRect();
+    if (!r.height || (r.top >= v.top - 1 && r.bottom <= v.bottom + 1)) return;
+    if (sheetMode() && s.cur !== s.top) set(s, s.top, !still());
+    b.scrollTop += r.top - v.top - Math.max(0, (Math.min(v.height, b.clientHeight) - r.height) / 3);
+  }
+
+  // ── the person's hand: a touch anywhere on the sheet, a mouse or a pen on its grabber or head ────
+  function begin(s, x, y, target, touch) {
+    s.g = { x0: x, y0: y, h0: s.h, touch: touch, mode: "", target: target, pts: [], pid: null };
+  }
+  function decide(s, g, dy) {
+    var t = g.target;
+    if (t && t.closest && t.closest("[data-bs-nodrag],input[type=range],textarea")) return "no";
+    var b = s.body;
+    if (!b || !b.contains(t)) return "drag";                        // the grabber, the head, the footer
+    if (s.cur !== s.top) return "drag";                             // below the top the content does not scroll
+    if (b.scrollHeight <= b.clientHeight + 1) return "drag";        // nothing to scroll: the sheet moves
+    if (dy > 0 && b.scrollTop <= 0) return "drag";                  // at its own top, a pull down is the sheet's
+    return "scroll";
+  }
+  // `t` is the EVENT's own time (`e.timeStamp`), never the time this code ran: a busy page receives a phone's touches
+  // in batches, and timed by its handler a flick read as a slow drag (measured on the HP at load 37: six moves over
+  // 517 ms, the release 119 ms after the last, for a gesture of under 100 ms)
+  var at = function (e) { return e && e.timeStamp > 0 ? e.timeStamp : now(); };
+  function move(s, x, y, t) {
+    var g = s.g;
+    if (!g || g.mode === "no" || g.mode === "scroll") return false;
+    var dx = x - g.x0, dy = y - g.y0;
+    if (!g.mode) {
+      if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return false;
+      if (Math.abs(dx) > Math.abs(dy)) { g.mode = "no"; return false; }
+      g.mode = decide(s, g, dy);
+      if (g.mode !== "drag") return false;
+      // from where the hand is now, so the sheet does not jump by the few pixels it took to decide
+      g.h0 = s.bs.getBoundingClientRect().height; g.y0 = y;
+      s.bs.classList.add("bs-drag"); s.scrim.classList.add("bs-drag");
+      if (doc.activeElement && s.bs.contains(doc.activeElement) && doc.activeElement.matches(FIELD)) doc.activeElement.blur();
+    }
+    var top = s.d[s.top], h = g.h0 - (y - g.y0);
+    if (h > top) h = top + Math.min(24, (h - top) * 0.2);           // past the top it resists, and stops
+    if (h < 0) h = 0;
+    s.h = h; s.bs.style.height = h + "px"; dim(s, h);
+    g.pts.push([y, t]); if (g.pts.length > 8) g.pts.shift();
+    return true;
+  }
+  function velocity(pts, tEnd) {                                   // px a ms over the last 100 ms; + is down
+    if (pts.length < 2) return 0;
+    var last = pts[pts.length - 1], i = pts.length - 2;
+    if (tEnd - last[1] > 100) return 0;                             // the hand stopped before it let go: no flick
+    while (i > 0 && last[1] - pts[i - 1][1] <= 100) i--;
+    var dt = last[1] - pts[i][1];
+    return dt > 0 ? (last[0] - pts[i][0]) / dt : 0;
+  }
+  function end(s, cancelled, t) {
+    var g = s.g; s.g = null;
+    if (!g || g.mode !== "drag") return;
+    s.bs.classList.remove("bs-drag"); s.scrim.classList.remove("bs-drag");
+    // the browser may still send the tap's click after a short drag (under its own tap slop), and later than a
+    // zero timer: it is swallowed by the next click, or forgotten after 400 ms
+    s.swallow = true; global.clearTimeout(s.swT); s.swT = global.setTimeout(function () { s.swallow = false; }, 400);
+    var v = cancelled ? 0 : velocity(g.pts, t), h = s.h, ns = names(s), target = null;
+    if (cancelled) target = s.cur;
+    else if (v > 0.5) {                                             // a flick down: one height lower, closed from the lowest
+      for (var i = ns.length - 1; i >= 0; i--) if (s.d[ns[i]] < h - 4) { target = ns[i]; break; }
+    } else if (v < -0.5) {                                          // a flick up: one height higher
+      target = s.top;
+      for (var j = 0; j < ns.length; j++) if (s.d[ns[j]] > h + 4) { target = ns[j]; break; }
+    } else {
+      target = nearest(s, h);
+      if (h < s.d[ns[0]] * 0.5) target = null;                      // let go well below the lowest: closed
+    }
+    if (target) set(s, target, true); else dismiss(s);
+  }
+  function cycle(s) {                                               // the grabber's tap, Enter, Space: one height up
+    if (!sheetMode() || s.closing) return;
+    var ns = names(s), i = ns.indexOf(s.cur);
+    set(s, i >= 0 && i < ns.length - 1 ? ns[i + 1] : openName(s), true);
+  }
+  function trap(s, e) {
+    // what can take the focus NOW: a row inside a closed fold is not laid out (content-visibility), yet has a parent
+    var all = [].filter.call(s.bs.querySelectorAll(FOCUSABLE), function (el) {
+      return el === doc.activeElement || (el.checkVisibility ? el.checkVisibility() : el.offsetParent !== null);
+    });
+    if (!all.length) { e.preventDefault(); return; }
+    var first = all[0], last = all[all.length - 1], a = doc.activeElement;
+    if (e.shiftKey && (a === first || !s.bs.contains(a))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (a === last || !s.bs.contains(a))) { e.preventDefault(); first.focus(); }
+  }
+  function dismiss(s) {
+    if (s.closing) return;
+    if (s.opts.onClose) s.opts.onClose();
+    // an app that forgot to close it after its own state changed still sees it go
+    if (!s.closing && s.scrim.isConnected) close(s.scrim);
+  }
+
+  // the sheet a hand is moving NOW: an app that re-renders its container mid-drag mounts a new sheet, while the
+  // finger's events keep going to the one it touched — they are passed on to its successor
+  function latest(s) { while (s.next) s = s.next; return s; }
+  function wire(s) {
+    var bs = s.bs;
+    // a new touch is a new act: what a drag left to swallow is over, or the tap right after it was lost
+    var fresh = function () { s.swallow = false; global.clearTimeout(s.swT); };
+    bs.addEventListener("touchstart", function (e) {
+      fresh();
+      if (e.touches.length !== 1 || !sheetMode() || s.closing) {
+        // a second finger ends the first one's drag on a height, never left between two
+        if (s.g && s.g.mode === "drag") end(s, true, at(e)); else s.g = null;
+        return;
+      }
+      begin(s, e.touches[0].clientX, e.touches[0].clientY, e.target, true);
+    }, { passive: true });
+    bs.addEventListener("touchmove", function (e) {
+      var c = latest(s);
+      if (!c.g || !c.g.touch || e.touches.length !== 1) return;
+      if (move(c, e.touches[0].clientX, e.touches[0].clientY, at(e)) && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    bs.addEventListener("touchend", function (e) { var c = latest(s); if (c.g && c.g.touch) end(c, false, at(e)); });
+    bs.addEventListener("touchcancel", function (e) { var c = latest(s); if (c.g && c.g.touch) end(c, true, at(e)); });
+    bs.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "touch" || e.button !== 0 || !sheetMode() || s.closing) return;
+      fresh();
+      var t = e.target, hold = t.closest(".bs-grab,.bs-head");
+      if (!hold || t.closest(".bs-head button,.bs-head a,.bs-head input,.bs-head select")) return;
+      begin(s, e.clientX, e.clientY, t, false);
+      s.g.pid = e.pointerId;
+      // held by the grabber (or the head) itself: a pointer held by the sheet sends its click to the sheet, and a
+      // mouse's click on the grabber did nothing
+      try { hold.setPointerCapture(e.pointerId); } catch (_) { /* a pointer already gone */ }
+    });
+    bs.addEventListener("pointermove", function (e) {
+      var c = latest(s);
+      if (!c.g || c.g.touch || e.pointerId !== c.g.pid) return;
+      // no button is held: it was let go where this sheet could not hear it (a re-render mid-drag drops the capture)
+      if (!e.buttons) { end(c, true, at(e)); return; }
+      move(c, e.clientX, e.clientY, at(e));
+    });
+    bs.addEventListener("pointerup", function (e) { var c = latest(s); if (c.g && !c.g.touch && e.pointerId === c.g.pid) end(c, false, at(e)); });
+    bs.addEventListener("pointercancel", function (e) { var c = latest(s); if (c.g && !c.g.touch && e.pointerId === c.g.pid) end(c, true, at(e)); });
+    // a mouse's wheel in a narrow window: below the top the content does not scroll, so the wheel down raises the
+    // sheet to its top, where it does
+    bs.addEventListener("wheel", function (e) {
+      if (sheetMode() && !s.closing && s.cur && s.cur !== s.top && e.deltaY > 0) { e.preventDefault(); set(s, s.top, !still()); }
+    }, { passive: false });
+    // a drag that moved the sheet is not also a tap on what it began on
+    bs.addEventListener("click", function (e) {
+      if (s.swallow) { s.swallow = false; e.preventDefault(); e.stopPropagation(); return; }
+      if (e.target.closest("[data-bs-close]")) { e.preventDefault(); dismiss(s); }
+    }, true);
+    s.grab.addEventListener("click", function (e) { e.preventDefault(); cycle(s); });
+    s.scrim.addEventListener("click", function (e) { if (e.target === s.scrim && !s.closing) dismiss(s); });
+    if (s.body) s.body.addEventListener("scroll", function () {
+      s.bs.classList.toggle("bs-scrolled", s.body.scrollTop > 0); remember(s);
+    }, { passive: true });
+    // what changes the sheet's own height: a fold opened or closed
+    bs.addEventListener("toggle", function () { relayout(s); }, true);
+    bs.addEventListener("focusin", function (e) {
+      var field = e.target.matches && e.target.matches(FIELD);
+      if (field && sheetMode() && s.cur && s.cur !== s.top) set(s, s.top, !still());
+      // a field always; another focus when the app gives it as the sheet opens, or the keyboard moves it — not the one
+      // a re-render gives back (he may have scrolled on), nor a finger's
+      if (field || s.first || s.tab) bring(s, e.target);
+    });
+    bs.addEventListener("keydown", function (e) {
+      if (e.key !== "Tab") return;
+      s.tab = true; global.setTimeout(function () { s.tab = false; }, 0);
+      trap(s, e);
+    });
+  }
+
+  var ro = global.ResizeObserver ? new ResizeObserver(function (es) {
+    es.forEach(function (en) { var s = live.get(en.target); if (s) relayout(s); });
+  }) : null;
+  function watch(box) {
+    // the container lost its sheet without `close` (the app emptied it): the next one is a new opening
+    if (!global.MutationObserver) return null;
+    var mo = new MutationObserver(function () {
+      var m = memo.get(box);
+      if (m && m.open && !box.querySelector(":scope > .bs-scrim")) m.open = false;
+    });
+    mo.observe(box, { childList: true });
+    return mo;
+  }
+
+  function mount(scrim, opts) {
+    if (!scrim || !scrim.querySelector) return null;
+    style();
+    var had = live.get(scrim);
+    if (had) { if (opts) had.opts = opts; return had.api; }
+    var bs = scrim.querySelector(".bs");
+    if (!bs) return null;
+    var s = { scrim: scrim, bs: bs, box: scrim.parentNode, opts: opts || {}, d: {}, cur: "", h: 0, top: "",
+              body: bs.querySelector(".bs-body"), head: bs.querySelector(".bs-head"), grab: bs.querySelector(".bs-grab") };
+    if (!s.grab) {
+      s.grab = doc.createElement("button");
+      s.grab.type = "button"; s.grab.className = "bs-grab";
+      bs.insertBefore(s.grab, bs.firstChild);
+    }
+    s.grab.setAttribute("aria-label", L("שינוי גובה החלון", "Resize the sheet"));
+    s.grab.title = L("גרירה לשינוי הגובה, הקשה להגדלה", "Drag to resize, tap to grow");
+    if (!bs.hasAttribute("tabindex")) bs.tabIndex = -1;
+    s.api = {
+      el: bs, snap: function (n) { set(s, n, !still()); }, close: function () { close(scrim); },
+      at: function () { return s.cur; }, heights: function () { var o = {}; for (var k in s.d) o[k] = s.d[k]; o.screen = s.H; return o; },
+    };
+    live.set(scrim, s);
+    wire(s);
+    var key = scrim.getAttribute("data-bs-key") || "";
+    var m = s.box && memo.get(s.box);
+    var again = !!(key && m && m.open && m.key === key);
+    // what the open sheet was, read BEFORE this one's first `set` writes the memo over it (it wrote the new, empty
+    // list's scroll 0 there, and the re-render lost the place — the second reader's finding)
+    var was = again ? { cur: m.cur, top: m.top, scroll: m.scroll, ret: m.ret } : null, old = m && m.s;
+    s.ret = again ? was.ret : doc.activeElement;
+    if (s.box) {
+      if (!m) { m = { mo: watch(s.box) }; memo.set(s.box, m); }
+      m.key = key; m.open = true; m.s = s; m.ret = s.ret;
+    }
+    // the sheet this one replaced (the app re-rendered its container) is let go
+    if (old && old !== s && !old.scrim.isConnected) { if (ro) ro.unobserve(old.scrim); live.delete(old.scrim); }
+    opened = opened.filter(function (o) { return o.scrim.isConnected; }); opened.push(s);
+    measure(s);
+    if (ro) ro.observe(scrim);
+    s.first = !again; global.setTimeout(function () { s.first = false; }, 0);       // the app's own focus follows at once
+    if (again) {
+      // at its top it stays at its top, whatever that is now: more rows turn a FIT sheet into a FULL one
+      set(s, was.top ? s.top : sheetMode() && s.d[was.cur] != null ? was.cur : openName(s), false);
+      if (s.body && was.scroll && (!sheetMode() || s.cur === s.top)) {
+        s.body.scrollTop = was.scroll; s.bs.classList.toggle("bs-scrolled", s.body.scrollTop > 0); remember(s);
+      }
+      // a hand still on the sheet it replaced goes on moving this one, from where it is
+      if (old && old !== s && old.g && !old.closing) {
+        s.g = old.g; old.next = s;
+        if (s.g.mode === "drag") {
+          s.h = old.h; s.bs.style.height = s.h + "px"; dim(s, s.h);
+          s.bs.classList.add("bs-drag"); s.scrim.classList.add("bs-drag");
+        }
+      }
+    } else {
+      set(s, openName(s), false);
+      // the dialog takes the focus (no ring: .bs draws no outline), so Tab walks the sheet and never the page behind
+      // it; a focus the app gives its own content after mounting (a field, the chosen row) comes later and wins
+      if (!bs.contains(doc.activeElement)) { try { bs.focus({ preventScroll: true }); } catch (_) { /* an old engine */ } }
+      if (!still()) {                                               // in from below (a dialog: in place)
+        s.bs.classList.add("bs-still", "bs-out"); s.scrim.classList.add("bs-still", "bs-out");
+        void s.bs.offsetHeight;
+        s.bs.classList.remove("bs-still", "bs-out"); s.scrim.classList.remove("bs-still", "bs-out");
+      }
+    }
+    return s.api;
+  }
+
+  function close(target, then) {
+    var scrim = target && target.classList && target.classList.contains("bs-scrim") ? target
+      : target && target.querySelector ? target.querySelector(":scope > .bs-scrim") : null;
+    if (!scrim) { if (then) then(); return; }
+    var s = live.get(scrim), box = scrim.parentNode, m = box && memo.get(box);
+    if (m && (!s || m.s === s)) m.open = false;
+    if (!s) { scrim.remove(); if (then) then(); return; }
+    if (s.closing) return;
+    s.closing = true; s.g = null;
+    scrim.style.pointerEvents = "none";
+    opened = opened.filter(function (o) { return o !== s; });
+    var ret = s.ret;
+    if (ret && ret.isConnected && ret.focus && s.bs.contains(doc.activeElement)) { try { ret.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
+    var done = function () {
+      if (s.gone) return;
+      s.gone = true;
+      if (ro) ro.unobserve(scrim);
+      live.delete(scrim);
+      scrim.remove();
+      if (then) then();
+    };
+    if (still() || !scrim.isConnected) return done();
+    s.bs.classList.remove("bs-drag", "bs-still"); scrim.classList.remove("bs-drag", "bs-still");
+    s.bs.classList.add("bs-out"); scrim.classList.add("bs-out");
+    s.bs.addEventListener("transitionend", function (e) { if (e.target === s.bs && e.propertyName === "transform") done(); });
+    global.setTimeout(done, 400);
+  }
+
+  doc.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    for (var i = opened.length - 1; i >= 0; i--) {
+      var s = opened[i];
+      // handled: an app's own Escape (one that checks defaultPrevented) does not also act on this key
+      if (s.scrim.isConnected && !s.closing) { e.preventDefault(); dismiss(s); return; }
+    }
+  });
+  if (doc.head) style();
+
+  global.binaSheet = {
+    mount: mount,
+    close: close,
+    snap: function (scrim, name) { var s = live.get(scrim); if (s) set(s, name, !still()); },
+    state: function (scrim) { var s = live.get(scrim); return s ? { at: s.cur, h: s.h, heights: s.api.heights(), top: s.top } : null; },
+  };
+})(window);
+/* @bina-sheet:end */
+
+;
 /* «פגישות» — core.js: the app's root and its server calls, Hebrew formatting, glyphs, the direction of a piece of
    text, people's colours, and the router (the centre at …/flow/, a meeting at …/flow/<room>/). Every other file
    hangs its part on window.MF. */
 (() => {
   "use strict";
   const MF = (window.MF = window.MF || {});
+  // the DGO's language: bina-lang.js (in the page's head) sets window.L; the page is one language, from its first draw
+  const L = (MF.L = window.L || ((he) => he));
+  const LOC = (MF.LOC = L("he-IL", "en-US"));
   const readCfg = () => { try { MF.cfg = JSON.parse((document.body && document.body.dataset.config) || "{}") || {}; } catch (e) { MF.cfg = {}; } };
   readCfg();
   // the app's root from the address: «/a/meet/» inside the console, «/» on the app's own host. The console gives
@@ -417,12 +894,14 @@ var binaAsk, binaTell;
   };
   MF.fmtLen = (sec) => {
     const m = Math.round((+sec || 0) / 60);
-    if (m < 60) return `${m} דק׳`;
+    if (m < 60) return L(`${m} דק׳`, `${m} min`);
     const h = Math.floor(m / 60), r = m % 60;
-    return r ? `${h}:${String(r).padStart(2, "0")} שע׳` : `${h} שע׳`;
+    return r ? L(`${h}:${String(r).padStart(2, "0")} שע׳`, `${h} h ${r} min`) : L(`${h} שע׳`, `${h} h`);
   };
-  const OFFICE_TZ = "Asia/Jerusalem";
-  const dayKey = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: OFFICE_TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  const OFFICE_TZ = "Asia/Jerusalem";          // the zone the recorder writes in, on every DGO (docker-compose.yml TZ)
+  // the zone the page SHOWS: the recorder's in Hebrew, the reader's own in English (an American reads their own clock)
+  const TZ = (MF.TZ = L(OFFICE_TZ, Intl.DateTimeFormat().resolvedOptions().timeZone || OFFICE_TZ));
+  const dayKey = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
   // «2026-10-28 08:28» (the office's local time, as the recorder writes it) or epoch seconds
   MF.toDate = (v) => {
     if (v == null || v === "") return null;
@@ -439,29 +918,48 @@ var binaAsk, binaTell;
     const d = MF.toDate(v); if (!d) return "";
     const today = dayKey(now ? new Date(now * 1000) : new Date()), k = dayKey(d);
     const y = new Date((now ? now * 1000 : Date.now()) - 86400000);
-    if (k === today) return "היום";
-    if (k === dayKey(y)) return "אתמול";
-    return new Intl.DateTimeFormat("he-IL", { timeZone: OFFICE_TZ, weekday: "long", day: "numeric", month: "long" }).format(d);
+    if (k === today) return L("היום", "Today");
+    if (k === dayKey(y)) return L("אתמול", "Yesterday");
+    return new Intl.DateTimeFormat(LOC, { timeZone: TZ, weekday: "long", day: "numeric", month: "long" }).format(d);
   };
-  MF.dayShort = (v) => { const d = MF.toDate(v); return d ? new Intl.DateTimeFormat("he-IL", { timeZone: OFFICE_TZ, day: "numeric", month: "short" }).format(d) : ""; };
-  MF.clock = (v) => { const d = MF.toDate(v); return d ? new Intl.DateTimeFormat("he-IL", { timeZone: OFFICE_TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d) : ""; };
+  MF.dayShort = (v) => { const d = MF.toDate(v); return d ? new Intl.DateTimeFormat(LOC, { timeZone: TZ, day: "numeric", month: "short" }).format(d) : ""; };
+  MF.clock = (v) => { const d = MF.toDate(v); return d ? new Intl.DateTimeFormat(LOC, { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d) : ""; };
   MF.ago = (sec) => {
     const s = Math.max(0, Date.now() / 1000 - (+sec || 0));
-    if (s < 60) return "עכשיו";
-    if (s < 3600) return `לפני ${Math.round(s / 60)} דק׳`;
-    if (s < 86400) return `לפני ${Math.round(s / 3600)} שע׳`;
-    return `לפני ${Math.round(s / 86400)} ימים`;
+    if (s < 60) return L("עכשיו", "just now");
+    if (s < 3600) return L(`לפני ${Math.round(s / 60)} דק׳`, `${Math.round(s / 60)} min ago`);
+    if (s < 86400) return L(`לפני ${Math.round(s / 3600)} שע׳`, `${Math.round(s / 3600)} h ago`);
+    return L(`לפני ${Math.round(s / 86400)} ימים`, `${MF.count(Math.round(s / 86400), "day")} ago`);
   };
-  MF.num = (n) => new Intl.NumberFormat("he-IL").format(+n || 0);
+  MF.num = (n) => new Intl.NumberFormat(LOC).format(+n || 0);
+  // English counts: «1 day», «3 days» (an irregular plural is given)
+  MF.count = (n, one, many) => `${MF.num(n)} ${+n === 1 ? one : many || one + "s"}`;
+  // a sentence the server or a stored meeting wrote: an English page never shows it in Hebrew, it says `en` instead. An
+  // English sentence that names a person or a room in Hebrew is English (the same rule in status.js, which has no MF):
+  // it has more Latin letters, or two English words before its first Hebrew one.
+  MF.plain = (s, en) => {
+    s = String(s == null ? "" : s);
+    const he = (s.match(/[֐-׿]/g) || []).length;
+    return LOC === "he-IL" || !he || (s.match(/[A-Za-z]/g) || []).length > he || /^[^֐-׿]*?[A-Za-z]+[^A-Za-z֐-׿]+[A-Za-z]+/.test(s) ? s : en || "";
+  };
+
+  // who did it: a person's own name; the meeting itself (server.py MEETING) and «קדימה» (cli.py) are said in the page's words
+  const OWN = { meeting: L("הפגישה", "The meeting"), kadima: L("«קדימה»", "Go-ahead") };
+  MF.byName = (by) => (by ? OWN[by.username] || by.name || by.username || "" : "");
 
   // Which way a piece of text runs, by its letters (not by its first one: «Zoom עובד» starts Latin and is Hebrew)
   MF.dirOf = (s) => {
     const t = String(s || "").slice(0, 240);
     const he = (t.match(/[֐-׿]/g) || []).length, la = (t.match(/[A-Za-z]/g) || []).length;
-    return la > 3 && la > he * 1.5 ? "ltr" : "rtl";
+    if (!he && !la) return L("rtl", "ltr");                  // no letter says otherwise: the page's own way
+    return (la > 3 || !he) && la > he * 1.5 ? (la > 3 ? "ltr" : L("rtl", "ltr")) : "rtl";
   };
-  // the attributes of a block of content: its own direction; a long English paragraph reads from the left
-  MF.dirAttr = (s) => (MF.dirOf(s) === "ltr" ? ` dir="ltr"${String(s || "").length > 160 ? " data-long" : ""}` : "");
+  // the attributes of a block of content: its own direction, when it is not the page's; a long English paragraph in a
+  // Hebrew page reads from the left
+  MF.dirAttr = (s) => {
+    const d = MF.dirOf(s);
+    return d === L("rtl", "ltr") ? "" : ` dir="${d}"${d === "ltr" && String(s || "").length > 160 ? " data-long" : ""}`;
+  };
   // search: case, niqqud and final letters do not matter
   MF.norm = (s) => String(s || "").toLowerCase().replace(/[֑-ׇ]/g, "")
     .replace(/[ךםןףץ]/g, (c) => ({ "ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ" }[c]));
@@ -518,7 +1016,10 @@ var binaAsk, binaTell;
     type: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>',
     film: '<rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="17" x2="22" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/>',
   };
+  // drawn for a page read from the right (chevronL is «onward»): an English page turns them round
+  const TURNED = L({}, { chevronL: "chevronR", chevronR: "chevronL" });
   MF.ic = (name, cls) => {
+    name = TURNED[name] || name;
     const p = MF.ICONS[name] || (window.BINA_ICONS || {})[name] || (window.BINA_ICONS || {}).app || "";
     return `<svg class="ic${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${p}</svg>`;
   };
@@ -528,16 +1029,16 @@ var binaAsk, binaTell;
   MF.Error = MFError;
   MF.errorHe = (code, doc) => {
     const e = (doc && (doc.error || doc.detail)) || "";
-    if (code === "net") return "אין חיבור לשרת הפגישות — בדקו את הרשת ונסו שוב";
-    if (code === 401) return "צריך להיות מחוברים למשרד כדי לשנות פגישה";
-    if (code === 403) return "השרת סירב לבקשה";
-    if (code === 404) return "לא נמצא";
-    if (code === 409) return "הקובץ השתנה בינתיים — ממשיכים מהנקודה שהשרת שמר";
-    if (code === 413) return "הקובץ גדול מדי לשרת הזה";
-    if (code === 502 && e === "plane") return "Plane לא ענה — המשימה לא נשלחה, אפשר לנסות שוב";
-    if (code === 503 && e === "no store") return "האחסון של הפגישות עוד לא הוגדר בשרת — אי אפשר לשמור";
-    if (code === 503) return "השירות לא זמין כרגע";
-    return `השרת ענה בשגיאה (${code})`;
+    if (code === "net") return L("אין חיבור לשרת הפגישות — בדקו את הרשת ונסו שוב", "No connection to the meetings server — check your network and try again");
+    if (code === 401) return L("צריך להיות מחוברים ללשכה כדי לשנות פגישה", "Sign in to the DGO to change a meeting");
+    if (code === 403) return L("השרת סירב לבקשה", "The server refused the request");
+    if (code === 404) return L("לא נמצא", "Not found");
+    if (code === 409) return L("הקובץ השתנה בינתיים — ממשיכים מהנקודה שהשרת שמר", "The file changed meanwhile — continuing from the point the server kept");
+    if (code === 413) return L("הקובץ גדול מדי לשרת הזה", "The file is too large for this server");
+    if (code === 502 && e === "plane") return L("Plane לא ענה — המשימה לא נשלחה, אפשר לנסות שוב", "Plane didn't answer — the task was not sent, you can try again");
+    if (code === 503 && e === "no store") return L("האחסון של הפגישות עוד לא הוגדר בשרת — אי אפשר לשמור", "The meetings' storage is not set up on the server yet — nothing can be saved");
+    if (code === 503) return L("השירות לא זמין כרגע", "The service is not available right now");
+    return L(`השרת ענה בשגיאה (${code})`, `The server answered with an error (${code})`);
   };
   MF.api = async (path, opt = {}) => {
     const init = { method: opt.method || "GET", headers: { Accept: "application/json" }, credentials: "same-origin", cache: "no-store" };
@@ -557,34 +1058,34 @@ var binaAsk, binaTell;
     delete window.MEETING;
     const s = document.createElement("script");
     s.src = MF.url(src) + (src.includes("?") ? "&" : "?") + "at=" + Date.now();
-    s.onload = () => { const M = window.MEETING; s.remove(); M ? ok(M) : bad(new MFError(404, "הנתונים של הפגישה ריקים")); };
-    s.onerror = () => { s.remove(); bad(new MFError(404, "הנתונים של הפגישה לא נטענו")); };
+    s.onload = () => { const M = window.MEETING; s.remove(); M ? ok(M) : bad(new MFError(404, L("הנתונים של הפגישה ריקים", "The meeting's data is empty"))); };
+    s.onerror = () => { s.remove(); bad(new MFError(404, L("הנתונים של הפגישה לא נטענו", "The meeting's data didn't load"))); };
     document.head.appendChild(s);
   });
   MF.tell = (text, kind, o) => (window.binaTell ? window.binaTell(text, kind || "ok", o) : console.log(text));
   MF.ask = (o) => (window.binaAsk ? window.binaAsk(o) : Promise.resolve(window.confirm(o.title)));
   MF.copy = async (text, said) => {
-    try { await navigator.clipboard.writeText(text); MF.tell(said || "הקישור הועתק", "ok"); }
-    catch (e) { MF.ask({ title: "הקישור", body: "העתיקו מכאן:", input: { label: "קישור", value: text }, ok: "סגירה" }); }
+    try { await navigator.clipboard.writeText(text); MF.tell(said || L("הקישור הועתק", "Link copied"), "ok"); }
+    catch (e) { MF.ask({ title: L("הקישור", "The link"), body: L("העתיקו מכאן:", "Copy it from here:"), input: { label: L("קישור", "Link"), value: text }, ok: L("סגירה", "Close") }); }
   };
   MF.store = {
     get(k, d) { try { const v = localStorage.getItem("mf:" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem("mf:" + k, JSON.stringify(v)); } catch (e) { /* private window */ } },
   };
 
-  /* ---------- Hebrew names of states ---------- */
+  /* ---------- the names of states, in the page's language (`he` is the shown word's key, from before English) ---------- */
   MF.STATE = {
-    before: { he: "לפני הפגישה", tone: "muted", hint: "הפגישה עוד לא התחילה" },
-    live: { he: "בשידור", tone: "live", hint: "הפגישה מתקיימת עכשיו" },
-    first: { he: "עיבוד ראשון", tone: "run", hint: "ההקלטה והכתוביות החיות, לפני העיבוד המלא" },
-    ready: { he: "מעובדת", tone: "ok", hint: "התמלול, הנושאים, ההחלטות והמשימות מוכנים" },
-    reviewed: { he: "נבדקה", tone: "ok", hint: "אדם עבר על התמלול" },
+    before: { he: L("לפני הפגישה", "Before the meeting"), tone: "muted", hint: L("הפגישה עוד לא התחילה", "The meeting hasn't started yet") },
+    live: { he: L("בשידור", "Live"), tone: "live", hint: L("הפגישה מתקיימת עכשיו", "The meeting is on now") },
+    first: { he: L("עיבוד ראשון", "First pass"), tone: "run", hint: L("ההקלטה והכתוביות החיות, לפני העיבוד המלא", "The recording and the live captions, before full processing") },
+    ready: { he: L("מעובדת", "Processed"), tone: "ok", hint: L("התמלול, הנושאים, ההחלטות והמשימות מוכנים", "The transcript, topics, decisions and tasks are ready") },
+    reviewed: { he: L("נבדקה", "Reviewed"), tone: "ok", hint: L("אדם עבר על התמלול", "A person went over the transcript") },
   };
   MF.STAGE = {
-    record: "הקלטה", captions: "כתוביות חיות", first: "עיבוד ראשון", best: "תמלול מלא",
-    speakers: "זיהוי דוברים", summary: "נושאים · החלטות · משימות", review: "בדיקה של אדם",
+    record: L("הקלטה", "Recording"), captions: L("כתוביות חיות", "Live captions"), first: L("עיבוד ראשון", "First pass"), best: L("תמלול מלא", "Full transcript"),
+    speakers: L("זיהוי דוברים", "Speaker identification"), summary: L("נושאים · החלטות · משימות", "Topics · decisions · tasks"), review: L("בדיקה של אדם", "Human review"),
   };
-  MF.STAGE_STATE = { done: "הושלם", running: "רץ עכשיו", waiting: "ממתין", off: "לא פעיל", failed: "נכשל" };
+  MF.STAGE_STATE = { done: L("הושלם", "Done"), running: L("רץ עכשיו", "Running now"), waiting: L("ממתין", "Waiting"), off: L("לא פעיל", "Off"), failed: L("נכשל", "Failed") };
   MF.statePill = (state) => {
     const s = MF.STATE[state] || { he: state, tone: "muted" };
     return `<span class="mf-state" data-tone="${s.tone}" title="${MF.esc(s.hint || "")}">${s.tone === "live" ? '<i class="mf-pulse" aria-hidden="true"></i>' : ""}${MF.esc(s.he)}</span>`;
@@ -640,25 +1141,42 @@ var binaAsk, binaTell;
 })();
 
 ;
-/* «פגישות» — status.js: what is happening to a meeting, in ONE Hebrew sentence and one number, and why (DGO-1325).
+/* «פגישות» — status.js: what is happening to a meeting, in ONE sentence and one number, and why (DGO-1325).
    The owner, 2026-11-03: «שאני אוכל לראות מה בדיוק קורה ולמה אני לא מקבל עדיין כתוביות». Pure: it reads the
    meeting as meeting.json says it (its state, and each step's state, detail, progress and expected end, which the
    server measures) and returns the words. No page, no fetch — so node tests it (apps/meet/start/test_flow_client.mjs).
+   Its words are the DGO's language (DGO-3313): `L(he, en)`; with no bina-lang beside it (node) they are Hebrew.
    The palette's legend: sky = in motion · lime = it waits, look here · olive = done · violet = needs a person ·
    plum = failed. */
 (function (root) {
   "use strict";
+  const L = (he, en) => (root && typeof root.L === "function" ? root.L(he, en) : he);
+  const EN = L("he", "en") === "en", LOC = L("he-IL", "en-US");
   const OFFICE_TZ = "Asia/Jerusalem";
+  // a Hebrew DGO reads the office's wall clock; an English one is read where its reader is
+  const TZ = EN ? Intl.DateTimeFormat().resolvedOptions().timeZone || OFFICE_TZ : OFFICE_TZ;
   const STEP = {
-    record: "הקלטה", captions: "כתוביות חיות", ivrit: "תמלול עברי", whisper: "תמלול שני (Whisper)",
-    speakers: "מי אמר מה", summary: "נושאים · החלטות · משימות", review: "בדיקה של אדם",
+    record: L("הקלטה", "Recording"), captions: L("כתוביות חיות", "Live captions"), ivrit: L("תמלול עברי", "Hebrew transcript"),
+    whisper: L("תמלול שני (Whisper)", "Second transcript (Whisper)"), speakers: L("מי אמר מה", "Who said what"),
+    summary: L("נושאים · החלטות · משימות", "Topics · decisions · tasks"), review: L("בדיקה של אדם", "A person's review"),
     // the keys of a meeting processed before 2026-11-05 (its flow folder's own stages)
-    first: "עיבוד ראשון", best: "תמלול מלא",
+    first: L("עיבוד ראשון", "First processing"), best: L("תמלול מלא", "Full transcript"),
   };
-  const STATE_WORD = { done: "הושלם", running: "רץ עכשיו", waiting: "ממתין", off: "לא פעיל", failed: "נכשל" };
+  const STATE_WORD = { done: L("הושלם", "Done"), running: L("רץ עכשיו", "Running now"), waiting: L("ממתין", "Waiting"), off: L("לא פעיל", "Off"), failed: L("נכשל", "Failed") };
   // why a pass waits or is off, as the server codes it (server.py flow_stages), in the status line's words
-  const WAIT_SAYS = { "not-sent": "התמלול יתחיל בדקות הקרובות", "no-answer": "המתמלל לא ענה — הדף שואל שוב", recording: "ההקלטה נסגרת — התמלול יתחיל מיד אחריה" };
-  const OFF_SAYS = { quiet: "הקלטת בדיקה — לא נשלחת לתמלול", missing: "התמלול לא נמצא אצל המתמלל" };
+  const WAIT_SAYS = {
+    "not-sent": L("התמלול יתחיל בדקות הקרובות", "Transcription starts in the next few minutes"),
+    "no-answer": L("המתמלל לא ענה — הדף שואל שוב", "The transcriber didn't answer — this page is asking again"),
+    recording: L("ההקלטה נסגרת — התמלול יתחיל מיד אחריה", "The recording is closing — transcription starts right after"),
+  };
+  const OFF_SAYS = { quiet: L("הקלטת בדיקה — לא נשלחת לתמלול", "A test recording — not sent for transcription"), missing: L("התמלול לא נמצא אצל המתמלל", "The transcriber doesn't have this transcript") };
+  // a sentence the server wrote: an English page never shows a Hebrew one (a meeting processed while the DGO spoke Hebrew)
+  // …and one that names a person or a room in Hebrew is English (core.js MF.plain, the same rule)
+  const plain = (s, en) => {
+    s = String(s == null ? "" : s);
+    const he = (s.match(/[֐-׿]/g) || []).length;
+    return !EN || !he || (s.match(/[A-Za-z]/g) || []).length > he || /^[^֐-׿]*?[A-Za-z]+[^A-Za-z֐-׿]+[A-Za-z]+/.test(s) ? s : en || "";
+  };
   // the speech service's models, as the status line names them
   const MODEL = { ivrit: "ivrit", whisper: "Whisper" };
   // the meeting's transcript is the office's FIRST pass (Meetings › Settings: the server marks it `main`); a server from
@@ -674,25 +1192,27 @@ var binaAsk, binaTell;
     const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
     return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
   }
-  // 15:40 (the office's wall clock), with the day when it is not today
+  // 15:40 (the wall clock), with the day when it is not today
   function at(ts, now) {
     if (!ts) return "";
     const d = new Date(ts * 1000);
     let hm;
-    try { hm = new Intl.DateTimeFormat("he-IL", { timeZone: OFFICE_TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d); }
+    try { hm = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d); }
     catch (e) { hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
-    const day = (x) => { try { return new Intl.DateTimeFormat("en-CA", { timeZone: OFFICE_TZ }).format(x); } catch (e) { return x.toDateString(); } };
+    const day = (x) => { try { return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(x); } catch (e) { return x.toDateString(); } };
     if (day(d) === day(new Date((now || Date.now() / 1000) * 1000))) return hm;
-    if (day(d) === day(new Date(((now || Date.now() / 1000) + 86400) * 1000))) return `מחר ${hm}`;
-    return `${hm} (${new Intl.DateTimeFormat("he-IL", { timeZone: OFFICE_TZ, day: "numeric", month: "numeric" }).format(d)})`;
+    if (day(d) === day(new Date(((now || Date.now() / 1000) + 86400) * 1000))) return L(`מחר ${hm}`, `${hm} tomorrow`);
+    return `${hm} (${new Intl.DateTimeFormat(LOC, { timeZone: TZ, day: "numeric", month: EN ? "short" : "numeric" }).format(d)})`;
   }
-  const num = (n) => { try { return new Intl.NumberFormat("he-IL").format(+n || 0); } catch (e) { return String(+n || 0); } };
+  const num = (n) => { try { return new Intl.NumberFormat(LOC).format(+n || 0); } catch (e) { return String(+n || 0); } };
+  const some = (n, one) => `${num(n)} ${one}${+n === 1 ? "" : "s"}`;        // English only: «3 tasks»
 
-  /* the steps, as the page lists them: each with its Hebrew name, its state's word, and what it says */
+  /* the steps, as the page lists them: each with its name, its state's word, and what it says */
   function steps(info) {
     return (info.stages || []).map((x) => ({
-      key: x.key, he: x.label || STEP[x.key] || x.key, main: !!x.main, state: x.state, word: STATE_WORD[x.state] || x.state,
-      detail: x.detail || "", why: x.why || "", pct: x.pct == null ? null : +x.pct, eta: x.eta || null,
+      key: x.key, he: plain(x.label, STEP[x.key]) || STEP[x.key] || x.key, main: !!x.main, state: x.state, word: STATE_WORD[x.state] || x.state,
+      // a finished speakers step lists the people: names are theirs in any language, an unnamed voice is «Speaker 1»
+      detail: x.key === "speakers" && x.state === "done" ? (EN ? String(x.detail || "").replace(/דובר (\d+)/g, "Speaker $1") : x.detail || "") : plain(x.detail), why:   /* @i18n-ok */ plain(x.why), pct: x.pct == null ? null : +x.pct, eta: x.eta || null,
       since: x.since || null, done_s: x.done_s == null ? null : +x.done_s, audio_s: x.audio_s == null ? null : +x.audio_s,
       ahead: x.ahead || 0, code: x.code || "",
     }));
@@ -702,27 +1222,33 @@ var binaAsk, binaTell;
   function emptyOf(info, st, now) {
     const by = Object.fromEntries(st.map((x) => [x.key, x]));
     const cap = by.captions, iv = mainPass(st) || by.best;
-    const why = cap && cap.state !== "done" && cap.state !== "running" && cap.why ? `בפגישה הזו לא היו כתוביות חיות: ${cap.why}.` : "";
-    if (info.state === "before") return { title: "הפגישה עוד לא התחילה", body: "כשהיא תתחיל, מה שנאמר יופיע כאן." };
-    if (info.state === "live") return { title: "מחכים למילים הראשונות", body: why || "השורות מופיעות כאן כשמישהו מדבר." };
-    if (!iv) return { title: "אין עוד שורות בתמלול", body: why };
+    const why = cap && cap.state !== "done" && cap.state !== "running" && cap.why ? L(`בפגישה הזו לא היו כתוביות חיות: ${cap.why}.`, `This meeting had no live captions: ${cap.why}.`) : "";
+    const lead = why ? why + " " : "";
+    if (info.state === "before") return { title: L("הפגישה עוד לא התחילה", "The meeting hasn't started yet"), body: L("כשהיא תתחיל, מה שנאמר יופיע כאן.", "Once it starts, what is said appears here.") };
+    if (info.state === "live") return { title: L("מחכים למילים הראשונות", "Waiting for the first words"), body: why || L("השורות מופיעות כאן כשמישהו מדבר.", "Lines appear here when someone speaks.") };
+    if (!iv) return { title: L("אין עוד שורות בתמלול", "No transcript lines yet"), body: why };
     if (iv.state === "running") {
-      return { title: "התמלול בדרך", body: `${why ? why + " " : ""}התמלול המלא רץ עכשיו — ${num(Math.floor(iv.pct || 0))}%${iv.eta ? `, צפוי להסתיים בסביבות ${at(iv.eta, now)}` : ""}. השורות יופיעו כאן לבד, בלי לרענן.` };
+      const pct = num(Math.floor(iv.pct || 0));
+      return { title: L("התמלול בדרך", "The transcript is on its way"),
+        body: lead + L(`התמלול המלא רץ עכשיו — ${pct}%${iv.eta ? `, צפוי להסתיים בסביבות ${at(iv.eta, now)}` : ""}. השורות יופיעו כאן לבד, בלי לרענן.`,
+          `The full transcript is running now — ${pct}%${iv.eta ? `, expected to finish around ${at(iv.eta, now)}` : ""}. The lines appear here by themselves, no refresh needed.`) };
     }
     if (iv.state === "waiting" && iv.code === "no-answer") {
-      return { title: "המתמלל לא ענה עכשיו", body: `${why ? why + " " : ""}הדף שואל אותו שוב כל 15 שניות, והשורות יופיעו כאן לבד, בלי לרענן.` };
+      return { title: L("המתמלל לא ענה עכשיו", "The transcriber didn't answer just now"),
+        body: lead + L("הדף שואל אותו שוב כל 15 שניות, והשורות יופיעו כאן לבד, בלי לרענן.", "This page asks it again every 15 seconds, and the lines appear here by themselves, no refresh needed.") };
     }
     if (iv.state === "waiting" && iv.code === "recording") {
-      return { title: "ההקלטה נסגרת", body: `${why ? why + " " : ""}התמלול יתחיל מיד אחריה, והשורות יופיעו כאן לבד.` };
+      return { title: L("ההקלטה נסגרת", "The recording is closing"), body: lead + L("התמלול יתחיל מיד אחריה, והשורות יופיעו כאן לבד.", "Transcription starts right after, and the lines appear here by themselves.") };
     }
     if (iv.state === "waiting") {
-      const queue = iv.ahead ? `ממתין בתור (לפניו ${iv.ahead === 1 ? "פגישה אחת" : `${num(iv.ahead)} פגישות`})` : "ממתין";
-      const when = iv.eta ? `, וצפוי להסתיים בסביבות ${at(iv.eta, now)}` : " ויתחיל בדקות הקרובות";
-      return { title: "התמלול ממתין", body: `${why ? why + " " : ""}התמלול המלא ${queue}${when}. השורות יופיעו כאן לבד, בלי לרענן.` };
+      const queue = iv.ahead ? L(`ממתין בתור (לפניו ${iv.ahead === 1 ? "פגישה אחת" : `${num(iv.ahead)} פגישות`})`, `is in the queue (${some(iv.ahead, "meeting")} ahead of it)`) : L("ממתין", "is waiting");
+      const when = iv.eta ? L(`, וצפוי להסתיים בסביבות ${at(iv.eta, now)}`, ` and is expected to finish around ${at(iv.eta, now)}`) : L(" ויתחיל בדקות הקרובות", " and starts in the next few minutes");
+      return { title: L("התמלול ממתין", "The transcript is waiting"),
+        body: lead + L(`התמלול המלא ${queue}${when}. השורות יופיעו כאן לבד, בלי לרענן.`, `The full transcript ${queue}${when}. The lines appear here by themselves, no refresh needed.`) };
     }
-    if (iv.state === "failed") return { title: "התמלול נכשל", body: `${why ? why + " " : ""}${iv.why || iv.detail || ""}` };
-    if (iv.state === "off") return { title: "אין תמלול לפגישה הזו", body: [why, iv.why || iv.detail].filter(Boolean).join(" ") };
-    return { title: "אין עוד שורות בתמלול", body: why };
+    if (iv.state === "failed") return { title: L("התמלול נכשל", "Transcription failed"), body: `${lead}${iv.why || iv.detail || ""}` };
+    if (iv.state === "off") return { title: L("אין תמלול לפגישה הזו", "This meeting has no transcript"), body: [why, iv.why || iv.detail].filter(Boolean).join(" ") };
+    return { title: L("אין עוד שורות בתמלול", "No transcript lines yet"), body: why };
   }
 
   /* the headline: the step that moves now wins, then what waits for a person, then what is done */
@@ -734,45 +1260,48 @@ var binaAsk, binaTell;
     const out = { tone: "muted", icon: "clock", text: "", sub: "", num: "", pct: null, steps: st, empty: emptyOf(info || {}, st, now) };
     const set = (tone, icon, text, numText, sub, pct) => Object.assign(out, { tone, icon, text, num: numText || "", sub: sub || "", pct: pct == null ? null : pct });
     const cap = by.captions;
-    const capNote = cap && cap.state === "off" && cap.why ? `בלי כתוביות חיות: ${cap.why}` : "";
+    const capNote = cap && cap.state === "off" && cap.why ? `${L("בלי כתוביות חיות:", "No live captions:")} ${cap.why}` : "";
     const state = (info && info.state) || "";
 
-    if (state === "before") return set("muted", "clock", "הפגישה עוד לא התחילה — תוקלט ותתומלל כשתתחיל");
+    if (state === "before") return set("muted", "clock", L("הפגישה עוד לא התחילה — תוקלט ותתומלל כשתתחיל", "The meeting hasn't started — it is recorded and transcribed once it does"));
     if (state === "live") {
       const since = info.started_ts ? len(now - info.started_ts) : "";
       const rec = by.record;
-      const recWord = rec && rec.state === "running" ? "מוקלטת" : rec && rec.state === "failed" ? "ההקלטה נכשלה" : rec && rec.state === "waiting" ? "ההקלטה מתחילה" : "לא מוקלטת";
-      return set(rec && rec.state === "failed" ? "plum" : "sky", "live", `בשידור · ${recWord}`, since, capNote || (cap && cap.state === "running" ? cap.detail : ""));
+      const recWord = rec && rec.state === "running" ? L("מוקלטת", "recording") : rec && rec.state === "failed" ? L("ההקלטה נכשלה", "the recording failed")
+        : rec && rec.state === "waiting" ? L("ההקלטה מתחילה", "the recording is starting") : L("לא מוקלטת", "not recorded");
+      return set(rec && rec.state === "failed" ? "plum" : "sky", "live", `${L("בשידור", "Live")} · ${recWord}`, since, capNote || (cap && cap.state === "running" ? cap.detail : ""));
     }
     const iv = mainPass(st), wh = otherPass(st, iv), whName = wh ? MODEL[wh.key] || wh.key : "";
-    const whNote = wh && wh.state === "running" ? `${whName}: ${num(Math.floor(wh.pct || 0))}%` : wh && wh.state === "failed" ? `${whName} נכשל: ${wh.why || wh.detail}` : "";
+    const whNote = wh && wh.state === "running" ? `${whName}: ${num(Math.floor(wh.pct || 0))}%`
+      : wh && wh.state === "failed" ? `${whName} ${L("נכשל", "failed")}${wh.why || wh.detail || !EN ? `: ${wh.why || wh.detail}` : ""}` : "";
     if (state === "first") {
       // the second pass is a help: only a failure of the recording or of the first pass is the meeting's headline
       const failed = st.find((x) => x.state === "failed" && (x.key === "record" || x === iv));
-      if (failed) return set("plum", "alert", `${failed.he} נכשל — ${failed.why || failed.detail || "בלי סיבה ידועה"}`, "", capNote);
-      if (by.record && by.record.state === "running") return set("sky", "spin", "ההקלטה נסגרת — התמלול יתחיל מיד אחריה", "", capNote);
+      if (failed) return set("plum", "alert", `${failed.he} ${L("נכשל", "failed")} — ${failed.why || failed.detail || L("בלי סיבה ידועה", "no known reason")}`, "", capNote);
+      if (by.record && by.record.state === "running") return set("sky", "spin", WAIT_SAYS.recording, "", capNote);
       if (iv && iv.state === "running") {
-        const of = iv.done_s != null && iv.audio_s ? `${len(iv.done_s)} מתוך ${len(iv.audio_s)}` : "";
-        return set("sky", "spin", `מתמלל את הפגישה${iv.eta ? ` · צפוי ~${at(iv.eta, now)}` : ""}`, `${num(Math.floor(iv.pct || 0))}%`,
+        const of = iv.done_s != null && iv.audio_s ? `${len(iv.done_s)} ${L("מתוך", "of")} ${len(iv.audio_s)}` : "";
+        return set("sky", "spin", `${L("מתמלל את הפגישה", "Transcribing the meeting")}${iv.eta ? ` · ${L("צפוי", "expected")} ~${at(iv.eta, now)}` : ""}`, `${num(Math.floor(iv.pct || 0))}%`,
           [of && `${MODEL[iv.key] || iv.key} · ${of}`, capNote].filter(Boolean).join(" · "), Math.max(0, Math.min(100, iv.pct || 0)));
       }
       if (iv && iv.state === "waiting") {
-        const ahead = iv.ahead ? (iv.ahead === 1 ? "פגישה אחת לפניה" : `${num(iv.ahead)} לפניה`) : "";
-        const text = iv.eta ? `בתור לתמלול · צפוי ~${at(iv.eta, now)}` : (WAIT_SAYS[iv.code] || "התמלול יתחיל בדקות הקרובות");
+        const ahead = iv.ahead ? L(iv.ahead === 1 ? "פגישה אחת לפניה" : `${num(iv.ahead)} לפניה`, `${num(iv.ahead)} ahead of it`) : "";
+        const text = iv.eta ? `${L("בתור לתמלול · צפוי", "In the transcription queue · expected")} ~${at(iv.eta, now)}` : (WAIT_SAYS[iv.code] || WAIT_SAYS["not-sent"]);
         return set("lime", "clock", text, ahead, [iv.code === "no-answer" ? "" : iv.detail, capNote].filter(Boolean).join(" · "));
       }
-      if (iv && iv.state === "off") return set("lime", "alert", OFF_SAYS[iv.code] || "אין תמלול לפגישה הזו", "", [iv.why, capNote].filter(Boolean).join(" · "));
+      if (iv && iv.state === "off") return set("lime", "alert", OFF_SAYS[iv.code] || L("אין תמלול לפגישה הזו", "This meeting has no transcript"), "", [iv.why, capNote].filter(Boolean).join(" · "));
       const lines = c.lines || 0;
-      return set("violet", "user", "התמלול מוכן — הנושאים והמשימות מחכים ל«קדימה»", lines ? `${num(lines)} שורות` : "", [whNote, capNote].filter(Boolean).join(" · "));
+      return set("violet", "user", L("התמלול מוכן — הנושאים והמשימות מחכים ל«קדימה»", "The transcript is ready — topics and tasks wait for your go-ahead"), lines ? L(`${num(lines)} שורות`, some(lines, "line")) : "", [whNote, capNote].filter(Boolean).join(" · "));
     }
     if (state === "ready") {
       const wait = c.proposed || 0;
-      const sum = [c.decisions && `${num(c.decisions)} החלטות`, c.tasks && `${num(c.tasks)} משימות`, c.questions && `${num(c.questions)} שאלות`].filter(Boolean).join(" · ");
-      if (wait) return set("violet", "user", `מעובדת — ${wait === 1 ? "פריט אחד מחכה" : `${num(wait)} פריטים מחכים`} לאישור`, num(wait), sum);
-      return set("olive", "check", "מעובדת — הכול אושר, מחכה לבדיקה של אדם", "", sum);
+      const sum = [c.decisions && L(`${num(c.decisions)} החלטות`, some(c.decisions, "decision")), c.tasks && L(`${num(c.tasks)} משימות`, some(c.tasks, "task")),
+        c.questions && L(`${num(c.questions)} שאלות`, some(c.questions, "question"))].filter(Boolean).join(" · ");
+      if (wait) return set("violet", "user", L(`מעובדת — ${wait === 1 ? "פריט אחד מחכה" : `${num(wait)} פריטים מחכים`} לאישור`, `Processed — ${some(wait, "item")} waiting for approval`), num(wait), sum);
+      return set("olive", "check", L("מעובדת — הכול אושר, מחכה לבדיקה של אדם", "Processed — everything is approved, waiting for a person's review"), "", sum);
     }
-    if (state === "reviewed") return set("olive", "check", "נבדקה — התמלול, ההחלטות והמשימות סגורים", "", "");
-    return set("muted", "clock", "טוען…");
+    if (state === "reviewed") return set("olive", "check", L("נבדקה — התמלול, ההחלטות והמשימות סגורים", "Reviewed — the transcript, decisions and tasks are closed"), "", "");
+    return set("muted", "clock", L("טוען…", "Loading…"));
   }
 
   const api = { status, steps, emptyOf, STEP, STATE_WORD, len, at };
@@ -816,7 +1345,7 @@ var binaAsk, binaTell;
       if (!shown) { shown = true; requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("mf-dragging"))); }
       box.dataset.snap = snap;
       const g = el.querySelector(".mf-grab");
-      if (g) { g.setAttribute("aria-valuenow", SNAPS.indexOf(snap)); g.setAttribute("aria-valuetext", { peek: "מקופל", half: "חצי מסך", full: "מסך מלא" }[snap]); }
+      if (g) { g.setAttribute("aria-valuenow", SNAPS.indexOf(snap)); g.setAttribute("aria-valuetext", { peek: MF.L("מקופל", "Folded"), half: MF.L("חצי מסך", "Half the screen"), full: MF.L("מסך מלא", "Full screen") }[snap]); }
       if (o.onSnap) o.onSnap(snap);
     }
     // true when the address took it (a page with no address of its own — a frame made from text — takes none)
@@ -931,7 +1460,7 @@ var binaAsk, binaTell;
    left-to-right island, and only their words are Hebrew. */
 (() => {
   "use strict";
-  const MF = window.MF;
+  const MF = window.MF, tr = MF.L;            // `L` is a lane in this file
 
   MF.Stage = function Stage(M, mount, opt = {}) {
     const { esc, fmt, ic } = MF;
@@ -961,10 +1490,10 @@ var binaAsk, binaTell;
         <div class="mf-screen" dir="ltr">
           <video playsinline preload="metadata"></video>
           <img class="mf-still" alt="" hidden>
-          <div class="mf-novideo" hidden>${ic("headphones")}<span dir="rtl">אין וידאו בפגישה הזו — הקול והתמלול</span></div>
-          <div class="mf-after" dir="rtl" hidden></div>
+          <div class="mf-novideo" hidden>${ic("headphones")}<span dir="${tr("rtl", "ltr")}">${tr("אין וידאו בפגישה הזו — הקול והתמלול", "No video in this meeting — the sound and the transcript")}</span></div>
+          <div class="mf-after" dir="${tr("rtl", "ltr")}" hidden></div>
           <div class="mf-cap" aria-hidden="true"></div>
-          <button class="mf-bigplay" type="button" aria-label="ניגון">${ic("play")}</button>
+          <button class="mf-bigplay" type="button" aria-label="${tr("ניגון", "Play")}">${ic("play")}</button>
         </div>`;
     }
     const video = mount.player ? mount.player.querySelector("video") : document.createElement("video");
@@ -984,7 +1513,7 @@ var binaAsk, binaTell;
       if (a.env && a.env.b64) { const b = atob(a.env.b64); env = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) env[i] = b.charCodeAt(i); }
       return { ...a, el, env, rate: a.env ? a.env.rate : 10, on: a.id === "meet", offset: +a.offset || 0, duration: +a.duration || DUR };
     });
-    const label = (a) => (a.id === "meet" ? "הפגישה" : a.short || a.label || a.id);
+    const label = (a) => (a.id === "meet" ? tr("הפגישה", "The meeting") : a.short || a.label || a.id);
 
     /* ---------- the one clock ---------- */
     let t = 0, playing = false, rate = 1, follow = true, raf = 0, timer = 0, wall = null;
@@ -1059,8 +1588,8 @@ var binaAsk, binaTell;
     on(video, "error", () => emit("mediaerror"));
     function setPlayIcon() {
       for (const b of (mount.root || document).querySelectorAll(".mf-play, .mf-bigplay")) {
-        b.innerHTML = ic(playing ? "pause" : "play"); b.setAttribute("aria-label", playing ? "עצירה" : "ניגון");
-        b.title = playing ? "עצירה (רווח)" : "ניגון (רווח)";
+        b.innerHTML = ic(playing ? "pause" : "play"); b.setAttribute("aria-label", playing ? tr("עצירה", "Pause") : tr("ניגון", "Play"));
+        b.title = playing ? tr("עצירה (רווח)", "Pause (space)") : tr("ניגון (רווח)", "Play (space)");
       }
       if (mount.player) mount.player.classList.toggle("is-playing", playing);
     }
@@ -1068,16 +1597,16 @@ var binaAsk, binaTell;
     /* ---------- transport ---------- */
     if (mount.transport) {
       mount.transport.innerHTML = `
-        <div class="mf-transport" dir="ltr" role="toolbar" aria-label="ניגון">
+        <div class="mf-transport" dir="ltr" role="toolbar" aria-label="${tr("ניגון", "Playback")}">
           <button class="mf-tb mf-play" type="button">${ic("play")}</button>
-          <button class="mf-tb" type="button" data-skip="-10" title="10 שניות אחורה (חץ שמאלה)" aria-label="10 שניות אחורה">${ic("back10")}</button>
-          <button class="mf-tb" type="button" data-skip="10" title="10 שניות קדימה (חץ ימינה)" aria-label="10 שניות קדימה">${ic("fwd10")}</button>
+          <button class="mf-tb" type="button" data-skip="-10" title="${tr("10 שניות אחורה (חץ שמאלה)", "Back 10 seconds (left arrow)")}" aria-label="${tr("10 שניות אחורה", "Back 10 seconds")}">${ic("back10")}</button>
+          <button class="mf-tb" type="button" data-skip="10" title="${tr("10 שניות קדימה (חץ ימינה)", "Forward 10 seconds (right arrow)")}" aria-label="${tr("10 שניות קדימה", "Forward 10 seconds")}">${ic("fwd10")}</button>
           <span class="mf-clock"><time class="mf-now">${fmt(0, DUR >= 3600)}</time><span class="mf-sep">/</span><time class="mf-dur">${fmt(DUR)}</time></span>
-          <select class="mf-rate" title="מהירות ניגון" aria-label="מהירות ניגון">${[0.75, 1, 1.25, 1.5, 1.75, 2].map((r) => `<option value="${r}"${r === 1 ? " selected" : ""}>${r}×</option>`).join("")}</select>
-          <span class="mf-tracks" role="group" aria-label="ערוצי קול">${audio.filter((a) => a.el || a.id === "meet").map((a, i) => `<button type="button" class="mf-chip${a.on ? " on" : ""}" data-a="${audio.indexOf(a)}" aria-pressed="${a.on}" title="${esc(a.label || label(a))} — להשמיע או להשתיק">${ic(a.on ? "volume" : "mute")}<span dir="auto">${esc(label(a))}</span></button>`).join("")}</span>
+          <select class="mf-rate" title="${tr("מהירות ניגון", "Playback speed")}" aria-label="${tr("מהירות ניגון", "Playback speed")}">${[0.75, 1, 1.25, 1.5, 1.75, 2].map((r) => `<option value="${r}"${r === 1 ? " selected" : ""}>${r}×</option>`).join("")}</select>
+          <span class="mf-tracks" role="group" aria-label="${tr("ערוצי קול", "Sound tracks")}">${audio.filter((a) => a.el || a.id === "meet").map((a, i) => `<button type="button" class="mf-chip${a.on ? " on" : ""}" data-a="${audio.indexOf(a)}" aria-pressed="${a.on}" title="${esc(a.label || label(a))} — ${tr("להשמיע או להשתיק", "play it or mute it")}">${ic(a.on ? "volume" : "mute")}<span dir="auto">${esc(label(a))}</span></button>`).join("")}</span>
           <span class="mf-grow"></span>
-          <button class="mf-tb mf-follow on" type="button" aria-pressed="true" title="התמלול וציר הזמן עוקבים אחרי הרגע המתנגן" aria-label="מעקב">${ic("target")}</button>
-          <span class="mf-zoombox"><button class="mf-tb" type="button" data-zoom="out" title="להקטין את ציר הזמן (−)" aria-label="להקטין">${ic("zoomOut")}</button><input class="mf-zoom" type="range" min="0" max="1000" value="0" aria-label="זום בציר הזמן"><button class="mf-tb" type="button" data-zoom="in" title="להגדיל את ציר הזמן (+)" aria-label="להגדיל">${ic("zoomIn")}</button><button class="mf-tb" type="button" data-zoom="fit" title="כל הפגישה בציר" aria-label="כל הפגישה">${ic("expand")}</button></span>
+          <button class="mf-tb mf-follow on" type="button" aria-pressed="true" title="${tr("התמלול וציר הזמן עוקבים אחרי הרגע המתנגן", "The transcript and the timeline follow the moment playing")}" aria-label="${tr("מעקב", "Follow")}">${ic("target")}</button>
+          <span class="mf-zoombox"><button class="mf-tb" type="button" data-zoom="out" title="${tr("להקטין את ציר הזמן (−)", "Zoom the timeline out (−)")}" aria-label="${tr("להקטין", "Zoom out")}">${ic("zoomOut")}</button><input class="mf-zoom" type="range" min="0" max="1000" value="0" aria-label="${tr("זום בציר הזמן", "Timeline zoom")}"><button class="mf-tb" type="button" data-zoom="in" title="${tr("להגדיל את ציר הזמן (+)", "Zoom the timeline in (+)")}" aria-label="${tr("להגדיל", "Zoom in")}">${ic("zoomIn")}</button><button class="mf-tb" type="button" data-zoom="fit" title="${tr("כל הפגישה בציר", "The whole meeting on the timeline")}" aria-label="${tr("כל הפגישה", "The whole meeting")}">${ic("expand")}</button></span>
         </div>`;
       on(mount.transport, "click", (e) => {
         const b = e.target.closest("button"); if (!b) return;
@@ -1113,9 +1642,9 @@ var binaAsk, binaTell;
     if (tl) {
       tl.innerHTML = `
         <div class="mf-tl" dir="ltr">
-          <div class="mf-heads"><div class="mf-h mf-h-ruler"><button class="mf-tb sm mf-lanesbtn" type="button" title="אילו שורות להציג בציר" aria-expanded="false">${ic("layers")}<span dir="rtl">שורות</span></button></div></div>
-          <div class="mf-lanes" tabindex="0" aria-label="ציר הזמן של הפגישה — לחיצה קופצת לרגע"><div class="mf-inner"><canvas class="mf-ruler"></canvas><div class="mf-lanebox"></div><div class="mf-playhead" aria-hidden="true"><i></i></div></div></div>
-          <div class="mf-lanemenu" dir="rtl" hidden></div>
+          <div class="mf-heads"><div class="mf-h mf-h-ruler"><button class="mf-tb sm mf-lanesbtn" type="button" title="${tr("אילו שורות להציג בציר", "Which rows the timeline shows")}" aria-expanded="false">${ic("layers")}<span dir="${tr("rtl", "ltr")}">${tr("שורות", "Rows")}</span></button></div></div>
+          <div class="mf-lanes" tabindex="0" aria-label="${tr("ציר הזמן של הפגישה — לחיצה קופצת לרגע", "The meeting's timeline — a click jumps to the moment")}"><div class="mf-inner"><canvas class="mf-ruler"></canvas><div class="mf-lanebox"></div><div class="mf-playhead" aria-hidden="true"><i></i></div></div></div>
+          <div class="mf-lanemenu" dir="${tr("rtl", "ltr")}" hidden></div>
         </div>`;
       lanes = q(".mf-lanes", tl); inner = q(".mf-inner", tl); playhead = q(".mf-playhead", tl); box = q(".mf-lanebox", tl); heads = q(".mf-heads", tl); ruler = q(".mf-ruler", tl);
       tip = document.createElement("div"); tip.className = "mf-tip"; tip.hidden = true; document.body.appendChild(tip);
@@ -1124,7 +1653,7 @@ var binaAsk, binaTell;
     function lane(id, title, group, cls = "") {
       if (!tl) return document.createElement("div");
       const n = LANES.length;
-      heads.insertAdjacentHTML("beforeend", `<div class="mf-h ${cls}" data-lane="${id}" data-g="${group}"${hidden.has(id) ? " hidden" : ""}><span dir="rtl">${esc(title)}</span></div>`);
+      heads.insertAdjacentHTML("beforeend", `<div class="mf-h ${cls}" data-lane="${id}" data-g="${group}"${hidden.has(id) ? " hidden" : ""}><span dir="${document.documentElement.dir || "rtl"}">${esc(title)}</span></div>`);
       const el = document.createElement("div"); el.className = "mf-lane " + cls; el.dataset.lane = id; el.dataset.g = group;
       if (hidden.has(id)) el.hidden = true;
       box.appendChild(el); LANES.push({ id, title, group, el, n }); return el;
@@ -1135,21 +1664,21 @@ var binaAsk, binaTell;
       if (!tl) return;
       box.innerHTML = ""; heads.querySelectorAll(".mf-h:not(.mf-h-ruler)").forEach((h) => h.remove()); LANES.length = 0; wordsC = null;
       if ((M.frames || []).length) {
-        const L = lane("frames", "וידאו", "media");
+        const L = lane("frames", tr("וידאו", "Video"), "media");
         L.innerHTML = M.frames.map((f, i) => {
           const d = (M.frames[i + 1] ? M.frames[i + 1].t : f.t + 20) - f.t;
           return `<div class="mf-fr" style="--s:${f.t};--d:${d}" data-bg="${esc(frameSrc(f.f, "t"))}" data-tip="${fmt(f.t)}" data-k="frame" data-i="${i}"></div>`;
         }).join("");
       }
       if ((M.screens || []).length) {
-        const L = lane("screens", "מה על המסך", "media");
+        const L = lane("screens", tr("מה על המסך", "On the screen"), "media");
         L.innerHTML = M.screens.map((s, i) => item("mf-it scr" + (s.kind === "camera" ? " cam" : ""), s.s, s.e - s.s, `<span dir="auto">${esc(s.label)}</span>`, `${fmt(s.s)}–${fmt(s.e)}\n${s.label}\n${s.detail || ""}`, `data-k="screen" data-i="${i}"`)).join("");
       }
       // what else ran beside the meeting, from the office's other records (MEET-53): one lane per device or source
       if ((M.parallel || []).length) {
         const srcs = [...new Set(M.parallel.map((p) => p.who || "?"))];
         for (const w of srcs) {
-          const L = lane("par-" + srcs.indexOf(w), "במקביל · " + w, "media");
+          const L = lane("par-" + srcs.indexOf(w), tr("במקביל · ", "In parallel · ") + w, "media");
           const rows = M.parallel.map((p, i) => [p, i]).filter(([p]) => (p.who || "?") === w).sort((a, b) => a[0].s - b[0].s);
           // a span keeps its own width; a moment (no end) gets up to 20 s, never over the next item in its lane
           const width = (p, k) => ((p.e ?? p.s) > p.s ? p.e - p.s : Math.min(20, rows[k + 1] ? rows[k + 1][0].s - p.s : 20));
@@ -1158,33 +1687,33 @@ var binaAsk, binaTell;
       }
       for (const a of audio) {
         if (!a.env && !a.el) continue;
-        const L = lane("a-" + a.id, "קול · " + label(a), "media", "wave");
+        const L = lane("a-" + a.id, tr("קול · ", "Sound · ") + label(a), "media", "wave");
         if (a.env) { const c = document.createElement("canvas"); c.dataset.audio = a.id; L.appendChild(c); }
         else L.innerHTML = item("mf-it span", a.offset, a.duration, "", `${label(a)}\n${fmt(a.offset)}–${fmt(a.offset + a.duration)}`, "");
       }
       if ((M.presence || []).length) {
         const who = [...new Set(M.presence.map((p) => p.who))];
         for (const w of who) {
-          const L = lane("pr-" + who.indexOf(w), "בשיחה · " + w, "speech");
+          const L = lane("pr-" + who.indexOf(w), tr("בשיחה · ", "In the call · ") + w, "speech");
           L.innerHTML = M.presence.filter((p) => p.who === w).map((p) => item("mf-it flr", p.s, p.e - p.s, "", `${w} ${fmt(p.s)}–${fmt(p.e)}`, "", `background:${fill(w)}`)).join("");
         }
       }
       if ((M.floor || []).length) {
-        const L = lane("floor", "מי מדבר", "speech");
+        const L = lane("floor", tr("מי מדבר", "Who is speaking"), "speech");
         L.innerHTML = M.floor.map((f) => item("mf-it flr", f.s, f.e - f.s, "", `${f.who} ${fmt(f.s)}`, "", `background:${fill(f.who)}`)).join("");
       }
       {
-        const L = lane("turns", M.meeting.transcript_label || "תמלול", "speech", "tall");
+        const L = lane("turns", MF.plain(M.meeting.transcript_label) || tr("תמלול", "Transcript"), "speech", "tall");
         L.innerHTML = allTurns.map((x, i) => item("mf-it turn", x.s, Math.max(0.5, x.e - x.s), `<span dir="auto">${esc(textOf(x) || "—")}</span>`,
-          `${fmt(x.s)} ${x.who}${x.tail ? " · אחרי השיחה" : ""}\n${textOf(x)}`, `data-k="turn" data-i="${i}"`, `--c:${fill(x.who)}`)).join("");
+          `${fmt(x.s)} ${x.who}${x.tail ? tr(" · אחרי השיחה", " · after the call") : ""}\n${textOf(x)}`, `data-k="turn" data-i="${i}"`, `--c:${fill(x.who)}`)).join("");
       }
-      if (allTurns.some((x) => x.w)) { wordsC = document.createElement("canvas"); lane("words", "מילים", "speech").appendChild(wordsC); }
+      if (allTurns.some((x) => x.w)) { wordsC = document.createElement("canvas"); lane("words", tr("מילים", "Words"), "speech").appendChild(wordsC); }
       if ((M.captions || []).length) {
-        const L = lane("captions", "כתוביות חיות", "speech");
-        if (shown("captions")) L.innerHTML = M.captions.map((c, i) => item("mf-it cap", c.s, Math.max(1, (c.e || c.s + 8) - c.s), `<span dir="auto">${esc(c.text)}</span>`, `${fmt(c.s)} (כתובית חיה)\n${c.text}`, `data-k="caption" data-i="${i}"`)).join("");
+        const L = lane("captions", tr("כתוביות חיות", "Live captions"), "speech");
+        if (shown("captions")) L.innerHTML = M.captions.map((c, i) => item("mf-it cap", c.s, Math.max(1, (c.e || c.s + 8) - c.s), `<span dir="auto">${esc(c.text)}</span>`, `${fmt(c.s)} (${tr("כתובית חיה", "live caption")})\n${c.text}`, `data-k="caption" data-i="${i}"`)).join("");
       }
       if ((M.topics || []).length) {
-        const L = lane("topics", "נושאים", "content", "tall");
+        const L = lane("topics", tr("נושאים", "Topics"), "content", "tall");
         L.innerHTML = M.topics.map((x, i) => item("mf-it top", x.s, Math.max(5, x.e - x.s), `<span dir="auto">${esc(x.title)}</span>`, `${fmt(x.s)}–${fmt(x.e)}\n${x.title}`, `data-k="topic" data-i="${i}"`)).join("");
       }
       const markers = (id, title, arr, cls, k) => {
@@ -1192,18 +1721,18 @@ var binaAsk, binaTell;
         const L = lane(id, title, "content");
         if (shown(id)) L.innerHTML = arr.map((x, i) => `<div class="mf-mk ${typeof cls === "function" ? cls(x) : cls} st-${stateOf(k, x) || "none"}" style="--s:${+x.t || 0}" data-tip="${esc(fmt(x.t) + "\n" + (x.id ? x.id + " · " : "") + (x.text || x.label || ""))}" data-k="${k}" data-i="${i}"></div>`).join("");
       };
-      markers("marks", "סימונים", opt.marks || [], (x) => "mark " + (x.label || ""), "mark");
-      markers("decisions", "החלטות", M.decisions, "dec", "decision");
-      markers("tasks", "משימות", M.tasks, "task", "task");
-      markers("questions", "שאלות פתוחות", M.questions, "q", "question");
-      markers("insights", "תובנות", M.insights, "ins", "insight");
-      markers("likes", "אהבו / דחו", M.likes, (x) => (x.kind === "rejected" ? "rej" : "like"), "like");
+      markers("marks", tr("סימונים", "Marks"), opt.marks || [], (x) => "mark " + (x.label || ""), "mark");
+      markers("decisions", tr("החלטות", "Decisions"), M.decisions, "dec", "decision");
+      markers("tasks", tr("משימות", "Tasks"), M.tasks, "task", "task");
+      markers("questions", tr("שאלות פתוחות", "Open questions"), M.questions, "q", "question");
+      markers("insights", tr("תובנות", "Insights"), M.insights, "ins", "insight");
+      markers("likes", tr("אהבו / דחו", "Liked / rejected"), M.likes, (x) => (x.kind === "rejected" ? "rej" : "like"), "like");
       laneMenu();
     }
     function laneMenu() {
       const menu = tl && q(".mf-lanemenu", tl); if (!menu) return;
-      const G = { media: "מדיה", speech: "דיבור", content: "תוכן" };
-      menu.innerHTML = `<div class="mf-lm-h">שורות בציר הזמן</div>` + Object.entries(G).map(([g, gh]) => {
+      const G = { media: tr("מדיה", "Media"), speech: tr("דיבור", "Speech"), content: tr("תוכן", "Content") };
+      menu.innerHTML = `<div class="mf-lm-h">${tr("שורות בציר הזמן", "The timeline's rows")}</div>` + Object.entries(G).map(([g, gh]) => {
         const rows = LANES.filter((l) => l.group === g); if (!rows.length) return "";
         return `<div class="mf-lm-g">${gh}</div>` + rows.map((l) => `<label class="mf-lm-row"><input type="checkbox" data-l="${esc(l.id)}"${hidden.has(l.id) ? "" : " checked"}><span>${esc(l.title)}</span></label>`).join("");
       }).join("");
@@ -1260,7 +1789,7 @@ var binaAsk, binaTell;
       }
       if (M.video && VDUR < DUR - 1) {
         const x = VDUR * pps - v.x0;
-        if (x > 0 && x < v.w) { g.fillStyle = cssv("--lime-d"); g.fillRect(x, 0, 2, 26); g.textAlign = "right"; g.fillText("סוף הווידאו", x - 4, 14); g.textAlign = "start"; }
+        if (x > 0 && x < v.w) { g.fillStyle = cssv("--lime-d"); g.fillRect(x, 0, 2, 26); g.textAlign = "right"; g.fillText(tr("סוף הווידאו", "End of the video"),x - 4, 14); g.textAlign = "start"; }
       }
     }
     function showFrames() {
@@ -1305,7 +1834,7 @@ var binaAsk, binaTell;
       g.font = font(12); g.textBaseline = "middle";
       if (pps < 8) {                                 // too far out to read a word
         g.fillStyle = cssv("--muted"); g.textAlign = "center";
-        g.direction = "rtl"; g.fillText("הגדילו את ציר הזמן כדי לראות כל מילה ברגע שנאמרה", v.w / 2, h / 2);
+        g.direction = tr("rtl", "ltr"); g.fillText(tr("הגדילו את ציר הזמן כדי לראות כל מילה ברגע שנאמרה", "Zoom the timeline in to see every word at the moment it was said"),v.w / 2, h / 2);
         g.textAlign = "start"; g.direction = "ltr"; return;
       }
       for (let i = Math.max(0, findAt(allTurns, v.t0 - 60)); i < allTurns.length && allTurns[i].s <= v.t1; i++) {
@@ -1365,7 +1894,7 @@ var binaAsk, binaTell;
       if (after) {
         const past = M.video && t >= VDUR - 0.05;
         after.hidden = !past;
-        if (past) { const a = covering(t); after.textContent = a ? `הווידאו נגמר כאן — ממשיכים מהקלטה נוספת: ${label(a)}` : "הווידאו נגמר כאן"; }
+        if (past) { const a = covering(t); after.textContent = a ? tr(`הווידאו נגמר כאן — ממשיכים מהקלטה נוספת: ${label(a)}`, `The video ends here — going on from another recording: ${label(a)}`) : tr("הווידאו נגמר כאן", "The video ends here"); }
       }
       const i = findAt(allTurns, t);
       const x = allTurns[i], live = !!x && t - x.e < 4 && t >= x.s - 0.2;
@@ -1423,7 +1952,7 @@ var binaAsk, binaTell;
     function paintScrub() {
       const s = mount.scrub; if (!s.firstChild) {
         const ticks = [].concat((M.decisions || []).map((x) => `<i class="dec" style="--p:${(x.t / DUR) * 100}%"></i>`), (M.tasks || []).map((x) => `<i class="task" style="--p:${(x.t / DUR) * 100}%"></i>`), (opt.marks || []).map((x) => `<i class="mark" style="--p:${(x.t / DUR) * 100}%"></i>`));
-        s.innerHTML = `<div class="mf-scrub" dir="ltr" role="slider" tabindex="0" aria-label="מיקום בפגישה" aria-valuemin="0" aria-valuemax="${Math.round(DUR)}"><div class="track"><div class="fill"></div>${ticks.join("")}</div><div class="knob"></div></div>`;
+        s.innerHTML = `<div class="mf-scrub" dir="ltr" role="slider" tabindex="0" aria-label="${tr("מיקום בפגישה", "Position in the meeting")}" aria-valuemin="0" aria-valuemax="${Math.round(DUR)}"><div class="track"><div class="fill"></div>${ticks.join("")}</div><div class="knob"></div></div>`;
         const bar = s.firstChild;
         const go = (ev) => { const r = bar.getBoundingClientRect(); seek(((ev.clientX - r.left) / r.width) * DUR, { hash: false }); };
         bar.addEventListener("pointerdown", (ev) => { bar.setPointerCapture(ev.pointerId); go(ev); bar.onpointermove = go; });
@@ -1432,7 +1961,7 @@ var binaAsk, binaTell;
       }
       const bar = s.firstChild;
       bar.style.setProperty("--p", (t / DUR) * 100 + "%");
-      bar.setAttribute("aria-valuenow", Math.round(t)); bar.setAttribute("aria-valuetext", `${fmt(t)} מתוך ${fmt(DUR)}`);
+      bar.setAttribute("aria-valuenow", Math.round(t)); bar.setAttribute("aria-valuetext", `${fmt(t)} ${tr("מתוך", "of")} ${fmt(DUR)}`);
     }
 
     /* ---------- start ---------- */
@@ -1465,7 +1994,7 @@ var binaAsk, binaTell;
    correction never erases its source), copy a link to a moment, and turn a moment into a task. */
 (() => {
   "use strict";
-  const MF = window.MF;
+  const MF = window.MF, L = MF.L;
 
   MF.Transcript = function Transcript(el, ctx) {
     const { esc, fmt, ic } = MF;
@@ -1477,22 +2006,22 @@ var binaAsk, binaTell;
     const offs = [];
     const on = (n, ev, fn, o) => { n.addEventListener(ev, fn, o); offs.push(() => n.removeEventListener(ev, fn, o)); };
     const people = [...new Set(turns.map((x) => x.who).filter(Boolean))];
-    const NOBODY = new Set(["?", "כתוביות", "משתתף"]);
+    const NOBODY = new Set(["?", "כתוביות", "משתתף", "Captions", "Participant"]);   /* @i18n-ok what the server calls nobody, in either language */
     const names = () => [...new Set((ctx.people || []).concat(turns.map((x) => x.who)).filter((w) => w && !NOBODY.has(w)))];
-    const doubt = (x) => { const low = new Set(x.low); return String(x.text).split(/\s+/).map((w, k) => (low.has(k) ? `<span class="mf-low" title="המזהה לא היה בטוח במילה הזו">${esc(w)}</span>` : esc(w))).join(" "); };
-    const unsure = (s) => esc(s).replace(/\[\?\]/g, '<span class="mf-unsure" title="המילה לא נשמעה בוודאות">[?]</span>')
-      .replace(/\[לא ברור\]/g, '<span class="mf-unsure" title="קטע שלא נשמע">[לא ברור]</span>');
+    const doubt = (x) => { const low = new Set(x.low); return String(x.text).split(/\s+/).map((w, k) => (low.has(k) ? `<span class="mf-low" title="${L("המזהה לא היה בטוח במילה הזו", "The recogniser was not sure of this word")}">${esc(w)}</span>` : esc(w))).join(" "); };
+    const unsure = (s) => esc(s).replace(/\[\?\]/g, `<span class="mf-unsure" title="${L("המילה לא נשמעה בוודאות", "The word was not heard for certain")}">[?]</span>`)
+      .replace(/\[לא ברור\]/g, `<span class="mf-unsure" title="${L("קטע שלא נשמע", "A stretch that was not heard")}">[${L("לא ברור", "unclear")}]</span>`);   /* @i18n-ok the transcript's own mark */
 
     el.innerHTML = `
       <div class="mf-tr-bar">
-        <label class="mf-find"><span class="mf-vh">חיפוש בתמלול</span>${ic("search")}<input type="search" placeholder="חיפוש במה שנאמר" autocomplete="off" enterkeyhint="search"><output class="mf-find-n" aria-live="polite"></output></label>
-        <span class="mf-find-nav"><button class="mf-tb sm" type="button" data-hit="-1" title="הקודם" aria-label="התוצאה הקודמת" disabled>${ic("chevronR")}</button><button class="mf-tb sm" type="button" data-hit="1" title="הבא" aria-label="התוצאה הבאה" disabled>${ic("chevronL")}</button></span>
-        ${ctx.onExport ? `<button class="mf-tb sm mf-expbtn" type="button" title="התמלול כקובץ — טקסט, VTT או SRT, עם כל התיקונים" aria-label="הורדת התמלול">${ic("download")}</button>` : ""}
-        ${turns.some((x) => x.alts || (x.flags || []).length) ? `<button class="mf-tb sm mf-origbtn" type="button" aria-pressed="false" title="להציג ליד כל שורה מה כל מזהה דיבור שמע, והערות הבדיקה">${ic("layers")}<span>מקור</span></button>` : ""}
+        <label class="mf-find"><span class="mf-vh">${L("חיפוש בתמלול", "Search the transcript")}</span>${ic("search")}<input type="search" placeholder="${L("חיפוש במה שנאמר", "Search what was said")}" autocomplete="off" enterkeyhint="search"><output class="mf-find-n" aria-live="polite"></output></label>
+        <span class="mf-find-nav"><button class="mf-tb sm" type="button" data-hit="-1" title="${L("הקודם", "Previous")}" aria-label="${L("התוצאה הקודמת", "Previous result")}" disabled>${ic("chevronR")}</button><button class="mf-tb sm" type="button" data-hit="1" title="${L("הבא", "Next")}" aria-label="${L("התוצאה הבאה", "Next result")}" disabled>${ic("chevronL")}</button></span>
+        ${ctx.onExport ? `<button class="mf-tb sm mf-expbtn" type="button" title="${L("התמלול כקובץ — טקסט, VTT או SRT, עם כל התיקונים", "The transcript as a file — text, VTT or SRT, with every correction")}" aria-label="${L("הורדת התמלול", "Download the transcript")}">${ic("download")}</button>` : ""}
+        ${turns.some((x) => x.alts || (x.flags || []).length) ? `<button class="mf-tb sm mf-origbtn" type="button" aria-pressed="false" title="${L("להציג ליד כל שורה מה כל מזהה דיבור שמע, והערות הבדיקה", "Show beside each line what each recogniser heard, and the review's notes")}">${ic("layers")}<span>${L("מקור", "Source")}</span></button>` : ""}
       </div>
-      ${people.length > 1 ? `<div class="mf-who-filter" role="group" aria-label="להציג דובר">${people.map((w) => `<button type="button" class="mf-chip" data-who="${esc(w)}" aria-pressed="false">${MF.avatar(w, hue(w))}<bdi>${esc(w)}</bdi></button>`).join("")}</div>` : ""}
+      ${people.length > 1 ? `<div class="mf-who-filter" role="group" aria-label="${L("להציג דובר", "Show a speaker")}">${people.map((w) => `<button type="button" class="mf-chip" data-who="${esc(w)}" aria-pressed="false">${MF.avatar(w, hue(w))}<bdi>${esc(w)}</bdi></button>`).join("")}</div>` : ""}
       <div class="mf-tr-list" role="list"></div>
-      <button class="mf-backnow" type="button" hidden>${ic("target")}<span>חזרה לרגע המתנגן</span></button>`;
+      <button class="mf-backnow" type="button" hidden>${ic("target")}<span>${L("חזרה לרגע המתנגן", "Back to the moment playing")}</span></button>`;
     el.classList.toggle("mf-tr-none", !turns.length);   // no line yet: the reason and the time, not a search of nothing
     const list = el.querySelector(".mf-tr-list"), input = el.querySelector("input[type=search]"), count = el.querySelector(".mf-find-n");
     const backNow = el.querySelector(".mf-backnow");
@@ -1504,15 +2033,15 @@ var binaAsk, binaTell;
     /* ---------- the lines ---------- */
     function row(x, i) {
       const tx = textOf(x), e = edits[x.id];
-      const gone = (x.flags || []).some((f) => /moved/.test(f)) ? "המילים של השורה עברו לשורה הסמוכה" : "שורה שנמחקה בבדיקה";
+      const gone = (x.flags || []).some((f) => /moved/.test(f)) ? L("המילים של השורה עברו לשורה הסמוכה", "The words of this line moved to the one beside it") : L("שורה שנמחקה בבדיקה", "A line the review removed");
       const alts = !showOrig ? "" : x.alts ? Object.entries(x.alts).map(([k, v]) => `<div class="mf-alt"><b dir="ltr">${esc(k)}</b> <span dir="auto">${esc(v)}</span></div>`).join("") : "";
       return `<div class="mf-line${x.tail ? " tail" : ""}${e ? " edited" : ""}" role="listitem" data-i="${i}" data-id="${esc(x.id || "")}" data-who="${esc(x.who || "")}" style="--c:var(--${hue(x.who)})">
-        <button class="mf-t" type="button" data-seek="${x.s}" title="לנגן מכאן"><time dir="ltr">${fmt(x.s, stage && stage.DUR >= 3600)}</time></button>
+        <button class="mf-t" type="button" data-seek="${x.s}" title="${L("לנגן מכאן", "Play from here")}"><time dir="ltr">${fmt(x.s, stage && stage.DUR >= 3600)}</time></button>
         <div class="mf-line-b">
-          <div class="mf-line-h"><button class="mf-who" type="button" data-act="who" data-hue="${esc(hue(x.who))}" title="${esc(x.whoWas ? `הדובר תוקן (המכונה: ${x.whoWas}) — לשנות` : "מי אמר את זה? — לבחור דובר")}" aria-label="${esc(`הדובר: ${x.who || "לא ידוע"} — לשנות`)}"><bdi>${esc(x.who || "?")}</bdi>${x.whoWas ? ic("edit") : ""}</button>${e ? `<span class="mf-edited" title="${esc(`תוקן בידי ${e.by && (e.by.name || e.by.username) || "?"} · ${MF.ago(e.at)}`)}">${ic("edit")}תוקן</span>` : ""}${x.tail ? '<span class="mf-tag">אחרי השיחה</span>' : ""}
-            <span class="mf-line-acts"><button class="mf-tb xs" type="button" data-act="edit" title="לתקן את השורה" aria-label="לתקן">${ic("edit")}</button>${(versions[x.id] || []).length ? `<button class="mf-tb xs" type="button" data-act="vers" title="כל הגרסאות של השורה" aria-label="גרסאות השורה">${ic("history")}</button>` : ""}<button class="mf-tb xs" type="button" data-act="link" title="להעתיק קישור לרגע הזה" aria-label="קישור לרגע">${ic("link")}</button><button class="mf-tb xs" type="button" data-act="task" title="משימה מהרגע הזה" aria-label="משימה מכאן">${ic("task")}</button></span></div>
+          <div class="mf-line-h"><button class="mf-who" type="button" data-act="who" data-hue="${esc(hue(x.who))}" title="${esc(x.whoWas ? L(`הדובר תוקן (המכונה: ${x.whoWas}) — לשנות`, `The speaker was corrected (the machine: ${x.whoWas}) — change it`) : L("מי אמר את זה? — לבחור דובר", "Who said this? — choose a speaker"))}" aria-label="${esc(L(`הדובר: ${x.who || "לא ידוע"} — לשנות`, `Speaker: ${x.who || "unknown"} — change it`))}"><bdi>${esc(x.who || "?")}</bdi>${x.whoWas ? ic("edit") : ""}</button>${e ? `<span class="mf-edited" title="${esc(`${L("תוקן בידי", "Corrected by")} ${e.by && (e.by.name || e.by.username) || "?"} · ${MF.ago(e.at)}`)}">${ic("edit")}${L("תוקן", "Corrected")}</span>` : ""}${x.tail ? `<span class="mf-tag">${L("אחרי השיחה", "After the call")}</span>` : ""}
+            <span class="mf-line-acts"><button class="mf-tb xs" type="button" data-act="edit" title="${L("לתקן את השורה", "Correct the line")}" aria-label="${L("לתקן", "Correct")}">${ic("edit")}</button>${(versions[x.id] || []).length ? `<button class="mf-tb xs" type="button" data-act="vers" title="${L("כל הגרסאות של השורה", "Every version of the line")}" aria-label="${L("גרסאות השורה", "The line's versions")}">${ic("history")}</button>` : ""}<button class="mf-tb xs" type="button" data-act="link" title="${L("להעתיק קישור לרגע הזה", "Copy a link to this moment")}" aria-label="${L("קישור לרגע", "Link to the moment")}">${ic("link")}</button><button class="mf-tb xs" type="button" data-act="task" title="${L("משימה מהרגע הזה", "A task from this moment")}" aria-label="${L("משימה מכאן", "Task from here")}">${ic("task")}</button></span></div>
           <p class="mf-tx"${MF.dirAttr(tx)}>${tx ? (!e && x.low && x.low.length ? doubt(x) : unsure(tx)) : `<span class="muted">${gone}</span>`}</p>
-          ${e ? `<div class="mf-was"><span class="k">היה כתוב</span> <span dir="auto">${esc(e.before)}</span></div>` : ""}
+          ${e ? `<div class="mf-was"><span class="k">${L("היה כתוב", "It said")}</span> <span dir="auto">${esc(e.before)}</span></div>` : ""}
           ${showOrig && (alts || (x.flags || []).length) ? `<div class="mf-alts">${alts}${(x.flags || []).map((f) => `<div class="mf-flag" dir="auto">${esc(f)}</div>`).join("")}</div>` : ""}
         </div>
       </div>`;
@@ -1520,9 +2049,9 @@ var binaAsk, binaTell;
     let tailHead = -1, showOrig = false;
     function render() {
       tailHead = turns.findIndex((x) => x.tail);
-      list.innerHTML = turns.map((x, i) => (i === tailHead ? `<div class="mf-divider" role="separator"><span>אחרי שהשיחה בווידאו נגמרה — מהקלטה נוספת</span></div>` : "") + row(x, i)).join("")
+      list.innerHTML = turns.map((x, i) => (i === tailHead ? `<div class="mf-divider" role="separator"><span>${L("אחרי שהשיחה בווידאו נגמרה — מהקלטה נוספת", "After the video call ended — from another recording")}</span></div>` : "") + row(x, i)).join("")
         || (ctx.empty ? `<div class="mf-empty mf-why">${ic("message")}<p><b data-why="title">${esc(ctx.empty.title)}</b></p><p data-why="body">${esc(ctx.empty.body || "")}</p></div>`
-          : `<div class="mf-empty">${ic("message")}<p>אין עוד שורות בתמלול.</p></div>`);
+          : `<div class="mf-empty">${ic("message")}<p>${L("אין עוד שורות בתמלול.", "No lines in the transcript yet.")}</p></div>`);
       applyFilter();
     }
 
@@ -1576,7 +2105,7 @@ var binaAsk, binaTell;
         if (words.length) p.dataset.marked = "1"; else delete p.dataset.marked;
       }
       const d = list.querySelector(".mf-divider"); if (d) d.hidden = !!(words.length || onlyWho.size) && !hits.some((n) => turns[+n.dataset.i].tail);
-      count.textContent = words.length ? (hits.length ? `${MF.num(hits.length)} שורות` : "לא נמצא") : "";
+      count.textContent = words.length ? (hits.length ? L(`${MF.num(hits.length)} שורות`, MF.count(hits.length, "line")) : L("לא נמצא", "Nothing found")) : "";
       el.querySelectorAll("[data-hit]").forEach((b) => { b.disabled = hits.length < 2; });
       hitAt = -1;
       if (!words.length && !onlyWho.size) setTimeout(() => centerIn(list.querySelector(".mf-line.cur"), false), 0);
@@ -1600,7 +2129,7 @@ var binaAsk, binaTell;
       hitAt = (hitAt + d + hits.length) % hits.length;
       const n = hits[hitAt]; centerIn(n, true);
       list.querySelector(".mf-line.hitcur")?.classList.remove("hitcur"); n.classList.add("hitcur");
-      count.textContent = `${MF.num(hitAt + 1)} מתוך ${MF.num(hits.length)}`;
+      count.textContent = `${MF.num(hitAt + 1)} ${L("מתוך", "of")} ${MF.num(hits.length)}`;
       if (stage) stage.seek(turns[+n.dataset.i].s);
     }
     el.querySelectorAll("[data-hit]").forEach((b) => on(b, "click", () => step(+b.dataset.hit)));
@@ -1617,7 +2146,7 @@ var binaAsk, binaTell;
       if (t) { if (stage) { stage.seek(+t.dataset.seek); if (!stage.playing) stage.play(); } return; }
       const a = e.target.closest("[data-act]"); if (!a) return;
       const n = a.closest(".mf-line"), x = turns[+n.dataset.i];
-      if (a.dataset.act === "link") MF.copy(location.origin + MF.roomUrl(room) + "#t" + Math.floor(x.s), "הקישור לרגע הועתק");
+      if (a.dataset.act === "link") MF.copy(location.origin + MF.roomUrl(room) + "#t" + Math.floor(x.s), L("הקישור לרגע הועתק", "The link to the moment is copied"));
       else if (a.dataset.act === "edit") editLine(n, x);
       else if (a.dataset.act === "who") pickWho(n, x);
       else if (a.dataset.act === "vers") showVersions(n, x);
@@ -1627,25 +2156,25 @@ var binaAsk, binaTell;
     /* ---------- who said it: the speaker of a line, corrected by a person (CHAT-63) ---------- */
     function closePanels(n) { n.querySelectorAll(".mf-whopick, .mf-vers").forEach((p) => p.remove()); }
     function pickWho(n, x) {
-      if (!x.id) { MF.tell("לשורה הזו אין מזהה — אי אפשר לשמור תיקון", "warn"); return; }
+      if (!x.id) { MF.tell(L("לשורה הזו אין מזהה — אי אפשר לשמור תיקון", "This line has no id — a correction can't be saved"), "warn"); return; }
       if (n.querySelector(".mf-whopick")) { closePanels(n); return; }
       closePanels(n);
       const all = names();
-      n.querySelector(".mf-line-h").insertAdjacentHTML("afterend", `<div class="mf-whopick" role="group" aria-label="מי אמר את השורה">
-        <span class="muted small">מי אמר את זה?</span>
+      n.querySelector(".mf-line-h").insertAdjacentHTML("afterend", `<div class="mf-whopick" role="group" aria-label="${L("מי אמר את השורה", "Who said the line")}">
+        <span class="muted small">${L("מי אמר את זה?", "Who said this?")}</span>
         ${all.map((w) => `<button type="button" class="mf-chip" data-pick="${esc(w)}" aria-pressed="${w === x.who}">${MF.avatar(w, hue(w))}<bdi>${esc(w)}</bdi></button>`).join("")}
-        <button type="button" class="mf-chip" data-pick-other>${ic("user")}<span>מישהו אחר…</span></button>
-        ${x.whoWas ? `<button type="button" class="mf-chip" data-pick="${esc(x.whoWas)}" title="מה שהמכונה כתבה">${ic("history")}<span>כמו שהיה: <bdi>${esc(x.whoWas)}</bdi></span></button>` : ""}</div>`);
+        <button type="button" class="mf-chip" data-pick-other>${ic("user")}<span>${L("מישהו אחר…", "Someone else…")}</span></button>
+        ${x.whoWas ? `<button type="button" class="mf-chip" data-pick="${esc(x.whoWas)}" title="${L("מה שהמכונה כתבה", "What the machine wrote")}">${ic("history")}<span>${L("כמו שהיה:", "As it was:")} <bdi>${esc(x.whoWas)}</bdi></span></button>` : ""}</div>`);
       const box = n.querySelector(".mf-whopick");
       box.querySelector("button").focus();
       box.addEventListener("click", async (ev) => {
         const b = ev.target.closest("[data-pick], [data-pick-other]"); if (!b) return;
         let name = b.dataset.pick;
         if (b.hasAttribute("data-pick-other")) {
-          name = await MF.ask({ title: "מי אמר את השורה?", ok: "שמירה", input: { label: "שם הדובר", value: "" } });
+          name = await MF.ask({ title: L("מי אמר את השורה?", "Who said the line?"), ok: L("שמירה", "Save"), input: { label: L("שם הדובר", "The speaker's name"), value: "" } });
           if (name == null || name === false) return;
           name = String(name).trim();
-          if (!name) { MF.tell("צריך לכתוב שם", "warn"); return; }
+          if (!name) { MF.tell(L("צריך לכתוב שם", "Write a name"), "warn"); return; }
         }
         if (name === x.who) { closePanels(n); return; }
         await setWho(n, x, name);
@@ -1653,9 +2182,11 @@ var binaAsk, binaTell;
     }
     async function setWho(n, x, name) {
       const before = x.who || "";
+      // kept as the transcriber writes an unnamed voice, so each page says it in its own language (meeting.js voice())
+      const kept = (w) => w.replace(/^Speaker (\d+)$/, "דובר $1");   /* @i18n-ok */
       try {
-        await MF.api(`flow/${encodeURIComponent(room)}/edits`, { method: "POST", body: { kind: "speaker", target: x.id, before, after: name } });
-      } catch (err) { MF.tell(err.message || "השמירה נכשלה", "bad"); return; }
+        await MF.api(`flow/${encodeURIComponent(room)}/edits`, { method: "POST", body: { kind: "speaker", target: x.id, before: kept(before), after: kept(name) } });
+      } catch (err) { MF.tell(err.message || L("השמירה נכשלה", "Saving failed"), "bad"); return; }
       if (x.whoWas == null) x.whoWas = before;
       x.who = name;
       if (x.who === x.whoWas) delete x.whoWas;
@@ -1663,7 +2194,7 @@ var binaAsk, binaTell;
       n.outerHTML = row(x, i);
       applyFilter();
       if (ctx.onSpeaker) ctx.onSpeaker(x);
-      MF.tell(`הדובר נשמר: ${name}`, "ok", { act: ["ביטול", () => { const m = list.querySelector(`.mf-line[data-i="${i}"]`); if (m) setWho(m, x, before); }] });
+      MF.tell(`${L("הדובר נשמר:", "Speaker saved:")} ${name}`, "ok", { act: [L("ביטול", "Undo"), () => { const m = list.querySelector(`.mf-line[data-i="${i}"]`); if (m) setWho(m, x, before); }] });
     }
 
     /* ---------- every version of a line: the machine's, and each correction — any of them restored (CHAT-63) ---------- */
@@ -1671,9 +2202,9 @@ var binaAsk, binaTell;
       if (n.querySelector(".mf-vers")) { closePanels(n); return; }
       closePanels(n);
       const now = textOf(x) || "";
-      const vs = [{ text: x.text || "", who: "המכונה", at: null, machine: true }].concat((versions[x.id] || []).map((e) => ({ text: e.after, who: (e.by && (e.by.name || e.by.username)) || "?", at: e.at })));
-      n.querySelector(".mf-line-b").insertAdjacentHTML("beforeend", `<div class="mf-vers" role="list" aria-label="גרסאות השורה">
-        ${vs.slice().reverse().map((v, k) => `<div class="mf-ver${v.text === now ? " cur" : ""}" role="listitem"><div class="mf-ver-h"><b>${esc(v.machine ? "מה שהמכונה כתבה" : v.who)}</b>${v.at ? `<span class="muted small">${esc(MF.ago(v.at))}</span>` : ""}${v.text === now ? '<span class="mf-tag" data-tone="ok">מוצגת עכשיו</span>' : `<button class="btn sm ghost" type="button" data-restore="${vs.length - 1 - k}">${ic("history")}<span>שחזור</span></button>`}</div><p dir="auto">${v.text ? esc(v.text) : '<span class="muted">(שורה ריקה)</span>'}</p></div>`).join("")}</div>`);
+      const vs = [{ text: x.text || "", who: L("המכונה", "The machine"), at: null, machine: true }].concat((versions[x.id] || []).map((e) => ({ text: e.after, who: (e.by && (e.by.name || e.by.username)) || "?", at: e.at })));
+      n.querySelector(".mf-line-b").insertAdjacentHTML("beforeend", `<div class="mf-vers" role="list" aria-label="${L("גרסאות השורה", "The line's versions")}">
+        ${vs.slice().reverse().map((v, k) => `<div class="mf-ver${v.text === now ? " cur" : ""}" role="listitem"><div class="mf-ver-h"><b>${esc(v.machine ? L("מה שהמכונה כתבה", "What the machine wrote") : v.who)}</b>${v.at ? `<span class="muted small">${esc(MF.ago(v.at))}</span>` : ""}${v.text === now ? `<span class="mf-tag" data-tone="ok">${L("מוצגת עכשיו", "Shown now")}</span>` : `<button class="btn sm ghost" type="button" data-restore="${vs.length - 1 - k}">${ic("history")}<span>${L("שחזור", "Restore")}</span></button>`}</div><p dir="auto">${v.text ? esc(v.text) : `<span class="muted">${L("(שורה ריקה)", "(empty line)")}</span>`}</p></div>`).join("")}</div>`);
       n.querySelector(".mf-vers").addEventListener("click", async (ev) => {
         const b = ev.target.closest("[data-restore]"); if (!b) return;
         const v = vs[+b.dataset.restore];
@@ -1685,18 +2216,18 @@ var binaAsk, binaTell;
           if (v.text === x.text) delete edits[x.id]; else edits[x.id] = ed;
           const i = +n.dataset.i; n.outerHTML = row(x, i); applyFilter();
           if (ctx.onEdit) ctx.onEdit(x);
-          MF.tell("הגרסה שוחזרה", "ok");
-        } catch (err) { b.disabled = false; MF.tell(err.message || "השחזור נכשל", "bad"); }
+          MF.tell(L("הגרסה שוחזרה", "The version is restored"), "ok");
+        } catch (err) { b.disabled = false; MF.tell(err.message || L("השחזור נכשל", "Restoring failed"), "bad"); }
       });
     }
     on(list, "dblclick", (e) => { const n = e.target.closest(".mf-line"); if (n && e.target.closest(".mf-tx")) editLine(n, turns[+n.dataset.i]); });
     function editLine(n, x) {
-      if (!x.id) { MF.tell("לשורה הזו אין מזהה — אי אפשר לשמור תיקון", "warn"); return; }
+      if (!x.id) { MF.tell(L("לשורה הזו אין מזהה — אי אפשר לשמור תיקון", "This line has no id — a correction can't be saved"), "warn"); return; }
       if (n.querySelector(".mf-edit")) return;
       const p = n.querySelector(".mf-tx"), before = textOf(x) || "";
       p.hidden = true;
-      p.insertAdjacentHTML("afterend", `<div class="mf-edit"><textarea rows="2" dir="auto" aria-label="התיקון">${esc(before)}</textarea>
-        <div class="mf-edit-acts"><button class="btn sm" type="button" data-e="save">שמירה</button><button class="btn sm ghost" type="button" data-e="cancel">ביטול</button><span class="muted small">Ctrl+Enter לשמירה · Esc לביטול</span></div></div>`);
+      p.insertAdjacentHTML("afterend", `<div class="mf-edit"><textarea rows="2" dir="auto" aria-label="${L("התיקון", "The correction")}">${esc(before)}</textarea>
+        <div class="mf-edit-acts"><button class="btn sm" type="button" data-e="save">${L("שמירה", "Save")}</button><button class="btn sm ghost" type="button" data-e="cancel">${L("ביטול", "Cancel")}</button><span class="muted small">${L("Ctrl+Enter לשמירה · Esc לביטול", "Ctrl+Enter to save · Esc to cancel")}</span></div></div>`);
       const box = n.querySelector(".mf-edit"), ta = box.querySelector("textarea");
       const grow = () => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + 2 + "px"; };
       grow(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
@@ -1712,12 +2243,12 @@ var binaAsk, binaTell;
           (versions[x.id] = versions[x.id] || []).push(edits[x.id]);
           const i = +n.dataset.i;
           n.outerHTML = row(x, i);
-          MF.tell("התיקון נשמר", "ok", { act: ["ביטול", () => undo(x, before)] });
+          MF.tell(L("התיקון נשמר", "The correction is saved"), "ok", { act: [L("ביטול", "Undo"), () => undo(x, before)] });
           if (ctx.onEdit) ctx.onEdit(x);
           applyFilter();
         } catch (err) {
           btn.disabled = false; btn.classList.remove("busy");
-          MF.tell(err.message || "השמירה נכשלה", "bad", { more: err.doc ? JSON.stringify(err.doc) : "" });
+          MF.tell(err.message || L("השמירה נכשלה", "Saving failed"), "bad", { more: err.doc ? MF.plain(JSON.stringify(err.doc)) : "" });
         }
       };
       box.addEventListener("click", (ev) => { const b = ev.target.closest("[data-e]"); if (!b) return; b.dataset.e === "save" ? save() : close(); });
@@ -1748,17 +2279,17 @@ var binaAsk, binaTell;
    to the moment it was said); rejected, it stays visible and greyed, never deleted. Every item jumps to its moment. */
 (() => {
   "use strict";
-  const MF = window.MF;
+  const MF = window.MF, L = MF.L;
   const K = { task: "T", question: "Q", decision: "D" };
   MF.itemId = (kind, x, i) => (x && x.id ? String(x.id) : (K[kind] || "U") + (i + 1));
   MF.KIND = {
-    task: { he: "משימה", many: "משימות", icon: "task", approve: "אישור ושליחה ל-Plane", approved: "אושרה" },
-    decision: { he: "החלטה", many: "החלטות", icon: "flag", approve: "אישור ההחלטה", approved: "אושרה" },
-    question: { he: "שאלה פתוחה", many: "שאלות פתוחות", icon: "help", approve: "סימון כנענתה", approved: "נענתה" },
-    mark: { he: "סימון", many: "סימונים", icon: "bookmark", approve: "אישור", approved: "אושר" },
+    task: { he: L("משימה", "Task"), many: L("משימות", "tasks"), icon: "task", approve: L("אישור ושליחה ל-Plane", "Approve and send to Plane"), approved: L("אושרה", "Approved") },
+    decision: { he: L("החלטה", "Decision"), many: L("החלטות", "decisions"), icon: "flag", approve: L("אישור ההחלטה", "Approve the decision"), approved: L("אושרה", "Approved") },
+    question: { he: L("שאלה פתוחה", "Open question"), many: L("שאלות פתוחות", "open questions"), icon: "help", approve: L("סימון כנענתה", "Mark as answered"), approved: L("נענתה", "Answered") },
+    mark: { he: L("סימון", "Mark"), many: L("סימונים", "marks"), icon: "bookmark", approve: L("אישור", "Approve"), approved: L("אושר", "Approved") },
   };
-  MF.MARK = { decision: "החלטה", task: "משימה", important: "חשוב", question: "שאלה" };
-  MF.ST = { proposed: "ממתין לאישור", approved: "אושר", rejected: "נדחה", edited: "נערך — ממתין" };
+  MF.MARK = { decision: L("החלטה", "Decision"), task: L("משימה", "Task"), important: L("חשוב", "Important"), question: L("שאלה", "Question") };
+  MF.ST = { proposed: L("ממתין לאישור", "Waiting for approval"), approved: L("אושר", "Approved"), rejected: L("נדחה", "Rejected"), edited: L("נערך — ממתין", "Edited — waiting") };
 
   // one item as it is now: the meeting's data under the stored overrides (edited text, owner, due) and state
   MF.itemView = (kind, x, i, items) => {
@@ -1790,17 +2321,17 @@ var binaAsk, binaTell;
     const { esc, fmt, ic } = MF;
     const k = MF.KIND[v.kind];
     const facts = [];
-    if (v.kind === "task") { if (v.owner) facts.push(["אחראי", `<bdi>${esc(v.owner)}</bdi>`]); if (v.due) facts.push(["מתי", `<span dir="auto">${esc(v.due)}</span>`]); if (v.where) facts.push(["איפה", `<span dir="auto">${esc(v.where)}</span>`]); if (v.area) facts.push(["תחום", `<span dir="auto">${esc(v.area)}</span>`]); }
-    if (v.kind === "decision" && v.type) facts.push(["סוג", `<span dir="auto">${esc(v.type)}</span>`]);
-    if (v.kind === "mark" && v.label) facts.push(["סוג", esc(MF.MARK[v.label] || v.label)]);
-    if (o.meeting) facts.unshift(["פגישה", `<a href="${esc(MF.roomUrl(o.meeting.room))}" data-go>${esc(o.meeting.title || o.meeting.room)}</a>`]);
+    if (v.kind === "task") { if (v.owner) facts.push([L("אחראי", "Owner"), `<bdi>${esc(v.owner)}</bdi>`]); if (v.due) facts.push([L("מתי", "When"), `<span dir="auto">${esc(v.due)}</span>`]); if (v.where) facts.push([L("איפה", "Where"), `<span dir="auto">${esc(v.where)}</span>`]); if (v.area) facts.push([L("תחום", "Area"), `<span dir="auto">${esc(v.area)}</span>`]); }
+    if (v.kind === "decision" && v.type) facts.push([L("סוג", "Kind"), `<span dir="auto">${esc(v.type)}</span>`]);
+    if (v.kind === "mark" && v.label) facts.push([L("סוג", "Kind"), esc(MF.MARK[v.label] || v.label)]);
+    if (o.meeting) facts.unshift([L("פגישה", "Meeting"),`<a href="${esc(MF.roomUrl(o.meeting.room))}" data-go>${esc(o.meeting.title || o.meeting.room)}</a>`]);
     const times = [v.t].concat(v.also || []).filter((x) => x != null && !isNaN(x));
-    const seek = (x) => (o.meeting ? `<a class="mf-t" href="${esc(MF.roomUrl(o.meeting.room) + "#t" + Math.floor(x))}" data-go title="לפתוח את הפגישה ברגע הזה"><time dir="ltr">${fmt(x)}</time></a>` : `<button class="mf-t" type="button" data-seek="${x}" title="לנגן מהרגע הזה"><time dir="ltr">${fmt(x)}</time></button>`);
+    const seek = (x) => (o.meeting ? `<a class="mf-t" href="${esc(MF.roomUrl(o.meeting.room) + "#t" + Math.floor(x))}" data-go title="${L("לפתוח את הפגישה ברגע הזה", "Open the meeting at this moment")}"><time dir="ltr">${fmt(x)}</time></a>` : `<button class="mf-t" type="button" data-seek="${x}" title="${L("לנגן מהרגע הזה", "Play from this moment")}"><time dir="ltr">${fmt(x)}</time></button>`);
     let foot = "";
     if (o.readOnly) foot = "";
-    else if (v.state === "approved") foot = `${v.plane && v.plane.url ? `<a class="btn sm ghost" href="${esc(v.plane.url)}" target="_blank" rel="noopener">${ic("external")}<span>ב-Plane${v.plane.key ? " · " + esc(v.plane.key) : ""}</span></a>` : ""}<button class="btn sm ghost" type="button" data-a="reopen">פתיחה מחדש</button>`;
-    else if (v.state === "rejected") foot = `<button class="btn sm ghost" type="button" data-a="reopen">פתיחה מחדש</button>`;
-    else foot = `<button class="btn sm" type="button" data-a="approve">${ic(v.kind === "task" ? "send" : "tick")}<span>${esc(k.approve)}</span></button><button class="btn sm ghost" type="button" data-a="edit">עריכה</button><button class="btn sm ghost danger" type="button" data-a="reject">דחייה</button>`;
+    else if (v.state === "approved") foot = `${v.plane && v.plane.url ? `<a class="btn sm ghost" href="${esc(v.plane.url)}" target="_blank" rel="noopener">${ic("external")}<span>${L("ב-Plane", "In Plane")}${v.plane.key ? " · " + esc(v.plane.key) : ""}</span></a>` : ""}<button class="btn sm ghost" type="button" data-a="reopen">${L("פתיחה מחדש", "Reopen")}</button>`;
+    else if (v.state === "rejected") foot = `<button class="btn sm ghost" type="button" data-a="reopen">${L("פתיחה מחדש", "Reopen")}</button>`;
+    else foot = `<button class="btn sm" type="button" data-a="approve">${ic(v.kind === "task" ? "send" : "tick")}<span>${esc(k.approve)}</span></button><button class="btn sm ghost" type="button" data-a="edit">${L("עריכה", "Edit")}</button><button class="btn sm ghost danger" type="button" data-a="reject">${L("דחייה", "Reject")}</button>`;
     if (o.compact) {
       const meta = facts.slice(0, 4).map(([a, b]) => `<span><span class="k">${a}</span> ${b}</span>`).join("");
       return `<article class="mf-item compact" data-key="${esc(v.key)}" data-state="${v.state}"${o.meeting ? ` data-room="${esc(o.meeting.room)}"` : ""}>
@@ -1809,7 +2340,7 @@ var binaAsk, binaTell;
         ${foot ? `<footer class="mf-item-f">${foot}</footer>` : ""}</article>`;
     }
     return `<article class="mf-item" data-key="${esc(v.key)}" data-state="${v.state}"${o.meeting ? ` data-room="${esc(o.meeting.room)}"` : ""}>
-      <header class="mf-item-h">${ic(k.icon)}<span class="mf-item-id" dir="ltr">${esc(v.id)}</span><span class="mf-st" data-st="${v.state}">${esc(v.state === "approved" ? k.approved : MF.ST[v.state] || v.state)}</span>${v.edited ? `<span class="mf-tag">${ic("edit")}נערך</span>` : ""}<span class="mf-grow"></span>${times.slice(0, 4).map(seek).join("")}</header>
+      <header class="mf-item-h">${ic(k.icon)}<span class="mf-item-id" dir="ltr">${esc(v.id)}</span><span class="mf-st" data-st="${v.state}">${esc(v.state === "approved" ? k.approved : MF.ST[v.state] || v.state)}</span>${v.edited ? `<span class="mf-tag">${ic("edit")}${L("נערך", "Edited")}</span>` : ""}<span class="mf-grow"></span>${times.slice(0, 4).map(seek).join("")}</header>
       <p class="mf-item-tx"${MF.dirAttr(v.text)}>${esc(v.text)}</p>
       ${facts.length ? `<dl class="mf-facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("")}</dl>` : ""}
       ${foot ? `<footer class="mf-item-f">${foot}</footer>` : ""}
@@ -1826,19 +2357,19 @@ var binaAsk, binaTell;
       const v = c.find(card.dataset.key); if (!v) return;
       const a = b.dataset.a;
       if (a === "edit") return editCard(card, v, c);
-      if (a === "reject" && !(await MF.ask({ title: `לדחות את ה${MF.KIND[v.kind].he}?`, body: "היא תישאר ברשימה, מסומנת כנדחתה — אפשר לפתוח אותה מחדש.", ok: "דחייה", danger: true, facts: [["נאמר ב-", MF.fmt(v.t)], ["הטקסט", v.text.slice(0, 120)]] }))) return;
+      if (a === "reject" && !(await MF.ask({ title: L(`לדחות את ה${MF.KIND[v.kind].he}?`, `Reject this ${MF.KIND[v.kind].he.toLowerCase()}?`), body: L("היא תישאר ברשימה, מסומנת כנדחתה — אפשר לפתוח אותה מחדש.", "It stays on the list, marked as rejected — you can reopen it."), ok: L("דחייה", "Reject"), danger: true, facts: [[L("נאמר ב-", "Said at"), MF.fmt(v.t)], [L("הטקסט", "The text"), v.text.slice(0, 120)]] }))) return;
       b.disabled = true; b.classList.add("busy");
       try {
         const item = await act(c.room, v, a);
         c.store(v.key, item || { state: a === "approve" ? "approved" : a === "reject" ? "rejected" : "proposed" });
         if (a === "approve" && v.kind === "task") {
           const p = item && item.plane;
-          MF.tell(p && p.key ? `המשימה נשלחה ל-Plane · ${p.key}` : "המשימה אושרה ונשלחה ל-Plane", "ok", p && p.url ? { act: ["פתיחה", () => window.open(p.url, "_blank", "noopener")] } : {});
-        } else MF.tell(a === "approve" ? `${MF.KIND[v.kind].he}: ${MF.KIND[v.kind].approved}` : a === "reject" ? "נדחתה" : "נפתחה מחדש", "ok");
+          MF.tell(p && p.key ? L(`המשימה נשלחה ל-Plane · ${p.key}`, `The task was sent to Plane · ${p.key}`) : L("המשימה אושרה ונשלחה ל-Plane", "The task was approved and sent to Plane"), "ok", p && p.url ? { act: [L("פתיחה", "Open"), () => window.open(p.url, "_blank", "noopener")] } : {});
+        } else MF.tell(a === "approve" ? `${MF.KIND[v.kind].he}: ${MF.KIND[v.kind].approved}` : a === "reject" ? L("נדחתה", "Rejected") : L("נפתחה מחדש", "Reopened"), "ok");
         c.changed();
       } catch (err) {
         b.disabled = false; b.classList.remove("busy");
-        MF.tell(err.message || "הפעולה נכשלה", "bad", { more: err.doc ? JSON.stringify(err.doc) : "", stay: err.code === 502 });
+        MF.tell(err.message || L("הפעולה נכשלה", "The action failed"), "bad", { more: err.doc ? MF.plain(JSON.stringify(err.doc)) : "", stay: err.code === 502 });
       }
     });
   };
@@ -1848,9 +2379,9 @@ var binaAsk, binaTell;
     const people = c.people || [];
     const tx = card.querySelector(".mf-item-tx"); tx.hidden = true;
     tx.insertAdjacentHTML("afterend", `<div class="mf-item-edit">
-      <label class="field"><span>הטקסט</span><textarea rows="3" dir="auto" name="text">${esc(v.text)}</textarea></label>
-      ${v.kind === "task" ? `<div class="mf-edit-row"><label class="field"><span>אחראי</span><input name="owner" dir="auto" list="mf-people" value="${esc(v.owner)}"></label><label class="field"><span>מתי</span><input name="due" dir="auto" value="${esc(v.due)}" placeholder="למשל 2026-11-02 או «לפני התשלומים»"></label></div><datalist id="mf-people">${people.map((p) => `<option value="${esc(p)}">`).join("")}</datalist>` : ""}
-      <div class="mf-edit-acts"><button class="btn sm" type="button" data-e="save">שמירה</button><button class="btn sm ghost" type="button" data-e="cancel">ביטול</button></div></div>`);
+      <label class="field"><span>${L("הטקסט", "The text")}</span><textarea rows="3" dir="auto" name="text">${esc(v.text)}</textarea></label>
+      ${v.kind === "task" ? `<div class="mf-edit-row"><label class="field"><span>${L("אחראי", "Owner")}</span><input name="owner" dir="auto" list="mf-people" value="${esc(v.owner)}"></label><label class="field"><span>${L("מתי", "When")}</span><input name="due" dir="auto" value="${esc(v.due)}" placeholder="${L("למשל 2026-11-02 או «לפני התשלומים»", "For example 2026-11-02 or “before the payments”")}"></label></div><datalist id="mf-people">${people.map((p) => `<option value="${esc(p)}">`).join("")}</datalist>` : ""}
+      <div class="mf-edit-acts"><button class="btn sm" type="button" data-e="save">${L("שמירה", "Save")}</button><button class="btn sm ghost" type="button" data-e="cancel">${L("ביטול", "Cancel")}</button></div></div>`);
     const box = card.querySelector(".mf-item-edit");
     box.querySelector("textarea").focus();
     box.addEventListener("click", async (e) => {
@@ -1858,9 +2389,9 @@ var binaAsk, binaTell;
       if (b.dataset.e === "cancel") { box.remove(); tx.hidden = false; return; }
       const fields = { text: box.querySelector("[name=text]").value.trim() };
       if (v.kind === "task") { fields.owner = box.querySelector("[name=owner]").value.trim(); fields.due = box.querySelector("[name=due]").value.trim(); }
-      if (!fields.text) { MF.tell("הטקסט ריק", "warn"); return; }
+      if (!fields.text) { MF.tell(L("הטקסט ריק", "The text is empty"), "warn"); return; }
       b.disabled = true; b.classList.add("busy");
-      try { const item = await act(c.room, v, "edit", fields); c.store(v.key, item || { state: "edited", fields }); MF.tell("נשמר", "ok"); c.changed(); }
+      try { const item = await act(c.room, v, "edit", fields); c.store(v.key, item || { state: "edited", fields }); MF.tell(L("נשמר", "Saved"), "ok"); c.changed(); }
       catch (err) { b.disabled = false; b.classList.remove("busy"); MF.tell(err.message, "bad"); }
     });
   }
@@ -1876,15 +2407,16 @@ var binaAsk, binaTell;
       const n = { all: all.length, proposed: all.filter((v) => v.state === "proposed").length, approved: all.filter((v) => v.state === "approved").length, rejected: all.filter((v) => v.state === "rejected").length };
       const owners = kind === "task" ? [...new Set(all.map((v) => v.owner).filter(Boolean))] : [];
       const shown = all.filter((v) => (filter === "all" || v.state === filter) && (!who || v.owner === who));
-      const seg = [["all", "הכול"], ["proposed", "ממתין"], ["approved", kind === "question" ? "נענו" : "אושרו"], ["rejected", "נדחו"]];
+      const seg = [["all", L("הכול", "All")], ["proposed", L("ממתין", "Waiting")], ["approved", kind === "question" ? L("נענו", "Answered") : L("אושרו", "Approved")], ["rejected", L("נדחו", "Rejected")]];
       el.innerHTML = `
         <div class="mf-work-bar">
-          <div class="mf-seg" role="tablist" aria-label="סינון לפי מצב">${seg.map(([s, h]) => `<button type="button" role="tab" data-f="${s}" aria-selected="${filter === s}"${n[s] ? "" : " disabled"}>${h}<span class="n">${MF.num(n[s])}</span></button>`).join("")}</div>
-          ${owners.length > 1 ? `<div class="mf-who-filter" role="group" aria-label="אחראי">${owners.map((w) => `<button type="button" class="mf-chip" data-own="${esc(w)}" aria-pressed="${who === w}">${MF.avatar(w, ctx.hue(w))}<bdi>${esc(w)}</bdi></button>`).join("")}</div>` : ""}
-          ${kind === "task" && n.proposed ? `<button class="btn sm ghost" type="button" data-bulk="1" title="לאשר ולשלוח ל-Plane את כל המשימות שמוצגות וממתינות">${ic("send")}<span>אישור כל המוצגות</span></button>` : ""}
-          ${kind === "task" ? `<button class="btn sm ghost" type="button" data-add="1">${ic("plus")}<span>משימה חדשה</span></button>` : ""}
+          <div class="mf-seg" role="tablist" aria-label="${L("סינון לפי מצב", "Filter by state")}">${seg.map(([s, h]) => `<button type="button" role="tab" data-f="${s}" aria-selected="${filter === s}"${n[s] ? "" : " disabled"}>${h}<span class="n">${MF.num(n[s])}</span></button>`).join("")}</div>
+          ${owners.length > 1 ? `<div class="mf-who-filter" role="group" aria-label="${L("אחראי", "Owner")}">${owners.map((w) => `<button type="button" class="mf-chip" data-own="${esc(w)}" aria-pressed="${who === w}">${MF.avatar(w, ctx.hue(w))}<bdi>${esc(w)}</bdi></button>`).join("")}</div>` : ""}
+          ${kind === "task" && n.proposed ? `<button class="btn sm ghost" type="button" data-bulk="1" title="${L("לאשר ולשלוח ל-Plane את כל המשימות שמוצגות וממתינות", "Approve and send to Plane every task shown here that waits")}">${ic("send")}<span>${L("אישור כל המוצגות", "Approve all shown")}</span></button>` : ""}
+          ${kind === "task" ? `<button class="btn sm ghost" type="button" data-add="1">${ic("plus")}<span>${L("משימה חדשה", "New task")}</span></button>` : ""}
         </div>
-        <div class="mf-items">${shown.map((v) => MF.itemCard(v)).join("") || `<div class="mf-empty">${ic(k.icon)}<p>${all.length ? "אין פריטים במצב הזה." : `אין ${k.many} בפגישה הזו${ctx.M.meeting && ctx.state === "first" ? " עדיין — הן יופיעו אחרי העיבוד המלא" : ""}.`}</p></div>`}</div>`;
+        <div class="mf-items">${shown.map((v) => MF.itemCard(v)).join("") || `<div class="mf-empty">${ic(k.icon)}<p>${all.length ? L("אין פריטים במצב הזה.", "Nothing in this state.") : L(`אין ${k.many} בפגישה הזו${ctx.M.meeting && ctx.state === "first" ? " עדיין — הן יופיעו אחרי העיבוד המלא" : ""}.`,
+          `No ${k.many} in this meeting${ctx.M.meeting && ctx.state === "first" ? " yet — they appear after full processing" : ""}.`)}</p></div>`}</div>`;
     }
     el.addEventListener("click", async (e) => {
       const f = e.target.closest("[data-f]"); if (f) { filter = f.dataset.f; MF.store.set("wf:" + kind, filter); render(); return; }
@@ -1893,21 +2425,21 @@ var binaAsk, binaTell;
       if (e.target.closest("[data-bulk]")) {
         const todo = views().filter((v) => v.state === "proposed" && (!who || v.owner === who));
         if (!todo.length) return;
-        if (!(await MF.ask({ title: `לשלוח ${MF.num(todo.length)} משימות ל-Plane?`, body: "כל אחת תהיה פריט עבודה ב-Plane עם קישור לרגע שבו נאמרה.", ok: `שליחת ${MF.num(todo.length)}`, facts: [["אחראים", [...new Set(todo.map((v) => v.owner || "—"))].join(", ")], ["פגישה", ctx.title || ctx.room]] }))) return;
+        if (!(await MF.ask({ title: L(`לשלוח ${MF.num(todo.length)} משימות ל-Plane?`, `Send ${MF.count(todo.length, "task")} to Plane?`), body: L("כל אחת תהיה פריט עבודה ב-Plane עם קישור לרגע שבו נאמרה.", "Each becomes a work item in Plane, with a link to the moment it was said."), ok: L(`שליחת ${MF.num(todo.length)}`, `Send ${MF.num(todo.length)}`), facts: [[L("אחראים", "Owners"), [...new Set(todo.map((v) => v.owner || "—"))].join(", ")], [L("פגישה", "Meeting"), ctx.title || ctx.room]] }))) return;
         let ok = 0, bad = 0;
         for (const v of todo) { try { const item = await act(ctx.room, v, "approve"); ctx.store(v.key, item || { state: "approved" }); ok++; } catch (err) { bad++; if (err.code === 502) break; } }
-        MF.tell(bad ? `נשלחו ${MF.num(ok)}, ${MF.num(bad)} נכשלו` : `נשלחו ${MF.num(ok)} משימות ל-Plane`, bad ? "warn" : "ok");
+        MF.tell(bad ? L(`נשלחו ${MF.num(ok)}, ${MF.num(bad)} נכשלו`, `${MF.num(ok)} sent, ${MF.num(bad)} failed`) : L(`נשלחו ${MF.num(ok)} משימות ל-Plane`, `${MF.count(ok, "task")} sent to Plane`), bad ? "warn" : "ok");
         ctx.changed();
       }
     });
     async function addTask(pre) {
       pre = pre || {};
-      const text = await MF.ask({ title: "משימה חדשה מהפגישה", body: pre.t != null ? `מהרגע ${MF.fmt(pre.t)}` : "", input: { label: "מה צריך לעשות", value: pre.text || "" }, ok: "הוספה" });
+      const text = await MF.ask({ title: L("משימה חדשה מהפגישה", "New task from the meeting"), body: pre.t != null ? L(`מהרגע ${MF.fmt(pre.t)}`, `From ${MF.fmt(pre.t)}`) : "", input: { label: L("מה צריך לעשות", "What needs doing"), value: pre.text || "" }, ok: L("הוספה", "Add") });
       if (text == null || !String(text).trim()) return;
       try {
         const r = await MF.api(`flow/${encodeURIComponent(ctx.room)}/items`, { method: "POST", body: { kind: "task", id: null, action: "add", fields: { text: String(text).trim(), t: pre.t ?? (ctx.stage ? ctx.stage.t : 0), owner: pre.owner || "" } } });
         const it = r && r.item; if (it && it.id) ctx.store(`task:${it.id}`, Object.assign({ added: true }, it));
-        MF.tell("המשימה נוספה — ממתינה לאישור", "ok"); ctx.changed();
+        MF.tell(L("המשימה נוספה — ממתינה לאישור", "Task added — waiting for approval"), "ok"); ctx.changed();
       } catch (err) { MF.tell(err.message, "bad"); }
     }
     MF.bindItems(el, () => ({ room: ctx.room, stage: ctx.stage, people: ctx.people, find: (key) => views().find((v) => v.key === key), store: ctx.store, changed: ctx.changed }));
@@ -1934,7 +2466,8 @@ var binaAsk, binaTell;
     if (["pdf", "docx", "xlsx", "pptx", "png", "jpg"].includes(x)) return "doc";
     return "";
   };
-  const KIND_HE = { audio: "הקלטת קול", video: "וידאו", text: "טקסט", doc: "מסמך" };
+  const L = MF.L;
+  const KIND_HE = { audio: L("הקלטת קול", "Sound recording"), video: L("וידאו", "Video"), text: L("טקסט", "Text"), doc: L("מסמך", "Document") };
   const KIND_IC = { audio: "headphones", video: "video", text: "type", doc: "file-text" };
   const size = (b) => (b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + " GB" : b >= 1 << 20 ? Math.round(b / (1 << 20)) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
   const parseClock = (s) => {
@@ -1955,41 +2488,41 @@ var binaAsk, binaTell;
       render();
     }
     function trackRow(icon, title, meta, href) {
-      return `<div class="mf-file"><span class="mf-file-ic">${ic(icon)}</span><div class="mf-file-b"><b dir="auto">${esc(title)}</b><span class="muted small">${meta}</span></div>${href ? `<a class="btn sm ghost" href="${esc(href)}" download>${ic("download")}<span>הורדה</span></a>` : ""}</div>`;
+      return `<div class="mf-file"><span class="mf-file-ic">${ic(icon)}</span><div class="mf-file-b"><b dir="auto">${esc(title)}</b><span class="muted small">${meta}</span></div>${href ? `<a class="btn sm ghost" href="${esc(href)}" download>${ic("download")}<span>${L("הורדה", "Download")}</span></a>` : ""}</div>`;
     }
     function render() {
       const own = [];
-      if (M && M.video && M.video.src) own.push(trackRow("video", "הקלטת הפגישה (וידאו)", `${fmt(M.video.duration || 0)} · מהגשר של Jitsi`, M.video.src.startsWith("../../") ? MF.url(M.video.src.slice(6)) : base + M.video.src));
-      for (const a of (M && M.audio) || []) if (a.id !== "meet") own.push(trackRow("headphones", a.label || a.short || a.id, `${fmt(a.duration || 0)} · מתחילה ב-${fmt(a.offset || 0)} בציר`, a.src ? base + a.src : ""));
-      const docs = ((M && M.meeting && M.meeting.docs) || []).map((d) => `<button class="mf-file mf-doc" type="button" data-doc="${esc(d.href)}"><span class="mf-file-ic">${ic("file-text")}</span><div class="mf-file-b"><b dir="auto">${esc(d.title)}</b><span class="muted small">מסמך של הפגישה</span></div>${ic("chevronL", "mf-go")}</button>`);
+      if (M && M.video && M.video.src) own.push(trackRow("video", L("הקלטת הפגישה (וידאו)", "The meeting's recording (video)"), `${fmt(M.video.duration || 0)} · ${L("מהגשר של Jitsi", "from the Jitsi bridge")}`, M.video.src.startsWith("../../") ? MF.url(M.video.src.slice(6)) : base + M.video.src));
+      for (const a of (M && M.audio) || []) if (a.id !== "meet") own.push(trackRow("headphones", a.label || a.short || a.id, `${fmt(a.duration || 0)} · ${L(`מתחילה ב-${fmt(a.offset || 0)} בציר`, `starts at ${fmt(a.offset || 0)} on the timeline`)}`, a.src ? base + a.src : ""));
+      const docs = ((M && M.meeting && M.meeting.docs) || []).map((d) => `<button class="mf-file mf-doc" type="button" data-doc="${esc(d.href)}"><span class="mf-file-ic">${ic("file-text")}</span><div class="mf-file-b"><b dir="auto">${esc(d.title)}</b><span class="muted small">${L("מסמך של הפגישה", "A document of the meeting")}</span></div>${ic("chevronL", "mf-go")}</button>`);
       const ups = uploads.map((u) => {
         const b = busy.get(u.name), k = u.kind || KIND(u.name);
         const pct = b ? Math.round((b.sent / b.total) * 100) : u.done ? 100 : Math.round(((u.received || 0) / (u.size || 1)) * 100);
-        const placed = k === "audio" || k === "video" ? (u.offset != null ? `מתחיל ב-${fmt(u.offset)} בציר` : "עוד לא שובץ בציר") : KIND_HE[k] || "";
+        const placed = k === "audio" || k === "video" ? (u.offset != null ? L(`מתחיל ב-${fmt(u.offset)} בציר`, `starts at ${fmt(u.offset)} on the timeline`) : L("עוד לא שובץ בציר", "not placed on the timeline yet")) : KIND_HE[k] || "";
         return `<div class="mf-file mf-up" data-name="${esc(u.name)}">
           <span class="mf-file-ic">${ic(KIND_IC[k] || "file-text")}</span>
           <div class="mf-file-b"><b dir="auto">${esc(u.label || u.name)}</b>
             <span class="muted small">${esc(size(u.size || 0))} · ${esc(placed)}${u.by ? ` · ${esc(u.by.name || u.by.username)}` : ""}${u.at ? ` · ${esc(MF.ago(u.at))}` : ""}</span>
             ${!u.done || b ? `<div class="mf-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="--p:${pct}%"></i></div>` : ""}</div>
-          <span class="mf-file-acts">${b ? `<button class="btn sm ghost" type="button" data-u="stop">עצירה</button>`
-            : !u.done ? `<span class="mf-st" data-st="proposed">נעצר ב-${pct}%</span>`
-            : (k === "audio" || k === "video") ? `<button class="btn sm ghost" type="button" data-u="place">${ic("clock")}<span>${u.offset != null ? "שינוי המיקום" : "שיבוץ בציר"}</span></button>` : ""}
-            ${u.done ? `<a class="btn sm ghost" href="${esc(base + "uploads/" + encodeURIComponent(u.name))}" download>${ic("download")}<span>הורדה</span></a>` : ""}</span>
+          <span class="mf-file-acts">${b ? `<button class="btn sm ghost" type="button" data-u="stop">${L("עצירה", "Stop")}</button>`
+            : !u.done ? `<span class="mf-st" data-st="proposed">${L(`נעצר ב-${pct}%`, `Stopped at ${pct}%`)}</span>`
+            : (k === "audio" || k === "video") ? `<button class="btn sm ghost" type="button" data-u="place">${ic("clock")}<span>${u.offset != null ? L("שינוי המיקום", "Move it") : L("שיבוץ בציר", "Place on the timeline")}</span></button>` : ""}
+            ${u.done ? `<a class="btn sm ghost" href="${esc(base + "uploads/" + encodeURIComponent(u.name))}" download>${ic("download")}<span>${L("הורדה", "Download")}</span></a>` : ""}</span>
         </div>`;
       });
       el.innerHTML = `
-        <section class="mf-sec"><h3>הקלטות</h3>${own.join("") || '<p class="muted small">ההקלטה של הפגישה תופיע כאן כשהמקליט יסיים.</p>'}</section>
-        ${docs.length ? `<section class="mf-sec"><h3>מסמכים</h3>${docs.join("")}</section>` : ""}
-        ${(M.turns || []).length ? `<section class="mf-sec mf-export"><h3>התמלול כקובץ</h3><p class="muted small">עם כל התיקונים — השורות והדוברים. הקובץ נכתב גם לתיקיית הפגישה ב«קבצים» מיד כשהעיבוד מוכן.</p>
-          <div class="mf-export-acts">${[["txt", "טקסט", "file-text"], ["vtt", "כתוביות VTT", "type"], ["srt", "כתוביות SRT", "type"]].map(([x, h, i]) => `<a class="btn sm ghost" href="${esc(base + "transcript." + x)}" download="${esc(room + "." + x)}">${ic(i)}<span>${h}</span></a>`).join("")}</div></section>` : ""}
-        <section class="mf-sec"><h3>קבצים שנוספו</h3>${ups.join("") || '<p class="muted small">עוד לא נוסף קובץ.</p>'}
-          <label class="mf-drop" tabindex="0">${ic("upload")}<span><b>הוספת קובץ לפגישה</b><span class="muted small">הקלטה נוספת (טלפון, iPad), טקסט או מסמך · גררו לכאן או לחצו</span></span>
+        <section class="mf-sec"><h3>${L("הקלטות", "Recordings")}</h3>${own.join("") || `<p class="muted small">${L("ההקלטה של הפגישה תופיע כאן כשהמקליט יסיים.", "The meeting's recording appears here when the recorder finishes.")}</p>`}</section>
+        ${docs.length ? `<section class="mf-sec"><h3>${L("מסמכים", "Documents")}</h3>${docs.join("")}</section>` : ""}
+        ${(M.turns || []).length ? `<section class="mf-sec mf-export"><h3>${L("התמלול כקובץ", "The transcript as a file")}</h3><p class="muted small">${L("עם כל התיקונים — השורות והדוברים. הקובץ נכתב גם לתיקיית הפגישה ב«קבצים» מיד כשהעיבוד מוכן.", "With every correction — the lines and the speakers. The file is also written to the meeting's folder in Files as soon as processing is ready.")}</p>
+          <div class="mf-export-acts">${[["txt", L("טקסט", "Text"), "file-text"], ["vtt", L("כתוביות VTT", "VTT captions"), "type"], ["srt", L("כתוביות SRT", "SRT captions"), "type"]].map(([x, h, i]) => `<a class="btn sm ghost" href="${esc(base + "transcript." + x)}" download="${esc(room + "." + x)}">${ic(i)}<span>${h}</span></a>`).join("")}</div></section>` : ""}
+        <section class="mf-sec"><h3>${L("קבצים שנוספו", "Added files")}</h3>${ups.join("") || `<p class="muted small">${L("עוד לא נוסף קובץ.", "No file added yet.")}</p>`}
+          <label class="mf-drop" tabindex="0">${ic("upload")}<span><b>${L("הוספת קובץ לפגישה", "Add a file to the meeting")}</b><span class="muted small">${L("הקלטה נוספת (טלפון, iPad), טקסט או מסמך · גררו לכאן או לחצו", "Another recording (phone, iPad), text or a document · drag it here or tap")}</span></span>
             <input type="file" multiple accept="audio/*,video/*,.txt,.md,.vtt,.srt,.json,.pdf,.docx,.xlsx,.pptx,.png,.jpg" hidden></label>
         </section>`;
     }
     async function send(file) {
       const k = KIND(file.name);
-      if (!k) { MF.tell(`סוג הקובץ «${file.name}» לא נתמך`, "warn"); return; }
+      if (!k) { MF.tell(L(`סוג הקובץ «${file.name}» לא נתמך`, `This type of file is not supported: “${file.name}”`), "warn"); return; }
       const name = file.name.replace(/[\/\\:*?"<>|\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().slice(-120);
       const ctl = { sent: 0, total: file.size, stop: false };
       busy.set(name, ctl);
@@ -2008,10 +2541,10 @@ var binaAsk, binaTell;
           if (row) row.style.setProperty("--p", Math.round((ctl.sent / file.size) * 100) + "%");
         }
         busy.delete(name);
-        if (!ctl.stop) MF.tell(`«${name}» הועלה`, "ok", k === "audio" || k === "video" ? { act: ["שיבוץ בציר", () => place(name)] } : {});
+        if (!ctl.stop) MF.tell(L(`«${name}» הועלה`, `“${name}” is uploaded`), "ok", k === "audio" || k === "video" ? { act: [L("שיבוץ בציר", "Place on the timeline"), () => place(name)] } : {});
       } catch (e) {
         busy.delete(name);
-        MF.tell(e.message || "ההעלאה נכשלה", "bad", { more: e.doc ? JSON.stringify(e.doc) : "" });
+        MF.tell(e.message || L("ההעלאה נכשלה", "The upload failed"), "bad", { more: e.doc ? MF.plain(JSON.stringify(e.doc)) : "" });
       }
       await load();
       if (ctx.onChange) ctx.onChange();
@@ -2019,11 +2552,14 @@ var binaAsk, binaTell;
     async function place(name) {
       const u = uploads.find((x) => x.name === name); if (!u) return;
       const now = ctx.stage ? ctx.stage.t : 0;
-      const v = await MF.ask({ title: "מתי ההקלטה הזו מתחילה?", body: `השעה בציר של הפגישה שבה מתחיל הקובץ «${u.label || u.name}». אפשר לכתוב 0:00 אם הוא התחיל עם הפגישה, או את הרגע המתנגן עכשיו (${fmt(now)}).`, input: { label: "מתחיל ב- (דק׳:שנ׳ או ש׳:דק׳:שנ׳)", value: fmt(u.offset != null ? u.offset : now) }, ok: "שיבוץ" });
+      const v = await MF.ask({ title: L("מתי ההקלטה הזו מתחילה?", "When does this recording start?"),
+        body: L(`השעה בציר של הפגישה שבה מתחיל הקובץ «${u.label || u.name}». אפשר לכתוב 0:00 אם הוא התחיל עם הפגישה, או את הרגע המתנגן עכשיו (${fmt(now)}).`,
+          `The time on the meeting's timeline at which “${u.label || u.name}” starts. Write 0:00 if it started with the meeting, or the moment playing now (${fmt(now)}).`),
+        input: { label: L("מתחיל ב- (דק׳:שנ׳ או ש׳:דק׳:שנ׳)", "Starts at (mm:ss or h:mm:ss)"), value: fmt(u.offset != null ? u.offset : now) }, ok: L("שיבוץ", "Place it") });
       if (v == null) return;
       const off = parseClock(v);
-      if (off == null) { MF.tell("זה לא זמן — כתבו למשל 12:30", "warn"); return; }
-      try { await MF.api(`${`flow/${encodeURIComponent(room)}/uploads/${encodeURIComponent(name)}`}/meta`, { method: "POST", body: { offset: off } }); MF.tell("ההקלטה שובצה בציר", "ok"); await load(); if (ctx.onChange) ctx.onChange(); }
+      if (off == null) { MF.tell(L("זה לא זמן — כתבו למשל 12:30", "That is not a time — write for example 12:30"), "warn"); return; }
+      try { await MF.api(`${`flow/${encodeURIComponent(room)}/uploads/${encodeURIComponent(name)}`}/meta`, { method: "POST", body: { offset: off } }); MF.tell(L("ההקלטה שובצה בציר", "The recording is on the timeline"), "ok"); await load(); if (ctx.onChange) ctx.onChange(); }
       catch (e) { MF.tell(e.message, "bad"); }
     }
     el.addEventListener("change", (e) => { if (e.target.type === "file") { for (const f of e.target.files) send(f); e.target.value = ""; } });
@@ -2052,7 +2588,7 @@ var binaAsk, binaTell;
    a shared screen can show what must stay private (C1's password message, CHAT-106). */
 (() => {
   "use strict";
-  const MF = window.MF;
+  const MF = window.MF, L = MF.L;
   Object.assign(MF.ICONS, {
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
     camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
@@ -2087,7 +2623,10 @@ var binaAsk, binaTell;
     return out;
   };
   const hms = (t) => { const s = Math.max(0, Math.floor(t)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, "0")).join("-"); };
-  MF.frameName = (t) => `מסך ${hms(t)}.jpg`;
+  MF.frameName = (t) => `${L("מסך", "Screen")} ${hms(t)}.jpg`;
+  // a frame kept under either language's name is kept (a DGO that changed its language)
+  const kept = (saved, t) => saved.has(`מסך ${hms(t)}.jpg`) || saved.has(`Screen ${hms(t)}.jpg`);   /* @i18n-ok a stored file's name */
+  const said = (m) => (m.kind === "shot" ? L("צילום מסך", "Screenshot") : L("«" + m.words.join("», «") + "»", "“" + m.words.join("”, “") + "”"));
 
   MF.Screens = function Screens(el, ctx) {
     const { esc, ic, fmt } = MF;
@@ -2100,25 +2639,26 @@ var binaAsk, binaTell;
     let saved = savedNames();
     const shots = list.filter((m) => m.kind === "shot");
     const card = (m, i) => {
-      const has = saved.has(MF.frameName(m.t));
-      const what = m.kind === "shot" ? "צילום מסך" : "«" + m.words.join("», «") + "»";
+      const has = kept(saved, m.t);
+      const what = said(m);
       return `<li class="mf-sc" data-i="${i}" data-kind="${m.kind}">
-        <button class="mf-sc-shot" type="button" data-sc-seek="${m.t}" aria-label="לנגן מ-${fmt(m.t)}"><canvas width="320" height="180" aria-hidden="true"></canvas><span class="mf-sc-ph" aria-hidden="true">${ic("image")}</span><time dir="ltr">${fmt(m.t)}</time></button>
+        <button class="mf-sc-shot" type="button" data-sc-seek="${m.t}" aria-label="${L("לנגן מ-", "Play from ")}${fmt(m.t)}"><canvas width="320" height="180" aria-hidden="true"></canvas><span class="mf-sc-ph" aria-hidden="true">${ic("image")}</span><time dir="ltr">${fmt(m.t)}</time></button>
         <div class="mf-sc-b">
-          <div class="mf-sc-h"><span class="mf-tag" data-tone="${m.kind === "shot" ? "warn" : ""}">${esc(what)}</span>${has ? `<span class="mf-tag mf-sc-kept" data-tone="ok">${ic("tick")}<span>נשמר בקבצים</span></span>` : ""}</div>
+          <div class="mf-sc-h"><span class="mf-tag" data-tone="${m.kind === "shot" ? "warn" : ""}">${esc(what)}</span>${has ? `<span class="mf-tag mf-sc-kept" data-tone="ok">${ic("tick")}<span>${L("נשמר בקבצים", "Saved in Files")}</span></span>` : ""}</div>
           <p class="mf-sc-tx" dir="auto">${esc(m.text)}</p>
-          ${vsrc ? `<div class="mf-sc-acts"><button class="btn sm ghost" type="button" data-sc-save="${i}"${has ? " disabled" : ""}>${ic("camera")}<span>${has ? "נשמר" : "שמירה בקבצים"}</span></button></div>` : ""}
+          ${vsrc ? `<div class="mf-sc-acts"><button class="btn sm ghost" type="button" data-sc-save="${i}"${has ? " disabled" : ""}>${ic("camera")}<span>${has ? L("נשמר", "Saved") : L("שמירה בקבצים", "Save to Files")}</span></button></div>` : ""}
         </div></li>`;
     };
     let open = [];                                      // the «צילום מסך» moments whose frame nobody kept yet
     function render() {
       saved = savedNames();
-      open = shots.filter((m) => !saved.has(MF.frameName(m.t)));
+      open = shots.filter((m) => !kept(saved, m.t));
       el.innerHTML = list.length ? `
-        <div class="mf-sc-head"><p class="muted small">${MF.num(list.length)} רגעים שבהם נאמר «פה», «כאן» או «צילום מסך» — כל אחד עם המסך מאותה שנייה בהקלטה. ${vsrc ? "מסך שנשמר נכנס לתיקיית הפגישה ב«קבצים»." : "לפגישה הזו אין הקלטת וידאו, אז אין מסכים לשמור."}</p>
-          ${vsrc && open.length ? `<button class="btn sm" type="button" data-sc-all>${ic("camera")}<span>${open.length === 1 ? "שמירת צילום המסך" : `שמירת ${MF.num(open.length)} צילומי המסך`}</span></button>` : ""}</div>
+        <div class="mf-sc-head"><p class="muted small">${L(`${MF.num(list.length)} רגעים שבהם נאמר «פה», «כאן» או «צילום מסך» — כל אחד עם המסך מאותה שנייה בהקלטה. ${vsrc ? "מסך שנשמר נכנס לתיקיית הפגישה ב«קבצים»." : "לפגישה הזו אין הקלטת וידאו, אז אין מסכים לשמור."}`,
+          `${MF.count(list.length, "moment")} when someone said “here” or “screenshot” — each with the screen from that second of the recording. ${vsrc ? "A saved screen goes into the meeting's folder in Files." : "This meeting has no video recording, so there are no screens to save."}`)}</p>
+          ${vsrc && open.length ? `<button class="btn sm" type="button" data-sc-all>${ic("camera")}<span>${open.length === 1 ? L("שמירת צילום המסך", "Save the screenshot") : L(`שמירת ${MF.num(open.length)} צילומי המסך`, `Save the ${MF.num(open.length)} screenshots`)}</span></button>` : ""}</div>
         <ol class="mf-sc-list">${list.map(card).join("")}</ol>`
-        : `<div class="mf-empty">${ic("image")}<p>בפגישה הזו לא נאמר «פה», «כאן» או «צילום מסך».</p><p class="muted small">כשמישהו מצביע על המסך המשותף במילים, הרגע והמסך שלו מופיעים כאן.</p></div>`;
+        : `<div class="mf-empty">${ic("image")}<p>${L("בפגישה הזו לא נאמר «פה», «כאן» או «צילום מסך».", "Nobody said “here” or “screenshot” in this meeting.")}</p><p class="muted small">${L("כשמישהו מצביע על המסך המשותף במילים, הרגע והמסך שלו מופיעים כאן.", "When someone points at the shared screen in words, that moment and its screen appear here.")}</p></div>`;
       observe();
     }
 
@@ -2176,24 +2716,24 @@ var binaAsk, binaTell;
       const c = document.createElement("canvas"); c.width = w; c.height = h;
       c.getContext("2d").drawImage(v, 0, 0, w, h);
       const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.86));
-      if (!blob) throw new Error("לא הצלחנו לצייר את המסך");
+      if (!blob) throw new Error(L("לא הצלחנו לצייר את המסך", "We couldn't draw the screen"));
       const url = `flow/${encodeURIComponent(room)}/uploads/${encodeURIComponent(name)}`;
       const r = await fetch(MF.url(url), { method: "PUT", credentials: "same-origin", body: blob,
         headers: { "X-Meet-Flow": "1", "Content-Range": `bytes 0-${blob.size - 1}/${blob.size}`, "Content-Type": "application/octet-stream" } });
       const doc = await r.json().catch(() => null);
       if (!r.ok && !(r.status === 409 && doc && +doc.received === blob.size)) throw new MF.Error(r.status, MF.errorHe(r.status, doc), doc);
-      try { await MF.api(`${url}/meta`, { method: "POST", body: { label: `המסך ב-${fmt(m.t)} — ${m.kind === "shot" ? "צילום מסך" : "«" + m.words.join("», «") + "»"}` } }); } catch (e) { /* the name says it already */ }
+      try { await MF.api(`${url}/meta`, { method: "POST", body: { label: `${L("המסך ב-", "The screen at ")}${fmt(m.t)} — ${said(m)}` } }); } catch (e) { /* the name says it already */ }
       return name;
     }
     async function keepMany(idx, btn) {
       btn.disabled = true; btn.classList.add("busy");
       let ok = 0;
       for (const i of idx) {
-        try { await keep(i); ok++; } catch (e) { MF.tell(e.message || "השמירה נכשלה", "bad"); break; }
+        try { await keep(i); ok++; } catch (e) { MF.tell(e.message || L("השמירה נכשלה", "Saving failed"), "bad"); break; }
       }
       if (ctx.onSaved) await ctx.onSaved();
       render();
-      if (ok) MF.tell(ok === 1 ? "המסך נשמר בתיקיית הפגישה ב«קבצים»" : `${MF.num(ok)} מסכים נשמרו בתיקיית הפגישה ב«קבצים»`, "ok");
+      if (ok) MF.tell(ok === 1 ? L("המסך נשמר בתיקיית הפגישה ב«קבצים»", "The screen is saved in the meeting's folder in Files") : L(`${MF.num(ok)} מסכים נשמרו בתיקיית הפגישה ב«קבצים»`, `${MF.num(ok)} screens are saved in the meeting's folder in Files`), "ok");
     }
     el.addEventListener("click", (e) => {
       const s = e.target.closest("[data-sc-seek]");
@@ -2201,7 +2741,7 @@ var binaAsk, binaTell;
       const b = e.target.closest("[data-sc-save]");
       if (b) { keepMany([+b.dataset.scSave], b); return; }
       const all = e.target.closest("[data-sc-all]");
-      if (all) keepMany(list.map((m, i) => (m.kind === "shot" && !saved.has(MF.frameName(m.t)) ? i : -1)).filter((i) => i >= 0), all);
+      if (all) keepMany(list.map((m, i) => (m.kind === "shot" && !kept(saved, m.t) ? i : -1)).filter((i) => i >= 0), all);
     });
     render();
     return { count: list.length, refresh: render, destroy() { if (io) io.disconnect(); if (video) { video.removeAttribute("src"); video.load(); } } };
@@ -2220,16 +2760,16 @@ var binaAsk, binaTell;
    drags; on a phone the second is a bottom sheet (sheet.js) over the screen, with three snaps. */
 (() => {
   "use strict";
-  const MF = window.MF;
+  const MF = window.MF, L = MF.L;
   // five tabs fit a phone's 390 px; «עבודה» and «עוד» hold more than one view, chosen under the tab bar
   const GROUPS = [
-    ["tr", "תמלול", ["tr"]],
-    ["ov", "סקירה", ["ov"]],
-    ["work", "עבודה", ["decision", "task", "question"]],
-    ["sc", "מסכים", ["sc"]],
-    ["more", "עוד", ["tl", "files", "hist"]],
+    ["tr", L("תמלול", "Transcript"), ["tr"]],
+    ["ov", L("סקירה", "Overview"), ["ov"]],
+    ["work", L("עבודה", "Work"), ["decision", "task", "question"]],
+    ["sc", L("מסכים", "Screens"), ["sc"]],
+    ["more", L("עוד", "More"), ["tl", "files", "hist"]],
   ];
-  const VIEW = { tr: "תמלול", ov: "סקירה", decision: "החלטות", task: "משימות", question: "שאלות", sc: "מסכים", tl: "ציר זמן", files: "קבצים", hist: "יומן" };
+  const VIEW = { tr: L("תמלול", "Transcript"), ov: L("סקירה", "Overview"), decision: L("החלטות", "Decisions"), task: L("משימות", "Tasks"), question: L("שאלות", "Questions"), sc: L("מסכים", "Screens"), tl: L("ציר זמן", "Timeline"), files: L("קבצים", "Files"), hist: L("יומן", "Log") };
   const ALL_VIEWS = Object.keys(VIEW);
   const groupOf = (k) => (GROUPS.find((g) => g[2].includes(k)) || GROUPS[0]);
   const SIDE_MIN = 320, SIDE_MAX = 720;
@@ -2248,16 +2788,16 @@ var binaAsk, binaTell;
     let versions = {}, whoEdits = {}, screens = null, sheet = null, view = "tr", stepsOpen = false;
     let hue = MF.people({});
     const isPhone = () => window.matchMedia("(max-width: 899px)").matches;
-    document.title = `${room} · פגישות`;
+    document.title = `${room} · ${L("פגישות", "Meetings")}`;
 
-    app.innerHTML = `<div class="mf-mtg" data-state="loading"><header class="mf-mh"><a class="mf-back" href="${esc(MF.url("flow/"))}" data-go title="כל הפגישות">${ic("chevronR")}<span>פגישות</span></a><div class="mf-mh-t"><h1><bdi>${esc(room)}</bdi></h1></div></header><div class="mf-loading" role="status"><span class="mf-spin"></span><span>טוען את הפגישה…</span></div></div>`;
+    app.innerHTML = `<div class="mf-mtg" data-state="loading"><header class="mf-mh"><a class="mf-back" href="${esc(MF.url("flow/"))}" data-go title="${L("כל הפגישות", "All meetings")}">${ic("chevronR")}<span>${L("פגישות", "Meetings")}</span></a><div class="mf-mh-t"><h1><bdi>${esc(room)}</bdi></h1></div></header><div class="mf-loading" role="status"><span class="mf-spin"></span><span>${L("טוען את הפגישה…", "Loading the meeting…")}</span></div></div>`;
 
     /* ---------- loading ---------- */
     async function load() {
       try { info = await MF.api(api("meeting.json")); }
       catch (e) { return fail(e); }
       if (dead) return;
-      document.title = `${info.title || room} · פגישות`;
+      document.title = `${info.title || room} · ${L("פגישות", "Meetings")}`;
       if (info.state === "before") return renderBefore();
       if (info.state === "live") return renderLive();
       if (!info.data) return renderNoData();
@@ -2272,10 +2812,15 @@ var binaAsk, binaTell;
         MF.api(api("items")).catch(() => ({ items: {} })),
       ]);
       M = m; items = (it && it.items) || {};
+      // a voice nobody named carries the transcriber's label, «דובר 1»: on an English page, «Speaker 1»
+      const voice = (w) => (typeof w === "string" ? w.replace(/^דובר (\d+)$/, (all, n) => L(all, `Speaker ${n}`)) : w);   /* @i18n-ok */
+      for (const x of (M.turns || []).concat(M.tail || [])) x.who = voice(x.who);
+      if (M.people) M.people = M.people.map(voice);
+      if (M.colors) M.colors = Object.fromEntries(Object.entries(M.colors).map(([w, c]) => [voice(w), c]));
       edits = {}; versions = {}; whoEdits = {};
       for (const e of (ed && ed.edits) || []) {
         if (e.kind === "line") { edits[e.target] = e; (versions[e.target] = versions[e.target] || []).push(e); }
-        else if (e.kind === "speaker" && e.after) whoEdits[e.target] = e;
+        else if (e.kind === "speaker" && e.after) whoEdits[e.target] = { ...e, before: voice(e.before), after: voice(e.after) };
       }
       for (const [k, e] of Object.entries(edits)) if (e.after === e.before) delete edits[k];
       // a corrected speaker is the line's speaker everywhere: the transcript, the axis, who talked how much
@@ -2287,7 +2832,7 @@ var binaAsk, binaTell;
     function fail(e) {
       if (dead) return;
       const box = app.querySelector(".mf-loading") || app.querySelector(".mf-mtg");
-      const html = `<div class="mf-fail callout warn"><b>${esc(e.code === 404 ? "הפגישה לא נמצאה" : "הפגישה לא נטענה")}</b><p>${esc(e.message || "")}</p><p><a class="btn sm ghost" href="${esc(MF.url("flow/"))}" data-go>חזרה לפגישות</a> <button class="btn sm" type="button" data-retry>לנסות שוב</button></p></div>`;
+      const html = `<div class="mf-fail callout warn"><b>${esc(e.code === 404 ? L("הפגישה לא נמצאה", "The meeting was not found") : L("הפגישה לא נטענה", "The meeting didn't load"))}</b><p>${esc(e.message || "")}</p><p><a class="btn sm ghost" href="${esc(MF.url("flow/"))}" data-go>${L("חזרה לפגישות", "Back to meetings")}</a> <button class="btn sm" type="button" data-retry>${L("לנסות שוב", "Try again")}</button></p></div>`;
       if (box.classList.contains("mf-loading")) box.outerHTML = html; else box.insertAdjacentHTML("beforeend", html);
       app.querySelector("[data-retry]").onclick = () => MF.render();
     }
@@ -2298,13 +2843,13 @@ var binaAsk, binaTell;
       const when = info.started_ts ? `${MF.day(info.started_ts)} · ${MF.clock(info.started_ts)}` : "";
       const len = info.started_ts && info.ended_ts ? MF.fmtLen(info.ended_ts - info.started_ts) : "";
       const hostUrl = MF.url("r/" + encodeURIComponent(callRoom));
-      const join = st === "before" || st === "live" ? `<a class="btn" href="${esc(hostUrl)}" target="_blank" rel="noopener" data-call title="פתיחת הפגישה בחלון חדש">${ic("video")}<span>${st === "live" ? "הצטרפות לפגישה" : "התחלת הפגישה"}</span></a>` : "";
+      const join = st === "before" || st === "live" ? `<a class="btn" href="${esc(hostUrl)}" target="_blank" rel="noopener" data-call title="${L("פתיחת הפגישה בחלון חדש", "Open the meeting in a new window")}">${ic("video")}<span>${st === "live" ? L("הצטרפות לפגישה", "Join the meeting") : L("התחלת הפגישה", "Start the meeting")}</span></a>` : "";
       const title = info.title || room;
       return `<header class="mf-mh">
-        <a class="mf-back" href="${esc(MF.url("flow/"))}" data-go title="כל הפגישות" aria-label="כל הפגישות">${ic("chevronR")}<span>פגישות</span></a>
+        <a class="mf-back" href="${esc(MF.url("flow/"))}" data-go title="${L("כל הפגישות", "All meetings")}" aria-label="${L("כל הפגישות", "All meetings")}">${ic("chevronR")}<span>${L("פגישות", "Meetings")}</span></a>
         <div class="mf-mh-t"><h1 title="${esc(title)}">${esc(title)}</h1>
           <div class="mf-mh-meta">${when ? `<span>${esc(when)}</span>` : ""}${len ? `<span>${esc(len)}</span>` : ""}${people.length ? `<span class="mf-people">${people.slice(0, 6).map((p) => MF.avatar(p, hue(p))).join("")}<span class="mf-people-n">${esc(people.slice(0, 3).join(", "))}${people.length > 3 ? ` +${people.length - 3}` : ""}</span></span>` : ""}</div></div>
-        <div class="mf-mh-acts">${join}${extraActs || ""}<button class="btn ghost" type="button" data-share title="להעתיק את הקישור לפגישה" aria-label="שיתוף">${ic("share")}<span>שיתוף</span></button></div>
+        <div class="mf-mh-acts">${join}${extraActs || ""}<button class="btn ghost" type="button" data-share title="${L("להעתיק את הקישור לפגישה", "Copy the link to the meeting")}" aria-label="${L("שיתוף", "Share")}">${ic("share")}<span>${L("שיתוף", "Share")}</span></button></div>
       </header>
       <div class="mf-statusbox">${statusHtml()}</div>`;
     }
@@ -2312,18 +2857,18 @@ var binaAsk, binaTell;
     function statusHtml() {
       const s = MF.status(info, Date.now() / 1000);
       const icn = TONE_IC[s.icon] || "clock";
-      return `<button class="mf-status" type="button" data-tone="${esc(s.tone)}" aria-expanded="${stepsOpen}" aria-controls="mf-steps" title="מה קורה עכשיו לפגישה — לחיצה מציגה את כל השלבים">
+      return `<button class="mf-status" type="button" data-tone="${esc(s.tone)}" aria-expanded="${stepsOpen}" aria-controls="mf-steps" title="${L("מה קורה עכשיו לפגישה — לחיצה מציגה את כל השלבים", "What is happening to the meeting now — tap to see every step")}">
           <span class="mf-status-ic" aria-hidden="true">${icn.startsWith("<") ? icn : ic(icn)}</span>
           <span class="mf-status-t">${esc(s.text)}${s.sub ? `<span class="mf-status-sub"> · ${esc(s.sub)}</span>` : ""}</span>
           ${s.num ? `<b class="mf-status-n">${esc(s.num)}</b>` : ""}${ic("chevronD", "mf-status-caret")}
           ${s.pct != null ? `<i class="mf-status-bar" style="--p:${s.pct}%" aria-hidden="true"></i>` : ""}
         </button>
-        <div class="mf-steps" id="mf-steps" role="region" aria-label="שלבי העיבוד"${stepsOpen ? "" : " hidden"}>${stepsHtml(s.steps)}</div>`;
+        <div class="mf-steps" id="mf-steps" role="region" aria-label="${L("שלבי העיבוד", "The processing steps")}"${stepsOpen ? "" : " hidden"}>${stepsHtml(s.steps)}</div>`;
     }
     function stepsHtml(steps) {
       const now = Date.now() / 1000;
       return `<ol class="mf-stages">${steps.map((x) => {
-        const extra = [x.detail, x.state === "running" && x.eta ? `צפוי ~${MF.atClock(x.eta, now)}` : "", x.state === "waiting" && x.eta ? `צפוי להסתיים ~${MF.atClock(x.eta, now)}` : ""].filter(Boolean).join(" · ");
+        const extra = [x.detail, x.state === "running" && x.eta ? `${L("צפוי", "expected")} ~${MF.atClock(x.eta, now)}` : "", x.state === "waiting" && x.eta ? `${L("צפוי להסתיים", "expected to finish")} ~${MF.atClock(x.eta, now)}` : ""].filter(Boolean).join(" · ");
         return `<li data-st="${esc(x.state)}"><i aria-hidden="true">${x.state === "done" ? ic("tick") : x.state === "running" ? '<span class="mf-spin sm"></span>' : x.state === "failed" ? ic("x") : ""}</i>
           <div><b>${esc(x.he)}</b><span class="mf-stage-w">${esc(x.word)}</span>${extra ? `<span class="mf-stage-d">${esc(extra)}</span>` : ""}${x.why && x.state !== "done" ? `<span class="mf-stage-why">${esc(x.why)}</span>` : ""}
           ${x.state === "running" && x.pct != null ? `<span class="mf-bar"><i style="--p:${Math.max(0, Math.min(100, x.pct))}%"></i></span>` : ""}</div></li>`;
@@ -2331,7 +2876,7 @@ var binaAsk, binaTell;
     }
     function bindHead(root) {
       const sh = root.querySelector("[data-share]");
-      if (sh) sh.onclick = () => MF.copy(location.origin + MF.roomUrl(room) + (stage && stage.t > 1 ? "#t" + Math.floor(stage.t) : ""), stage && stage.t > 1 ? `הקישור הועתק — נפתח ב-${fmt(stage.t)}` : "הקישור לפגישה הועתק");
+      if (sh) sh.onclick = () => MF.copy(location.origin + MF.roomUrl(room) + (stage && stage.t > 1 ? "#t" + Math.floor(stage.t) : ""), stage && stage.t > 1 ? L(`הקישור הועתק — נפתח ב-${fmt(stage.t)}`, `Link copied — it opens at ${fmt(stage.t)}`) : L("הקישור לפגישה הועתק", "The link to the meeting is copied"));
       bindStatus(root);
       on(document, "click", (e) => { if (stepsOpen && !(e.target.closest && e.target.closest(".mf-statusbox"))) toggleSteps(false); });
     }
@@ -2376,20 +2921,20 @@ var binaAsk, binaTell;
         <div class="mf-before">
           <section class="mf-card mf-door">
             <div class="mf-door-ic">${ic("video")}</div>
-            <h2>הפגישה עוד לא התחילה</h2>
-            <p class="muted">כשהיא תתחיל, הדף הזה יראה אותה בשידור — כל מה שנאמר, ברגע שנאמר — ואחרי שתסתיים, את ההקלטה, התמלול, ההחלטות והמשימות. הכתובת לא משתנה.</p>
-            <div class="mf-door-acts"><a class="btn" href="${esc(MF.url("r/" + encodeURIComponent(callRoom)))}" target="_blank" rel="noopener" data-call>${ic("video")}<span>התחלת הפגישה</span></a>${guest ? `<button class="btn ghost" type="button" data-guest="${esc(guest)}">${ic("link")}<span>קישור לאורחים</span></button>` : ""}</div>
-            <p class="muted small mf-watching"><span class="mf-pulse idle"></span>הדף בודק כל כמה שניות אם הפגישה התחילה</p>
+            <h2>${L("הפגישה עוד לא התחילה", "The meeting hasn't started yet")}</h2>
+            <p class="muted">${L("כשהיא תתחיל, הדף הזה יראה אותה בשידור — כל מה שנאמר, ברגע שנאמר — ואחרי שתסתיים, את ההקלטה, התמלול, ההחלטות והמשימות. הכתובת לא משתנה.", "Once it starts, this page shows it live — everything said, as it is said — and after it ends, the recording, the transcript, the decisions and the tasks. The address stays the same.")}</p>
+            <div class="mf-door-acts"><a class="btn" href="${esc(MF.url("r/" + encodeURIComponent(callRoom)))}" target="_blank" rel="noopener" data-call>${ic("video")}<span>${L("התחלת הפגישה", "Start the meeting")}</span></a>${guest ? `<button class="btn ghost" type="button" data-guest="${esc(guest)}">${ic("link")}<span>${L("קישור לאורחים", "Link for guests")}</span></button>` : ""}</div>
+            <p class="muted small mf-watching"><span class="mf-pulse idle"></span>${L("הדף בודק כל כמה שניות אם הפגישה התחילה", "This page checks every few seconds whether the meeting has started")}</p>
           </section>
           ${info.prev ? `<section class="mf-card mf-prep">
-            <header class="mf-sec-h"><h2>הכנה — מה נשאר פתוח מ<a href="${esc(MF.roomUrl(info.prev.room))}" data-go>${esc(info.prev.title || info.prev.room)}</a></h2></header>
-            ${docs.length ? `<div class="mf-prep-docs">${docs.map((d) => { const href = Array.isArray(d) ? d[1] : d.href, title = Array.isArray(d) ? d[0] : d.title; return `<a class="mf-file mf-doc" href="${esc(MF.roomUrl(info.prev.room, href))}" target="_blank" rel="noopener"><span class="mf-file-ic">${ic("file-text")}</span><div class="mf-file-b"><b dir="auto">${esc(title)}</b><span class="muted small">מסמך מהפגישה הקודמת</span></div>${ic("external", "mf-go")}</a>`; }).join("")}</div>` : ""}
-            <div class="mf-kpis">${[["משימות פתוחות", openTasks.length, "warn"], ["נשלחו ל-Plane", sentTasks.length, "ok"], ["החלטות", decs.length, ""]].map(([k, n, tone]) => `<div class="mf-kpi" data-tone="${tone}"><b>${MF.num(n)}</b><span>${k}</span></div>`).join("")}</div>
-            ${openTasks.length ? `<h3 class="mf-h3">משימות שעוד לא אושרו</h3><div class="mf-items">${openTasks.slice(0, 12).map((r, i) => MF.itemCard(MF.itemView("task", Object.assign({ id: r.id, who: r.owner }, r), i, {}), { meeting: info.prev, readOnly: true, compact: true })).join("")}</div>${openTasks.length > 12 ? `<p><a class="btn sm ghost" href="${esc(MF.roomUrl(info.prev.room) + "?v=task")}" data-go>לכל ${MF.num(openTasks.length)} המשימות</a></p>` : ""}` : ""}
+            <header class="mf-sec-h"><h2>${L("הכנה — מה נשאר פתוח מ", "Prepare — what is still open from ")}<a href="${esc(MF.roomUrl(info.prev.room))}" data-go>${esc(info.prev.title || info.prev.room)}</a></h2></header>
+            ${docs.length ? `<div class="mf-prep-docs">${docs.map((d) => { const href = Array.isArray(d) ? d[1] : d.href, title = Array.isArray(d) ? d[0] : d.title; return `<a class="mf-file mf-doc" href="${esc(MF.roomUrl(info.prev.room, href))}" target="_blank" rel="noopener"><span class="mf-file-ic">${ic("file-text")}</span><div class="mf-file-b"><b dir="auto">${esc(title)}</b><span class="muted small">${L("מסמך מהפגישה הקודמת", "A document from the previous meeting")}</span></div>${ic("external", "mf-go")}</a>`; }).join("")}</div>` : ""}
+            <div class="mf-kpis">${[[L("משימות פתוחות", "Open tasks"), openTasks.length, "warn"], [L("נשלחו ל-Plane", "Sent to Plane"), sentTasks.length, "ok"], [L("החלטות", "Decisions"), decs.length, ""]].map(([k, n, tone]) => `<div class="mf-kpi" data-tone="${tone}"><b>${MF.num(n)}</b><span>${k}</span></div>`).join("")}</div>
+            ${openTasks.length ? `<h3 class="mf-h3">${L("משימות שעוד לא אושרו", "Tasks not approved yet")}</h3><div class="mf-items">${openTasks.slice(0, 12).map((r, i) => MF.itemCard(MF.itemView("task", Object.assign({ id: r.id, who: r.owner }, r), i, {}), { meeting: info.prev, readOnly: true, compact: true })).join("")}</div>${openTasks.length > 12 ? `<p><a class="btn sm ghost" href="${esc(MF.roomUrl(info.prev.room) + "?v=task")}" data-go>${L(`לכל ${MF.num(openTasks.length)} המשימות`, `All ${MF.num(openTasks.length)} tasks`)}</a></p>` : ""}` : ""}
           </section>` : ""}
         </div></div>`;
       bindHead(app);
-      const g = app.querySelector("[data-guest]"); if (g) g.onclick = () => MF.copy(g.dataset.guest, "הקישור לאורחים הועתק");
+      const g = app.querySelector("[data-guest]"); if (g) g.onclick = () => MF.copy(g.dataset.guest, L("הקישור לאורחים הועתק", "The link for guests is copied"));
       poll(10000, async () => { const n = await MF.api(api("meeting.json")); if (n.state !== "before") MF.render(); });
     }
 
@@ -2408,14 +2953,14 @@ var binaAsk, binaTell;
         <div class="mf-body mf-live">
           <section class="mf-stagecol">
             <div class="mf-card mf-onair">
-              <div class="mf-onair-h"><span class="mf-state" data-tone="live"><i class="mf-pulse"></i>בשידור</span><time class="mf-elapsed" dir="ltr">0:00</time><span class="mf-rec muted small"></span></div>
+              <div class="mf-onair-h"><span class="mf-state" data-tone="live"><i class="mf-pulse"></i>${L("בשידור", "Live")}</span><time class="mf-elapsed" dir="ltr">0:00</time><span class="mf-rec muted small"></span></div>
               <div class="mf-bigcap" aria-live="polite"><p class="muted" data-why="body">${esc(MF.status(info).empty.body)}</p></div>
               <div class="mf-present"></div>
             </div>
             <div class="mf-card mf-markbar">
-              <h3>לסמן את הרגע</h3>
+              <h3>${L("לסמן את הרגע", "Mark the moment")}</h3>
               <div class="mf-marks-acts">${Object.entries(MF.MARK).map(([k, h]) => `<button class="btn ghost" type="button" data-mark="${k}">${ic(k === "decision" ? "flag" : k === "task" ? "task" : k === "question" ? "help" : "star")}<span>${h}</span></button>`).join("")}</div>
-              <p class="muted small">סימון נשמר עם הרגע שבו נלחץ, ומופיע בציר הזמן של הפגישה אחרי שתסתיים.</p>
+              <p class="muted small">${L("סימון נשמר עם הרגע שבו נלחץ, ומופיע בציר הזמן של הפגישה אחרי שתסתיים.", "A mark is kept with the moment it was pressed, and appears on the meeting's timeline after it ends.")}</p>
               <div class="mf-marklist"></div>
             </div>
           </section>
@@ -2431,7 +2976,7 @@ var binaAsk, binaTell;
       async function marks() {
         try { const r = await MF.api(api("items")); items = (r && r.items) || {}; } catch (e) { return; }
         const ms = MF.itemsOf("mark", { meeting: {} }, items);
-        marklist.innerHTML = ms.length ? `<ol class="mf-mlist">${ms.slice(-8).reverse().map((v) => `<li><time dir="ltr">${fmt(v.t)}</time><b>${esc(MF.MARK[v.label] || "סימון")}</b>${v.by ? `<span class="muted small">${esc(v.by.name || v.by.username)}</span>` : ""}</li>`).join("")}</ol>` : "";
+        marklist.innerHTML = ms.length ? `<ol class="mf-mlist">${ms.slice(-8).reverse().map((v) => `<li><time dir="ltr">${fmt(v.t)}</time><b>${esc(MF.MARK[v.label] || L("סימון", "Mark"))}</b>${v.by ? `<span class="muted small">${esc(v.by.name || v.by.username)}</span>` : ""}</li>`).join("")}</ol>` : "";
       }
       app.querySelector(".mf-marks-acts").addEventListener("click", async (e) => {
         const b = e.target.closest("[data-mark]"); if (!b) return;
@@ -2439,22 +2984,22 @@ var binaAsk, binaTell;
         b.disabled = true;
         try {
           const r = await MF.api(api("items"), { method: "POST", body: { kind: "mark", id: null, action: "add", fields: { t, label: b.dataset.mark } } });
-          MF.tell(`סומן: ${MF.MARK[b.dataset.mark]} ב-${fmt(t)}`, "ok");
+          MF.tell(L(`סומן: ${MF.MARK[b.dataset.mark]} ב-${fmt(t)}`, `Marked: ${MF.MARK[b.dataset.mark]} at ${fmt(t)}`), "ok");
           if (r && r.item) await marks();
         } catch (err) { MF.tell(err.message, "bad"); }
         finally { b.disabled = false; }
       });
       async function pull() {
         let d;
-        try { d = await MF.api(api("live.json")); } catch (e) { rec.textContent = "אין חיבור לכתוביות"; return; }
+        try { d = await MF.api(api("live.json")); } catch (e) { rec.textContent = L("אין חיבור לכתוביות", "No connection to the captions"); return; }
         if (dead) return;
-        if (d && d.flow) { MF.tell("הפגישה הסתיימה — עוברים להקלטה ולתמלול", "ok"); MF.render(); return; }
+        if (d && d.flow) { MF.tell(L("הפגישה הסתיימה — עוברים להקלטה ולתמלול", "The meeting ended — going to the recording and the transcript"), "ok"); MF.render(); return; }
         if (d.started) started = +d.started;
         const now = d.now || {};
-        rec.textContent = now.recording === "on" ? "מוקלטת" : now.recording ? `הקלטה: ${now.recording}` : "";
+        rec.textContent = now.recording === "on" ? L("מוקלטת", "Recording") : now.recording ? `${L("הקלטה:", "Recording:")} ${now.recording}` : "";
         const names = now.names || d.people || [];
         const quiet = new Set(d.uncaptioned || []);
-        present.innerHTML = names.length ? `<span class="muted small">בפגישה עכשיו</span>${names.map((n) => `<span class="mf-chip static${quiet.has(n) ? " quiet" : ""}" title="${quiet.has(n) ? "הקול שלו לא נכנס לכתוביות — רק להקלטה" : "בכתוביות"}">${MF.avatar(n, hue(n))}<bdi>${esc(n)}</bdi>${quiet.has(n) ? ic("mute") : ""}</span>`).join("")}` : "";
+        present.innerHTML = names.length ? `<span class="muted small">${L("בפגישה עכשיו", "In the meeting now")}</span>${names.map((n) => `<span class="mf-chip static${quiet.has(n) ? " quiet" : ""}" title="${quiet.has(n) ? L("הקול שלו לא נכנס לכתוביות — רק להקלטה", "Their voice is not in the captions — only in the recording") : L("בכתוביות", "In the captions")}">${MF.avatar(n, hue(n))}<bdi>${esc(n)}</bdi>${quiet.has(n) ? ic("mute") : ""}</span>`).join("")}` : "";
         const segs = (d.segments || []).slice().sort((a, b) => a.t - b.t);
         if (segs.length && segs.length !== shown) {
           shown = segs.length;
@@ -2474,34 +3019,34 @@ var binaAsk, binaTell;
     /* ---------- AFTER: the whole meeting on one axis ---------- */
     function countOf(kind) { return MF.itemsOf(kind, M, items); }
     function badgeOf(k) {
-      if (k === "sc") return M && (M.moments || []).length ? `<span class="n" title="רגעים שבהם הצביעו על המסך">${MF.num(M.moments.length)}</span>` : "";
+      if (k === "sc") return M && (M.moments || []).length ? `<span class="n" title="${L("רגעים שבהם הצביעו על המסך", "Moments someone pointed at the screen")}">${MF.num(M.moments.length)}</span>` : "";
       if (!["decision", "task", "question"].includes(k)) return "";
       const all = countOf(k), wait = all.filter((v) => v.state === "proposed").length;
-      return all.length ? `<span class="n${wait ? " wait" : ""}" title="${wait ? `${wait} ממתינים לאישור` : "הכול טופל"}">${MF.num(all.length)}</span>` : "";
+      return all.length ? `<span class="n${wait ? " wait" : ""}" title="${wait ? L(`${wait} ממתינים לאישור`, `${wait} waiting for approval`) : L("הכול טופל", "All handled")}">${MF.num(all.length)}</span>` : "";
     }
     function groupBadge(g) {
       if (g === "sc") return badgeOf("sc");
       if (g !== "work") return "";
       const all = ["decision", "task", "question"].flatMap((k) => countOf(k)), wait = all.filter((v) => v.state === "proposed").length;
       if (!all.length) return "";
-      return wait ? `<span class="n wait" title="${wait} ממתינים לאישור">${MF.num(wait)}</span>` : `<span class="n" title="הכול טופל">${MF.num(all.length)}</span>`;
+      return wait ? `<span class="n wait" title="${wait} ${L("ממתינים לאישור", "waiting for approval")}">${MF.num(wait)}</span>` : `<span class="n" title="${L("הכול טופל", "All handled")}">${MF.num(all.length)}</span>`;
     }
     function renderFull() {
       const st = info.state;
       const extraAudio = uploads.filter((u) => u.done && (u.kind === "audio" || u.kind === "video") && u.offset != null).map((u) => ({ id: "up-" + u.name, label: u.label || u.name, short: u.label || u.name.replace(/\.[^.]+$/, ""), src: "uploads/" + encodeURIComponent(u.name), offset: +u.offset, duration: +u.duration || 0 }));
-      app.innerHTML = `<div class="mf-mtg" data-state="${esc(st)}">${head(`<button class="btn ghost" type="button" data-upload title="הקלטה נוספת, טקסט או מסמך" aria-label="הוספת קובץ">${ic("upload")}<span>הוספת קובץ</span></button>`)}
+      app.innerHTML = `<div class="mf-mtg" data-state="${esc(st)}">${head(`<button class="btn ghost" type="button" data-upload title="${L("הקלטה נוספת, טקסט או מסמך", "Another recording, text or a document")}" aria-label="${L("הוספת קובץ", "Add a file")}">${ic("upload")}<span>${L("הוספת קובץ", "Add a file")}</span></button>`)}
         <div class="mf-body">
           <section class="mf-stagecol"><div class="mf-player"></div><div class="mf-mini-t"><b>${esc(info.title || room)}</b><span class="mf-mini-s">${esc(MF.status(info).text)}</span></div><div class="mf-transportbox"></div><div class="mf-scrubbox"></div></section>
-          <div class="mf-divide" role="separator" aria-orientation="vertical" aria-label="רוחב הלוח" tabindex="0" title="גרירה (או החיצים) משנה את רוחב הלוח"></div>
+          <div class="mf-divide" role="separator" aria-orientation="vertical" aria-label="${L("רוחב הלוח", "The panel's width")}" tabindex="0" title="${L("גרירה (או החיצים) משנה את רוחב הלוח", "Drag (or use the arrows) to change the panel's width")}"></div>
           <aside class="mf-side">
-            <button class="mf-grab" type="button" role="slider" aria-label="גובה הלוח — גרירה, לחיצה או החיצים" aria-valuemin="0" aria-valuemax="2"><i></i></button>
-            <nav class="mf-tabs" role="tablist" aria-label="חלקי הפגישה">${GROUPS.map(([g, h]) => `<button type="button" role="tab" data-group="${g}" aria-selected="false"><span>${h}</span>${groupBadge(g)}</button>`).join("")}</nav>
+            <button class="mf-grab" type="button" role="slider" aria-label="${L("גובה הלוח — גרירה, לחיצה או החיצים", "The panel's height — drag, tap or use the arrows")}" aria-valuemin="0" aria-valuemax="2"><i></i></button>
+            <nav class="mf-tabs" role="tablist" aria-label="${L("חלקי הפגישה", "The meeting's parts")}">${GROUPS.map(([g, h]) => `<button type="button" role="tab" data-group="${g}" aria-selected="false"><span>${h}</span>${groupBadge(g)}</button>`).join("")}</nav>
             <div class="mf-subnav" hidden></div>
             <div class="mf-panes">${ALL_VIEWS.map((k) => `<div class="mf-pane" id="mf-p-${k}" role="tabpanel" data-pane="${k}"></div>`).join("")}</div>
           </aside>
-          <section class="mf-tlbox" aria-label="ציר הזמן"><div class="mf-tl-resize" role="separator" aria-orientation="horizontal" title="גרירה משנה את גובה ציר הזמן"></div><div class="mf-tlmount"></div></section>
+          <section class="mf-tlbox" aria-label="${L("ציר הזמן", "The timeline")}"><div class="mf-tl-resize" role="separator" aria-orientation="horizontal" title="${L("גרירה משנה את גובה ציר הזמן", "Drag to change the timeline's height")}"></div><div class="mf-tlmount"></div></section>
         </div>
-        <div class="mf-modal" hidden role="dialog" aria-modal="true"><div class="mf-modal-b"><header><b class="mf-modal-t"></b><button class="mf-tb" type="button" data-close aria-label="סגירה">${ic("x")}</button></header><div class="mf-modal-c"></div></div></div>
+        <div class="mf-modal"></div>
       </div>`;
       bindHead(app);
       const root = app.querySelector(".mf-mtg");
@@ -2539,7 +3084,7 @@ var binaAsk, binaTell;
       // the second pane: a bottom sheet on a phone, a pane beside the screen with a divider on a wide one
       const side = app.querySelector(".mf-side");
       sheet = MF.Sheet(side, { box: root, key: "sheet", handles: [side.querySelector(".mf-grab"), side.querySelector(".mf-tabs")], heights: sheetHeights,
-        onSnap: (s) => { if (stage) setTimeout(() => stage.relayout(), 240); side.querySelector(".mf-grab").setAttribute("aria-label", s === "full" ? "הקטנת הלוח" : "הגדלת הלוח"); } });
+        onSnap: (s) => { if (stage) setTimeout(() => stage.relayout(), 240); side.querySelector(".mf-grab").setAttribute("aria-label", s === "full" ? L("הקטנת הלוח", "Make the panel smaller") : L("הגדלת הלוח", "Make the panel larger")); } });
       offs.push(() => sheet && sheet.destroy());
       divider();
       placeTimeline();
@@ -2547,7 +3092,6 @@ var binaAsk, binaTell;
       app.querySelector(".mf-tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-group]"); if (b) showGroup(b.dataset.group); });
       app.querySelector(".mf-subnav").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) showTab(b.dataset.view, true); });
       app.querySelector("[data-upload]").onclick = () => { showTab("files", true); setTimeout(() => app.querySelector(".mf-drop input")?.click(), 50); };
-      app.querySelector(".mf-modal").addEventListener("click", (e) => { if (e.target.closest("[data-close]") || e.target.classList.contains("mf-modal")) closeModal(); });
       resizeTl();
       const want = where.view && ALL_VIEWS.includes(where.view) ? where.view : MF.store.get("tab", "tr");
       showTab(want === "tl" && !isPhone() ? "tr" : ALL_VIEWS.includes(want) ? want : "tr");
@@ -2661,7 +3205,7 @@ var binaAsk, binaTell;
           stage.seek(keep.t, { hash: false }); if (keep.playing) stage.play();
           showTab(keep.view);
           const lines = (M.turns || []).length;
-          MF.tell(n.state !== was.state ? `הפגישה עודכנה: ${MF.status(n).text}` : lines > keep.lines ? `התמלול הגיע — ${MF.num(lines)} שורות` : "הפגישה עודכנה", "ok");
+          MF.tell(n.state !== was.state ? `${L("הפגישה עודכנה:", "The meeting was updated:")} ${MF.status(n).text}` : lines > keep.lines ? L(`התמלול הגיע — ${MF.num(lines)} שורות`, `The transcript arrived — ${MF.count(lines, "line")}`) : L("הפגישה עודכנה", "The meeting was updated"), "ok");
           return;
         }
         paintStatus();
@@ -2678,28 +3222,38 @@ var binaAsk, binaTell;
         if (card) { card.scrollIntoView({ block: "center", behavior: "smooth" }); card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1600); }
       } else if (k === "frame" || k === "screen" || k === "parallel") {
         const f = k === "frame" ? x.f : (x.frames || [])[0];
-        const head = k === "parallel" ? `${x.who || ""} · ${x.label}` : k === "screen" ? x.label : `המסך ב-${fmt(x.t)}`;
+        const head = k === "parallel" ? `${x.who || ""} · ${x.label}` : k === "screen" ? x.label : `${L("המסך ב-", "The screen at ")}${fmt(x.t)}`;
         modal(head, `${f ? `<img class="mf-frame" src="${esc(MF.roomUrl(room, "frames/f/" + f))}" alt="">` : ""}${k !== "frame" && x.detail ? `<p dir="auto">${esc(x.detail)}</p>` : ""}<p class="muted small">${fmt(x.s ?? x.t)}${x.e > (x.s ?? x.t) ? "–" + fmt(x.e) : ""}</p>`);
       } else if (k === "topic") {
         showTab("ov", true);
         const n = app.querySelector(`.mf-topic[data-s="${x.s}"]`); if (n) { n.open = true; n.scrollIntoView({ block: "center", behavior: "smooth" }); }
       } else if (k === "turn" && !isPhone()) showTab("tr");
     }
-    function modal(title, html) {
-      const s = app.querySelector(".mf-modal"); s.querySelector(".mf-modal-t").textContent = title || ""; s.querySelector(".mf-modal-c").innerHTML = html; s.hidden = false;
-      s.querySelector("[data-close]").focus();
+    // a picture, a detail or a document over the meeting: the platform's one sheet (bina-sheet.js, DGO-3875). A document
+    // scrolls inside its own frame, so its sheet has one height: a drag down closes it, never leaves half a page
+    function modal(title, html, doc = false) {
+      const box = app.querySelector(".mf-modal");
+      box.innerHTML = `<div class="bs-scrim"><section class="bs" role="dialog" aria-modal="true" aria-labelledby="mf-modal-t" data-bs-open="full"${doc ? ' data-bs-detents=""' : ""}>
+        <header class="bs-head"><span class="bs-ic">${ic(doc ? "file-text" : "monitor")}</span><h2 class="bs-title" id="mf-modal-t">${esc(title || "")}</h2><button class="bs-x" type="button" data-bs-close aria-label="${L("סגירה", "Close")}">${ic("x")}</button></header>
+        <div class="bs-body mf-modal-c">${html}</div></section></div>`;
+      window.binaSheet.mount(box.firstElementChild, { onClose: closeModal });
     }
-    function closeModal() { const s = app.querySelector(".mf-modal"); if (s && !s.hidden) { s.hidden = true; s.querySelector(".mf-modal-c").innerHTML = ""; return true; } return false; }
+    function closeModal() {
+      const box = app.querySelector(".mf-modal");
+      if (!box || !box.firstElementChild) return false;
+      window.binaSheet.close(box);
+      return true;
+    }
     function openDoc(href) {
-      modal("מסמך", `<iframe class="mf-docframe" src="${esc(MF.roomUrl(room, href))}" title="מסמך"></iframe>`);
+      modal(L("מסמך", "Document"), `<iframe class="mf-docframe" src="${esc(MF.roomUrl(room, href))}" title="${L("מסמך", "Document")}"></iframe>`, true);
       const f = app.querySelector(".mf-docframe");
       f.addEventListener("load", () => {
         try {
-          const d = f.contentDocument; app.querySelector(".mf-modal-t").textContent = d.title || "מסמך";
+          const d = f.contentDocument; f.closest(".bs").querySelector(".bs-title").textContent = d.title || L("מסמך", "Document");
           d.addEventListener("click", (e) => {
             const a = e.target.closest("a[href]"); if (!a) return;
             const m = a.getAttribute("href").match(/#t=?(\d+(?:\.\d+)?)/);
-            if (m) { e.preventDefault(); stage.seek(+m[1]); if (isPhone()) closeModal(); MF.tell(`קופצים ל-${fmt(+m[1])}`, "ok", { ms: 1500 }); }
+            if (m) { e.preventDefault(); stage.seek(+m[1]); if (isPhone()) closeModal(); MF.tell(`${L("קופצים ל-", "Jumping to ")}${fmt(+m[1])}`, "ok", { ms: 1500 }); }
           });
         } catch (e) { /* another origin: its links stay its own */ }
       });
@@ -2714,17 +3268,21 @@ var binaAsk, binaTell;
       const tot = talk.reduce((n, x) => n + x[1], 0) || 1;
       const k = (kind) => countOf(kind);
       const marks = MF.itemsOf("mark", M, items);
-      const kp = [["משך", MF.fmtLen(M.meeting.duration)], ["שורות", MF.num(turns.length)], ["מילים", MF.num(words)], ["החלטות", MF.num(k("decision").length)], ["משימות", MF.num(k("task").length)], ["שאלות", MF.num(k("question").length)]];
+      // what the server says of the data; a meeting stored in Hebrew keeps its Hebrew facts off an English page
+      // (its own labels, build_flow.py and server.py, are said in English over what is not Hebrew: a summary)
+      const FACT = { "סיכום": "Summary", "מודל התמלול": "Transcription model", "מה יש כאן": "What is here", "הכתוביות": "The captions" };   /* @i18n-ok */
+      const facts = (M.meeting.facts || []).map(([a, b]) => [MF.plain(a, FACT[a]), MF.plain(b)]).filter(([a, b]) => a && b);
+      const kp = [[L("משך", "Length"), MF.fmtLen(M.meeting.duration)], [L("שורות", "Lines"), MF.num(turns.length)], [L("מילים", "Words"), MF.num(words)], [L("החלטות", "Decisions"), MF.num(k("decision").length)], [L("משימות", "Tasks"), MF.num(k("task").length)], [L("שאלות", "Questions"), MF.num(k("question").length)]];
       const sec = (title, n, body, open) => `<details class="mf-sec mf-fold"${open ? " open" : ""}><summary><h3>${title}</h3>${n != null ? `<span class="n">${MF.num(n)}</span>` : ""}${MF.ic("chevronD", "mf-caret")}</summary>${body}</details>`;
       p.innerHTML = `
         <div class="mf-strip">${kp.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join("")}</div>
-        ${people.length && !(people.length === 1 && people[0] === "?") ? `<section class="mf-sec"><h3>מי דיבר כמה</h3><div class="mf-talk">${talk.map(([w, s]) => `<div class="mf-talk-row"><span class="mf-talk-who">${MF.avatar(w, hue(w))}<bdi>${esc(w)}</bdi></span><span class="mf-talk-bar"><i style="--p:${(s / tot) * 100}%;--c:var(--${hue(w)})"></i></span><span class="mf-talk-n" dir="ltr">${Math.round((s / tot) * 100)}%</span></div>`).join("")}</div></section>` : ""}
-        ${(M.meeting.docs || []).length ? `<section class="mf-sec"><h3>מסמכים</h3>${M.meeting.docs.map((d) => `<button class="mf-file mf-doc" type="button" data-doc="${esc(d.href)}"><span class="mf-file-ic">${ic("file-text")}</span><div class="mf-file-b"><b dir="auto">${esc(d.title)}</b></div>${ic("chevronL", "mf-go")}</button>`).join("")}</section>` : ""}
-        ${(M.topics || []).length ? sec("נושאים לפי הסדר", M.topics.length, `<div class="mf-topics">${M.topics.map((x) => `<details class="mf-topic" data-s="${x.s}"><summary><button class="mf-t" type="button" data-seek="${x.s}"><time dir="ltr">${fmt(x.s)}</time></button><b${MF.dirAttr(x.title)}>${esc(x.title)}</b></summary><div class="mf-topic-b"${MF.dirAttr(x.body)}>${esc(x.body || "")}</div></details>`).join("")}</div>`, true) : (info.state === "first" ? `<div class="mf-empty">${ic("layers")}<p>הנושאים, ההחלטות והמשימות יופיעו כאן אחרי העיבוד המלא («קדימה»).</p></div>` : "")}
-        ${marks.length ? sec("רגעים שסומנו", marks.length, `<ol class="mf-mlist">${marks.map((v) => `<li><button class="mf-t" type="button" data-seek="${v.t}"><time dir="ltr">${fmt(v.t)}</time></button><b>${esc(MF.MARK[v.label] || "סימון")}</b>${v.text ? `<span dir="auto">${esc(v.text)}</span>` : ""}${v.by ? `<span class="muted small">${esc(v.by.name || v.by.username)}</span>` : ""}</li>`).join("")}</ol>`, true) : ""}
-        ${(M.likes || []).length ? sec("מה אהבו ומה דחו", M.likes.length, `<ul class="mf-plain">${M.likes.map((x) => `<li><button class="mf-t" type="button" data-seek="${x.t}"><time dir="ltr">${fmt(x.t)}</time></button><span class="mf-tag" data-tone="${x.kind === "rejected" ? "bad" : "ok"}">${x.kind === "rejected" ? "נדחה" : "אהבו"}</span><span${MF.dirAttr(x.text)}>${esc(x.text)}</span></li>`).join("")}</ul>`) : ""}
-        ${(M.insights || []).length ? sec("תובנות", M.insights.length, `<ul class="mf-plain">${M.insights.map((x) => `<li><button class="mf-t" type="button" data-seek="${x.t}"><time dir="ltr">${fmt(x.t)}</time></button>${x.kind ? `<span class="mf-tag">${esc(x.kind)}</span>` : ""}<span${MF.dirAttr(x.text)}>${esc(x.text)}</span></li>`).join("")}</ul>`) : ""}
-        ${(M.meeting.facts || []).length ? sec("על הנתונים", null, `<dl class="mf-facts col">${M.meeting.facts.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd dir="auto">${esc(b)}</dd></div>`).join("")}</dl>`) : ""}`;
+        ${people.length && !(people.length === 1 && people[0] === "?") ? `<section class="mf-sec"><h3>${L("מי דיבר כמה", "Who spoke how much")}</h3><div class="mf-talk">${talk.map(([w, s]) => `<div class="mf-talk-row"><span class="mf-talk-who">${MF.avatar(w, hue(w))}<bdi>${esc(w)}</bdi></span><span class="mf-talk-bar"><i style="--p:${(s / tot) * 100}%;--c:var(--${hue(w)})"></i></span><span class="mf-talk-n" dir="ltr">${Math.round((s / tot) * 100)}%</span></div>`).join("")}</div></section>` : ""}
+        ${(M.meeting.docs || []).length ? `<section class="mf-sec"><h3>${L("מסמכים", "Documents")}</h3>${M.meeting.docs.map((d) => `<button class="mf-file mf-doc" type="button" data-doc="${esc(d.href)}"><span class="mf-file-ic">${ic("file-text")}</span><div class="mf-file-b"><b dir="auto">${esc(d.title)}</b></div>${ic("chevronL", "mf-go")}</button>`).join("")}</section>` : ""}
+        ${(M.topics || []).length ? sec(L("נושאים לפי הסדר", "Topics in order"),M.topics.length, `<div class="mf-topics">${M.topics.map((x) => `<details class="mf-topic" data-s="${x.s}"><summary><button class="mf-t" type="button" data-seek="${x.s}"><time dir="ltr">${fmt(x.s)}</time></button><b${MF.dirAttr(x.title)}>${esc(x.title)}</b></summary><div class="mf-topic-b"${MF.dirAttr(x.body)}>${esc(x.body || "")}</div></details>`).join("")}</div>`, true) : (info.state === "first" ? `<div class="mf-empty">${ic("layers")}<p>${L("הנושאים, ההחלטות והמשימות יופיעו כאן אחרי העיבוד המלא («קדימה»).", "The topics, decisions and tasks appear here after full processing.")}</p></div>` : "")}
+        ${marks.length ? sec(L("רגעים שסומנו", "Marked moments"),marks.length, `<ol class="mf-mlist">${marks.map((v) => `<li><button class="mf-t" type="button" data-seek="${v.t}"><time dir="ltr">${fmt(v.t)}</time></button><b>${esc(MF.MARK[v.label] || L("סימון", "Mark"))}</b>${v.text ? `<span dir="auto">${esc(v.text)}</span>` : ""}${v.by ? `<span class="muted small">${esc(v.by.name || v.by.username)}</span>` : ""}</li>`).join("")}</ol>`, true) : ""}
+        ${(M.likes || []).length ? sec(L("מה אהבו ומה דחו", "What was liked and what was rejected"),M.likes.length, `<ul class="mf-plain">${M.likes.map((x) => `<li><button class="mf-t" type="button" data-seek="${x.t}"><time dir="ltr">${fmt(x.t)}</time></button><span class="mf-tag" data-tone="${x.kind === "rejected" ? "bad" : "ok"}">${x.kind === "rejected" ? L("נדחה", "Rejected") : L("אהבו", "Liked")}</span><span${MF.dirAttr(x.text)}>${esc(x.text)}</span></li>`).join("")}</ul>`) : ""}
+        ${(M.insights || []).length ? sec(L("תובנות", "Insights"),M.insights.length, `<ul class="mf-plain">${M.insights.map((x) => `<li><button class="mf-t" type="button" data-seek="${x.t}"><time dir="ltr">${fmt(x.t)}</time></button>${x.kind ? `<span class="mf-tag">${esc(x.kind)}</span>` : ""}<span${MF.dirAttr(x.text)}>${esc(x.text)}</span></li>`).join("")}</ul>`) : ""}
+        ${facts.length ? sec(L("על הנתונים", "About the data"), null, `<dl class="mf-facts col">${facts.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd dir="auto">${esc(b)}</dd></div>`).join("")}</dl>`) : ""}`;
       p.onclick = (e) => {
         const s = e.target.closest("[data-seek]"); if (s) { e.preventDefault(); stage.seek(+s.dataset.seek); return; }
         const d = e.target.closest("[data-doc]"); if (d) openDoc(d.dataset.doc);
@@ -2736,14 +3294,15 @@ var binaAsk, binaTell;
       const p = app.querySelector('[data-pane="hist"]'); if (!p) return;
       const ev = [];
       const tOf = (id) => (stage.turns.find((x) => x.id === id) || {}).s;
-      for (const vs of Object.values(versions)) for (const e of vs) ev.push({ at: e.at, who: e.by, what: `תיקן שורה`, detail: e.after, t: tOf(e.target) });
-      for (const e of Object.values(whoEdits)) ev.push({ at: e.at, who: e.by, what: "תיקן דובר", detail: `${e.before || "?"} ← ${e.after}`, t: tOf(e.target) });
-      for (const [k, v] of Object.entries(items)) if (v.at) ev.push({ at: v.at, who: v.by, what: `${({ approved: "אישר", rejected: "דחה", edited: "ערך", proposed: "פתח מחדש" })[v.state] || "הוסיף"} ${(MF.KIND[k.split(":")[0]] || {}).he || ""}`, detail: (v.fields && v.fields.text) || k.split(":")[1], t: v.fields && v.fields.t != null ? +v.fields.t : null, plane: v.plane });
-      for (const u of uploads) if (u.at) ev.push({ at: u.at, who: u.by, what: "הוסיף קובץ", detail: u.label || u.name });
+      for (const vs of Object.values(versions)) for (const e of vs) ev.push({ at: e.at, who: e.by, what: L("תיקן שורה", "corrected a line"), detail: e.after, t: tOf(e.target) });
+      for (const e of Object.values(whoEdits)) ev.push({ at: e.at, who: e.by, what: L("תיקן דובר", "corrected a speaker"), detail: `${e.before || "?"} ${L("←", "→")} ${e.after}`, t: tOf(e.target) });
+      for (const [k, v] of Object.entries(items)) if (v.at) ev.push({ at: v.at, who: v.by, what: L(`${({ approved: "אישר", rejected: "דחה", edited: "ערך", proposed: "פתח מחדש" })[v.state] || "הוסיף"} ${(MF.KIND[k.split(":")[0]] || {}).he || ""}`,
+        `${({ approved: "approved", rejected: "rejected", edited: "edited", proposed: "reopened" })[v.state] || "added"} · ${((MF.KIND[k.split(":")[0]] || {}).he || "").toLowerCase()}`), detail: (v.fields && v.fields.text) || k.split(":")[1], t: v.fields && v.fields.t != null ? +v.fields.t : null, plane: v.plane });
+      for (const u of uploads) if (u.at) ev.push({ at: u.at, who: u.by, what: L("הוסיף קובץ", "added a file"), detail: u.label || u.name });
       ev.sort((a, b) => b.at - a.at);
       p.innerHTML = `
-        <section class="mf-sec"><h3>שלבי העיבוד</h3>${stepsHtml(MF.status(info).steps)}</section>
-        <section class="mf-sec"><h3>מה נעשה בפגישה הזו</h3>${ev.length ? `<ol class="mf-activity">${ev.slice(0, 200).map((x) => `<li><span class="muted small">${esc(MF.ago(x.at))}</span><b><bdi>${esc((x.who && (x.who.name || x.who.username)) || "מישהו")}</bdi> ${esc(x.what)}</b>${x.t != null ? `<button class="mf-t" type="button" data-seek="${x.t}"><time dir="ltr">${fmt(x.t)}</time></button>` : ""}<span class="mf-act-d" dir="auto">${esc(String(x.detail || "").slice(0, 160))}</span>${x.plane && x.plane.url ? `<a href="${esc(x.plane.url)}" target="_blank" rel="noopener">${esc(x.plane.key || "Plane")}</a>` : ""}</li>`).join("")}</ol>` : '<p class="muted small">עוד אף אחד לא תיקן, אישר או הוסיף כאן דבר.</p>'}</section>`;
+        <section class="mf-sec"><h3>${L("שלבי העיבוד", "The processing steps")}</h3>${stepsHtml(MF.status(info).steps)}</section>
+        <section class="mf-sec"><h3>${L("מה נעשה בפגישה הזו", "What was done in this meeting")}</h3>${ev.length ? `<ol class="mf-activity">${ev.slice(0, 200).map((x) => `<li><span class="muted small">${esc(MF.ago(x.at))}</span><b><bdi>${esc(MF.byName(x.who) || L("מישהו", "Someone"))}</bdi> ${esc(x.what)}</b>${x.t != null ? `<button class="mf-t" type="button" data-seek="${x.t}"><time dir="ltr">${fmt(x.t)}</time></button>` : ""}<span class="mf-act-d" dir="auto">${esc(String(x.detail || "").slice(0, 160))}</span>${x.plane && x.plane.url ? `<a href="${esc(x.plane.url)}" target="_blank" rel="noopener">${esc(x.plane.key || "Plane")}</a>` : ""}</li>`).join("")}</ol>` : `<p class="muted small">${L("עוד אף אחד לא תיקן, אישר או הוסיף כאן דבר.", "Nobody has corrected, approved or added anything here yet.")}</p>`}</section>`;
       p.onclick = (e) => { const s = e.target.closest("[data-seek]"); if (s) stage.seek(+s.dataset.seek); };
     }
 
@@ -2751,8 +3310,9 @@ var binaAsk, binaTell;
     function keys() {
       on(window, "keydown", (e) => {
         // a field, a dialog and the confirmation keep their own Esc (cancel an edit, clear a search)
-        if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable], .bask, dialog")) return;
+        if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable], .bask, .bs, dialog")) return;
         if (e.key === "Escape") {
+          if (e.defaultPrevented) return;          // the sheet took it
           if (closeModal()) return;
           if (stepsOpen) { toggleSteps(false); return; }
           if (sheet && sheet.escape()) return;
@@ -2801,15 +3361,15 @@ var binaAsk, binaTell;
   const MF = window.MF;
 
   MF.Settings = function Settings(app) {
-    const { esc, ic } = MF;
+    const { esc, ic, L } = MF;
     let dead = false, doc = null, pick = null, saving = false;
-    document.title = "הגדרות · פגישות";
+    document.title = L("הגדרות · פגישות", "Settings · Meetings");
     app.innerHTML = `<div class="pg mf-settings">
       <header class="pg-head">
-        <div><h1>הגדרות</h1><div class="pg-sub">איך המשרד מתמלל את הפגישות שלו</div></div>
-        <div class="pg-actions"><a class="btn ghost sm" href="${esc(MF.url("flow/"))}" data-go>${ic("back")}<span>לפגישות</span></a></div>
+        <div><h1>${L("הגדרות", "Settings")}</h1><div class="pg-sub">${L("איך הלשכה מתמללת את הפגישות שלה", "How the DGO transcribes its meetings")}</div></div>
+        <div class="pg-actions"><a class="btn ghost sm" href="${esc(MF.url("flow/"))}" data-go>${ic("back")}<span>${L("לפגישות", "Meetings")}</span></a></div>
       </header>
-      <div class="mf-settings-body"><div class="mf-loading" role="status"><span class="mf-spin"></span><span>טוען…</span></div></div>
+      <div class="mf-settings-body"><div class="mf-loading" role="status"><span class="mf-spin"></span><span>${L("טוען…", "Loading…")}</span></div></div>
     </div>`;
     const body = app.querySelector(".mf-settings-body");
 
@@ -2822,7 +3382,7 @@ var binaAsk, binaTell;
     async function load() {
       try { doc = await MF.api("flow/api/settings"); }
       catch (e) {
-        body.innerHTML = `<div class="callout warn"><b>ההגדרות לא נטענו</b><p>${esc(e.message)}</p><button class="btn sm" type="button" data-retry>לנסות שוב</button></div>`;
+        body.innerHTML = `<div class="callout warn"><b>${L("ההגדרות לא נטענו", "The settings didn't load")}</b><p>${esc(e.message)}</p><button class="btn sm" type="button" data-retry>${L("לנסות שוב", "Try again")}</button></div>`;
         body.querySelector("[data-retry]").onclick = load; return;
       }
       if (dead) return;
@@ -2840,27 +3400,30 @@ var binaAsk, binaTell;
 
     function render() {
       const t = doc.transcription || {};
-      const firstOpts = langs().map((l) => [l.code, esc(l.he), `${l.name} · ${MODEL[l.model] || l.model}`]);
-      const secOpts = [["", "בלי", "רק השפה הראשונה"]].concat(seconds(pick.first).map((l) => [l.code, esc(l.he), `${l.name} · ${MODEL[l.model] || l.model}`]));
+      // a language's name in the page's language (the server sends both), and the other thing worth knowing beside it
+      const called = (l) => L(l.he, l.name), about = (l) => (called(l) === l.name ? "" : `${l.name} · `) + (MODEL[l.model] || l.model);
+      const firstOpts = langs().map((l) => [l.code, esc(called(l)), about(l)]);
+      const secOpts = [["", L("בלי", "None"), L("רק השפה הראשונה", "The first language only")]].concat(seconds(pick.first).map((l) => [l.code, esc(called(l)), about(l)]));
       if (pick.second && !secOpts.some(([v]) => v === pick.second)) pick.second = "";
       const order = [pick.first, pick.second].filter(Boolean).map(lang);
-      const by = t.source === "stored" ? `נבחר${t.by ? ` על ידי ${esc(t.by)}` : ""}${t.at ? ` · ${esc(MF.ago(t.at))}` : ""}`
-        : t.source === "office" ? "ברירת המחדל של המשרד — עוד לא נבחר כאן" : "ברירת המחדל של המערכת — עוד לא נבחר כאן";
+      const by = t.source === "stored" ? `${L("נבחר", "Chosen")}${t.by ? ` ${L("על ידי", "by")} ${esc(t.by)}` : ""}${t.at ? ` · ${esc(MF.ago(t.at))}` : ""}`
+        : t.source === "office" ? L("ברירת המחדל של הלשכה — עוד לא נבחר כאן", "The DGO's default — nothing chosen here yet") : L("ברירת המחדל של המערכת — עוד לא נבחר כאן", "The system's default — nothing chosen here yet");
       const now = (t.passes || []).map((p) => p.code).join(",");
       const changed = order.map((l) => l.code).join(",") !== now || pick.captions !== t.captions;
       body.innerHTML = `
-        ${t.store !== "ok" ? `<div class="callout warn"><b>האחסון של הפגישות לא ענה</b><p>מוצגת ההגדרה שהמשרד עובד לפיה עכשיו; אפשר לשמור כשהוא יענה.</p></div>` : ""}
+        ${t.store !== "ok" ? `<div class="callout warn"><b>${L("האחסון של הפגישות לא ענה", "The meetings' storage did not answer")}</b><p>${L("מוצגת ההגדרה שהלשכה עובדת לפיה עכשיו; אפשר לשמור כשהוא יענה.", "This is the setting the DGO works by now; you can save once it answers.")}</p></div>` : ""}
         <form class="pg-card mf-set" novalidate>
-          <h2>תמלול ההקלטות</h2>
-          <p class="muted small">כל פגישה מוקלטת מתומללת כאן במשרד, בלי לשלוח את הקול החוצה ובלי לתרגם. השפה הראשונה היא התמלול של הפגישה: הפריט שלה ב-Plane מחכה לה ומציג אותה ראשונה, ודף הפגישה בנוי ממנה. השפה השנייה מתומללת אחריה ומצטרפת לאותו פריט.</p>
-          ${seg("first", "שפה ראשונה", firstOpts, pick.first)}
-          ${seg("second", "שפה שנייה", secOpts, pick.second)}
-          ${seg("captions", "כתוביות חיות", [["primary", "בשפה הראשונה", "הכתוביות בזמן הפגישה, בשפה הראשונה"], ["auto", "כפי שנאמר", "כל קטע של 30 שניות בשפה שזוהתה בו"]], pick.captions)}
-          <ol class="mf-set-order" aria-label="סדר התמלול">${order.map((l, i) => `<li><span class="n">${i + 1}</span><b>${esc(l.he)}</b><span class="muted small" dir="ltr">${esc(l.name)} · ${esc(MODEL[l.model] || l.model)}</span>${i === 0 ? '<span class="mf-tag">התמלול של הפגישה</span>' : ""}</li>`).join("")}</ol>
-          <p class="muted small">חל על הקלטות חדשות. הקלטות שכבר תומללו נשארות כמו שהן.</p>
+          <h2>${L("תמלול ההקלטות", "Transcribing the recordings")}</h2>
+          <p class="muted small">${L("כל פגישה מוקלטת מתומללת כאן בלשכה, בלי לשלוח את הקול החוצה ובלי לתרגם. השפה הראשונה היא התמלול של הפגישה: הפריט שלה ב-Plane מחכה לה ומציג אותה ראשונה, ודף הפגישה בנוי ממנה. השפה השנייה מתומללת אחריה ומצטרפת לאותו פריט.",
+            "Every recorded meeting is transcribed here in the DGO, without sending the sound out and without translating. The first language is the meeting's transcript: its Plane item waits for it and shows it first, and the meeting's page is built from it. The second language is transcribed after it and joins the same item.")}</p>
+          ${seg("first", L("שפה ראשונה", "First language"), firstOpts, pick.first)}
+          ${seg("second", L("שפה שנייה", "Second language"), secOpts, pick.second)}
+          ${seg("captions", L("כתוביות חיות", "Live captions"), [["primary", L("בשפה הראשונה", "In the first language"), L("הכתוביות בזמן הפגישה, בשפה הראשונה", "The captions during the meeting, in the first language")], ["auto", L("כפי שנאמר", "As spoken"), L("כל קטע של 30 שניות בשפה שזוהתה בו", "Every 30-second piece in the language heard in it")]], pick.captions)}
+          <ol class="mf-set-order" aria-label="${L("סדר התמלול", "The order of transcription")}">${order.map((l, i) => `<li><span class="n">${i + 1}</span><b>${esc(called(l))}</b><span class="muted small" dir="ltr">${esc(about(l))}</span>${i === 0 ? `<span class="mf-tag">${L("התמלול של הפגישה", "The meeting's transcript")}</span>` : ""}</li>`).join("")}</ol>
+          <p class="muted small">${L("חל על הקלטות חדשות. הקלטות שכבר תומללו נשארות כמו שהן.", "Applies to new recordings. Those already transcribed stay as they are.")}</p>
           <footer class="mf-set-foot">
-            <button class="btn" type="submit"${changed && !saving && t.store === "ok" ? "" : " disabled"}>${saving ? "שומר…" : "שמירה"}</button>
-            ${order.length === 2 ? `<button class="btn ghost" type="button" data-swap title="השפה השנייה תהיה הראשונה">${ic("refresh")}<span>החלפת הסדר</span></button>` : ""}
+            <button class="btn" type="submit"${changed && !saving && t.store === "ok" ? "" : " disabled"}>${saving ? L("שומר…", "Saving…") : L("שמירה", "Save")}</button>
+            ${order.length === 2 ? `<button class="btn ghost" type="button" data-swap title="${L("השפה השנייה תהיה הראשונה", "The second language becomes the first")}">${ic("refresh")}<span>${L("החלפת הסדר", "Swap the order")}</span></button>` : ""}
             <output class="muted small" aria-live="polite">${by}</output>
           </footer>
         </form>`;
@@ -2877,9 +3440,9 @@ var binaAsk, binaTell;
       saving = true; render();
       try {
         doc = await MF.api("flow/api/settings", { method: "POST", body: { transcription: { passes: [pick.first, pick.second].filter(Boolean), captions: pick.captions } } });
-        MF.tell("ההגדרות נשמרו — הקלטות חדשות יתומללו כך", "ok");
+        MF.tell(L("ההגדרות נשמרו — הקלטות חדשות יתומללו כך", "Settings saved — new recordings will be transcribed this way"), "ok");
       } catch (err) {
-        MF.tell(err.message || "ההגדרות לא נשמרו", "bad");
+        MF.tell(err.message || L("ההגדרות לא נשמרו", "The settings were not saved"), "bad");
       }
       saving = false;
       if (!dead) load();
@@ -2914,27 +3477,27 @@ var binaAsk, binaTell;
   const MF = window.MF;
 
   MF.Home = function Home(app, where) {
-    const { esc, ic, fmt } = MF;
+    const { esc, ic, fmt, L } = MF;
     const timers = [];
     let dead = false, data = null, inbox = null, view = ["meetings", "tasks", "decisions"].includes(where.view) ? where.view : "meetings";
     // waitBy: what waits for approval, per meeting, from the inbox; inboxWhole: the inbox answered, and in full (all=1
     // stops at 2,000) — otherwise a row says the meeting index's own count (counts.proposed), as it did before
     let hue = MF.people({}), waitBy = {}, inboxWhole = false;
-    document.title = "פגישות";
+    document.title = L("פגישות", "Meetings");
 
     app.innerHTML = `<div class="pg mf-home">
       <header class="pg-head">
-        <div><h1>פגישות</h1><div class="pg-sub">כל פגישה במקום אחד — מההקלטה, דרך כל מילה, ועד ההחלטות והמשימות</div></div>
-        <div class="pg-actions"><a class="btn ghost sm" href="${esc(MF.url("flow/?v=settings"))}" data-go title="שפות התמלול וסדרן">${ic("settings")}<span>הגדרות</span></a></div>
+        <div><h1>${L("פגישות", "Meetings")}</h1><div class="pg-sub">${L("כל פגישה במקום אחד — מההקלטה, דרך כל מילה, ועד ההחלטות והמשימות", "Every meeting in one place — from the recording, through every word, to the decisions and tasks")}</div></div>
+        <div class="pg-actions"><a class="btn ghost sm" href="${esc(MF.url("flow/?v=settings"))}" data-go title="${L("שפות התמלול וסדרן", "The transcription languages and their order")}">${ic("settings")}<span>${L("הגדרות", "Settings")}</span></a></div>
       </header>
       <form class="mf-newmeet" data-room-form novalidate>
-        <label class="mf-newmeet-l" for="mf-room-name">${ic("video")}<b>פגישה חדשה</b><span class="muted small">בשם שרואים כאן — אפשר לשנות לפני הפתיחה</span></label>
-        <div class="mf-newmeet-row"><input id="mf-room-name" name="room" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="mf-room-err"><button class="btn" type="submit" title="פתיחת הפגישה בשם הזה, כמארח, בחלון חדש">${ic("video")}<span>פתיחה</span></button><button class="btn ghost" type="button" data-prep title="הדף של הפגישה הזו לפני שהיא מתחילה: הקישור לאורחים, ומה שנשאר פתוח מהפגישה הקודמת בסדרה">${ic("calendar")}<span>הכנה</span></button></div>
-        <div class="mf-newmeet-pick" role="group" aria-label="שם לפגישה"></div>
+        <label class="mf-newmeet-l" for="mf-room-name">${ic("video")}<b>${L("פגישה חדשה", "New meeting")}</b><span class="muted small">${L("בשם שרואים כאן — אפשר לשנות לפני הפתיחה", "Under the name shown here — change it before you open")}</span></label>
+        <div class="mf-newmeet-row"><input id="mf-room-name" name="room" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="mf-room-err"><button class="btn" type="submit" title="${L("פתיחת הפגישה בשם הזה, כמארח, בחלון חדש", "Open the meeting under this name, as its host, in a new window")}">${ic("video")}<span>${L("פתיחה", "Open")}</span></button><button class="btn ghost" type="button" data-prep title="${L("הדף של הפגישה הזו לפני שהיא מתחילה: הקישור לאורחים, ומה שנשאר פתוח מהפגישה הקודמת בסדרה", "This meeting's page before it starts: the link for guests, and what the previous meeting of the series left open")}">${ic("calendar")}<span>${L("הכנה", "Prepare")}</span></button></div>
+        <div class="mf-newmeet-pick" role="group" aria-label="${L("שם לפגישה", "A name for the meeting")}"></div>
         <output id="mf-room-err" class="mf-room-err" aria-live="polite"></output>
       </form>
-      <label class="mf-bigsearch"><span class="mf-vh">חיפוש בכל הפגישות</span>${ic("search")}<input type="search" placeholder="חיפוש בכל הפגישות — מילה, שם, החלטה, משימה" autocomplete="off" enterkeyhint="search" value="${esc(where.q)}"><output class="muted small" aria-live="polite"></output></label>
-      <div class="mf-home-body"><div class="mf-loading" role="status"><span class="mf-spin"></span><span>טוען…</span></div></div>
+      <label class="mf-bigsearch"><span class="mf-vh">${L("חיפוש בכל הפגישות", "Search all meetings")}</span>${ic("search")}<input type="search" placeholder="${L("חיפוש בכל הפגישות — מילה, שם, החלטה, משימה", "Search all meetings — a word, a name, a decision, a task")}" autocomplete="off" enterkeyhint="search" value="${esc(where.q)}"><output class="muted small" aria-live="polite"></output></label>
+      <div class="mf-home-body"><div class="mf-loading" role="status"><span class="mf-spin"></span><span>${L("טוען…", "Loading…")}</span></div></div>
     </div>`;
     const body = app.querySelector(".mf-home-body"), input = app.querySelector(".mf-bigsearch input"), out = app.querySelector(".mf-bigsearch output");
     // «פגישה חדשה» (DGO-1632, the owner 2026-11-09: «הפגישה החדשה הוא ממציא לבד … זה מבלבל מאוד»): ONE way in, with
@@ -2964,8 +3527,8 @@ var binaAsk, binaTell;
     });
     function pickDraw() {
       const v = roomIn.value.trim().toLowerCase();
-      roomForm.querySelector(".mf-newmeet-pick").innerHTML = (picks.length ? `<span class="muted small">הבאה בסדרה:</span>${picks.map((x) => `<button type="button" class="mf-chip" data-name="${esc(x.room)}" aria-pressed="${x.room === v}" title="${esc(`אחרי ${x.last.title || x.last.room}`)}"><bdi dir="ltr">${esc(x.room)}</bdi>${x.open ? `<span class="n wait" title="משימות פתוחות מהפגישה הקודמת">${MF.num(x.open)}</span>` : ""}</button>`).join("")}` : "")
-        + `<button type="button" class="mf-chip quiet" data-name="*" title="שם חדש שאיש לא ינחש">${ic("plus")}שם חדש</button>`;
+      roomForm.querySelector(".mf-newmeet-pick").innerHTML = (picks.length ? `<span class="muted small">${L("הבאה בסדרה:", "Next in the series:")}</span>${picks.map((x) => `<button type="button" class="mf-chip" data-name="${esc(x.room)}" aria-pressed="${x.room === v}" title="${esc(`${L("אחרי", "After")} ${x.last.title || x.last.room}`)}"><bdi dir="ltr">${esc(x.room)}</bdi>${x.open ? `<span class="n wait" title="${L("משימות פתוחות מהפגישה הקודמת", "Open tasks from the previous meeting")}">${MF.num(x.open)}</span>` : ""}</button>`).join("")}` : "")
+        + `<button type="button" class="mf-chip quiet" data-name="*" title="${L("שם חדש שאיש לא ינחש", "A new name nobody will guess")}">${ic("plus")}${L("שם חדש", "New name")}</button>`;
     }
     // the series' next rooms, from the meetings: the chips, and the field's default until the person chooses (msg 2857)
     function suggest(next) {
@@ -2977,7 +3540,7 @@ var binaAsk, binaTell;
     // the name as Jitsi takes it, or null with the reason said beside the field
     function roomName() {
       const name = roomIn.value.normalize("NFKC").trim().toLowerCase();
-      const bad = !name ? "כתבו שם לחדר" : name.length > 200 || /[\/?&:"'%#\s]/.test(name) ? "בלי רווחים ובלי / ? & : \" ' % #" : "";
+      const bad = !name ? L("כתבו שם לחדר", "Write a name for the room") : name.length > 200 || /[\/?&:"'%#\s]/.test(name) ? L("בלי רווחים ובלי / ? & : \" ' % #", "No spaces, and none of / ? & : \" ' % #") : "";
       roomErr.textContent = bad;
       if (bad) { roomIn.setAttribute("aria-invalid", "true"); roomIn.focus(); return null; }
       roomIn.removeAttribute("aria-invalid"); return name;
@@ -2991,7 +3554,7 @@ var binaAsk, binaTell;
     // a meeting's page takes a narrower name than Jitsi (server.py FLOW_ROOM_RE): Latin letters, digits and . _ -
     roomForm.querySelector("[data-prep]").addEventListener("click", () => {
       const name = roomName(); if (!name) return;
-      if (!/^[a-z0-9][a-z0-9._-]{0,62}$/.test(name)) { roomErr.textContent = "לדף ההכנה: אותיות באנגלית, ספרות ו־. _ - בלבד, עד 63 תווים"; roomIn.setAttribute("aria-invalid", "true"); return; }
+      if (!/^[a-z0-9][a-z0-9._-]{0,62}$/.test(name)) { roomErr.textContent = L("לדף ההכנה: אותיות באנגלית, ספרות ו־. _ - בלבד, עד 63 תווים", "For the preparation page: only English letters, digits and . _ -, up to 63 characters"); roomIn.setAttribute("aria-invalid", "true"); return; }
       MF.go(MF.roomUrl(name));
     });
 
@@ -3002,7 +3565,7 @@ var binaAsk, binaTell;
         data = m || { meetings: [], live: [] }; inbox = (i && i.items) || [];
         inboxWhole = !!i && inbox.length < 2000;
       } catch (e) {
-        body.innerHTML = `<div class="callout warn"><b>הפגישות לא נטענו</b><p>${esc(e.message)}</p><button class="btn sm" type="button" data-retry>לנסות שוב</button></div>`;
+        body.innerHTML = `<div class="callout warn"><b>${L("הפגישות לא נטענו", "The meetings didn't load")}</b><p>${esc(e.message)}</p><button class="btn sm" type="button" data-retry>${L("לנסות שוב", "Try again")}</button></div>`;
         body.querySelector("[data-retry]").onclick = load; return;
       }
       if (dead) return;
@@ -3031,23 +3594,23 @@ var binaAsk, binaTell;
       suggest(next);
       const days = [];
       for (const m of ms) { const d = MF.day(m.start_ts || m.started, data.now); const g = days.find((x) => x.d === d); g ? g.rows.push(m) : days.push({ d, rows: [m] }); }
-      const seg = [["meetings", "פגישות", ms.length], ["tasks", "משימות", inbox.filter((r) => r.kind === "task").length], ["decisions", "החלטות", inbox.filter((r) => r.kind === "decision").length]];
+      const seg = [["meetings", L("פגישות", "Meetings"), ms.length], ["tasks", L("משימות", "Tasks"), inbox.filter((r) => r.kind === "task").length], ["decisions", L("החלטות", "Decisions"), inbox.filter((r) => r.kind === "decision").length]];
       body.innerHTML = `
-        ${live.length ? `<section class="mf-home-sec"><h2 class="mf-h2"><i class="mf-pulse"></i>עכשיו בשידור</h2><div class="mf-cards live">${live.map((l) => `
+        ${live.length ? `<section class="mf-home-sec"><h2 class="mf-h2"><i class="mf-pulse"></i>${L("עכשיו בשידור", "Live now")}</h2><div class="mf-cards live">${live.map((l) => `
           <article class="mf-card mf-livecard"><div class="mf-livecard-h">${MF.statePill("live")}<b dir="auto">${esc((byRoom[l.key || l.room] || {}).title || l.room)}</b></div>
-            <p class="muted small">${l.since ? `התחילה ${esc(MF.ago(l.since))}` : ""}${l.people ? ` · ${MF.num(l.people)} משתתפים` : ""}${l.recording === "on" ? " · מוקלטת" : ""}</p>
+            <p class="muted small">${l.since ? `${L("התחילה", "Started")} ${esc(MF.ago(l.since))}` : ""}${l.people ? ` · ${L(`${MF.num(l.people)} משתתפים`, MF.count(l.people, "participant"))}` : ""}${l.recording === "on" ? L(" · מוקלטת", " · recording") : ""}</p>
             ${(l.names || []).length ? `<div class="mf-people">${l.names.slice(0, 8).map((n) => MF.avatar(n, hue(n))).join("")}<span class="mf-people-n">${esc(l.names.slice(0, 3).join(", "))}</span></div>` : ""}
-            <footer><a class="btn sm" href="${esc(MF.url("r/" + encodeURIComponent(l.room)))}" target="_blank" rel="noopener" data-call>${ic("video")}<span>הצטרפות</span></a><a class="btn sm ghost" href="${esc(MF.roomUrl(l.key || l.room))}" data-go>${ic("eye")}<span>צפייה חיה</span></a></footer></article>`).join("")}</div></section>` : ""}
+            <footer><a class="btn sm" href="${esc(MF.url("r/" + encodeURIComponent(l.room)))}" target="_blank" rel="noopener" data-call>${ic("video")}<span>${L("הצטרפות", "Join")}</span></a><a class="btn sm ghost" href="${esc(MF.roomUrl(l.key || l.room))}" data-go>${ic("eye")}<span>${L("צפייה חיה", "Watch live")}</span></a></footer></article>`).join("")}</div></section>` : ""}
         <section class="mf-home-sec">
-          <div class="mf-seg mf-homeseg" role="tablist" aria-label="תצוגה">${seg.map(([k, h, n]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${view === k}">${h}<span class="n">${MF.num(n)}</span></button>`).join("")}</div>
+          <div class="mf-seg mf-homeseg" role="tablist" aria-label="${L("תצוגה", "View")}">${seg.map(([k, h, n]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${view === k}">${h}<span class="n">${MF.num(n)}</span></button>`).join("")}</div>
           <div class="mf-home-view"></div>
         </section>
-        ${waiting.length && view === "meetings" ? `<section class="mf-home-sec mf-waitsec"><h2 class="mf-h2">${ic("inbox")}ממתין לאישור<span class="n wait">${MF.num(waiting.length)}</span></h2>
+        ${waiting.length && view === "meetings" ? `<section class="mf-home-sec mf-waitsec"><h2 class="mf-h2">${ic("inbox")}${L("ממתין לאישור", "Waiting for approval")}<span class="n wait">${MF.num(waiting.length)}</span></h2>
           <div class="mf-items mf-inbox">${waiting.slice(0, 3).map((r) => card(r, byRoom)).join("")}</div>
-          ${waiting.length > 3 ? `<button class="btn sm ghost" type="button" data-view="${waiting.some((r) => r.kind === "task") ? "tasks" : "decisions"}">לכל ${MF.num(waiting.length)} הממתינים</button>` : ""}</section>` : ""}`;
+          ${waiting.length > 3 ? `<button class="btn sm ghost" type="button" data-view="${waiting.some((r) => r.kind === "task") ? "tasks" : "decisions"}">${L(`לכל ${MF.num(waiting.length)} הממתינים`, `All ${MF.num(waiting.length)} waiting`)}</button>` : ""}</section>` : ""}`;
       const v = body.querySelector(".mf-home-view");
       if (view === "meetings") v.innerHTML = days.length ? days.map((g) => `<div class="mf-day"><h3 class="mf-day-h">${esc(g.d)}</h3><div class="mf-rows">${g.rows.map(row).join("")}</div></div>`).join("")
-        : `<div class="mf-empty big">${ic("video")}<p><b>עוד אין פגישות.</b> פגישה שמוקלטת מופיעה כאן מעצמה — בשידור בזמן שהיא מתקיימת, ואחריה עם ההקלטה והתמלול.</p><button class="btn" type="button" data-first title="פתיחת הפגישה בשם שבכרטיס «פגישה חדשה», כמארח, בחלון חדש">${ic("plus")}<span>פגישה ראשונה</span></button></div>`;
+        : `<div class="mf-empty big">${ic("video")}<p><b>${L("עוד אין פגישות.", "No meetings yet.")}</b> ${L("פגישה שמוקלטת מופיעה כאן מעצמה — בשידור בזמן שהיא מתקיימת, ואחריה עם ההקלטה והתמלול.", "A recorded meeting appears here by itself — live while it is on, and afterwards with its recording and transcript.")}</p><button class="btn" type="button" data-first title="${L("פתיחת הפגישה בשם שבכרטיס «פגישה חדשה», כמארח, בחלון חדש", "Open the meeting under the name in the New meeting card, as its host, in a new window")}">${ic("plus")}<span>${L("פגישה ראשונה", "First meeting")}</span></button></div>`;
       else work(v, view === "tasks" ? "task" : "decision", byRoom);
     }
     function row(m) {
@@ -3057,7 +3620,7 @@ var binaAsk, binaTell;
         <span class="mf-row-time" dir="ltr">${esc(MF.clock(m.start_ts || m.started))}</span>
         <span class="mf-row-main"><b dir="auto">${esc(m.title || m.room)}</b>
           <span class="mf-row-meta">${m.length_min ? `<span>${esc(MF.fmtLen(m.length_min * 60))}</span>` : ""}${(m.people || []).length ? `<span class="mf-people sm">${m.people.slice(0, 4).map((p) => MF.avatar(p, hue(p))).join("")}<span class="mf-people-n">${esc(m.people.slice(0, 3).join(", "))}</span></span>` : ""}${(m.tags || []).filter((t) => t[1] === "bad").map((t) => `<span class="mf-tag" data-tone="bad">${esc(t[0])}</span>`).join("")}</span></span>
-        <span class="mf-row-counts">${c.decisions ? `<span title="החלטות">${ic("flag")}${MF.num(c.decisions)}</span>` : ""}${c.tasks ? `<span title="משימות">${ic("task")}${MF.num(c.tasks)}</span>` : ""}${(inboxWhole ? waitBy[m.room] : c.proposed) ? `<span class="wait" title="ממתינים לאישור">${MF.num(inboxWhole ? waitBy[m.room] : c.proposed)} ממתינים</span>` : ""}</span>
+        <span class="mf-row-counts">${c.decisions ? `<span title="${L("החלטות", "Decisions")}">${ic("flag")}${MF.num(c.decisions)}</span>` : ""}${c.tasks ? `<span title="${L("משימות", "Tasks")}">${ic("task")}${MF.num(c.tasks)}</span>` : ""}${(inboxWhole ? waitBy[m.room] : c.proposed) ? `<span class="wait" title="${L("ממתינים לאישור", "Waiting for approval")}">${MF.num(inboxWhole ? waitBy[m.room] : c.proposed)} ${L("ממתינים", "waiting")}</span>` : ""}</span>
         <span class="mf-state" data-tone="${esc(st.tone || "muted")}" title="${esc(st.hint || "")}">${st.tone === "live" ? '<i class="mf-pulse"></i>' : ""}${esc(st.he || m.state)}</span>
         ${ic("chevronL", "mf-go")}
       </a>`;
@@ -3075,8 +3638,8 @@ var binaAsk, binaTell;
         const rows = inbox.filter((r) => r.kind === kind);
         const n = (s) => rows.filter((r) => (s === "all" ? true : (r.state === "edited" ? "proposed" : r.state) === s)).length;
         const shown = rows.filter((r) => f === "all" || (r.state === "edited" ? "proposed" : r.state) === f);
-        v.innerHTML = `<div class="mf-work-bar"><div class="mf-seg sm" role="tablist">${[["proposed", "ממתין"], ["approved", "אושרו"], ["rejected", "נדחו"], ["all", "הכול"]].map(([s, h]) => `<button type="button" role="tab" data-hf="${s}" aria-selected="${f === s}">${h}<span class="n">${MF.num(n(s))}</span></button>`).join("")}</div></div>
-          <div class="mf-items">${shown.slice(0, 300).map((r) => card(r, byRoom)).join("") || `<div class="mf-empty">${ic(kind === "task" ? "task" : "flag")}<p>${rows.length ? "אין פריטים במצב הזה." : kind === "task" ? "עוד אין משימות מפגישות." : "עוד אין החלטות מפגישות."}</p></div>`}</div>`;
+        v.innerHTML = `<div class="mf-work-bar"><div class="mf-seg sm" role="tablist">${[["proposed", L("ממתין", "Waiting")], ["approved", L("אושרו", "Approved")], ["rejected", L("נדחו", "Rejected")], ["all", L("הכול", "All")]].map(([s, h]) => `<button type="button" role="tab" data-hf="${s}" aria-selected="${f === s}">${h}<span class="n">${MF.num(n(s))}</span></button>`).join("")}</div></div>
+          <div class="mf-items">${shown.slice(0, 300).map((r) => card(r, byRoom)).join("") || `<div class="mf-empty">${ic(kind === "task" ? "task" : "flag")}<p>${rows.length ? L("אין פריטים במצב הזה.", "Nothing in this state.") : kind === "task" ? L("עוד אין משימות מפגישות.", "No tasks from meetings yet.") : L("עוד אין החלטות מפגישות.", "No decisions from meetings yet.")}</p></div>`}</div>`;
       };
       v.onclick = (e) => { const b = e.target.closest("[data-hf]"); if (b) { f = b.dataset.hf; MF.store.set("hw:" + kind, f); draw(); } };
       draw();
@@ -3102,21 +3665,21 @@ var binaAsk, binaTell;
       MF.setQuery("q", q);
       if (q.length < 2) { out.textContent = ""; if (data) render(); return; }
       if (ctl) ctl.abort(); ctl = new AbortController();
-      out.textContent = "מחפש…";
+      out.textContent = L("מחפש…", "Searching…");
       let r;
       try { r = await MF.api("flow/api/search?q=" + encodeURIComponent(q), { signal: ctl.signal }); } catch (e) { if (e.name === "AbortError") return; out.textContent = e.message; return; }
       const hits = (r && r.hits) || [];
-      out.textContent = hits.length ? `${MF.num(r.total || hits.length)} תוצאות` : "לא נמצא";
+      out.textContent = hits.length ? L(`${MF.num(r.total || hits.length)} תוצאות`, MF.count(r.total || hits.length, "result")) : L("לא נמצא", "Nothing found");
       const groups = [];
       for (const h of hits) { const g = groups.find((x) => x.room === h.room); g ? g.hits.push(h) : groups.push({ room: h.room, title: h.title, hits: [h] }); }
-      const KH = { line: "נאמר", decision: "החלטה", task: "משימה", question: "שאלה" };
+      const KH = { line: L("נאמר", "Said"), decision: L("החלטה", "Decision"), task: L("משימה", "Task"), question: L("שאלה", "Question") };
       const words = MF.norm(q).split(/\s+/).filter(Boolean);
       const mark = (s) => { let h = esc(s); for (const w of words) { const n = MF.norm(h); if (n.length !== h.length) continue; let o = "", from = 0, at; while ((at = n.indexOf(w, from)) >= 0) { o += h.slice(from, at) + "<mark>" + h.slice(at, at + w.length) + "</mark>"; from = at + w.length; } h = o + h.slice(from); } return h; };
       body.innerHTML = groups.length ? groups.map((g) => `<section class="mf-home-sec mf-hits"><h2 class="mf-h2"><a href="${esc(MF.roomUrl(g.room))}" data-go>${esc(g.title || g.room)}</a><span class="n">${MF.num(g.hits.length)}</span></h2>
         <ol class="mf-hitlist">${g.hits.slice(0, 40).map((h) => `<li><a href="${esc(MF.roomUrl(h.room) + (h.kind === "line" ? "?q=" + encodeURIComponent(q) : "?v=" + h.kind) + "#t" + Math.floor(h.t || 0))}" data-go>
           <time dir="ltr">${fmt(h.t || 0)}</time><span class="mf-tag">${KH[h.kind] || h.kind}</span>${h.who ? `<b class="mf-who" data-hue="${esc(hue(h.who))}"><bdi>${esc(h.who)}</bdi></b>` : ""}<span class="mf-hit-tx"${MF.dirAttr(h.text)}>${mark(h.text)}</span></a></li>`).join("")}</ol>
-        ${g.hits.length > 40 ? `<p class="muted small">ועוד ${MF.num(g.hits.length - 40)} בפגישה הזו — חפשו בתוכה.</p>` : ""}</section>`).join("")
-        : `<div class="mf-empty big">${ic("search")}<p>לא נמצא «${esc(q)}» באף פגישה.</p></div>`;
+        ${g.hits.length > 40 ? `<p class="muted small">${L(`ועוד ${MF.num(g.hits.length - 40)} בפגישה הזו — חפשו בתוכה.`, `And ${MF.num(g.hits.length - 40)} more in this meeting — search inside it.`)}</p>` : ""}</section>`).join("")
+        : `<div class="mf-empty big">${ic("search")}<p>${L(`לא נמצא «${esc(q)}» באף פגישה.`, `No meeting has “${esc(q)}”.`)}</p></div>`;
     }
     input.addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(search, 250); });
     input.addEventListener("keydown", (e) => { if (e.key === "Escape") { input.value = ""; search(); } });

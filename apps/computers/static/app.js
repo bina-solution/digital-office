@@ -345,7 +345,7 @@ const ACTS = {
   exec: { he: L("הרצת פקודה", "Run a command"), tip: L("הרצת פקודה במחשב הזה ב־SSH", "Run a command on this computer over SSH") },
   // the terminal screen, served by this app (DGO-1800): a live shell on this machine, as the person who opened it
   term: { he: L("טרמינל", "Terminal"), tip: L("שורת פקודה חיה על המחשב הזה — נפתחת במסך הטרמינל", "A live command line on this computer — opens in the terminal screen"), d: "M4 6l5 6-5 6M12 18h7" },
-  auth: { he: L("אישור המפתח", "Approve the key"), tip: L("הפקודה שמאשרת את מפתח הלשכה במחשב הזה", "The command that approves the office's key on this computer"),
+  auth: { he: L("אישור המפתח", "Approve the key"), tip: L("הפקודה שמאשרת את מפתח הלשכה במחשב הזה", "The command that approves the DGO's key on this computer"),
           d: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" },
   audit: { he: L("אבטחה", "Security"), tip: L("בדיקת האבטחה של המחשב עצמו: SSH, חומת אש, עדכונים ופורטים פתוחים", "A security check of the computer itself: SSH, firewall, updates and open ports"),
            d: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" },
@@ -405,6 +405,11 @@ async function pulse() {
   // the brief one — no services, no disk (the second reader, DGO-2886: the herd now starts with the page)
   const own = S.view === "fleet" ? "" : S.where;
   await Promise.all(S.herd.filter((c) => c.where !== own).map(async (c) => {
+    if (c.kind === "phone") {
+      const r = await api(`api/hosts/${encodeURIComponent(c.where)}/phone/api/status`);
+      S.hd[c.where] = { at: Date.now(), ph: r.ok ? r.d : null, err: r.ok ? "" : (r.d && r.d.error) || binaSaid(r.status) };
+      return;
+    }
     await Host.overview(c.where, true);
     if (!c.gives || c.gives.security) await Host.summary(c.where);
   }));
@@ -413,7 +418,25 @@ async function pulse() {
   if (S.view === "fleet") { render(); setLive(true); }
 }
 
+// a phone given to this office is one of its computers: how it stands here, and one press to its screen — the phone's
+// own app, where its owner's switch «מי שולט בטלפון» decides (DGO-4437)
+function phoneRow(c) {
+  const h = S.hd[c.where] || {}, p = h.ph, can = (p && p.allowed) || {};
+  const cell = (k, v) => `<div class="hcell"><div class="k">${k}</div><div class="v">${v}</div></div>`, none = '<span class="muted">—</span>';
+  const does = [[can.control, L("מסך ויישומים", "Screen and apps")], [can.sms, L("הודעות", "Messages")], [can.calls, L("שיחות", "Calls")]].filter((x) => x[0]).map((x) => x[1]);
+  const state = p ? `<span class="pill ok">${L("עונה", "Answering")}</span>` : h.at
+    ? `<span class="pill unset" title="${esc(h.err || "")}">${L("לא מחובר", "Not connected")}</span>` : `<span class="pill unset">${L("בודק…", "Checking…")}</span>`;
+  return `<a class="hrow phone" href="/#/m/phone.${encodeURIComponent(c.office)}" target="_top" title="${L("פתיחת המסך של הטלפון", "Open the phone's screen")}">
+    <div class="hname"><div class="ht"><b>${esc(herdName(c))}</b><span class="pill unset">${L("טלפון", "Phone")}</span>${state}</div>
+      <div class="small muted">${p && p.model ? `${esc(p.model)}${p.android ? ` · ${L("אנדרואיד", "Android")} ${esc(p.android)}` : ""}` : `${L("לשכה", "DGO")} ${esc(c.office)}`}</div></div>
+    ${cell(L("סוללה", "Battery"), p && p.battery != null ? `<span class="num">${pct(p.battery)}</span>` : none)}
+    ${cell(L("רשת", "Network"), p && p.network ? esc(p.network) : none)}
+    <div class="hcell does"><div class="k">${L("מה אפשר לעשות בו", "What it can do")}</div><div class="v">${does.length ? esc(does.join(" · ")) : none}</div></div>
+  </a>`;
+}
+
 function herdRow(c) {
+  if (c.kind === "phone") return phoneRow(c);
   const h = S.hd[c.where] || {}, d = h.ov, ssh = sshOf(c.where);
   const answering = Boolean(d) && !h.err;
   const meter = (label, v, sub, under) => `<div class="hcell"><div class="k">${label}</div>` +
@@ -429,11 +452,12 @@ function herdRow(c) {
       `<div class="small muted nw"><span class="num">${Number(k.out_dests || 0).toLocaleString(LOC)}</span> ${L("יעדים יוצאים", "outbound destinations")}` +
       `${(k.bans || 0) + (k.would_ban || 0) ? ` · <span class="num">${(k.bans || 0) + (k.would_ban || 0)}</span> ${L("חסימות", "blocks")}` : ""}</div>`;
   const st = ssh ? stateOf(ssh) : null;
+  // an office that is mostly off by its nature is «not connected», never a fault (herd.yaml `tier: other`, DGO-4045)
   const state = answering ? `<span class="pill ok">${L("עונה", "Answering")}</span>` : h.at || h.err
-    ? `<span class="pill bad" title="${esc(h.err || "")}">${L("לא עונה", "Not answering")}</span>` : `<span class="pill unset">${L("בודק…", "Checking…")}</span>`;
+    ? `<span class="pill ${c.tier === "other" ? "unset" : "bad"}" title="${esc(h.err || "")}">${c.tier === "other" ? L("לא מחובר", "Not connected") : L("לא עונה", "Not answering")}</span>` : `<span class="pill unset">${L("בודק…", "Checking…")}</span>`;
   return `<a class="hrow" href="c/${encodeURIComponent(c.where)}" data-where="${esc(c.where)}" title="${ssh ? L("פתיחת המחשב: משאבים, רשת, אחסון וגישה", "Open the computer: resources, network, storage and access") : L("פתיחת המחשב: משאבים, רשת, אחסון", "Open the computer: resources, network, storage")}">
-    <div class="hname"><div class="ht"><b>${esc(herdName(c))}</b>${c.local ? `<span class="pill ok">${L("הלשכה הזאת", "This office")}</span>` : `<span class="pill unset" title="${L("לשכה", "Office")} ${esc(c.office)}">${L("לשכה מקושרת", "Linked office")}</span>`}${state}</div>
-      <div class="small muted"${d ? ` title="${esc(d.host.hostname)} · ${esc(d.host.os)}"` : ""}>${c.local ? L("המחשב שמריץ את הלשכה", "The computer that runs the office") : `${L("לשכה", "Office")} ${esc(c.office)}`}</div></div>
+    <div class="hname"><div class="ht"><b>${esc(herdName(c))}</b>${c.local ? `<span class="pill ok">${L("הלשכה הזאת", "This DGO")}</span>` : `<span class="pill unset" title="${L("לשכה", "DGO")} ${esc(c.office)}">${L("לשכה מקושרת", "Linked DGO")}</span>`}${state}</div>
+      <div class="small muted"${d ? ` title="${esc(d.host.hostname)} · ${esc(d.host.os)}"` : ""}>${c.local ? L("המחשב שמריץ את הלשכה", "The computer that runs the DGO") : `${L("לשכה", "DGO")} ${esc(c.office)}`}</div></div>
     ${meter(L("מעבד", "CPU"), d ? d.cpu.percent : null, d && d.cpu.cores ? `<span class="num">${d.cpu.cores}</span> ${L("ליבות", "cores")}` : "")}
     ${meter(L("זיכרון", "Memory"), d ? d.memory.percent : null, d ? `<span class="num">${bytes(d.memory.total)}</span>` : "",
       swap == null ? "" : `<div class="small nw ${swap >= 90 ? "bad-t" : swap >= 75 ? "warn-t" : "muted"}">${L("זיכרון החלפה", "swap")} <span class="num">${swap}%</span></div>`)}
@@ -448,11 +472,14 @@ function herdRow(c) {
 function renderHerd() {
   const mount = $("herdMount");
   const herd = S.herd || [];
-  $("herdHint").textContent = herd.length > 1 ? L(`${herd.length} מחשבים · המחשב הזה ו${herd.length === 2 ? "לשכה מקושרת אחת" : `־${herd.length - 1} לשכות מקושרות`}`,`${herd.length} computers · this one and ${herd.length - 1} linked office${herd.length === 2 ? "" : "s"}`) : herd.length ? L("המחשב הזה", "This computer") : "";
-  if (!herd.length) { mount.innerHTML = `<div class="spin">${esc(S.herdErr || L("טוען את מחשבי הלשכות…", "Loading the offices' computers…"))}</div>`; return; }
-  mount.innerHTML = (S.herdErr ? alertBox("warn", L("<b>רשימת הלשכות לא נקראה.</b> ", "<b>The list of offices was not read.</b> ") + esc(S.herdErr)) : "") +
+  $("herdHint").textContent = herd.length > 1 ? L(`${herd.length} מחשבים · המחשב הזה ו${herd.length === 2 ? "לשכה מקושרת אחת" : `־${herd.length - 1} לשכות מקושרות`}`,`${herd.length} computers · this one and ${herd.length - 1} linked DGO${herd.length === 2 ? "" : "s"}`) : herd.length ? L("המחשב הזה", "This computer") : "";
+  if (!herd.length) { mount.innerHTML = `<div class="spin">${esc(S.herdErr || L("טוען את מחשבי הלשכות…", "Loading the DGOs' computers…"))}</div>`; return; }
+  mount.innerHTML = (S.herdErr ? alertBox("warn", L("<b>רשימת הלשכות לא נקראה.</b> ", "<b>The list of DGOs was not read.</b> ") + esc(S.herdErr)) : "") +
     `<div class="herd">${herd.map(herdRow).join("")}</div>`;
 }
+
+// a computer that does not answer is a fault, unless it is mostly off by its nature (herd.yaml `tier: other`, DGO-4045)
+const failed = (c) => !!(S.hd[c.where] || {}).err && c.tier !== "other" && c.kind !== "phone";   // a phone sleeps, and that is no fault
 
 // ── the navigator: one item per computer (the one navigator rule — bina-nav, never a menu of our own) ──
 let NAV = null, navSig = "";
@@ -460,10 +487,9 @@ function renderNav() {
   const host = $("sideNav");
   if (!host || typeof BinaNav === "undefined") return;
   const others = (S.computers || []).filter((x) => !S.matched.has(x.id)).length;
-  const items = (S.herd || []).map((c) => {
-    const h = S.hd[c.where] || {};
+  const items = (S.herd || []).filter((c) => c.kind !== "phone").map((c) => {   // (its page is «הטלפון», opened from its row)
     return { id: "c:" + c.where, label: herdName(c), icon: c.local ? "monitor" : "server", href: "c/" + encodeURIComponent(c.where),
-             title: c.local ? L("המחשב שמריץ את הלשכה", "The computer that runs the office") : L("המחשב של לשכה ", "The computer of office ") + c.office, badge: h.err ? "!" : "" };
+             title: c.local ? L("המחשב שמריץ את הלשכה", "The computer that runs the DGO") : L("המחשב של לשכה ", "The computer of DGO ") + c.office, badge: failed(c) ? "!" : "" };
   });
   const sig = JSON.stringify([S.office, others, items]);
   if (sig !== navSig) {
@@ -472,9 +498,9 @@ function renderNav() {
     host.classList.remove("bnv");
     NAV = BinaNav.mount(host, {
       id: "computers",
-      brand: { name: L("מחשבים", "Computers"), sub: S.office ? L("לשכה ", "Office ") + S.office : "", avatar: L("מ", "C"), href: "./" },
+      brand: { name: L("מחשבים", "Computers"), sub: S.office ? L("לשכה ", "DGO ") + S.office : "", avatar: L("מ", "C"), href: "./" },
       sections: [{ items: [{ id: "all", label: L("כל המחשבים", "All computers"), icon: "grid", href: "./" }] },
-                 { title: L("מחשבי הלשכות", "The offices' computers"), items }],
+                 { title: L("מחשבי הלשכות", "The DGOs' computers"), items }],
       footer: { text: others ? L(`ועוד ${others} ${others === 1 ? "שרת" : "שרתים"} ב־SSH`, `and ${others} more ${others === 1 ? "server" : "servers"} over SSH`) : "" },
     });
     const t = $("navToggle");
@@ -485,7 +511,7 @@ function renderNav() {
 
 // ── where we are: the fleet (`/`) or one computer (`/c/<where>/<tab>`), in the path ───────────────────
 const FLEET_SUB = L("כל מחשבי הלשכות — המחשב הזה ומחשבי הלשכות המקושרות, עם המשאבים והרשת שלהם בזמן אמת; ושרתים נוספים ב־SSH.",
-                    "Every computer of the offices — this one and the linked offices' computers, with their resources and network in real time; and more servers over SSH.");
+                    "Every computer of the DGOs — this one and the linked DGOs' computers, with their resources and network in real time; and more servers over SSH.");
 function paintView() {
   const parts = routeOf().split("/");
   const isHost = parts[0] === "c" && Boolean(parts[1]);
@@ -520,7 +546,7 @@ function paintHeader() {
   const h = S.hd[S.where] || {}, d = h.ov;
   $("viewTitle").textContent = herdName(c);
   // whose computer it is, in words; what it calls itself and its system are the line's hover (UI law 3, DGO-387)
-  $("viewSub").textContent = c.local ? L("הלשכה הזאת", "This office") : L("לשכה ", "Office ") + c.office;
+  $("viewSub").textContent = c.local ? L("הלשכה הזאת", "This DGO") : L("לשכה ", "DGO ") + c.office;
   $("viewSub").title = [d && d.host.hostname, d && d.host.os].filter(Boolean).join(" · ");
   document.querySelectorAll("#tabs [data-tab]").forEach((b) => {
     b.setAttribute("aria-selected", b.dataset.tab === S.tab ? "true" : "false");
@@ -545,7 +571,7 @@ function render() {
   const list = (S.computers || []).filter((c) => !S.matched.has(c.id));
   const herd = S.herd || [];
   const up = (c) => { const h = S.hd[c.where] || {}; return Boolean(h.ov) && !h.err; };
-  const ready = herd.filter(up).length + list.filter((c) => c.ok).length;
+  const ready = herd.filter((c) => up(c) || !!(S.hd[c.where] || {}).ph).length + list.filter((c) => c.ok).length;
   const cpu = herd.reduce((n, c) => n + (up(c) ? (S.hd[c.where].ov.cpu.cores || 0) : 0), 0) +
               list.reduce((n, c) => n + (c.ok && c.ncpu ? c.ncpu : 0), 0);
   const ram = herd.reduce((n, c) => n + (up(c) ? (S.hd[c.where].ov.memory.total || 0) : 0), 0) +
@@ -559,7 +585,7 @@ function render() {
   };
   figure("kOk", ready, "done");
   figure("kWait", (S.computers || []).filter((c) => c.state === "needs_action").length, "person");
-  figure("kErr", herd.filter((c) => (S.hd[c.where] || {}).err).length + list.filter((c) => c.state === "error" || c.state === "missing").length, "failed");
+  figure("kErr", herd.filter(failed).length + list.filter((c) => c.state === "error" || c.state === "missing").length, "failed");
   $("kRes").innerHTML = ready ? `${cores(cpu)} · <bdi>${bytes(ram)}</bdi>` : `<span class="none">${L("אין מחשב שעונה", "No computer answers")}</span>`;
   $("tblHint").textContent = list.length === 1 ? L("שרת אחד", "one server") : list.length ? `${list.length} ${L("שרתים", "servers")}` : "";
   renderHerd();
@@ -567,7 +593,7 @@ function render() {
   const alerts = [];
   if (S.key && !S.key.public_key) {
     alerts.push(alertBox("warn", L("<b>מפתח הלשכה עדיין לא נוצר.</b> הוא נוצר עם עליית השירות — רענן את הדף בעוד רגע.",
-      "<b>The office's key has not been made yet.</b> It is made when the service starts — refresh the page in a moment.")));
+      "<b>The DGO's key has not been made yet.</b> It is made when the service starts — refresh the page in a moment.")));
   }
   if (S.vaultError) {
     alerts.push(alertBox("bad", L("<b>כספת החיבורים אינה זמינה.</b> ", "<b>The connections vault is unavailable.</b> ") + esc(S.vaultError) +
@@ -580,14 +606,14 @@ function render() {
   const folded = Object.entries(S.sshOf || {}).filter(([, c]) => c.state === "needs_action");
   if (folded.length) {
     const c = herdComputer(folded[0][0]);
-    alerts.push(alertBox("warn", `<b>${esc(herdName(c) || folded[0][1].label)} ${L("ממתין לאישור מפתח ה־SSH של הלשכה.", "is waiting to approve the office's SSH key.")}</b> ` +
+    alerts.push(alertBox("warn", `<b>${esc(herdName(c) || folded[0][1].label)} ${L("ממתין לאישור מפתח ה־SSH של הלשכה.", "is waiting to approve the DGO's SSH key.")}</b> ` +
       L("פתח אותו ובחר „גישה” — שם הפקודה המדויקת שמריצים בתוך המחשב.", "Open it and choose “Access” — the exact command to run inside the computer is there.")));
   }
   $("alerts").innerHTML = alerts.join("");
 
   const mount = $("tableMount");
   if (!list.length && !S.vaultError) {
-    mount.innerHTML = `<div class="spin">${L("אין שרתים נוספים. מחשב שמחובר ב־SSH ואינו לשכה מקושרת יופיע כאן.", "No more servers. A computer connected over SSH that is not a linked office shows here.")}</div>`;
+    mount.innerHTML = `<div class="spin">${L("אין שרתים נוספים. מחשב שמחובר ב־SSH ואינו לשכה מקושרת יופיע כאן.", "No more servers. A computer connected over SSH that is not a linked DGO shows here.")}</div>`;
     return;
   }
   const rows = list.map((c) => {

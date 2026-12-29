@@ -43,6 +43,11 @@ BOT_MAX = 20 * 1024 * 1024
 FIELDS = ("voice", "video_note", "video", "audio", "document")
 #: a name for a recording that came without one: the transcriber decodes by content, the name is for its log
 EXT = {"voice": "ogg", "video_note": "mp4", "video": "mp4", "audio": "mp3", "document": "bin"}
+#: what a person says into the phone and waits for is heard by the DGO's fast model (DGO-3843, DGO-4034): the big one took
+#: 65 s of the Dell for 5 s of speech and 44 minutes for a message of 2:21, the fast one 2 s for 12 (2026-12-26), at 8.8%
+#: word errors on voice notes beside 7.1%. A file he sends keeps the accurate one. A transcriber with no fast model on its
+#: disk answers with its own
+FAST = ("voice", "video_note")
 CHUNK = 64 * 1024
 POLL_S = 10
 #: a job not ended in this long is given up and said (the transcriber's own limit is 6 h; a group's recording is not)
@@ -107,6 +112,15 @@ def parts(text: str, limit: int = PART_MAX) -> list:
     return out
 
 
+def speaker_of(msg: dict) -> str:
+    """Whose voice a voice note is: its sender's, as the transcriber names a person ("tg:<id>") — it keeps, and learns
+    from, only a person who agreed to that on its screen (DGO-4187). A forwarded note, and a file, may be anyone's."""
+    if not (msg.get("voice") or msg.get("video_note")) or any(k.startswith("forward_") for k in msg):
+        return ""
+    sender = (msg.get("from") or {}).get("id")
+    return "tg:%s" % sender if sender else ""
+
+
 class Transcriber:
     def __init__(self, token_fn, reply_fn, asr: str = ASR, api: str = API, clock=time.time, sleep=time.sleep,
                  pending_path: str = PENDING):
@@ -163,6 +177,9 @@ class Transcriber:
         rec = recording_of(msg)
         if rec is None:
             return ""
+        who = speaker_of(msg)
+        if who:
+            rec["speaker"], rec["speaker_name"] = who, str((msg.get("from") or {}).get("first_name") or "")
         try:
             self.q.put_nowait(((msg.get("chat") or {}).get("id"), msg.get("message_id"), rec))
         except queue.Full:
@@ -257,6 +274,9 @@ class Transcriber:
             field = lambda k, v: ('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' % (b, k, v))
             # the recording is heard in the DGO's language (DGO-3486): an English DGO's was transcribed as Hebrew
             head = (field("language", language.office()) + field("response_format", "json")
+                    + (field("model", "fast") if rec["field"] in FAST else "")
+                    + (field("speaker", rec["speaker"]) + field("speaker_name", rec["speaker_name"].replace("\r", " ")
+                                                                .replace("\n", " ")) if rec.get("speaker") else "")
                     + '--%s\r\nContent-Disposition: form-data; name="file"; filename="%s"\r\n'
                       'Content-Type: application/octet-stream\r\n\r\n'
                     % (b, rec["name"].replace('"', "").replace("\r", "").replace("\n", ""))).encode("utf-8")

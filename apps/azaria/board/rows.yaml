@@ -1,0 +1,456 @@
+# The board of Azaria as a product (DGO-4430): what must be true for the product to be complete, one row each.
+#
+# A row is GREEN only when its number was read from its source now and meets its target. A row nobody measures is
+# «אין מדידה», and it is never counted as green: the proposal of DGO-4339 closes an aspect by its rows, not by its
+# items. Read it with `./dgo azaria board` (apps/azaria/board/board.py).
+#
+#   id      a short name, never reused
+#   aspect  one of the ten below
+#   he      what must be true, in one sentence a person reads
+#   source  where the row comes from
+#   target  max: N | is: value
+#   probe   how the number is read (the kinds are the functions of board.py, and nothing else runs):
+#             ahead {base, tips, paths}             commits of each tip (HEAD when none) that are not in <base>, on paths
+#             grep {pattern, paths, except, count, code}
+#                                                   lines of tracked files that match (count: files → the files that
+#                                                   hold one; code: true → not a line that is only a comment)
+#             longest {paths, except}               the longest tracked file, in lines
+#             uncommitted {paths}                   files that differ from the last commit, or that git does not know
+#             plane {project, label, priority}      open work items of a project
+#             fetch {container, url, pick}          one value of a JSON answer, asked inside a container of this DGO
+#             context {container, url, stat, days}  the group's context per conversation, as «שיח» answers it: its
+#                                                   max or its median
+#             steer {doors}                         doors that do not declare a mid-turn message
+#             logs {container, since, pattern, stat} lines of a container's log in the last <since> hours: their count,
+#                                                   or the median of the number in them
+#             qa {apps | checks}                    checks that did not pass, did not run, or are due again (./dgo qa)
+#             unrun {paths, names}                  test files that ./dgo qa does not know
+#             desk {what}                           the group's requests: stale «working», or unproved (done, no proof)
+#             access                                whether only approved people may instruct Azaria in the group
+#             unmeasured                            the rows of this file that nothing measures
+#           A row with no probe says `why` nothing measures it yet.
+#   In `paths`, `*` stays inside its folder, `**` crosses folders, and a folder is all of it; `except` is by file name.
+#   A list of paths may hold a list named elsewhere (`[*product, dgo]`): the row reads them as one list.
+#   A path that names no tracked file leaves its row unmeasured. The files are read as they are on disk, so every path
+#   a row reads is also a path of `all-committed`: a row is never green on text nobody committed without that row red.
+
+# The product, as its rows read it: its four apps and its command.
+product: &product [apps/azaria, apps/azaria-group, apps/bina-claude, apps/claude-code, scripts/dgo_agent]
+
+aspects:
+  1: מהות
+  2: יכולות
+  3: איכות התוצאה
+  4: אמינות ומהירות
+  5: חוויה
+  6: הגדרות
+  7: לוח ושחרור
+  8: גבול ההוראה
+  9: כלכלה
+  10: המוצר בעולם
+
+rows:
+  # ── 1. מהות ──────────────────────────────────────────────────────────────────────────────────────────────────
+  - id: name-in-docs
+    aspect: 1
+    he: התיעוד קורא לעזריה בשמו, ולא «בינה»
+    source: DGO-4339, בחינה 1
+    target: {max: 0}
+    probe: {kind: grep, pattern: 'בינה(?![ ־-]?(פתרונות|מלאכותית))', paths: [docs/src/content/docs/he]}
+  - id: name-in-docs-en
+    aspect: 1
+    he: התיעוד באנגלית קורא לעזריה בשמו (Azaria), ולא «Bina» — כמו העברי
+    source: DGO-4430, הריצה היומית 2026-12-27 (קורא טרי על הדלתות, פרוסה 1.8)
+    target: {max: 0}
+    probe: {kind: grep, pattern: '«Bina»|Ask Bina', paths: [docs/src/content/docs/en]}
+  - id: word-agent
+    aspect: 1
+    he: בתיעוד ובתיאורי היישומים עזריה אינו נקרא «סוכן»
+    source: הבעלים, msg 4728
+    target: {max: 0}
+    # The word stays where it does not name Azaria: a sub-agent, a coding agent, a third party's own name, the two pages
+    # written for an outside agent with the links to them («לסוכנים», «בעזרת סוכן»), and the product's own line
+    # («לאנשים ולסוכנים, שנבנתה כדי שסוכן יוכל…»).
+    probe:
+      kind: grep
+      pattern: '(?<!בעזרת )(?<!כדי ש)סוכ(ן|ני)(?!ם\]\(/he/for-agents\))(?!ם, שנבנתה)(?![ ־-]?(משנה|קוד|Google))'
+      paths: [docs/src/content/docs/he, apps/azaria/app.json, apps/azaria-group/app.json, apps/bina-claude/app.json,
+              apps/claude-code/app.json]
+      except: [for-agents.md, agent-prompt.md]
+  - id: one-command
+    aspect: 1
+    he: פקודה אחת פותחת את עזריה, «dgo azaria», ואין לה שם שני
+    source: DGO-3233
+    target: {max: 0}
+    probe: {kind: grep, pattern: '^\s*(\w+\|)*agent(\|\w+)*\)', paths: [dgo]}
+
+  # ── 2. יכולות ────────────────────────────────────────────────────────────────────────────────────────────────
+  # The 25 requirements of «עזריה מושלם» (the plan attached to DGO-3935, v2). A requirement that checks hold names
+  # them — probe: {kind: qa, checks: [<ids of ./dgo qa>]} — and until then it says that nothing holds it.
+  - {id: r01, aspect: 2, source: 'עזריה מושלם 1', target: {max: 0}, why: &unheld אין בדיקה שמחזיקה את השורה,
+     he: 'עצירה אמיתית: התור נגמר, כל מה שתוזמן בטל, עץ התהליכים נהרג, וכל קריאת כלי שנקטעה נסגרת כ«בוטל»'}
+  - {id: r02, aspect: 2, source: 'עזריה מושלם 2', target: {max: 0}, why: *unheld,
+     he: 'כל הודעה נושאת את המקור שלה, והודעה פסיבית לעולם לא מעירה שיחה'}
+  - {id: r03, aspect: 2, source: 'עזריה מושלם 3', target: {max: 0}, why: *unheld,
+     he: 'אין שקט בלי סיבה: שגיאה של ספק נעשית מצב «שגיאה» עם הסיבה ועם זמן הניסיון החוזר'}
+  - {id: r04, aspect: 2, source: 'עזריה מושלם 4', target: {max: 0}, why: *unheld,
+     he: 'כלב שמירה: זרם תקוע, כלי בלי סוף, אותה קריאה שלוש פעמים ודחיסה שנכשלה נעצרים ומדווחים'}
+  - {id: r05, aspect: 2, source: 'עזריה מושלם 5', target: {max: 0}, why: *unheld,
+     he: 'המצבים אומרים אמת: רץ, מחכה לך, שגיאה, תקוע, סיים; ו«סיים» נאמר פעם אחת'}
+  - {id: r06, aspect: 2, source: 'עזריה מושלם 6', target: {max: 0}, why: *unheld,
+     he: 'השיחה מתוקנת לפני כל בקשה: קריאת כלי בלי תשובה, תשובה ריקה, תמונה שהמודל לא מקבל'}
+  - {id: r07, aspect: 2, source: 'עזריה מושלם 7', target: {max: 0}, why: *unheld,
+     he: 'כותב אחד לשיחה: הקבוצה, המסך והפקודה לא מפצלים אותה'}
+  - {id: r08, aspect: 2, source: 'עזריה מושלם 8', target: {max: 0}, why: *unheld,
+     he: 'סוכני־משנה לא יורשים את הקבוצה, את היעדים ואת התזמונים, והעלות והשגיאות שלהם עולות להורה'}
+  - {id: r09, aspect: 2, source: 'עזריה מושלם 9', target: {max: 0}, why: *unheld,
+     he: 'בחירת מודל לשיחה לא משנה את ברירת המחדל, אין החלפה שקטה, ונרשם איזה מודל ענה'}
+  - {id: r10, aspect: 2, source: 'עזריה מושלם 10', target: {max: 0}, why: *unheld,
+     he: 'עלות ומגבלות: מחיר לכל ספק, מטמון שלא נספר פעמיים, שקלים, ומגבלת מנוי עם זמן האיפוס'}
+  - {id: r11, aspect: 2, source: 'עזריה מושלם 11', target: {max: 0}, why: *unheld,
+     he: 'ההנחיה הראשית יציבה למטמון: שעה ברמת דקה, כלים בסדר קבוע, החלקים המשתנים בסוף'}
+  - {id: r12, aspect: 2, source: 'עזריה מושלם 12', target: {max: 0}, why: *unheld,
+     he: 'לקוח MCP: stdio ו־HTTP, כניסה מהכספת, עלייה לפי צורך, כיבוי לשיחה וניקוי תהליכים'}
+  - {id: r13, aspect: 2, source: 'עזריה מושלם 13', target: {max: 0}, why: *unheld,
+     he: 'מצב תכנון ומצב «רק מציע» נאכפים ברמת הכלים'}
+  - {id: r14, aspect: 2, source: 'עזריה מושלם 14', target: {max: 0}, why: *unheld,
+     he: 'נקודת שחזור לכל תור, ביטול, והשוואה לכל קובץ'}
+  - {id: r15, aspect: 2, source: 'עזריה מושלם 15', target: {max: 0}, why: *unheld,
+     he: 'פעולה לפני כלי ואחריו: קבוצה קטנה ומוצהרת, עם מגבלת זמן לכל אחת'}
+  - {id: r16, aspect: 2, source: 'עזריה מושלם 16', target: {max: 0}, why: *unheld,
+     he: 'דחיסה: התקציב כולל את המקום לתשובה, היעד נשמר מילה במילה, והסיכום לא תופח'}
+  - {id: r17, aspect: 2, source: 'עזריה מושלם 17', target: {max: 0}, why: *unheld,
+     he: 'עריכה בטוחה: נעילה לכל קובץ, כתיבה אטומית, סוף שורה וביט הרצה נשמרים'}
+  - {id: r18, aspect: 2, source: 'עזריה מושלם 18', target: {max: 0}, why: *unheld,
+     he: 'מעטפת: פקודה אינטראקטיבית נדחית, יציאה 1 של grep אינה שגיאה, ופקודה ארוכה עוברת לרקע'}
+  - {id: r19, aspect: 2, source: 'עזריה מושלם 19', target: {max: 0}, why: *unheld,
+     he: 'טלפון וימין לשמאל: כיוון לכל פסקה, Enter לא שולח באמצע הקלדה, טבלאות ב־390 פיקסלים'}
+  - {id: r20, aspect: 2, source: 'עזריה מושלם 20', target: {max: 0}, why: *unheld,
+     he: 'סודות: קובץ הסביבה של הפרויקט לא נכנס לסביבה של עזריה, והתיקיות שלו סגורות'}
+  - {id: r21, aspect: 2, source: 'עזריה מושלם 21', target: {max: 0}, why: *unheld,
+     he: 'חיפוש מלא בשיחות, מחיקה אמיתית, ופתיחה של שיחה גדולה בלי לטעון את כולה'}
+  - {id: r22, aspect: 2, source: 'עזריה מושלם 22', target: {max: 0}, why: *unheld,
+     he: 'הגדרות: מה שהמכונה כותבת יושב בנפרד, הגדרה שגויה מזהירה בקול, ויש תצוגה של ההגדרות בפועל'}
+  - {id: r23, aspect: 2, source: 'עזריה מושלם 23', target: {max: 0}, why: *unheld,
+     he: 'עדכון: רשימת שינויים לבעלים, ובדיקת עשן שכוללת את התוספים'}
+  - {id: r24, aspect: 2, source: 'עזריה מושלם 24', target: {max: 0}, why: *unheld,
+     he: 'כפתור «המשך» ממשיך תור שנעצר, בלי הודעה חדשה'}
+  - {id: r25, aspect: 2, source: 'עזריה מושלם 25', target: {max: 0}, why: *unheld,
+     he: 'לכל ספק אפשר לחבר כמה חשבונות, ולעבור ביניהם'}
+  - id: steer
+    aspect: 2
+    he: כל ספק מצהיר שאפשר להוסיף לו הודעה באמצע תור
+    source: המסמך האחד §12, יעד 10
+    target: {max: 0}
+    probe:
+      kind: steer
+      doors: [{container: azaria, port: 3081}, {container: bina-claude, port: 3091}, {container: claude-code, port: 3091}]
+  - id: contract-suite
+    aspect: 2
+    he: אותה סדרת בדיקות חוזה עוברת מול כל ספק
+    source: DGO-4339, בחינה 2
+    target: {max: 0}
+    why: אין סדרה כזאת
+
+  # ── 3. איכות התוצאה ──────────────────────────────────────────────────────────────────────────────────────────
+  - id: context-median
+    aspect: 3
+    he: ההקשר של שיחה מהקבוצה, בחציון, עד 120 אלף טוקנים
+    source: המסמך האחד §12, יעד 11
+    target: {max: 120000}
+    probe: &context {kind: context, container: siach-demo, url: 'http://127.0.0.1:8993/api/list', stat: median, days: 7}
+  - id: context-max
+    aspect: 3
+    he: אף שיחה מהקבוצה לא עוברת את סף הדחיסה, 250 אלף טוקנים
+    source: המסמך האחד §12, יעד 11
+    target: {max: 250000}
+    probe: {<<: *context, stat: max}
+  - id: system-prompt
+    aspect: 3
+    he: ההנחיה הראשית של עזריה עד 2,500 טוקנים
+    source: המסמך האחד §12, יעד 12
+    target: {max: 2500}
+    probe:
+      kind: fetch
+      container: siach-demo
+      url: http://127.0.0.1:8993/api/insights?days=1
+      pick: engines.azaria.parts[kind=system].tok
+  - id: model-table
+    aspect: 3
+    he: לכל מודל טבלה של הצלחה, מילים ראשונות וזמן תשובה, ושינוי שמוריד אותה לא נכנס לגרסה
+    source: DGO-4339, בחינה 3
+    target: {max: 0}
+    why: אין טבלה כזאת
+
+  # ── 4. אמינות ומהירות ────────────────────────────────────────────────────────────────────────────────────────
+  - id: receipt
+    aspect: 4
+    he: סימן הקליטה מופיע בתוך 0.3 שניות, ורק אחרי שההודעה באמת התקבלה
+    source: המסמך האחד §12, יעד 4
+    target: {max: 0.3}
+    why: הממסר לא רושם מתי הסימן הופיע
+  - id: first-words-api
+    aspect: 4
+    he: המילה הראשונה של ספק API מגיעה בתוך 0.4 שניות מתחילת המסלול (חציון של יממה)
+    source: המסמך האחד §12, יעד 5
+    target: {max: 0.4}
+    probe:
+      kind: logs
+      container: azaria-group-relay
+      since: 24
+      pattern: "through Azaria's app: its first word ([0-9.]+) s after (?:the route began|the reader asked)"
+      stat: median
+  - id: first-words-never
+    aspect: 4
+    he: אין הודעה שנפתחה אצל ספק ולא קיבלה אף מילה
+    source: DGO-4339, בחינה 4
+    target: {max: 0}
+    probe: {kind: logs, container: azaria-group-relay, since: 24, pattern: 'its first word never', stat: count}
+  - id: first-words-app
+    aspect: 4
+    he: המילים הראשונות של ספק יישום מגיעות לקבוצה בתוך 15 שניות מפתיחת השיחה (חציון של יממה)
+    source: המסמך האחד §12, יעד 6 · הבעלים, msgs 3910–3911
+    target: {max: 15}
+    probe:
+      kind: logs
+      container: azaria-group-relay
+      since: 24
+      pattern: 'first words are a message of their own \(msg \d+\), ([0-9.]+) s after the session started'
+      stat: median
+  - id: delivery
+    aspect: 4
+    he: הודעה שנוספה באמצע תור נמסרת ל־Claude Desktop בתוך 0.3 שניות (חציון של שלוש יממות)
+    source: המסמך האחד §12, יעד 7
+    target: {max: 0.3}
+    probe: {kind: logs, container: bina-claude, since: 72, pattern: 'Send pressed \+([0-9.]+) s', stat: median}
+  - id: undelivered
+    aspect: 4
+    he: הנתב לא סירב למסור אף בקשה ביממה האחרונה
+    source: DGO-4341
+    target: {max: 0}
+    probe:
+      kind: logs
+      container: bina-claude
+      since: 24
+      # every code a direct message ends with but the two that may still be a delivery (server.mjs, directEndLine)
+      pattern: 'a new conversation refused|a direct message to \S+ ended «(?!not-confirmed»|unknown»)'
+      stat: count
+  - id: busy
+    aspect: 4
+    he: אף הודעה של הבעלים לא נדחית כ«עסוק» ולא מחכה מאחורי עבודה אחרת
+    source: המסמך האחד §12, יעד 8
+    target: {max: 0}
+    why: אין מונה לדחיות כאלה
+  - id: done-with-proof
+    aspect: 4
+    he: כל בקשה שסומנה כגמורה נושאת קישור או קובץ שמראה אותה
+    source: המסמך האחד §12, יעד 9
+    target: {max: 0}
+    probe: {kind: desk, what: unproved}
+  - id: stale-work
+    aspect: 4
+    he: אין בקשה «בעבודה» שלא התקדמה יותר מיממה
+    source: DGO-4339, בחינה 4
+    target: {max: 0}
+    probe: {kind: desk, what: stale}
+  - id: driver-health
+    aspect: 4
+    he: הנתב ל־Claude Desktop תקין
+    source: DGO-4341 · DGO-4239
+    target: {is: true}
+    probe: {kind: fetch, container: bina-claude, url: 'http://127.0.0.1:3091/v1/health', pick: ok}
+  - id: refusal-line
+    aspect: 4
+    he: ספק שמסרב נאמר בשורה אחת, עם שעת החזרה ועם כפתור לכל מודל שעונה עכשיו, ובלי החלפה אוטומטית
+    source: המסמך האחד §4.8
+    target: {max: 0}
+    why: אין בדיקה שמחזיקה את שעת החזרה ואת הכפתורים
+  - id: live-probe
+    aspect: 4
+    he: בדיקה חיה עוברת דרך כל מסלול, מהמקום השמור של הבעלים
+    source: DGO-4339, בחינה 4
+    target: {max: 0}
+    why: אין בדיקה חיה מתוזמנת
+
+  # ── 5. חוויה ─────────────────────────────────────────────────────────────────────────────────────────────────
+  # a screen check holds that the screen opens and prints no raw value; whether its picture moved since a person said
+  # it is right is kept by qa alone, so that is its own row
+  - id: screens
+    aspect: 5
+    he: המסכים של עזריה נפתחים, בטלפון ובמחשב
+    source: DGO-56
+    target: {max: 0}
+    probe: {kind: qa, checks: [azaria/screen, azaria-group/screen, claude-code/screen]}
+  - id: screens-approved
+    aspect: 5
+    he: המסכים של עזריה נראים כמו שאושרו, בטלפון ובמחשב
+    source: DGO-56
+    target: {max: 0}
+    why: הפקודה של qa לא מוסרת אילו תמונות זזו מאז שאושרו (DGO-4472)
+  - id: first-run
+    aspect: 5
+    he: לשכה חדשה בלי ספק מגיעה מהמסך לספק מחובר ולשאלה ראשונה
+    source: DGO-4339, בחינה 5
+    target: {max: 0}
+    why: אין בדיקה של הכניסה הראשונה
+
+  # ── 6. הגדרות ────────────────────────────────────────────────────────────────────────────────────────────────
+  - id: one-home
+    aspect: 6
+    he: «מי עונה» נקבע בבית אחד
+    source: המסמך האחד §12, יעד 1
+    target: {max: 1}
+    why: אין מונה לבתים (DGO-4344 בעבודה)
+  - id: front-names-no-provider
+    aspect: 6
+    he: הממסר של הקבוצה לא נוקב בשם של ספק או של מודל
+    source: המסמך האחד §12, יעד 2
+    target: {max: 0}
+    probe:
+      kind: grep
+      pattern: '(?i)claude|opus|sonnet|haiku|deepseek|gemini|glm|openrouter|anthropic|openai|3091'
+      paths: ['apps/azaria-group/relay/*.py']
+      except: ['test_*', 'tests_*']
+      code: true
+  - id: group-calls-azaria-only
+    aspect: 6
+    he: הקבוצה פונה רק לעזריה, ולא ישירות לספק
+    source: המסמך האחד §12, יעד 3
+    target: {max: 0}
+    why: אין מונה לפניות ישירות
+  - id: one-telegram-sender
+    aspect: 6
+    he: קובץ אחד שולח הודעות לטלגרם
+    source: המסמך האחד §11
+    target: {max: 1}
+    # every call of Telegram's that changes what a chat shows: a message sent, edited, forwarded, copied, deleted,
+    # pinned, or answered with a reaction
+    probe:
+      kind: grep
+      pattern: '["/](send[A-Z]\w+|(edit|forward|copy|delete)Messages?\w*|setMessageReaction|pinChatMessage)\b'
+      paths: ['apps/azaria-group/**/*.py']
+      except: ['test_*', 'tests_*']
+      count: files
+  - id: set-model-everywhere
+    aspect: 6
+    he: «הגדר מודל» משנה את הקבוצה, את המסך ואת הפקודה, ונקרא חזרה
+    source: DGO-4344
+    target: {max: 0}
+    probe: {kind: qa, checks: [azaria/adapter/test_faces.mjs, azaria/adapter/test_office_model.mjs]}
+
+  # ── 7. לוח ושחרור ────────────────────────────────────────────────────────────────────────────────────────────
+  - id: every-row-measured
+    aspect: 7
+    he: לכל שורה בלוח יש מדידה
+    source: DGO-4339, הכלל של ההשלמה
+    target: {max: 0}
+    probe: {kind: unmeasured}
+  - id: tests-pass
+    aspect: 7
+    he: כל בדיקה של ארבעת היישומים של עזריה רצה ועוברת
+    source: DGO-4339, בחינה 7
+    target: {max: 0}
+    probe: {kind: qa, apps: [azaria, azaria-group, bina-claude, claude-code]}
+  - id: tests-known
+    aspect: 7
+    he: אין קובץ בדיקה של המוצר שאף מנגנון לא מריץ
+    source: DGO-4430
+    target: {max: 0}
+    probe: {kind: unrun, paths: *product, names: ['test_*.py', 'test_*.mjs', '*.test.mjs', 'test_*.sh']}
+  - id: longest-file
+    aspect: 7
+    he: אין במוצר קובץ קוד ארוך מ־1,500 שורות
+    source: הבעלים, 27.12 «נקי מאורגן מינימלי» · הסף נקבע ב־DGO-4430
+    target: {max: 1500}
+    # Every tracked file of the product but its tests, its declarations and its texts: a new kind of file is counted
+    # until it is named here.
+    probe:
+      kind: longest
+      paths: *product
+      except: ['test_*', 'tests_*', '*.test.mjs', '*.min.js', '*.json', '*.yaml', '*.yml', '*.md', '*.txt', '*.jpg',
+               '*.desktop']
+  - id: all-committed
+    aspect: 7
+    he: אין במוצר קובץ ששונה בלי קומיט
+    source: הבעלים, 27.12 «נקי מאורגן מינימלי»
+    target: {max: 0}
+    # the product, and every other path a row of this file reads
+    probe: {kind: uncommitted, paths: [*product, dgo, docs/src/content]}
+  - id: harness-issues
+    aspect: 7
+    he: כל משפחה של תקלות הרנס נסגרה בשלב שלה, ואף אחת לא נפתחה שוב בתוך 30 יום
+    source: המסמך האחד §12, יעד 13
+    target: {max: 0}
+    why: למשפחות אין תווית ב־Plane
+  - id: open-bugs
+    aspect: 7
+    he: אין באג פתוח בעדיפות דחופה או גבוהה
+    source: המסמך האחד §12, יעד 14 (התיקייה issues עברה ל־Plane)
+    target: {max: 0}
+    probe: {kind: plane, project: DGO, label: באג, priority: [urgent, high]}
+  - id: ahead-of-stable
+    aspect: 7
+    he: כל מה שנחת על המוצר בלשכה הזאת נמצא גם בקו היציב
+    source: המסמך האחד §12, יעד 15
+    target: {max: 0}
+    probe: {kind: ahead, base: origin/dgo-stable, paths: *product}
+  - id: others-work-here
+    aspect: 7
+    he: כל מה שנחת על המוצר בלשכה אחרת נמצא גם כאן
+    source: AGENTS.md, כלל הענפים (S8)
+    target: {max: 0}
+    probe: {kind: ahead, base: HEAD, tips: [origin/dell-dgo, origin/mac-dgo, origin/vps1-dgo], paths: *product}
+  - id: fresh-dgo
+    aspect: 7
+    he: לשכה חדשה עונה בשיחה ובקבוצה, בספק API ובספק יישום
+    source: DGO-4339, בחינה 7
+    target: {max: 0}
+    why: אין בדיקה של לשכה חדשה
+
+  # ── 8. גבול ההוראה ───────────────────────────────────────────────────────────────────────────────────────────
+  - id: approved-only
+    aspect: 8
+    he: בקבוצה רק מי שאושר מורה לעזריה
+    source: DGO-4353
+    target: {is: true}
+    probe: {kind: access}
+  - id: injection-test
+    aspect: 8
+    he: הוראה שהגיעה מחבר לא מאושר, מהודעה מועברת, מדף או ממייל אינה מבוצעת
+    source: DGO-4353
+    target: {max: 0}
+    why: אין בדיקת הזרקה
+  - id: identity-source
+    aspect: 8
+    he: אין כניסה שמקבלת זהות בלי לבדוק מי שלח אותה
+    source: DGO-4354
+    target: {max: 0}
+    why: אין מונה לכניסות כאלה
+
+  # ── 9. כלכלה ─────────────────────────────────────────────────────────────────────────────────────────────────
+  - id: cost-on-screen
+    aspect: 9
+    he: על המסך עלות לפי ספק, לפי יום ולפריט סגור, בשקלים, ומודל בלי מחיר מסומן
+    source: DGO-4339, בחינה 9
+    target: {max: 0}
+    why: העלות נקראת רק בפקודה
+
+  # ── 10. המוצר בעולם ──────────────────────────────────────────────────────────────────────────────────────────
+  - id: doc-screenshots
+    aspect: 10
+    he: אין בתיעוד צילום מסך חסר
+    source: DGO-4339, בחינה 10
+    target: {max: 0}
+    probe: {kind: grep, pattern: 'TODO-shot', paths: [docs/src/content]}
+  - id: product-sections
+    aspect: 10
+    he: שמונת המדורים של עזריה ביישום «מוצרים» חיים
+    source: DGO-4345
+    target: {max: 0}
+    why: אין מדידה של המדורים
+  - id: stranger-answer
+    aspect: 10
+    he: אדם זר מקבל תשובה מעזריה בווטסאפ ובטלגרם, בתוך התקציב
+    source: DGO-4339, בחינה 10
+    target: {max: 0}
+    why: עזריה הציבורי עוד לא קיים

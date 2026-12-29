@@ -78,7 +78,11 @@ def manifests(root: Path) -> tuple[dict, dict, dict]:
                 cname = str((svc or {}).get("container_name") or "")
                 if cname:
                     svc2app.setdefault(cname.split("-${")[0], aid)
-            for v in list((doc.get("volumes") or {}).keys()) + list((a.get("data") or {}).get("volumes") or []):
+            data = a.get("data") or {}
+            # …and the volume a store was moved out of (DGO-2019 `moved_from`): it stays until the move is verified,
+            # and it is still this app's — 45 apps say one, and without it the old volume read as nobody's (DGO-4071)
+            for v in (list((doc.get("volumes") or {}).keys()) + list(data.get("volumes") or [])
+                      + list((data.get("moved_from") or {}).values())):
                 vol2app.setdefault(v, aid)
     return apps, svc2app, vol2app
 
@@ -345,9 +349,10 @@ def _ago(seconds: float) -> str:
     return f"{seconds / 86400:.1f} days" if seconds >= 2 * 86400 else f"{seconds / 3600:.0f} h"
 
 
-def follow_of(o: dict, now: float, declared: str = "") -> dict:
+def follow_of(o: dict, now: float, declared: str = "", apps: dict | None = None) -> dict:
     """{ok, line}: whether this office takes dgo-stable by itself, and the one line that says how it stands.
-    `declared` is the office's `follow` in herd.yaml: `by-hand` for one that is updated by hand on purpose."""
+    `declared` is the office's `follow` in herd.yaml: `by-hand` for one that is updated by hand on purpose.
+    `apps` is the office's apps as read_office counts them, when the caller has them."""
     if o.get("local"):
         f, known = follow_state_of(o.get("follow_state")), True
     else:
@@ -355,6 +360,11 @@ def follow_of(o: dict, now: float, declared: str = "") -> dict:
         f, known = ov.get("follow"), "follow" in ov
     if not f and declared == "by-hand":
         return {"ok": True, "line": f"follow           by hand, as {TARGET.name} declares: no follow runs here"}
+    if not known and apps and "machine" not in apps:     # none read at all is no evidence: the old line
+        # its overview is security's stand-in, which has no `follow` (Exampleu, Examplex, Examplek 2026-12-24: the line
+        # blamed a machine older than 11-12 while the machine app was off in their declaration)
+        return {"ok": False, "line": "FOLLOW UNREAD    the machine app does not run here: "
+                                     "nothing reports whether it takes dgo-stable"}
     if not known:
         return {"ok": False, "line": "FOLLOW UNREAD    its machine does not say (older than 2026-11-12, or not running): "
                                      "nothing tells whether it takes dgo-stable"}
@@ -401,7 +411,8 @@ def compare(bundle: dict, target: Target, namer: Namer) -> dict:
             offices[key] = {"office": oid, "error": o["error"], "group": group_of(o)}
             continue
         offices[key] = read_office(oid, o, namer)
-        offices[key]["follow"] = follow_of(o, now, str((target.offices.get(key) or {}).get("follow") or ""))
+        offices[key]["follow"] = follow_of(o, now, str((target.offices.get(key) or {}).get("follow") or ""),
+                                           offices[key].get("apps"))
         offices[key]["group"] = group_of(o)
         if target.client(key) and key not in target.offices:
             offices[key]["client"] = str(target.clients[target.client(key)].get("herd") or key)
@@ -460,6 +471,12 @@ def figures(a: dict) -> str:
     return out + (f", {gb(a['data'])}" if a["data"] >= 10_000_000 else "")
 
 
+#: what each office's silence means (herd.yaml `tier`, the owner's msg 7401, DGO-4045)
+TIER_LINE = {"base": "base — its silence is a fault, told at once",
+             "extra": "extra — while it is silent the work goes on with fewer resources",
+             "other": "other — mostly off by its nature: its silence is no fault"}
+
+
 def render(res: dict, target: Target, bundle: dict) -> str:
     lines = [f"herd — read from {bundle.get('self') or 'this office'} at {bundle.get('read_at', '')} · target {TARGET.relative_to(ROOT)}"]
     order = list(target.offices) + [k for k in res["offices"] if k not in target.offices]
@@ -482,6 +499,8 @@ def render(res: dict, target: Target, bundle: dict) -> str:
         said += [str(a) for a in (o.get("aliases") or []) if a and str(a) != key]
         if said:
             lines.append("   called by people: " + " · ".join(said))
+        if o:
+            lines.append("   how critical: " + TIER_LINE.get(str(o.get("tier")), TIER_LINE["other"]))
         if r is None:
             lines.append("   not read: no link from this office to it")
             continue
@@ -567,7 +586,7 @@ def live_map(bundle: dict, namer: Namer) -> dict:
             row["runs"] = sorted(a for a, v in r["apps"].items() if v["running"])
             row["stopped"] = sorted(a for a, v in r["apps"].items() if not v["running"] and (v["total"] or v["data"]))
             row["other_deployments"] = sorted(r["foreign"])
-            row["follow"] = follow_of(o, now)["line"].strip()
+            row["follow"] = follow_of(o, now, apps=r["apps"])["line"].strip()
         offices[oid] = row
     # no `items` at all is a link read that failed (dgo-extend off, or it did not answer): said, never shown as «no links»
     links_read = isinstance((bundle.get("links") or {}).get("items"), list)

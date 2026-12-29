@@ -35,6 +35,22 @@ command -v xdg-mime >/dev/null 2>&1 \
 BROWSER=/usr/local/bin/bina-claude-signin-browser
 export BROWSER
 
+# LESS MOTION (DGO-4219). The app draws its small movements — the running marks of its session list, the loading bar —
+# for as long as a conversation runs, and this display is drawn by the processor, never by a graphics card. The HP,
+# 2026-12-24: 8 pictures of the screen, 8 with a movement in them, and the thread that draws them on a processor 7.2 % of
+# the time; with the desktop's own accessibility setting «reduce motion» 0.1 %, and 0.3 % two days after a start with it,
+# five conversations at work. The app reads it, GTK's, as it starts. Whoever wrote that line here before, either way, is
+# left alone.
+GTK="${HOME}/.config/gtk-3.0/settings.ini"
+if ! grep -qs '^[[:space:]]*gtk-enable-animations' "${GTK}"; then
+  mkdir -p "${GTK%/*}"
+  if grep -qs '^\[Settings\]' "${GTK}"; then            # under its own heading, whatever else the file holds
+    sed -i --follow-symlinks 's/^\[Settings\].*/&\ngtk-enable-animations=0/' "${GTK}"
+  else
+    printf '\n[Settings]\ngtk-enable-animations=0\n' >>"${GTK}"
+  fi
+fi
+
 # NEVER LEFT MINIMIZED (DGO-2001). This display has no taskbar and no window list, so a window that is
 # minimized (the app's own «–» at its top right, a thumb's width from its menu on a phone) has no way back:
 # the stream shows a black desktop while the app runs, signed in, behind it. Examplex's office, 2026-11-18: the

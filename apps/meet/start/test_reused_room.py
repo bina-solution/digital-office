@@ -27,6 +27,8 @@ os.environ["MEET_RECORDINGS"] = TMP
 os.environ["MEET_FLOW_DATA"] = os.path.join(TMP, "store")
 os.environ["MEET_DRIVE_URL"] = ""
 os.environ["MEET_RECORDER_WATCH_SECRET"] = "test"
+os.environ["TZ"] = "Asia/Jerusalem"                       # the container's own (docker-compose.yml)
+time.tzset()
 os.environ.pop("MEET_SPEECH_URL", None)
 os.environ.pop("MEET_PLANE_API_URL", None)
 os.makedirs(os.environ["MEET_FLOW_DATA"])
@@ -128,6 +130,36 @@ class ReusedRoom(unittest.TestCase):
         self.assertEqual((first["started"], first["state"], first["title"]), ("2026-12-03 20:14", "ready", TITLE))
         self.assertEqual(rows["dgo102"]["state"], "first")            # a room used once keeps its room
         self.assertEqual([k for k in rows if k.startswith("exu107")], ["exu107"])   # one day, two recordings: one meeting
+
+    def test_the_meetings_as_a_calendar(self):                       # DGO-4175: what «יומן» reads
+        rows = list(self.rows().values())
+        doc = server.meetings_calendar(rows)
+        self.assertEqual((doc["schema"], doc["he"]), ("calendar.v1", "פגישות"))
+        got = {e["key"]: e for e in doc["events"]}
+        again = got["dgo101~2026-12-20"]
+        self.assertEqual((again["start"], again["end"], again["path"]),
+                         ("2026-12-20T15:07", "2026-12-20T15:29", "flow/dgo101~2026-12-20/"))
+        self.assertEqual(got["dgo101"]["title"], TITLE)
+        row = {"room": "tst101", "title": "x" * 300, "start_ts": NOW, "ended_ts": NOW + 40, "length_min": 1, "state": "first"}
+        self.assertEqual(server.meetings_calendar([row])["events"], [])          # a try, not a meeting
+        live, = server.meetings_calendar([{**row, "state": "live", "ended_ts": None, "length_min": 0}])["events"]
+        self.assertNotIn("end", live)                                           # still on: no end yet
+        self.assertEqual(len(live["title"]), 200)
+        night = time.mktime((2026, 10, 25, 1, 40, 0, 0, 0, 1))                   # the clock goes back at 02:00
+        back, = server.meetings_calendar([{**row, "title": " ", "state": "ready", "start_ts": night, "ended_ts": night + 2400}])["events"]
+        self.assertEqual((back["start"], back["title"]), ("2026-10-25T01:40", "tst101"))
+        self.assertNotIn("end", back)                                           # 01:40 to 01:20 on the wall
+
+    def test_a_calendar_keeps_what_the_list_lets_go(self):         # DGO-4175: an unprocessed one leaves the list after 14 days
+        saved, server.time.time = server.time.time, lambda: NOW + 30 * 86400
+        try:
+            rows = server._list_meetings(NOW + 30 * 86400)[0]["meetings"]
+            self.assertNotIn("dgo101~2026-12-20", {r["room"] for r in rows})
+            kept = {e["key"]: e for e in server.meetings_calendar(server.with_older(rows))["events"]}
+            self.assertEqual(kept["dgo101~2026-12-20"]["start"], "2026-12-20T15:07")
+            self.assertEqual(len([k for k in kept if k.startswith("dgo101")]), 2)
+        finally:
+            server.time.time = saved
 
     def test_each_meeting_has_its_own_page(self):
         self.assertEqual(server.flow_file("dgo101~2026-12-20", "data.js"), (None, None))

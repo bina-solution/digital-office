@@ -1,0 +1,5 @@
+{
+  "checks": [
+    {"run": "tools/term-selfcheck.mjs", "he": "המסך של הטרמינל נשאר קריא"}
+  ]
+}

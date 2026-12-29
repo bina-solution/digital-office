@@ -163,6 +163,17 @@ RUN PLANE_WEB_DIR=/app/web-en python3 /app/patches/mobile-fit.py \
  && PLANE_WEB_DIR=/app/web-en python3 /app/patches/mobile-taps.py \
  && PLANE_WEB_DIR=/app/web-en python3 /app/patches/mobile-sidebar.py
 
+# ── …and the page asks at once for what its screen will need ────────────────────────────────────
+# A link to an item opened this app over nine waves of chunks and six questions, one after another (DGO-2989). The page
+# names them all itself now. Before the next step: it reads the bundle under the name Vite gave it.
+RUN python3 /app/patches/first-paint.py \
+ && PLANE_WEB_DIR=/app/web-en python3 /app/patches/first-paint.py
+
+# …and the mark it shows meanwhile: 67 KB in place of a 428 KB GIF (976 in the dark theme), drawn by the page from the start.
+# The build FAILS if upstream changed its mark: patches/spinner/ is made from this one (DGO-2989).
+RUN python3 /app/patches/small-spinner.py \
+ && PLANE_WEB_DIR=/app/web-en python3 /app/patches/small-spinner.py
+
 # ── …and the patched bundle gets an address made of its own bytes ──────────────────────────────
 # A patched chunk keeps the name Vite gave the source it was built from, so a browser that already
 # holds that name has no reason to ask for it again — measured 2026-10-08, the owner refreshed after

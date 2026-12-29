@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#: flow — what «קול» said, the last 10 answers and then live:  ./dgo voice flow [-n N] [--once] [--json]  (== dgo voice flow)
+# The app's stream on the office's event stream (flow.v1), `dgo:flow:voice`. Each answer is one bar
+# (speech.started → .ended / .failed / .cancelled): voice, length and times, never the words.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "${SCRIPT_DIR}/../../../platform-base/redis/hooks/flow" voice "$@"

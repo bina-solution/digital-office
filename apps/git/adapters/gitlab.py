@@ -210,6 +210,10 @@ class GitLabAdapter:
         """A repository's settings are GitHub's here so far (DGO-2591): said, never a wrong field sent."""
         raise GitError("שינוי הגדרות של מאגר נתמך כרגע רק ב-GitHub.", status=501, kind="unsupported")
 
+    def update_comment(self, repo: str, comment: int, body: str) -> dict:
+        """A comment's edit is GitHub's here so far (DGO-3631): said, nothing sent."""
+        raise GitError("עריכת תגובה נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
     def set_repo_secret(self, repo: str, name: str, value: str) -> dict:
         """An Actions secret is GitHub's here so far (C12): said, nothing sent."""
         raise GitError("הגדרת סוד של מאגר נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")

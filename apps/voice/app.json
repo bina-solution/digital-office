@@ -1,0 +1,131 @@
+{
+  "id": "voice",
+  "title": {
+    "he": "קול",
+    "en": "Voice"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "summary": {
+    "he": "הקול של הלשכה: טקסט הופך לדיבור בעברית ובאנגלית על המחשב הזה, משפט אחר משפט, כך שההשמעה מתחילה אחרי המשפט הראשון — וכל יישום אחר בלשכה מדבר דרכו",
+    "en": "The DGO's voice: text becomes Hebrew and English speech on this computer, sentence by sentence, so playback starts after the first one — every other app of the DGO speaks through it"
+  },
+  "capabilities": [
+    {
+      "name": "voice",
+      "type": "protocol",
+      "endpoint": "http://voice:8080",
+      "link": true,
+      "required_ops": [
+        "say",
+        "voices",
+        "health"
+      ],
+      "optional_ops": [
+        "warm",
+        "cancel",
+        "jobs"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "kv",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "recreate": "when-idle",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 38
+  },
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://voice:8080/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "note": "Holds nothing: the models and the voices are in the image, the audio goes to who asked for it, and the list of the last fifty answers (lengths and times, never words) lives in memory."
+  },
+  "resources": {
+    "cpus": "1.5",
+    "memory": "1536M"
+  },
+  "ops": [
+    {
+      "id": "say",
+      "method": "POST",
+      "path": "/say",
+      "access": "write",
+      "verb": "say",
+      "summary": {
+        "he": "טקסט הופך לדיבור: השמע יוצא משפט אחר משפט, בזמן שהוא נוצר",
+        "en": "text becomes speech: the audio comes out sentence by sentence, as it is made"
+      }
+    },
+    {
+      "id": "warm",
+      "method": "POST",
+      "path": "/warm",
+      "access": "write",
+      "verb": "warm",
+      "summary": {
+        "he": "טעינת המודל מראש, כדי שהתשובה הראשונה בשיחה לא תחכה לו",
+        "en": "load the model ahead, so the first answer of a conversation does not wait for it"
+      }
+    },
+    {
+      "id": "cancel",
+      "method": "POST",
+      "path": "/cancel",
+      "access": "write",
+      "verb": "cancel",
+      "summary": {
+        "he": "עצירת דיבור באמצע",
+        "en": "stop an answer that is being spoken"
+      }
+    },
+    {
+      "id": "voices",
+      "method": "GET",
+      "path": "/voices",
+      "access": "read",
+      "verb": "voices",
+      "summary": {
+        "he": "הקולות של הלשכה, ואיזה מהם ברירת המחדל",
+        "en": "the voices of this DGO, and which is the default"
+      }
+    },
+    {
+      "id": "jobs",
+      "method": "GET",
+      "path": "/jobs",
+      "access": "read",
+      "verb": "jobs",
+      "summary": {
+        "he": "מה נאמר עכשיו ומה נאמר לאחרונה: אורך, קצב וזמן עד הצליל הראשון, בלי המילים",
+        "en": "what is being said now and what was lately: length, pace and time to the first sound, never the words"
+      }
+    },
+    {
+      "id": "health",
+      "method": "GET",
+      "path": "/health",
+      "access": "read",
+      "verb": "health",
+      "summary": {
+        "he": "מצב המנוע: האם המודל בזיכרון, כמה תשובות נאמרות עכשיו",
+        "en": "the engine's state: whether the model is in memory, how many answers are being spoken"
+      }
+    }
+  ]
+}

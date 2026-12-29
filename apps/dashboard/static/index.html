@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>מרכז הבקרה · Bina Solutions</title>
+<title>מרכז הבקרה</title>
 <style>
 /* @bina-theme-tokens:start */
 /* OLIVE GROVE — the one palette of the office (the owner, 2026-10-07 · DGO-450). Four hues, sampled
@@ -215,7 +215,7 @@ a.btn{ text-decoration:none; }
 /* on the network, but its link from HERE does not answer (another office reaches it): look here, not "down" */
 .dot.away{ background:var(--lime); box-shadow:0 0 0 3px var(--lime-line); }   /* the lime fill, never olive's neighbour lime-d */
 .dot.down{ background:var(--plum); box-shadow:0 0 0 3px var(--plum-soft); animation:pulse 1.4s infinite; }
-.dot.none{ background:transparent; border:2px solid var(--muted); }
+.dot.none, .dot.off{ background:transparent; border:2px solid var(--muted); }   /* off: mostly off by its nature (DGO-4045) */
 .dot.unknown{ background:transparent; border:2px dashed var(--muted); }   /* the map was not read: not known (DGO-3775) */
 @keyframes pulse{ 50%{ box-shadow:0 0 0 7px transparent; } }
 @media (prefers-reduced-motion:reduce){ .dot.down{ animation:none; } }
@@ -451,7 +451,7 @@ function greeting(h){
     : h >= 18 && h < 22 ? "ערב טוב" : "לילה טוב";
 }
 // a computer's state in words, beside its dot (the legend's own words, short)
-const STATE_HE = {up: "פקודות", half: "מחובר", away: "לא מגיע מכאן", down: "לא ברשת", none: "לא מקושר", unknown: "לא ידוע"};
+const STATE_HE = {up: "פקודות", half: "מחובר", away: "לא מגיע מכאן", down: "לא ברשת", none: "לא מקושר", off: "לא מחובר", unknown: "לא ידוע"};
 
 // why a computer on the network takes no commands from here: its own measured fact («פקודות»), else its note
 function commandsWhy(c){
@@ -470,7 +470,7 @@ async function load(){
 
 function render(){
   const pcs = computers();
-  const live = pcs.filter((c) => c.state === "up").length, linked = pcs.filter((c) => c.state !== "none" && c.state !== "unknown").length;
+  const live = pcs.filter((c) => c.state === "up").length, linked = pcs.filter((c) => !["none", "off", "unknown"].includes(c.state)).length;
   const down = pcs.filter((c) => c.state === "down"), away = pcs.filter((c) => c.state === "away");
   const half = pcs.filter((c) => c.state === "half");
   // whose control centre this is: the office the feed runs in (its row says «כאן»), never a name in the page

@@ -32,6 +32,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 RELAY = os.path.join(ROOT, "apps/azaria-group/relay")
 #: the routes the relay names for the doors it asks — read from the relay, so this gate follows it
 CALLERS = ("quick.py", "route.py")
+#: a route the relay asks of ONE door alone: Azaria's app says which engine it runs, and route.py awake() asks it whether
+#: that app is up. It is held to that door, and never asked of the Claude doors
+ONE_DOOR = {"/v1/engine": "azaria"}
 
 
 def relay_routes() -> list[tuple[str, str]]:
@@ -83,7 +86,7 @@ def findings(routes=None) -> list[tuple[str, str, str]]:
         if not text:
             continue
         for route, why in routes:
-            if route not in text:
+            if ONE_DOOR.get(route, app) == app and route not in text:
                 out.append((app, route, why))
     return out
 
@@ -96,6 +99,11 @@ def selftest() -> int:
     real = findings()
     ok_found = len(found) > 0
     ok_clean = len(real) == 0
+    # a route of one door alone is still held to that door
+    ONE_DOOR[fake[0]] = "azaria"
+    one = findings([fake])
+    del ONE_DOOR[fake[0]]
+    ok_found = ok_found and [f[0] for f in one] == ["azaria"]
     print(("ok   " if ok_found else "FAIL ") + "finds a route no door names (%d door(s))" % len(found))
     print(("ok   " if ok_clean else "FAIL ") + "quiet on the routes every door names (%d finding(s))" % len(real))
     return 0 if (ok_found and ok_clean) else 1

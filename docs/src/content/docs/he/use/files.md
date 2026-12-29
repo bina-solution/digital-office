@@ -85,4 +85,4 @@ description: לשמור, למצוא ולהוציא קבצים ביישום «ק�
 ## ראו גם
 
 - [השעה הראשונה](/he/start/first-hour)
-- [לבקש מבינה](/he/use/ask-bina)
+- [לבקש מעזריה](/he/use/ask-bina)

@@ -1,19 +1,19 @@
 ---
 title: The first hour
-description: A first tutorial — sign in to the office, get to know the centre, check that «Files» is on, put a file in it, and ask the agent «Bina» to find it.
+description: A first tutorial — sign in to the office, get to know the centre, check that «Files» is on, put a file in it, and ask the agent «Azaria» to find it.
 ---
 
 ## What you will have at the end
 
 An office where the «Files» app is on, with a file of yours in it.
-The office's agent, «Bina», found the file when you asked.
+The office's agent, «Azaria», found the file when you asked.
 
 ## Before you start
 
 - An installed, running office: [Start — choose a computer](/en/start), then [After the install](/en/start/after-install).
 - The first administrator already created, through the one-time link `./dgo run` printed ([After the install](/en/start/after-install), step 2). You need the name and password you chose there.
 - A small file to upload, for example the PDF of an invoice.
-- For «Bina»: a key for a language-model service. The agent knows three connections: DeepSeek, OpenAI and Anthropic. The key is yours, and it is an outside service.
+- For «Azaria»: a key for a language-model service. The agent knows three connections: DeepSeek, OpenAI and Anthropic. The key is yours, and it is an outside service.
 
 ## The steps
 
@@ -51,17 +51,17 @@ The office's agent, «Bina», found the file when you asked.
 
    ![«Files» with the uploaded file](TODO-shot: first-hour-3-drive-file — «Files» with the uploaded file; desktop 1440x900, light and dark theme)
 
-5. **Connect «Bina» to a language model.** Open «Connections» and save your key there, in one of the agent's three connections.
+5. **Connect «Azaria» to a language model.** Open «Connections» and save your key there, in one of the agent's three connections.
 
-   ![«Connections» with a language-model key connection for «Bina»](TODO-shot: first-hour-4-connections — «Connections», a language-model key connection; desktop 1440x900, light theme)
+   ![«Connections» with a language-model key connection for «Azaria»](TODO-shot: first-hour-4-connections — «Connections», a language-model key connection; desktop 1440x900, light theme)
 
-6. **Ask «Bina» to find the file.** Open the «Azaria» tile and write, for example: «Find me the file doc.pdf in Files».
+6. **Ask «Azaria» to find the file.** Open the «Azaria» tile and write, for example: «Find me the file doc.pdf in Files».
 
-   «Bina» learns every app that is on from its brief. When «Files» is on, the agent gets its brief too.
+   «Azaria» learns every app that is on from its brief. When «Files» is on, the agent gets its brief too.
 
    What you will see: an answer with the file's path.
 
-   ![«Bina» answers with the file's path](TODO-shot: first-hour-5-bina-answer — a conversation in «Azaria», the answer with the path; desktop 1440x900, light and dark theme)
+   ![«Azaria» answers with the file's path](TODO-shot: first-hour-5-bina-answer — a conversation in «Azaria», the answer with the path; desktop 1440x900, light and dark theme)
 
    From the terminal you can check the same answer without the agent:
 

@@ -9,15 +9,15 @@
   const MF = window.MF;
 
   MF.Settings = function Settings(app) {
-    const { esc, ic } = MF;
+    const { esc, ic, L } = MF;
     let dead = false, doc = null, pick = null, saving = false;
-    document.title = "הגדרות · פגישות";
+    document.title = L("הגדרות · פגישות", "Settings · Meetings");
     app.innerHTML = `<div class="pg mf-settings">
       <header class="pg-head">
-        <div><h1>הגדרות</h1><div class="pg-sub">איך המשרד מתמלל את הפגישות שלו</div></div>
-        <div class="pg-actions"><a class="btn ghost sm" href="${esc(MF.url("flow/"))}" data-go>${ic("back")}<span>לפגישות</span></a></div>
+        <div><h1>${L("הגדרות", "Settings")}</h1><div class="pg-sub">${L("איך הלשכה מתמללת את הפגישות שלה", "How the DGO transcribes its meetings")}</div></div>
+        <div class="pg-actions"><a class="btn ghost sm" href="${esc(MF.url("flow/"))}" data-go>${ic("back")}<span>${L("לפגישות", "Meetings")}</span></a></div>
       </header>
-      <div class="mf-settings-body"><div class="mf-loading" role="status"><span class="mf-spin"></span><span>טוען…</span></div></div>
+      <div class="mf-settings-body"><div class="mf-loading" role="status"><span class="mf-spin"></span><span>${L("טוען…", "Loading…")}</span></div></div>
     </div>`;
     const body = app.querySelector(".mf-settings-body");
 
@@ -30,7 +30,7 @@
     async function load() {
       try { doc = await MF.api("flow/api/settings"); }
       catch (e) {
-        body.innerHTML = `<div class="callout warn"><b>ההגדרות לא נטענו</b><p>${esc(e.message)}</p><button class="btn sm" type="button" data-retry>לנסות שוב</button></div>`;
+        body.innerHTML = `<div class="callout warn"><b>${L("ההגדרות לא נטענו", "The settings didn't load")}</b><p>${esc(e.message)}</p><button class="btn sm" type="button" data-retry>${L("לנסות שוב", "Try again")}</button></div>`;
         body.querySelector("[data-retry]").onclick = load; return;
       }
       if (dead) return;
@@ -48,27 +48,30 @@
 
     function render() {
       const t = doc.transcription || {};
-      const firstOpts = langs().map((l) => [l.code, esc(l.he), `${l.name} · ${MODEL[l.model] || l.model}`]);
-      const secOpts = [["", "בלי", "רק השפה הראשונה"]].concat(seconds(pick.first).map((l) => [l.code, esc(l.he), `${l.name} · ${MODEL[l.model] || l.model}`]));
+      // a language's name in the page's language (the server sends both), and the other thing worth knowing beside it
+      const called = (l) => L(l.he, l.name), about = (l) => (called(l) === l.name ? "" : `${l.name} · `) + (MODEL[l.model] || l.model);
+      const firstOpts = langs().map((l) => [l.code, esc(called(l)), about(l)]);
+      const secOpts = [["", L("בלי", "None"), L("רק השפה הראשונה", "The first language only")]].concat(seconds(pick.first).map((l) => [l.code, esc(called(l)), about(l)]));
       if (pick.second && !secOpts.some(([v]) => v === pick.second)) pick.second = "";
       const order = [pick.first, pick.second].filter(Boolean).map(lang);
-      const by = t.source === "stored" ? `נבחר${t.by ? ` על ידי ${esc(t.by)}` : ""}${t.at ? ` · ${esc(MF.ago(t.at))}` : ""}`
-        : t.source === "office" ? "ברירת המחדל של המשרד — עוד לא נבחר כאן" : "ברירת המחדל של המערכת — עוד לא נבחר כאן";
+      const by = t.source === "stored" ? `${L("נבחר", "Chosen")}${t.by ? ` ${L("על ידי", "by")} ${esc(t.by)}` : ""}${t.at ? ` · ${esc(MF.ago(t.at))}` : ""}`
+        : t.source === "office" ? L("ברירת המחדל של הלשכה — עוד לא נבחר כאן", "The DGO's default — nothing chosen here yet") : L("ברירת המחדל של המערכת — עוד לא נבחר כאן", "The system's default — nothing chosen here yet");
       const now = (t.passes || []).map((p) => p.code).join(",");
       const changed = order.map((l) => l.code).join(",") !== now || pick.captions !== t.captions;
       body.innerHTML = `
-        ${t.store !== "ok" ? `<div class="callout warn"><b>האחסון של הפגישות לא ענה</b><p>מוצגת ההגדרה שהמשרד עובד לפיה עכשיו; אפשר לשמור כשהוא יענה.</p></div>` : ""}
+        ${t.store !== "ok" ? `<div class="callout warn"><b>${L("האחסון של הפגישות לא ענה", "The meetings' storage did not answer")}</b><p>${L("מוצגת ההגדרה שהלשכה עובדת לפיה עכשיו; אפשר לשמור כשהוא יענה.", "This is the setting the DGO works by now; you can save once it answers.")}</p></div>` : ""}
         <form class="pg-card mf-set" novalidate>
-          <h2>תמלול ההקלטות</h2>
-          <p class="muted small">כל פגישה מוקלטת מתומללת כאן במשרד, בלי לשלוח את הקול החוצה ובלי לתרגם. השפה הראשונה היא התמלול של הפגישה: הפריט שלה ב-Plane מחכה לה ומציג אותה ראשונה, ודף הפגישה בנוי ממנה. השפה השנייה מתומללת אחריה ומצטרפת לאותו פריט.</p>
-          ${seg("first", "שפה ראשונה", firstOpts, pick.first)}
-          ${seg("second", "שפה שנייה", secOpts, pick.second)}
-          ${seg("captions", "כתוביות חיות", [["primary", "בשפה הראשונה", "הכתוביות בזמן הפגישה, בשפה הראשונה"], ["auto", "כפי שנאמר", "כל קטע של 30 שניות בשפה שזוהתה בו"]], pick.captions)}
-          <ol class="mf-set-order" aria-label="סדר התמלול">${order.map((l, i) => `<li><span class="n">${i + 1}</span><b>${esc(l.he)}</b><span class="muted small" dir="ltr">${esc(l.name)} · ${esc(MODEL[l.model] || l.model)}</span>${i === 0 ? '<span class="mf-tag">התמלול של הפגישה</span>' : ""}</li>`).join("")}</ol>
-          <p class="muted small">חל על הקלטות חדשות. הקלטות שכבר תומללו נשארות כמו שהן.</p>
+          <h2>${L("תמלול ההקלטות", "Transcribing the recordings")}</h2>
+          <p class="muted small">${L("כל פגישה מוקלטת מתומללת כאן בלשכה, בלי לשלוח את הקול החוצה ובלי לתרגם. השפה הראשונה היא התמלול של הפגישה: הפריט שלה ב-Plane מחכה לה ומציג אותה ראשונה, ודף הפגישה בנוי ממנה. השפה השנייה מתומללת אחריה ומצטרפת לאותו פריט.",
+            "Every recorded meeting is transcribed here in the DGO, without sending the sound out and without translating. The first language is the meeting's transcript: its Plane item waits for it and shows it first, and the meeting's page is built from it. The second language is transcribed after it and joins the same item.")}</p>
+          ${seg("first", L("שפה ראשונה", "First language"), firstOpts, pick.first)}
+          ${seg("second", L("שפה שנייה", "Second language"), secOpts, pick.second)}
+          ${seg("captions", L("כתוביות חיות", "Live captions"), [["primary", L("בשפה הראשונה", "In the first language"), L("הכתוביות בזמן הפגישה, בשפה הראשונה", "The captions during the meeting, in the first language")], ["auto", L("כפי שנאמר", "As spoken"), L("כל קטע של 30 שניות בשפה שזוהתה בו", "Every 30-second piece in the language heard in it")]], pick.captions)}
+          <ol class="mf-set-order" aria-label="${L("סדר התמלול", "The order of transcription")}">${order.map((l, i) => `<li><span class="n">${i + 1}</span><b>${esc(called(l))}</b><span class="muted small" dir="ltr">${esc(about(l))}</span>${i === 0 ? `<span class="mf-tag">${L("התמלול של הפגישה", "The meeting's transcript")}</span>` : ""}</li>`).join("")}</ol>
+          <p class="muted small">${L("חל על הקלטות חדשות. הקלטות שכבר תומללו נשארות כמו שהן.", "Applies to new recordings. Those already transcribed stay as they are.")}</p>
           <footer class="mf-set-foot">
-            <button class="btn" type="submit"${changed && !saving && t.store === "ok" ? "" : " disabled"}>${saving ? "שומר…" : "שמירה"}</button>
-            ${order.length === 2 ? `<button class="btn ghost" type="button" data-swap title="השפה השנייה תהיה הראשונה">${ic("refresh")}<span>החלפת הסדר</span></button>` : ""}
+            <button class="btn" type="submit"${changed && !saving && t.store === "ok" ? "" : " disabled"}>${saving ? L("שומר…", "Saving…") : L("שמירה", "Save")}</button>
+            ${order.length === 2 ? `<button class="btn ghost" type="button" data-swap title="${L("השפה השנייה תהיה הראשונה", "The second language becomes the first")}">${ic("refresh")}<span>${L("החלפת הסדר", "Swap the order")}</span></button>` : ""}
             <output class="muted small" aria-live="polite">${by}</output>
           </footer>
         </form>`;
@@ -85,9 +88,9 @@
       saving = true; render();
       try {
         doc = await MF.api("flow/api/settings", { method: "POST", body: { transcription: { passes: [pick.first, pick.second].filter(Boolean), captions: pick.captions } } });
-        MF.tell("ההגדרות נשמרו — הקלטות חדשות יתומללו כך", "ok");
+        MF.tell(L("ההגדרות נשמרו — הקלטות חדשות יתומללו כך", "Settings saved — new recordings will be transcribed this way"), "ok");
       } catch (err) {
-        MF.tell(err.message || "ההגדרות לא נשמרו", "bad");
+        MF.tell(err.message || L("ההגדרות לא נשמרו", "The settings were not saved"), "bad");
       }
       saving = false;
       if (!dead) load();

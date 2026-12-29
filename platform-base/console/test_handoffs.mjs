@@ -127,6 +127,19 @@ check("…nor one that asks while he is working in the browser for the first (a 
 
 // 6. What the list may not be.
 check("no list → nothing", decide(null, CLAUDE, FROM, empty).action, null);
+// DGO-4408: asked before he came to the tile, it is not his press: a link to an item stays on the item
+const at = (since) => ({ front: CLAUDE, seen: [CLAUDE], addressed: CLAUDE, since: { [CLAUDE]: since } });
+const old = [h("needed", "o1", { age: 900 })];
+r = decide(old, at(4), FROM, empty);
+check("asked 15 minutes ago, and he came just now → he stays where he went", r.action, null);
+check("…and it is not marked as handled", r.memory, { acted: [], trip: null });
+check("…the same in a tab that was opened now", decide(old, CLAUDE, FROM, empty).action, null);
+check("asked while the tile was in his view → he is taken", decide(old, at(1000), FROM, empty).action, { go: THERE });
+check("asked this moment, and the press loaded the page again → he is taken", decide([h("needed", "o2", { age: 12 })], at(0), FROM, empty).action, { go: THERE });
+check("an age nobody knows → as before", decide([h("needed", "o3", { age: null })], at(0), FROM, empty).action, { go: THERE });
+check("asked again under the same name, now → he is taken", decide([h("needed", "o4", { age: 1 })], at(600), FROM, r.memory).action, { go: THERE });
+r = decide([h("needed", "s1"), { ...hm("needed", "m1"), age: 900 }], { front: MAIL, seen: [MAIL, CLAUDE, B42], addressed: MAIL, since: { [MAIL]: 5 } }, "#/m/" + MAIL, T1);
+check("an old ask of another app does not replace the trip he is on", [r.action, r.memory.trip && r.memory.trip.id], [null, "s1"]);
 check("a record without an id is not an episode", decide([{ ...h("needed"), id: "" }], CLAUDE, FROM, empty).action, null);
 
 // 7. THE PLACEMENT RULE (DGO-1434): the app keeps its side and gives up half, the browser takes the other

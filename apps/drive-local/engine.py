@@ -42,6 +42,7 @@ from opsupport import AdapterError
 from profiles import ProfileError
 
 local_engine.ON_DELETE.append(media_jobs.forget)
+local_engine.ON_REPLACE.append(media_jobs.replaced)
 
 # A share link whose bytes storage refused with a 5xx is asked once more after this long: storage's own database
 # timed out (544 KnexTimeoutError) on the owner's phone at 2026-12-10 09:51Z under the HP's memory pressure, and the
@@ -512,7 +513,7 @@ def file_view(oid):
         kind = viewer.kind_of(f[0], f[1])
         pages = media_jobs.pdf_pages({"id": oid, "name": f[0], "mime": f[1]}) if kind == "pdf" else None
         if kind == "picture" or pages:
-            return Response(viewer.page(f[0], kind, pages), headers=viewer.headers())
+            return Response(viewer.page(f[0], kind, pages, f[2]), headers=viewer.headers())
         # what the viewer does not draw (or a PDF it cannot open) is the bytes, as the browser always had them
     got = public_stream(oid, request.headers.get("Range"))
     if got and got[0].status_code >= 500:
@@ -542,7 +543,7 @@ def file_view(oid):
 #: 2026-12-07), and any link to a file is better read than downloaded. So the page is a page: one
 #: element around the bytes, no script, and the download beside it.
 _VIEWER = """<!doctype html>
-<html lang="he" dir="rtl"><head><meta charset="utf-8">
+<html {lang}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <style>
@@ -569,7 +570,7 @@ border:1px solid ButtonBorder;text-decoration:none}}
 </style></head>
 <body>
 <header><span class="name" title="{title}">{title}</span><span class="size">{size}</span>
-<a href="view?dl=1" download>הורדה</a></header>
+<a href="view?dl=1" download>{dl}</a></header>
 {body}
 </body></html>"""
 
@@ -578,8 +579,8 @@ _VIEWER_BODY = {
     "audio": '<main><audio controls preload="metadata" src="view"></audio></main>',
     "image": '<main><img src="view" alt="{title}"></main>',
     "pdf": '<main><iframe src="view" title="{title}"></iframe></main>',
-    "other": '<main><div class="card"><p>אין תצוגה מקדימה לסוג הקובץ הזה.</p>'
-             '<a href="view?dl=1" download>הורדה</a></div></main>',
+    "other": '<main><div class="card"><p>{none}</p>'
+             '<a href="view?dl=1" download>{dl}</a></div></main>',
 }
 
 #: The viewer page draws the file and links to it — it runs nothing, and frames only its own bytes.
@@ -595,13 +596,16 @@ def file_page(oid):
     from html import escape
     meta = public_meta(oid)
     if not meta:
-        return Response("<!doctype html><meta charset=utf-8><p dir=rtl>הקובץ אינו קיים או שהועבר לאשפה",
+        return Response("<!doctype html><meta charset=utf-8>" + viewer.said("<p dir=rtl>הקובץ אינו קיים או שהועבר לאשפה",
+                                                                         "<p>The file does not exist, or was moved to the trash"),
                         status=404, content_type="text/html; charset=utf-8")
     name, mime, size = meta
     kind = media.viewer_kind(name, mime)
-    title = escape(name or "קובץ")
-    page = _VIEWER.format(title=title, size=escape(media.human_size(size)),
-                          body=_VIEWER_BODY[kind].format(title=title))
+    title = escape(name or viewer.said("קובץ", "File"))
+    dl = viewer.said("הורדה", "Download")
+    page = _VIEWER.format(lang=viewer.lang_dir(), dl=dl, title=title, size=escape(media.human_size(size)),
+                          body=_VIEWER_BODY[kind].format(
+                              title=title, dl=dl, none=viewer.said("אין תצוגה מקדימה לסוג הקובץ הזה.", "This kind of file has no preview.")))
     return Response(page, content_type="text/html; charset=utf-8",
                     headers={"Content-Security-Policy": _PAGE_CSP,
                              "Cache-Control": "private, max-age=0, must-revalidate"})

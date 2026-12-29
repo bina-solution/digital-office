@@ -1,4 +1,4 @@
-/* DGO Cloud — the one page (DGO-1893): the offer, sign-in, «my DGO», billing, and the admin («ניהול»).
+/* Bina Net — the one page (DGO-4078, DGO-1893): the offer, sign-in, the account, billing, and the admin («ניהול»).
    Plain JS, no build. Every write carries X-DGO: 1; the server answers {ok, data} | {ok:false, error}. */
 "use strict";
 /* @bina-ask:start */
@@ -224,6 +224,10 @@ async function api(method, path, body) {
 const money = (a) => { a = Number(a || 0); const neg = a < 0; a = Math.abs(a);
   const s = (a % 100 ? (a / 100).toFixed(2) : String(a / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return (neg ? "-" : "") + "₪" + s; };
+// the wallet, said in Zooz: one Zooz buys one shekel of service, so 1000 agorot are «10 זוזים» (only one is «זוז», DGO-4268)
+const zooz = (a) => { const s = money(a).replace("₪", ""); return s === "1" ? "זוז אחד" : s + " זוזים"; };
+const MEMBER = {mail: ["pending", "מחכה לאימות המייל"], waiting: ["pending", "מחכה לאישור"], approved: ["on", "חשבון מאושר"]};
+const cloudOff = () => S.cfg.payments === "off";
 const when = (iso, withTime) => { if (!iso) return "—"; const d = new Date(iso); if (isNaN(d)) return "—";
   return d.toLocaleDateString("he-IL", {day: "numeric", month: "numeric", year: "numeric"}) +
     (withTime ? " " + d.toLocaleTimeString("he-IL", {hour: "2-digit", minute: "2-digit"}) : ""); };
@@ -253,8 +257,8 @@ async function loadMe() {
 }
 function nav() {
   const n = $("#nav");
-  if (!S.me) n.innerHTML = `<a class="btn small" href="#/signin">כניסה</a><a class="btn small primary" href="#/signup">להתחיל</a>`;
-  else n.innerHTML = `<a class="btn small" href="#/app">הלשכה שלי</a>` + (S.me.admin ? `<a class="btn small" href="#/admin">ניהול</a>` : "") +
+  if (!S.me) n.innerHTML = `<a class="btn small" href="#/signin">כניסה</a><a class="btn small primary" href="#/signup">לפתוח חשבון</a>`;
+  else n.innerHTML = `<a class="btn small" href="#/app">החשבון שלי</a>` + (S.me.admin ? `<a class="btn small" href="#/admin">ניהול</a>` : "") +
     `<button class="btn small" id="logout">יציאה</button>`;
   const lo = $("#logout"); if (lo) lo.onclick = async () => { await api("POST", "auth/logout"); S.me = null; location.hash = "#/"; nav(); };
   $("#banner").innerHTML = S.viewing ? `<div class="banner"><div class="wrap"><b>צפייה בתור ${h(S.viewing.name)} (${h(S.viewing.email)})</b>
@@ -291,46 +295,47 @@ function landing() {
   const p = (S.cfg.plans || [])[0] || {price_he: "99", credit_he: "24", features: [], server: ""};
   view(`<main class="wrap">
   <section class="hero">
-    <h1>הלשכה הדיגיטלית שלך, בענן, בתוך דקה.</h1>
-    <p class="lead">מערכת משרדית מלאה על שרת פרטי שרק שלך — מסמכים, מיילים, אוטומציות, צ׳אט, יומן, פגישות ועוזר בינה מלאכותית שעובד בשבילך. נרשמים, משלמים, והלשכה שלך כבר רצה. אנחנו מנהלים, מאבטחים ומעדכנים.</p>
-    <div class="cta"><a class="btn primary big" href="#/signup">לפתוח לשכה — ₪${h(p.price_he)} לחודש</a><a class="btn big" href="#/signin">כבר יש לי חשבון</a></div>
+    <h1>חשבון אחד לכל מה שבינה נותנת.</h1>
+    <p class="lead">פותחים חשבון אצל בינה פתרונות ומקבלים אזור אישי: 10 זוזים בשבוע לבינה מלאכותית, מפתחות למודלים עם תקציב שבועי, ולשכה דיגיטלית בענן.</p>
+    <div class="cta"><a class="btn primary big" href="#/signup">לפתוח חשבון, בחינם</a><a class="btn big" href="#/signin">כבר יש לי חשבון</a></div>
   </section>
   <section class="grid g3 steps">
-    <div class="step"><b>1</b><h3>נרשמים</h3><p class="muted">עם Google או עם מייל וסיסמה. עשר שניות.</p></div>
-    <div class="step"><b>2</b><h3>משלמים</h3><p class="muted">בכרטיס אשראי, בדף המאובטח של Cardcom. חשבונית מס מגיעה למייל.</p></div>
-    <div class="step"><b>3</b><h3>הלשכה שלך פתוחה</h3><p class="muted">שרת פרטי, כתובת משלך, תעודת אבטחה — מוכנים מראש, נמסרים לך מיד.</p></div>
+    <div class="step"><b>1</b><h3>נרשמים</h3><p class="muted">${S.cfg.google ? "עם Google או עם מייל וסיסמה." : "עם מייל וסיסמה."} בלי כרטיס אשראי.</p></div>
+    <div class="step"><b>2</b><h3>אנחנו מאשרים</h3><p class="muted">מאמתים את המייל, ואנחנו מאשרים את החשבון. ההודעה מגיעה למייל.</p></div>
+    <div class="step"><b>3</b><h3>10 זוזים בכל שבוע</h3><p class="muted">זוז אחד קונה שירות בשקל אחד. פותחים מפתח, קובעים לו תקציב, ומשתמשים במודלים.</p></div>
   </section>
   <section class="grid g2" style="align-items:start">
     <div class="price">
-      <h2>${h(p.name || "DGO Cloud בסיסי")}</h2>
+      <h2>${h(p.name)}</h2>
       <div class="amount">₪${h(p.price_he)} <small>לחודש, כולל מע״מ</small></div>
       <ul>${(p.features || []).map((f) => `<li>${h(f)}</li>`).join("")}<li>${h(p.server)}</li></ul>
-      <a class="btn primary block big" href="#/signup">להתחיל עכשיו</a>
-      <p class="small muted" style="margin-top:10px">₪${h(p.credit_he)} קרדיט בינה מלאכותית מתחדש כל חודש. אפשר לטעון עוד בכל רגע.</p>
+      <a class="btn primary block big" href="#/signup">${cloudOff() ? "להירשם לרשימת ההמתנה" : "להתחיל עכשיו"}</a>
+      <p class="small muted" style="margin-top:10px">${cloudOff() ? "עוד לא נמכרת. פותחים חשבון, מצטרפים לרשימה מהאזור האישי, ומקבלים מייל כשהיא נפתחת." : `₪${h(p.credit_he)} קרדיט בינה מלאכותית מתחדש כל חודש. אפשר לטעון עוד בכל רגע.`}</p>
     </div>
     <div class="faq">
       <h2>שאלות</h2>
-      <details><summary>מה זה בעצם?</summary><p>«הלשכה הדיגיטלית» (DGO) היא מערכת הפעלה למשרד: כל הכלים של העסק במקום אחד, על שרת שלך, עם כניסה אחת. DGO Cloud מקים אותה בשבילך ומנהל אותה.</p></details>
-      <details><summary>של מי השרת והמידע?</summary><p>השרת מוקצה לך בלבד, והמידע שלך נשאר עליו. אנחנו מנהלים את השרת (עדכונים, גיבויים, אבטחה) ולא קוראים את התוכן שלך.</p></details>
-      <details><summary>איך עובד הקרדיט לבינה מלאכותית?</summary><p>הלשכה שלך כבר מחוברת לנתב המודלים שלנו: DeepSeek, Claude ו-OpenAI. כל שימוש יורד מהקרדיט לפי מחיר הספק. ₪24 בכל חודש כלולים, ואפשר לטעון עוד.</p></details>
-      <details><summary>אפשר לבטל?</summary><p>בכל רגע, מהמסך שלך. השרת ממשיך לעבוד עד סוף החודש ששולם, והמידע נשמר עוד 14 יום.</p></details>
+      <details><summary>מה זה זוז?</summary><p>המטבע של בינה. בבינה נט זוז אחד קונה שירות בשקל אחד. 10 הזוזים השבועיים הם מתנה: מה שלא נוצל נגמר בסוף השבוע, ואי אפשר להמיר אותו לכסף.</p></details>
+      <details><summary>על אילו מודלים זה עובד?</summary><p>חשבון חינם מגיע למודלים של DeepSeek. לשכה בענן מגיעה גם ל-Claude ול-OpenAI. כל שימוש יורד מהיתרה לפי מחיר הספק ותוספת קטנה שלנו.</p></details>
+      <details><summary>איך שומרים על התקציב?</summary><p>לכל מפתח קובעים תקציב שבועי. כשהוא נגמר, המפתח עוצר עד שמתפנה מקום, גם אם בחשבון נשארו זוזים.</p></details>
+      <details><summary>מה זו לשכה בענן?</summary><p>«הלשכה הדיגיטלית» (DGO) היא כל הכלים של העסק במקום אחד, עם כניסה אחת. בענן, היא רצה על שרת שמוקצה לך בלבד, ואנחנו מנהלים אותו: עדכונים, גיבויים ואבטחה. את התוכן שלך אנחנו לא קוראים.</p></details>
     </div>
   </section>
-  <footer>DGO Cloud — שירות של בינה סולושנס · <a href="#/terms">תנאי שימוש</a> · <a href="#/privacy">פרטיות</a> · <a href="mailto:support@digital-office.co.il">support@digital-office.co.il</a></footer>
+  <footer>בינה נט — שירות של בינה פתרונות · <a href="#/terms">תנאי שימוש</a> · <a href="#/privacy">פרטיות</a> · <a href="mailto:support@digital-office.co.il">support@digital-office.co.il</a></footer>
   </main>`);
 }
 
 function legal(which) {
   const t = which === "terms" ? `<h1>תנאי שימוש</h1>
-    <p>DGO Cloud הוא שירות מנוי חודשי של בינה סולושנס: שרת פרטי עם הלשכה הדיגיטלית מותקנת ומנוהלת, וקרדיט חודשי לשימוש במודלים של בינה מלאכותית דרך הנתב שלנו.</p>
-    <p>המנוי מתחדש כל חודש ומחויב בכרטיס האשראי שנשמר אצל Cardcom. אפשר לבטל בכל רגע; השירות נמשך עד סוף התקופה ששולמה. חיוב שנכשל ינוסה שוב, ואם לא יצליח השרת יושהה והמידע יישמר 14 יום.</p>
+    <p>בינה נט הוא החשבון שלך אצל בינה פתרונות. החשבון נפתח אחרי אימות המייל ואישור שלנו, ואנחנו רשאים לסרב לחשבון או להשבית אותו.</p>
+    <p>חשבון מאושר מקבל 10 זוזים בשבוע לשימוש במודלים של בינה מלאכותית דרך הנתב שלנו. זו מתנה: מה שלא נוצל נגמר בסוף השבוע, היא לא מומרת לכסף ולא עוברת לאחר, ואנחנו רשאים לשנות או להפסיק אותה.</p>
+    <p>לשכה בענן היא מנוי חודשי: שרת פרטי עם הלשכה הדיגיטלית מותקנת ומנוהלת, וקרדיט חודשי למודלים. המנוי מתחדש כל חודש ומחויב בכרטיס האשראי שנשמר אצל Cardcom. אפשר לבטל בכל רגע; השירות נמשך עד סוף התקופה ששולמה. חיוב שנכשל ינוסה שוב, ואם לא יצליח השרת יושהה והמידע יישמר 14 יום.</p>
     <p>אסור להשתמש בשירות לפעילות בלתי חוקית, לשליחת דואר זבל, להתחזות או לפגיעה באחרים. שימוש כזה יביא להשעיה מיידית.</p>
     <p>קרדיט הבינה המלאכותית של המנוי תקף לחודש שבו ניתן. קרדיט שנטען בתשלום נפרד אינו פג.</p>` :
     `<h1>מדיניות פרטיות</h1>
     <p>אנחנו שומרים את מה שצריך כדי לתת את השירות: שם, מייל, פרטי חשבונית, היסטוריית תשלומים (מספר עסקה ו-4 ספרות אחרונות — את פרטי הכרטיס שומרת Cardcom), ורישום שימוש במודלים (איזה מודל, כמה טוקנים, כמה עלה).</p>
     <p>את תוכן השיחות עם המודלים אנחנו לא שומרים; הן עוברות דרך הנתב לספק המודל שבחרת (DeepSeek, Anthropic או OpenAI), לפי תנאי הפרטיות שלו.</p>
     <p>המידע שבלשכה שלך נשאר על השרת שלך. לבקשות בנושא פרטיות: support@digital-office.co.il.</p>`;
-  view(`<main class="wrap"><div class="sheet" style="max-width:760px;margin:auto">${t}<p class="small muted">עודכן: 15.11.2026</p></div></main>`);
+  view(`<main class="wrap"><div class="sheet" style="max-width:760px;margin:auto">${t}<p class="small muted">עודכן: 27.12.2026</p></div></main>`);
 }
 
 // ── signing in ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -379,7 +384,7 @@ async function verify(tok) {
   catch (e) { $("#view").innerHTML = `<main class="wrap"><div class="sheet narrow"><div class="bad">${h(e.message)}</div></div></main>`; }
 }
 
-// ── «my DGO» ────────────────────────────────────────────────────────────────────────────────────────────────
+// ── the account ────────────────────────────────────────────────────────────────────────────────────────────────
 async function app() {
   view(`<main class="wrap" id="dash"><p><span class="spin"></span></p></main>`);
   await drawDash();
@@ -390,12 +395,9 @@ async function drawDash() {
   try { d = await api("GET", "dashboard"); } catch (e) { $("#dash").innerHTML = `<div class="bad">${h(e.message)}</div>`; return; }
   const sub = d.subscription, node = d.node;
   const paying = sub && ["active", "past_due", "cancelled"].includes(sub.status);
-  let html = `<div class="row between" style="margin-bottom:14px"><h1 style="font-size:26px;margin:0">שלום ${h(d.account.name)}</h1>${sub ? chip(sub.status, sub.status_he) : ""}</div>`;
-  if (!paying) html += buyCard(d);
-  else {
-    html += `<div class="grid g2">${dgoCard(d)}${aiCard(d)}${billCard(d)}${accountCard(d)}</div>`;
-  }
-  $("#dash").innerHTML = html;
+  const m = MEMBER[d.account.member];
+  $("#dash").innerHTML = `<div class="row between" style="margin-bottom:14px"><h1 style="font-size:26px;margin:0">שלום ${h(d.account.name)}</h1>${paying ? chip(sub.status, sub.status_he) : chip(m[0], m[1])}</div>
+    <div class="grid g2" style="align-items:start">${paying ? dgoCard(d) : ""}${paying && d.account.member === "waiting" ? "" : memberNote(d)}${zoozCard(d)}${keysCard(d)}${paying ? billCard(d) : cloudCard(d)}${accountCard(d)}</div>`;
   wireDash(d);
   // while the server is being handed over, keep the screen current by itself — only while it is seen: `waiting` has no
   // end while the pool cannot buy (paused, out of keys), so a hidden tab asks nothing and draws at once when shown
@@ -404,21 +406,52 @@ async function drawDash() {
   const again = () => { if (!document.hidden) return drawDash(); S.timer = setTimeout(again, 3000); };
   if (moving) S.timer = setTimeout(again, 3000);
 }
-function buyCard(d) {
-  const p = (S.cfg.plans || [])[0] || {};
-  const off = S.cfg.payments === "off";
+function memberNote(d) {
   const a = d.account;
-  return `<div class="grid g2" style="align-items:start"><div class="price">
+  if (a.member === "approved") return "";
+  return `<div class="warn" style="grid-column:1/-1">${a.member === "mail" ?
+    `<b>נשאר לאמת את המייל.</b> שלחנו קישור אל <span class="ltr">${h(a.email)}</span>. לא הגיע? <a href="#" data-again>לשלוח שוב</a>.` :
+    `<b>החשבון מחכה לאישור שלנו.</b> כשהוא יאושר יגיע מייל, ומאותו רגע מחכים בו ${h(zooz(d.gift))} לשבוע.`}</div>`;
+}
+function zoozCard(d) {
+  const w = d.wallet, a = d.account;
+  const parts = [["מתנת השבוע", w.gift], ["מהמנוי", w.plan], ["נטען", w.topup]].filter((p) => p[1]);
+  // rows, not a table: a narrow card never scrolls sideways
+  const rows = (d.usage || []).map((u) => `<div class="pay"><div><b class="ltr">${h(u.model)}</b><br><span class="small muted">${count(u.calls, "קריאה אחת", "קריאות")} · ${num((u.tin || 0) + (u.tout || 0))} טוקנים</span></div><span>${h(zooz(u.cost))}</span></div>`).join("");
+  return `<div class="card"><h3>הזוזים שלי</h3>
+    <div class="kpi">${h(zooz(w.total))}</div>
+    ${parts.length > 1 ? `<p class="small muted">${parts.map((p) => `${p[0]}: ${h(zooz(p[1]))}`).join(" · ")}</p>` : ""}
+    ${a.member === "approved" ? `<p class="small muted">המתנה הבאה, ${h(zooz(d.gift))}, ב-${when(a.gift_next)}. מה שנשאר מהשבוע נגמר אז.</p>` : ""}
+    ${rows ? `<p class="small" style="margin:12px 0 4px"><b>מה נוצל החודש</b></p>${rows}` : `<p class="muted small">עוד לא היה שימוש החודש.</p>`}
+    ${cloudOff() || (a.member !== "approved" && !d.subscription) ? "" : `<p class="small" style="margin-top:10px">טעינה (לא פגה):</p>
+    <div class="row">${(d.topups || []).map((t) => `<button class="btn small" data-topup="${t.amount}">₪${h(t.amount_he)}</button>`).join("")}</div>`}
+    <div class="err" id="errai"></div></div>`;
+}
+function keysCard(d) {
+  const open = d.account.member === "approved";
+  const rows = d.keys.map((k) => `<div class="pay"><div style="min-width:0"><b>${h(k.name)}</b> <span class="small mono">${h(k.prefix)}…</span><br>
+      <span class="small muted">${k.budget == null ? `${h(zooz(k.spent))} בשבעת הימים האחרונים, בלי תקציב` : `${h(zooz(k.spent))} מתוך ${h(zooz(k.budget))} לשבוע`}</span></div>
+    <div class="row"><button class="btn small" data-budget="${k.id}" data-now="${k.budget == null ? "" : k.budget / 100}">תקציב</button><button class="btn small danger" data-revoke="${k.id}">ביטול</button></div></div>`).join("");
+  return `<div class="card"><h3>מפתחות ותקציבים</h3>
+    <p class="small muted">מפתח אחד לכל לשכה או כלי. התקציב הוא הכי הרבה שיוצא דרכו בשבעה ימים.</p>${rows}
+    <div id="newkey"></div>
+    ${open ? `<form id="kf" style="margin-top:12px"><label for="kn">למי המפתח</label><input id="kn" maxlength="60" placeholder="הלשכה שלי">
+      <label for="kb">תקציב שבועי בזוזים (לא חובה)</label><input id="kb" inputmode="decimal" dir="ltr" placeholder="5">
+      <div class="err" id="errkey"></div><button class="btn small primary">מפתח חדש</button></form>
+      <details class="small" style="margin-top:12px"><summary>איך מחברים?</summary><p class="muted">בכל כלי שיודע לדבר עם OpenAI מזינים את המפתח ואת הכתובת <span class="mono">${h(d.llm_url)}/v1</span>. חיבור מובנה בתוך עזריה עוד בבנייה.</p>
+      <p class="muted">המודלים שפתוחים לך: <span class="mono">${d.models.map((m) => h(m.id)).join(", ") || "—"}</span></p></details>` : `<p class="muted small">המפתח הראשון נפתח אחרי אישור החשבון.</p>`}</div>`;
+}
+function cloudCard(d) {
+  const p = (S.cfg.plans || [])[0] || {};
+  const off = cloudOff();
+  return `<div class="price">
     <h2>${h(p.name)}</h2><div class="amount">₪${h(p.price_he)} <small>לחודש, כולל מע״מ</small></div>
     <ul>${(p.features || []).map((f) => `<li>${h(f)}</li>`).join("")}</ul>
-    ${off ? `<div class="warn">התשלום נפתח בקרוב. נעדכן אותך במייל.</div>` : `<button class="btn primary block big" id="buy">לתשלום מאובטח — ₪${h(p.price_he)}</button>`}
-    <p class="small muted" style="margin-top:10px">התשלום בדף המאובטח של Cardcom. חשבונית מס/קבלה נשלחת למייל.${S.cfg.payments === "test" || S.cfg.payments === "simulate" ? " <b>מצב בדיקה — אין חיוב אמיתי.</b>" : ""}</p>
-    <div class="err" id="err"></div></div>
-    <div class="card"><h3>פרטים לחשבונית</h3><p class="small muted">לא חובה. עסק? מלאו שם עסק ומספר עוסק כדי שהחשבונית תצא עליו.</p>
-    <form id="acc"><label for="co">שם העסק</label><input id="co" value="${h(a.company)}">
-    <label for="tax">ח.פ. / עוסק מורשה</label><input id="tax" inputmode="numeric" value="${h(a.tax_id)}">
-    <label for="ph">טלפון</label><input id="ph" type="tel" dir="ltr" value="${h(a.phone)}">
-    <div class="err" id="err2"></div><button class="btn small">לשמור</button></form></div></div>`;
+    ${off ? (d.account.cloud_wait ? `<div class="note">הצטרפת לרשימת ההמתנה. כשהלשכה בענן תיפתח, יגיע אליך מייל.</div>` :
+      `<button class="btn primary block big" id="cloudwait">להצטרף לרשימת ההמתנה</button><p class="small muted" style="margin-top:10px">עוד לא נמכרת, ואין חיוב.</p>`) :
+      `<button class="btn primary block big" id="buy">לתשלום מאובטח — ₪${h(p.price_he)}</button>
+    <p class="small muted" style="margin-top:10px">התשלום בדף המאובטח של Cardcom. חשבונית מס/קבלה נשלחת למייל.${S.cfg.payments === "test" || S.cfg.payments === "simulate" ? " <b>מצב בדיקה — אין חיוב אמיתי.</b>" : ""}</p>`}
+    <div class="err" id="err"></div></div>`;
 }
 function dgoCard(d) {
   const n = d.node;
@@ -435,18 +468,6 @@ function dgoCard(d) {
       <div id="pw"></div>`;
   }
   return `<div class="card" style="grid-column:1/-1"><h3>הלשכה שלי</h3>${body}</div>`;
-}
-function aiCard(d) {
-  const w = d.wallet;
-  const rows = (d.usage || []).map((u) => `<tr><td class="ltr">${h(u.model)}</td><td>${num(u.calls)}</td><td>${num((u.tin || 0) + (u.tout || 0))}</td><td>${h(money(u.cost))}</td></tr>`).join("");
-  return `<div class="card"><h3>בינה מלאכותית</h3>
-    <div class="kpi">${h(money(w.total))} <small>יתרה</small></div>
-    <p class="small muted">מהחודש: ${h(money(w.plan))} · נטען: ${h(money(w.topup))}</p>
-    ${rows ? `<div class="scroll"><table><thead><tr><th>מודל</th><th>קריאות</th><th>טוקנים</th><th>עלות</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="muted small">עוד לא היה שימוש החודש. העוזר בלשכה שלך כבר מחובר.</p>`}
-    <p class="small" style="margin-top:10px">טעינת קרדיט (לא פג):</p>
-    <div class="row">${(d.topups || []).map((t) => `<button class="btn small" data-topup="${t.amount}">₪${h(t.amount_he)}</button>`).join("")}</div>
-    <details class="small" style="margin-top:12px"><summary>איך זה מחובר?</summary><p class="muted">הלשכה שלך פונה לנתב בכתובת <span class="mono">${h(d.llm_url)}</span> עם מפתח משלה, לכל המודלים: DeepSeek, Claude, OpenAI. המחיר הוא מחיר הספק, והוא יורד מהיתרה.</p></details>
-    <div class="err" id="errai"></div></div>`;
 }
 function billCard(d) {
   const s = d.subscription;
@@ -473,7 +494,7 @@ function accountCard(d) {
     <label for="tax">ח.פ. / עוסק מורשה</label><input id="tax" inputmode="numeric" value="${h(a.tax_id)}">
     <label for="ph">טלפון</label><input id="ph" type="tel" dir="ltr" value="${h(a.phone)}">
     <div class="err" id="err2"></div><button class="btn small">לשמור</button></form>
-    <p class="small muted" style="margin-top:10px">${h(a.email)} ${a.proven ? "· מאומת ✓" : `· <a href="#" id="again">לשלוח שוב אישור מייל</a>`}</p></div>`;
+    <p class="small muted" style="margin-top:10px">${h(a.email)} ${a.proven ? "· מאומת ✓" : `· <a href="#" data-again>לשלוח שוב אישור מייל</a>`}</p></div>`;
 }
 function wireDash(d) {
   const buy = $("#buy");
@@ -484,8 +505,22 @@ function wireDash(d) {
   if (acc) acc.onsubmit = async (ev) => { ev.preventDefault(); const body = {company: $("#co").value, tax_id: $("#tax").value, phone: $("#ph").value};
     if ($("#nm")) body.name = $("#nm").value;
     try { await api("POST", "account", body); toast("נשמר"); } catch (e) { $("#err2").textContent = e.message; } };
-  const again = $("#again");
-  if (again) again.onclick = async (ev) => { ev.preventDefault(); const r = await api("POST", "account/verify-again"); toast(r.sent ? "שלחנו שוב" : "המייל לא נשלח — נסו מאוחר יותר"); };
+  $$("[data-again]").forEach((l) => { l.onclick = async (ev) => { ev.preventDefault();
+    try { const r = await api("POST", "account/verify-again"); toast(r.sent ? "שלחנו שוב" : "המייל לא נשלח — נסו מאוחר יותר"); } catch (e) { toast(e.message); } }; });
+  const cw = $("#cloudwait");
+  if (cw) cw.onclick = async () => { busy(cw, true); try { await api("POST", "account/cloud-wait"); drawDash(); } catch (e) { $("#err").textContent = e.message; busy(cw, false); } };
+  const kf = $("#kf");
+  if (kf) kf.onsubmit = async (ev) => { ev.preventDefault(); const b = ev.submitter; busy(b, true);
+    try { const r = await api("POST", "keys", {name: $("#kn").value, budget: $("#kb").value}); await drawDash();
+      $("#newkey").innerHTML = `<div class="note" style="margin-top:12px">המפתח החדש. הוא מוצג פעם אחת, אז שמרו אותו עכשיו:<div class="secret" style="font-size:14px;margin-top:8px">${h(r.key)}</div></div>`; }
+    catch (e) { $("#errkey").textContent = e.message; busy(b, false); } };
+  $$("[data-budget]").forEach((b) => { b.onclick = async () => {
+    const v = await binaAsk({ title: "תקציב שבועי", body: "ריק: בלי תקציב, עד היתרה שבחשבון.", ok: "שמירה", input: { label: "כמה זוזים בשבוע", value: b.dataset.now } });
+    if (v === null || v === undefined || v === false) return;
+    try { await api("POST", `keys/${b.dataset.budget}/budget`, {budget: v === true ? "" : v}); drawDash(); } catch (e) { toast(e.message); } }; });
+  $$("[data-revoke]").forEach((b) => { b.onclick = async () => {
+    if (!await binaAsk({ title: "לבטל את המפתח?", body: "הלשכה שמשתמשת בו תפסיק לקבל תשובות מהמודלים.", ok: "ביטול המפתח", danger: true })) return;
+    try { await api("POST", `keys/${b.dataset.revoke}/revoke`); drawDash(); } catch (e) { toast(e.message); } }; });
   const rv = $("#reveal");
   if (rv) rv.onclick = async () => { busy(rv, true);
     try { const r = await api("POST", "my-dgo/reveal"); $("#pw").innerHTML = `<p class="small" style="margin-top:12px">שם משתמש: <span class="mono">${h(r.user)}</span></p><div class="secret">${h(r.password)}</div>
@@ -552,6 +587,7 @@ async function aOverview() {
   if (!c.google) warn.push("כניסה עם Google כבויה (GOOGLE_OAUTH_CLIENT_ID/SECRET).");
   if (o.to_refund) warn.push(o.to_refund === 1 ? "תשלום אחד מסומן להחזר ללקוח (כפול או אחרי ביטול) — בלשונית תשלומים." : `${num(o.to_refund)} תשלומים מסומנים להחזר ללקוח — בלשונית תשלומים.`);
   if (o.pool.paused) warn.push("קניית שרתים מושהית" + (o.pool_paused_why ? " — " + o.pool_paused_why : "") + ".");
+  if (o.to_approve) warn.unshift(o.to_approve === 1 ? "חשבון אחד מחכה לאישור, בלשונית לקוחות." : `${num(o.to_approve)} חשבונות מחכים לאישור, בלשונית לקוחות.`);
   if (o.waiting) warn.push(o.waiting === 1 ? "לקוח אחד שילם ומחכה לשרת." : `${num(o.waiting)} לקוחות שילמו ומחכים לשרת.`);
   const n = o.nodes;
   $("#adm").innerHTML = `
@@ -559,7 +595,7 @@ async function aOverview() {
   <div class="grid g3">
     <div class="card"><p class="muted small">הכנסה חודשית חוזרת</p><div class="kpi">${h(money(o.mrr))}</div><p class="small muted">${count(o.subs.active || 0, "מנוי פעיל אחד", "מנויים פעילים")}${o.subs.past_due ? " · " + count(o.subs.past_due, "אחד בפיגור", "בפיגור") : ""}</p></div>
     <div class="card"><p class="muted small">נגבה החודש</p><div class="kpi">${h(money(o.revenue_month))}</div><p class="small muted">${count(o.payments_month, "תשלום אחד", "תשלומים")}</p></div>
-    <div class="card"><p class="muted small">לקוחות רשומים</p><div class="kpi">${num(o.accounts)}</div></div>
+    <div class="card"><p class="muted small">לקוחות רשומים</p><div class="kpi">${num(o.accounts)}</div><p class="small muted">ברשימת ההמתנה ללשכה בענן: ${num(o.cloud_wait)}</p></div>
     <div class="card"><p class="muted small">מאגר שרתים מוכנים</p><div class="kpi">${num(n.ready || 0)} <small>מתוך יעד ${num(o.pool.target)}${o.pool.paused ? " · מושהה" : ""}</small></div>
       <p class="small muted">בהקמה: ${num((n.ordering || 0) + (n.booting || 0) + (n.installing || 0))} · פעילים: ${num(n.claimed || 0)} · תקלה: ${num(n.failed || 0)}</p></div>
     <div class="card"><p class="muted small">בינה מלאכותית החודש</p><div class="kpi">${h(o.llm_month.charged_he === "0" ? "₪0" : "₪" + o.llm_month.charged_he)}</div><p class="small muted">${count(o.llm_month.calls, "קריאה אחת", "קריאות")} · עלות לספקים $${h(o.llm_month.cost_usd)}</p></div>
@@ -573,7 +609,7 @@ async function aAccounts(arg) {
   const draw = async () => {
     const rows = await api("GET", "admin/accounts?q=" + encodeURIComponent($("#q").value));
     $("#list").innerHTML = `<div class="scroll"><table><thead><tr><th>לקוח</th><th>מנוי</th><th>לשכה</th><th>יתרת AI</th><th class="hide-sm">נראה</th></tr></thead><tbody>${rows.map((a) =>
-      `<tr class="click" data-id="${a.id}"><td><b>${h(a.name)}</b>${a.admin ? " " + chip("on", "מנהל") : ""}${a.status === "disabled" ? " " + chip("disabled", "מושבת") : ""}<br><span class="small muted ltr">${h(a.email)}</span>${a.company ? `<br><span class="small">${h(a.company)}</span>` : ""}</td>
+      `<tr class="click" data-id="${a.id}"><td><b>${h(a.name)}</b>${a.admin ? " " + chip("on", "מנהל") : ""}${a.status === "disabled" ? " " + chip("disabled", "מושבת") : a.member === "waiting" ? " " + chip("pending", "מחכה לאישור") : ""}<br><span class="small muted ltr">${h(a.email)}</span>${a.company ? `<br><span class="small">${h(a.company)}</span>` : ""}</td>
       <td>${a.subscription ? chip(a.subscription.status, a.subscription.status_he) : '<span class="muted">—</span>'}</td><td>${a.node ? chip(a.node.state, a.node.state_he) + `<br><span class="small mono">${h(a.node.name)}</span>` : '<span class="muted">—</span>'}</td>
       <td>₪${h(a.balance_he)}</td><td class="hide-sm">${ago(a.last_seen)}</td></tr>`).join("")}</tbody></table></div>${rows.length ? "" : '<p class="muted">אין תוצאות.</p>'}`;
     $$("tr[data-id]").forEach((tr) => { tr.onclick = () => accountDrawer(Number(tr.dataset.id)); });
@@ -589,7 +625,8 @@ async function accountDrawer(id) {
   const sec = (t, body) => `<div class="card" style="margin-top:12px"><h3>${t}</h3>${body}</div>`;
   $("#drawer").innerHTML = `<div class="drawer" id="dr"><div>
     <div class="row between"><div><h2 style="margin:0">${h(a.name)}</h2><span class="ltr muted">${h(a.email)}</span></div><button class="btn small" id="close">סגירה</button></div>
-    <div class="row" style="margin:10px 0">${chip(a.status, a.status === "active" ? "פעיל" : "מושבת")}${a.google ? chip("on", "Google") : ""}${a.proven ? chip("ok", "מייל מאומת") : chip("pending", "מייל לא מאומת")}${a.admin ? chip("on", "מנהל") : ""}</div>
+    <div class="row" style="margin:10px 0">${chip(a.status, a.status === "active" ? "פעיל" : "מושבת")}${a.google ? chip("on", "Google") : ""}${a.proven ? chip("ok", "מייל מאומת") : chip("pending", "מייל לא מאומת")}${a.admin ? chip("on", "מנהל") : ""}${a.member === "approved" ? chip("on", "מאושר") : ""}${a.cloud_wait ? chip("wait", "ממתין ללשכה בענן") : ""}</div>
+    ${a.member === "waiting" && a.status === "active" ? `<div class="warn row between"><span>החשבון מחכה לאישור. האישור נותן ${h(zooz(1000))} בשבוע.</span><button class="btn small primary" id="approve">לאשר</button></div>` : ""}
     <dl class="facts small"><dt>נרשם</dt><dd>${when(a.created_at, true)}</dd><dt>נראה</dt><dd>${ago(a.last_seen)} · <span class="ltr">${h(a.last_ip)}</span></dd><dt>עסק</dt><dd>${h(a.company || "—")} ${a.tax_id ? "· " + h(a.tax_id) : ""}</dd><dt>טלפון</dt><dd class="ltr">${h(a.phone || "—")}</dd></dl>
     <div class="row" style="margin-top:12px"><button class="btn small" id="viewas">לצפות בתור</button><button class="btn small" id="credit">זיכוי AI</button>
       <button class="btn small ${a.status === "active" ? "danger" : ""}" id="status">${a.status === "active" ? "להשבית" : "להפעיל"}</button>
@@ -599,13 +636,14 @@ async function accountDrawer(id) {
     ${sec("מנויים", d.subscriptions.length ? `<div class="scroll"><table><tr><th>#</th><th>מצב</th><th>תקופה</th><th>עד</th><th>כרטיס</th></tr>${d.subscriptions.map((s) => `<tr><td>${s.id}</td><td>${chip(s.status, s.status_he)}${s.cancel_at_end ? " (בוטל)" : ""}</td><td>${num(s.period)}</td><td>${when(s.period_end)}</td><td class="ltr">${h(s.card_last4)}</td></tr>`).join("")}</table></div>` : '<p class="muted">אין.</p>')}
     ${sec("שרתים", d.nodes.length ? d.nodes.map((n) => `<div style="margin-bottom:10px"><div class="row">${chip(n.state, n.state_he)}<b class="mono">${h(n.name)}</b><span class="ltr small">${h(n.ip)}</span></div><p class="small muted">${h(n.progress)} ${n.last_error ? `· <span style="color:var(--plum)">${h(n.last_error)}</span>` : ""}</p>${n.console ? `<a class="small" href="${h(n.console)}" target="_blank" rel="noopener">${h(n.console)}</a>` : ""}</div>`).join("") : '<p class="muted">אין.</p>')}
     ${sec("תשלומים", d.payments.length ? `<div class="scroll"><table><tr><th>מתי</th><th>מה</th><th>סכום</th><th>מצב</th><th>מסמך</th></tr>${d.payments.map((p) => `<tr><td>${when(p.paid_at || p.created_at)}</td><td>${h(p.kind_he)}</td><td>${h(money(p.amount))}</td><td>${chip(p.status, p.status_he)}</td><td>${h(p.doc_number)}</td></tr>`).join("")}</table></div>` : '<p class="muted">אין.</p>')}
-    ${sec("ארנק AI", `<p>יתרה: <b>${h(money(d.balance.total))}</b> (חודש ${h(money(d.balance.plan))} · נטען ${h(money(d.balance.topup))})</p><div class="scroll"><table><tr><th>מתי</th><th>סוג</th><th>סכום</th><th>הערה</th></tr>${d.wallet.slice(0, 40).map((w) => `<tr><td>${when(w.created_at, true)}</td><td>${h(w.kind)}/${h(w.bucket)}</td><td>${h(money(w.delta))}</td><td>${h(w.note)}</td></tr>`).join("")}</table></div>`)}
+    ${sec("ארנק AI", `<p>יתרה: <b>${h(money(d.balance.total))}</b> (מתנת השבוע ${h(money(d.balance.gift))} · חודש ${h(money(d.balance.plan))} · נטען ${h(money(d.balance.topup))})</p><div class="scroll"><table><tr><th>מתי</th><th>סוג</th><th>סכום</th><th>הערה</th></tr>${d.wallet.slice(0, 40).map((w) => `<tr><td>${when(w.created_at, true)}</td><td>${h(w.kind)}/${h(w.bucket)}</td><td>${h(money(w.delta))}</td><td>${h(w.note)}</td></tr>`).join("")}</table></div>`)}
     ${sec("שימוש במודלים", d.usage.length ? `<table><tr><th>מודל</th><th>קריאות</th><th>טוקנים</th><th>חויב</th><th>עלות $</th></tr>${d.usage.map((u) => `<tr><td class="ltr">${h(u.model)}</td><td>${num(u.calls)}</td><td>${num((u.tin || 0) + (u.tout || 0))}</td><td>${h(money(u.cost))}</td><td>${(Number(u.usd || 0) / 1e6).toFixed(3)}</td></tr>`).join("")}</table>` : '<p class="muted">אין.</p>')}
     ${sec("יומן", auditRows(d.audit))}
   </div></div>`;
   const msg = (t, bad) => { $("#dmsg").innerHTML = `<div class="${bad ? "bad" : "note"}" style="margin-top:10px">${h(t)}</div>`; };
   $("#close").onclick = () => { $("#drawer").innerHTML = ""; };
   $("#dr").onclick = (ev) => { if (ev.target.id === "dr") $("#drawer").innerHTML = ""; };
+  const ap = $("#approve"); if (ap) ap.onclick = async () => { busy(ap, true); try { await api("POST", `admin/account/${id}/approve`); accountDrawer(id); } catch (e) { msg(e.message, 1); busy(ap, false); } };
   $("#viewas").onclick = async () => { try { await api("POST", "admin/view-as", {account: id}); await loadMe(); location.hash = "#/app"; } catch (e) { msg(e.message, 1); } };
   $("#credit").onclick = async () => { const v = await binaAsk({ title: "זיכוי AI", ok: "המשך", input: { label: "כמה ₪ לזכות (מינוס לחיוב)", value: "10" } }); if (!v) return;
     const note = (await binaAsk({ title: "סיבת הזיכוי", ok: "זיכוי", input: { label: "סיבה", value: "זיכוי שירות" } })) || "";

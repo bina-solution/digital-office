@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { capOf, mayStart, createTurnQueue, DEFAULT_CAP, OWNER_TRIES, LEFT_TRIES, leftBackoff, backoff } from "../turn-queue.mjs";
+import { capOf, mayStart, createTurnQueue, DEFAULT_CAP, OWNER_TRIES, LEFT_TRIES, leftBackoff, backoff, CRIT_HOLD_MS } from "../turn-queue.mjs";
 
 const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "turn-queue-")), "turn-queue.json");
 const quiet = () => {};
@@ -608,6 +608,53 @@ test("a start typed and not sent stays in line and is typed again, backed off �
   assert.equal(said.filter((m) => /was typed and not sent \(left-in-composer\); typed \d× of \d+ at most, the same words again in \d+ s/.test(m)).length, 2, "every such try is said");
 });
 
+// THE NEW PAGE HELD (DGO-3982, the drive's session 2026-12-24 04:29Z: 16 of 16 reads of the night found the box holding
+// another start of this door's; two starts left each other's text there by turns)
+test("a start whose text was left on the New page holds it: no other start is typed there, his neither, until it ends — a message to a session goes meanwhile (DGO-3982)", async () => {
+  const file = tmpFile();
+  const tried = [], said = [];
+  let clock = 1000, leave = true;
+  const q = createTurnQueue({ file, cap: 4, active: () => 0, log: (m) => said.push(m), now: () => clock,
+                              resumes: (e, it) => e.code === "left-in-composer" && it.kind === "new",
+                              start: async (it) => { tried.push(it.target); if (it.target === "pending-p" && leave) refuse("left-in-composer"); return it.target; } });
+  q.enqueue("new", "pending-p", "the brief");
+  assert.equal(q.allows(true, "new"), true, "nothing holds the page yet");
+  await q.tick();                                  // typed and left: it holds the page
+  q.enqueue("new", "pending-his", "his start", true);
+  q.enqueue("new", "pending-w", "a worker's start");
+  q.enqueue("send", "local_s", "a message to a session");
+  assert.deepEqual([q.allows(true, "new"), q.allows(true)], [false, true], "a direct start — his too — goes into the line; a message does not");
+  assert.equal(await q.tick(), "local_s", "the message goes meanwhile");
+  assert.equal(await q.tick(), null, "the starts wait behind it");
+  assert.ok(said.some((m) => /2 start\(s\) wait behind new pending-p: its text was left on the app's New page \(typed 1×\) — no other start is typed there until it ends/.test(m)), said.join("\n"));
+  clock += leftBackoff(1) + 1;
+  leave = false;
+  assert.equal(await q.tick(), "pending-p", "its own next typing goes first");
+  assert.equal(await q.tick(), "pending-his");
+  assert.equal(await q.tick(), "pending-w");
+  assert.deepEqual(tried, ["pending-p", "local_s", "pending-p", "pending-his", "pending-w"]);
+  assert.equal(q.allows(true, "new"), true, "nothing holds it after");
+});
+
+// …a worker's holder at the cap would hold HIS start for as long as the cap stays full (the second reader): with his
+// start behind it, it goes on his terms — and his right after
+test("a worker's start holding the New page goes on his terms when his start waits behind it — past the cap (DGO-3982)", async () => {
+  const file = tmpFile();
+  const tried = [];
+  let clock = 1000, leave = true;
+  const q = createTurnQueue({ file, cap: 1, active: () => 1, log: quiet, now: () => clock,      // the cap is full
+                              resumes: (e, it) => e.code === "left-in-composer" && it.kind === "new",
+                              start: async (it) => { tried.push(it.target); if (leave) refuse("left-in-composer"); return it.target; } });
+  q.enqueue("new", "pending-w", "a worker's start", false, false, { since: 900 });   // typed directly and left
+  clock += leftBackoff(1) + 1;
+  assert.equal(await q.tick(), null, "a worker's start at the cap waits");
+  assert.deepEqual(tried, []);
+  q.enqueue("new", "pending-his", "his start", true);
+  leave = false;
+  assert.equal(await q.tick(), "pending-w", "his start behind it: the holder goes first, past the cap");
+  assert.equal(await q.tick(), "pending-his", "his right after (his never waits for the cap)");
+});
+
 test("typed and not sent LEFT_TRIES times: given up and reported as it always was — never typed for ever", async () => {
   const file = tmpFile();
   const failed = [];
@@ -696,4 +743,135 @@ test("a start queued with only what its caller said is no «left» item — unti
     "queued as any start: goes at once, and is not «typed and left»");
   await q.tick();
   assert.deepEqual([it().left, it().leftSince, it().leftSaid, q.leftOf("S")], [1, 1000, "S", "pending-p"]);
+});
+
+// DGO-3982, measured on the HP 2026-12-24 23:00–03:03Z: not one start began from the line in four hours. Each was typed
+// 5–6 times into an app the tree's own pulse refused at the model step, or given back «past its 30-min limit» after one
+// typing because it had waited 28 min behind the line's other drives. While memory is critical a start waits for the
+// app; its wait — and the wait behind the line's own hand — is not counted against the limit.
+test("memory critical and the app not answering its pulse: no start is typed — a message to a session still goes; the start goes once the app answers (DGO-3982)", async () => {
+  const file = tmpFile();
+  let wait = "memory is critical, and the app's pulse said «read failed twice»";
+  const started = [], said = [];
+  const q = createTurnQueue({ file, cap: 4, active: () => 0, log: (m) => said.push(m), critical: () => true, appWait: () => wait,
+                              start: async (it) => { started.push(it.target); return {}; } });
+  q.enqueue("new", "pending-a", "a start");
+  q.enqueue("send", "local_s", "a message to a session");
+  await q.tick();
+  await q.tick();
+  assert.deepEqual(started, ["local_s"], "the start waits; the message to a session goes");
+  assert.equal(said.filter((m) => /1 start\(s\) wait in the line for the app — nothing typed: memory is critical/.test(m)).length, 1, "said once, not at every look");
+  assert.deepEqual([q.allows(false, "new"), q.allows(true, "new"), q.allows(true)], [false, false, true],
+                   "a direct start waits in the line too — the owner's as well; a message to a session is not held");
+  wait = null;
+  await q.tick();
+  assert.deepEqual(started, ["local_s", "pending-a"], "typed once the app answers");
+});
+
+test("memory critical: a start waits for the app as long as it takes, never given back by the line's age limit (DGO-3982)", async () => {
+  const file = tmpFile();
+  let t = 1_000_000, crit = true;
+  const failed = [], started = [];
+  const q = createTurnQueue({ file, cap: 4, active: () => 0, log: quiet, now: () => t, maxAge: 30 * 60000,
+                              critical: () => crit, appWait: () => (crit ? "the app's pulse: busy" : null),
+                              start: async (it) => { started.push(it.target); return {}; },
+                              failed: (it, e) => failed.push([it.target, e.code]) });
+  q.enqueue("new", "pending-owner", "his start", true);
+  q.enqueue("new", "pending-worker", "a worker's start");
+  for (let i = 0; i < 180; i++) { t += 60000; await q.tick(); }     // three hours critical, a look a minute
+  assert.deepEqual([failed, started], [[], []], "nothing given back, nothing typed");
+  crit = false;
+  await q.tick();
+  await q.tick();
+  assert.deepEqual(started, ["pending-owner", "pending-worker"], "both go once the app can take them");
+});
+
+// …a ceiling to both (the second reader: swap may stay full for good): 4 h of critical memory, LEFT_TRIES late typings
+test("memory critical for longer than 4 h: what it held counts again — a start is given back past the limit (DGO-3982)", async () => {
+  const file = tmpFile();
+  let t = 1_000_000;
+  const failed = [], said = [];
+  const q = createTurnQueue({ file, cap: 4, active: () => 0, log: (m) => said.push(m), now: () => t, maxAge: 30 * 60000,
+                              critical: () => true, appWait: () => "the app's pulse: busy",
+                              start: async () => { throw new Error("never typed"); },
+                              failed: (it, e) => failed.push([it.target, e.code]) });
+  q.enqueue("new", "pending-owner", "his start", true);
+  for (let i = 0; i < CRIT_HOLD_MS / 60000 + 29; i++) { t += 60000; await q.tick(); }
+  assert.deepEqual(failed, [], "4 h 29 min: inside the limit");
+  for (let i = 0; i < 3; i++) { t += 60000; await q.tick(); }
+  assert.deepEqual(failed, [["pending-owner", "stale"]], "past 4 h of critical memory and 30 min more: given back");
+  assert.ok(said.some((m) => /memory was critical for 27\d min of its wait — 240 at most are not counted/.test(m)), said.join("\n"));
+});
+
+test("memory critical: a typing that ended late (no verdict) is not counted — LEFT_TRIES of them at most; counted again once memory is fine (DGO-3982)", async () => {
+  const file = tmpFile();
+  let t = 0, crit = true, takes = false, tries = 0;
+  const failed = [], said = [];
+  const q = createTurnQueue({ file, cap: 2, active: () => 0, log: (m) => said.push(m), now: () => t, maxAge: 30 * 60000,
+                              critical: () => crit, resumes: () => true, failed: (it, e) => failed.push([it.target, e.code]),
+                              start: async () => { tries++; if (takes) return "local_made";
+                                                   throw Object.assign(new Error("left"), { code: "left-in-composer", late: true }); } });
+  q.enqueue("new", "pending-p", "the brief");
+  for (let i = 0; i < LEFT_TRIES; i++) { await q.tick(); t += 120001; }
+  assert.deepEqual([tries, q.length(), failed], [LEFT_TRIES, 1, []], "typed again and again, never given back while it is the app's slowness");
+  assert.deepEqual([onDisk(file)[0].left, onDisk(file)[0].lateLeft], [LEFT_TRIES, LEFT_TRIES]);
+  assert.ok(said.some((m) => /typed 0× of 6 at most \(and \d+× more that ended late under critical memory, not counted\)/.test(m)), said.at(-1));
+  takes = true;
+  t += 120001;
+  assert.equal(await q.tick(), "local_made", "and it begins the moment the app takes it");
+
+  // past LEFT_TRIES late typings, the next ones count: LEFT_TRIES more, then given back — never typed for ever
+  const file3 = tmpFile();
+  takes = false; tries = 0;
+  const q3 = createTurnQueue({ file: file3, cap: 2, active: () => 0, log: quiet, now: () => t, critical: () => true, resumes: () => true,
+                               failed: (it, e) => failed.push([it.target, e.code]),
+                               start: async () => { tries++; throw Object.assign(new Error("left"), { code: "left-in-composer", late: true }); } });
+  q3.enqueue("new", "pending-r", "a third brief");
+  for (let i = 0; i < 4 * LEFT_TRIES && q3.length(); i++) { await q3.tick(); t += 120001; }
+  assert.deepEqual([tries, failed], [2 * LEFT_TRIES, [["pending-r", "left-in-composer"]]]);
+  failed.length = 0;
+
+  // with memory fine, the same late typings count as before: LEFT_TRIES of them, then given back
+  const file2 = tmpFile();
+  crit = false; takes = false; tries = 0;
+  const q2 = createTurnQueue({ file: file2, cap: 2, active: () => 0, log: quiet, now: () => t, critical: () => crit, resumes: () => true,
+                               failed: (it, e) => failed.push([it.target, e.code]),
+                               start: async () => { tries++; throw Object.assign(new Error("left"), { code: "left-in-composer", late: true }); } });
+  q2.enqueue("new", "pending-q", "another brief");
+  for (let i = 0; i < LEFT_TRIES + 3 && q2.length(); i++) { await q2.tick(); t += 120001; }
+  assert.deepEqual([tries, failed], [LEFT_TRIES, [["pending-q", "left-in-composer"]]]);
+});
+
+test("a start's wait behind the line's own drive of another item is not counted against the limit, the owner's neither (DGO-3982: 7806's start)", async () => {
+  const file = tmpFile();
+  let t = 1_000_000, release;
+  const failed = [], started = [];
+  const q = createTurnQueue({ file, cap: 4, active: () => 0, log: quiet, now: () => t, maxAge: 30 * 60000,
+                              start: (it) => { started.push(it.target); return it.target === "pending-slow" ? new Promise((r) => { release = r; }) : Promise.resolve({}); },
+                              failed: (it, e) => failed.push([it.target, e.code]) });
+  q.enqueue("new", "pending-slow", "his first start: the app takes 40 minutes to type it", true);
+  q.enqueue("new", "pending-owner", "his start behind it", true);
+  const going = q.tick();
+  for (let i = 0; i < 40; i++) { t += 60000; await q.tick(); }     // the hand is the line's own, 40 minutes
+  release({});
+  await going;
+  t += 60000;
+  await q.tick();
+  assert.deepEqual([failed, started], [[], ["pending-slow", "pending-owner"]], "his start was never given back «stale»: it could not have gone");
+  const file2 = tmpFile();                                           // …and a start that could have gone still goes stale
+  const q2 = createTurnQueue({ file: file2, cap: 4, active: () => 0, log: quiet, now: () => t, maxAge: 30 * 60000, retryable: () => true,
+                               start: async () => refuse("no-app"), failed: (it, e) => failed.push([it.target, e.code]) });
+  q2.enqueue("new", "pending-away", "the app away");
+  for (let i = 0; i < 31; i++) { t += 60000; await q2.tick(); }
+  assert.deepEqual(failed, [["pending-away", "stale"]]);
+});
+
+test("a start handed to the line already left late under critical memory is not counted either (DGO-3982)", () => {
+  const file = tmpFile();
+  let crit = true;
+  const q = createTurnQueue({ file, cap: 2, active: () => 0, log: quiet, critical: () => crit, start: async () => ({}) });
+  q.enqueue("new", "pending-p", "a", false, false, { since: 1, said: "A", late: true });
+  crit = false;
+  q.enqueue("new", "pending-q", "b", false, false, { since: 1, said: "B", late: true });
+  assert.deepEqual(onDisk(file).map((x) => [x.left, x.lateLeft]), [[1, 1], [1, undefined]]);
 });

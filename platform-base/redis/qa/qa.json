@@ -1,0 +1,7 @@
+{
+  "checks": [
+    {"run": "test_emit.py", "he": "פעולה של יישום נרשמת פעם אחת"},
+    {"run": "test_flow_publishers.py", "he": "כל היישומים מדווחים באותה דרך"},
+    {"run": "test_flowpub.py", "he": "דיווח שנכשל לא עוצר את היישום"}
+  ]
+}

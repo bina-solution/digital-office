@@ -10,8 +10,8 @@
   "page": "ai",
   "version": "0.1.0",
   "summary": {
-    "he": "הסוכן של הלשכה — DeepSeek Harness בעברית, עוקב אחרי כל היישומים ופועל בהם",
-    "en": "The office agent — a Hebrew-native DeepSeek Harness that follows and acts across every app"
+    "he": "העוזר של הלשכה — DeepSeek Harness בעברית, עוקב אחרי כל היישומים ופועל בהם",
+    "en": "The DGO's agent — a Hebrew-native DeepSeek Harness that follows and acts across every app"
   },
   "capabilities": [
     {
@@ -29,7 +29,8 @@
       ],
       "token_readers": [
         "azaria-group",
-        "calendar"
+        "calendar",
+        "design"
       ]
     }
   ],
@@ -97,6 +98,11 @@
       "note": "OpenRouter: the key of its route — every model OpenRouter serves, Meta's Muse Glimmer 1.5 among them — set on Azaria's providers sheet (msg 6480, DGO-3871)"
     },
     {
+      "id": "bina-net-key",
+      "required": false,
+      "note": "Bina Net: the key of this office's account with Bina, and of its route — the models Bina serves, paid from the account's Zooz — set on Azaria's providers sheet (DGO-4390)"
+    },
+    {
       "id": "computers-exec-token",
       "required": false,
       "note": "the office agent runs commands on machines through computers (DGO-1304)"
@@ -133,7 +139,7 @@
         "alias": "bina",
         "id": "bina",
         "name": "עזריה",
-        "desc": "הסוכן של הלשכה — כל השיחות, של עזריה ושל Claude, במקום אחד",
+        "desc": "העוזר של הלשכה — כל השיחות, של עזריה ושל Claude, במקום אחד",
         "order": 1,
         "tab": true,
         "url": "http://azaria:3081",

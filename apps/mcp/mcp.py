@@ -213,6 +213,24 @@ def drive_search(args: dict, ctx: dict) -> dict:
             "summary": f"drive search '{query}': {out['count']}"}
 
 
+def web_search(args: dict, ctx: dict) -> dict:
+    query = (args.get("query") or "").strip()
+    if not query:
+        raise ToolError("query is required")
+    try:
+        out = office.web_search(query, int(args.get("limit") or 10))
+    except office.OfficeError as e:
+        raise ToolError(str(e))
+    lines = [f"{i}. {r['title']}\n   {r['url']}" + (f"\n   {r['snippet']}" if r["snippet"] else "")
+             for i, r in enumerate(out["rows"], 1)]
+    refused = "; ".join(f"{p[0]}: {p[1]}" for p in out["unresponsive"])
+    head = f"'{query}' — {out['count']} result(s) in {out['took_ms']} ms" + (f" (did not answer: {refused})" if refused else "")
+    return {"content": [_text(head + "\n\n" + "\n".join(lines))],
+            "structuredContent": {"query": query, "rows": out["rows"], "count": out["count"],
+                                  "took_ms": out["took_ms"], "unresponsive": out["unresponsive"]},
+            "summary": f"web search '{query}': {out['count']} in {out['took_ms']} ms"}
+
+
 # ── write tools ─────────────────────────────────────────────────────────────────────────────────
 
 def app_enable(args: dict, ctx: dict) -> dict:
@@ -429,6 +447,15 @@ TOOLS = [
          "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}},
          "required": ["query"], "additionalProperties": False},
      "annotations": READ, "handler": drive_search},
+    {"name": "web_search", "title": "Search the web",
+     "description": "Search the web through the DGO's own search engine (SearXNG, several engines at once, no key): "
+                    "results with url, title and snippet, in about a second. When engines refuse, the answer "
+                    "names them and why. Use it for any web search; open a result with a fetch or the office browser.",
+     "inputSchema": {"type": "object", "properties": {
+         "query": {"type": "string", "description": "the words to search for, in any language"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 50}},
+         "required": ["query"], "additionalProperties": False},
+     "annotations": dict(READ, openWorldHint=True), "handler": web_search},
     {"name": "app_enable", "title": "Enable an app (change)",
      "description": "Switch an app ON in this office: compile, start its containers, publish its "
                     "hosts. Needs \"confirm\": true and the person's own go-ahead.",

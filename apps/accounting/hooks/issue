@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#: issue <id> --code CODE --approved-by WHO --words "…" — creates the REAL document, once. It cannot be taken back:
+#: only on a named person's yes to that very document, in this conversation:  ./dgo accounting issue <id> --code … --approved-by "…" --words "…"
+#: Exit: 0 done, 1 refused, 2 usage, 3 not reachable.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${REPO_ROOT}/scripts/lib.sh"
+. "${SCRIPT_DIR}/../issuer.sh"
+id="$(issuer)" || exit $?
+exec "${REPO_ROOT}/dgo" "${id}" issue "$@"

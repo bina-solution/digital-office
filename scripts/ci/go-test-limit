@@ -7,11 +7,11 @@
 # package had 45 minutes in gates-hosted.yml and 20 in go-test.yml and release-binaries.yml, so v0.4.3's first candidate
 # ended red at 1205.8 s on the limit alone, and v0.4.5's passed at 1071 s of its 1200.
 #
-# platform/golib's compiler (in packaging/dgo until DGO-4043, which keeps its limit: the store's oracle is still there) runs ~100 Python-oracle subtests one after another (each spawns reconcile.py):
+# platform/golib's compiler (in packaging/dgo until DGO-4043, as was the store, whose oracle keeps the limit it had) runs ~100 Python-oracle subtests one after another (each spawns reconcile.py):
 # 10–12 min on a quiet Dell, 19–20 on a loaded one. DGO-3360's lasting fix is those subtests made parallel-safe; until
 # then a job that runs them has 45 minutes for them, and its own `timeout-minutes` must hold that and the rest of it.
 set -euo pipefail
-case "${1:?usage: go-test-limit <module folder, as packaging/dgo>}" in
-  platform/golib | packaging/dgo) echo 45m ;;
+case "${1:?usage: go-test-limit <module folder, as platform/golib>}" in
+  platform/golib | platform-base/updates/core) echo 45m ;;
   *) echo 20m ;;
 esac

@@ -214,8 +214,15 @@ class SetEffort(unittest.TestCase):
             self.assertEqual([a["ok"], app.model, app.menu], [True, name, False], name)
 
     def test_a_press_whose_answer_was_lost_leaves_no_menu_to_come_up_later(self):
-        """The bus timing out on the very press that opened the menu, its items 5 s away."""
+        """The bus timing out on the very press that opened the menu, its items 5 s away: waited for and chosen from — it
+        was closed as it came up, and the call refused, until 2026-12-24 (DGO-3982)."""
         app = SlowApp(5.0)
+        app.fail_on = "Model: Opus 5.5 Medium"
+        a = self.listened(app).set_effort("Extra", page="new")
+        self.assertEqual([a["ok"], app.menu, app.presses.count("Model: Opus 5.5 Medium")], [True, False, 1])
+
+    def test_and_one_whose_items_do_not_show_in_its_time_is_still_closed(self):
+        app = SlowApp(17.0)
         app.fail_on = "Model: Opus 5.5 Medium"
         a = self.listened(app).set_effort("Extra", page="new")
         self.assertEqual([a["ok"], app.menu, app.presses.count("Model: Opus 5.5 Medium")], [False, False, 2])

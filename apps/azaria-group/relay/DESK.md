@@ -19,6 +19,11 @@ by say-group). ONE link per document (msg 2761: «למה שתי קישורים ?
 a one-page PNG of it (`pdftoppm -png -r 120 -singlefile`) uploaded beside the PDF — never both. A screenshot as proof
 stays a file.
 
+**A simulation goes to him from «קבצים», by its link** (msg 7767, 2026-12-24, on one sent as an outside page): put the
+.html in the drive — `./dgo drive put <page>.html /הדמיות/` prints the link that opens it, its third column — and send
+that link with the picture of it. He presses «הפעלה» once, and it runs in the DGO, sealed off from it. Everything
+the page draws is inside the file: it can fetch nothing.
+
 ## Every «TG:» message
 
 The relay gives you: who, when, `msg N` (his message's number), the words, `↩ msg M (…): «…»` when he replied
@@ -65,8 +70,8 @@ file (`./dgo telegram media <chat> <msg>` — a screenshot is part of the reques
    `./dgo telegram desk note N "<what>" --kind research|progress|incident` — it is kept on the request and posted as
    a comment on the item the request is carried under (queued through the office's Plane outbox, so a slow Plane never
    holds the work). Write it when research settles something, when a step completes or fails, and **every time a
-   simple action turns into work**: that last one is also an `issues/` file in the same session (AGENTS.md rule 12),
-   and the note names it. `desk show N` reads them back; a session that starts on the item reads what the last one
+   simple action turns into work**: that last one is also an item of its own, labelled «באג», in the same session
+   (AGENTS.md rule 12; never a file in `issues/`), and the note names it. `desk show N` reads them back; a session that starts on the item reads what the last one
    learned instead of measuring it again.
    **Once, where it belongs** (the owner, msg 6298: «נראה שאתה רק מגיב במלא מקומות אותו דבר ולא באמת מתקדם»,
    DGO-3835). The comment goes to the item that holds the request; an item it only touched gets it when the note names
@@ -175,7 +180,8 @@ the rule «at most two workers, nothing while the load is above 8» that stood h
 for capacity» on a machine that is always above 8 — 592 promises on 65 requests and nothing delivered (2026-11-27).
 There is no capacity wait any more. The one thing a lane waits for is the machine's free memory (under 500 MB a new
 session would be killed, as Claude Desktop was at Exampleu on 2026-11-24); the cure for that is closing idle sessions,
-never holding the work. Only a disk above 95% (`df -h /workspace/office`; it was 100% on 2026-11-05) still stops a
-build: then the build goes to the herd's heavy computer (`./dgo computers herd`), not into a promise.
+never holding the work. A worker that ends its turn with the request still open is told to go on in the same session, twice
+and only then does the request rest; a turn a person stopped is never woken (DGO-3837).
+Only a disk above 95% (`df -h /workspace/office`; it was 100% on 2026-11-05) still stops a build: then the build goes to the herd's heavy computer (`./dgo computers herd`), not into a promise.
 This is how work continues after you reply: without it, a turn that ends with a reply ends the work.
 `./dgo telegram desk list` shows the same list at any time.

@@ -212,8 +212,8 @@ def _admins_doors():
 @app.get("/api/me")
 def me():
     u = _identity()
-    return jsonify(user=u.get("username") or "אורח", email=u.get("email"),
-                   name=u.get("name") or u.get("username") or "אורח",
+    return jsonify(user=u.get("username") or _say("אורח", "Guest"), email=u.get("email"),
+                   name=u.get("name") or u.get("username") or _say("אורח", "Guest"),
                    groups=(u.get("groups") or "").split("|") if u.get("groups") else [])
 
 
@@ -243,17 +243,17 @@ def api_members():
         signed_in=signed_in,
         role="admin" if admin else ("member" if signed_in else "guest"),
         # what the role OPENS, as this app enforces it (app.py `_admins_path`) — not a wish list
-        doors=[{"id": "connections", "name": "המפתחות והחיבורים של הלשכה", "admin": True,
-                "open": admin, "why": "כל מפתח של הלשכה, לכל אפליקציה"},
-               {"id": "service-accounts", "name": "הוספה והסרה של חשבונות לשירותי הפלטפורמה", "admin": True,
-                "open": admin, "why": "כתיבה לחשבונות של שירות (קריאה פתוחה לכולם)"},
-               {"id": "language", "name": "שפת הלשכה", "admin": True,
-                "open": admin, "why": "משנה את שפת הממשק לכל הלשכה"},
-               {"id": "apps", "name": "כל אפליקציה של הלשכה", "admin": False,
-                "open": signed_in, "why": "מי שמחובר ללשכה רואה כל אפליקציה שלה"}],
+        doors=[{"id": "connections", "name": _say("המפתחות והחיבורים של הלשכה", "The DGO's keys and connections"), "admin": True,
+                "open": admin, "why": _say("כל מפתח של הלשכה, לכל יישום", "every key of the DGO, for every app")},
+               {"id": "service-accounts", "name": _say("הוספה והסרה של חשבונות לשירותי הפלטפורמה", "Adding and removing the platform services' accounts"), "admin": True,
+                "open": admin, "why": _say("כתיבה לחשבונות של שירות (קריאה פתוחה לכולם)", "writing to a service's accounts (reading is open to everyone)")},
+               {"id": "language", "name": _say("שפת הלשכה", "The DGO's language"), "admin": True,
+                "open": admin, "why": _say("משנה את שפת הממשק לכל הלשכה", "changes the interface language for the whole DGO")},
+               {"id": "apps", "name": _say("כל יישום של הלשכה", "Every app of the DGO"), "admin": False,
+                "open": signed_in, "why": _say("מי שמחובר ללשכה רואה כל יישום שלה", "anyone signed in to the DGO sees all its apps")}],
         # the people list is the sign-in app's; the console says so instead of drawing an empty table
         people={"where": "signin", "path": "/members", "admin": True,
-                "why": "רשימת האנשים, התפקידים וההזמנות היא של אפליקציית הכניסה; רק מנהלי הלשכה רואים אותה"},
+                "why": _say("רשימת האנשים, התפקידים וההזמנות היא של יישום הכניסה", "the list of people, roles and invitations belongs to the sign-in app")},
         queue=queue,
     )
 
@@ -425,6 +425,19 @@ def _herd_ids():
             own = ""                    # a record whose `office` is not an object: no herd, never a 500 of the tiles
         _HERD.update(mtime=mtime, ids=frozenset(ids) if own and own in ids else frozenset())
     return _HERD["ids"]
+
+
+def _herd_consoles():
+    """{a client office's id or alias: its own console's host} (herd.offices.json `consoles`, from herd.yaml's
+    `clients:`) — only on an office of the herd that file names; {} anywhere else, or when it cannot be read."""
+    if not _herd_ids():
+        return {}
+    try:
+        with open(os.path.join(GENERATED, "herd.offices.json"), encoding="utf-8") as f:
+            hosts = json.load(f).get("consoles")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {k: v for k, v in hosts.items() if isinstance(v, str) and v} if isinstance(hosts, dict) else {}
 
 
 def _judged(tiles):
@@ -1771,7 +1784,9 @@ def app_proxy(name, sub):
     # cannot tell that from a broken app; this is the proxy's bug and it belongs here.
     query = request.query_string.decode("latin-1")
     url = base.rstrip("/") + "/" + sub + (("?" + query) if query else "")
-    fwd = {k: v for k, v in request.headers if k.lower() not in _HOP}
+    # …and never the wake header: to the control plane it is the edge's own tag, «start the app named here» (its
+    # _wake_on_demand), so a probe's «no» read there as an app called `no`, and its tile had no screen (DGO-4197)
+    fwd = {k: v for k, v in request.headers if k.lower() not in _HOP and k.lower() != "x-dgo-wake"}
     fwd["X-Forwarded-Prefix"] = f"/a/{name}"
     _drop_unproved_signin(fwd)
     if door:
@@ -2009,7 +2024,7 @@ def _own_office():
 def go_resolve(ref, query=""):
     """`links.resolve` against this console's tiles — the one resolution `/go/` and `/api/links` share."""
     import links
-    return links.resolve(ref, query, _tiles(), _own_office(), PLANE_WORKSPACE)
+    return links.resolve(ref, query, _tiles(), _own_office(), PLANE_WORKSPACE, _herd_consoles())
 
 
 @app.get("/go/", defaults={"ref": ""}, strict_slashes=False)
@@ -2026,8 +2041,8 @@ def go(ref):
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["Vary"] = "Accept"
         return resp, (200 if hit.get("to") else (300 if hit.get("choices") else 404))
-    if hit.get("to"):
-        resp = redirect(hit["to"], 302)
+    if hit.get("to") or hit.get("away"):       # away: the same link on its own office's console (links.py)
+        resp = redirect(hit.get("to") or hit["away"], 302)
         resp.headers["Cache-Control"] = "no-store"
         return resp
     # several linked offices run what the link asks for, and this one does not: the choice, each its own link

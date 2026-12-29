@@ -59,7 +59,7 @@ WORDS = {
            "unknown": "לא ידוע אם {who} התעורר: {title}",
            "unknown_why": "הבקשה אולי נכנסה, לכן היומן לא שולח אותה שוב. כדאי לבדוק בשיחות.",
            "remind": "{title}", "run": "הריצה התבקשה: {title}", "run_why": "השעון של הלשכה מרים אותה תוך חמש דקות.",
-           "refused": "הספק של המודל סירב לבקשה. אפשר לבחור באירוע מודל אחר.", "door": "היישום של עזריה לא ענה.", "azaria": "עזריה", "claude": "קלוד",
+           "refused": "הספק של המודל סירב לבקשה. אפשר לבחור באירוע מודל אחר.", "door": "היישום של עזריה לא ענה.", "azaria": "עזריה", "claude": "עזריה",
            "empty": "השיחה נגמרה בלי תשובה.", "cut": "השיחה נעצרה באמצע.", "long": "השיחה עובדת כבר 12 שעות. היומן הפסיק לעקוב."},
     "en": {"done": "{who} finished: {title}", "failed": "{who} was not woken: {title}", "ended": "{who} did not finish: {title}",
            "missed": "The calendar missed: {title}", "missed_why": "It was due at {due}, and the DGO was off.",
@@ -67,7 +67,7 @@ WORDS = {
            "unknown_why": "The request may have gone in, so it is not sent again. Look at the conversations.",
            "remind": "{title}", "run": "The run was asked for: {title}", "run_why": "The DGO's run clock starts it within five minutes.",
            "refused": "The model's provider refused the request. The entry can name another model.", "door": "Azaria's app did not answer.", "azaria": "Azaria",
-           "claude": "Claude", "empty": "The conversation ended with no answer.", "cut": "The conversation was cut in the middle.",
+           "claude": "Azaria", "empty": "The conversation ended with no answer.", "cut": "The conversation was cut in the middle.",
            "long": "The conversation has worked for 12 hours. The calendar no longer follows it."}}
 
 BRIEF = """{brief}

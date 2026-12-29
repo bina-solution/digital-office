@@ -21,6 +21,9 @@
         if (html.getAttribute('lang') !== lang) { html.setAttribute('lang', lang); }
     }
     apply();
+    // What this file says on the page is in the room's language, one of the DGO's two (DGO-3313): Hebrew in a Hebrew
+    // room, English in any other. Asked each time a text is drawn, as the language may settle after this file runs.
+    window.__dgoSay = function (he, en) { return /^he/i.test(language()) ? he : en; };
     window.addEventListener('storage', apply);
     // The language picker writes localStorage in this same tab, which raises no `storage` event.
     setInterval(apply, 1500);
@@ -83,7 +86,14 @@
         try { return !!(window.APP && APP.conference && APP.conference.isJoined()); } catch (e) { return false; }
     }
     var SESSION = 30 * 60 * 1000;      // a ✕ holds for half an hour in this tab, then the way to the app is offered again
-    var chip = null, note = null, closedFor = 0;
+    var chip = null, note = null, closedFor = 0, L = window.__dgoSay;
+    function words() {                 // drawn in the room's language, again only when it changes
+        if (chip.dir === L('rtl', 'ltr') && (!note || note.textContent)) { return; }
+        chip.setAttribute('dir', L('rtl', 'ltr'));
+        chip.firstChild.textContent = L('פתיחה ביישום', 'Open in app');
+        document.getElementById('meet-open-app-close').setAttribute('aria-label', L('סגירה', 'Close'));
+        if (note) { note.dir = L('rtl', 'ltr'); note.textContent = L('לא נמצא יישום במכשיר הזה — אפשר להצטרף כאן בדפדפן.', 'No app found on this device — you can join in the browser.'); }
+    }
     function close() {
         closedFor = Date.now();             // this tab, this session: Jitsi reloads the page on a settings
         if (chip) { chip.remove(); chip = null; note = null; }   // change, and a ✕ that comes back is a ✕
@@ -92,13 +102,11 @@
         if (chip || !document.body) { return; }
         chip = document.createElement('div');
         chip.id = 'meet-open-app';
-        chip.setAttribute('dir', 'rtl');
         chip.setAttribute('role', 'complementary');
         var open = document.createElement('a');
         open.id = 'meet-open-app-link';
         open.rel = 'noopener';
         open.href = appUrl();
-        open.textContent = 'פתיחה ביישום · Open in app';
         // the click is the person's, so the browser may hand the address to the app; one that is not
         // installed answers nothing and this page stays exactly as it is — that is the clean degradation.
         // A page that still has the focus a moment later is a page the app did not take: say so, and the
@@ -108,15 +116,13 @@
                 if (note || document.visibilityState === 'hidden' || !document.hasFocus()) { return; }
                 note = document.createElement('p');
                 note.id = 'meet-open-app-note';
-                note.dir = 'rtl';
                 note.setAttribute('role', 'status');
-                note.textContent = 'לא נמצא יישום במכשיר הזה — אפשר להצטרף כאן בדפדפן. · No app found on this device — you can join in the browser.';
                 chip.appendChild(note);
+                words();
             }, 1500);
         });
         var x = document.createElement('button');
         x.type = 'button'; x.id = 'meet-open-app-close';
-        x.setAttribute('aria-label', 'סגירה · Close');
         x.textContent = '✕';
         x.onclick = close;
         chip.appendChild(open); chip.appendChild(x);
@@ -129,7 +135,7 @@
             return;
         }
         build();
-        if (chip) { chip.firstChild.href = appUrl(); }        // the jwt of this load, never a stale one
+        if (chip) { chip.firstChild.href = appUrl(); words(); }   // the jwt of this load, never a stale one
     }
     setInterval(tick, 1500);
     // this file is included in the page's head, before there is a body to draw in: the first tick waits
@@ -187,7 +193,7 @@
         }
     };
     var ICON = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="3" y1="3" x2="21" y2="21"/></svg>';
-    var banner = null, shown = null, joinedAt = 0;
+    var banner = null, shown = null, joinedAt = 0, L = window.__dgoSay;
     function hide() {
         if (banner) { banner.remove(); banner = null; }
     }
@@ -203,18 +209,16 @@
         icon.innerHTML = ICON;
         var text = document.createElement('div');
         text.className = 'meet-mic-text';
-        var he = document.createElement('div'); he.dir = 'rtl'; he.textContent = t.he;
-        var en = document.createElement('div'); en.dir = 'ltr'; en.className = 'meet-mic-en'; en.textContent = t.en;
-        text.appendChild(he); text.appendChild(en);
+        text.dir = L('rtl', 'ltr'); text.textContent = L(t.he, t.en);
         var actions = document.createElement('div');
         actions.className = 'meet-mic-actions';
         var enable = document.createElement('button');
-        enable.type = 'button'; enable.textContent = 'הפעל מיקרופון · Enable microphone';
+        enable.type = 'button'; enable.textContent = L('הפעל מיקרופון', 'Enable microphone');
         enable.onclick = function () {
             try { APP.conference.muteAudio(false); } catch (e) { /* Jitsi shows its own error */ }
         };
         var close = document.createElement('button');
-        close.type = 'button'; close.className = 'meet-mic-close'; close.setAttribute('aria-label', 'סגור · Close'); close.textContent = '✕';
+        close.type = 'button'; close.className = 'meet-mic-close'; close.setAttribute('aria-label', L('סגור', 'Close')); close.textContent = '✕';
         close.onclick = hide;
         actions.appendChild(enable); actions.appendChild(close);
         banner.appendChild(icon); banner.appendChild(text); banner.appendChild(actions);
@@ -266,7 +270,7 @@
         return false;
     }
     var ICON = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="3" y1="3" x2="21" y2="19"/></svg>';
-    var banner = null, emptySince = 0, closedAt = 0;
+    var banner = null, emptySince = 0, closedAt = 0, L = window.__dgoSay;
     function hide() { if (banner) { banner.remove(); banner = null; } }
     // The toolbar's own screen-share button, found by what it does (its label, in Hebrew or English) —
     // its click is the user's, so the browser's screen picker opens; Jitsi's «D» shortcut is the fallback.
@@ -290,18 +294,16 @@
         banner.setAttribute('role', 'alert');
         var icon = document.createElement('div'); icon.className = 'meet-mic-icon'; icon.innerHTML = ICON;
         var text = document.createElement('div'); text.className = 'meet-mic-text';
-        var he = document.createElement('div'); he.dir = 'rtl';
-        he.textContent = 'ההקלטה לא רואה כלום — ' + (seconds < 90 ? 'אף אחד' : 'כבר ' + mins + ' דקות אף אחד') + ' לא משתף מסך ואין מצלמה פתוחה. אם מראים משהו על המחשב, לחצו «שתף מסך» — אחרת מה שרואים לא יישמר בהקלטה.';
-        var en = document.createElement('div'); en.dir = 'ltr'; en.className = 'meet-mic-en';
-        en.textContent = 'The recording sees nothing — ' + (seconds < 90 ? 'nobody' : 'for ' + mins + ' min nobody') + ' has shared a screen and no camera is on. If you are showing something on the computer, click "Share screen", or what you see will not be in the recording.';
-        text.appendChild(he); text.appendChild(en);
+        text.dir = L('rtl', 'ltr');
+        text.textContent = L('ההקלטה לא רואה כלום — ' + (seconds < 90 ? 'אף אחד' : 'כבר ' + mins + ' דקות אף אחד') + ' לא משתף מסך ואין מצלמה פתוחה. אם מראים משהו על המחשב, לחצו «שתף מסך» — אחרת מה שרואים לא יישמר בהקלטה.',
+            'The recording sees nothing — ' + (seconds < 90 ? 'nobody' : 'for ' + mins + ' min nobody') + ' has shared a screen and no camera is on. If you are showing something on the computer, click "Share screen", or what you see will not be in the recording.');
         var actions = document.createElement('div'); actions.className = 'meet-mic-actions';
-        var share = document.createElement('button'); share.type = 'button'; share.textContent = 'שתף מסך · Share screen';
+        var share = document.createElement('button'); share.type = 'button'; share.textContent = L('שתף מסך', 'Share screen');
         share.onclick = shareScreen;
-        var camera = document.createElement('button'); camera.type = 'button'; camera.className = 'meet-picture-camera'; camera.textContent = 'מצלמה · Camera';
+        var camera = document.createElement('button'); camera.type = 'button'; camera.className = 'meet-picture-camera'; camera.textContent = L('מצלמה', 'Camera');
         camera.onclick = function () { try { APP.conference.muteVideo(false); } catch (e) { /* Jitsi shows its own error */ } };
         var close = document.createElement('button'); close.type = 'button'; close.className = 'meet-mic-close';
-        close.setAttribute('aria-label', 'סגור · Close'); close.textContent = '✕';
+        close.setAttribute('aria-label', L('סגור', 'Close')); close.textContent = '✕';
         close.onclick = function () { closedAt = Date.now(); hide(); };
         actions.appendChild(share); actions.appendChild(camera); actions.appendChild(close);
         banner.appendChild(icon); banner.appendChild(text); banner.appendChild(actions);
@@ -332,6 +334,7 @@
         try { return !!(window.config && window.config.iAmRecorder) || /iAmRecorder=true/.test(location.hash); } catch (e) { return false; }
     }
     var box = null, timer = null;
+    var SENDER = /^(כתוביות|Captions)$/;      // the sender's name in either language (prosody/mod_meet_recorder_watch.lua)
     function caption(text) {
         if (!box) {
             box = document.createElement('div');
@@ -356,7 +359,8 @@
         room.__meetCaptions = true;
         var event = (window.JitsiMeetJS && JitsiMeetJS.events && JitsiMeetJS.events.conference && JitsiMeetJS.events.conference.MESSAGE_RECEIVED) || 'conference.messageReceived';
         room.on(event, function (id, text, ts, nick, isGuest, messageId, displayName) {
-            if ((nick === 'כתוביות' || displayName === 'כתוביות') && typeof text === 'string') { caption(text); }
+
+            if ((SENDER.test(nick) || SENDER.test(displayName)) && typeof text === 'string') { caption(text); }
         });
     }
     setInterval(attach, 2000);
@@ -432,7 +436,7 @@
     }
 
     // ── on screen ───────────────────────────────────────────────────────────────────────────
-    var box = null, lines = {};
+    var box = null, lines = {}, L = window.__dgoSay;
     function rtl(text) { return /[֐-׿]/.test(text); }
     function tail(text) {
         if (text.length <= TAIL) { return text; }
@@ -447,7 +451,7 @@
             box.id = 'meet-live-captions';
             box.setAttribute('role', 'log');
             box.setAttribute('aria-live', 'polite');
-            box.setAttribute('aria-label', 'כתוביות חיות · Live captions');
+            box.setAttribute('aria-label', L('כתוביות חיות', 'Live captions'));
             document.body.appendChild(box);
         }
         var line = lines[id];
@@ -487,7 +491,8 @@
         error: ['שירות זיהוי הדיבור לא זמין עכשיו — הדברים שלך נכנסים רק להקלטה. מנסה שוב.', 'The speech service is unavailable right now — your words are only in the recording. Retrying.'],
         idle: ['', '']
     };
-    var WHY = { off: 'כיבה', nomic: 'בלי מיקרופון', unsupported: 'דפדפן שלא מזהה דיבור', error: 'תקלה בזיהוי', idle: 'מצטרף', none: 'יישום או דפדפן ישן' };
+    var WHY = { off: ['כיבה', 'turned off'], nomic: ['בלי מיקרופון', 'no microphone'], unsupported: ['דפדפן שלא מזהה דיבור', 'a browser that cannot recognize speech'],
+        error: ['תקלה בזיהוי', 'recognition trouble'], idle: ['מצטרף', 'joining'], none: ['יישום או דפדפן ישן', 'the app or an old browser'] };
     var chip = null, panel = null, ui = {};
     function button(label, act) {
         var b = document.createElement('button');
@@ -500,20 +505,19 @@
         chip.id = 'meet-lc-chip'; chip.type = 'button';
         chip.setAttribute('aria-expanded', 'false'); chip.setAttribute('aria-controls', 'meet-lc-panel');
         ui.dot = document.createElement('span'); ui.dot.className = 'meet-lc-dot'; ui.dot.setAttribute('aria-hidden', 'true');
-        ui.label = document.createElement('span'); ui.label.textContent = 'כתוביות חיות';
+        ui.label = document.createElement('span');
         ui.note = document.createElement('span'); ui.note.className = 'meet-lc-note';
         chip.appendChild(ui.dot); chip.appendChild(ui.label); chip.appendChild(ui.note);
         panel = document.createElement('div');
-        panel.id = 'meet-lc-panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'כתוביות חיות · Live captions');
+        panel.id = 'meet-lc-panel'; panel.setAttribute('role', 'dialog');
         panel.hidden = true;
         ui.state = document.createElement('p'); ui.state.className = 'meet-lc-state';
         ui.missing = document.createElement('p'); ui.missing.className = 'meet-lc-missing';
         var actions = document.createElement('div'); actions.className = 'meet-lc-actions';
         ui.hide = button('', 'hide'); ui.off = button('', 'off'); ui.lang = button('', 'lang');
         actions.appendChild(ui.hide); actions.appendChild(ui.off); actions.appendChild(ui.lang);
-        var privacy = document.createElement('p'); privacy.className = 'meet-lc-privacy';
-        privacy.textContent = 'הזיהוי נעשה בדפדפן, בשירות הדיבור שלו (ב-Chrome: של Google). ההקלטה והתמלול המלא נשארים בשרת של הלשכה. · Recognition runs in the browser, through its speech service (Chrome: Google\'s). The recording and the full transcript stay on the office\'s server.';
-        panel.appendChild(ui.state); panel.appendChild(ui.missing); panel.appendChild(actions); panel.appendChild(privacy);
+        ui.privacy = document.createElement('p'); ui.privacy.className = 'meet-lc-privacy';
+        panel.appendChild(ui.state); panel.appendChild(ui.missing); panel.appendChild(actions); panel.appendChild(ui.privacy);
         chip.onclick = function () { panel.hidden = !panel.hidden; chip.setAttribute('aria-expanded', String(!panel.hidden)); };
         panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') { panel.hidden = true; chip.setAttribute('aria-expanded', 'false'); chip.focus(); } });
         actions.onclick = function (e) {
@@ -537,7 +541,7 @@
             (r ? r.getParticipants() : []).forEach(function (p) {
                 if (p.isHidden && p.isHidden()) { return; }
                 var s = p.getProperty && p.getProperty('dgo_captions');
-                if (s !== 'on' && s !== 'muted') { out.push((p.getDisplayName && p.getDisplayName() || 'משתתף') + ' (' + (WHY[s] || WHY.none) + ')'); }
+                if (s !== 'on' && s !== 'muted') { out.push((p.getDisplayName && p.getDisplayName() || L('משתתף', 'Participant')) + ' (' + L.apply(null, WHY[s] || WHY.none) + ')'); }
             });
         } catch (e) { /* the room is changing */ }
         return out;
@@ -546,13 +550,18 @@
         if (!chip) { return; }
         var s = stats.state, gone = missing();
         chip.setAttribute('data-state', s);
-        ui.note.textContent = gone.length ? ' · ' + gone.length + ' בלי כתוביות' : '';
-        ui.state.textContent = STATE[s] ? STATE[s][0] + ' · ' + STATE[s][1] : '';
-        ui.missing.textContent = gone.length ? 'לא בכתוביות (רק בהקלטה): ' + gone.join(', ') + ' · Not in the captions (only in the recording).' : 'כל המשתתפים בכתוביות. · Everyone is in the captions.';
-        ui.hide.textContent = me.hidden ? 'הצג כתוביות · Show captions' : 'הסתר כתוביות · Hide captions';
-        ui.off.textContent = me.off ? 'הפעל כתוביות לקול שלי · Caption my voice' : 'הפסק כתוביות לקול שלי · Stop captioning my voice';
+        chip.dir = panel.dir = L('rtl', 'ltr');
+        ui.label.textContent = L('כתוביות חיות', 'Live captions');
+        panel.setAttribute('aria-label', L('כתוביות חיות', 'Live captions'));
+        ui.privacy.textContent = L('הזיהוי נעשה בדפדפן, בשירות הדיבור שלו (ב-Chrome: של Google). ההקלטה והתמלול המלא נשארים בשרת של הלשכה.',
+            'Recognition runs in the browser, through its speech service (Chrome: Google\'s). The recording and the full transcript stay on the DGO\'s server.');
+        ui.note.textContent = gone.length ? ' · ' + L(gone.length + ' בלי כתוביות', gone.length + ' without captions') : '';
+        ui.state.textContent = STATE[s] ? L.apply(null, STATE[s]) : '';
+        ui.missing.textContent = gone.length ? L('לא בכתוביות (רק בהקלטה): ', 'Not in the captions (only in the recording): ') + gone.join(', ') : L('כל המשתתפים בכתוביות.', 'Everyone is in the captions.');
+        ui.hide.textContent = me.hidden ? L('הצג כתוביות', 'Show captions') : L('הסתר כתוביות', 'Hide captions');
+        ui.off.textContent = me.off ? L('הפעל כתוביות לקול שלי', 'Caption my voice') : L('הפסק כתוביות לקול שלי', 'Stop captioning my voice');
         ui.off.hidden = s === 'unsupported';
-        ui.lang.textContent = speechLang().indexOf('he') === 0 ? 'אני מדבר אנגלית · I speak English' : 'אני מדבר עברית · I speak Hebrew';
+        ui.lang.textContent = speechLang().indexOf('he') === 0 ? L('אני מדבר אנגלית', 'I speak English') : L('אני מדבר עברית', 'I speak Hebrew');
         ui.lang.hidden = s === 'unsupported';
     }
 
@@ -567,7 +576,7 @@
         if (pending && Date.now() - lastSent >= SEND_EVERY) { send(pending); pending = null; lastSent = Date.now(); }
     }, 100);
     function myName() {
-        try { return APP.store.getState()['features/base/settings'].displayName || 'אני'; } catch (e) { return 'אני'; }
+        try { return APP.store.getState()['features/base/settings'].displayName || L('אני', 'Me'); } catch (e) { return L('אני', 'Me'); }
     }
     function emit(sid, seq, text, final, lang) {
         text = (text || '').trim();
@@ -649,7 +658,7 @@
             stats.received++;
             var id = participant && participant.getId ? participant.getId() : 'remote';
             var name = participant && participant.getDisplayName ? participant.getDisplayName() : '';
-            show(id, name || 'משתתף', payload.text, payload.final === true);
+            show(id, name || L('משתתף', 'Participant'), payload.text, payload.final === true);
         });
     }
     window.addEventListener('pagehide', stopRecognition);
@@ -700,7 +709,6 @@
         display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
     #meet-mic-banner .meet-mic-icon { flex: 0 0 auto; display: flex; }
     #meet-mic-banner .meet-mic-text { flex: 1 1 320px; min-width: 0; }
-    #meet-mic-banner .meet-mic-en { opacity: .9; font-size: 14px; margin-top: 2px; }
     #meet-mic-banner .meet-mic-actions { display: flex; gap: 8px; align-items: center; }
     #meet-mic-banner button { font: inherit; font-weight: 600; min-height: 44px; min-width: 44px; background: var(--meet-on-alert); color: var(--meet-alert);
         border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
@@ -715,7 +723,6 @@
         display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
     #meet-picture-banner .meet-mic-icon { flex: 0 0 auto; display: flex; }
     #meet-picture-banner .meet-mic-text { flex: 1 1 320px; min-width: 0; }
-    #meet-picture-banner .meet-mic-en { opacity: .9; font-size: 14px; margin-top: 2px; }
     #meet-picture-banner .meet-mic-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     #meet-picture-banner button { font: inherit; font-weight: 600; min-height: 44px; min-width: 44px; background: var(--meet-on-warn); color: var(--meet-warn);
         border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }

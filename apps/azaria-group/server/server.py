@@ -83,6 +83,10 @@ try:
     import dropped  # noqa: E402       # the providers that refused the office (relay/dropped.py, DGO-3119)
 except ImportError:
     dropped = None
+try:
+    import desk  # noqa: E402          # the desk's one rule «nobody carries it» (relay/desk.py, DGO-3646)
+except ImportError:
+    desk = None
 import efforts  # noqa: E402           # the thinking levels and their words (relay/efforts.py)
 import updates  # noqa: E402           # the items' events in the group: its defaults and kinds (relay/updates.py)
 
@@ -373,7 +377,8 @@ def _leaf(sec, key, v):
         out = [" ".join(p.split())[:100] for p in v if p.strip()]     # a long name is cut, never the reason a save fails
         bad = [p for p in out if not PERSON.fullmatch(p.split()[0])]
         if bad:
-            raise ValueError("%s: כל איש מתחיל במזהה הטלגרם שלו (מספר), למשל ‎123456789 משה — לא «%s»" % (where, bad[0][:40]))
+            raise ValueError(release.said("%s: כל איש מתחיל במזהה הטלגרם שלו (מספר), למשל ‎123456789 משה — לא «%s»" % (where, bad[0][:40]),
+                                          "each person starts with their Telegram id (a number), like 123456789 Moshe — not “%s”" % bad[0][:40]))
         return out
     if kind == "phrases":
         # what people type into Google, at most eight; «א|ב» from the CLI is the same list; [] = none
@@ -382,7 +387,8 @@ def _leaf(sec, key, v):
             raise ValueError("%s: רשימת ביטויים, כמו פתרונות תוכנה לעסקים|הלשכה הדיגיטלית" % where)
         out = [" ".join(w.split()) for w in words if w.strip()]
         if len(out) > 8 or any(len(w) > 80 for w in out):
-            raise ValueError("%s: עד שמונה ביטויים, כל אחד עד 80 תווים" % where)
+            raise ValueError(release.said("%s: עד שמונה ביטויים, כל אחד עד 80 תווים" % where,
+                                          "up to eight phrases, each up to 80 characters"))
         return out
     if kind == "sites":
         # the office's own sites, as Google shows them: «https://www.x.co.il/» is x.co.il; «a,b» from the CLI is a list
@@ -398,8 +404,9 @@ def _leaf(sec, key, v):
         # «co.il» alone is a suffix every Israeli site ends in: it would be «place 1» on any search (the second reader)
         bad = [w for w in out if not DOMAIN.fullmatch(w) or (w.count(".") == 1 and w.split(".")[0] in SUFFIXES)]
         if bad or len(out) > 8:
-            raise ValueError("%s: עד שמונה אתרים, כל אחד שם מתחם כמו digital-office.co.il — לא «%s»"
-                             % (where, (bad or out)[0][:40]))
+            raise ValueError(release.said("%s: עד שמונה אתרים, כל אחד שם מתחם כמו digital-office.co.il — לא «%s»"
+                                          % (where, (bad or out)[0][:40]),
+                                          "up to eight sites, each a domain name like example.com — not “%s”" % (bad or out)[0][:40]))
         return out
     if v not in kind:
         raise ValueError("%s: אחד מ-%s" % (where, " / ".join(kind)))
@@ -429,7 +436,8 @@ def check(change) -> dict:
             if v not in RELAYS:
                 # one tap on the screen's «וואטסאפ» stopped the relay without a word: 2026-12-02 22:51–23:58 nobody
                 # heard the group for 67 minutes and ten of the owner's messages waited (DGO-2805)
-                raise ValueError("לוואטסאפ עוד אין ממסר בלשכה — הבחירה הייתה משתיקה את הקבוצה. הספק נשאר כמו שהוא")
+                raise ValueError(release.said("לוואטסאפ עוד אין ממסר בלשכה — הבחירה הייתה משתיקה את הקבוצה. הספק נשאר כמו שהוא",
+                                              "WhatsApp has no relay in the DGO yet — choosing it would silence the group. The provider stays as it is"))
             out[k] = v
         elif k in LEAVES:
             if not isinstance(v, dict) or not v:
@@ -495,8 +503,11 @@ def save_settings(change) -> dict:
         # keep EVERYONE from Azaria, the owner too — refused with what to do, never saved (the second reader)
         if cur["group"].get("source") == "bot" and cur["access"].get("only_approved") \
                 and not people_ids(cur["access"]):
-            raise ValueError("ניהול הגישה: בלשכה שנשמעת דרך הבוט «רק אנשים מאושרים» בלי אף איש ברשימה ישאיר את כולם "
-                             "בחוץ, גם את הבעלים — הוסיפו קודם אנשים («דיברו בקבוצה לאחרונה» → «הוסף»)")
+            raise ValueError(release.said(
+                "ניהול הגישה: בלשכה שנשמעת דרך הבוט «רק אנשים מאושרים» בלי אף איש ברשימה ישאיר את כולם "
+                "בחוץ, גם את הבעלים — הוסיפו קודם אנשים («דיברו בקבוצה לאחרונה» → «הוסף»)",
+                "In a DGO heard through the bot, “Only approved people” with nobody on the list would keep everyone out, the "
+                "owner too — add people first (“Spoke in the group recently” → “Add”)"))
         os.makedirs(DATA, exist_ok=True)
         tmp = SETTINGS + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -600,7 +611,8 @@ def ask_apply(r=None) -> dict:
     try:
         (r or Redis()).cmds(*put)
     except (OSError, ConnectionError, ValueError):
-        raise ValueError("הבקשה לא נשמרה: מאגר הלשכה לא ענה. לנסות שוב בעוד דקה")
+        raise ValueError(release.said("הבקשה לא נשמרה: מאגר הלשכה לא ענה. לנסות שוב בעוד דקה",
+                                      "The request was not saved: the DGO's store did not answer. Try again in a minute"))
     return {"ok": True, "ask": ask}
 
 
@@ -683,11 +695,12 @@ def vault(method, path, body=None, timeout=15):
     except urllib.error.HTTPError as e:
         said = _json(e.read().decode("utf-8", "replace"), {})
         said = str(said.get("error") or "")[:160] if isinstance(said, dict) else ""
-        raise Unavailable("«סודות» %s (HTTP %s%s)" % ("לא שמר" if method != "GET" else "לא מסר את השורה", e.code,
-                                                     ": " + said if said else ""))
+        raise Unavailable(release.said("«סודות» %s (HTTP %s%s)" % ("לא שמר" if method != "GET" else "לא מסר את השורה", e.code,
+                                                                   ": " + said if said else ""),
+                                       "Secrets %s (HTTP %s)" % ("did not save it" if method != "GET" else "did not hand over the row", e.code)))
     except (OSError, ValueError, http.client.HTTPException) as e:
         sys.stderr.write("[azaria-group] the vault did not answer %s %s: %r\n" % (method, path.split("?")[0], e))
-        raise Unavailable("«סודות» לא ענה — נסו שוב בעוד רגע")
+        raise Unavailable(release.said("«סודות» לא ענה — נסו שוב בעוד רגע", "Secrets did not answer — try again in a moment"))
     return doc if isinstance(doc, dict) else {}
 
 
@@ -755,9 +768,9 @@ def setup_of(st, acc, bot, idle, rows, relay=None, now=None) -> dict:
     steps = {"token": token, "in_group": in_group, "group": bool(chosen), "listening": listening}
     setting_up = st["group"].get("source") == "bot" or not (chosen or connected(acc))
     return {"needed": setting_up and (not (token and in_group and chosen) or connecting), "steps": steps,
-            "connecting": connecting, "waits_for": str((idle or {}).get("he") or "") if connecting else "",
+            "connecting": connecting, "waits_for": str(release.said((idle or {}).get("he"), (idle or {}).get("why")) or "") if connecting else "",
             "bot": name, "chats": chats, "chosen": chosen, "title": str(st["group"].get("title") or ""),
-            "account": connected(acc), "label": BOT_LABEL, "error": grade.bot_error_he(err) if err else ""}
+            "account": connected(acc), "label": BOT_LABEL, "error": release.said(grade.bot_error_he(err), grade.bot_error_en(err)) if err else ""}
 
 
 def telegram(token, method, timeout=15) -> dict:
@@ -770,13 +783,16 @@ def telegram(token, method, timeout=15) -> dict:
             doc = _json(resp.read().decode("utf-8", "replace"), {})
     except urllib.error.HTTPError as e:
         if e.code in (401, 404):
-            raise ValueError("טלגרם לא מכיר את הטוקן הזה — מעתיקים אותו שוב מ-@BotFather, כמו שהוא")
-        raise Unavailable("טלגרם לא ענה כמו שצריך (HTTP %s) — הטוקן לא נשמר, נסו שוב בעוד רגע" % e.code)
+            raise ValueError(release.said("טלגרם לא מכיר את הטוקן הזה — מעתיקים אותו שוב מ-@BotFather, כמו שהוא",
+                                          "Telegram does not know this token — copy it again from @BotFather, exactly as it is"))
+        raise Unavailable(release.said("טלגרם לא ענה כמו שצריך (HTTP %s) — הטוקן לא נשמר, נסו שוב בעוד רגע" % e.code,
+                                       "Telegram did not answer properly (HTTP %s) — the token was not saved, try again in a moment" % e.code))
     except (OSError, ValueError, http.client.HTTPException) as e:
         sys.stderr.write("[azaria-group] Telegram did not answer %s: %s\n" % (method, type(e).__name__))
-        raise Unavailable("טלגרם לא ענה — הטוקן לא נשמר, נסו שוב בעוד רגע")
+        raise Unavailable(release.said("טלגרם לא ענה — הטוקן לא נשמר, נסו שוב בעוד רגע",
+                                       "Telegram did not answer — the token was not saved, try again in a moment"))
     if not (isinstance(doc, dict) and doc.get("ok")):
-        raise ValueError("טלגרם סירב לטוקן הזה")
+        raise ValueError(release.said("טלגרם סירב לטוקן הזה", "Telegram refused this token"))
     return doc.get("result") if isinstance(doc.get("result"), dict) else {}
 
 
@@ -790,14 +806,17 @@ def store_bot_token(token) -> dict:
     through this bot (`group.source` bot) — an office heard through the account is never moved by it."""
     tok = token.strip() if isinstance(token, str) else ""
     if not BOT_TOKEN.fullmatch(tok):
-        raise ValueError("טוקן של בוט נראה כך: ‎123456789:AAE…‎ — מעתיקים אותו מ-@BotFather כמו שהוא")
+        raise ValueError(release.said("טוקן של בוט נראה כך: ‎123456789:AAE…‎ — מעתיקים אותו מ-@BotFather כמו שהוא",
+                                      "A bot's token looks like 123456789:AAE… — copy it from @BotFather exactly as it is"))
     me = telegram(tok, "getMe")
     name = str(me.get("username") or "")
     if not me.get("is_bot") or not name:
-        raise ValueError("זה לא טוקן של בוט")
+        raise ValueError(release.said("זה לא טוקן של בוט", "This is not a bot's token"))
     if telegram(tok, "getWebhookInfo").get("url"):
-        raise ValueError("הבוט ‎@%s‎ כבר מחובר למקום אחר (webhook), וטלגרם מוסר הודעות של בוט לקורא אחד בלבד — צרו "
-                         "ב-@BotFather בוט חדש ללשכה הזו" % name)
+        raise ValueError(release.said("הבוט ‎@%s‎ כבר מחובר למקום אחר (webhook), וטלגרם מוסר הודעות של בוט לקורא אחד בלבד — צרו "
+                                      "ב-@BotFather בוט חדש ללשכה הזו" % name,
+                                      "The bot @%s is already connected elsewhere (webhook), and Telegram hands a bot's messages to "
+                                      "one reader only — create a new bot in @BotFather for this DGO" % name))
     secret = {"token": tok, "username": name}
     mine = [x for x in bot_rows() if (x.get("label") or "").strip() == BOT_LABEL]
     same = [x for x in mine if str(x.get("account_hint") or "").lstrip("@").casefold() == name.casefold()]
@@ -812,7 +831,8 @@ def store_bot_token(token) -> dict:
         try:
             vault("DELETE", "/api/instances/%s" % old["id"])
         except Unavailable:
-            notes.append("שורה ישנה בשם «%s» נשארה ב«סודות» — מוחקים אותה שם" % BOT_LABEL)
+            notes.append(release.said("שורה ישנה בשם «%s» נשארה ב«סודות» — מוחקים אותה שם" % BOT_LABEL,
+                                      "An old row named “%s” stayed in Secrets — delete it there" % BOT_LABEL))
     st = load_settings()
     source = st["group"].get("source")
     if source != "bot" and not chat_of(st["group"].get("chat_id")) and not connected(account()):
@@ -830,14 +850,19 @@ def store_bot_token(token) -> dict:
 
 
 #: Telegram's refusals as the owner reads them (its own English is the log's)
-TG_SAID = (("chat not found", "טלגרם לא מוצא את הקבוצה — הבוט לא בה, או שהיא קיבלה מזהה חדש"),
-           ("bot was kicked", "הבוט הוצא מהקבוצה — מוסיפים אותו שוב"),
-           ("not enough rights", "לבוט אין הרשאה לכתוב בקבוצה — מנהל הקבוצה נותן לו אותה"),
-           ("have no rights", "לבוט אין הרשאה לכתוב בקבוצה — מנהל הקבוצה נותן לו אותה"),
-           ("not a member", "הבוט לא חבר בקבוצה — מוסיפים אותו"),
-           ("unauthorized", "טלגרם לא מכיר את הטוקן — צריך את הטוקן הנוכחי מ-@BotFather"))
+TG_SAID = (("chat not found", "טלגרם לא מוצא את הקבוצה — הבוט לא בה, או שהיא קיבלה מזהה חדש",
+            "Telegram does not find the group — the bot is not in it, or it was given a new ID"),
+           ("bot was kicked", "הבוט הוצא מהקבוצה — מוסיפים אותו שוב", "The bot was removed from the group — add it again"),
+           ("not enough rights", "לבוט אין הרשאה לכתוב בקבוצה — מנהל הקבוצה נותן לו אותה",
+            "The bot may not write in the group — an administrator of the group allows it"),
+           ("have no rights", "לבוט אין הרשאה לכתוב בקבוצה — מנהל הקבוצה נותן לו אותה",
+            "The bot may not write in the group — an administrator of the group allows it"),
+           ("not a member", "הבוט לא חבר בקבוצה — מוסיפים אותו", "The bot is not a member of the group — add it"),
+           ("unauthorized", "טלגרם לא מכיר את הטוקן — צריך את הטוקן הנוכחי מ-@BotFather",
+            "Telegram does not know the token — it needs the current one from @BotFather"))
 #: Azaria is masculine in Hebrew, always (the owner, msg 1865: «עזריה זה זכר אמרתי מליון פעם»; relay/DESK.md)
 TEST_TEXT = "✓ בדיקה מהלשכה: עזריה מחובר לקבוצה הזו.\nכותבים כאן «עזריה, …» — והוא עונה."
+TEST_TEXT_EN = "✓ A test from your DGO: Azaria is connected to this group.\nWrite “Azaria, …” here to get an answer."
 
 
 def tg_try(token, method, params=None, timeout=15):
@@ -856,23 +881,25 @@ def tg_try(token, method, params=None, timeout=15):
         doc = _json(e.read().decode("utf-8", "replace"), {})
     except (OSError, ValueError, http.client.HTTPException) as e:
         sys.stderr.write("[azaria-group] Telegram did not answer %s: %s\n" % (method, type(e).__name__))
-        return None, "טלגרם לא ענה — נסו שוב בעוד רגע"
+        return None, release.said("טלגרם לא ענה — נסו שוב בעוד רגע", "Telegram did not answer — try again in a moment")
     if isinstance(doc, dict) and doc.get("ok"):
         return doc.get("result"), ""
     said = str(doc.get("description") or "") if isinstance(doc, dict) else ""
     sys.stderr.write("[azaria-group] Telegram refused %s: %s\n" % (method, said[:200]))
-    return None, next((he for k, he in TG_SAID if k in said.lower()), "טלגרם סירב לבקשה")
+    return None, next((release.said(he, en) for k, he, en in TG_SAID if k in said.lower()),
+                      release.said("טלגרם סירב לבקשה", "Telegram refused the request"))
 
 
 def test_connection(r=None) -> dict:
     """«בדוק את החיבור» (the owner, msg 2959: «שאני שם טוקן יהיה אפשרות בדיקה»): each link of the chain checked now and
     said in his words, in order — the token in «סודות», Telegram knowing the bot, the bot's place in the chosen group, a
     test message sent there, the relay listening, Azaria's session. A link that breaks ends the chain where nothing
-    after it can be checked. → {ok, checks: [{level 0 ✓ / 1 ⚠ / 2 ✗, he}]}; never the token."""
+    after it can be checked. → {ok, checks: [{level 0 ✓ / 1 ⚠ / 2 ✗, he}]}; never the token. `he` is the sentence as
+    the screen shows it, in the DGO's language (DGO-3313) — the name is from when there was one."""
     checks = []
 
-    def say(level, he):
-        checks.append({"level": level, "he": he})
+    def say(level, he, en):
+        checks.append({"level": level, "he": release.said(he, en)})
 
     def done():
         worst = max([c["level"] for c in checks] or [0])
@@ -891,54 +918,69 @@ def test_connection(r=None) -> dict:
         row = bot_row(bot_rows())
         secret = vault("GET", "/api/instances/%s/secret" % row["id"]).get("secret") if row else None
     except Unavailable as e:
-        say(2, str(e))
+        say(2, str(e), "Secrets did not answer — the bot's token is read there")
         return done()
     tok = str((secret or {}).get("token") or "") if isinstance(secret, dict) else ""
     if not tok and not row and ((idle or {}).get("token_env") or (bot_state(rr) or {}).get("bot")):
         # an office whose bot is declared in its .env (relay_group.bot_token, msg 2252): this service never holds that
         # value — said, and the relay is still checked (the second reader: a working office got ✗ «אין טוקן»)
-        say(1, "הטוקן של הבוט מוגדר בקובץ ההגדרות של הלשכה, לא ב«סודות» — את הבוט עצמו הבדיקה מכאן לא בודקת")
+        say(1, "הטוקן של הבוט מוגדר בקובץ ההגדרות של הלשכה, לא ב«סודות» — את הבוט עצמו הבדיקה מכאן לא בודקת",
+            "The bot's token is set in this DGO's configuration file, not in Secrets — the bot itself is not tested from here")
         return relay_checks(say, relay, idle, chosen, done)
     if not tok:
-        say(2, "אין טוקן של בוט ב«סודות» — מדביקים אותו בשלב 1")
+        say(2, "אין טוקן של בוט ב«סודות» — מדביקים אותו בשלב 1", "There is no bot token in Secrets — paste it in step 1")
         return done()
-    say(0, "הטוקן שמור ב«סודות»")
+    say(0, "הטוקן שמור ב«סודות»", "The token is saved in Secrets")
     me, why = tg_try(tok, "getMe")
     if not isinstance(me, dict):
-        say(2, why)
+        say(2, why, why)
         return done()
-    say(0, "טלגרם מכיר את הבוט ‎@%s‎" % me.get("username"))
+    say(0, "טלגרם מכיר את הבוט ‎@%s‎" % me.get("username"), "Telegram knows the bot @%s" % me.get("username"))
     if not chosen:
-        say(1, "עוד לא נבחרה קבוצה — אין לאן לשלוח הודעת בדיקה")
+        say(1, "עוד לא נבחרה קבוצה — אין לאן לשלוח הודעת בדיקה",
+            "No group is chosen yet — there is nowhere to send a test message")
     else:
         m, why = tg_try(tok, "getChatMember", {"chat_id": chosen, "user_id": me.get("id")})
         where = str((m or {}).get("status") or "") if isinstance(m, dict) else ""
         if where in ("administrator", "creator"):
-            say(0, "הבוט מנהל בקבוצה «%s» — שומע כל הודעה" % title)
+            say(0, "הבוט מנהל בקבוצה «%s» — שומע כל הודעה" % title,
+                "The bot is an administrator of the group “%s” — it hears every message" % title)
         elif where in ("member", "restricted"):
-            say(0 if me.get("can_read_all_group_messages") else 1,
-                "הבוט בקבוצה «%s»%s" % (title, "" if me.get("can_read_all_group_messages")
-                                       else " — אבל שומע רק פניות אליו: כדאי למנות אותו למנהל"))
+            every = me.get("can_read_all_group_messages")
+            say(0 if every else 1,
+                "הבוט בקבוצה «%s»%s" % (title, "" if every else " — אבל שומע רק פניות אליו: כדאי למנות אותו למנהל"),
+                "The bot is in the group “%s”%s" % (title, "" if every else " — but hears only what is addressed to it: "
+                                                    "better to make it an administrator"))
+        elif where in ("left", "kicked"):
+            say(2, "הבוט לא בקבוצה «%s» — מוסיפים אותו שוב" % title,
+                "The bot is not in the group “%s” — add it again" % title)
         else:
-            say(2, "הבוט לא בקבוצה «%s» — מוסיפים אותו שוב" % title if where in ("left", "kicked") else why)
+            say(2, why, why)
         if where not in ("", "left", "kicked"):
-            sent, why = tg_try(tok, "sendMessage", {"chat_id": chosen, "text": TEST_TEXT})
-            say(0, "הודעת בדיקה נשלחה לקבוצה — רואים אותה בטלגרם") if sent else say(2, "הודעת הבדיקה לא נשלחה: " + why)
+            sent, why = tg_try(tok, "sendMessage", {"chat_id": chosen, "text": release.said(TEST_TEXT, TEST_TEXT_EN)})
+            if sent:
+                say(0, "הודעת בדיקה נשלחה לקבוצה — רואים אותה בטלגרם",
+                    "A test message was sent to the group — it is there in Telegram")
+            else:
+                say(2, "הודעת הבדיקה לא נשלחה: " + why, "The test message was not sent: " + why)
     return relay_checks(say, relay, idle, chosen, done)
 
 
 def relay_checks(say, relay, idle, chosen, done):
     """The connection test's last links: the relay listening in the group, and Azaria's session."""
     if relay_listening(relay, idle):
-        say(0, "המאזין מקשיב בקבוצה")
+        say(0, "המאזין מקשיב בקבוצה", "The listener hears the group")
         if relay.get("session") and not str(relay["session"]).startswith("pending-"):
-            say(0, "השיחה של עזריה פתוחה — כותבים בקבוצה «עזריה, …» והוא עונה")
+            say(0, "השיחה של עזריה פתוחה — כותבים בקבוצה «עזריה, …» והוא עונה",
+                "Azaria's session is open — write “Azaria, …” in the group to get an answer")
         else:
-            say(1, "השיחה של עזריה עוד נפתחת — עוד רגע הוא עונה")
+            say(1, "השיחה של עזריה עוד נפתחת — עוד רגע הוא עונה",
+                "Azaria's session is still opening — answers start in a moment")
     elif idle:
-        say(1 if chosen else 2, "המאזין עוד לא מקשיב: " + str(idle.get("he") or idle.get("why") or ""))
+        say(1 if chosen else 2, "המאזין עוד לא מקשיב: " + str(idle.get("he") or idle.get("why") or ""),
+            "The listener does not hear the group yet: " + str(idle.get("why") or "it is starting"))
     else:
-        say(2, "המאזין לא כתב מצב — השירות שלו לא רץ")
+        say(2, "המאזין לא כתב מצב — השירות שלו לא רץ", "The listener wrote no status — its service is not running")
     return done()
 
 
@@ -1060,9 +1102,11 @@ def desk_open(r=None) -> list:
     relay, _ = relay_status(r)
     chat = group_of(load_settings(), relay)["chat_id"]
     try:
-        rows, = r.cmds(("HGETALL", REQUESTS))
+        rows, lanes = r.cmds(("HGETALL", REQUESTS), ("HGETALL", "dgo:desk:lanes"))
     except (OSError, ConnectionError, ValueError):
         return []
+    held = {str(v.get("key")) for v in (_json(x, {}) for x in _pairs(lanes).values()) if isinstance(v, dict) and v.get("key")}
+    t = time.time()
     out = []
     for _, raw in _pairs(rows).items():
         rec = _json(raw, {})
@@ -1071,10 +1115,17 @@ def desk_open(r=None) -> list:
         if chat and chat_of(rec.get("chat_id")) not in ("", chat):
             continue                              # another group's request
         proms = rec.get("promises") if isinstance(rec.get("promises"), list) else []
+        try:
+            stopped = desk.nobody_carries(rec, t, held) if desk is not None else ""
+        except Exception:                         # noqa: BLE001 — one odd record never empties the panel
+            stopped = ""
         out.append({"msg": rec.get("message_id"), "state": rec.get("state"), "at": str(rec.get("at") or ""),
                     "items": [str(x) for x in (rec.get("items") or []) if x][:6],
                     "text": str(rec.get("text") or "")[:160],
-                    "promise": str((proms[-1] if proms and isinstance(proms[-1], dict) else {}).get("what") or "")[:120]})
+                    "promise": str((proms[-1] if proms and isinstance(proms[-1], dict) else {}).get("what") or "")[:120],
+                    # its carrier died (the session gone, stopped mid-work, never started) and nothing carries it: the
+                    # screen says «נעצר» with why, never «בעבודה» (DGO-3646)
+                    "stopped": str(stopped or "")[:200]})
     out.sort(key=lambda x: x["at"])
     return out
 
@@ -1141,7 +1192,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(503, {"ok": False, "detail": str(e)})
         except Exception as e:  # noqa: BLE001 — a request never ends without an answer; the cause goes to the log
             sys.stderr.write("[azaria-group] %s %s failed: %r\n" % (self.command, self.path.split("?")[0], e))
-            self._send(500, {"ok": False, "detail": "השירות נכשל בבקשה הזו — הפרטים ביומן שלו"})
+            self._send(500, {"ok": False, "detail": release.said("השירות נכשל בבקשה הזו — הפרטים ביומן שלו",
+                                                                     "The service failed on this request — the details are in its log")})
 
     def _static(self, name):
         full = os.path.join(STATIC, os.path.basename(name))

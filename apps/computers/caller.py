@@ -80,6 +80,7 @@ class Caller:
     who: str                         # office:<id>/<user> · user:<name> · service · local · the address
     why: str = ""                    # the refusal, in the app's words (Hebrew), when not ok
     note: str = ""                   # for the log: an unsigned door, a header that was ignored
+    signed: bool = False             # a door's caller whose signature VERIFIED (not a pair with no secret)
 
 
 def is_loopback(addr: str) -> bool:
@@ -114,7 +115,7 @@ def identify(f: Facts, p: Policy) -> Caller:
             ok, kind, why = linkid.verify(f.claim, office=office, secret=secret)
             if not ok:
                 return Caller(False, "none", f"office:{office}", why)
-            return Caller(True, "door", f"office:{office}/{(linkid.parse(f.claim) or ('', '?'))[1]}")
+            return Caller(True, "door", f"office:{office}/{(linkid.parse(f.claim) or ('', '?'))[1]}", signed=True)
         return Caller(True, "door", f"office:{office}/{f.user or '?'}",
                       note="unsigned door: the pair has no secret in this office's vault")
     ignored = ""
@@ -141,6 +142,27 @@ def door_allows(method: str, path: str) -> bool:
         return False
     # POST runs, types into, resizes; DELETE only closes its own shell session (a session id, nothing wider)
     return method == "POST" or (method == "DELETE" and re.fullmatch(r"shell/[0-9a-f]+", m.group(2)) is not None)
+
+
+#: the ONE other write a linked office may make here: a storage cleanup of THIS computer — node ids only, each one
+#: vetted by this computer's own machine against its own index (DGO-4073; dgo-security.md §3.11)
+STORAGE_APPLY = "/api/storage/apply"
+
+
+def door_may_clean(method: str, path: str, who: Caller, herd: bool) -> str:
+    """"" when this door caller may ask for a storage cleanup here, else why not (in the app's words). Only a door's
+    caller, whose signature verified — a pair with no secret runs commands, it does not clean — and whom the door
+    called the herd's: a client's office never cleans ours. `herd` is the door's own `x-dgo-herd: 1`, believed
+    because `identify` already found the request at the door's address."""
+    if method != "POST" or path != STORAGE_APPLY:
+        return "לשכה מקושרת מנקה כאן רק דרך /api/storage/apply"
+    if not who.ok or who.way != "door":
+        return "הדלת הזו היא ללשכה מקושרת; כאן מנקים דרך /api/hosts/local/machine/storage/apply"
+    if not who.signed:
+        return "ניקוי דרך הקישור דורש חתימה של הדלת, ולזוג הזה אין סוד בכספת של הלשכה הזו"
+    if not herd:
+        return "רק לשכה מהעדר מנקה דרך הקישור — הדלת לא אמרה שהלשכה הזו מהעדר"
+    return ""
 
 
 def is_shell(path: str) -> bool:

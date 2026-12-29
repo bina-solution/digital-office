@@ -27,10 +27,13 @@
 # Every name a person reads has its English twin, `name_en` (DGO-3535, from DGO-3313 — the owner, msg 4658: an American
 # client sees no Hebrew, an Israeli one no English). bootstrap.py writes the one of the office's language (its
 # locale.json), finds a row by either, and renames one made in the other language while it still carries a declared
-# name — a name a person gave it is never touched.
+# name — a name a person gave it is never touched. `was` lists a row's former declared names: a row still carrying
+# one is found by it and takes today's name, as a row in the other language does (DGO-3996: the workspace was
+# «המשרד» / "Office" until the owner's word, DGO-3947 — «לשכה», and "DGO" in English).
 workspace:
-  name: "המשרד"
-  name_en: "Office"
+  name: "הלשכה"
+  name_en: "DGO"
+  was: ["המשרד", "Office"]
   slug: bina
 
 # The first project, with the three states a task actually moves through, and two labels.

@@ -11,7 +11,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "כל רשת חברתית שהעסק נמצא בה מאחורי ממשק אחד — פרופיל, פוסטים, תגובות ולייקים, דרך הדפדפן של הלשכה (browser42) או דרך ה-API של הרשת",
-    "en": "Every social network the business is on behind one API — profile, posts, comments and reactions, through the office browser (browser42) or the network's own API"
+    "en": "Every social network the business is on behind one API — profile, posts, comments and reactions, through the DGO's browser (browser42) or the network's own API"
   },
   "capabilities": [
     {

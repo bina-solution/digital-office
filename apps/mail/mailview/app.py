@@ -13,7 +13,9 @@ import urllib.parse
 import requests
 from email.utils import parsedate_to_datetime
 from flask import Flask, request, jsonify, send_from_directory, Response, has_request_context, g
+from flask.json.provider import DefaultJSONProvider
 
+import english
 import office_identity
 
 # ── Sentry/GlitchTip error reporting (platform standard) ──────────────────────────
@@ -34,7 +36,16 @@ if _SENTRY_DSN:
     except Exception:  # never let telemetry break the app
         pass
 
+
+class _InOfficeWords(DefaultJSONProvider):
+    """Every JSON answer, its sentences in the office's language (english.py, DGO-3868)."""
+
+    def response(self, *args, **kwargs):
+        return super().response(english.answer(self._prepare_response_obj(args, kwargs)))
+
+
 app = Flask(__name__, static_folder="static", static_url_path="")
+app.json = _InOfficeWords(app)
 GI = os.environ.get("GMAIL_IMAP_URL", "http://mailapi:8970")
 # One keep-alive pool for every hop to the mail service. Bare requests.request() opened and tore
 # down a TCP connection per call, and this proxy fronts EVERY read the SPA makes — a message open is
@@ -826,12 +837,17 @@ def _theme_block():
 _THEME = _theme_block()
 
 
+def _lang_dir() -> str:
+    return 'lang="en" dir="ltr"' if english.on() else 'lang="he" dir="rtl"'
+
+
 def _oauth_page(ok, title, detail="", made=None, status=200):
     """The window Google returns to: what happened, in words, told to the window that opened it, closed."""
     import html as _h
+    title, detail, close = english.words([title, detail, "סגירת החלון"])
     msg = _js({"type": "dgo:oauth", "ok": bool(ok), "made": made or [], "error": "" if ok else title})
     who = next((m.get("account_hint") for m in (made or []) if m.get("account_hint")), "")
-    page = f"""<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+    page = f"""<!doctype html><html {_lang_dir()}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_h.escape(title)}</title>
 <style>{_THEME}
 body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);
@@ -844,7 +860,7 @@ button{{margin-top:14px;height:34px;padding:0 16px;border-radius:9px;border:0;ba
 font:inherit;font-weight:700;cursor:pointer}}</style></head>
 <body><div class="card" role="status"><h1>{_h.escape(title)}</h1>
 {f"<p><bdi>{_h.escape(detail)}</bdi></p>" if detail else ""}{f"<p><bdi>{_h.escape(who)}</bdi></p>" if who else ""}
-<button type="button" onclick="window.close()">סגירת החלון</button></div>
+<button type="button" onclick="window.close()">{close}</button></div>
 <script>(function(){{var m={msg};try{{if(window.opener)window.opener.postMessage(m,location.origin);}}catch(e){{}}
 if(window.opener&&m.ok)setTimeout(function(){{window.close();}},1600);}})();</script></body></html>"""
     # X-Dgo-Oauth marks THIS page as the app's own answer: the return page clears its secret only on it (DGO-1418)
@@ -920,19 +936,21 @@ def oauth_google_return():
     resolved against THIS page's address, never the base the console injects at `/a/<alias>/` (as in the
     drive's app.py). The secret is removed only on the app's own answer (X-Dgo-Oauth); when none came, the page
     says so and keeps it for a reload, and tells the screen nothing — its poller sees an account made anyway."""
-    page = f"""<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>מחבר את החשבון</title>
+    w = english.words(["מחבר את החשבון", "מחבר את החשבון…", "החשבון נבדק ונשמר בלשכה.", "שירות החשבונות של הלשכה אינו עונה",
+                       "לא ידוע אם החשבון נשמר. אפשר לטעון את החלון מחדש, או לחזור למסך."])
+    page = f"""<!doctype html><html {_lang_dir()}><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{w[0]}</title>
 <style>{_THEME}
 body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);
 font:14px/1.5 "Segoe UI",system-ui,-apple-system,"Noto Sans Hebrew",Arial,sans-serif}}
 .card{{width:min(420px,calc(100vw - 32px));box-sizing:border-box;background:var(--surface);border:1px solid var(--line);
 border-radius:16px;padding:22px;box-shadow:var(--shadow)}} h1{{margin:0 0 8px;font-size:16px;font-weight:800}}
 p{{margin:0;font-size:13px;color:var(--muted)}}</style></head>
-<body><div class="card" role="status"><h1 id="t">מחבר את החשבון…</h1><p id="d">החשבון נבדק ונשמר בלשכה.</p></div>
+<body><div class="card" role="status"><h1 id="t">{w[1]}</h1><p id="d">{w[2]}</p></div>
 <script>(function(){{var q=new URLSearchParams(location.search),key={_js(OAUTH_BIND_KEY)}+(q.get("state")||""),bind="";
 try{{bind=localStorage.getItem(key)||"";}}catch(e){{}}
-function fail(){{document.getElementById("t").textContent="שירות החשבונות של הלשכה אינו עונה";
-document.getElementById("d").textContent="לא ידוע אם החשבון נשמר. אפשר לטעון את החלון מחדש, או לחזור למסך.";}}
+function fail(){{document.getElementById("t").textContent="{w[3]}";
+document.getElementById("d").textContent="{w[4]}";}}
 fetch(new URL("finish",location.href),{{method:"POST",credentials:"same-origin",headers:{{"Content-Type":"application/json"}},
 body:JSON.stringify({{code:q.get("code")||"",state:q.get("state")||"",error:q.get("error")||"",bind:bind}})}})
 .then(function(r){{if(!r.headers.get("X-Dgo-Oauth"))throw new Error("HTTP "+r.status);return r.text();}})

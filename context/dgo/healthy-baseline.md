@@ -42,7 +42,7 @@ It reuses the existing lane machinery (`ci-env.sh`, `dgo reset/run`, `ci-verify.
   *"connection cannot be established … incorrect host"*, the backend routing on `traefik-network` is
   wrong: confirm `INCOMING_DOCS_SUPABASE_URL=http://supabase-kong:8000` and `APITOOLS_DB_HOST=supabase-db`
   in `.env` (baseline.sh sets both).
-- **P5c extraction gate** (`dgo indox extract-gate` → `scripts/extract-gate.sh` → `extraction-corpus-check.py`)
+- **P5c extraction gate** (`dgo indox extract-gate` → `apps/indox/hooks/extract-gate` → `extraction-corpus-check.py`)
   is self-contained: it starts ONE cold apitools container on `:8080` and runs the whole 138-doc Hebrew corpus
   (`production/n8n/demo-docs/`) through OCR + `q_v3_*` field figuring, scoring every value against
   `corrected_truth.json` via the product's own BFF module. Green = `docs=138/138 values=527/527 … gate PASSED`.

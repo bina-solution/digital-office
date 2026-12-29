@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#: images — what was made here, newest first (reads):  ./dgo comfyui images
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"    # UTF-8 io for python, and npath (G10)
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+exec python3 "$(npath "${REPO_ROOT}/scripts/remote.py")" . comfyui /api/images -X GET "$@"

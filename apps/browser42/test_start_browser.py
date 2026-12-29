@@ -13,6 +13,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 import unittest
 
@@ -211,6 +212,36 @@ class EveryStopGoesThroughChromeStop(unittest.TestCase):
             stop = max(i for i in range(at - 3, at) if code[i] == "chrome_stop")
             self.assertTrue(code[stop - 1].startswith("pkill -STOP -f cloakserve"),
                             "cloakserve is frozen first: no new Chrome is launched between the stop and the kill")
+
+    def test_a_chrome_that_choked_twice_in_an_hour_leaves_its_tabs_and_only_them(self):
+        """DGO-4212: the pages that choked it came back with every restart. A sleep and a stop keep the tabs."""
+        self.assertEqual([line.strip() for line in code_lines()].count("tabs_aside"), 1, "the CDP watchdog alone")
+        with tempfile.TemporaryDirectory() as tmp:
+            profile, mark = pathlib.Path(tmp, "__default__", "Default"), pathlib.Path(tmp, "mark")
+
+            def outage(age=None):
+                (profile / "Sessions").mkdir(parents=True, exist_ok=True)
+                (profile / "Sessions" / "Tabs_1").write_text("tabs")
+                (profile / "Cookies").write_text("kept")
+                if age is not None:
+                    mark.write_text(f"{int(time.time()) - age}\n")
+                done = subprocess.run(["bash", "-c", "set -euo pipefail\n" + function("tabs_aside") + f"\ntabs_aside '{tmp}' '{mark}'"],
+                                      capture_output=True, text=True, timeout=20)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual((profile / "Cookies").read_text(), "kept")
+                return (profile / "Sessions").exists()
+
+            self.assertTrue(outage(), "the first outage may be the machine's")
+            self.assertTrue(outage(age=4000), "and so may one an hour later")
+            for old in ("100", "200", "300"):
+                (profile / f"Sessions.choked-{old}").mkdir()
+            self.assertFalse(outage(age=60))
+            aside = sorted(p.name for p in profile.glob("Sessions.choked-*"))
+            self.assertEqual(len(aside), 3)
+            self.assertNotIn("Sessions.choked-100", aside)
+            self.assertEqual((profile / next(n for n in aside if len(n) > 20) / "Tabs_1").read_text(), "tabs")
+            mark.write_text("not a number")
+            self.assertTrue(outage())
 
     def test_the_sleep_ends_chrome_the_same_way(self):
         body = re.search(r"^do_sleep\(\) \{\n(.*?)^\}", "\n".join(code_lines()), re.S | re.M).group(1)

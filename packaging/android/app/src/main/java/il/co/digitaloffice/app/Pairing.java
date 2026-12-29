@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
  * the phone advertises its pairing port and its debugging port over mDNS on the Wi-Fi (_adb-tls-pairing,
  * _adb-tls-connect), found here; the owner types the six digits Settings shows into this app's
  * notification — Settings stays in front, and its dialog with it (it closes when another app comes up);
- * libdgo.so pairs and runs `pm grant` (packaging/dgo/internal/adb). The phone keeps the grant across reboots
+ * libdgo.so pairs and runs `pm grant` (platform-base/containers/android/adb). The phone keeps the grant across reboots
  * and updates. On Android 12–13 the same shell switches off the killer of an app's child processes, which
  * would end QEMU's emulated machine.
  */

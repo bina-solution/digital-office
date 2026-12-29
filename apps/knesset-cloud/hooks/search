@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: search — one question over ענן הכנסת, the news and the music, and over the web when they do not hold it: <words> [-n 10] [--web] [--json] · --status · --refresh:  ./dgo knesset-cloud search חוק הגיוס
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in ''|-h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+# from the machine itself the other apps have no names: they are asked in their containers, called by the office's own name
+. "${SCRIPT_DIR}/../../../scripts/lib.sh"   # npath, and python writes Hebrew as UTF-8
+getent hosts newsflow >/dev/null 2>&1 || export DN
+PYTHONDONTWRITEBYTECODE=1 exec python3 "$(npath "${SCRIPT_DIR}")/../kc/search.py" "$@"

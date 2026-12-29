@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#: draft — a document made ready for a person's yes. NOTHING IS CREATED at morning:  ./dgo morning draft --type INVOICE --client "שם" --tax-id 5… --row "ייעוץ | 2 | 100" [--send-to MAIL] [--json]
+#: or --cancels <document id> for the credit note that cancels an invoice, or - with a JSON request on stdin.
+#: It answers with the sums, who would be mailed, and the CODE that `issue` needs.
+#: Exit: 0 done, 1 refused (the line says why), 2 usage or bad input, 3 the app or morning not reachable.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+morning_cli draft "$@"

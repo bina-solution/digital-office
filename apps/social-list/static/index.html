@@ -968,9 +968,11 @@ table.matrix thead th{position:sticky;top:0;background:var(--surface);font-size:
   display:none;position:fixed;z-index:56;
   inset-block-end:calc(12px + env(safe-area-inset-bottom, 0px));inset-inline-start:12px;
   width:48px;height:48px;border-radius:50%;
-  background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--elev-2);
+  background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow);
 }
 @media (max-width:599px){ html.bnv-float .bnv-burger.is-float{display:inline-flex} }
+/* The open menu covers it. Before Chromium 129 it lay over the menu's own last row and took that row's touch. */
+html:has(.bnv.is-open) .bnv-burger.is-float{opacity:0;pointer-events:none}
 /* …and the ROOM it takes. A pane that scrolls to the frame's foot ends its last row under the button unless it
    leaves this below it while the button stands there (mail's reader: «הדפס» lay under it, DGO-2170) — so such a
    pane pads its end by `var(--bnv-float-room, 0px)`, which is nothing wherever the button is not drawn. */
@@ -1227,6 +1229,28 @@ var BinaNav = (function () {
     if (cls) n.className = cls;
     if (html != null) n.innerHTML = html;
     return n;
+  }
+
+  /** The veil under the open drawer lies in the menu's own container, not on the page's body. Before Chromium 129 (and
+   *  a phone's WebView is often older) `container-type` made a stacking context of that container, so a veil on the body
+   *  lay OVER the menu: it was grey, and a touch on a row only shut it — the app store could not be reached. */
+  function veil(scrim, menu) {
+    var home = (typeof menu.closest === "function" && menu.closest(".bnv-host")) || document.body || document.documentElement;
+    if (scrim.parentElement !== home) home.appendChild(scrim);
+    return scrim;
+  }
+
+  /** …and both are on the window. The same engines lay `position:fixed` out from that container, so on a page that is
+   *  scrolled the menu opened above the window, out of sight. Where that is so, it is put back by what it is off. */
+  function onWindow(menu, scrim) {
+    [menu, scrim].forEach(function (part) {
+      if (!part || !part.style || typeof part.getBoundingClientRect !== "function") return;
+      part.style.top = part.style.bottom = part.style.height = "";
+      if (!part.classList.contains("is-open")) return;
+      var off = part.getBoundingClientRect().top;
+      if (!off || typeof window === "undefined") return;
+      part.style.top = -off + "px"; part.style.bottom = "auto"; part.style.height = window.innerHeight + "px";
+    });
   }
 
   /** A line of the brand row. It is one line, cut where it does not fit — and it reads the way its own
@@ -1655,13 +1679,12 @@ var BinaNav = (function () {
     // 5. the drawer: a scrim, the toggles, Escape — all owned here, none of it in the app
     var scrim = null;
     function ensureScrim() {
-      if (scrim) return scrim;
+      if (scrim) return veil(scrim, root);
       scrim = el("button", "bnv-scrim");
       scrim.type = "button";
       scrim.setAttribute("aria-label", ctx.labels.less === LABELS.less ? LABELS.close : "close");
       scrim.addEventListener("click", function () { api.close(); });
-      document.body.appendChild(scrim);
-      return scrim;
+      return veil(scrim, root);
     }
     if (document.body) ensureScrim();
 
@@ -1785,6 +1808,7 @@ var BinaNav = (function () {
       open: function () {
         ensureScrim().classList.add("is-open");
         root.classList.add("is-open");
+        onWindow(root, scrim);
         document.querySelectorAll("[data-nav-toggle]").forEach(function (t) {
           t.setAttribute("aria-expanded", "true");
         });
@@ -1793,6 +1817,7 @@ var BinaNav = (function () {
       close: function () {
         if (scrim) scrim.classList.remove("is-open");
         root.classList.remove("is-open");
+        onWindow(root, scrim);
         document.querySelectorAll("[data-nav-toggle]").forEach(function (t) {
           t.setAttribute("aria-expanded", "false");
         });
@@ -1915,9 +1940,9 @@ var BinaNav = (function () {
           scrim = el("button", "bnv-scrim");
           scrim.type = "button";
           scrim.setAttribute("aria-label", LABELS.close);
-          (doc.body || doc.documentElement).appendChild(scrim);
         }
-        var shut = function () { menu.classList.remove("is-open"); scrim.classList.remove("is-open"); };
+        veil(scrim, menu);
+        var shut = function () { menu.classList.remove("is-open"); scrim.classList.remove("is-open"); onWindow(menu, scrim); };
         scrim.addEventListener("click", shut);
         menu.addEventListener("click", function (ev) {
           var row = ev.target && ev.target.closest && ev.target.closest(".bnv-item");
@@ -1953,7 +1978,7 @@ var BinaNav = (function () {
             if (menu.classList.contains("is-open")) { shut(); return; }
             if (nameShown()) { setRail(true); return; }
             if (menu.classList.contains("is-rail")) setRail(false);
-            if (!nameShown()) { menu.classList.add("is-open"); scrim.classList.add("is-open"); }
+            if (!nameShown()) { menu.classList.add("is-open"); veil(scrim, menu).classList.add("is-open"); onWindow(menu, scrim); }
           });
           mhead.appendChild(cbtn);
         }
@@ -1962,7 +1987,8 @@ var BinaNav = (function () {
           wayIn(doc, function () {
             var open = !menu.classList.contains("is-open");
             menu.classList.toggle("is-open", open);
-            scrim.classList.toggle("is-open", open);
+            veil(scrim, menu).classList.toggle("is-open", open);
+            onWindow(menu, scrim);
             return open;
           });
         }

@@ -4,6 +4,9 @@
 (() => {
   "use strict";
   const MF = (window.MF = window.MF || {});
+  // the DGO's language: bina-lang.js (in the page's head) sets window.L; the page is one language, from its first draw
+  const L = (MF.L = window.L || ((he) => he));
+  const LOC = (MF.LOC = L("he-IL", "en-US"));
   const readCfg = () => { try { MF.cfg = JSON.parse((document.body && document.body.dataset.config) || "{}") || {}; } catch (e) { MF.cfg = {}; } };
   readCfg();
   // the app's root from the address: «/a/meet/» inside the console, «/» on the app's own host. The console gives
@@ -51,12 +54,14 @@
   };
   MF.fmtLen = (sec) => {
     const m = Math.round((+sec || 0) / 60);
-    if (m < 60) return `${m} דק׳`;
+    if (m < 60) return L(`${m} דק׳`, `${m} min`);
     const h = Math.floor(m / 60), r = m % 60;
-    return r ? `${h}:${String(r).padStart(2, "0")} שע׳` : `${h} שע׳`;
+    return r ? L(`${h}:${String(r).padStart(2, "0")} שע׳`, `${h} h ${r} min`) : L(`${h} שע׳`, `${h} h`);
   };
-  const OFFICE_TZ = "Asia/Jerusalem";
-  const dayKey = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: OFFICE_TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  const OFFICE_TZ = "Asia/Jerusalem";          // the zone the recorder writes in, on every DGO (docker-compose.yml TZ)
+  // the zone the page SHOWS: the recorder's in Hebrew, the reader's own in English (an American reads their own clock)
+  const TZ = (MF.TZ = L(OFFICE_TZ, Intl.DateTimeFormat().resolvedOptions().timeZone || OFFICE_TZ));
+  const dayKey = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
   // «2026-10-28 08:28» (the office's local time, as the recorder writes it) or epoch seconds
   MF.toDate = (v) => {
     if (v == null || v === "") return null;
@@ -73,29 +78,48 @@
     const d = MF.toDate(v); if (!d) return "";
     const today = dayKey(now ? new Date(now * 1000) : new Date()), k = dayKey(d);
     const y = new Date((now ? now * 1000 : Date.now()) - 86400000);
-    if (k === today) return "היום";
-    if (k === dayKey(y)) return "אתמול";
-    return new Intl.DateTimeFormat("he-IL", { timeZone: OFFICE_TZ, weekday: "long", day: "numeric", month: "long" }).format(d);
+    if (k === today) return L("היום", "Today");
+    if (k === dayKey(y)) return L("אתמול", "Yesterday");
+    return new Intl.DateTimeFormat(LOC, { timeZone: TZ, weekday: "long", day: "numeric", month: "long" }).format(d);
   };
-  MF.dayShort = (v) => { const d = MF.toDate(v); return d ? new Intl.DateTimeFormat("he-IL", { timeZone: OFFICE_TZ, day: "numeric", month: "short" }).format(d) : ""; };
-  MF.clock = (v) => { const d = MF.toDate(v); return d ? new Intl.DateTimeFormat("he-IL", { timeZone: OFFICE_TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d) : ""; };
+  MF.dayShort = (v) => { const d = MF.toDate(v); return d ? new Intl.DateTimeFormat(LOC, { timeZone: TZ, day: "numeric", month: "short" }).format(d) : ""; };
+  MF.clock = (v) => { const d = MF.toDate(v); return d ? new Intl.DateTimeFormat(LOC, { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d) : ""; };
   MF.ago = (sec) => {
     const s = Math.max(0, Date.now() / 1000 - (+sec || 0));
-    if (s < 60) return "עכשיו";
-    if (s < 3600) return `לפני ${Math.round(s / 60)} דק׳`;
-    if (s < 86400) return `לפני ${Math.round(s / 3600)} שע׳`;
-    return `לפני ${Math.round(s / 86400)} ימים`;
+    if (s < 60) return L("עכשיו", "just now");
+    if (s < 3600) return L(`לפני ${Math.round(s / 60)} דק׳`, `${Math.round(s / 60)} min ago`);
+    if (s < 86400) return L(`לפני ${Math.round(s / 3600)} שע׳`, `${Math.round(s / 3600)} h ago`);
+    return L(`לפני ${Math.round(s / 86400)} ימים`, `${MF.count(Math.round(s / 86400), "day")} ago`);
   };
-  MF.num = (n) => new Intl.NumberFormat("he-IL").format(+n || 0);
+  MF.num = (n) => new Intl.NumberFormat(LOC).format(+n || 0);
+  // English counts: «1 day», «3 days» (an irregular plural is given)
+  MF.count = (n, one, many) => `${MF.num(n)} ${+n === 1 ? one : many || one + "s"}`;
+  // a sentence the server or a stored meeting wrote: an English page never shows it in Hebrew, it says `en` instead. An
+  // English sentence that names a person or a room in Hebrew is English (the same rule in status.js, which has no MF):
+  // it has more Latin letters, or two English words before its first Hebrew one.
+  MF.plain = (s, en) => {
+    s = String(s == null ? "" : s);
+    const he = (s.match(/[֐-׿]/g) || []).length;
+    return LOC === "he-IL" || !he || (s.match(/[A-Za-z]/g) || []).length > he || /^[^֐-׿]*?[A-Za-z]+[^A-Za-z֐-׿]+[A-Za-z]+/.test(s) ? s : en || "";
+  };
+
+  // who did it: a person's own name; the meeting itself (server.py MEETING) and «קדימה» (cli.py) are said in the page's words
+  const OWN = { meeting: L("הפגישה", "The meeting"), kadima: L("«קדימה»", "Go-ahead") };
+  MF.byName = (by) => (by ? OWN[by.username] || by.name || by.username || "" : "");
 
   // Which way a piece of text runs, by its letters (not by its first one: «Zoom עובד» starts Latin and is Hebrew)
   MF.dirOf = (s) => {
     const t = String(s || "").slice(0, 240);
     const he = (t.match(/[֐-׿]/g) || []).length, la = (t.match(/[A-Za-z]/g) || []).length;
-    return la > 3 && la > he * 1.5 ? "ltr" : "rtl";
+    if (!he && !la) return L("rtl", "ltr");                  // no letter says otherwise: the page's own way
+    return (la > 3 || !he) && la > he * 1.5 ? (la > 3 ? "ltr" : L("rtl", "ltr")) : "rtl";
   };
-  // the attributes of a block of content: its own direction; a long English paragraph reads from the left
-  MF.dirAttr = (s) => (MF.dirOf(s) === "ltr" ? ` dir="ltr"${String(s || "").length > 160 ? " data-long" : ""}` : "");
+  // the attributes of a block of content: its own direction, when it is not the page's; a long English paragraph in a
+  // Hebrew page reads from the left
+  MF.dirAttr = (s) => {
+    const d = MF.dirOf(s);
+    return d === L("rtl", "ltr") ? "" : ` dir="${d}"${d === "ltr" && String(s || "").length > 160 ? " data-long" : ""}`;
+  };
   // search: case, niqqud and final letters do not matter
   MF.norm = (s) => String(s || "").toLowerCase().replace(/[֑-ׇ]/g, "")
     .replace(/[ךםןףץ]/g, (c) => ({ "ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ" }[c]));
@@ -152,7 +176,10 @@
     type: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>',
     film: '<rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="17" x2="22" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/>',
   };
+  // drawn for a page read from the right (chevronL is «onward»): an English page turns them round
+  const TURNED = L({}, { chevronL: "chevronR", chevronR: "chevronL" });
   MF.ic = (name, cls) => {
+    name = TURNED[name] || name;
     const p = MF.ICONS[name] || (window.BINA_ICONS || {})[name] || (window.BINA_ICONS || {}).app || "";
     return `<svg class="ic${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${p}</svg>`;
   };
@@ -162,16 +189,16 @@
   MF.Error = MFError;
   MF.errorHe = (code, doc) => {
     const e = (doc && (doc.error || doc.detail)) || "";
-    if (code === "net") return "אין חיבור לשרת הפגישות — בדקו את הרשת ונסו שוב";
-    if (code === 401) return "צריך להיות מחוברים למשרד כדי לשנות פגישה";
-    if (code === 403) return "השרת סירב לבקשה";
-    if (code === 404) return "לא נמצא";
-    if (code === 409) return "הקובץ השתנה בינתיים — ממשיכים מהנקודה שהשרת שמר";
-    if (code === 413) return "הקובץ גדול מדי לשרת הזה";
-    if (code === 502 && e === "plane") return "Plane לא ענה — המשימה לא נשלחה, אפשר לנסות שוב";
-    if (code === 503 && e === "no store") return "האחסון של הפגישות עוד לא הוגדר בשרת — אי אפשר לשמור";
-    if (code === 503) return "השירות לא זמין כרגע";
-    return `השרת ענה בשגיאה (${code})`;
+    if (code === "net") return L("אין חיבור לשרת הפגישות — בדקו את הרשת ונסו שוב", "No connection to the meetings server — check your network and try again");
+    if (code === 401) return L("צריך להיות מחוברים ללשכה כדי לשנות פגישה", "Sign in to the DGO to change a meeting");
+    if (code === 403) return L("השרת סירב לבקשה", "The server refused the request");
+    if (code === 404) return L("לא נמצא", "Not found");
+    if (code === 409) return L("הקובץ השתנה בינתיים — ממשיכים מהנקודה שהשרת שמר", "The file changed meanwhile — continuing from the point the server kept");
+    if (code === 413) return L("הקובץ גדול מדי לשרת הזה", "The file is too large for this server");
+    if (code === 502 && e === "plane") return L("Plane לא ענה — המשימה לא נשלחה, אפשר לנסות שוב", "Plane didn't answer — the task was not sent, you can try again");
+    if (code === 503 && e === "no store") return L("האחסון של הפגישות עוד לא הוגדר בשרת — אי אפשר לשמור", "The meetings' storage is not set up on the server yet — nothing can be saved");
+    if (code === 503) return L("השירות לא זמין כרגע", "The service is not available right now");
+    return L(`השרת ענה בשגיאה (${code})`, `The server answered with an error (${code})`);
   };
   MF.api = async (path, opt = {}) => {
     const init = { method: opt.method || "GET", headers: { Accept: "application/json" }, credentials: "same-origin", cache: "no-store" };
@@ -191,34 +218,34 @@
     delete window.MEETING;
     const s = document.createElement("script");
     s.src = MF.url(src) + (src.includes("?") ? "&" : "?") + "at=" + Date.now();
-    s.onload = () => { const M = window.MEETING; s.remove(); M ? ok(M) : bad(new MFError(404, "הנתונים של הפגישה ריקים")); };
-    s.onerror = () => { s.remove(); bad(new MFError(404, "הנתונים של הפגישה לא נטענו")); };
+    s.onload = () => { const M = window.MEETING; s.remove(); M ? ok(M) : bad(new MFError(404, L("הנתונים של הפגישה ריקים", "The meeting's data is empty"))); };
+    s.onerror = () => { s.remove(); bad(new MFError(404, L("הנתונים של הפגישה לא נטענו", "The meeting's data didn't load"))); };
     document.head.appendChild(s);
   });
   MF.tell = (text, kind, o) => (window.binaTell ? window.binaTell(text, kind || "ok", o) : console.log(text));
   MF.ask = (o) => (window.binaAsk ? window.binaAsk(o) : Promise.resolve(window.confirm(o.title)));
   MF.copy = async (text, said) => {
-    try { await navigator.clipboard.writeText(text); MF.tell(said || "הקישור הועתק", "ok"); }
-    catch (e) { MF.ask({ title: "הקישור", body: "העתיקו מכאן:", input: { label: "קישור", value: text }, ok: "סגירה" }); }
+    try { await navigator.clipboard.writeText(text); MF.tell(said || L("הקישור הועתק", "Link copied"), "ok"); }
+    catch (e) { MF.ask({ title: L("הקישור", "The link"), body: L("העתיקו מכאן:", "Copy it from here:"), input: { label: L("קישור", "Link"), value: text }, ok: L("סגירה", "Close") }); }
   };
   MF.store = {
     get(k, d) { try { const v = localStorage.getItem("mf:" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem("mf:" + k, JSON.stringify(v)); } catch (e) { /* private window */ } },
   };
 
-  /* ---------- Hebrew names of states ---------- */
+  /* ---------- the names of states, in the page's language (`he` is the shown word's key, from before English) ---------- */
   MF.STATE = {
-    before: { he: "לפני הפגישה", tone: "muted", hint: "הפגישה עוד לא התחילה" },
-    live: { he: "בשידור", tone: "live", hint: "הפגישה מתקיימת עכשיו" },
-    first: { he: "עיבוד ראשון", tone: "run", hint: "ההקלטה והכתוביות החיות, לפני העיבוד המלא" },
-    ready: { he: "מעובדת", tone: "ok", hint: "התמלול, הנושאים, ההחלטות והמשימות מוכנים" },
-    reviewed: { he: "נבדקה", tone: "ok", hint: "אדם עבר על התמלול" },
+    before: { he: L("לפני הפגישה", "Before the meeting"), tone: "muted", hint: L("הפגישה עוד לא התחילה", "The meeting hasn't started yet") },
+    live: { he: L("בשידור", "Live"), tone: "live", hint: L("הפגישה מתקיימת עכשיו", "The meeting is on now") },
+    first: { he: L("עיבוד ראשון", "First pass"), tone: "run", hint: L("ההקלטה והכתוביות החיות, לפני העיבוד המלא", "The recording and the live captions, before full processing") },
+    ready: { he: L("מעובדת", "Processed"), tone: "ok", hint: L("התמלול, הנושאים, ההחלטות והמשימות מוכנים", "The transcript, topics, decisions and tasks are ready") },
+    reviewed: { he: L("נבדקה", "Reviewed"), tone: "ok", hint: L("אדם עבר על התמלול", "A person went over the transcript") },
   };
   MF.STAGE = {
-    record: "הקלטה", captions: "כתוביות חיות", first: "עיבוד ראשון", best: "תמלול מלא",
-    speakers: "זיהוי דוברים", summary: "נושאים · החלטות · משימות", review: "בדיקה של אדם",
+    record: L("הקלטה", "Recording"), captions: L("כתוביות חיות", "Live captions"), first: L("עיבוד ראשון", "First pass"), best: L("תמלול מלא", "Full transcript"),
+    speakers: L("זיהוי דוברים", "Speaker identification"), summary: L("נושאים · החלטות · משימות", "Topics · decisions · tasks"), review: L("בדיקה של אדם", "Human review"),
   };
-  MF.STAGE_STATE = { done: "הושלם", running: "רץ עכשיו", waiting: "ממתין", off: "לא פעיל", failed: "נכשל" };
+  MF.STAGE_STATE = { done: L("הושלם", "Done"), running: L("רץ עכשיו", "Running now"), waiting: L("ממתין", "Waiting"), off: L("לא פעיל", "Off"), failed: L("נכשל", "Failed") };
   MF.statePill = (state) => {
     const s = MF.STATE[state] || { he: state, tone: "muted" };
     return `<span class="mf-state" data-tone="${s.tone}" title="${MF.esc(s.hint || "")}">${s.tone === "live" ? '<i class="mf-pulse" aria-hidden="true"></i>' : ""}${MF.esc(s.he)}</span>`;

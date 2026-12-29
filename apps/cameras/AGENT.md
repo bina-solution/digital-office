@@ -7,12 +7,11 @@ needs no cable to the camera.
 
 ## The camera it is set to
 
-The office's camera is a **Canon EOS 77D** (DGO-2812; the owner's photograph of it, msg 2986). The address is
+No camera is named in the app: an office sets its own, or finds it (DGO-2812). The address is
 the camera's own, shown on the camera's screen when its Wi-Fi is on. It is set in this order of precedence:
 
-1. what the person typed on the screen («כתובת המצלמה» → «קבע») — kept in the DGO folder, `data/cameras/state/cameras.json` (`/data` in the container);
-2. `CAMERAS_CAMERAS` in the app's environment (`CAMERAS_CAMERAS="192.168.1.2:8080"`, or a JSON list);
-3. the address the app shipped with, `static/cameras.json`.
+1. `CAMERAS_CAMERAS` in the app's environment (`CAMERAS_CAMERAS="192.168.1.2:8080"`, or a JSON list);
+2. what the person typed on the screen («כתובת המצלמה» → «קבע») — kept in the DGO folder, `data/cameras/state/cameras.json` (`/data` in the container);
 
 `GET /api/cameras` says what the app is set to; `GET /api/status` says whether that camera answers and what it is.
 
@@ -20,7 +19,8 @@ When the camera it is set to does not answer, `status` **looks for it on the hom
 /24 of the office's own LAN address (`DGO_WG_ENDPOINT`, which `dgo run` keeps; `CAMERAS_LAN` overrides with CIDRs),
 by the camera's doors — 8080 answering `/ccapi`, or 15740 (PTP/IP). A CCAPI camera found there is kept (as if set on
 the screen) and answered at once; a PTP/IP-only one is named with its address; none → the screen says the camera is off
-or not on the home Wi-Fi, with the camera's own menu path. The answer stands 60 s. A Wi-Fi camera's address comes from
+or not on the home Wi-Fi, with the camera's own menu path. On a phone (`CAMERAS_LAN=here`, app.json `runtime`) it
+looks only when a person presses «חפש ברשת» (`/api/status?find=1`): a phone is carried into other people's networks. The answer stands 60 s. A Wi-Fi camera's address comes from
 the home router, so nobody reads it off the camera or types it.
 
 ## Running it

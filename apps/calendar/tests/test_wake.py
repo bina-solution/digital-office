@@ -367,7 +367,7 @@ class After(Base):
         self.clock.look()
         w, = self.store.wakes(e["id"])
         self.assertEqual((w["state"], w["session"]), ("done", "local_9"))
-        self.assertIn("קלוד סיים", self.said[-1][1])
+        self.assertIn("עזריה סיים", self.said[-1][1])
 
     def test_a_queued_start_that_ended(self):
         for maybe, want in ((True, "unknown"), (False, "failed")):

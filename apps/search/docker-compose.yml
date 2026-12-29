@@ -1,0 +1,63 @@
+# search — «חיפוש»: ONE index over what every app of the DGO gives it (DGO-4127).
+#
+# An index, not a second store: every record stays in its app, and this service READS what each app declares it gives
+# (apps/<app>/search.json, mounted at /sources/<app>.json by that app's own `contributes.volumes.search`, with the token
+# its door asks for by `contributes.env.search`) into one SQLite FTS5 file on its own store (data/search/state) —
+# dropped, it is rebuilt from them. The image is the alpine «מסמכים» runs, with the platform's door built into it
+# (signin.py and the link's verifier, never mounted); the code itself is mounted, as «מסמכים» mounts it.
+# Measured before it was chosen (DGO-4127): N rows in 45 MB of memory, against a server engine's hundreds.
+services:
+  search:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # the office's ONE door for a Python app (who the person is, asked of the sign-in), built into the image from
+      # the platform — never a copy of it here (platform-base/forward-auth/signin.py says why)
+      additional_contexts:
+        dgo: ../../platform-base/forward-auth
+        # …and the verifier of the link door's signature it asks for a linked office's person (DGO-2135)
+        dgolink: ../../platform-base/connections
+    container_name: search-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: search
+    restart: unless-stopped
+    read_only: true
+    working_dir: /app
+    command: ["python", "-u", "server.py"]
+    environment:
+      DEPLOYMENT_NAME: ${DEPLOYMENT_NAME:-bina-deployment}
+      # this DGO's name on a linked DGO's console: a result opened there is `#/m/<alias>.<this DGO>/…`
+      DGO_OFFICE_ID: ${DGO_OFFICE_ID:-}
+      DGO_LANGUAGE: ${DGO_LANGUAGE:-he}
+      SEARCH_API_TOKEN: ${SEARCH_API_TOKEN:-}
+      SEARCH_DB: /data/search.sqlite
+      SEARCH_SOURCES: /sources
+      SEARCH_STATIC: /static
+      # the event stream (flow.v1, DGO-1402) rides the office redis: `dgo:flow:search`, and the apps' streams it hears
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      TZ: Asia/Jerusalem
+    volumes:
+      - ./server:/app:ro
+      - ./static:/static:ro
+      # in the DGO folder's data/search/state (DGO-2019)
+      - ../../data/search/state:/data
+      # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    networks:
+      - traefik-network
+    # busybox wget (4 kB), never a second Python in a small cap (EXU-20, measured)
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits: { cpus: "0.3", memory: 160M }
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+
+networks:
+  traefik-network:
+    external: true

@@ -176,6 +176,19 @@ class Press(unittest.TestCase):
         self.assertEqual(self.done, [], "…and inside the 4 s it had: not pressed for a caller that left")
         self.assertIn("press", tree_mod.ACTS)
 
+    def test_send_is_not_pressed_on_another_model_than_the_start_chose(self):
+        # the app may load its page again between the choice and Send: the text kept, the model back at the page's own
+        for shows, asked, sends in (("Model: Haiku 5.5 Medium", "Opus 5.5", False), ("Model: Opus 5.5 Extra", "Opus 5", False),
+                                    ("Model: Opus 5.5 Extra", "Opus 5.5", True), ("Model: Opus 5.5", "Opus 5.5", True),
+                                    ("Model: Haiku 5.5 Medium", None, True), ("Add", "Opus 5.5", True),
+                                    ("Model:", "Opus 5.5", True), ("\u2068Model: Opus 5.5 Extra\u2069", "Opus 5.5", True)):
+            self.done.clear()
+            got = self.a_tree(names=(shows, "Send")).press("Send", "new", text=TEXT, model=asked)
+            self.assertEqual(bool(got["ok"]), sends, (shows, asked, got))
+            self.assertEqual(bool(self.done), sends)
+            if not sends:
+                self.assertEqual(got, {"ok": False, "why": "model", "pressed": False})
+
 
 class Outcome(unittest.TestCase):
     """What became of a press whose answer its caller did not hear (tree.outcome, tree.serve): the HP, 2026-12-23

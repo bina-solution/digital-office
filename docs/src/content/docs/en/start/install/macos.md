@@ -73,7 +73,7 @@ Note: `./dgo engine shell` starts a stopped engine. Check `./dgo engine status` 
 ## Sleep and the lid
 
 A Mac that sleeps freezes the machine and everything in it.
-The console's settings («Console settings…») have a «Power and sleep» card: for each state (screen locked, lid closed) and each power source, «keep working» or «sleep».
+«Settings», under «Computers and network», has a «Power and sleep» page: for each state (screen locked, lid closed) and each power source, «keep working» or «sleep».
 With the lid closed, a Mac sleeps anyway, unless the computer's owner installs the narrow rule the card shows. Without that step: power plus an external display keep a closed Mac working.
 
 ## What next

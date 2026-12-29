@@ -25,6 +25,9 @@ ENTITIES_TOKEN = os.environ.get("ENTITIES_API_TOKEN", "")
 
 ROLE_HE = {"admin": "הרשאות מלאות", "member": "חבר/ה", "agent": "הסוכן של הלשכה"}
 STATE_HE = {"active": "פעיל", "invited": "הוזמן", "planned": "עוד לא בלשכה"}
+# the same in English: the screen says one of the two (DGO-3313)
+ROLE_EN = {"admin": "Full permissions", "member": "Member", "agent": "The DGO's agent"}
+STATE_EN = {"active": "Active", "invited": "Invited", "planned": "Not in the DGO yet"}
 # a Telegram user id in the entity's «טלגרם» field: a part of its own (between commas or semicolons) that is only a
 # number — never a phone (+ or 0 first) and never the digits of one: «(058) 0000001» holds no id (the second reader)
 TG_ID = re.compile(r"^[1-9]\d{4,15}$")
@@ -81,8 +84,8 @@ def telegram_id(field: str) -> str:
     return next((w for w in (p.strip() for p in re.split(r"[,;]", field or "")) if TG_ID.match(w)), "")
 
 
-def _need(key: str, he: str) -> dict:
-    return {"key": key, "he": he}
+def _need(key: str, he: str, en: str) -> dict:
+    return {"key": key, "he": he, "en": en}
 
 
 def account(name: str, line: dict | None, invite: dict | None, link: dict | None, ent: dict | None,
@@ -102,29 +105,33 @@ def account(name: str, line: dict | None, invite: dict | None, link: dict | None
     needs = []
     eid = (link or {}).get("entity") or ""
     if not eid:
-        needs.append(_need("entity", "לקשר לישות"))
+        needs.append(_need("entity", "לקשר לישות", "Link to an entity"))
     elif ent and ent.get("unreachable"):
         # «ישויות» did not answer: nothing is said about what the entity holds
-        needs.append(_need("entity-unreachable", "«ישויות» לא ענתה — פרטי האדם לא נקראו"))
+        needs.append(_need("entity-unreachable", "«ישויות» לא ענתה — פרטי האדם לא נקראו",
+                           "Entities did not answer — the person's details were not read"))
         ent = None
     elif ent is None:
-        needs.append(_need("entity-gone", "הישות שהחשבון מצביע עליה לא נמצאה ב«ישויות»"))
+        needs.append(_need("entity-gone", "הישות שהחשבון מצביע עליה לא נמצאה ב«ישויות»", "The entity this account points to was not found in Entities"))
     elif ent.get("archived"):
-        needs.append(_need("entity-archived", "הישות שהחשבון מצביע עליה בארכיון"))
+        needs.append(_need("entity-archived", "הישות שהחשבון מצביע עליה בארכיון", "The entity this account points to is archived"))
     if ent and state == "planned":
         if ent.get("email"):
-            needs.append(_need("invite", "מוכן להזמנה: המייל שבישות יקבל קישור לבחירת סיסמה"))
+            needs.append(_need("invite", "מוכן להזמנה: המייל שבישות יקבל קישור לבחירת סיסמה",
+                               "Ready to invite: the entity's email gets a link to choose a password"))
         else:
-            needs.append(_need("email", "מייל בישות — בלי מייל אין הזמנה, ובלי הזמנה אין כניסה"))
+            needs.append(_need("email", "מייל בישות — בלי מייל אין הזמנה, ובלי הזמנה אין כניסה",
+                               "An email in the entity — no email, no invitation; no invitation, no sign-in"))
     if ent and state == "active":
         if roads.get("telegram") and not ways["telegram"]:
-            needs.append(_need("telegram-link", "לקשר את הטלגרם שבישות לכניסה בקוד") if telegram_id(ent.get("telegram"))
-                         else _need("telegram-id", "מזהה טלגרם (מספר) בישות, לכניסה בקוד בטלגרם"))
+            needs.append(_need("telegram-link", "לקשר את הטלגרם שבישות לכניסה בקוד", "Link the entity's Telegram for sign-in codes") if telegram_id(ent.get("telegram"))
+                         else _need("telegram-id", "מזהה טלגרם (מספר) בישות, לכניסה בקוד בטלגרם",
+                                    "A Telegram id (a number) in the entity, for sign-in codes by Telegram"))
         if email and ent.get("email") and email.strip().lower() != ent["email"].strip().lower():
-            needs.append(_need("email-differs", "המייל בחשבון שונה מהמייל בישות"))
+            needs.append(_need("email-differs", "המייל בחשבון שונה מהמייל בישות", "The account's email differs from the entity's"))
     display = (ent or {}).get("name") or (line or invite or {}).get("display") or name
-    return {"name": name, "display": display, "state": state, "state_he": STATE_HE[state], "role": role,
-            "role_he": ROLE_HE.get(role, role), "email": email, "uid": (line or {}).get("uid") or "",
+    return {"name": name, "display": display, "state": state, "state_he": STATE_HE[state], "state_en": STATE_EN[state], "role": role,
+            "role_he": ROLE_HE.get(role, role), "role_en": ROLE_EN.get(role, role), "email": email, "uid": (line or {}).get("uid") or "",
             "until": (invite or {}).get("until") or "", "entity_id": eid, "entity": ent, "ways": ways, "needs": needs,
             "entity_unreachable": any(n["key"] == "entity-unreachable" for n in needs)}
 

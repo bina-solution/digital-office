@@ -50,7 +50,7 @@ COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 RUN docker --version && test "$(docker compose version --short)" = "${COMPOSE_VERSION}"
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py admission.py ./
+COPY app.py admission.py english.py said.py ./
 COPY static ./static
 EXPOSE 8080
 # ONE worker, many threads. This service holds state that must be the same for every request: the

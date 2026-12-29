@@ -953,6 +953,47 @@ class GoneOrCarriedByALane(unittest.TestCase):
         desk.promise(newer, "lane-2 carries it", hours=6, at="2026-12-16T18:03:19Z", by="lane-2")
         self.assertEqual(desk.end_gone(newer, dead), [], "a superseded promise is not ended again")
 
+    def test_a_listed_maker_that_stopped_mid_work_carries_nothing_and_its_request_never_reads_working(self):
+        """DGO-3646: on 2026-12-17 a worker killed by the app's restart was still on the Claude door's list, so its
+        promise held its request «working» until due; the door now says `stopped`, and that is no carrier either."""
+        sid = self.GONE + "-bfb6-4c6c-b6f6-4114988d16b0"
+        stopped = {"kind": "killed", "at": "2026-12-17T23:07:34+00:00", "cli": "9deff16c-e253",
+                   "why": "killed mid-turn, after the answer of Bash (the app restarted, or its process died)"}
+        r = FakeRedis()
+        for x in self.item():
+            desk.create(r, x)
+        listing = {"sessions": [{"id": sid, "stopped": stopped}, {"id": "local_f209371b-614d"}]}
+        got = {}
+        with mock.patch.object(relay_group, "door_json", lambda *a, **k: listing), \
+                mock.patch.object(relay_group, "cli_door", lambda: ("http://bina-claude:3091", "bc")):
+            self.assertEqual(relay_group.door_sessions("", got), {sid, "local_f209371b-614d"})
+            self.assertEqual(got, {sid: stopped}, "what the door says of each stopped session")
+            for t in (self.T, self.T + desk.MISSING_S):
+                relay_group.end_gone_promises(r, desk.all_records(r), "", t)
+        rec = desk.load(r, GROUP, 4663)
+        p = rec["promises"][-1]
+        self.assertIn("stopped at 2026-12-17T23:07:34+00:00 (`./dgo bina-claude resume 9deff16c` continues it): killed "
+                      "mid-turn", p.get("ended_why", ""),
+                      "listed but stopped: ended an hour after it was first seen, with how it goes on and why")
+        line = desk.one_line(rec, self.T + desk.MISSING_S)
+        self.assertTrue(line.startswith("msg 4663  stopped  "), line)
+        self.assertIn("nobody carries it: «its maker, session %s, stopped" % self.GONE, line)
+        self.assertEqual(desk.nobody_carries(rec, self.T, held={desk.lane_key(rec)}), "", "a lane holds it: carried")
+        self.assertIn("working", desk.one_line(rec, self.T, held={desk.lane_key(rec)}))
+        desk.promise(rec, "lane-3 carries it", hours=6, at=relay_group.iso(self.T), by="lane-3")
+        self.assertEqual(desk.nobody_carries(rec, self.T), "", "a promise in force: carried again")
+        self.assertEqual(desk.nobody_carries(rec, self.T + 7 * 3600), "",
+                         "only overdue, its maker never called dead: not «nobody's» (the second reader)")
+        listing["sessions"][0].pop("stopped")
+        _, fresh = self.item()
+        r2 = FakeRedis()
+        desk.create(r2, fresh)
+        with mock.patch.object(relay_group, "door_json", lambda *a, **k: listing), \
+                mock.patch.object(relay_group, "cli_door", lambda: ("http://bina-claude:3091", "bc")):
+            for t in (self.T, self.T + desk.MISSING_S):
+                relay_group.end_gone_promises(r2, desk.all_records(r2), "", t)
+        self.assertNotIn("ended", desk.load(r2, GROUP, 4663)["promises"][-1], "listed and not stopped: alive, kept")
+
     def test_the_sweep_ends_it_on_the_record_and_hands_it_once_and_never_what_a_lane_carries(self):
         listed = {"sessions": [{"id": "local_4e051a4b-299a-45d2-8ab0-49d9e05b0bb0"}, {"id": "local_f209371b-614d"}]}
         calls = []

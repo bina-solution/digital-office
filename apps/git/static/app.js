@@ -576,7 +576,7 @@ async function viewMirrors() {
         <div class="field check"><input type="checkbox" id="m-private" checked><label for="m-private">${L("עותק פרטי בפורג'", 'A private copy in the forge')}</label></div>
         <div class="row"><button class="btn primary" id="m-add">${ICO.plus} ${L('צור מראה', 'Create mirror')}</button>
           <span class="note">${L("המאגר יימשך מהספק דרך ה-proxy של הלשכה — הטוקן לא נשמר בפורג'.",
-            'The repository is pulled from the provider through the office\'s proxy — the token is not kept in the forge.')}</span></div>
+            'The repository is pulled from the provider through the DGO\'s proxy — the token is not kept in the forge.')}</span></div>
       </div>
     </div>`;
 

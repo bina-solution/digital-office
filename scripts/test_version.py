@@ -427,7 +427,9 @@ class ConfigIsTheSameAtEveryCommit(unittest.TestCase):
             extra = ("deploy_ledger_gate() { :; }; compose_admit() { :; }; compose_when_idle_split() { return 1; }\n"
                      "compose_self_guard() { return 1; }; images_record() { :; }; deploy_ledger_record() { :; }\n"
                      "ccr_clamp_nofile() { :; }; dgo_assert_engine_socket() { :; }\n" + extra)
-        r = lib(f'DGO_COMPOSE="{stub}"; {extra}\ndcx {cmd}; echo "rc=$?"', {"GIT_DIR": str(git_dir)})
+        # one command at two commits: the id a command waits for the host under (DGO_HOST_WAIT_ID) is a command's, no commit's
+        r = lib(f'DGO_COMPOSE="{stub}"; {extra}\ndcx {cmd}; echo "rc=$?"',
+                {"GIT_DIR": str(git_dir), "DGO_HOST_WAIT_ID": "one-command"})
         self.assertIn("rc=0", r.stdout, r.stderr[-500:])
         return out.read_text()
 

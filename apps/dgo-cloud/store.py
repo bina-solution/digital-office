@@ -3,14 +3,16 @@
 Money is kept in AGOROT (integers): ₪99 is 9900. Nothing here knows HTTP; server.py asks, this answers or raises
 Refused (a sentence for a person) / NotFound.
 
-  accounts      DGO net accounts (accounts.py owns them)
+  accounts      Bina Net accounts (accounts.py owns them; member.py their approval and their weekly gift)
   subscriptions a plan an account pays for monthly: pending → active → past_due → cancelled/ended
   payments      every charge, first or renewal or top-up: its Cardcom LowProfile id, transaction, tax-invoice number
   wallet        the AI credit, as a ledger: + a plan's monthly credit, + a top-up, − usage, − credit that expired.
-                Two buckets: `plan` (₪24 a paid month, expires at the period's end) and `topup` (never expires).
+                Three buckets, spent in this order: `gift` (10 Zooz a week, expires with its week), `plan` (₪24 a paid
+                month, expires at the period's end) and `topup` (never expires).
   nodes         the client servers: bought → installing → ready (in the pool) → claimed (someone's DGO) → suspended
                 → destroyed. A node's DNS name is `<name>.<zone>`; its agent polls the front for what to do.
-  keys          the LLM router's keys — one per node, born with it; it spends the wallet of the node's account
+  keys          the LLM router's keys — one per node, born with it, and those a person makes (member.py), each with a
+                weekly budget of its own; every key spends the wallet of its account
   usage         every metered model call
   acme          the TXT values a node's lego asked for (`_acme-challenge.<name>.<zone>`), served by dnsd.py
   offices       an office the herd runs that is NOT a node (Exampleu, the HP…): it may answer its own DNS-01 challenge
@@ -19,6 +21,7 @@ Refused (a sentence for a person) / NotFound.
   jobs         what the front asked a node's agent to do (claim, suspend, resume, rotate), and what it answered
   audit         every write, who and when
 """
+import contextlib
 import datetime as dt
 import json
 import os
@@ -31,7 +34,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL DEFAULT '',
   phone TEXT DEFAULT '', company TEXT DEFAULT '', tax_id TEXT DEFAULT '', pw TEXT DEFAULT '', google_sub TEXT,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')), admin INTEGER DEFAULT 0,
-  proven INTEGER DEFAULT 0, created_at TEXT, last_seen TEXT, last_ip TEXT DEFAULT '');
+  proven INTEGER DEFAULT 0, created_at TEXT, last_seen TEXT, last_ip TEXT DEFAULT '', asked_at TEXT,
+  approved_at TEXT, approved_by TEXT, gift_next TEXT, cloud_wait_at TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS accounts_google ON accounts(google_sub) WHERE google_sub IS NOT NULL;
 CREATE TABLE IF NOT EXISTS sessions (
   hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id), created_at TEXT, expires_at TEXT,
@@ -60,7 +64,7 @@ CREATE TABLE IF NOT EXISTS payments (
 CREATE INDEX IF NOT EXISTS payments_account ON payments(account_id);
 CREATE TABLE IF NOT EXISTS wallet (
   id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id), bucket TEXT NOT NULL
-    CHECK (bucket IN ('plan','topup')), delta INTEGER NOT NULL,
+    CHECK (bucket IN ('gift','plan','topup')), delta INTEGER NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('credit','usage','expire','adjust')), ref TEXT DEFAULT '', note TEXT DEFAULT '',
   created_at TEXT);
 CREATE INDEX IF NOT EXISTS wallet_account ON wallet(account_id);
@@ -76,12 +80,14 @@ CREATE TABLE IF NOT EXISTS nodes (
 CREATE INDEX IF NOT EXISTS nodes_account ON nodes(account_id);
 CREATE TABLE IF NOT EXISTS keys (
   id INTEGER PRIMARY KEY, prefix TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, node_id INTEGER REFERENCES nodes(id),
-  account_id INTEGER REFERENCES accounts(id), name TEXT DEFAULT '', created_at TEXT, revoked_at TEXT, last_used TEXT);
+  account_id INTEGER REFERENCES accounts(id), name TEXT DEFAULT '', created_at TEXT, revoked_at TEXT, last_used TEXT,
+  budget INTEGER);
 CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY, key_id INTEGER, account_id INTEGER, model TEXT, provider TEXT, in_tokens INTEGER DEFAULT 0,
   out_tokens INTEGER DEFAULT 0, cached_tokens INTEGER DEFAULT 0, usd_micros INTEGER DEFAULT 0, cost INTEGER DEFAULT 0,
   status INTEGER DEFAULT 200, ms INTEGER DEFAULT 0, created_at TEXT);
 CREATE INDEX IF NOT EXISTS usage_account ON usage(account_id, created_at);
+CREATE INDEX IF NOT EXISTS usage_key ON usage(key_id, created_at);
 CREATE TABLE IF NOT EXISTS acme (
   id INTEGER PRIMARY KEY, fqdn TEXT NOT NULL COLLATE NOCASE, value TEXT NOT NULL, node_id INTEGER, created_at TEXT);
 CREATE INDEX IF NOT EXISTS acme_fqdn ON acme(fqdn);
@@ -158,6 +164,25 @@ class Store:
         self.lock = threading.RLock()       # one writer at a time: SQLite serialises anyway; this keeps a
         with self.lock:                     # read-modify-write (a wallet debit) whole
             self.db().executescript(SCHEMA)  # (executescript commits by itself: never inside tx())
+        self._grow()
+
+    def _grow(self):
+        """A database made before Bina Net's accounts (DGO-4078) gets what they need: the new columns, and a wallet
+        whose CHECK knows the `gift` bucket (SQLite cannot change a CHECK, so the table is made again, rows kept)."""
+        with self.tx() as c:
+            for table, cols in (("accounts", ("asked_at TEXT", "approved_at TEXT", "approved_by TEXT", "gift_next TEXT",
+                                              "cloud_wait_at TEXT")), ("keys", ("budget INTEGER",))):
+                have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+                for col in cols:
+                    if col.split()[0] not in have:
+                        c.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
+            sql = c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='wallet'").fetchone()["sql"]
+            if "'gift'" not in sql:
+                c.execute("ALTER TABLE wallet RENAME TO wallet_before_gift")
+                c.execute(sql.replace("('plan','topup')", "('gift','plan','topup')"))
+                c.execute("INSERT INTO wallet SELECT * FROM wallet_before_gift")
+                c.execute("DROP TABLE wallet_before_gift")
+                c.execute("CREATE INDEX IF NOT EXISTS wallet_account ON wallet(account_id)")
 
     def db(self):
         c = getattr(self._local, "c", None)
@@ -228,10 +253,10 @@ class Store:
     def balance(self, account_id, c=None):
         q = ("SELECT bucket, COALESCE(SUM(delta),0) AS b FROM wallet WHERE account_id=? GROUP BY bucket")
         rows = (c or self.db()).execute(q, (account_id,)).fetchall()
-        out = {"plan": 0, "topup": 0}
+        out = {"gift": 0, "plan": 0, "topup": 0}
         for r in rows:
             out[r["bucket"]] = int(r["b"])
-        out["total"] = out["plan"] + out["topup"]
+        out["total"] = out["gift"] + out["plan"] + out["topup"]
         return out
 
     def credit(self, account_id, bucket, amount, ref="", note="", c=None):
@@ -242,19 +267,22 @@ class Store:
         else:
             self.run(sql, *row)
 
-    def debit(self, account_id, amount, ref="", note=""):
-        """Usage: the plan's credit first, then the top-up. The last call may take the total below zero (a call
-        cannot be priced before it ends); the router refuses the next one."""
+    def debit(self, account_id, amount, ref="", note="", c=None):
+        """Usage: what expires soonest first — the week's gift, the plan's credit — then the top-up. The last call may
+        take the total below zero (a call cannot be priced before it ends); the router refuses the next one. `c`: the
+        caller's own transaction."""
         amount = int(amount)
         if amount <= 0:
-            return self.balance(account_id)
-        with self.tx() as c:
+            return self.balance(account_id, c)
+        with contextlib.nullcontext(c) if c is not None else self.tx() as c:
             b = self.balance(account_id, c)
-            from_plan = min(amount, max(b["plan"], 0))
-            rest = amount - from_plan
+            rest = amount
             ins = "INSERT INTO wallet(account_id,bucket,delta,kind,ref,note,created_at) VALUES (?,?,?,?,?,?,?)"
-            if from_plan:
-                c.execute(ins, (account_id, "plan", -from_plan, "usage", ref, note, now()))
+            for bucket in ("gift", "plan"):
+                part = min(rest, max(b[bucket], 0))
+                if part:
+                    c.execute(ins, (account_id, bucket, -part, "usage", ref, note, now()))
+                    rest -= part
             if rest:
                 c.execute(ins, (account_id, "topup", -rest, "usage", ref, note, now()))
             return self.balance(account_id, c)

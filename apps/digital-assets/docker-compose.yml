@@ -31,6 +31,8 @@ services:
     volumes:
       # in the DGO folder's data/digital-assets/state (DGO-2019); it was the volume digital_assets_state, moved once
       - ../../data/digital-assets/state:/data
+      # the office's compiled registry — its locale.json says which language the office speaks (english.py, DGO-3868)
+      - ../../.generated/registry:/registry:ro
     networks:
       - traefik-network
     healthcheck:

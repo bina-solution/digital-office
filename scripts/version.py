@@ -8,7 +8,7 @@
 THE THREE LAYERS, in the order they are asked:
   1. the public release, the one a stranger installs: the newest v* tag of the `public` remote (best effort, 5 s);
   2. the line's batch this office stands on, from git alone, the way `dgo versions status` reads it
-     (packaging/dgo/internal/versions). The line is <remote>/<DGO_FOLLOW> on the remote where it is newest. The office
+     (platform-base/updates/core/versions). The line is <remote>/<DGO_FOLLOW> on the remote where it is newest. The office
      holds the newest of its FIRST-PARENT commits that HEAD contains, and its batch is the nearest first-parent subject
      at or below that commit which names one («batch 157: …», «line: batch 157 — …»). The follow's log is never the
      source here. On the HP it said dfd046cb3 (11-24) while HEAD held a682dcf56, because a helper had finished that

@@ -1,0 +1,20 @@
+{
+  "search": "search-source.v1",
+  "app": "drive",
+  "title": { "he": "קבצים", "en": "Files" },
+  "note": "What «קבצים» gives «חיפוש» (DGO-4127): the files of the drive's bound account, by name, as its engine answers `view=added` — the office storage (drive-local) pages through every live file; a Google-bound drive answers its 30 newest, and the computer's own (drive-host) its root folder's, until each engine has a read of every file (DGO-4215). The search's shrink guard says so if a drive bound to another engine answers less. Handed to the search by app.json's contributes.volumes.search; the contract is apps/search/server/core.py's docstring.",
+  "sources": [
+    {
+      "id": "files",
+      "title": { "he": "קבצים", "en": "Files" },
+      "url": "http://drive:8975/api/files?view=added",
+      "page": { "size": 1000, "size_param": "limit", "offset_param": "offset" },
+      "items": "files",
+      "fields": { "id": "{id}", "title": "{name}", "text": "{owner} {mime}", "at": "{created}" },
+      "link": { "module": "drive", "route": "open/{id}" },
+      "audience": "office",
+      "every": 600,
+      "note": "office: the drive's own door is every signed-in person of the DGO, and every one of them reads the bound account's files there."
+    }
+  ]
+}

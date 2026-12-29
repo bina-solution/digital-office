@@ -33,11 +33,13 @@ ENTITY_FIELDS = [
 ]
 
 ENTITY_TYPES = ["עוסק פטור", "עוסק מורשה", "חברה בע״מ", "שותפות", "עמותה"]
+#: a stored value stays as it is in every language; the screen of an English DGO says these (DGO-3313)
+CHOICES_EN = dict(zip(ENTITY_TYPES, ("Exempt dealer", "Authorized dealer", "Limited company", "Partnership", "Nonprofit")))
 
 #: role → its pattern. `kinds`: who may hold it. `fields`: (key, he, en[, choices]).
 ROLES = {
     "company": {
-        "he": "חברה", "en": "Company", "plural_he": "חברות",
+        "he": "חברה", "en": "Company", "plural_he": "חברות", "plural_en": "Companies",
         "kinds": ["organization", "person"],   # a sole trader (עוסק) is a person with a business record
         "about": "the legal record a document prints: the registered name, the number and its kind",
         "fields": [
@@ -48,7 +50,7 @@ ROLES = {
         ],
     },
     "customer": {
-        "he": "לקוח", "en": "Customer", "plural_he": "לקוחות",
+        "he": "לקוח", "en": "Customer", "plural_he": "לקוחות", "plural_en": "Customers",
         "kinds": ["organization", "person"],
         "about": "whoever we sell to: how we bill them",
         "fields": [
@@ -61,7 +63,7 @@ ROLES = {
         ],
     },
     "supplier": {
-        "he": "ספק", "en": "Supplier", "plural_he": "ספקים",
+        "he": "ספק", "en": "Supplier", "plural_he": "ספקים", "plural_en": "Suppliers",
         "kinds": ["organization", "person"],
         "about": "whoever we buy from: how we pay them",
         "fields": [
@@ -76,7 +78,7 @@ ROLES = {
         ],
     },
     "salesperson": {
-        "he": "איש מכירות", "en": "Salesperson", "plural_he": "אנשי מכירות",
+        "he": "איש מכירות", "en": "Salesperson", "plural_he": "אנשי מכירות", "plural_en": "Salespeople",
         "kinds": ["person"],
         "about": "a person who sells — ours or theirs",
         "fields": [
@@ -85,7 +87,7 @@ ROLES = {
         ],
     },
     "contact": {
-        "he": "איש קשר", "en": "Contact person", "plural_he": "אנשי קשר",
+        "he": "איש קשר", "en": "Contact person", "plural_he": "אנשי קשר", "plural_en": "Contact people",
         "kinds": ["person"],
         "about": "a person at an organization (the relation names which): who receives what",
         "fields": [
@@ -115,6 +117,6 @@ def as_json() -> dict:
     def fields(fs):
         return [{"key": f[0], "he": f[1], "en": f[2], **({"choices": f[3]} if len(f) > 3 else {})} for f in fs]
     return {"kinds": KINDS, "entity_fields": fields(ENTITY_FIELDS),
-            "roles": {k: {"he": v["he"], "en": v["en"], "plural_he": v["plural_he"], "kinds": v["kinds"],
+            "roles": {k: {"he": v["he"], "en": v["en"], "plural_he": v["plural_he"], "plural_en": v["plural_en"], "kinds": v["kinds"],
                           "about": v["about"], "fields": fields(v["fields"])} for k, v in ROLES.items()},
-            "relations": RELATIONS}
+            "relations": RELATIONS, "choices_en": CHOICES_EN}

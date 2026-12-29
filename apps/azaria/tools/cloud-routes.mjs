@@ -65,6 +65,15 @@ export const CLOUD = {
                      api: "google-generative-ai", baseURL: "https://generativelanguage.googleapis.com/v1beta" },
   openrouter: { catalog: "openrouter", live: "https://openrouter.ai/api/v1/models", displayName: "OpenRouter",
                 apiKeyEnv: "OPENROUTER_API_KEY", api: "openai-completions", baseURL: "https://openrouter.ai/api/v1" },
+  // «רשת עזריה» (DGO-4390): the office's own Bina Net account — its key (`dk_…`) pays for the models Bina serves
+  // (apps/dgo-cloud/router.py). No catalog of pi-ai's: the live one is the whole list, and until it answers there is
+  // no route. `compat` is DeepSeek's own: pi-ai knows DeepSeek by its address, and these models answer at ours.
+  "bina-net": { live: "https://dgo-llm.bina-solutions.digital-office.co.il/v1/models", displayName: "Bina Net",
+                apiKeyEnv: "BINA_NET_API_KEY", api: "openai-completions",
+                baseURL: "https://dgo-llm.bina-solutions.digital-office.co.il/v1",
+                maxRequestImageBytes: 8388608,      // the router takes a body of 16 MB (router.py MAX_BODY)
+                compat: { thinkingFormat: "deepseek", requiresReasoningContentOnAssistantMessages: true,
+                          maxTokensField: "max_tokens", supportsDeveloperRole: false, supportsStore: false } },
 };
 // What a row says that is not the route's own configuration.
 const ROW_ONLY = ["catalog", "live"];
@@ -162,7 +171,7 @@ export function plan(current, models, table = CLOUD, live = () => null) {
     const entries = [...shipped.map((m) => (native ? { id: m.id } : m)), ...fresh];
     if (!have || typeof have !== "object" || Array.isArray(have)) {
       if (have !== undefined) continue;                         // null: the owner's «no»; else his own shape
-      if (!catalog || !entries.length) continue;                // nothing to offer: no route
+      if (!entries.length) continue;                            // nothing to offer: no route
       out.create[id] = native && !row.live ? decl : { ...decl, models: entries };
       continue;
     }

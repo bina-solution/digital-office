@@ -1,0 +1,64 @@
+# product — «מוצרים»: every product of the organization, and in each everything there is to manage in it (DGO-4345).
+#
+# The declarations are the app's own folder (products/, read-only); what a person adds or changes is ONE JSON file on
+# its store (data/product/state/catalog.json), laid over them. The image is the alpine «חיפוש» runs, with the
+# platform's door built into it (signin.py and the link's verifier, never mounted); the code itself is mounted, so a
+# change to it is a restart, never a build.
+services:
+  product:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # the office's ONE door for a Python app (who the person is, asked of the sign-in), built into the image from
+      # the platform — never a copy of it here (platform-base/forward-auth/signin.py says why)
+      additional_contexts:
+        dgo: ../../platform-base/forward-auth
+        # …and the verifier of the link door's signature it asks for a linked office's person (DGO-2135)
+        dgolink: ../../platform-base/connections
+    container_name: product-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: product
+    restart: unless-stopped
+    read_only: true
+    working_dir: /app
+    command: ["python", "-u", "server.py"]
+    environment:
+      DEPLOYMENT_NAME: ${DEPLOYMENT_NAME:-bina-deployment}
+      DGO_LANGUAGE: ${DGO_LANGUAGE:-he}
+      # a service's proof (Authorization: Bearer): «חיפוש» reads the items with it (search.json); its CLI needs none
+      PRODUCT_API_TOKEN: ${PRODUCT_API_TOKEN:-}
+      PRODUCT_SEEDS: /products
+      PRODUCT_STORE: /data/catalog.json
+      PRODUCT_STATIC: /static
+      # the organization's name: «זהות»'s brand (use: brand), never a copy of it here
+      PRODUCT_BRAND_URL: http://digital-assets:8985/api/brand
+      # the event stream (flow.v1, DGO-1402) rides the office redis: `dgo:flow:product`
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      TZ: Asia/Jerusalem
+    volumes:
+      - ./server:/app:ro
+      - ./static:/static:ro
+      # the declarations: the defaults a person's changes are laid over
+      - ./products:/products:ro
+      # in the DGO folder's data/product/state (DGO-2019)
+      - ../../data/product/state:/data
+      # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    networks:
+      - traefik-network
+    # busybox wget (4 kB), never a second Python in a small cap (EXU-20, measured)
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits: { cpus: "0.2", memory: 96M }
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+
+networks:
+  traefik-network:
+    external: true

@@ -102,6 +102,10 @@ class Stub(http.server.BaseHTTPRequestHandler):
         cls.big, cls.clamp, cls.cut, cls.unordered, cls.drive_big = 0, None, False, 0, 0
         cls.per_instance, cls.lacks, cls.stuck = None, "", False
         cls.drive_rev, cls.indox_rev = None, None          # the providers' change numbers (None: they have none)
+        cls.morning_is = {"environment": "production", "check": {"ok": True, "state": "ok"}}
+        cls.morning = [{"id": f"m-{i}", "number": str(100 + i), "type": t, "date": f"2026-12-0{i}", "status": s, "cancelled": s == "cancelled", "currency": "ILS", "total": v * 1.18, "vat": v * .18,
+                        "allocation": "", "client": {"id": "c", "name": "מוסך הצפון"}}
+                       for i, t, s, v in ((1, "INVOICE", "cancelled", 100), (2, "CREDIT_NOTE", "cancels", 100), (3, "INVOICE_RECEIPT", "closed", 50), (4, "QUOTE", "open", 70), (5, "RECEIPT", "closed", 0))]
 
     def log_message(self, *a):
         pass
@@ -134,6 +138,11 @@ class Stub(http.server.BaseHTTPRequestHandler):
         if p.startswith("/documents/"):
             row = next((r for r in Stub.ledger if str(r["id"]) == p.split("/")[2]), None)
             return self._json(200, row) if row else self._json(404, {"error": "not_found"})
+        if p == "/api/status":             # docs-morning-api-client, as it answers (DGO-4051)
+            return self._json(200, {"ok": True, "op": "status", "data": Stub.morning_is})
+        if p == "/api/documents":
+            n, page = int(q.get("n", 25)), int(q.get("page", 1))
+            return self._json(200, {"ok": True, "op": "documents", "data": {"rows": Stub.morning[(page - 1) * n:page * n], "total": len(Stub.morning), "page": page, "pages": -(-len(Stub.morning) // n)}})
         if p == "/api/changes":
             return self._json(200, {"rev": Stub.drive_rev, "build": "t"})
         if p == "/api/fs":
@@ -378,7 +387,7 @@ class Documents(unittest.TestCase):
             core.resolve(env={})
         self.assertEqual(no_binding.exception.code, 503)
         with self.assertRaises(core.Refused) as unknown:
-            core.resolve("morning", env=self.env)
+            core.resolve("greenbooks", env=self.env)     # a name no provider has
         self.assertEqual(unknown.exception.code, 404)
 
     # 7
@@ -753,6 +762,51 @@ class Documents(unittest.TestCase):
                 self.assertEqual(said.count("documents.sync.recovered"), 1, said)
             server.REVS.clear()
             server.INDEX.db.close()
+
+    # 28: morning's documents stand in the one list, and the books read them as they read the ledger's (DGO-4051)
+    def test_mornings_documents_are_in_the_list_and_book_to_what_they_say(self):
+        idx, env, revs = self.fresh(), {"DOCUMENTS_PROVIDERS": "morning", "DOCUMENTS_MORNING_URL": self.env["DOCUMENTS_LEDGER_URL"]}, {}
+        with mock.patch.object(core.MorningProvider, "PAGE", 2):
+            for _ in range(2):
+                core.sync(idx, core.resolve(env=env), revs=revs)
+            rows = {r["id"]: r for r in idx.list(limit=50)}
+            self.assertEqual(sorted(rows), [f"morning:m-{i}" for i in range(1, 6)])
+            self.assertEqual([(rows[f"morning:m-{i}"]["state"], bool(rows[f"morning:m-{i}"]["cancelled_by"])) for i in (1, 2, 3)], [("cancelled", True), ("issued", False), ("issued", False)])
+            Stub.log = []
+            core.sync(idx, core.resolve(env=env), revs=revs)
+            self.assertEqual(Stub.log.count(("GET", "/api/documents")), 1, "an idle pass asks one question")
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "accounting", "core", "server"))
+        books = importlib.import_module("sync")
+        net = {}
+        for r in rows.values():
+            for ln in books.classify(dict(r, type_name=r["type"])).get("lines") or []:
+                net[ln["account"]] = round(net.get(ln["account"], 0) + (ln["amount"] if ln["side"] == "debit" else -ln["amount"]), 2)
+        self.assertEqual((net["1100"], net["1020"], net["2100"], round(net["4010"] + net["4090"], 2)), (0.0, 59.0, -9.0, -50.0))   # the invoice and its credit note come to zero, and the invoice-receipt is paid
+
+    def test_what_cancels_is_the_document_taken_back_whatever_its_sign(self):
+        """A receipt cancelled by a receipt comes to zero; a cancelled credit note, which the books cannot turn over, waits for a person."""
+        row = lambda t, s, v: core.MorningProvider._row({"id": t + s, "type": t, "date": "2026-12-01", "status": s, "cancelled": s == "cancelled", "total": v, "vat": 0, "client": {}})
+        for sign in (118, -118):
+            self.assertEqual([row("RECEIPT", "cancelled", 118)["total"], row("RECEIPT", "cancels", sign)["total"]], [118, -118])
+        self.assertEqual((row("CREDIT_NOTE", "cancels", 118)["total"], row("CREDIT_NOTE", "cancelled", 118)["cancelled_by"], row("INVOICE", "cancelled", 118)["cancelled_by"]), (118, None, "morning"))
+
+    def test_a_document_that_slipped_between_two_pages_is_not_gone(self):
+        idx, env = self.fresh(), {"DOCUMENTS_PROVIDERS": "morning", "DOCUMENTS_MORNING_URL": self.env["DOCUMENTS_LEDGER_URL"]}
+        with mock.patch.object(core.MorningProvider, "PAGE", 2):
+            core.sync(idx, core.resolve(env=env))
+            whole, was = sorted(r["id"] for r in idx.list(limit=50)), Stub.morning
+            Stub.morning = [was[0], was[1], was[1], was[3], was[4]]                          # five are said, and the third is not among them
+            core.sync(idx, core.resolve(env=env))
+        self.assertEqual(sorted(r["id"] for r in idx.list(limit=50)), whole)
+        self.assertIn("read again", json.dumps(idx.status(), ensure_ascii=False))
+
+    def test_a_trial_account_and_a_missing_key_are_said_and_never_listed(self):
+        idx, env = self.fresh(), {"DOCUMENTS_PROVIDERS": "morning", "DOCUMENTS_MORNING_URL": self.env["DOCUMENTS_LEDGER_URL"]}
+        for is_, word in (({"environment": "sandbox", "check": {"ok": True}}, "ניסיון"), ({"environment": "production", "check": {"ok": False, "state": "credential_missing", "error": "no key"}}, "no key")):
+            Stub.morning_is = is_
+            core.sync(idx, core.resolve(env=env))
+            self.assertEqual(idx.list(limit=5), [])
+            self.assertIn(word, json.dumps(idx.status(), ensure_ascii=False))
 
 
 if __name__ == "__main__":

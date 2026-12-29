@@ -19,6 +19,11 @@
 # the worker lets a hook it started end, so a cancelled job stood in line up to 45 minutes and then took the slot (three
 # times on 2026-12-19). The worker writes that the cancel came in its own log, which it holds open: that line is read.
 # A VERSION'S PROOF (gates-hosted on dgo-stable) stands first in the line for the slot (heavy-queue.sh, DGO-4016).
+# So does a version's APK ASKED FOR by hand (android-app dispatched on dgo-stable; a push's does not): refused at 45
+# minutes it lost its place at every retry, behind a line two hours long, with v0.4.6 already public (DGO-4538).
+# EVERY OTHER JOB stands CI_QUEUE_AHEAD_S (30 min) ahead of its arrival (DGO-3654): while it waits here it holds the
+# machine's only runner, and every run of every branch waits behind it; an agent's job in the same line holds nothing.
+# 2026-12-20…27: about 9½ h of the runner went on waiting at this door, and three runs ended red with no test run.
 # The runner runs this hook as `bash -e {0}` (actions/runner's ScriptHandler): every exit status is caught here.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -133,10 +138,13 @@ elif [ -r "${HOLD}" ]; then
   wpid="$(worker_pid)" || wpid=""
   [ -z "${wpid}" ] || wlog="$(worker_log "${wpid}")" || wlog=""
   first=""
-  case "${GITHUB_WORKFLOW_REF:-}" in */gates-hosted.yml@refs/heads/dgo-stable) first=1 ;; esac
+  case "${GITHUB_WORKFLOW_REF:-}" in
+    */gates-hosted.yml@refs/heads/dgo-stable) first=1 ;;
+    */android-app.yml@refs/heads/dgo-stable) [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ] || first=1 ;;
+  esac
   rc=0
   # beside this hook, not under it: a start that is killed while it waits leaves nothing (heavy-hold.sh's own rule)
-  HEAVY_QUEUE_FIRST="${first}" HEAVY_HOLD_WHILE="${wpid}" \
+  HEAVY_QUEUE_FIRST="${first}" HEAVY_QUEUE_AHEAD_S="${CI_QUEUE_AHEAD_S:-1800}" HEAVY_HOLD_WHILE="${wpid}" \
     bash "${HOLD}" start "ci ${WF:-job} · ${sha:0:9} · run ${GITHUB_RUN_ID:-?}" "${TIMEOUT_S}" &
   asked=$!
   while kill -0 "${asked}" 2>/dev/null; do

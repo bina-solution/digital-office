@@ -89,9 +89,17 @@ function inScope(url, scope) {
  * own (a published site, a linked office's app, a window of its own) is never let read. Not every host under the
  * domain either, which for a company's office is its public site too (the second reader).
  */
+// The page of Azaria's bar: the office's console at `?assist=1` — not its sign-in, not another page.
+function isBar(url, origin) {
+  try { const u = new URL(url); return u.origin === origin && u.pathname === '/' && u.searchParams.has('assist'); } catch { return false; }
+}
+
 function mayGrant(permission, requestingUrl, scope, topUrl) {
   if (!inScope(requestingUrl, scope)) return false;
   const host = new URL(requestingUrl).hostname.toLowerCase();
+  // the microphone and the camera: a meeting's, and the bar's that the shortcut opened (assist.js) — the console's own
+  // page at `?assist=1` asking for itself, never an app's page inside it, and never the console's other screens
+  if (permission === 'media' && new URL(requestingUrl).origin === scope.origin && isBar(topUrl, scope.origin)) return true;
   if (permission === 'media' || permission === 'display-capture') return host.startsWith('meet.');
   if (permission === 'clipboard-read') {
     return new URL(requestingUrl).origin === scope.origin && !!topUrl && isConsoleOwn(topUrl, scope.origin);
@@ -205,5 +213,5 @@ function readProbe(origin, answer) {
 
 module.exports = {
   candidates, isOfficeOrigin, scopeOf, inScope, mayGrant, mayOpenOutside, labelOf, partitionFor, PROBE_PATH, readProbe,
-  isPrivateHost, whereOf, isSignIn, consoleScreen, insecureOrigin, isConsoleOwn,
+  isPrivateHost, whereOf, isSignIn, consoleScreen, insecureOrigin, isConsoleOwn, isBar,
 };

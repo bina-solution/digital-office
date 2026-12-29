@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {"run": "test_kept_writes.py", "he": "רשומה שלא נכתבה עכשיו נשמרת ונכתבת כשאפשר"},
+    {"run": "test_login_configured.py", "he": "הכניסה השמורה לאינטרניק מזוהה"},
+    {"run": "test_portal_js.py", "he": "הדף של אינטרניק נקרא נכון"},
+    {"run": "test_portal_write.py", "he": "רשומה נכתבת בדיוק כמו שביקשתם"},
+    {"run": "test_write_record.py", "he": "שינוי דומיין נעשה רק עם אישור"}
+  ]
+}

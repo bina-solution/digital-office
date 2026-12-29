@@ -19,6 +19,11 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 (function () {
   'use strict';
   const ROOT = window.ENT_ROOT || '/';
+  // the DGO's language (DGO-3313): bina-lang.js's `L`; a pattern carries both names, and `nm` says one of them
+  const L = window.L || ((he) => he);
+  const EN = L('he', 'en') === 'en';
+  const nm = (o) => (o ? (EN && o.en) || o.he : '');
+  const many = (o) => (EN && o.plural_en) || o.plural_he;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ICON = {
@@ -32,7 +37,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   async function api(method, path, body) {
     const r = await fetch(ROOT + 'api/' + path, {
       method, credentials: 'same-origin',
-      headers: body !== undefined ? { 'content-type': 'application/json' } : {},
+      headers: { 'accept-language': EN ? 'en' : 'he', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     }).catch(binaNoAnswer);
     let data = {};
@@ -43,12 +48,12 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   // a notice in the page; with `undo`, a way back on it for a while (a role taken off comes back with its fields)
   function toast(t, undo) {
     const el = $('toast');
-    el.innerHTML = esc(t) + (undo ? ' <button class="btn sm" type="button" id="toast-undo">ביטול</button>' : '');
+    el.innerHTML = esc(t) + (undo ? ` <button class="btn sm" type="button" id="toast-undo">${L('ביטול', 'Undo')}</button>` : '');
     el.hidden = false;
     if (undo) $('toast-undo').onclick = () => { el.hidden = true; undo(); };
     clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, undo ? 9000 : 2600);
   }
-  const roleName = (r) => (P.roles[r] || {}).he || r;
+  const roleName = (r) => nm(P.roles[r]) || r;
   const roleChip = (r) => `<span class="role r-${esc(r)}">${esc(roleName(r))}</span>`;
 
   // ── the address is the state ─────────────────────────────────────────────────────────────────────
@@ -76,21 +81,21 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   function render() {
     if (role && !P.roles[role]) role = '';                    // a link to a role this office does not know: all
     const c = counts();
-    $('title').textContent = role ? 'ישויות · ' + P.roles[role].plural_he : 'ישויות';
-    $('chips').innerHTML = [['', 'הכל'], ...Object.entries(P.roles).map(([k, v]) => [k, v.plural_he])]
+    $('title').textContent = L('ישויות', 'Entities') + (role ? ' · ' + many(P.roles[role]) : '');
+    $('chips').innerHTML = [['', L('הכל', 'All')], ...Object.entries(P.roles).map(([k, v]) => [k, many(v)])]
       .map(([k, lab]) => `<button class="chip" type="button" data-role="${esc(k)}" aria-pressed="${role === k}">${esc(lab)} · ${c[k] || 0}</button>`).join('');
     $('chips').querySelectorAll('[data-role]').forEach((b) => { b.onclick = () => go(b.dataset.role ? 'r/' + b.dataset.role : ''); });
     const ql = q.trim().toLowerCase();
     const rows = ALL.filter((e) => (!role || e.roles.includes(role)) &&
       (!ql || [e.name, e.key, e.phone, e.email].join(' ').toLowerCase().includes(ql)));
-    $('list').innerHTML = `<div class="row head" role="presentation"><span></span><span>שם</span><span>תפקידים</span><span>מזהה וטלפון</span></div>` +
+    $('list').innerHTML = `<div class="row head" role="presentation"><span></span><span>${L('שם', 'Name')}</span><span>${L('תפקידים', 'Roles')}</span><span>${L('מזהה וטלפון', 'ID and phone')}</span></div>` +
       (rows.length ? rows.map((e) => `<button class="row" type="button" role="listitem" data-id="${esc(e.id)}">
-        <span class="kind" title="${esc(P.kinds[e.kind].he)}">${ICON[e.kind]}</span>
-        <span style="min-width:0"><span class="name">${esc(e.name)}</span><span class="sub">${esc(P.kinds[e.kind].he)}</span></span>
+        <span class="kind" title="${esc(nm(P.kinds[e.kind]))}">${ICON[e.kind]}</span>
+        <span style="min-width:0"><span class="name">${esc(e.name)}</span><span class="sub">${esc(nm(P.kinds[e.kind]))}</span></span>
         <span class="roles c-roles">${e.roles.map(roleChip).join('')}</span>
         <span class="c-key" style="min-width:0"><span class="sub ltr">${esc(e.key)}</span><span class="sub ltr">${esc(e.phone)}</span></span></button>`).join('')
-      : `<div class="pg-empty" style="padding:22px">${ALL.length ? 'אין ישות שמתאימה. אפשר להוסיף: «+ ישות חדשה».'
-          : 'עוד אין כאן אף ישות. מוסיפים את הראשונה ב«+ ישות חדשה»: לקוח, ספק, חברה, איש מכירות או איש קשר.'}</div>`);
+      : `<div class="pg-empty" style="padding:22px">${ALL.length ? L('אין ישות שמתאימה. אפשר להוסיף: «+ ישות חדשה».', 'No entity matches. You can add one: “+ New entity”.')
+          : L('עוד אין כאן אף ישות. מוסיפים את הראשונה ב«+ ישות חדשה»: לקוח, ספק, חברה, איש מכירות או איש קשר.', 'No entities here yet. Add the first with “+ New entity”: a customer, a supplier, a company, a salesperson or a contact person.')}</div>`);
     $('list').querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => go('e/' + encodeURIComponent(b.dataset.id)); });
     if (openId) openCard(openId); else { $('layer').innerHTML = ''; focusedFor = ''; }
   }
@@ -100,11 +105,11 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     return defs.map((f) => {
       const id = prefix + f.key, v = values[f.key] || '';
       const input = f.choices
-        ? `<select id="${id}" data-k="${esc(f.key)}"><option value=""></option>${f.choices.map((c) => `<option ${c === v ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`
+        ? `<select id="${id}" data-k="${esc(f.key)}"><option value=""></option>${f.choices.map((c) => `<option value="${esc(c)}" ${c === v ? 'selected' : ''}>${esc(EN && (P.choices_en || {})[c] || c)}</option>`).join('')}</select>`
         : f.key === 'notes'                                   // notes run long: read whole, not cut at one line
           ? `<textarea id="${id}" data-k="${esc(f.key)}" rows="3" dir="auto">${esc(v)}</textarea>`
           : `<input id="${id}" data-k="${esc(f.key)}" value="${esc(v)}" dir="auto">`;
-      return `<label for="${id}">${esc(f.he)}</label>${input}`;
+      return `<label for="${id}">${esc(nm(f))}</label>${input}`;
     }).join('');
   }
   const collect = (box) => { const o = {}; box.querySelectorAll('[data-k]').forEach((i) => { o[i.dataset.k] = i.value.trim(); }); return o; };
@@ -126,46 +131,46 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
         <div class="d-head"><span class="kind">${ICON[e.kind]}</span><div style="min-width:0">
           <h2 id="d-t">${esc(e.name)}</h2>
           <div class="roles" style="margin-top:6px">${Object.keys(e.roles).map(roleChip).join('')}
-            ${free.map(([k, v]) => `<button class="role r-${esc(k)}" type="button" data-add="${esc(k)}" style="cursor:pointer;opacity:.7">+ ${esc(v.he)}</button>`).join('')}</div></div>
-          <button class="x" type="button" data-close aria-label="סגירה">×</button></div>
+            ${free.map(([k, v]) => `<button class="role r-${esc(k)}" type="button" data-add="${esc(k)}" style="cursor:pointer;opacity:.7">+ ${esc(nm(v))}</button>`).join('')}</div></div>
+          <button class="x" type="button" data-close aria-label="${L('סגירה', 'Close')}">×</button></div>
         <div class="d-body">
-          <section class="sec" id="sec-self"><h3>פרטים<button class="btn sm end" type="button" data-save="self">שמירה</button></h3>
-            <div class="kv"><label for="f-kind">סוג</label><select id="f-kind">${Object.entries(P.kinds).map(([k, v]) => `<option value="${esc(k)}"${k === e.kind ? ' selected' : ''}>${esc(v.he)}</option>`).join('')}</select><label for="f-name">שם</label><input id="f-name" value="${esc(e.name)}" dir="auto">${fieldInputs(P.entity_fields, e.fields, 'f-')}</div></section>
+          <section class="sec" id="sec-self"><h3>${L('פרטים', 'Details')}<button class="btn sm end" type="button" data-save="self">${L('שמירה', 'Save')}</button></h3>
+            <div class="kv"><label for="f-kind">${L('סוג', 'Kind')}</label><select id="f-kind">${Object.entries(P.kinds).map(([k, v]) => `<option value="${esc(k)}"${k === e.kind ? ' selected' : ''}>${esc(nm(v))}</option>`).join('')}</select><label for="f-name">${L('שם', 'Name')}</label><input id="f-name" value="${esc(e.name)}" dir="auto">${fieldInputs(P.entity_fields, e.fields, 'f-')}</div></section>
           ${Object.entries(e.roles).map(([r, vals]) => `<section class="sec" data-role-sec="${esc(r)}">
-            <h3>${roleChip(r)}<button class="btn sm end" type="button" data-save="${esc(r)}">שמירה</button>
-              <button class="btn sm danger" type="button" data-drop="${esc(r)}">הסרה</button></h3>
+            <h3>${roleChip(r)}<button class="btn sm end" type="button" data-save="${esc(r)}">${L('שמירה', 'Save')}</button>
+              <button class="btn sm danger" type="button" data-drop="${esc(r)}">${L('הסרה', 'Remove')}</button></h3>
             <div class="kv">${fieldInputs(P.roles[r].fields, vals, 'r-' + r + '-')}</div></section>`).join('')}
-          <section class="sec"><h3>${e.kind === 'organization' ? 'אנשים בארגון' : 'קשרים'}</h3>
+          <section class="sec"><h3>${e.kind === 'organization' ? L('אנשים בארגון', 'People in the organization') : L('קשרים', 'Relations')}</h3>
             ${e.relations.length ? e.relations.map((r) => `<div class="rel">${ICON[r.other.kind] || ''}<span>${esc(r.other.name)}${r.title ? ' · ' + esc(r.title) : ''}</span>
-              <span class="sub">${esc((P.relations[r.kind] || {}).he || r.kind)}</span>
-              <button class="btn sm end" type="button" data-unrel="${esc(r.id)}">הסרה</button></div>`).join('') : '<div class="sub">אין עדיין קשרים.</div>'}
-            ${e.kind === 'person' && orgs.length ? `<div class="kv" style="margin-top:8px"><label for="rel-org">עובד/ת ב</label>
+              <span class="sub">${esc(nm(P.relations[r.kind]) || r.kind)}</span>
+              <button class="btn sm end" type="button" data-unrel="${esc(r.id)}">${L('הסרה', 'Remove')}</button></div>`).join('') : `<div class="sub">${L('אין עדיין קשרים.', 'No relations yet.')}</div>`}
+            ${e.kind === 'person' && orgs.length ? `<div class="kv" style="margin-top:8px"><label for="rel-org">${L('עובד/ת ב', 'Works at')}</label>
               <select id="rel-org"><option value=""></option>${orgs.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
-              <label for="rel-title">תפקיד</label><input id="rel-title" dir="auto"></div>
-              <div class="foot"><button class="btn sm" type="button" id="rel-add">הוספת קשר</button></div>` : ''}
-            ${e.kind === 'organization' && !people.length ? '<div class="pg-note">אדם שעובד כאן מתקשר מהכרטיס שלו: «עובד/ת ב».</div>' : ''}</section>
-          <section class="sec"><h3>כך המסמכים מדפיסים אותו</h3>
+              <label for="rel-title">${L('תפקיד', 'Title')}</label><input id="rel-title" dir="auto"></div>
+              <div class="foot"><button class="btn sm" type="button" id="rel-add">${L('הוספת קשר', 'Add the relation')}</button></div>` : ''}
+            ${e.kind === 'organization' && !people.length ? `<div class="pg-note">${L('אדם שעובד כאן מתקשר מהכרטיס שלו: «עובד/ת ב».', 'A person who works here is linked from their own card: “Works at”.')}</div>` : ''}</section>
+          <section class="sec"><h3>${L('כך המסמכים מדפיסים אותו', 'As documents print it')}</h3>
             <div class="party"><b>${esc(party.name)}</b>${party.company_id ? `<br><span class="ltr" style="display:inline-block">${esc(party.company_id)}</span>` : ''}
               ${[party.street, party.city].filter(Boolean).length ? '<br>' + esc([party.street, party.city].filter(Boolean).join(', ')) : ''}
               ${party.phone || party.email ? '<br>' + esc([party.phone, party.email].filter(Boolean).join(' · ')) : ''}
-              ${party.contact_person ? '<br>לידי ' + esc(party.contact_person) + (party.contact_title ? ', ' + esc(party.contact_title) : '') : ''}</div>
-            <div class="sub" style="white-space:normal;margin-top:6px">«מסמכים» לוקחת את זה מכאן לפי מזהה. מסמך שהונפק שומר את הפרטים מיום ההנפקה.</div></section>
-          <section class="sec"><h3>מה השתנה</h3><div id="hist" class="sub" style="white-space:normal">…</div></section>
-          <div class="foot"><button class="btn sm danger" type="button" id="archive">${e.archived ? 'החזרה מהארכיון' : 'העברה לארכיון'}</button></div>
+              ${party.contact_person ? L('<br>לידי ', '<br>Attn. ') + esc(party.contact_person) + (party.contact_title ? ', ' + esc(party.contact_title) : '') : ''}</div>
+            <div class="sub" style="white-space:normal;margin-top:6px">${L('«מסמכים» לוקחת את זה מכאן לפי מזהה. מסמך שהונפק שומר את הפרטים מיום ההנפקה.', 'Documents take this from here by its id. An issued document keeps the details of the day it was issued.')}</div></section>
+          <section class="sec"><h3>${L('מה השתנה', 'What changed')}</h3><div id="hist" class="sub" style="white-space:normal">…</div></section>
+          <div class="foot"><button class="btn sm danger" type="button" id="archive">${e.archived ? L('החזרה מהארכיון', 'Bring back from the archive') : L('העברה לארכיון', 'Move to the archive')}</button></div>
         </div></aside>`;
     wireCard(e);
     api('GET', 'events?entity=' + encodeURIComponent(e.id)).then((d) => {
       const box = $('hist'); if (!box) return;
-      box.innerHTML = d.events.length ? d.events.slice(0, 12).map((v) => `<div class="ev">${esc(new Date(v.at * 1000).toLocaleString('he-IL'))} · ${esc(v.summary)}${v.actor ? ` · <bdi>${esc(v.actor)}</bdi>` : ''}${changed(v)}</div>`).join('') : 'אין עדיין שינויים.';
+      box.innerHTML = d.events.length ? d.events.slice(0, 12).map((v) => `<div class="ev">${esc(new Date(v.at * 1000).toLocaleString(EN ? 'en-US' : 'he-IL'))} · ${esc(v.summary)}${v.actor ? ` · <bdi>${esc(v.actor)}</bdi>` : ''}${changed(v)}</div>`).join('') : L('אין עדיין שינויים.', 'No changes yet.');
     }).catch(() => {});
   }
   // what a change was, field by field: «before ← after»; a role taken off keeps what it held
   function changed(v) {
     const d = v.detail || {}, lines = [];
-    const lab = (k, defs) => (k === 'name' ? 'שם' : k === 'kind' ? 'סוג' : ((defs || []).find((f) => f.key === k) || {}).he || k);
+    const lab = (k, defs) => (k === 'name' ? L('שם', 'Name') : k === 'kind' ? L('סוג', 'Kind') : nm((defs || []).find((f) => f.key === k)) || k);
     // a kind is stored as its value (person / organization), and said in words
-    const say = (k, s) => (k === 'kind' && P.kinds[s] ? P.kinds[s].he : s) || '—';
-    const pair = (k, x, defs) => `${esc(lab(k, defs))}: <bdi>${esc(say(k, x[0]))}</bdi> ← <bdi>${esc(say(k, x[1]))}</bdi>`;
+    const say = (k, s) => (k === 'kind' && P.kinds[s] ? nm(P.kinds[s]) : (EN && (P.choices_en || {})[s]) || s) || '—';
+    const pair = (k, x, defs) => `${esc(lab(k, defs))}: <bdi>${esc(say(k, x[0]))}</bdi> ${L('←', '→')} <bdi>${esc(say(k, x[1]))}</bdi>`;
     if (v.kind === 'updated') Object.entries(d).forEach(([k, x]) => { if (Array.isArray(x)) lines.push(pair(k, x, P.entity_fields)); });
     if (v.kind === 'role') Object.entries(d).forEach(([r, obj]) => {
       if (r === 'removed') Object.entries(obj || {}).forEach(([rr, f]) => Object.entries(f || {}).forEach(([k, val]) =>
@@ -175,20 +180,20 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     return lines.length ? `<div class="ev-d">${lines.join('<br>')}</div>` : '';
   }
   function wireCard(e) {
-    const L = $('layer');
+    const LY = $('layer');
     const close = () => go(role ? 'r/' + role : '');
-    L.querySelectorAll('[data-close]').forEach((b) => { b.onclick = close; });
+    LY.querySelectorAll('[data-close]').forEach((b) => { b.onclick = close; });
     const act = async (fn, msg, refused) => { try { await fn(); await load(); toast(msg); render(); } catch (err) { toast(err.message); if (refused) refused(); } };
-    L.querySelectorAll('[data-add]').forEach((b) => { b.onclick = () => act(() => api('PUT', `entities/${e.id}/roles/${b.dataset.add}`, { fields: {} }), `נוסף התפקיד «${roleName(b.dataset.add)}»`); });
-    L.querySelectorAll('[data-drop]').forEach((b) => {
+    LY.querySelectorAll('[data-add]').forEach((b) => { b.onclick = () => act(() => api('PUT', `entities/${e.id}/roles/${b.dataset.add}`, { fields: {} }), L('נוסף התפקיד', 'Role added:') + ` «${roleName(b.dataset.add)}»`); });
+    LY.querySelectorAll('[data-drop]').forEach((b) => {
       b.onclick = async () => {                               // off at once, and back with one click (its fields too)
         const r = b.dataset.drop, kept = e.roles[r] || {};
         try { await api('DELETE', `entities/${e.id}/roles/${r}`); await load(); render(); }
         catch (err) { toast(err.message); return; }
-        toast(`התפקיד «${roleName(r)}» הוסר`, () => act(() => api('PUT', `entities/${e.id}/roles/${r}`, { fields: kept }), `התפקיד «${roleName(r)}» הוחזר`));
+        toast(L(`התפקיד «${roleName(r)}» הוסר`, `The role “${roleName(r)}” was removed`), () => act(() => api('PUT', `entities/${e.id}/roles/${r}`, { fields: kept }), L(`התפקיד «${roleName(r)}» הוחזר`, `The role “${roleName(r)}” is back`)));
       };
     });
-    L.querySelectorAll('[data-save]').forEach((b) => {
+    LY.querySelectorAll('[data-save]').forEach((b) => {
       b.onclick = () => {
         const r = b.dataset.save;
         if (r === 'self') {
@@ -196,22 +201,22 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
           // carry it again and be refused whole (the second reader, DGO-2101); what was typed elsewhere stays
           const kind = $('f-kind').value;
           return act(() => api('PATCH', `entities/${e.id}`, { name: $('f-name').value, fields: collect($('sec-self')), ...(kind !== e.kind ? { kind } : {}) }),
-            'נשמר', () => { if (kind !== e.kind) $('f-kind').value = e.kind; });
+            L('נשמר', 'Saved'), () => { if (kind !== e.kind) $('f-kind').value = e.kind; });
         }
-        return act(() => api('PUT', `entities/${e.id}/roles/${r}`, { fields: collect(L.querySelector(`[data-role-sec="${r}"]`)) }), 'נשמר');
+        return act(() => api('PUT', `entities/${e.id}/roles/${r}`, { fields: collect(LY.querySelector(`[data-role-sec="${r}"]`)) }), L('נשמר', 'Saved'));
       };
     });
-    L.querySelectorAll('[data-unrel]').forEach((b) => { b.onclick = () => act(() => api('DELETE', 'relations/' + b.dataset.unrel), 'הקשר הוסר'); });
+    LY.querySelectorAll('[data-unrel]').forEach((b) => { b.onclick = () => act(() => api('DELETE', 'relations/' + b.dataset.unrel), L('הקשר הוסר', 'The relation was removed')); });
     const add = $('rel-add');
-    if (add) add.onclick = () => { const to = $('rel-org').value; if (!to) return toast('בחרו ארגון');
-      act(() => api('POST', 'relations', { from: e.id, to, kind: 'works_at', title: $('rel-title').value }), 'הקשר נוסף'); };
-    $('archive').onclick = () => act(() => api('POST', `entities/${e.id}/archive`, { archived: !e.archived }), e.archived ? 'הוחזר' : 'הועבר לארכיון');
+    if (add) add.onclick = () => { const to = $('rel-org').value; if (!to) return toast(L('בחרו ארגון', 'Choose an organization'));
+      act(() => api('POST', 'relations', { from: e.id, to, kind: 'works_at', title: $('rel-title').value }), L('הקשר נוסף', 'The relation was added')); };
+    $('archive').onclick = () => act(() => api('POST', `entities/${e.id}/archive`, { archived: !e.archived }), e.archived ? L('הוחזר', 'Brought back') : L('הועבר לארכיון', 'Moved to the archive'));
     // the close button takes the focus when the card OPENS, without scrolling the page: on a phone a plain focus() scrolled
     // to it, and every save re-rendered the card and focused again — «the card jumps, its content jumps down and back»
     // (DGO-2830; the mock digital-office/sim/entity-drawer-mock.src.html)
-    const x = L.querySelector('.x');
+    const x = LY.querySelector('.x');
     if (x && focusedFor !== e.id) { x.focus({ preventScroll: true }); focusedFor = e.id; }
-    else if (refocus) { const back = L.querySelector(refocus); if (back) back.focus({ preventScroll: true }); }
+    else if (refocus) { const back = LY.querySelector(refocus); if (back) back.focus({ preventScroll: true }); }
   }
 
   // ── a new entity ─────────────────────────────────────────────────────────────────────────────────
@@ -221,24 +226,24 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       const roles = Object.entries(P.roles).filter(([, v]) => v.kinds.includes(kind));
       if (!roles.some(([k]) => k === first)) first = roles[0][0];
       $('layer').innerHTML = `<div class="scrim" data-close></div><div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-t"><div class="card">
-        <h2 id="m-t">ישות חדשה</h2><div class="sub" style="white-space:normal">אדם או ארגון, ותפקיד ראשון. תמיד אפשר להוסיף תפקידים בכרטיס.</div>
-        <div class="picks">${Object.entries(P.kinds).map(([k, v]) => `<button class="pick" type="button" data-kind="${k}" aria-pressed="${kind === k}"><b>${esc(v.he)}</b></button>`).join('')}</div>
-        <div class="chips">${roles.map(([k, v]) => `<button class="chip" type="button" data-first="${k}" aria-pressed="${first === k}">${esc(v.he)}</button>`).join('')}</div>
-        <div class="field"><label for="n-name">שם</label><input id="n-name" dir="auto" required></div>
+        <h2 id="m-t">${L('ישות חדשה', 'New entity')}</h2><div class="sub" style="white-space:normal">${L('אדם או ארגון, ותפקיד ראשון. תמיד אפשר להוסיף תפקידים בכרטיס.', 'A person or an organization, and a first role. More roles can always be added on the card.')}</div>
+        <div class="picks">${Object.entries(P.kinds).map(([k, v]) => `<button class="pick" type="button" data-kind="${k}" aria-pressed="${kind === k}"><b>${esc(nm(v))}</b></button>`).join('')}</div>
+        <div class="chips">${roles.map(([k, v]) => `<button class="chip" type="button" data-first="${k}" aria-pressed="${first === k}">${esc(nm(v))}</button>`).join('')}</div>
+        <div class="field"><label for="n-name">${L('שם', 'Name')}</label><input id="n-name" dir="auto" required></div>
         <div class="kv" id="n-self">${fieldInputs(P.entity_fields.filter((f) => ['phone', 'email', 'street', 'city'].includes(f.key)), {}, 'n-')}</div>
         <div class="kv" id="n-role" style="margin-top:10px">${fieldInputs(P.roles[first].fields, {}, 'nr-')}</div>
         <div class="err" id="n-err" hidden></div>
-        <div class="foot"><button class="btn" type="button" data-close>ביטול</button><button class="btn primary" type="button" id="n-save">הוספה</button></div>
+        <div class="foot"><button class="btn" type="button" data-close>${L('ביטול', 'Cancel')}</button><button class="btn primary" type="button" id="n-save">${L('הוספה', 'Add')}</button></div>
       </div></div>`;
-      const L = $('layer');
-      L.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => { L.innerHTML = ''; }; });
-      L.querySelectorAll('[data-kind]').forEach((b) => { b.onclick = () => { kind = b.dataset.kind; draw(); }; });
-      L.querySelectorAll('[data-first]').forEach((b) => { b.onclick = () => { first = b.dataset.first; draw(); }; });
+      const LY = $('layer');
+      LY.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => { LY.innerHTML = ''; }; });
+      LY.querySelectorAll('[data-kind]').forEach((b) => { b.onclick = () => { kind = b.dataset.kind; draw(); }; });
+      LY.querySelectorAll('[data-first]').forEach((b) => { b.onclick = () => { first = b.dataset.first; draw(); }; });
       $('n-save').onclick = async () => {
         try {
           const e = await api('POST', 'entities', { kind, name: $('n-name').value, fields: collect($('n-self')),
             roles: { [first]: collect($('n-role')) } });
-          await load(); toast(`«${e.name}» נוסף/ה`); go('e/' + encodeURIComponent(e.id));
+          await load(); toast(L(`«${e.name}» נוסף/ה`, `“${e.name}” was added`)); go('e/' + encodeURIComponent(e.id));
         } catch (err) { const box = $('n-err'); box.textContent = err.message; box.hidden = false; }
       };
       $('n-name').focus();

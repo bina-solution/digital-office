@@ -32,6 +32,10 @@
 
   const ROW_COMFORT = 44;
   const ROW_COMPACT = 34;
+
+  // THE DGO'S LANGUAGE (DGO-3313): bina-lang.js's `L`, read when a word is said; Hebrew on a page without it
+  const L = (he, en) => (typeof window.L === 'function' ? window.L(he, en) : he);
+  const loc = () => (L('he', 'en') === 'en' ? 'en-US' : 'he-IL');
   const stop = (e) => e.stopPropagation();
 
   // ── helpers (same exports as the React wrapper) ────────────────────────────
@@ -47,30 +51,30 @@
   const fmtCurrency = (v) =>
     v == null || v === ''
       ? ''
-      : Number(v).toLocaleString('he-IL', { style: 'currency', currency: 'ILS' });
+      : Number(v).toLocaleString(loc(), { style: 'currency', currency: 'ILS' });
 
   const fmtDate = (v) => {
     if (!v) return '';
     const d = new Date(String(v));
-    return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('he-IL');
+    return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString(loc());
   };
 
-  // Hebrew localization for RevoGrid's filter panel
-  const FILTER_CONFIG = {
+  // RevoGrid's filter panel in the DGO's language
+  const filterConfig = () => ({
     localization: {
       captions: {
-        title: 'סינון לפי', save: 'החל', reset: 'איפוס', ok: 'אישור', cancel: 'ביטול',
-        add: 'הוסף תנאי', placeholder: 'ערך…', and: 'וגם', or: 'או',
-        filterCondition: 'תנאי סינון', removeFilter: 'הסר סינון', reorderFilter: 'סדר מחדש',
+        title: L('סינון לפי', 'Filter by'), save: L('החל', 'Apply'), reset: L('איפוס', 'Reset'), ok: L('אישור', 'OK'), cancel: L('ביטול', 'Cancel'),
+        add: L('הוסף תנאי', 'Add a condition'), placeholder: L('ערך…', 'Value…'), and: L('וגם', 'and'), or: L('או', 'or'),
+        filterCondition: L('תנאי סינון', 'Filter condition'), removeFilter: L('הסר סינון', 'Remove the filter'), reorderFilter: L('סדר מחדש', 'Reorder'),
       },
       filterNames: {
-        none: 'ללא', empty: 'ריק', notEmpty: 'לא ריק', eq: 'שווה ל', notEq: 'שונה מ',
-        begins: 'מתחיל ב', contains: 'מכיל', notContains: 'לא מכיל',
-        eqN: '= (מספר)', neqN: '≠ (מספר)', gt: 'גדול מ', gte: 'גדול/שווה',
-        lt: 'קטן מ', lte: 'קטן/שווה',
+        none: L('ללא', 'None'), empty: L('ריק', 'Empty'), notEmpty: L('לא ריק', 'Not empty'), eq: L('שווה ל', 'Equals'), notEq: L('שונה מ', 'Differs from'),
+        begins: L('מתחיל ב', 'Begins with'), contains: L('מכיל', 'Contains'), notContains: L('לא מכיל', 'Does not contain'),
+        eqN: L('= (מספר)', '= (number)'), neqN: L('≠ (מספר)', '≠ (number)'), gt: L('גדול מ', 'Greater than'), gte: L('גדול/שווה', 'Greater or equal'),
+        lt: L('קטן מ', 'Less than'), lte: L('קטן/שווה', 'Less or equal'),
       },
     },
-  };
+  });
 
   // ── per-table UI prefs (localStorage, never critical) ─────────────────────
   function loadPrefs(tableId) {
@@ -128,12 +132,12 @@
     const p = Object.assign({
       columns: [], data: [], rowKey: 'id', tableId: null, loading: false,
       onEdit: null,
-      searchable: true, searchPlaceholder: 'חיפוש בטבלה…', exportable: true,
+      searchable: true, searchPlaceholder: L('חיפוש בטבלה…', 'Search the table…'), exportable: true,
       pageSize: null, onRowClick: null, quickFilters: null, columnPicker: undefined,
       actions: null, mode: 'client', rowCount: null, onState: null, height: 520,
       theme: 'compact', distBase: null,
-      emptyText: 'אין רשומות עדיין.',
-      noMatchText: 'לא נמצאו רשומות תואמות — נסו חיפוש אחר או נקו את הסינון.',
+      emptyText: L('אין רשומות עדיין.', 'No records yet.'),
+      noMatchText: L('לא נמצאו רשומות תואמות — נסו חיפוש אחר או נקו את הסינון.', 'No matching records — try another search, or clear the filter.'),
     }, props);
 
     const server = p.mode === 'server';
@@ -172,14 +176,14 @@
     const toolbar = h_('div', 'bt-toolbar');
     const search = h_('input', 'bt-search');
     search.placeholder = p.searchPlaceholder;
-    search.setAttribute('aria-label', 'חיפוש בטבלה');
+    search.setAttribute('aria-label', L('חיפוש בטבלה', 'Search the table'));
     const spacer = h_('span', 'bt-spacer');
-    const btnDensity = h_('button', 'bt-btn sm ghost'); btnDensity.title = 'צפיפות שורות';
+    const btnDensity = h_('button', 'bt-btn sm ghost'); btnDensity.title = L('צפיפות שורות', 'Row density');
     const colpick = h_('span', 'bt-colpick');
     const btnPicker = h_('button', 'bt-btn sm ghost');
     const pickerMenu = h_('span', 'bt-colpick-menu'); pickerMenu.style.display = 'none';
     colpick.append(btnPicker, pickerMenu);
-    const btnExport = h_('button', 'bt-btn sm ghost', 'ייצוא'); btnExport.title = 'ייצוא CSV (נפתח באקסל)';
+    const btnExport = h_('button', 'bt-btn sm ghost', L('ייצוא', 'Export')); btnExport.title = L('ייצוא CSV (נפתח באקסל)', 'Export as CSV (opens in Excel)');
     // The engine tints every cell that cannot be edited. Beside cells that can, that is information;
     // in a table where nothing can be edited it painted the whole body grey — a list that read as
     // switched off (the machine screen's services, 2026-10-07).
@@ -187,20 +191,20 @@
     wrap.style.cssText = 'height:' + p.height + 'px;position:relative';
     const gridBox = h_('div'); gridBox.style.cssText = 'visibility:hidden;height:100%';
     const loadingEl = h_('div', 'bt-loading');
-    loadingEl.append(h_('span', 'bt-spinner'), document.createTextNode(' טוען נתונים…'));
+    loadingEl.append(h_('span', 'bt-spinner'), document.createTextNode(L(' טוען נתונים…', ' Loading…')));
     const emptyEl = h_('div', 'bt-empty');
     const foot = h_('div', 'bt-foot');
     const countEl = h_('span', 'bt-count num');
     const pagerEl = h_('span', 'bt-pager');
-    const footHint = h_('span', 'bt-foot-hint', 'גלילה חופשית — כל הרשומות זמינות');
+    const footHint = h_('span', 'bt-foot-hint', L('גלילה חופשית — כל הרשומות זמינות', 'Scroll freely — every record is here'));
     foot.append(countEl, pagerEl, footHint);
 
     // IN A NARROW CARD — a phone, a small window — what is done to the TABLE goes behind one control:
     // the toolbar used to wrap to five lines and leave one row of the table visible on a phone. The
     // card's own measured width decides (`bt-narrow`, at boot); wide, `.bt-tools` is not a box at all
     // and nothing moved.
-    const btnMore = h_('button', 'bt-btn sm ghost bt-more', 'עוד');
-    btnMore.title = 'כלי הטבלה: צפיפות, עמודות, ייצוא'; btnMore.setAttribute('aria-expanded', 'false');
+    const btnMore = h_('button', 'bt-btn sm ghost bt-more', L('עוד', 'More'));
+    btnMore.title = L('כלי הטבלה: צפיפות, עמודות, ייצוא', 'Table tools: density, columns, export'); btnMore.setAttribute('aria-expanded', 'false');
     const tools = h_('span', 'bt-tools');
     tools.append(btnDensity, colpick, btnExport);
     btnMore.addEventListener('click', () => btnMore.setAttribute('aria-expanded', String(tools.classList.toggle('open'))));
@@ -213,7 +217,7 @@
     // (`binaTell` / `binaAsk`, bina-ask.js): a page that carries the table carries that block too.
     // The table has no toast and no dialog of its own.
     function pushToast(kind, text, undo) {
-      binaTell(text, kind, undo ? { ms: 6000, act: ['ביטול', undo] } : 6000);
+      binaTell(text, kind, undo ? { ms: 6000, act: [L('ביטול', 'Undo'), undo] } : 6000);
     }
 
     // ── derived data ──
@@ -277,6 +281,8 @@
         + (c.sortable !== false ? 12 : 0) + (c.filter !== false ? 24 : 0);
     }
 
+    const rtl = () => getComputedStyle(container).direction === 'rtl';   // the page's direction (DGO-3313)
+
     // ── columns for the engine (THE RTL STRATEGY: reverse for the LTR engine) ─
     function buildRevoColumns() {
       const saved = loadPrefs(p.tableId).sizes;
@@ -321,12 +327,12 @@
         }
         return def;
       });
-      mapped.reverse(); // first configured column renders physically RIGHTMOST
+      if (rtl()) mapped.reverse(); // first configured column renders physically RIGHTMOST (an English page reads as the engine does)
 
       // per-row actions — physically LEFTMOST (the RTL reading end), my-docs'
       // entityTable convention (e.g. a delete button at the row's far edge)
       if (p.actions && p.actions.length) {
-        mapped.unshift({
+        mapped[rtl() ? 'unshift' : 'push']({
           prop: '__actions', name: '', size: actW,
           sortable: false, readonly: true, filter: false,
           cellProperties: () => ({ class: { 'bt-selcell': true } }),
@@ -355,7 +361,7 @@
       if (!grid) return;
       const source = pageView.map((r) => Object.assign({}, r)); // mutation containment
       const vp = vpOf();
-      const fromStart = vp ? Math.max(0, vp.scrollWidth - vp.clientWidth - vp.scrollLeft) : 0;
+      const fromStart = !vp ? 0 : rtl() ? Math.max(0, vp.scrollWidth - vp.clientWidth - vp.scrollLeft) : vp.scrollLeft;
       let tries = 0;
       const apply = () => {
         grid.source = source;
@@ -364,7 +370,7 @@
           const v = vpOf();
           if (v) {
             const max = v.scrollWidth - v.clientWidth;
-            const want = Math.max(0, max - fromStart);
+            const want = rtl() ? Math.max(0, max - fromStart) : Math.min(max, fromStart);
             if (max > 0 && Math.abs(v.scrollLeft - want) > 1) v.scrollLeft = want;
           }
           if (++tries < 8) anchorRaf = requestAnimationFrame(tick);
@@ -386,9 +392,9 @@
       grid.canMoveColumns = true;
       grid.readonly = false;
       grid.rowSize = st.rowSize;
-      grid.filter = FILTER_CONFIG;
+      grid.filter = filterConfig();
       grid.setAttribute('role', 'grid');
-      grid.setAttribute('aria-label', 'טבלת נתונים');
+      grid.setAttribute('aria-label', L('טבלת נתונים', 'Data table'));
       gridBox.appendChild(grid);
 
       grid.addEventListener('beforeeditstart', (e) => {
@@ -422,15 +428,15 @@
         Promise.resolve(p.onEdit(id, key, d.val))
           .then(() => {
             if (row) row[key] = d.val; // keep parent data in step (vanilla owns it)
-            pushToast('ok', 'נשמר', () => {
+            pushToast('ok', L('נשמר', 'Saved'), () => {
               Promise.resolve(p.onEdit(id, key, prev))
-                .then(() => { if (row) row[key] = prev; assignSource(); pushToast('ok', 'השינוי בוטל'); })
-                .catch(() => pushToast('bad', 'ביטול השינוי נכשל'));
+                .then(() => { if (row) row[key] = prev; assignSource(); pushToast('ok', L('השינוי בוטל', 'The change was undone')); })
+                .catch(() => pushToast('bad', L('ביטול השינוי נכשל', 'Undoing the change failed')));
             });
           })
           .catch((ex) => {
             assignSource(); // rollback — never show a value the DB rejected
-            pushToast('bad', ex && ex.message ? ex.message : 'השמירה נכשלה');
+            pushToast('bad', ex && ex.message ? ex.message : L('השמירה נכשלה', 'Saving failed'));
           });
       });
 
@@ -521,7 +527,7 @@
         const vp = vpOf();
         const laid = !!(vp && vp.clientWidth > 0 && grid.querySelector('[class*=rgHeaderCell]'));
         const max = laid ? vp.scrollWidth - vp.clientWidth : 0;
-        if (laid && max > 0 && vp.scrollLeft < max - 1) { vp.scrollLeft = max; stable = 0; }
+        if (rtl() && laid && max > 0 && vp.scrollLeft < max - 1) { vp.scrollLeft = max; stable = 0; }
         else if (laid) stable++;
         tries++;
         if (stable >= 3 || tries > 600) {
@@ -549,7 +555,7 @@
         });
         return b;
       };
-      chipsRow.appendChild(mk(null, 'הכל', p.data.length));
+      chipsRow.appendChild(mk(null, L('הכל', 'All'), p.data.length));
       p.quickFilters.forEach((f) => {
         chipsRow.appendChild(mk(f.key, f.label, server ? null : p.data.filter((r) => f.fn(r)).length));
       });
@@ -562,7 +568,7 @@
       colpick.style.display = enabled ? '' : 'none';
       if (!enabled) return;
       btnPicker.textContent =
-        'עמודות (' + (p.columns.length - st.hiddenKeys.length) + '/' + p.columns.length + ')';
+        L('עמודות (', 'Columns (') + (p.columns.length - st.hiddenKeys.length) + '/' + p.columns.length + ')';
       pickerMenu.innerHTML = '';
       p.columns.forEach((c) => {
         const lab = h_('label', 'bt-colpick-item');
@@ -581,7 +587,7 @@
 
     function updateToolbar() {
       search.style.display = p.searchable ? '' : 'none';
-      btnDensity.textContent = st.rowSize === ROW_COMFORT ? 'צפוף' : 'מרווח';
+      btnDensity.textContent = st.rowSize === ROW_COMFORT ? L('צפוף', 'Compact') : L('מרווח', 'Comfortable');
       btnExport.style.display = p.exportable ? '' : 'none';
       toolbar.style.display =
         (p.searchable || p.exportable) ? '' : 'none';
@@ -590,15 +596,15 @@
     function updateFoot() {
       const total = totalCount();
       countEl.textContent =
-        (total === 1 ? 'רשומה אחת' : total.toLocaleString('he-IL') + ' רשומות') +
+        (total === 1 ? L('רשומה אחת', 'one record') : total.toLocaleString(loc()) + L(' רשומות', ' records')) +
         (!server && st.q && view().length !== p.data.length
-          ? ' מתוך ' + p.data.length.toLocaleString('he-IL') : '');
+          ? L(' מתוך ', ' of ') + p.data.length.toLocaleString(loc()) : '');
       const ps = effPageSize();
       pagerEl.innerHTML = '';
       pagerEl.style.display = ps ? '' : 'none';
       footHint.style.display = ps ? 'none' : '';
       if (!ps) return;
-      const lab = h_('label', 'bt-pagesize', 'שורות לעמוד ');
+      const lab = h_('label', 'bt-pagesize', L('שורות לעמוד ', 'Rows per page '));
       const sel = h_('select');
       [10, 25, 50, 100].forEach((n) => {
         const o = h_('option', null, String(n)); o.value = String(n);
@@ -624,11 +630,11 @@
       // choice takes a line of its own, and the buttons are never split between two lines
       const nav = h_('span', 'bt-pgnav');
       nav.append(
-        btn('first', 'העמוד הראשון', pg <= 1, () => 1),
-        btn('prev', 'העמוד הקודם', pg <= 1, () => Math.max(1, pg - 1)),
-        h_('span', 'bt-pageinfo num', 'עמוד ' + pg + ' מתוך ' + pc),
-        btn('next', 'העמוד הבא', pg >= pc, () => Math.min(pc, pg + 1)),
-        btn('last', 'העמוד האחרון', pg >= pc, () => pc));
+        btn('first', L('העמוד הראשון', 'First page'), pg <= 1, () => 1),
+        btn('prev', L('העמוד הקודם', 'Previous page'), pg <= 1, () => Math.max(1, pg - 1)),
+        h_('span', 'bt-pageinfo num', L('עמוד ', 'Page ') + pg + L(' מתוך ', ' of ') + pc),
+        btn('next', L('העמוד הבא', 'Next page'), pg >= pc, () => Math.min(pc, pg + 1)),
+        btn('last', L('העמוד האחרון', 'Last page'), pg >= pc, () => pc));
       pagerEl.append(lab, nav);
     }
 

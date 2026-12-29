@@ -177,7 +177,7 @@ class Store:
         e["title"], e["notes"] = _text(e, "title", 200, need=True), _text(e, "notes", 8000)
         e["place"], e["link"] = _text(e, "place", 300), _text(e, "link", 1000)
         if e["link"] and not re.match(r"(https?://|/|#/)", e["link"]):
-            raise Refused("link is an address: https://… or a page of the office (#/…)")
+            raise Refused("link is an address: https://… or a page of the DGO (#/…)")
         if not isinstance(e["all_day"], bool):
             raise Refused("all_day is true or false")
         try:

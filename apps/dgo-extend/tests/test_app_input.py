@@ -51,7 +51,7 @@ def _stand_ins() -> list[str]:
         added: list = []                       # what app.py wraps itself in
 
         def __init__(self, *args, **kwargs):
-            pass
+            self.state = types.SimpleNamespace()  # as FastAPI's own: app.py marks which app answers in the DGO's language
 
         def _route(self, *args, **kwargs):
             return lambda fn: fn

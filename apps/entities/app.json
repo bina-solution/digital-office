@@ -3,7 +3,7 @@
   "title": { "he": "ישויות", "en": "Entities" },
   "summary": {
     "he": "כל מי שהעסק עובד איתו — אנשים וארגונים — במקום אחד, ולכל אחד התפקידים שלו: לקוח, ספק, חברה, איש מכירות, איש קשר. המסמכים וכל הלשכה לוקחים אותם מכאן",
-    "en": "Everyone the business works with — people and organizations — in one place, each with its roles: customer, supplier, company, salesperson, contact. Documents and the whole office take them from here"
+    "en": "Everyone the business works with — people and organizations — in one place, each with its roles: customer, supplier, company, salesperson, contact. Documents and the whole DGO take them from here"
   },
   "layer": 3,
   "people": "admins",
@@ -95,5 +95,9 @@
     "note": "The people and organizations the business works with, their roles, relations, where each import came from, and the audit of every change — one SQLite file, entities.db. An entity is archived, never deleted: an issued document may name it."
   },
   "cli": { "alias": "entities", "fallback": "cli" },
-  "agent": { "context": "AGENT.md", "order": 5 }
+  "agent": { "context": "AGENT.md", "order": 5 },
+  "contributes": {
+    "volumes": { "search": ["./apps/entities/search.json:/sources/entities.json:ro"] },
+    "env": { "search": { "SEARCH_TOKEN_ENTITIES": "${ENTITIES_API_TOKEN:-}" } }
+  }
 }

@@ -35,7 +35,7 @@ going faster.
 ```bash
 GET  http://kadima:9001/api/state      # every figure the page draws
 POST http://kadima:9001/api/preset     # {"preset": "off|low|normal|full|max"}
-POST http://kadima:9001/api/plan       # {"open_items": 2958, "hours_allowed": 36, "cycle_min": 16}
+POST http://kadima:9001/api/plan       # {"open_items": 100, "hours_allowed": 36, "cycle_min": 16}
 POST http://kadima:9001/api/limits     # {"items_per_hour": 6, "cpu_share": 0.9, "mem_gb": 3,
                                        #  "daily": [{"service": "...", "limit": 120, "unit": "...", "used": 0}]}
 POST http://kadima:9001/api/ingest     # {"items": 1, "ref": "DGO-3024", "minutes": 16}

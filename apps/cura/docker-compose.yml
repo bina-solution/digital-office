@@ -1,0 +1,102 @@
+# cura — UltiMaker Cura in the office: its screen, and its engine for agents.
+#
+# cura      the real desktop app, streamed to the browser by linuxserver's image (Selkies, HTTP on :3000; the same
+#           stream is on :3001 with a certificate of its own, which nothing here uses — the edge has the office's).
+#           A person slices from the console on a computer or a phone. It sleeps after two quiet hours (on_demand).
+# cura-api  the engine without the window (server/): an STL in, the G-code out, with the printer a person set up on
+#           the screen. The same image, so there is one Cura and nothing to build; a service of its own, because the
+#           screen sleeps and an agent's slice must not depend on it. It is on the office's network only, and it
+#           reads the profile and never writes it.
+#
+# The profile (printers, materials, quality, start/end G-code) is Cura's own settings: data/cura/config, /config in
+# both. It was the volume cura_config, moved once by `dgo run` (DGO-4331).
+services:
+  cura:
+    image: lscr.io/linuxserver/cura:5.14.1
+    container_name: cura-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: cura
+    restart: unless-stopped
+    environment:
+      - PUID=${CURA_PUID:-1000}
+      - PGID=${CURA_PGID:-1000}
+      - TZ=${TZ:-UTC}
+      # Who may frame the stream: the console, at its two addresses (the tile's window is on a host of its own, so
+      # Selkies' default 'self' is never the console — the window stayed empty). A linked office's console that shows
+      # the tile is added per office in .env, the whole value in DOUBLE quotes (bina-claude's compose says why).
+      - SELKIES_FRAME_ANCESTORS=${CURA_FRAME_ANCESTORS:-'self',http://console.localhost,https://console.${DEPLOYMENT_DOMAIN:-localhost}}
+    volumes:
+      - ../../data/cura/config:/config
+    # Chromium-class streaming wants shared memory; the default 64 MB stalls the stream.
+    shm_size: "1gb"
+    networks:
+      - traefik-network
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 3G
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 120s
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+  cura-api:
+    image: lscr.io/linuxserver/cura:5.14.1      # cura's own tag, always: the profile and the engine are one version
+    container_name: cura-api-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: cura-api
+    restart: unless-stopped
+    # not the image's /init: no desktop here, only the python3 it ships and the standard library
+    entrypoint: ["python3", "-u", "/app/server.py"]
+    init: true
+    read_only: true
+    # root with one right, whoever a file belongs to: Cura writes the profile 0600 as its own user (mounted read-only),
+    # and data/cura/jobs is the folder of whoever ran dgo, or root's where docker made it
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=64m
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - CURA_KEEP_JOBS=${CURA_KEEP_JOBS:-50}
+      # the event stream (flow.v1) rides the office redis: `dgo:flow:cura`
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - TZ=${TZ:-UTC}
+    volumes:
+      - ./server:/app:ro
+      - ../../data/cura/config:/config:ro
+      - ../../data/cura/jobs:/jobs
+      # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    networks:
+      - traefik-network
+    # The CPU budget (gate G65) gave a slice a quarter of a core on the Dell: a 60 mm model of 29,000 triangles took
+    # 61 s, and a slice is stopped at 15 minutes. A cap, not a reservation: between slices it costs nothing.
+    x-cpu-floor: ${CURA_API_CPU_FLOOR:-1}
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 1536M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

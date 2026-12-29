@@ -6,7 +6,9 @@
 # for a machine that is not here». This script removes that single point: with Docker alone, on any Linux
 # machine (this office's own HP included), it produces what android-app.yml produces — `libdgo.so` and
 # `libforward-auth.so` for the phone, the office root the core reads where there is no checkout, and a
-# debug-signed APK — from the code in THIS checkout, with no GitHub, no token and no runner.
+# debug-signed APK — from the code in THIS checkout, with no GitHub, no token and no runner. With them goes the
+# Python engine (native/engine-python.sh), which the NDK links: DGO_ANDROID_NDK names one that is already here, and
+# without it the cached SDK takes its own, once (about 2 GB).
 #
 # What it does NOT do, by design: the office's machine (QEMU + the guest image) is built by
 # android-engine.yml from Termux's recipe under our package name, and is not here. An APK from this script
@@ -17,14 +19,14 @@
 #   ./packaging/android/build-local.sh                       # arm64 (a phone), core only
 #   ./packaging/android/build-local.sh --abi x86_64          # an emulator on an x86_64 host
 #   ./packaging/android/build-local.sh --door https://…      # the business's door, compiled in (DGO-1332)
-#   ./packaging/android/build-local.sh --apps catalog        # the root lists every app of the catalog (default: core)
+#   ./packaging/android/build-local.sh --apps catalog        # the root holds every app's whole manifest (default: core)
 #   ./packaging/android/build-local.sh --debuggable          # an APK a debugger and `run-as` may open (default: not)
 #   ./packaging/android/build-local.sh --check               # …and prove the office root answers, first
 #   ./packaging/android/build-local.sh --clean               # drop the cached SDK/gradle and start over
 #
 # Everything cacheable lands in ci-artifacts/android (git-ignored): the SDK, Gradle, the Gradle home and the
 # one debug key — a second run is minutes, not a download. Nothing in the checkout is written except the
-# build's own ignored paths (app/build, jniLibs, assets/office-root.zip), and what it leaves is the caller's
+# build's own ignored paths (app/build, jniLibs, assets/{office-root,python}.zip), and what it leaves is the caller's
 # own: the containers run as this user, never as root (root-owned sources cost three sessions already).
 #
 # The debug key: DGO_ANDROID_DEBUG_KEYSTORE_FILE (the same variable android-app.yml's build reads) or the
@@ -46,8 +48,8 @@ abi=arm64-v8a
 door="${DGO_PHONE_DOOR:-}"
 version=""
 # Which manifests the APK's office root carries (office-root.sh DGO_ROOT_APPS). This build carries no machine,
-# so nothing but the core can run in it: `core` is its shape (DGO-3686). `--apps catalog` is the old one, every
-# app of the catalog — 99 offers on a phone that could run none of them.
+# so nothing but the core can run in it: `core` is its shape (DGO-3686) — the others are named, never offered. `--apps
+# catalog` is the old one, every app of the catalog — 99 offers on a phone that could run none of them.
 apps=core
 debuggable=0
 code=""
@@ -75,7 +77,7 @@ while [ $# -gt 0 ]; do
     --debuggable) debuggable=1 ;;
     --check) check=1 ;;
     --clean) clean=1 ;;
-    -h|--help) sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
   shift
@@ -90,7 +92,7 @@ docker info >/dev/null 2>&1 || die "the docker engine does not answer"
 
 # ── room, before anything big is pulled (this disk is shared with every container of the office) ──────
 avail_gb="$(df -Pk "${repo}" | awk 'NR==2 {print int($4/1024/1024)}')"
-[ "${avail_gb}" -ge 6 ] || die "${avail_gb} GB free where the checkout lives: the toolchain and the build need 6"
+[ "${avail_gb}" -ge 6 ] || die "${avail_gb} GB free where the checkout lives: the toolchain, the NDK and the build need 6"
 
 if [ "${clean}" = 1 ]; then
   say "clean: dropping ${cache}"
@@ -124,6 +126,7 @@ run_tc() {
     -e DGO_ANDROID_DEBUG_KEYSTORE_FILE="${DGO_ANDROID_DEBUG_KEYSTORE_FILE:-${cache}/debug.keystore}" \
     -e DGO_MACHINE_URL="${DGO_MACHINE_URL:-}" -e DGO_MACHINE_MANIFEST="${DGO_MACHINE_MANIFEST:-}" \
     -v "${repo}:${repo}" -v "${cache}:${cache}" -w "${repo}/packaging/android" \
+    ${DGO_ANDROID_NDK:+-e DGO_ANDROID_NDK="${DGO_ANDROID_NDK}" -v "${DGO_ANDROID_NDK}:${DGO_ANDROID_NDK}:ro"} \
     "${image}" "$@"
 }
 gradle="${cache}/gradle/gradle-${gradle_version}/bin/gradle"
@@ -200,6 +203,9 @@ run_go "${repo}/packaging/dgo" "CGO_ENABLED=0 GOOS=${goos} GOARCH=${goarch} go b
   || die "dgo did not build for android/${goarch}"
 run_go "${repo}/platform-base/forward-auth" "CGO_ENABLED=0 GOOS=${goos} GOARCH=${goarch} go build -trimpath -buildvcs=false \
   -ldflags '-s -w' -o '${lib}/libforward-auth.so' ." || die "forward-auth did not build for android/${goarch}"
+say "the Python engine for ${abi}: the office's own Python apps run on the phone with no container"
+run_tc env DGO_ENGINE_CACHE="${cache}/engines" "${here}/native/engine-python.sh" \
+  "${here}/app/src/main/jniLibs" "${here}/app/src/main/assets/python.zip" "${abi}" || die "the Python engine was not made (above)"
 ls -la "${lib}"
 
 # ── the office root: what the core reads where there is no checkout ──────────────────────────────────
@@ -211,7 +217,7 @@ root="$(mktemp -d)"; trap 'rm -rf "${root}"' EXIT
 # THIS office — the check below then answered installed=true for a phone's root (measured 2026-11-06;
 # android-app.yml builds it in $RUNNER_TEMP for the same reason, without the note).
 cp "${cache}/bin/dgo" "${root}/dgo"
-DGO="${root}/dgo" DGO_ROOT_APPS="${apps}" bash "${here}/native/office-root.sh" "${root}/office-root" \
+DGO="${root}/dgo" DGO_ROOT_APPS="${apps}" DGO_ROOT_ENGINES="--python libpython-engine.so" bash "${here}/native/office-root.sh" "${root}/office-root" \
   || die "the office root was refused (above)"
 mkdir -p "${here}/app/src/main/assets"   # gradle's asset root: absent in a fresh checkout (it is built)
 python3 - "${root}/office-root" "${here}/app/src/main/assets/office-root.zip" <<'PY' \
@@ -284,7 +290,8 @@ python3 - "${apk}" "${abi}" <<'PY' || die "the APK is missing its own parts"
 import sys, zipfile
 apk, abi = sys.argv[1], sys.argv[2]
 names = set(zipfile.ZipFile(apk).namelist())
-want = [f"lib/{abi}/libdgo.so", f"lib/{abi}/libforward-auth.so", "assets/office-root.zip"]
+want = [f"lib/{abi}/libdgo.so", f"lib/{abi}/libforward-auth.so", "assets/office-root.zip",
+        f"lib/{abi}/libpython-engine.so", f"lib/{abi}/libpython3.14.so", "assets/python.zip"]
 missing = [w for w in want if w not in names]
 print("APK parts:", ", ".join(w for w in want if w in names))
 sys.exit(1 if missing else 0)

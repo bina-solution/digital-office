@@ -5,7 +5,7 @@ description: "hear «שמע»: Hebrew and English transcription on the office's 
 
 ## What it is
 
-«Hear» (`hear`, «שמע») is the office's ears: it turns speech into text. Every other app of the office hears through it: [Video meetings](/en/apps/meet) sends it each recording, the office's group sends it each voice note, and «Bina»'s microphone sends it what you dictate. It was part of [API Tools](/en/apps/apitools) until December 2026, and is an app of its own since.
+«Hear» (`hear`, «שמע») is the office's ears: it turns speech into text. Every other app of the office hears through it: [Video meetings](/en/apps/meet) sends it each recording, the office's group sends it each voice note, and «Azaria»'s microphone sends it what you dictate. It was part of [API Tools](/en/apps/apitools) until December 2026, and is an app of its own since.
 
 It is not on in a new install. It comes on with [Video meetings](/en/apps/meet), which needs it, or when you turn it on.
 
@@ -29,7 +29,7 @@ Transcription runs on the office's computer, with no account and no key. The fir
 - **The measured speed** on a computer with 2 cores and no graphics card: dense speech took about a third of its length (0.29 to 0.35). A 30-second voice note took 20 to 40 seconds. The measurement was taken before the service was limited to one core, so today it may be slower.
 - **One job at a time,** and a queue of 8. When the queue is full, the answer is «try again later».
 - **The model leaves memory** after 5 minutes with no work. The next job waits 10 to 16 seconds while it loads.
-- **Dictation:** the microphone button in «Bina» sends 30-second segments. The text grows every 30 to 60 seconds, not at once.
+- **Dictation:** the microphone button in «Azaria» sends 30-second segments. The text grows every 30 to 60 seconds, not at once.
 
 ## From the command line
 

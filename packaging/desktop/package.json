@@ -11,7 +11,7 @@
   "desktopName": "dgo-desktop.desktop",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/offices.test.mjs test/icons.test.mjs test/styles.test.mjs test/local.test.mjs test/localkey.test.mjs test/place.test.mjs test/strip.test.mjs test/site-names.test.mjs test/shell.test.mjs test/installer.test.mjs",
+    "test": "node --test test/offices.test.mjs test/assist.test.mjs test/icons.test.mjs test/styles.test.mjs test/local.test.mjs test/localkey.test.mjs test/place.test.mjs test/strip.test.mjs test/site-names.test.mjs test/shell.test.mjs test/installer.test.mjs",
     "dist": "electron-builder --publish never"
   },
   "devDependencies": {

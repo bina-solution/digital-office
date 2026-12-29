@@ -28,3 +28,15 @@ export function tileName(file) {
 export function desktopContainer(env = process.env) {
   return env.BINA_CLAUDE_DESKTOP_CONTAINER || `${APP_ID}-desktop-${env.DEPLOYMENT_NAME || "bina-deployment"}`;
 }
+
+// One of the two, in the DGO's language (DGO-3313): `active` of the compiled locale.json, Hebrew when it is not there.
+const LOCALE = path.join(OFFICE, ".generated", "registry", "locale.json");
+let locale = { at: 0, en: false };
+export function L(he, en) {
+  if (Date.now() - locale.at > 30000) {
+    let doc = {};
+    try { doc = JSON.parse(fs.readFileSync(LOCALE, "utf8")); } catch { /* not compiled yet */ }
+    locale = { at: Date.now(), en: (doc.active || doc.default) === "en" };
+  }
+  return locale.en ? en : he;
+}

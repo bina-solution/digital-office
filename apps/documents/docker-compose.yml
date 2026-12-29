@@ -14,10 +14,12 @@ services:
     working_dir: /app
     command: ["python", "-u", "server.py"]
     environment:
-      # the office's binding: which providers it reads (local = the ledger, indox = INDOX, drive = «קבצים»). A provider
+      # the office's binding: which providers it reads (local = the ledger, indox = INDOX, drive = «קבצים»,
+      # morning = the business's account at morning, through docs-morning-api-client). A provider
       # that is not installed here answers «לא ענה» for ITS part of the list; the others keep working.
       DOCUMENTS_PROVIDERS: ${DOCUMENTS_PROVIDERS:-local,indox,drive}
       DOCUMENTS_LEDGER_URL: ${DOCUMENTS_LEDGER_URL:-http://apitools:8080}
+      DOCUMENTS_MORNING_URL: ${DOCUMENTS_MORNING_URL:-http://docs-morning-api-client:8965}
       # «קבצים» (DGO-2029, «כל המסמכים במסמכים»): the folders read for the office's documents, comma-separated
       DOCUMENTS_DRIVE_URL: ${DOCUMENTS_DRIVE_URL:-http://drive:8975}
       DOCUMENTS_DRIVE_ROOTS: ${DOCUMENTS_DRIVE_ROOTS:-/מסמכים,/לקוחות,/מחקרים}

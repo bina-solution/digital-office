@@ -1,0 +1,7 @@
+{
+  "checks": [
+    {"run": "adapter/test_server.py", "he": "הודעות מסלאק נקראות ונשלחות"},
+    {"run": "test_signin_browser.sh", "he": "הכניסה לסלאק חוזרת ללשכה"},
+    {"run": "tools/test_cli.py", "he": "סלאק עובד גם משורת הפקודה"}
+  ]
+}

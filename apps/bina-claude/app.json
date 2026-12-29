@@ -13,7 +13,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "יישום Claude Desktop הרשמי בתוך הלשכה, בכניסה אחת לכל מופע — מסך בקונסול, ו-CLI, API וזרימה על אותה כניסה. מופע נוסף = חשבון Claude נוסף",
-    "en": "The official Claude Desktop app inside the office, with ONE sign-in per instance — its screen in the console, and the CLI, the API and the flow on that same sign-in. Another instance is another Claude account"
+    "en": "The official Claude Desktop app inside the DGO, with ONE sign-in per instance — its screen in the console, and the CLI, the API and the flow on that same sign-in. Another instance is another Claude account"
   },
   "agent_api_service": "bina-claude",
   "wraps": {
@@ -26,6 +26,10 @@
                   "why": "new, send, cancel, model and mode go through the tree by name (desktop/tree, behind agent.v1); list, show, follow and log read the files; health and doctor read the office"},
       "wake-cut": {"via": ["entry", "atspi", "files"], "hot": false,
                    "why": "one message to each session the usage limit cut, through the adapter: the same hand as session send, off a person's path"},
+      "stopped": {"via": ["files", "office"], "hot": false,
+                  "why": "the sessions that stopped mid-work, every account's: the app's records and transcripts read as files; the signed-in account's state and the line on each item through the office (DGO-3646)"},
+      "resume": {"via": ["entry", "atspi", "files"], "hot": false,
+                 "why": "a new session from a stopped one's transcript, through the adapter: the same hand as session new (DGO-3646)"},
       "after-recreate": {"via": ["entry", "atspi", "files", "office"], "hot": false,
                          "why": "one message to each session a recreate cut, through dgo agent: the same hand as session send"},
       "screen": {"via": ["pixels"], "hot": false,

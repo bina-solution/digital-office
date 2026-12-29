@@ -1,0 +1,8 @@
+{
+  "checks": [
+    {"run": "test_engine.py", "he": "גוגל דרייב עובד כמו כל כונן ב«קבצים»"},
+    {"run": "test_google_paths.py", "he": "תיקיות של גוגל נפתחות בנתיב הנכון"},
+    {"run": "test_op_list_pages.py", "he": "תיקייה גדולה מוצגת במלואה"},
+    {"run": "test_token_reread.py", "he": "החיבור לגוגל מתחדש לבד"}
+  ]
+}

@@ -143,6 +143,15 @@ def main() -> int:
             if not m.get("not_here"):
                 check(False, f"{m['id']}: a research entry says why it does not run here")
     check(not [f for f in FAIL], "every entry has its fields, pins and reasons")
+
+    # ── the same words in English: an English DGO shows no Hebrew (DGO-3313)
+    heb = re.compile(r"[\u0590-\u05FF]")
+    served = {m["id"]: m for m in eng.catalog_entries()}
+    missing = [f"{m['id']}.{k}" for m in models for k in ("name", "by", "licence", "verdict", "not_here")
+               if heb.search(m.get(k) or "") and not served[m["id"]]["en"].get(k)]
+    check(not missing, f"every Hebrew word of an entry has its English beside it {missing}")
+    left = [i for i in data["en"] if i != "about" and (i not in served or heb.search(json.dumps(data["en"][i], ensure_ascii=False)))]
+    check(not left, f"the English is of entries that exist, and holds no Hebrew {left}")
     best = next(m for m in models if m["id"] == "ivrit-zipformer")
     check(best["size_mb"] < 100 and best["streaming"] and "live_he" in best["default_for"],
           "the small Hebrew model (ivrit.ai's zipformer): under 100 MB, streaming, the default live Hebrew model")

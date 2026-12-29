@@ -63,10 +63,12 @@ Read routes answer JSON; `GET …/events` and `GET /v1/watch` answer `text/event
 ### Events (the vocabulary a terminal renders)
 
 `turn.start` · `turn.end {reason}` · `step.start` · `step.end` · `user {text, source}` ·
-`inbox {text}` (a steer arrived) · `reasoning {text}` · `assistant {text}` · `delta {kind: text|reasoning|tool, text}`
+`inbox {text}` (a steer arrived) · `reasoning {text}` · `assistant {text, update?}` · `delta {kind: text|reasoning|tool, text}`
 (live tokens, before the durable message) · `attempt.start` · `attempt.finish {reason, message}` ·
 `tool.call {id, name, args}` · `tool.result {id, ok, text}` · `retry {reason}` · `retry.start {attempt}` ·
 `approval.asked` · `approval.decided` · `goal {goal}` · `title {title}` · `error {code, message}` · `end`.
+`update: true` marks the model's line to the person between commands (DGO-4537). The current Claude models return it
+inside a `thinking` block; a provider that gives it as `reasoning` hides it, and the turn looks silent.
 Every event carries `seq`, `at`, `turn`, `step` when the harness knows them. `?raw=1` passes the
 harness's own events through untouched, for debugging a provider.
 

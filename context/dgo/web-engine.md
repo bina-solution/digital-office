@@ -1,9 +1,10 @@
 # The web engine — a slow, human-gated web UI as a backend
 
-**Where it lives:** `apps/domains/webengine.py` (cache + jobs + change feed), `apps/domains/browser_session.py`
-(the office browser over MCP), `apps/domains/portal.py` (per-provider script + reader).
-**Status:** in production use by `apps/domains` since 2026-09-25, driving the Internic registrar panel
-end to end. Written to be lifted into any app whose backend is *somebody else's web page*.
+**Where it lives:** `apps/domains/webengine.py` (cache + jobs + change feed), and, since the InterNIC code moved to
+its own provider app, `apps/domain-internic/browser_session.py` (the office browser over MCP) and
+`apps/domain-internic/portal.py` (per-provider script + reader).
+**Status:** in production use by `apps/domain-internic` (first by `apps/domains`, since 2026-09-25), driving the
+Internic registrar panel end to end. Written to be lifted into any app whose backend is *somebody else's web page*.
 
 ## The problem, stated once
 

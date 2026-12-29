@@ -1,10 +1,13 @@
 """The office's hourly progress measure (DGO-3113): an hour is judged by counts, the first target missed is the ONE
 correction, and the next hour says whether it was applied. No Plane, no git: the judgement only."""
+import contextlib
 import datetime as dt
 import importlib.util
+import io
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 
 os.environ.pop("DGO_PROGRESS_CLOSED", None)
@@ -182,7 +185,7 @@ def test_the_dgos_language_is_read_from_the_compiled_locale_and_is_hebrew_withou
 def test_an_empty_proof_never_takes_the_next_paragraph_and_a_proof_stops_at_the_trailers():
     assert p.trailer("x\n\nProof:\n\nCloses: DGO-1\n") == ([], "")
     assert p.trailer("x\n\nProof: \n\nCloses: DGO-1\nCo-Authored-By: a <b>") == ([], "")
-    assert p.trailer("x\r\n\r\nProof: 17 tests pass\r\nCloses: DGO-1\r\nCo-Authored-By: C <person89@example.com>\r\n") == \
+    assert p.trailer("x\r\n\r\nProof: 17 tests pass\r\nCloses: DGO-1\r\nCo-Authored-By: C <person94@example.com>\r\n") == \
         (["DGO-1"], "17 tests pass"), "CRLF, and the proof written inside the trailer block"
 
 
@@ -453,6 +456,232 @@ def test_a_commit_is_read_when_it_arrived_on_the_branch_not_by_its_own_date():
         finally:
             p.ROOT = saved
     assert got == ["made on the dell"], got
+
+
+def _board(script: str) -> tuple:
+    """`board()` with a stand-in `dgo` that runs <script> → (what it answered, what it passed to this unit's log)."""
+    saved, said = p.ROOT, io.StringIO()
+    with tempfile.TemporaryDirectory() as d:
+        dgo = Path(d) / "dgo"
+        dgo.write_text(f"#!/bin/sh\n{script}\n")
+        dgo.chmod(0o755)
+        try:
+            p.ROOT = Path(d)
+            with contextlib.redirect_stderr(said):
+                why = p.board()
+        finally:
+            p.ROOT = saved
+    return why, said.getvalue()
+
+
+def test_the_board_of_azaria_kept_its_reading_or_the_hour_says_why_not():
+    assert _board('test "$*" = "azaria board --record"') == ("", "")
+    assert _board("echo 'board: a: KeyError' >&2") == ("", "board: a: KeyError\n")      # said aside, and still kept
+    assert _board("echo one >&2; echo 'board: no rows' >&2; exit 2") == ("board: no rows", "one\nboard: no rows\n")
+    assert _board("exit 3") == ("exit 3", "")
+
+
+def test_the_ci_history_is_pulled_only_where_it_was_ever_pulled():
+    asked, was = [], (p.verb, p.ROOT)
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            p.verb, p.ROOT = (lambda words, seconds: asked.append(words) or "no git app"), Path(d)
+            assert p.ci_history() == "" and asked == []                     # a client's office: nothing is started
+            (Path(d) / "data/ci").mkdir(parents=True)
+            (Path(d) / "data/ci/pulled.json").write_text("{}")
+            p.BEGAN = p.time.monotonic()
+            assert p.ci_history() == "no git app" and asked == [["ci", "pull"]]
+            p.BEGAN -= p.HOUR_S                                             # a slow hour: the unit would end it midway
+            assert "next hour" in p.ci_history() and len(asked) == 1
+        finally:
+            (p.verb, p.ROOT), p.BEGAN = was, p.time.monotonic()
+
+
+def test_a_board_that_does_not_answer_is_ended_with_everything_it_started():
+    saved = p.BOARD_S
+    with tempfile.TemporaryDirectory() as d:
+        kept = Path(d) / "kept"
+        try:
+            p.BOARD_S = 1
+            why, _ = _board(f"(sleep 3; touch {kept}) & wait")
+        finally:
+            p.BOARD_S = saved
+        time.sleep(3.5)
+        assert why == "no answer in 1 s", why
+        assert not kept.exists(), "a reader the hour gave up on went on, and kept its reading"
+
+
+def pace_world(branch="hp-dgo", floor_env="", hashes=(), rc=0, posts_ok=(True, True)):
+    """pace()/tell_pace() with git, docker and the office's .env replaced: returns (calls, posted, restore)."""
+    calls, posted = [], []
+    saved = (p.subprocess.run, p.env_file, p.deployment, os.environ.get("DGO_BRANCH"),
+             os.environ.get("DGO_PROGRESS_PACE_FLOOR"))
+    os.environ["DGO_BRANCH"] = branch
+    os.environ.pop("DGO_PROGRESS_PACE_FLOOR", None)
+
+    def run(argv, **kw):
+        calls.append(argv)
+        if argv[0] == "git":
+            return p.subprocess.CompletedProcess(argv, rc, "\n".join(hashes) + "\n", "")
+        posted.append((argv[3], json.loads(kw["input"])))       # docker exec -i <container> …
+        ok = posts_ok[0] if argv[3].startswith("notifications-") else posts_ok[1]
+        return p.subprocess.CompletedProcess(argv, 0 if ok else 1, "", "")
+    p.subprocess.run = run
+    p.env_file = lambda key, default=None: floor_env if key == "DGO_PROGRESS_PACE_FLOOR" else default
+    p.deployment = lambda: "hp"
+
+    def restore():
+        p.subprocess.run, p.env_file, p.deployment = saved[:3]
+        for k, v in (("DGO_BRANCH", saved[3]), ("DGO_PROGRESS_PACE_FLOOR", saved[4])):
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    return calls, posted, restore
+
+
+NOW = dt.datetime(2026, 12, 17, 19, 2, tzinfo=dt.timezone.utc)
+
+
+def test_the_pace_is_the_offices_own_line_against_its_floor():
+    # 12-17 16:00–19:00Z on hp-dgo, as the item measured it: 0 + 6 + 0 = 6 commits in three hours
+    calls, _, restore = pace_world(hashes=[f"{i:040x}" for i in range(6)])
+    try:
+        m = p.pace(NOW)
+    finally:
+        restore()
+    git = calls[0]
+    assert "--first-parent" in git and "--no-merges" in git and "refs/heads/hp-dgo" in git, git
+    assert m == {"pace_branch": "hp-dgo", "pace_hours": 3.0, "pace_floor": 5.0, "pace_git": True, "pace_commits": 6,
+                 "pace_rate": 2.0, "pace_low": True, "pace_back": False}, m
+    line = p.line({**GOOD, **m}, p.judge(GOOD, PREV, 19), PREV, NOW)
+    assert "pace on hp-dgo 6 in 3 h (2/h, floor 5/h) BELOW THE FLOOR" in line, line
+    calls, _, restore = pace_world(hashes=[f"{i:040x}" for i in range(15)])     # 13:00–16:00Z had 49; 15 is the floor
+    try:
+        m = p.pace(NOW)
+        assert m["pace_low"] is False and m["pace_back"] is False                 # at the floor: not low, not yet back
+    finally:
+        restore()
+
+
+def test_an_office_with_no_floor_is_never_judged_and_its_env_sets_one():
+    calls, _, restore = pace_world(branch="vps1-dgo")
+    try:
+        m = p.pace(NOW)
+    finally:
+        restore()
+    assert calls == [] and "pace_git" not in m and m["pace_floor"] == 0.0
+    assert "pace" not in p.line({**GOOD, **m}, p.judge(GOOD, PREV, 19), PREV, NOW)
+    _, _, restore = pace_world(branch="vps1-dgo", floor_env="1", hashes=["a" * 40])
+    try:
+        assert p.pace(NOW)["pace_low"] is True                                    # 1 commit < 1/h × 3 h
+    finally:
+        restore()
+    calls, _, restore = pace_world(floor_env="0")                                 # 0 turns the HP's off
+    try:
+        assert "pace_git" not in p.pace(NOW) and calls == []
+    finally:
+        restore()
+
+
+def test_a_silent_git_is_said_and_leaves_the_boards_row_as_it_was():
+    _, posted, restore = pace_world(rc=128)
+    try:
+        m = p.pace(NOW)
+        assert m["pace_git"] is False and "pace_low" not in m
+        assert p.tell_pace(m, True) == {"pace_open": True} and p.tell_pace(m, False) == {"pace_open": False}
+    finally:
+        restore()
+    assert posted == []
+    assert "git did not answer — not judged" in p.line({**GOOD, **m}, p.judge(GOOD, PREV, 19), PREV, NOW)
+
+
+def test_a_low_hour_rings_one_row_and_the_first_hour_above_closes_it():
+    low = {"pace_branch": "hp-dgo", "pace_hours": 3.0, "pace_floor": 5.0, "pace_git": True, "pace_commits": 6,
+           "pace_rate": 2.0, "pace_low": True}
+    up = {**low, "pace_commits": 20, "pace_rate": 6.67, "pace_low": False, "pace_back": True}
+    between = {**low, "pace_commits": 16, "pace_rate": 5.33, "pace_low": False, "pace_back": False}
+    _, posted, restore = pace_world()
+    try:
+        assert p.tell_pace(low, False) == {"pace_open": True, "pace_told": True}
+        assert p.tell_pace(low, True) == {"pace_open": True, "pace_told": True}   # refreshed, the same row
+        assert p.tell_pace(between, True) == {"pace_open": True}                  # 16 → 14 → 16 is one fall, not two
+        assert p.tell_pace(up, True) == {"pace_open": False, "pace_told": True}
+        assert p.tell_pace(up, False) == {"pace_open": False}                     # nothing open: nothing said
+    finally:
+        restore()
+    assert [c for c, _ in posted] == ["notifications-hp"] * 3
+    down, again, back = (n for _, n in posted)
+    assert down["level"] == "error" and down["source"] == "progress" and down["source_id"] == "pace:hp-dgo"
+    assert "6 קומיטים ב-hp-dgo" in down["body"] and "6 commits on hp-dgo" in down["body_en"], down
+    assert "count" not in down["meta"]                     # the board's recurrence key: a refresh never re-rings it
+    assert again["source_id"] == back["source_id"] == "pace:hp-dgo"
+    assert back["level"] == "info" and back["meta"]["state"] == "resolved"
+
+
+def test_no_board_here_goes_through_the_relay_and_a_close_nobody_took_stays_open():
+    low = {"pace_branch": "dell-dgo", "pace_hours": 3.0, "pace_floor": 5.0, "pace_git": True, "pace_commits": 0,
+           "pace_rate": 0.0, "pace_low": True}
+    _, posted, restore = pace_world(posts_ok=(False, True))
+    try:
+        assert p.tell_pace(low, False)["pace_open"] is True
+    finally:
+        restore()
+    assert [c for c, _ in posted] == ["notifications-hp", "notify-relay-hp"]
+    _, posted, restore = pace_world(posts_ok=(False, False))
+    try:
+        assert p.tell_pace(low, False) == {"pace_open": False, "pace_told": False}   # never told: nothing to close
+        assert p.tell_pace({**low, "pace_low": False, "pace_back": True}, True) == {"pace_open": True, "pace_told": False}
+    finally:
+        restore()
+
+
+def test_a_floor_turned_off_while_its_row_is_open_closes_the_row():
+    off = {"pace_branch": "hp-dgo", "pace_hours": 3.0, "pace_floor": 0.0}
+    _, posted, restore = pace_world()
+    try:
+        assert p.tell_pace(off, False) == {"pace_open": False}
+        assert p.tell_pace(off, True) == {"pace_open": False, "pace_told": True}
+    finally:
+        restore()
+    assert len(posted) == 1 and posted[0][1]["source_id"] == "pace:hp-dgo"
+    assert posted[0][1]["meta"]["state"] == "resolved" and posted[0][1]["level"] == "info"
+
+
+def test_inside_shabbat_nothing_rings_and_the_first_hour_after_it_rings_once():
+    # this week's Shabbat by the office's own clock (12-18 → 12-19): the hourly :02 ticks inside it, and the first after
+    start, end = p.clock.window(dt.datetime(2026, 12, 18, 10, 0, tzinfo=dt.timezone.utc))[:2]
+    before = start - dt.timedelta(minutes=1)
+    inside = [start + dt.timedelta(hours=k) for k in range(0, 25) if start + dt.timedelta(hours=k) < end]
+    after = (end + dt.timedelta(hours=1)).replace(minute=2)
+    assert len(inside) >= 24 and not p.shabbat_quiet(before) and not p.shabbat_quiet(end) and not p.shabbat_quiet(after)
+    assert all(p.shabbat_quiet(t) for t in inside)
+    low = {"pace_branch": "hp-dgo", "pace_hours": 3.0, "pace_floor": 5.0, "pace_git": True, "pace_commits": 6,
+           "pace_rate": 2.0, "pace_low": True}
+    up = {**low, "pace_commits": 20, "pace_rate": 6.67, "pace_low": False, "pace_back": True}
+    _, posted, restore = pace_world()
+    try:
+        # a fall that starts inside Shabbat: every hour of it held, nothing on the board, nothing open
+        past = []
+        for t in inside:
+            m = dict(low)
+            assert "held for Shabbat" in p.record_pace(m, past, t)
+            past.append(m)
+        assert posted == [] and m == {**low, "pace_open": False, "pace_held": True}
+        # a row rung before Shabbat stays open and is neither refreshed (it would ring again) nor closed (a silent
+        # replace still reaches the phone) inside it
+        assert p.tell_pace(low, True, quiet=True) == {"pace_open": True, "pace_held": True}
+        assert p.tell_pace(up, True, quiet=True) == {"pace_open": True, "pace_held": True}
+        assert p.tell_pace({"pace_branch": "hp-dgo", "pace_floor": 0.0}, True, quiet=True) == \
+            {"pace_open": True, "pace_held": True}
+        assert posted == []
+        # the first hour after Shabbat, still low: ONE row at `error`, which rings; the next hour is its refresh
+        m = dict(low)
+        assert p.record_pace(m, past, after) == " / the board was told"
+        assert m["pace_open"] is True and "pace_held" not in m
+        assert [(c, n["level"], n["source_id"]) for c, n in posted] == [("notifications-hp", "error", "pace:hp-dgo")]
+        m2 = dict(up)
+        p.record_pace(m2, past + [m], after + dt.timedelta(hours=1))
+        assert m2["pace_open"] is False and posted[-1][1]["meta"]["state"] == "resolved"
+    finally:
+        restore()
 
 
 if __name__ == "__main__":

@@ -14,10 +14,12 @@ of it runs, what each run cost, and how much of that time was spent on nothing.
                                       and the seconds it ran again on a tree it had already passed on
     ci.py waste [--days N] [--json]   the minutes spent on nothing, each kind measured on its own (see waste())
     ci.py recent [--n N] [--json]     the last runs that ran, each with its jobs, as the screen draws them
+    ci.py report [--json]             data/ci/report.json, everything the screen draws (pull writes it too) — the
+                                      screen's container reads only this file
 
 READ, NEVER DECIDED HERE. Every list is read from the thing that holds it, never written down a second time: the gates
 from scripts/refactor/run-gates.py (discover_all, unwired_gates, table_numbers) and scripts/ci/gates.sh --list, G72's
-tests from plane-tests-lint.py's own discover(), the folders no app's suite reads from packaging/dgo/internal/ci's
+tests from plane-tests-lint.py's own discover(), the folders no app's suite reads from apps/ci/core's
 `Inert`. A list that cannot be read is said as unknown, never guessed. Until those files move into this app (the plan,
 ci-artifacts/dgo-3855), this app reads them where they are.
 
@@ -111,8 +113,8 @@ def gates_lane(flag: str) -> list[str] | None:
 
 
 def inert_folders() -> list[str] | None:
-    """packaging/dgo/internal/ci's `Inert` (the folders no app's suite reads), or None."""
-    src = REPO / "packaging" / "dgo" / "internal" / "ci" / "affected.go"
+    """apps/ci/core's `Inert` (the folders no app's suite reads), or None."""
+    src = REPO / "apps" / "ci" / "core" / "affected.go"
     try:
         m = re.search(r"^var Inert = \[\]string\{([^}]*)\}", src.read_text(encoding="utf-8"), re.M)
     except OSError:
@@ -306,6 +308,17 @@ def _read(path: pathlib.Path, default):
 
 
 def pull(limit: int) -> int:
+    # asked before the first call to GitHub, not found at the first write after all of them: the screen's compose binds
+    # data/ci, and a daemon that comes up before any pull creates the folder as ITS user (root) — this user cannot write
+    try:
+        DATA.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"ci: cannot make {DATA} ({e.strerror}) — nothing read", file=sys.stderr)
+        return 1
+    if not os.access(DATA, os.W_OK):
+        print(f"ci: {DATA} is not writable by this user (made by the container's start before the first pull, as "
+              f"root?) — nothing read; it must be this user's, as the checkout is", file=sys.stderr)
+        return 1
     api, account, repo = git_app()
     runs = _read(DATA / "runs.json", {})
     jobs = _read(DATA / "jobs.json", {})
@@ -345,7 +358,67 @@ def pull(limit: int) -> int:
                                   "gate_logs_read": logs, "repo": repo})
     print(f"ci: {len(runs)} runs kept, the jobs of {n} and the gate lines of {logs} jobs read now — "
           f"{DATA.relative_to(REPO) if DATA.is_relative_to(REPO) else DATA}")
+    write_report()
     return 0
+
+
+# ── the screen's one file ────────────────────────────────────────────────────────────────────────────────────────────
+def tree() -> dict:
+    """The whole DGO's structure (the owner: «scan the whole structure»): tracked lines of code per top folder, the
+    apps per layer, and which apps say `core`."""
+    files = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z"], capture_output=True).stdout.split(b"\0")
+    code = {".py", ".sh", ".mjs", ".js", ".go", ".ts", ".tsx", ".ps1", ".cmd", ".yml", ".yaml", ".html", ".css",
+            ".kt", ".swift"}
+    by: dict[str, int] = {}
+    for f in files:
+        f = f.decode(errors="replace")
+        if not f or "/node_modules/" in f or pathlib.PurePosixPath(f).suffix not in code:
+            continue
+        top = f.split("/")[0] if "/" in f else "(root)"
+        by[top] = by.get(top, 0) + lines_of(REPO / f)
+    layers: dict[str, int] = {}
+    core = []
+    for p in sorted(list((REPO / "apps").glob("*/app.json")) + list((REPO / "platform-base").glob("*/app.json"))):
+        try:
+            m = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        k = f"{p.parts[-3]}:{m.get('layer')}"
+        layers[k] = layers.get(k, 0) + 1
+        if m.get("core"):
+            core.append(m["id"])
+    return {"lines": dict(sorted(by.items(), key=lambda kv: -kv[1])), "layers": layers, "core": core}
+
+
+def report(days: float = 7, n: int = 40) -> dict:
+    """Everything the screen draws, in one object: the inventory (its tests counted by their owner — 795 paths would be
+    most of the page), the runs, the gates, the waste, the last runs and the tree. Raises SystemExit with no history —
+    asked FIRST, before the inventory's minute of reading."""
+    if _read(DATA / "runs.json", None) is None:
+        raise SystemExit(2)
+    try:
+        gates = gates_report(days)
+    except SystemExit:                      # runs kept, gate lines not read yet (a first pull cut short): none, as waste()
+        gates = {"days": days, "jobs": 0, "gone_logs": 0, "missing_logs": 0, "partial_logs": 0, "gates": {}}
+    inv = inventory()
+    owners: dict[str, int] = {}
+    for t in inv.pop("tests"):
+        owners[t["owner"]] = owners.get(t["owner"], 0) + 1
+    inv["tests_by_owner"] = dict(sorted(owners.items(), key=lambda kv: -kv[1]))
+    inv["tests"] = sum(owners.values())
+    return {"measured_at": now().isoformat(timespec="minutes"), "days": days, "inventory": inv,
+            "runs": runs_report(days), "gates": gates, "waste": waste(days), "recent": recent(n), "tree": tree()}
+
+
+def write_report() -> pathlib.Path | None:
+    """data/ci/report.json — what the screen's container reads, and the only thing it reads (it has no git and no
+    checkout: the engine measures here, on the host, after each pull). None when there is no history to report."""
+    try:
+        rep = report()
+    except SystemExit:
+        return None
+    _write(DATA / "report.json", rep)
+    return DATA / "report.json"
 
 
 #: One gate's line in a gates job's log, as scripts/ci/gates.sh prints it: «  PASS  <gate>  (<n> s)».
@@ -405,6 +478,7 @@ def pull_gate_logs(api: str, account: str, repo: str, runs: dict, jobs: dict) ->
                 continue
             kept[jid] = {**head, "log_lines": len(log), "whole": len(log) < 3000, "gates": gate_lines(log)}
             n += 1
+            _write(DATA / "gates.json", kept)                     # a pull cut short keeps what it read: the next one goes on
     _write(DATA / "gates.json", kept)
     return n
 
@@ -509,12 +583,17 @@ def run_cost(r: dict, jobs: dict) -> dict:
       run's conclusion (a waste kind files `now`, never the carried minutes).
     - wait: from the ask (this attempt's start, for a rerun) to the first job a runner took in this attempt; when no
       runner took any (all cancelled in the queue), to the last of them leaving the queue. `waited` says it was measured.
-    - setup: the steps that set a job up (no check ran in them)."""
+    - setup: the steps that set a job up (no check ran in them).
+    - door: our own runner taken and standing: GitHub's «Set up runner» step is the runner's job-started hook, and on
+      ours that is apps/ci-runner/prejob.sh waiting for the heavy slot, memory and a cool machine (DGO-3654). It was filed as set-up,
+      where 307 of a day's 649 minutes read as «checkout and clean-up». `door_refused`: the run is red for a job that
+      ended at that door (one cancelled there is not)."""
     js = (jobs.get(str(r.get("id"))) or {}).get("jobs") or []
     busy = {"self-hosted": 0.0, "github-hosted": 0.0}
     now = 0.0
     starts, first_kind, queued_end = [], {}, []
-    setup = 0.0
+    setup = door = 0.0
+    refused = False
     for j in js:
         if carried(r, j):
             if ran(j):
@@ -532,7 +611,11 @@ def run_cost(r: dict, jobs: dict) -> dict:
         starts.append(j["started_at"])
         first_kind[j["started_at"]] = kind
         for st in j.get("steps") or []:
-            if st.get("name") in ("Set up job", "Set up runner", "Initialize containers") or \
+            if st.get("name") == "Set up runner" and kind == "self-hosted":
+                door += secs(st.get("started_at"), st.get("completed_at"))
+                # cancelled while it waited fails this step too (prejob.sh give_up): that is no red
+                refused = refused or (st.get("conclusion") == "failure" and r.get("conclusion") == "failure")
+            elif st.get("name") in ("Set up job", "Set up runner", "Initialize containers") or \
                     str(st.get("name", "")).startswith(("Run actions/checkout", "Checkout", "Post ", "Complete job")):
                 setup += secs(st.get("started_at"), st.get("completed_at"))
     first = min(starts, key=lambda x: ts(x) or now_utc_min()) if starts else None
@@ -542,7 +625,7 @@ def run_cost(r: dict, jobs: dict) -> dict:
     end = first or (max(queued_end, key=lambda x: ts(x) or now_utc_min()) if queued_end else None)
     return {"busy": busy, "now": now, "wait": secs(asked, end) if end else 0.0, "waited": bool(end),
             "wait_on": first_kind.get(first, "") if first else "", "setup": setup,
-            "jobs_read": bool(js), "head_sha": r.get("head_sha") or "", "branch": r.get("branch") or ""}
+            "door": door, "door_refused": refused, "jobs_read": bool(js), "head_sha": r.get("head_sha") or "", "branch": r.get("branch") or ""}
 
 
 def now_utc_min() -> dt.datetime:
@@ -632,7 +715,7 @@ def waste(days: float) -> dict:
       moved only a ref) — the verdict was known before it started. Measured by the commit's tree in this checkout; a
       commit this checkout lacks is counted under `unknown_tree`, never as waste.
     - inert_only: a run whose change since the same workflow's previous green on its branch touched only the folders
-      no app's suite reads (packaging/dgo/internal/ci's Inert) — what the core's gates read may still have changed,
+      no app's suite reads (apps/ci/core's Inert) — what the core's gates read may still have changed,
       so this is the APPS' share of waste, said apart.
     - cancelled: the minutes a run held the runner before it was cancelled (superseded, or by hand).
     - failed_then_same: a red run followed on the same branch by a run of the same workflow on the SAME tree — the
@@ -644,6 +727,10 @@ def waste(days: float) -> dict:
     A kind files a run's minutes of its LAST attempt only: a carried-over job ran in an earlier attempt whose outcome
     is not listed, so its minutes are in total_min and in no kind.
     - setup: the minutes a job spent setting itself up (GitHub's set-up steps, checkout, post steps) — no check ran.
+    - door: the minutes our runner was taken and stood at its own door (run_cost); inside total_min, and across the
+      kinds (a cancelled run may have stood there too), so `door_apart_min` is the part no kind already holds.
+      `door_refused` counts the runs red for a job that never got past it. `by_day` is the same day by day (the
+      office's clock), so a fix of the line is seen on the day it lands.
     A tree «already passed» is per workflow AND branch: one workflow runs other jobs on another branch
     (gates-hosted), so a tree another branch passed proves nothing here.
     Reruns under the same run id (attempt 2, 3 …): listRunJobs gives each job's latest instance, so a job the rerun
@@ -656,7 +743,9 @@ def waste(days: float) -> dict:
     trees: dict = {}
     out = {k: {"min": 0.0, "runs": 0, "examples": []} for k in
            ("same_tree", "inert_only", "cancelled", "failed_then_same")}
-    wait = wait_self = wait_never = setup = total = rerun_span = 0.0
+    wait = wait_self = wait_never = setup = door = door_apart = total = rerun_span = 0.0
+    refused = 0
+    by_day: dict[str, dict] = {}
     reruns = unknown = 0
     green: dict[tuple, str] = {}                                  # (workflow, branch) → last green sha
     passed_trees: dict[tuple, set] = {}                           # (workflow, branch) → trees it passed on
@@ -673,6 +762,15 @@ def waste(days: float) -> dict:
         wait_self += cost["wait"] / 60 if cost["wait_on"] == "self-hosted" else 0.0
         wait_never += cost["wait"] / 60 if cost["waited"] and not cost["wait_on"] else 0.0
         setup += cost["setup"] / 60
+        door += cost["door"] / 60
+        refused += cost["door_refused"]
+        at = ts(r.get("started_at") or r.get("created_at"))        # a rerun's minutes are of the day it ran again
+        if at and cost["now"]:
+            d = by_day.setdefault(at.astimezone().date().isoformat(), {"total_min": 0.0, "door_min": 0.0, "runs": 0})
+            d["total_min"] += mins
+            d["door_min"] += cost["door"] / 60
+            d["runs"] += 1
+        filed = False
         if int(r.get("attempt") or 1) > 1:
             reruns += 1
             rerun_span += secs(r.get("created_at"), r.get("started_at")) / 60
@@ -682,6 +780,8 @@ def waste(days: float) -> dict:
               "at": (r.get("created_at") or "")[:16]}
 
         def add(kind):
+            nonlocal filed
+            filed = True
             out[kind]["min"] += mins
             out[kind]["runs"] += 1
             if len(out[kind]["examples"]) < 6:
@@ -701,6 +801,8 @@ def waste(days: float) -> dict:
                 paths = changed_paths(green[key], sha)
                 if paths and all(any(p.startswith(d) for d in inert) for p in paths):
                     add("inert_only")
+        if not filed:
+            door_apart += cost["door"] / 60
         if r.get("conclusion") == "success" and tree:
             passed_trees.setdefault(key, set()).add(tree)
             green[key] = sha
@@ -715,6 +817,8 @@ def waste(days: float) -> dict:
         gates_again = None
     return {"days": days, "total_min": round(total, 1), "wait_min": round(wait, 1),
             "wait_self_min": round(wait_self, 1), "wait_never_min": round(wait_never, 1), "setup_min": round(setup, 1),
+            "door_min": round(door, 1), "door_apart_min": round(door_apart, 1), "door_refused": refused,
+            "by_day": [{"day": k, **{x: round(y, 1) for x, y in v.items()}} for k, v in sorted(by_day.items())],
             "reruns_counted_not_timed": reruns, "rerun_span_up_to_min": round(rerun_span, 1),
             "gates_again_on_a_passed_tree": gates_again, "unknown_tree_runs": unknown, "inert": inert, "kinds": out,
             "pulled": _read(DATA / "pulled.json", {})}
@@ -761,6 +865,10 @@ def say_waste(w: dict) -> None:
     print(f"  {w['wait_min']:7.0f} min  waiting in the queue before a first job (clock, not runner: in no total) — "
           f"{w['wait_self_min']:.0f} of them for the self-hosted runner, {w['wait_never_min']:.0f} of runs no runner "
           f"ever took")
+    print(f"  {w['door_min']:7.0f} min  our runner taken and standing at its own door, until the machine is free for it — "
+          f"{w['door_refused']} runs are red for a job that ended there, its checks never started")
+    print("              by day: " + " · ".join(f"{d['day'][5:]} {d['door_min']:.0f} of {d['total_min']:.0f}"
+                                                  for d in w["by_day"]))
     print(f"  {w['setup_min']:7.0f} min  setting jobs up (no check ran)")
     ga = w.get("gates_again_on_a_passed_tree")
     if ga:
@@ -797,7 +905,19 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--n", type=int, default=30)
     s.add_argument("--workflow", default="")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("report")
+    s.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    if a.verb == "report":
+        path = write_report()
+        if path is None:
+            print("ci: no history kept yet — `./dgo ci pull` reads it from the git app", file=sys.stderr)
+            return 2
+        if a.json:
+            print(path.read_text(encoding="utf-8"))
+        else:
+            print(f"ci: the screen's report written — {path.relative_to(REPO) if path.is_relative_to(REPO) else path}")
+        return 0
     if a.verb == "recent":
         try:
             rep = recent(a.n, a.workflow)

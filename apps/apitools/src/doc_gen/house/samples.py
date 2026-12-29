@@ -12,8 +12,8 @@ details below as the published ones (the books, bina-solutions.co.il), never a s
 import copy
 
 BINA = {
-    'name': 'בינה סולושנס', 'name_en': 'Bina Solutions', 'tax_status': 'patur', 'company_id': '300000015',
-    'street': 'אסף שמחוני 19', 'city': 'פתח תקווה', 'phone': '050-000-0001',
+    'name': 'בינה סולושנס', 'name_en': 'Bina Solutions', 'tax_status': 'patur', 'company_id': '300000023',
+    'street': 'הרצל 1', 'city': 'פתח תקווה', 'phone': '050-000-0001',
     'email': 'person11-x@example.com', 'website': 'bina-solutions.co.il', 'mark': 'i0',
     'signatory': 'ישראל ישראלי', 'signatory_title': 'בינה סולושנס',
 }
@@ -106,7 +106,7 @@ SERVICE_AGREEMENT = _d(
     cover={'kicker': 'הסכם שירות', 'title': 'הסכם שירות\nעם **קבוצת אורן**',
            'subtitle': 'הקמה ותפעול של הלשכה הדיגיטלית של קבוצת אורן, לפי ההצעה העסקית PR-2026-00012.'},
     parties=[
-        {'label': 'בין:', 'text': 'ישראל ישראלי, עוסק פטור 300000015, הפועל בשם המסחרי «בינה סולושנס», מרחוב אסף שמחוני 19, פתח תקווה (להלן: **«הספק»**)'},
+        {'label': 'בין:', 'text': 'ישראל ישראלי, עוסק פטור 300000023, הפועל בשם המסחרי «בינה סולושנס», מרחוב הרצל 1, פתח תקווה (להלן: **«הספק»**)'},
         {'label': 'לבין:', 'text': 'קבוצת אורן בע״מ, ח.פ. 516123457, משדרות רוטשילד 45, תל אביב-יפו (להלן: **«הלקוח»**)'},
     ],
     recitals=['הספק עוסק בהקמה ובתפעול של מערכות דיגיטליות ובינה מלאכותית לעסקים;',

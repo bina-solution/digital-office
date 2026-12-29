@@ -237,55 +237,73 @@ KNOWN_RED: dict[str, str] = {
     #        host while traefik reported healthy. That shape is a case in the door's own self-test.
 }
 
+# the engine's socket, as every compose file mounts it: one name for the keys below
+SOCKET = "${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock"
+
 #: Real exposures that the doc's own qualifier EXCLUDES, each with the written reason `:ro` would
 #: not do. Not findings — but not silent either: they are printed on every run, and a stale entry
 #: FAILS exactly like a stale known red does.
 JUSTIFIED: dict[str, str] = {
-    "platform-base/autoheal/docker-compose.yml|autoheal|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "platform-base/autoheal/docker-compose.yml|autoheal|" + SOCKET:
         "autoheal's whole job is `POST /containers/<id>/restart` — a write. The file states the "
         "residual risk itself (its volumes block: «a docker socket in a container is root on the "
         "host. It is mounted READ-WRITE here … because this service must be able to POST "
         "/containers/<id>/restart, and there is no narrower Docker permission than \"the socket\"»), "
         "and it is the only such comment in the tree that answers the mode rather than the path.",
-    "platform-base/app-management/docker-compose.yml|app-management|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "platform-base/app-management/docker-compose.yml|app-management|" + SOCKET:
         "the control plane installs and brings apps up, which is `docker compose up` — reads and "
         "writes. Its own file says which half needs the write («the docker socket, to read live "
         "container state (and, in the apply stage, to bring the [stack] up)», :11).",
-    "platform-base/data-management/docker-compose.yml|data-management|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "platform-base/data-management/docker-compose.yml|data-management|" + SOCKET:
         "the archiver's import path creates containers from an export, so it writes to the engine. "
         "Its file explains the socket PATH (:44-45, why the host's /run/bbox-docker.sock appears as "
         "/var/run/docker.sock inside) — a read-only mount would break import and nothing else here.",
-    "apps/bina-claude/docker-compose.yml|bina-claude|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "apps/bina-claude/docker-compose.yml|bina-claude|" + SOCKET:
         "Claude Code operates the office from inside the container the way Azaria does (DGO-1074, the "
         "owner: «Claude will be able to use Bina DS's agents … via the CLI»): `./dgo agent` reads the "
         "other agent's action token with `docker exec` (POST /containers/{id}/exec — a write), and "
         "`./dgo` / `./scripts/dc` run compose against the engine. `:ro` breaks both.",
-    "apps/bina-claude/docker-compose.yml|bina-claude-desktop|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "apps/bina-claude/docker-compose.yml|bina-claude-desktop|" + SOCKET:
         "the official Claude app's sessions run `./dgo` and `./scripts/dc` on the office themselves "
         "(DGO-1323, the owner: «אתה רץ בתוך הhp ואמור להיות לך גישה מלאה להריץ כל פקודה … עזריה היה רק כרשת "
         "ביטחון»): compose up/build and `docker exec` are writes, so `:ro` breaks the reason it exists. Root on "
         "the host, accepted in his words as S28 (context/private/docs/dgo-security.md).",
-    "apps/claude-connect/docker-compose.yml|claude-connect|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "apps/claude-code/docker-compose.yml|claude-code|" + SOCKET:
+        "«קלוד קוד» (DGO-4336) is the same Claude, headless, as a provider of Azaria beside the desktop: its sessions run "
+        "`./dgo` and `./scripts/dc` on the office as «קלוד דסקטופ»'s do (DGO-1323), so compose up/build and `docker exec` "
+        "are engine writes and `:ro` breaks the reason it exists. The adapter itself never calls the engine; its screen "
+        "is admins-only, and its door's token is read by Azaria (engine.mjs) and her group's relay alone (token_readers).",
+    "apps/claude-connect/docker-compose.yml|claude-connect|" + SOCKET:
         "«דלת לקלוד» (DGO-4062, the owner: «נותן לקלוד גישה לטרמינל של הלשכה, כי כל הלשכה מבוססת פקודות»): mcp's "
         "`dgo` tool runs `./dgo <argv>` here, and `./dgo apps up`, `./scripts/dc` and `docker exec` are engine "
         "writes, so `:ro` breaks the reason it exists. Only an admin's token reaches it (mcp.lent_refusal), the "
         "screen is admins-only, and every run is logged with the person (data/claude-connect/state/runs.jsonl).",
-    "apps/azaria/docker-compose.yml|azaria|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "apps/azaria/docker-compose.yml|azaria|" + SOCKET:
         "the agent's shell runs `./dgo run` — compose, i.e. the engine — from inside the container. "
         "It is the deliberate door described in the office's own operating model: `exec` on a "
         "machine is `POST /api/computers/<id>/exec`, and this container is that door's own tool.",
-    "platform-base/follow-runner/docker-compose.yml|follow-runner|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "platform-base/follow-runner/docker-compose.yml|follow-runner|" + SOCKET:
         "the follow cycle's schedule on an office whose dgo runs only in containers (r030-205): its one "
         "job is `docker run` of the cycle container (`POST /containers/create`, a write), which then runs "
         "`./dgo run` — azaria's own door, for the same named call. The cycle runs in a container of its "
         "own so the `dgo run` it causes cannot kill it (runner.sh). Off by default (platform.state.default.yaml).",
-    "apps/bs-group/docker-compose.yml|bs-group-camera|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "apps/bs-group/docker-compose.yml|bs-group-camera|" + SOCKET:
         "the central UI map's camera (DGO-3577): once a day, and when the release line is newer than the map, it "
         "`docker run`s the shot in the office's browser image, capped (POST /containers/create, a write), and asks the "
         "hub for the agent's one-time sign-in link through scripts/via.py, whose link reads this office's vault through "
         "the engine. follow-runner's shape: a loop that starts a container of its own. No route, no tile, no port; "
         "bs-group is an admins' app (G21's invariant 9).",
-    "apps/ci-runner/docker-compose.yml|ci-runner-agent|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "apps/qa/docker-compose.yml|qa-runner|" + SOCKET:
+        "«אבטחת איכות» (DGO-4197, the owner's msg 7990: one place that runs every check of the DGO): an app's test runs "
+        "in that app's own image, so the runner `docker run`s it (POST /containers/create, a write), capped, with no "
+        "network and the checkout read-only. follow-runner's shape: no route, no port, no network of its own, and the "
+        "screen beside it holds no socket — it can only name a check the checkout already has. An admins' app.",
+    "apps/design/docker-compose.yml|design-runner|" + SOCKET:
+        "«עיצוב» (DGO-4451): a project's live screens are taken from the running product, so the runner `docker run`s the "
+        "browser that opens them (POST /containers/create, a write; apps/design/capture/run.py) and asks forward-auth, "
+        "through the engine, for the agent's one-time sign-in link — bs-group-camera's shape. No network, no route, no "
+        "port, the checkout read-only but for its own data/design, and the screen beside it holds no socket. An admins' app.",
+    "apps/ci-runner/docker-compose.yml|ci-runner-agent|" + SOCKET:
         "the office's GitHub runner as an app (DGO-1797): its jobs bring the stack up and run the gates on THIS "
         "office's engine — `docker compose up`, `docker run`, builds: writes. Docker-in-Docker (the devops-vps "
         "shape) would add a second engine and ~4.5 GB a 15 GB laptop does not have. It replaces a runner installed "
@@ -299,7 +317,7 @@ JUSTIFIED: dict[str, str] = {
         "openhands' docker-proxy exists to MUTATE the engine's API surface — it is the socket proxy "
         "the doc asks for (:216-217), wrapping a socket it must therefore hold itself. Disabled "
         "gallery app; its own port 2375 is red above, not this mount.",
-    "apps/portainer/docker-compose.yml|portainer|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+    "apps/portainer/docker-compose.yml|portainer|" + SOCKET:
         "a container-management UI: start, stop, remove, exec are its interface. Disabled gallery "
         "app on this office; a read-only socket would make it a viewer, which is not what it is.",
 }

@@ -1,0 +1,52 @@
+{
+  "id": "qa",
+  "title": { "he": "אבטחת איכות", "en": "Quality" },
+  "summary": {
+    "he": "כל הבדיקות של הלשכה במקום אחד, לפי הליבה ולפי כל יישום: מה עבר, מה לתקן, ולהריץ את מה שהשתנה או את הכל. כל יישום מחזיק את הבדיקות שלו אצלו",
+    "en": "Every check of the DGO in one place, by its core and by app: what passed, what to fix, and a run of what changed or of everything. Every app keeps its own checks"
+  },
+  "layer": 3,
+  "kind": "service",
+  "people": "admins",
+  "version": "0.1.0",
+  "compose": "docker-compose.yml",
+  "capabilities": [],
+  "use": [],
+  "routing": [
+    {
+      "host": "qa",
+      "port": 8966,
+      "auth": "sso",
+      "module": {
+        "group": "פיתוח ואוטומציות",
+        "icon": "clipboard",
+        "embed": true,
+        "alias": "qa",
+        "id": "qa",
+        "name": "אבטחת איכות",
+        "desc": "כל הבדיקות של הליבה ושל היישומים: מה עבר, מה לתקן, ולהריץ",
+        "order": 6,
+        "service": "qa",
+        "url_env": "QA_URL",
+        "url": "http://qa:8966"
+      },
+      "sso": {
+        "slug": "qa",
+        "display_name": "Quality",
+        "default_host": "qa.localhost",
+        "base_url_env": "QA_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": { "structural": "auto", "probe": { "http": "http://qa:8966/healthz", "interval": "30s" } },
+  "resources": { "cpus": "1.1", "memory": "964M" },
+  "connections": [],
+  "data": {
+    "volumes": [],
+    "paths": ["data/qa"],
+    "on_uninstall": "purge",
+    "note": "The last result of every check, and what this DGO runs by itself: another run measures it all again."
+  },
+  "agent": { "context": "AGENT.md", "order": 90 }
+}

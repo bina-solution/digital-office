@@ -31,8 +31,11 @@ gap is closed here, in the wrapping, the way Plane's is:
   חדר המתנה (lobby), חדרי קבוצות (breakout rooms).
 - **The direction.** Jitsi sets no `dir`. `web/plugin.head.html` — Jitsi's own include point, after
   config.js — sets `dir`/`lang` on `<html>` from Jitsi's own language choice, and follows a change.
-- **The default.** `DEFAULT_LANGUAGE=he` and `LANG_DETECTION=false`: a browser set to English still
-  opens in Hebrew; a person who picks another language keeps it.
+- **The default** is the DGO's own language (Settings › language, DGO-3313): nginx writes it into
+  `config.js`, the title and the welcome card as it serves them, from `.generated/registry/locale.json`
+  (`web/nginx-custom/dgo-language.conf`), and the chat's messages are said in it
+  (`prosody/meet_language.lib.lua`). A switch reaches the next page load, with no restart. With
+  `LANG_DETECTION=false` the browser's language does not decide; a person who picks another keeps it.
 
 No image is rebuilt: the four images are upstream's, pinned; everything of ours is a read-only file
 mounted at an include point the image already reads.

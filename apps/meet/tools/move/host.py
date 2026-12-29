@@ -307,7 +307,7 @@ def ls(path):
     st, doc = server._drive("GET", "/api/fs?path=" + server.quote(path))
     return doc or {}
 recs = {s + ext for s in stems for ext in (".mp4", ".ogg")}
-own = recs | {"תמלול — %s.txt" % room, "כתוביות — %s.vtt" % room}
+own = recs | {"תמלול — %s.txt" % room, "כתוביות — %s.vtt" % room, "Transcript — %s.txt" % room, "Captions — %s.vtt" % room}
 dates = {m.group(1) for m in (re.search(r"_(\d{4}-\d\d-\d\d)-\d\d-\d\d-\d\d$", s) for s in stems) if m}
 out = []
 for f in ls(top).get("folders") or []:

@@ -71,6 +71,14 @@ def main() -> int:
     check(not r["ok"] and r["line"].startswith("DOES NOT FOLLOW"), f"a linked office whose machine says none: {r}")
     r = f({"label": "x", "overview": {"containers": []}}, NOW)
     check(not r["ok"] and r["line"].startswith("FOLLOW UNREAD"), f"a machine older than the field says nothing: {r}")
+    # the machine app off in the declaration (Exampleu, Examplex, Examplek 2026-12-24): said, not blamed on its age
+    r = f({"label": "x", "overview": {"containers": []}}, NOW, apps={"console": {"running": 1}})
+    check(not r["ok"] and r["line"].startswith("FOLLOW UNREAD") and "machine app does not run" in r["line"]
+          and "older than" not in r["line"], f"no machine app: the line says so: {r}")
+    r = f({"label": "x", "overview": {"containers": []}}, NOW, apps={"machine": {"running": 1}})
+    check("older than" in r["line"], f"a machine app that runs and says nothing: still its age: {r}")
+    r = f({"label": "x", "overview": {"containers": []}}, NOW, apps={})
+    check("older than" in r["line"], f"no container read at all is no evidence the machine app is off: {r}")
 
     # follows, and is where it should be
     r = f(remote({"at": stamp(10 * 60), "result": "current", "detail": "dgo-stable green at 4a298932 is in vps1-dgo"}), NOW)

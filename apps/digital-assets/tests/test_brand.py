@@ -47,13 +47,13 @@ check(not store.active_of("identity.legal.signatory"), "a created slot holds no 
 
 # 2. values: the business as its books show it
 put("identity.name.brand-he", "בינה סולושנס")
-put("identity.legal.business-number", "300000015")
+put("identity.legal.business-number", "300000023")
 put("identity.legal.entity-type", "עוסק פטור")
 put("identity.contact.email", "   ")                      # blank is not a value
 put("identity.color.primary", "#002e5f")
 b = propagate.brand()
 check(b["brand"].get("name") == "בינה סולושנס", "name")
-check(b["brand"].get("business_number") == "300000015", "business_number")
+check(b["brand"].get("business_number") == "300000023", "business_number")
 check(b["brand"].get("entity_type") == "עוסק פטור", "entity_type")
 check(b["brand"].get("color") == "#002e5f", "color")
 check("email" not in b["brand"] and "email" in b["missing"], "a blank email is missing, not empty")

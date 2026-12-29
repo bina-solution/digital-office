@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {"run": "checks/test_seo.py", "he": "הבדיקה של האתר מוצאת מה חסר לגוגל"},
+    {"run": "test_ago.mjs", "he": "זמן כתוב בעברית תקינה"},
+    {"run": "test_edge_probe.py", "he": "הכתובת של האתר נבדקת באמת"},
+    {"run": "test_indexnow.py", "he": "מנועי החיפוש שומעים על דף שהשתנה"},
+    {"run": "test_office_site_numbers.py", "he": "מספר המבקרים הוא של האתר ולא של הלשכה"},
+    {"run": "test_presence.py", "he": "רואים איך האתר נראה בגוגל, בוואטסאפ ובטלגרם"},
+    {"run": "test_public_404_final.py", "he": "דף שלא קיים מראה את דף השגיאה של האתר"},
+    {"run": "test_public_assets_where.py", "he": "האתר לוקח את הלוגו והצבעים מ«זהות»"},
+    {"run": "test_public_bundle.py", "he": "האתר עולה גם כששירות הזהות איטי"},
+    {"run": "test_public_cache.py", "he": "מבקר מקבל את הגרסה החדשה של האתר"},
+    {"run": "test_public_edge.py", "he": "לאתר יש כתובת מאובטחת אחת"},
+    {"run": "test_public_head.py", "he": "בדיקה אוטומטית לא נספרת כביקור"},
+    {"run": "test_public_mount.py", "he": "אתר נפתח גם מתוך הלשכה"},
+    {"run": "test_public_sync.py", "he": "אתר גדול מתעדכן בחלקים"},
+    {"run": "test_sessions.py", "he": "מספר המבקרים והזמן באתר נכונים"},
+    {"run": "test_uptime_notice_languages.py", "he": "התראה על אתר שנפל כתובה בשתי השפות"}
+  ]
+}

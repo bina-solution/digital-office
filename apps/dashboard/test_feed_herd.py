@@ -329,5 +329,49 @@ class AMapNotReadIsNotKnown(unittest.TestCase):
         self.assertNotEqual(rows["vps1"]["state"], "unknown")
 
 
+class HowCriticalAnOfficeIs(unittest.TestCase):
+    """The owner's msg 7401: «למה שזה יעניין אותי שהמקבוק לא עונה» (DGO-4045). An office herd.yaml declares `tier: other`
+    is mostly off by its nature: that nobody reaches it is `off`, never `down`, and its coming and going is no news."""
+
+    HERD = ("offices:\n  macbook:\n    tier: base\n  hp-laptop:\n    tier: base\n    aliases: [hp]\n    label: {he: המחשב הלבן}\n"
+            "  mac:\n    tier: other                     # mostly off\n    aliases: [macbook-pro]\n    label: {he: המקבוק}\n"
+            "  phone:\n    tier: other\n    label: {he: הטלפון}\n  dell:\n    tier: extra\n    label: {he: הדל}\n")
+
+    def rows(self, items, history=(), reach=()):
+        path = os.path.join(TMP, "herd-4045.yaml")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(self.HERD)
+        was, f.HERD = f.HERD, path
+        try:
+            rows = world(items, history=history, reach=reach)
+            return rows, f.collect()["feed"]
+        finally:
+            f.HERD = was
+
+    def test_the_macbook_that_is_off_is_off_and_the_dell_that_is_off_is_down(self):
+        gone = {"state": "down", "transport": "udp", "handshake_age_s": 9000, "state_error": "x"}
+        hist = [{"kind": "change", "office": o, "ok": False, "at": 1793722620, "why": "x"} for o in ("macbook-pro", "dell")]
+        rows, feed = self.rows([UP, {"office": "macbook-pro", **gone}, {"office": "dell", **gone}], hist)
+        self.assertEqual((rows["macbook-pro"]["state"], rows["dell"]["state"]), ("off", "down"))
+        self.assertNotIn("why", rows["macbook-pro"])
+        self.assertIn("המצב הרגיל", rows["macbook-pro"]["note"])
+        self.assertEqual(rows["phone"]["state"], "off", "declared, mostly off, and not linked")
+        said = " ".join(e["text"] for e in feed)
+        self.assertIn("הדל נפל מהקישור", said)
+        self.assertNotIn("המקבוק", said)
+
+    def test_no_tier_is_other_and_a_client_that_calls_a_machine_macbook_is_not_ours(self):
+        gone = {"state": "down", "transport": "udp", "handshake_age_s": 9000, "state_error": "x"}
+        self.HERD = self.HERD.replace("    tier: other                     # mostly off\n", "")
+        self.assertEqual(self.rows([UP, {"office": "mac", **gone}])[0]["mac"]["state"], "off")
+        self.HERD = self.HERD.replace("  macbook:\n    tier: base\n", "")      # this DGO is not in the file
+        self.assertEqual(self.rows([UP, {"office": "mac", **gone}])[0]["mac"]["state"], "down")
+
+    def test_one_another_office_reaches_is_a_broken_link_whatever_its_tier(self):
+        rows, _ = self.rows([UP, {"office": "macbook-pro", "state": "down", "transport": "udp", "handshake_age_s": None,
+                                  "state_error": "x"}], reach={("hp-laptop", "macbook-pro")})
+        self.assertEqual(rows["macbook-pro"]["state"], "away")
+
+
 if __name__ == "__main__":
     unittest.main()

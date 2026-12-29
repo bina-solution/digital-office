@@ -16,9 +16,9 @@ the stream. **event** = one entry of `dgo:flow:telegram` (flow.v1): `type`, `tit
 ## What you can do from here
 
 ```bash
-./dgo telegram group                # the office's group: its number, title, and who hears it (the bot or the account)
-./dgo telegram media <chat_id|"group name"> <msg_id> [path]   # a message's file: the office's BOT first, the account only after
-./dgo telegram flow                 # the last 10 events, then live (== dgo telegram flow); --json for machines
+./dgo telegram group                # the office's group: its number, title, and who hears it (bot or account)
+./dgo telegram media <chat_id|"group name"> <msg_id> [path]   # a message's file, any size: the office's BOT first (above 20 MB over MTProto, minutes), the account only after
+./dgo telegram flow                 # the last 10 events, then live; --json for machines
 ./dgo telegram status               # the ACCOUNT: connected? as whom? which chats? is the stream written? (the bot: `./dgo azaria-group status`)
 ./dgo telegram chats [query] [N]    # the account's chats, each with `watched` (the account off: the group the bot hears)
 ./dgo telegram history <chat_id|"group name"> [N]  # last N messages (200), oldest first; the office's group through its bot when the account is off
@@ -62,7 +62,7 @@ message is replaced by itself (relay/BRIEF.<lang>.md, DGO-2501). `./dgo telegram
 - **Switching a chat on publishes its messages to every agent of the office**, including its earlier history
   through `history` (DGO-1300). A private chat is switched on only when the owner asks for it. The group in `TELEGRAM_WATCH_DEFAULT` is suggested on the first connection.
 - **`/api/send-file` {chat_id, name, caption, reply_to}** sends one file from `/data/outbox` (≤ 2000 MB) as the OWNER, under `/api/send`'s rule — only on his word for that file.
-- **`/api/send` writes as the OWNER**, under his name, and only into a watched chat (403 otherwise; never BotFather). Write only what he asked to be written, in that chat.
+- **`/api/send` writes as the OWNER**, under his name, and only into a watched chat (403 otherwise; never BotFather). Write only what he asked, in that chat.
 - **A bot token goes from BotFather straight into the vault**: `POST /api/bots/token {"bot","label"}` — `/mybots` →
   the bot → «API Token» (the CURRENT one; never `/token`, which may mint a new one). It lands as a `telegram_bot` in
   THIS office's vault (another office's refuses writes over the link, hos-001); the answer never shows it. BotFather's

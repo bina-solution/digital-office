@@ -422,17 +422,17 @@ async function loadSelf() {
   // kind of machine). The cell holds the fact; the sentence under the strip holds the reason — an
   // older server sends no reason, and the cell alone is then what there is to say.
   const only = !l && p.dial_only ? p.dial_only : null;
-  $("self").innerHTML = `${SELF.named ? "" : `<div class="callout warn"><b>${L("ללשכה הזאת עוד אין שם.", "This office has no name yet.")}</b> ${L("עד שתקבל שם היא מופיעה בלשכות אחרות לפי המזהה שלה.", "Until it gets one, other offices show it by its ID.")}</div>`}
+  $("self").innerHTML = `${SELF.named ? "" : `<div class="callout warn"><b>${L("ללשכה הזאת עוד אין שם.", "This DGO has no name yet.")}</b> ${L("עד שתקבל שם היא מופיעה בלשכות אחרות לפי המזהה שלה.", "Until it gets one, other DGOs show it by its ID.")}</div>`}
     ${g && !p.phone ? `<div id="giveCell" title="${esc(giveTitle(g))}">${share(L("נותנת לכל מי שמחובר", "Gives to everyone connected"),
       g.count ? chips([...g.apps.filter((a) => a.given).map(appName), ...((g.doors || []).length ? [doorsText(g.doors.length)] : [])]) : `<span class="muted">${esc(giveText(g))}</span>`, "")}</div>` : ""}
-    ${detailsOf("@self", L("הזהות של הלשכה הזאת", "This office's identity"), `<div class="meta">
+    ${detailsOf("@self", L("הזהות של הלשכה הזאת", "This DGO's identity"), `<div class="meta">
       ${SELF.named ? `<div><div class="k">${L("שם", "Name")}</div><div class="v">${esc(officeName(SELF, SELF.id))}</div></div>` : ""}
       <div><div class="k">${L("מזהה", "ID")}</div><div class="v"><span class="tok">${esc(SELF.id || "")}</span></div></div>
       <div><div class="k">${L("טביעת זהות", "Fingerprint")}</div><div class="v"><span class="tok">${esc(SELF.fingerprint || "")}</span></div></div>
       <div><div class="k">${L("כתובת למנהרה", "Tunnel address")}</div><div class="v" id="reachCell">${l ? `<span class="tok">${esc(l.endpoint)}:${esc(l.port)}</span>` : L("אין — רק מחייגת", "None — it only dials out")}</div></div>
     </div>`)}
-    ${only ? `<div class="callout subline" id="dialOnly"><b>${L("הלשכה הזאת רק מחייגת", "This office only dials out")}</b> — ${L("היא מתחברת רק ללשכה שאפשר לחייג אליה.", "it links only to an office it can dial.")} ${ticks(only.reason)} ${ticks(only.fix)}</div>` : ""}
-    ${l && l.moved_from ? `<div class="callout subline" id="listenMoved"><b>${L("הכתובת של המחשב התחלפה.", "The computer's address changed.")}</b> ${L("ההצהרה עדיין אומרת", "The declaration still says")} <span class="tok">${esc(l.moved_from)}</span>${L("; הלשכות שמחייגות מגיעות לכתובת שלמעלה, וההצעה הבאה לצימוד תישא אותה. ההצהרה מתעדכנת בהפעלה הבאה של הלשכה.", "; the offices that dial in reach the address above, and the next pairing offer carries it. The declaration is updated at the office's next start.")}</div>` : ""}`;
+    ${only ? `<div class="callout subline" id="dialOnly"><b>${L("הלשכה הזאת רק מחייגת", "This DGO only dials out")}</b> — ${L("היא מתחברת רק ללשכה שאפשר לחייג אליה.", "it links only to a DGO it can dial.")} ${ticks(only.reason)} ${ticks(only.fix)}</div>` : ""}
+    ${l && l.moved_from ? `<div class="callout subline" id="listenMoved"><b>${L("הכתובת של המחשב התחלפה.", "The computer's address changed.")}</b> ${L("ההצהרה עדיין אומרת", "The declaration still says")} <span class="tok">${esc(l.moved_from)}</span>${L("; הלשכות שמחייגות מגיעות לכתובת שלמעלה, וההצעה הבאה לצימוד תישא אותה. ההצהרה מתעדכנת בהפעלה הבאה של הלשכה.", "; the DGOs that dial in reach the address above, and the next pairing offer carries it. The declaration is updated at the DGO's next start.")}</div>` : ""}`;
   $("btnGive").classList.toggle("hidden", !g);
   const btn = $("btnRename");
   btn.textContent = SELF.named ? L("שינוי שם", "Rename") : L("מתן שם", "Name it");
@@ -461,7 +461,7 @@ async function loadContext() {
   // …and the button the sentence speaks of says the same thing: it was drawn exactly like its
   // enabled neighbour, right over a note that it does nothing here.
   $("btnAdd").disabled = !!h.error;
-  if (h.error) $("btnAdd").title = h.refused ? h.error : L("אינה זמינה מכאן: ללשכה הזאת אין גישה למחשב שהיא רצה עליו", "Not available from here: this office has no access to the computer it runs on");
+  if (h.error) $("btnAdd").title = h.refused ? h.error : L("אינה זמינה מכאן: ללשכה הזאת אין גישה למחשב שהיא רצה עליו", "Not available from here: this DGO has no access to the computer it runs on");
   if (h.refused) {   // an office that refuses linking in words (a phone, DGO-1328): its own sentence, not the one below
     // — and said ONCE. The office's card says it too (loadSelf draws the 409 of `api/pair`, which is this very
     // sentence): drawn a second time under the first it read as two problems (seen on the phone, DGO-3686).
@@ -471,16 +471,16 @@ async function loadContext() {
     return;
   }
   if (h.error) {
-    $("home").innerHTML = `<div class="callout warn subline" title="${esc(h.error)}"><b>${L("ללשכה הזאת אין גישה למחשב שהיא רצה עליו.", "This office has no access to the computer it runs on.")}</b>
-      ${L("לכן הגרסה שלה אינה ידועה ו„התקנת לשכה על מחשב” אינה זמינה מכאן. צימוד לשכה עובד בלי זה, ויישום חדש של לשכה מחוברת מופיע כאן כאריח מעצמו.", "So its version is unknown and “Install an office on a computer” is not available from here. Pairing works without it, and a new app of a linked office appears here as a tile by itself.")}</div>`;
+    $("home").innerHTML = `<div class="callout warn subline" title="${esc(h.error)}"><b>${L("ללשכה הזאת אין גישה למחשב שהיא רצה עליו.", "This DGO has no access to the computer it runs on.")}</b>
+      ${L("לכן הגרסה שלה אינה ידועה ו„התקנת לשכה על מחשב” אינה זמינה מכאן. צימוד לשכה עובד בלי זה, ויישום חדש של לשכה מחוברת מופיע כאן כאריח מעצמו.", "So its version is unknown and “Install a DGO on a computer” is not available from here. Pairing works without it, and a new app of a linked DGO appears here as a tile by itself.")}</div>`;
     return;
   }
-  $("home").innerHTML = detailsOf("@version", L("הגרסה של הלשכה הזאת", "This office's version"), `<div class="meta">
+  $("home").innerHTML = detailsOf("@version", L("הגרסה של הלשכה הזאת", "This DGO's version"), `<div class="meta">
     <div><div class="k">${L("מאגר", "Repository")}</div><div class="v mono small">${repoCell(h.repo)}</div></div>
     <div><div class="k">${L("ענף", "Branch")}</div><div class="v mono">${esc(h.branch)}</div></div>
     <div><div class="k">${L("גרסה", "Version")}</div><div class="v" title="${esc(h.commit || "")}"><bdi>${esc(h.subject || "—")}</bdi></div></div>
-    <div><div class="k">${L("פורסמה ל־origin", "Pushed to origin")}</div><div class="v">${h.pushed ? L("כן", "Yes") : `<span style='color:var(--red)'>${L("לא — לשכה מרוחקת לא תוכל למשוך אותה", "No — a remote office cannot pull it")}</span>`}</div></div>
-  </div>${h.dirty ? `<div class="small muted subline">${L(`${h.dirty} שינויים שלא נשמרו ב־git (לא יגיעו ללשכה מרוחקת)`, h.dirty === 1 ? "One change not committed to git (it will not reach a remote office)" : `${h.dirty} changes not committed to git (they will not reach a remote office)`)}</div>` : ""}`);
+    <div><div class="k">${L("פורסמה ל־origin", "Pushed to origin")}</div><div class="v">${h.pushed ? L("כן", "Yes") : `<span style='color:var(--red)'>${L("לא — לשכה מרוחקת לא תוכל למשוך אותה", "No — a remote DGO cannot pull it")}</span>`}</div></div>
+  </div>${h.dirty ? `<div class="small muted subline">${L(`${h.dirty} שינויים שלא נשמרו ב־git (לא יגיעו ללשכה מרוחקת)`, h.dirty === 1 ? "One change not committed to git (it will not reach a remote DGO)" : `${h.dirty} changes not committed to git (they will not reach a remote DGO)`)}</div>` : ""}`);
 }
 
 async function revealLogin(oid, btn) {
@@ -488,7 +488,7 @@ async function revealLogin(oid, btn) {
     const { login } = await api(`api/office/${oid}/login`);
     const box = document.createElement("div");
     box.className = "callout";
-    box.innerHTML = `<b>${L("כניסה ללשכה", "Sign in to the office")}</b> · <a href="${esc(login.url)}" target="_blank" rel="noopener">${esc(login.url)}</a><br>
+    box.innerHTML = `<b>${L("כניסה ללשכה", "Sign in to the DGO")}</b> · <a href="${esc(login.url)}" target="_blank" rel="noopener">${esc(login.url)}</a><br>
       <span class="mono">${esc(login.email || "")}</span> / <span class="mono">${esc(login.password || "")}</span>
       ${login.admin_email ? `<br><span class="small muted">${L("מנהל authentik:", "authentik admin:")} <span class="mono">${esc(login.admin_email)}</span> / <span class="mono">${esc(login.admin_password || "")}</span></span>` : ""}`;
     btn.closest(".ocard").appendChild(box);
@@ -570,13 +570,13 @@ function takeRow(p, link) {
   const k = phone ? L("נותן לכאן", "Gives to here") : L("נותנת לכאן", "Gives to here");
   if (!takesFrom(p, l)) {
     return share(k, `<span class="muted">${phone ? L("היישומים שלו לא מוצגים כאן", "Its apps are not shown here") : L("היישומים שלה לא מוצגים כאן", "Its apps are not shown here")}</span>`,
-      GIVING ? takeBtn(p, 1, L("להציג כאן", "Show here"), L("הלשכה הזאת מבקשת את רשימת היישומים, והם מופיעים בקונסול. הצימוד נשאר כמו שהוא", "This office asks for the list of apps, and they appear in the console. The pairing stays as it is")) : "");
+      GIVING ? takeBtn(p, 1, L("להציג כאן", "Show here"), L("הלשכה הזאת מבקשת את רשימת היישומים, והם מופיעים בקונסול. הצימוד נשאר כמו שהוא", "This DGO asks for the list of apps, and they appear in the console. The pairing stays as it is")) : "");
   }
   const names = (l.apps || []).filter((a) => !a.hidden).map((a) => L((a.title || {}).he || a.alias, (a.title || {}).en || a.alias));
   if (names.length) return share(k, chips(names, l.state !== "up"), "");
   const how = phone
     ? L("עוד לא נתן יישומים. נותנים אותם בטלפון: ביישום «הטלפון», תחת «מי שולט בטלפון».", "Has not given any yet. They are given on the phone: in the “Phone” app, under “Who controls the phone”.")
-    : L("עוד לא נתנה יישומים. נותנים אותם אצלה: ב«הרחבת הלשכה», «בחירה» ליד השם של הלשכה הזאת.", "Has not given any yet. They are given there: in “DGO Extend”, “Choose” beside this office's name.");
+    : L("עוד לא נתנה יישומים. נותנים אותם אצלה: ב«הרחבת הלשכה», «בחירה» ליד השם של הלשכה הזאת.", "Has not given any yet. They are given there: in “DGO Extend”, “Choose” beside this DGO's name.");
   return share(k, `<span class="muted">${l.state === "up" ? how : phone ? L("הרשימה תגיע כשהטלפון יהיה מחובר", "The list arrives when the phone is connected") : L("הרשימה תגיע כשהיא תענה", "The list arrives when it answers")}</span>`, "");
 }
 // …and what comes through it from the offices IT is linked to, each by its own name (a phone reaches them all through
@@ -620,13 +620,13 @@ function pairedCard(p, link, giving, gives) {
   const listens = (p.dial === "host") === (p.role === "joiner");
   // short enough for one cell (the full address is the cell's title): which side is dialed, and where
   const addr = `${p.endpoint}:${p.port}`;
-  const reach = p.dial === "relay" ? L("דרך לשכה שלישית", "Through a third office")
+  const reach = p.dial === "relay" ? L("דרך לשכה שלישית", "Through a third DGO")
     : `${listens ? L("מאזינה כאן", "Listens here") : L("מחייגת אליה", "Dials it")} · <span class="mono num">${esc(listens ? "UDP " + p.port : addr)}</span>`;
   const mark = officeMark(link), t = (link || {}).tunnel || {};
   const seen = t.handshake_age_s == null ? "" : t.alive ? ago(t.handshake_age_s) : L(`נראה לאחרונה ${ago(t.handshake_age_s)}`, `last seen ${ago(t.handshake_age_s)}`);
   return `<div class="ocard"${mark.hue}><div class="top">
       <div><h4>${phone ? `<span class="office-animal">${mIcon("phone")}</span>` : mark.animal}${esc(officeName(p, p.office))}</h4>
-        <div class="small muted">${phone ? L("טלפון", "A phone") : L("לשכה מצומדת", "Paired office")}${p.paired_at ? L(" · מאז ", " · since ") + when(p.paired_at) : ""}</div></div>
+        <div class="small muted">${phone ? L("טלפון", "A phone") : L("לשכה מצומדת", "Paired DGO")}${p.paired_at ? L(" · מאז ", " · since ") + when(p.paired_at) : ""}</div></div>
       <div class="rowacts">${seen ? `<span class="small muted">${seen}</span>` : ""}<span class="pill ${cls}" title="${esc(why)}">${text}</span></div></div>
       ${v.why && cls !== "ok" ? `<div class="callout warn subline">${ticks(v.why)}</div>` : ""}
       ${giveRow(p, link, giving, gives)}
@@ -643,7 +643,7 @@ function pairedCard(p, link, giving, gives) {
       </div>
       <div class="rowacts subline">${GIVING && (link || {}).takes ? takeBtn(p, 0, L("לא להציג כאן את היישומים שלה", "Stop showing its apps here").replace("שלה", phone ? "שלו" : "שלה"),
           L("היישומים יורדים מהקונסול. הצימוד נשאר", "The apps leave the console. The pairing stays")) : ""}<button class="btn danger sm" type="button" data-unpair="${esc(p.office)}" data-label="${esc(officeName(p, p.office))}" data-fp="${esc(p.fingerprint || "")}"
-          title="${L("מסיר את הקישור מהלשכה הזו: הרשומה, האסימון, העמית במנהרה והאריחים שלה", "Removes the link from this office: the record, the token, the tunnel peer and its tiles")}">${phone ? L("ניתוק הטלפון", "Disconnect the phone") : L("ביטול צימוד", "Unpair")}</button></div>`)}</div>`;
+          title="${L("מסיר את הקישור מהלשכה הזו: הרשומה, האסימון, העמית במנהרה והאריחים שלה", "Removes the link from this DGO: the record, the token, the tunnel peer and its tiles")}">${phone ? L("ניתוק הטלפון", "Disconnect the phone") : L("ביטול צימוד", "Unpair")}</button></div>`)}</div>`;
 }
 
 async function loadList() {
@@ -668,8 +668,8 @@ async function loadList() {
   if (!items.length && !cards.length) {
     // the two verbs are offered only where they are not refused (the office's card says why they are)
     $("list").innerHTML = pairs.refused
-      ? `<div class="callout">${L("עדיין אין לשכות מחוברות.", "No linked offices yet.")}</div>`
-      : `<div class="callout">${L("עדיין אין לשכות מחוברות.", "No linked offices yet.")} <b>${L("צימוד לשכה", "Pair an office")}</b> ${L("מחבר לשכה שכבר מותקנת;", "links an office that is already installed;")} <b>${L("התקנת לשכה על מחשב", "Install an office on a computer")}</b> ${L("מקימה אחת חדשה על מחשב מחובר.", "sets up a new one on a linked computer.")}</div>`;
+      ? `<div class="callout">${L("עדיין אין לשכות מחוברות.", "No linked DGOs yet.")}</div>`
+      : `<div class="callout">${L("עדיין אין לשכות מחוברות.", "No linked DGOs yet.")} <b>${L("צימוד לשכה", "Pair a DGO")}</b> ${L("מחבר לשכה שכבר מותקנת;", "links a DGO that is already installed;")} <b>${L("התקנת לשכה על מחשב", "Install a DGO on a computer")}</b> ${L("מקימה אחת חדשה על מחשב מחובר.", "sets up a new one on a linked computer.")}</div>`;
     return;
   }
   // a machine is its label; one with none is «מחשב» — never its instance id in the reading line (DGO-387)
@@ -687,8 +687,8 @@ function herdGroups(cards, own) {
   names.sort((a, b) => (a === own ? -1 : b === own ? 1 : a.localeCompare(b, L("he", "en"))));
   return names.map((h) => {
     const group = cards.filter((c) => c.herd === h);
-    const count = group.length === 1 ? L("לשכה אחת", "one office") : L(`<span class="num">${group.length}</span> לשכות`, `<span class="num">${group.length}</span> offices`);
-    return `<section class="herd"><div class="herd-h"><h4>${esc(h || L("העדר של הלשכה הזאת", "This office's herd"))}</h4>
+    const count = group.length === 1 ? L("לשכה אחת", "one DGO") : L(`<span class="num">${group.length}</span> לשכות`, `<span class="num">${group.length}</span> DGOs`);
+    return `<section class="herd"><div class="herd-h"><h4>${esc(h || L("העדר של הלשכה הזאת", "This DGO's herd"))}</h4>
       <span class="small muted">${h === own ? L("העדר שלנו", "Our herd") : L("עדר חיצוני", "An external herd")} · ${count}</span></div>
       ${group.map((c) => c.html).join("")}</section>`;
   }).join("");
@@ -712,18 +712,18 @@ function officeCard(o, mname) {
     <div><h4 title="${esc(o.id)}">${mark.animal}${esc(o.label || o.id)}</h4>
       <div class="small muted" title="${esc([o.machine, o.path].filter(Boolean).join(" · "))}">${esc(mname(o.machine))}</div></div>
     <div class="rowacts">${pill(r.status)}
-      <button class="btn sm" data-run="${esc(o.id)}" title="${L("מביא את הלשכה הזאת למצב שהוצהר כאן", "Brings this office to the state declared here")}">${L("הפעלה", "Start")}</button>
-      <a class="btn ghost sm" href="https://console.${esc(o.domain)}/" target="_blank" rel="noopener" title="${L("פותח את המסוף של הלשכה בלשונית חדשה", "Opens the office's console in a new tab")}">${L("פתיחה", "Open")}</a>
+      <button class="btn sm" data-run="${esc(o.id)}" title="${L("מביא את הלשכה הזאת למצב שהוצהר כאן", "Brings this DGO to the state declared here")}">${L("הפעלה", "Start")}</button>
+      <a class="btn ghost sm" href="https://console.${esc(o.domain)}/" target="_blank" rel="noopener" title="${L("פותח את המסוף של הלשכה בלשונית חדשה", "Opens the DGO's console in a new tab")}">${L("פתיחה", "Open")}</a>
       <button class="btn ghost sm" data-log="${esc(o.id)}" title="${L("מה קרה בהפעלה האחרונה", "What happened in the last start")}">${L("מצב", "Status")}</button>
-      <button class="btn ghost sm" data-edit="${esc(o.id)}" title="${L("שינוי ההצהרה של הלשכה", "Change the office's declaration")}">${L("עריכה", "Edit")}</button>
-      <button class="btn ghost danger sm" data-forget="${esc(o.id)}" data-label="${esc(o.label || o.id)}" title="${L("מוחק רק את ההצהרה מכאן — המחשב והלשכה שעליו נשארים כמו שהם", "Deletes only the declaration from here — the computer and the office on it stay as they are")}">${L("מחיקת ההצהרה", "Delete the declaration")}</button></div></div>
+      <button class="btn ghost sm" data-edit="${esc(o.id)}" title="${L("שינוי ההצהרה של הלשכה", "Change the DGO's declaration")}">${L("עריכה", "Edit")}</button>
+      <button class="btn ghost danger sm" data-forget="${esc(o.id)}" data-label="${esc(o.label || o.id)}" title="${L("מוחק רק את ההצהרה מכאן — המחשב והלשכה שעליו נשארים כמו שהם", "Deletes only the declaration from here — the computer and the DGO on it stay as they are")}">${L("מחיקת ההצהרה", "Delete the declaration")}</button></div></div>
     <div class="meta">
       <div><div class="k">${L("דומיין", "Domain")}</div><div class="v mono small">${esc(o.domain)}</div></div>
       <div><div class="k">${L("גרסה מוצהרת", "Declared version")}</div><div class="v">${behind ? `<span class="pill warn" title="${esc(o.source.commit)}">${L("שונה מכאן", "Differs from here")}</span>` : versionCell(o.source?.commit)}</div></div>
       <div><div class="k">${L("הפעלה אחרונה", "Last start")}</div><div class="v small">${when(r.ended || r.started)}</div></div>
       <div><div class="k">${L("קונטיינרים", "Containers")}</div><div class="v">${r.health ? L(`${esc(r.health.healthy)}/${esc(r.health.total)} בריאים`, `${esc(r.health.healthy)}/${esc(r.health.total)} healthy`) : "—"}</div></div>
     </div>
-    ${behind ? `<div class="small" style="margin-top:8px"><span class="link" data-upgrade="${esc(o.id)}" title="${esc(CTX.home.commit)}">${L("שדרוג לגרסה של הלשכה הזו", "Upgrade to this office's version")}</span></div>` : ""}
+    ${behind ? `<div class="small" style="margin-top:8px"><span class="link" data-upgrade="${esc(o.id)}" title="${esc(CTX.home.commit)}">${L("שדרוג לגרסה של הלשכה הזו", "Upgrade to this DGO's version")}</span></div>` : ""}
   </div>`;
 }
 
@@ -786,10 +786,10 @@ function renderMap(r) {
     const group = nodes.filter((n) => n.herd === h);
     const ext = h !== own;
     const dirs = [...new Set(group.filter((n) => !n.home).map((n) => mapDir(n.direction)))].filter(Boolean);
-    const line = ext ? `${L("הקישור אליו:", "The link to it:")} ${dirs.join(" · ") || L("עוד אין", "none yet")}` : L("העדר של הלשכה הזאת, והקישורים שלה אל כל לשכה בו", "This office's herd, and its links to every office in it");
-    const count = group.length === 1 ? L("לשכה אחת", "one office") : L(`<span class="num">${group.length}</span> לשכות`, `<span class="num">${group.length}</span> offices`);
+    const line = ext ? `${L("הקישור אליו:", "The link to it:")} ${dirs.join(" · ") || L("עוד אין", "none yet")}` : L("העדר של הלשכה הזאת, והקישורים שלה אל כל לשכה בו", "This DGO's herd, and its links to every DGO in it");
+    const count = group.length === 1 ? L("לשכה אחת", "one DGO") : L(`<span class="num">${group.length}</span> לשכות`, `<span class="num">${group.length}</span> DGOs`);
     return `<section class="hpanel${ext ? " ext" : ""}">
-      <div class="hpanel-h"><h4>${esc(h || L("העדר של הלשכה הזאת", "This office's herd"))}</h4>
+      <div class="hpanel-h"><h4>${esc(h || L("העדר של הלשכה הזאת", "This DGO's herd"))}</h4>
         <span class="small muted">${ext ? L("עדר חיצוני", "An external herd") : L("העדר שלנו", "Our herd")} · ${count}</span></div>
       <div class="hlink">${esc(line)}</div>
       <div class="ogrid">${group.map((n) => mapNode(n, n === sel)).join("")}</div></section>`;
@@ -802,12 +802,12 @@ function renderMap(r) {
 const SERVER_HE = { ok: L("עונה", "Answers"), needs_action: L("צריך פעולה", "Needs action"), error: L("לא עונה", "Not answering"), no_ssh: L("אין בו SSH", "Has no SSH") };
 const mapServer = (s) => !s || !s.host ? "" : s.id
   ? `${L("השרת", "Server")} ${s.host} · ${L("במחשבים:", "in Computers:")} ${SERVER_HE[s.state] || L("עוד לא נבדק", "not checked yet")}`
-  : `${L("השרת", "Server")} ${s.host} · ${L("עוד לא במחשבים של הלשכה הזאת", "not in this office's Computers yet")}`;
+  : `${L("השרת", "Server")} ${s.host} · ${L("עוד לא במחשבים של הלשכה הזאת", "not in this DGO's Computers yet")}`;
 
 function mapNode(n, on) {
   // a client linked through another office of ours (its herd-file line's `by`) is not «not linked» — on vps1's map
   // Exampleu is linked, through the MacBook
-  const [cls, text] = n.home ? ["ok", L("הלשכה הזאת", "This office")]
+  const [cls, text] = n.home ? ["ok", L("הלשכה הזאת", "This DGO")]
     : n.state === "unlinked" && (n.via || []).length ? ["unset", `${L("מקושרת דרך", "Linked through")} ${n.via.join(" · ")}`]
     : (STATE_HE[n.state] || STATE_HE.unknown);
   const mark = officeMark(n);
@@ -835,25 +835,25 @@ function mapSide(n, appId, own) {
       <div class="hpanel-h"><h5>${esc(app.title || app.alias)}</h5><span class="tok">${esc(app.alias)}</span></div>
       <div>${esc(app.desc || L("היישום לא מסר תיאור", "The app gave no description"))}</div>
       <div class="meta">${cell(L("רץ על", "Runs on"), esc(officeName(n, n.office)))}${cell(L("גרסה", "Version"), versionCell(commit))}
-        ${cell(L("דלת API", "API door"), app.api ? L("יש — סוכן ו-CLI מלשכה מקושרת", "Yes — an agent and the CLI from a linked office") : L("מסך בלבד", "Screen only"))}${cell(L("מי רואה אותו", "Who sees it"), n.herd === own ? L("הלשכות של העדר", "The herd's offices") : L("רק אנחנו, דרך הקישור", "Only us, through the link"))}</div></div>`
+        ${cell(L("דלת API", "API door"), app.api ? L("יש — סוכן ו-CLI מלשכה מקושרת", "Yes — an agent and the CLI from a linked DGO") : L("מסך בלבד", "Screen only"))}${cell(L("מי רואה אותו", "Who sees it"), n.herd === own ? L("הלשכות של העדר", "The herd's DGOs") : L("רק אנחנו, דרך הקישור", "Only us, through the link"))}</div></div>`
     : `<div class="small muted">${L("בחרו יישום כדי לראות מה יש בו, באיזו גרסה הוא רץ ואם יש לו דלת API.", "Choose an app to see what is in it, which version it runs and whether it has an API door.")}</div>`;
   const hops = (n.shared || []).map((s) => `<div class="hop"><b>${esc(officeName(s, s.office))}</b> ${L("נתנה לה:", "gave it:")} ${esc((s.apps || []).map((a) => a.title || a.alias).join(" · ") || L("כלום", "nothing"))}</div>`).join("");
-  return `<aside class="map-side" aria-label="${L("פרטי הלשכה שנבחרה", "The chosen office's details")}">
-    <div class="hpanel-h"><h4>${esc(officeName(n, n.office))}</h4><span class="pill ${n.herd === own ? "ok" : "unset"}">${esc(n.herd || L("העדר של הלשכה הזאת", "This office's herd"))}</span></div>
+  return `<aside class="map-side" aria-label="${L("פרטי הלשכה שנבחרה", "The chosen DGO's details")}">
+    <div class="hpanel-h"><h4>${esc(officeName(n, n.office))}</h4><span class="pill ${n.herd === own ? "ok" : "unset"}">${esc(n.herd || L("העדר של הלשכה הזאת", "This DGO's herd"))}</span></div>
     <div class="meta">
       ${cell(L("המחשב", "Computer"), esc([m.hostname, m.arch].filter(Boolean).join(" · ") || L("לא נמסר לכאן", "Not reported here")))}
       ${cell(L("מערכת ומשאבים", "System and resources"), mapMachine(m) || L("לא נמסר לכאן", "Not reported here"))}
       ${cell(L("גרסה", "Version"), n.home ? (commit ? `<span title="${esc(commit)}">${L("הגרסה של כאן", "The version here")}</span>` : L("לא נמסרה", "Not reported")) : versionCell(commit))}
-      ${cell(L("הקישור", "The link"), n.home ? L("הלשכה הזאת", "This office") : esc([mapDir(n.direction), n.transport ? n.transport.toUpperCase() : ""].filter(Boolean).join(" · ") || "—"))}
-      ${n.home ? "" : cell(L("הכתובת", "Address"), n.endpoint ? `<span class="tok">${esc(n.endpoint)}</span>` : n.state === "unlinked" ? ((n.via || []).length ? `${L("דרך", "Through")} ${esc(n.via.join(" · "))}` : L("אין עדיין קישור", "No link yet")) : L("דרך לשכה אחרת", "Through another office"))}
+      ${cell(L("הקישור", "The link"), n.home ? L("הלשכה הזאת", "This DGO") : esc([mapDir(n.direction), n.transport ? n.transport.toUpperCase() : ""].filter(Boolean).join(" · ") || "—"))}
+      ${n.home ? "" : cell(L("הכתובת", "Address"), n.endpoint ? `<span class="tok">${esc(n.endpoint)}</span>` : n.state === "unlinked" ? ((n.via || []).length ? `${L("דרך", "Through")} ${esc(n.via.join(" · "))}` : L("אין עדיין קישור", "No link yet")) : L("דרך לשכה אחרת", "Through another DGO"))}
       ${n.server && n.server.host ? cell(L("השרת", "Server"), `<span class="tok">${esc(n.server.host)}</span> · ${n.server.id
         ? `${esc(n.server.label || n.server.id)}: ${esc(SERVER_HE[n.server.state] || L("עוד לא נבדק", "not checked yet"))}${n.server.reason ? ` — ${esc(n.server.reason)}` : ""}`
-        : L("עוד לא במחשבים של הלשכה הזאת", "not in this office's Computers yet")}`) : ""}
+        : L("עוד לא במחשבים של הלשכה הזאת", "not in this DGO's Computers yet")}`) : ""}
     </div>
     <div class="hpanel-h"><h5>${L("היישומים שהיא נותנת", "The apps it gives")} · <span class="num">${apps.length}</span></h5></div>
     <div class="achips">${chips || `<span class="small muted">${L("לא נותנת כלום לכאן", "Gives nothing here")}</span>`}</div>
     ${box}
-    ${hops ? `<h5>${L("צעד אחד הלאה — מה לשכות אחרות נתנו לה", "One step further — what other offices gave it")}</h5><div class="hops">${hops}</div>` : ""}
+    ${hops ? `<h5>${L("צעד אחד הלאה — מה לשכות אחרות נתנו לה", "One step further — what other DGOs gave it")}</h5><div class="hops">${hops}</div>` : ""}
   </aside>`;
 }
 
@@ -869,7 +869,7 @@ window.addEventListener("popstate", showMap);
 
 function fillForm(o) {
   EDIT = o;
-  $("dlgTitle").textContent = o ? `${L("עריכה", "Edit")} — ${o.label || o.id}` : L("לשכה חדשה", "New office");
+  $("dlgTitle").textContent = o ? `${L("עריכה", "Edit")} — ${o.label || o.id}` : L("לשכה חדשה", "New DGO");
   $("fId").value = o?.id || ""; $("fId").disabled = !!o;
   $("fLabel").value = o?.label || "";
   $("fMachine").innerHTML = (CTX.machines || []).map((m) =>
@@ -893,7 +893,7 @@ function fillForm(o) {
     // "מוצג כאן": the app runs on THAT office and keeps its tile in the home console. It is a
     // property of an app this office runs, which is why the box only makes sense next to a checked
     // one — and why the server refuses a placement for an app that is disabled there.
-    const place = `<label class="place" title="${L("רץ על הלשכה הזו, ונשאר מוצג ופתוח בלשכה שאתה נמצא בה", "Runs on that office, and stays shown and open in the office you are in")}"><input type="checkbox" data-place="${esc(a.id)}" ${placed.has(a.id) ? "checked" : ""} ${a.core ? "disabled" : ""}> ${L("מוצג כאן", "Shown here")}</label>`;
+    const place = `<label class="place" title="${L("רץ על הלשכה הזו, ונשאר מוצג ופתוח בלשכה שאתה נמצא בה", "Runs on that DGO, and stays shown and open in the DGO you are in")}"><input type="checkbox" data-place="${esc(a.id)}" ${placed.has(a.id) ? "checked" : ""} ${a.core ? "disabled" : ""}> ${L("מוצג כאן", "Shown here")}</label>`;
     return `<label class="${a.core ? "core" : ""}"><input type="checkbox" data-app="${esc(a.id)}" ${on ? "checked" : ""} ${a.core ? "disabled" : ""}>
       ${esc(typeof a.title === "object" ? L(a.title.he || a.title.en, a.title.en || a.title.he) : a.title)} <span class="muted mono">${esc(a.memory || "")}</span>${a.core ? "" : place}</label>`;
   }).join("") || `<span class="muted small">${L("רשימת היישומים אינה זמינה", "The list of apps is not available")}</span>`;
@@ -934,11 +934,11 @@ async function inspect() {
   $("inspectOut").innerHTML = `<span class="muted">${L("בודק…", "Checking…")}</span>`;
   try {
     const r = await post("api/inspect", { machine, path });
-    if (!r.exists) { $("inspectOut").innerHTML = `<div class="callout">${L("אין לשכה ב־", "No office in ")}<span class="mono">${esc(path)}</span> ${L("— תותקן חדשה.", "— a new one will be installed.")}</div>`; return; }
+    if (!r.exists) { $("inspectOut").innerHTML = `<div class="callout">${L("אין לשכה ב־", "No DGO in ")}<span class="mono">${esc(path)}</span> ${L("— תותקן חדשה.", "— a new one will be installed.")}</div>`; return; }
     if (r.domain) $("fDomain").value = r.domain;
     if (r.repo) $("fRepo").value = r.repo.replace(/https:\/\/[^@/]+@/, "https://");
     Object.entries(r.apps || {}).forEach(([k, v]) => { const c = document.querySelector(`#fApps input[data-app="${k}"]`); if (c && !c.disabled) c.checked = v === "enabled"; });
-    $("inspectOut").innerHTML = `<div class="callout ok"><b>${L("נמצאה לשכה קיימת", "An existing office was found")}</b> — ${L("דומיין", "domain")} <span class="mono">${esc(r.domain)}</span>, ${L("גרסה:", "version:")} ${versionCell(r.commit)}${r.branch && r.branch !== "HEAD" ? `${L(", בענף", ", on branch")} <bdi>${esc(r.branch)}</bdi>` : r.branch === "HEAD" ? L(", מנותקת מענף", ", detached from any branch") : ""}. ${L("היישומים שמופעלים שם סומנו. הגרסה המוצהרת נשארת זו שבחרת — הפעלה תשדרג אליה; שינויים מקומיים יישמרו ב־git stash, ה־.env וה־volumes נשמרים.", "The apps enabled there are ticked. The declared version stays the one you chose — a start upgrades to it; local changes are kept in git stash, and the .env and the volumes are kept.")}</div>`;
+    $("inspectOut").innerHTML = `<div class="callout ok"><b>${L("נמצאה לשכה קיימת", "An existing DGO was found")}</b> — ${L("דומיין", "domain")} <span class="mono">${esc(r.domain)}</span>, ${L("גרסה:", "version:")} ${versionCell(r.commit)}${r.branch && r.branch !== "HEAD" ? `${L(", בענף", ", on branch")} <bdi>${esc(r.branch)}</bdi>` : r.branch === "HEAD" ? L(", מנותקת מענף", ", detached from any branch") : ""}. ${L("היישומים שמופעלים שם סומנו. הגרסה המוצהרת נשארת זו שבחרת — הפעלה תשדרג אליה; שינויים מקומיים יישמרו ב־git stash, ה־.env וה־volumes נשמרים.", "The apps enabled there are ticked. The declared version stays the one you chose — a start upgrades to it; local changes are kept in git stash, and the .env and the volumes are kept.")}</div>`;
     if (!$("fPath").value.trim()) $("fPath").value = path;
   } catch (e) { $("inspectOut").innerHTML = `<div class="callout bad">${esc(e.message)}</div>`; }
 }
@@ -973,7 +973,7 @@ async function pollRun() {
 
 function openRun(oid) {
   clearTimeout(POLL); RUN_OFFICE = oid; LOG_OFF = 0; $("runLog").textContent = "";
-  $("runTitle").textContent = L(`הלשכה ${oid}`, `Office ${oid}`);
+  $("runTitle").textContent = L(`הלשכה ${oid}`, `DGO ${oid}`);
   $("runDlg").classList.remove("hidden");
   pollRun();
 }
@@ -1022,22 +1022,22 @@ document.addEventListener("click", async (ev) => {
       title: L(`לבטל את הצימוד עם «${t.dataset.label}»?`, `Unpair from “${t.dataset.label}”?`), ok: L("ביטול הצימוד", "Unpair"),
       body: L("יוסרו מהלשכה הזו: רשומת הצימוד, אסימון הקישור, העמית במנהרה — והאריחים שלה בקונסול (עד דקה).\n"
         + "הלשכה השנייה מסירה את הצד שלה באותה פעולה אצלה.",
-        "Removed from this office: the pairing record, the link token, the tunnel peer — and its tiles in the console (within a minute).\n"
-        + "The other office removes its own side in the same act."),
+        "Removed from this DGO: the pairing record, the link token, the tunnel peer — and its tiles in the console (within a minute).\n"
+        + "The other DGO removes its own side in the same act."),
       facts: t.dataset.fp && [[L("טביעת זהות", "Fingerprint"), t.dataset.fp]],
       run: async () => {
         // the pair IS removed when this answers; what may still have failed is the compile that takes
         // her tiles off the console — said on the screen, not as a refusal of the unpairing
         const out = await api(`api/pair/${t.dataset.unpair}`, { method: "DELETE" });
         if (out.compiled && !out.compiled.ok) alertBox(L(`הצימוד הוסר, אבל האריחים של ${t.dataset.label} עוד בקונסול — ההידור לא הצליח${out.compiled.tail ? ": " + out.compiled.tail : ""}. ההפעלה הבאה של הלשכה מסירה אותם.`,
-          `The pairing was removed, but ${t.dataset.label}'s tiles are still in the console — the compile failed${out.compiled.tail ? ": " + out.compiled.tail : ""}. The office's next start removes them.`));
+          `The pairing was removed, but ${t.dataset.label}'s tiles are still in the console — the compile failed${out.compiled.tail ? ": " + out.compiled.tail : ""}. The DGO's next start removes them.`));
       },
     });
   }
   if (t.dataset.forget) {
     return askRemoval({
       title: L(`למחוק את ההצהרה של «${t.dataset.label || t.dataset.forget}»?`, `Delete the declaration of “${t.dataset.label || t.dataset.forget}”?`), ok: L("מחיקת ההצהרה", "Delete the declaration"),
-      body: L("ההצהרה נמחקת מכאן בלבד.\nהמחשב והלשכה שרצה עליו נשארים כמו שהם.", "The declaration is deleted from here only.\nThe computer and the office running on it stay as they are."),
+      body: L("ההצהרה נמחקת מכאן בלבד.\nהמחשב והלשכה שרצה עליו נשארים כמו שהם.", "The declaration is deleted from here only.\nThe computer and the DGO running on it stay as they are."),
       run: () => api(`api/office/${t.dataset.forget}`, { method: "DELETE" }),
     });
   }
@@ -1109,13 +1109,13 @@ function renderGive() {
   if (GIVE_FOR) {
     const list = (GIVING?.only || {})[GIVE_FOR], open = (GIVING?.apps || []).filter((a) => a.given || !GIVING.chosen);
     $("giveAppsBox").classList.toggle("hidden", mode === "none");
-    $("giveHint").textContent = mode === "same" ? L("כל שינוי במה שהלשכה הזאת נותנת יגיע גם לשם, כולל יישומים שיותקנו בעתיד.", "Every change in what this office gives reaches it too, apps installed later included.")
+    $("giveHint").textContent = mode === "same" ? L("כל שינוי במה שהלשכה הזאת נותנת יגיע גם לשם, כולל יישומים שיותקנו בעתיד.", "Every change in what this DGO gives reaches it too, apps installed later included.")
       : mode === "some" ? L("יישום שיותקן בעתיד לא יגיע לשם עד שיסומן כאן.", "An app installed later does not reach it until it is ticked here.")
         : L("הקישור נשאר, אבל לא יוצג שם אף יישום מכאן.", "The link stays, but it is shown no app from here.");
     $("giveApps").innerHTML = appTicks(open, (b) => (mode === "same" || !list ? !b.held : b.names.some((n) => list.includes(n))), mode === "same", (b) => {
       const now = list && !list.includes(b.tiles[0].app) ? b.tiles.filter((t) => list.includes(t.alias)) : b.tiles;
       return now.length && now.length < b.tiles.length ? ` <span class="muted">${L("(כעת רק ", "(now only ")}${esc(now.map(appName).join(" · "))})</span>` : "";
-    }) || `<span class="muted small">${L("ללשכה הזאת אין יישומים לתת", "This office has no apps to give")}</span>`;
+    }) || `<span class="muted small">${L("ללשכה הזאת אין יישומים לתת", "This DGO has no apps to give")}</span>`;
     return;
   }
   $("giveAppsBox").classList.toggle("hidden", mode === "none");
@@ -1123,14 +1123,14 @@ function renderGive() {
   // with their number, before anyone saves — a door closed by accident cuts another office's workflow
   const doors = (GIVING?.doors || []).length;
   $("giveHint").textContent = mode === "none"
-    ? L("הקישורים נשארים, אבל הלשכות המחוברות לא יראו אף יישום של הלשכה הזאת.", "The links stay, but the linked offices will not see any app of this office.")
+    ? L("הקישורים נשארים, אבל הלשכות המחוברות לא יראו אף יישום של הלשכה הזאת.", "The links stay, but the linked DGOs will not see any app of this DGO.")
       + (doors ? (doors === 1 ? L(" גם הדלת היחידה למכונות שהיא נותנת תיסגר.", " The one door for machines it gives closes too.")
         : L(` גם ${doors} הדלתות למכונות שהיא נותנת ייסגרו.`, ` The ${doors} doors for machines it gives close too.`)) : "")
     : mode === "some" ? L("יישום שיותקן בעתיד לא יינתן עד שיסומן כאן.", "An app installed later is not given until it is ticked here.") : "";
   $("giveApps").innerHTML = appBoxes(GIVING?.apps || []).map((b) =>
     `<label><input type="checkbox" data-give="${esc(b.alias)}" ${mode === "all" || b.given ? "checked" : ""} ${mode === "all" ? "disabled" : ""}>
       ${esc(b.name)}</label>`).join("")
-    || `<span class="muted small">${L("ללשכה הזאת אין יישומים לתת", "This office has no apps to give")}</span>`;
+    || `<span class="muted small">${L("ללשכה הזאת אין יישומים לתת", "This DGO has no apps to give")}</span>`;
 }
 // one dialog, two questions: what everyone connected gets (the office's own card), and what ONE of them gets (its card)
 async function openGive(oid) {
@@ -1139,7 +1139,7 @@ async function openGive(oid) {
   GIVE_FOR = oid || "";
   const card = oid && document.querySelector(`[data-unpair="${CSS.escape(oid)}"]`);
   const name = card ? card.dataset.label : oid;
-  $("giveTitle").textContent = oid ? L(`מה «${name}» מקבל מכאן`, `What “${name}” gets from here`) : L("מה הלשכה הזאת נותנת", "What this office gives");
+  $("giveTitle").textContent = oid ? L(`מה «${name}» מקבל מכאן`, `What “${name}” gets from here`) : L("מה הלשכה הזאת נותנת", "What this DGO gives");
   $("giveNote").classList.toggle("hidden", !!oid);
   // «all» is what everyone gets; «same» is the one office's «like everyone»
   for (const o of $("giveMode").options) o.hidden = o.disabled = o.value === (oid ? "all" : "same");
@@ -1192,16 +1192,16 @@ async function loadJoin() {
   const [cls, word] = JOIN_STATE[me.state] || ["unset", me.state || ""];
   $("join").innerHTML = `
     ${declared ? `<div class="meta" id="joinSelf">
-        <div><div class="k">${L("הלשכה הזאת מצטרפת אל", "This office joins")}</div><div class="v"><span class="tok">${esc(me.hub || "")}</span></div></div>
+        <div><div class="k">${L("הלשכה הזאת מצטרפת אל", "This DGO joins")}</div><div class="v"><span class="tok">${esc(me.hub || "")}</span></div></div>
         <div><div class="k">${L("מצב", "State")}</div><div class="v"><span class="pill ${cls}">${esc(word)}</span></div></div>
         <div><div class="k">${L("טביעת זהות להשוואה", "Fingerprint to compare")}</div><div class="v"><span class="tok">${esc(me.fingerprint || "")}</span></div></div>
-        <div><div class="k">${L("לפי", "By")}</div><div class="v">${me.declared_by === "screen" ? L("קוד שניתן במסך «צימוד לשכה»", "A code given on the “Pair an office” screen")
+        <div><div class="k">${L("לפי", "By")}</div><div class="v">${me.declared_by === "screen" ? L("קוד שניתן במסך «צימוד לשכה»", "A code given on the “Pair a DGO” screen")
           : me.declared_by === "env" ? L("שורת <span class=\"tok\">DGO_JOIN</span> ב-.env", "The <span class=\"tok\">DGO_JOIN</span> line in .env") : ""}</div></div>
       </div>
       ${me.error || me.note ? `<div class="callout subline ${me.error ? "bad" : ""}">${ticks(me.error || me.note)}</div>` : ""}
       ${me.declared_by === "screen" ? `<div class="rowacts subline"><button class="btn ghost sm" id="btnDropCode" type="button"
-        title="${L("הלשכה מפסיקה להצטרף לפי הקוד הזה. קישור שכבר נכתב נשאר — מנתקים אותו מהכרטיס של הלשכה ברשימה", "The office stops joining by this code. A link already written stays — it is cut from the office's card in the list")}">${L("הפסקת ההצטרפות לפי הקוד", "Stop joining by the code")}</button></div>` : ""}` : ""}
-    ${door.host ? `<div class="small muted" id="joinDoor">${L("דלת הקישור:", "The link door:")} <span class="tok">${esc(door.url)}</span> ${L("— לשכה שאי אפשר להגיע אליה מצטרפת דרכה, בהזמנה או באישור כאן.", "— an office that cannot be reached joins through it, by an invite or by an approval here.")}</div>
+        title="${L("הלשכה מפסיקה להצטרף לפי הקוד הזה. קישור שכבר נכתב נשאר — מנתקים אותו מהכרטיס של הלשכה ברשימה", "The DGO stops joining by this code. A link already written stays — it is cut from the DGO's card in the list")}">${L("הפסקת ההצטרפות לפי הקוד", "Stop joining by the code")}</button></div>` : ""}` : ""}
+    ${door.host ? `<div class="small muted" id="joinDoor">${L("דלת הקישור:", "The link door:")} <span class="tok">${esc(door.url)}</span> ${L("— לשכה שאי אפשר להגיע אליה מצטרפת דרכה, בהזמנה או באישור כאן.", "— a DGO that cannot be reached joins through it, by an invite or by an approval here.")}</div>
       ${reqs.length ? `<table class="table" id="joinRequests"><thead><tr><th>${L("מבקשת", "Asking")}</th><th>${L("טביעת זהות", "Fingerprint")}</th><th>${L("מאיפה", "From")}</th><th>${L("תוקף", "Valid for")}</th><th></th></tr></thead><tbody>
         ${reqs.map((r) => `<tr><td><b>${esc(r.label)}</b> <span class="muted tok">${esc(r.office)}</span></td>
           <td><span class="tok">${esc(r.fingerprint)}</span></td><td><span class="tok">${esc(r.from || "?")}</span></td>
@@ -1209,8 +1209,8 @@ async function loadJoin() {
           <td class="rowacts"><button class="btn sm" data-approve="${esc(r.rid)}" data-label="${esc(r.label)}" data-fp="${esc(r.fingerprint)}" type="button">${L("אישור", "Approve")}</button>
             <button class="btn ghost sm" data-refuse="${esc(r.rid)}" data-label="${esc(r.label)}" type="button">${L("דחייה", "Refuse")}</button></td></tr>`).join("")}
         </tbody></table>` : `<div class="small muted">${L("אין בקשות הצטרפות ממתינות.", "No join requests are waiting.")}</div>`}
-      ${invs.length ? `<table class="table subline" id="joinInvites"><thead><tr><th>${L("הזמנה", "Invite")}</th><th>${L("ללשכה", "For office")}</th><th>${L("כיוון", "Direction")}</th><th>${L("שימושים", "Uses")}</th><th>${L("פגה", "Expires")}</th><th></th></tr></thead><tbody>
-        ${invs.map((i) => `<tr><td><span class="tok">${esc(i.id)}</span></td><td>${esc(i.office || L("כל לשכה", "Any office"))}${i.reusable ? L(" · רב-פעמית", " · reusable") : ""}</td>
+      ${invs.length ? `<table class="table subline" id="joinInvites"><thead><tr><th>${L("הזמנה", "Invite")}</th><th>${L("ללשכה", "For DGO")}</th><th>${L("כיוון", "Direction")}</th><th>${L("שימושים", "Uses")}</th><th>${L("פגה", "Expires")}</th><th></th></tr></thead><tbody>
+        ${invs.map((i) => `<tr><td><span class="tok">${esc(i.id)}</span></td><td>${esc(i.office || L("כל לשכה", "Any DGO"))}${i.reusable ? L(" · רב-פעמית", " · reusable") : ""}</td>
           <td>${esc(DIR_HE[i.direction] || i.direction)}${i.apps ? ` · ${i.apps.length ? L("רק ", "only ") + esc(i.apps.join(", ")) : L("בלי יישומים", "no apps")}` : ""}</td><td>${esc(i.uses || 0)}</td><td>${i.expires_at ? when(i.expires_at) : L("לעולם לא", "Never")}</td>
           <td><button class="btn ghost sm" data-revoke="${esc(i.id)}" type="button">${L("ביטול", "Revoke")}</button></td></tr>`).join("")}
         </tbody></table>` : ""}` : ""}`;
@@ -1218,7 +1218,7 @@ async function loadJoin() {
 $("join").addEventListener("click", async (ev) => {
   if (ev.target.closest("#btnDropCode")) {
     if (await binaAsk({ title: L("להפסיק להצטרף לפי הקוד?", "Stop joining by the code?"), ok: L("הפסקה", "Stop"),
-      body: L("הלשכה הזאת לא תפנה יותר ללשכה שבקוד. קישור שכבר נכתב נשאר, עם הכרטיס שלו ברשימה.", "This office will no longer turn to the office in the code. A link already written stays, with its card in the list."),
+      body: L("הלשכה הזאת לא תפנה יותר ללשכה שבקוד. קישור שכבר נכתב נשאר, עם הכרטיס שלו ברשימה.", "This DGO will no longer turn to the DGO in the code. A link already written stays, with its card in the list."),
       run: () => api("api/join/accept", { method: "DELETE" }) })) await loadJoin();
     return;
   }
@@ -1228,17 +1228,17 @@ $("join").addEventListener("click", async (ev) => {
     const ok = await binaAsk({
       title: L(`לאשר את ההצטרפות של «${t.dataset.label}»?`, `Approve “${t.dataset.label}” joining?`), ok: L("אישור", "Approve"),
       body: L("השוו את טביעת הזהות שלמטה לזו שהלשכה המבקשת מציגה אצלה (בפלט שלה או במסך שלה). אם הן שונות — מישהו באמצע: דחו.\nאחרי האישור היא משלימה את הצימוד בעצמה תוך שניות.",
-        "Compare the fingerprint below with the one the asking office shows (in its output or on its screen). If they differ, someone is in the middle: refuse.\nAfter the approval it completes the pairing by itself within seconds."),
+        "Compare the fingerprint below with the one the asking DGO shows (in its output or on its screen). If they differ, someone is in the middle: refuse.\nAfter the approval it completes the pairing by itself within seconds."),
       facts: [[L("טביעת זהות", "Fingerprint"), t.dataset.fp]],
       run: () => post(`api/join/${t.dataset.approve}/approve`, {}),
     });
     if (ok) { binaTell(L(`«${t.dataset.label}» אושרה`, `“${t.dataset.label}” approved`), "ok"); await Promise.all([loadJoin(), loadList()]).catch((e) => alertBox(e.message)); }
   } else if (t.dataset.refuse) {
     if (await binaAsk({ danger: true, title: L(`לדחות את «${t.dataset.label}»?`, `Refuse “${t.dataset.label}”?`), ok: L("דחייה", "Refuse"),
-      body: L("הבקשה נמחקת, והלשכה לא תשאל שוב ברבע השעה הקרובה.", "The request is deleted, and the office will not ask again for the next 15 minutes."), run: () => post(`api/join/${t.dataset.refuse}/refuse`, {}) })) await loadJoin();
+      body: L("הבקשה נמחקת, והלשכה לא תשאל שוב ברבע השעה הקרובה.", "The request is deleted, and the DGO will not ask again for the next 15 minutes."), run: () => post(`api/join/${t.dataset.refuse}/refuse`, {}) })) await loadJoin();
   } else if (t.dataset.revoke) {
     if (await binaAsk({ danger: true, title: L("לבטל את ההזמנה?", "Revoke the invite?"), ok: L("ביטול ההזמנה", "Revoke the invite"),
-      body: L("מי שמחזיק בקוד לא יוכל להצטרף בו יותר. לשכה שכבר הצטרפה בו נשארת מחוברת.", "Whoever holds the code can no longer join with it. An office that already joined with it stays linked."),
+      body: L("מי שמחזיק בקוד לא יוכל להצטרף בו יותר. לשכה שכבר הצטרפה בו נשארת מחוברת.", "Whoever holds the code can no longer join with it. A DGO that already joined with it stays linked."),
       run: () => api(`api/invite/${t.dataset.revoke}`, { method: "DELETE" }) })) await loadJoin();
   }
 });
@@ -1314,7 +1314,7 @@ async function boot() {
     const refused = e.status === 409;
     $("self").innerHTML = refused
       ? `<div class="callout warn" id="selfRefused">${ticks(e.message)}</div>`
-      : `<div class="callout bad"><b>${L("פרטי הלשכה לא נטענו:", "The office's details did not load:")}</b> ${esc(e.message)}</div>`;
+      : `<div class="callout bad"><b>${L("פרטי הלשכה לא נטענו:", "The DGO's details did not load:")}</b> ${esc(e.message)}</div>`;
     if (refused) {
       // …and every verb refused the same way: a phone pairs and installs nothing (DGO-1328). A verb the office
       // names as standing stays: a phone that waits for an invite takes it on the pairing screen, and its own
@@ -1329,7 +1329,7 @@ async function boot() {
     // A list that was never read says so where it stands, as the office's own card above it does: under an
     // alert at the top of the page it went on saying „טוען…” for good. One that was read keeps what it read.
     if ($("list").querySelector(":scope > .spin, :scope > #listFailed"))
-      $("list").innerHTML = `<div class="callout bad" id="listFailed"><b>${L("הלשכות לא נטענו:", "The offices did not load:")}</b> ${esc(e.message)}</div>`;
+      $("list").innerHTML = `<div class="callout bad" id="listFailed"><b>${L("הלשכות לא נטענו:", "The DGOs did not load:")}</b> ${esc(e.message)}</div>`;
     else alertBox(e.message);
   }
   await ctx;

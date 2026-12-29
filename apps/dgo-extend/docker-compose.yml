@@ -80,6 +80,8 @@ services:
       # seconds a pair may be down before the owner is told; empty = the herd file's `alert_after_s` for that
       # office, else 600 (DGO-922)
       - DGO_LINK_ALERT_AFTER=${DGO_LINK_ALERT_AFTER:-}
+      # on the herd's hub: the owner's group, told when the office that speaks in it is silent (voice.py, DGO-4520)
+      - DGO_VOICE_CHAT=${DGO_VOICE_CHAT:-}
       # THE AGENTS THIS OFFICE HANDS ITS TOKEN FOR to a linked office it gives them (DGO-1127): app ids or
       # aliases, comma-separated, beside what `serve:` names by hand. `*` alone never hands a token over.
       - DGO_SERVE_AGENTS=${DGO_SERVE_AGENTS:-}
@@ -328,12 +330,15 @@ services:
       # written here alone, read by the app; the door is its only writer
       - dgo_doorlog:/doorlog
     entrypoint: ["python3", "/app/link-proxy.py"]
+    # ONE CORE, AND THE BUDGET HOLDS IT (gate G65's `x-cpu-floor`; DGO-2989). Every screen of this office a person opens
+    # through another one passes here, each of its requests 3-4 ms of this process: at the 0.1 this said (0.11 and 0.23
+    # as planned), an item of «פרוייקטים», some 300 requests, was held back in 69 periods of 100 ms on the public office
+    # and 38 on this one (cpu.stat, 2026-12-27). A ceiling for bursts: between them it uses next to nothing.
+    x-cpu-floor: ${DGO_LINK_CPU_FLOOR:-1}
     deploy:
       resources:
         limits:
-          # Copies a few hundred bytes per request and waits: the ceiling is set by the links that
-          # exist, not by this process.
-          cpus: '0.1'
+          cpus: '1'
           memory: 64M
         reservations:
           cpus: '0.01'

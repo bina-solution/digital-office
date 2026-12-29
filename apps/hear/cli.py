@@ -2,11 +2,12 @@
 every caller use. The hooks run THIS file inside hear's container (cli.sh: `python -c <this file> <verb> …`), so it
 needs no address, no key and no rebuild; the audio of `transcribe` arrives on stdin.
 
-    transcribe [--model M] [--language L] [--format F] [--speakers N] [--prompt P] [--async] [--wait] [--name N]
+    transcribe [--model M] [--language L] [--format F] [--speakers N] [--prompt P] [--speaker ID] [--async] [--wait] [--name N]
     status <id>          result <id> [--format txt|json|verbose_json|vtt|srt|docx]          cancel <id>
     jobs                 models                 health                 busy
     catalog [--lang he|en]                      get <id>               remove <id>
     choose <he|en|live_he|live_en> <id|default>
+    learn                learn-agree <id> [name]                       learn-forget <id>
 
 Every read takes --json: one JSON object, nothing else on stdout. Exit codes (context/dgo/app-cli-api-standard.md):
 0 done, 1 failed (the line before says why), 2 usage, 3 hear did not answer. `busy` is hooks/busy's question:
@@ -134,7 +135,7 @@ def show_result(job_id: str, fmt: str, as_json_out: bool) -> None:
 
 
 def transcribe(argv: list) -> None:
-    pos, o = flags(argv, {"model": 1, "language": 1, "format": 1, "speakers": 1, "prompt": 1, "async": 0,
+    pos, o = flags(argv, {"model": 1, "language": 1, "format": 1, "speakers": 1, "prompt": 1, "speaker": 1, "async": 0,
                           "wait": 0, "name": 1, "json": 0})
     if pos:
         die(2, "the audio comes on stdin (./dgo hear transcribe <file> passes it): no positional argument here")
@@ -146,7 +147,7 @@ def transcribe(argv: list) -> None:
         die(2, "no audio on stdin — usage: ./dgo hear transcribe <file> [--model ivrit|parakeet|whisper] [--language he|en|auto]")
     body, ctype = multipart({"model": o.get("model"), "language": o.get("language"),
                              "response_format": "verbose_json" if fmt in ("txt", "text") else fmt,
-                             "prompt": o.get("prompt")}, audio, o.get("name") or "audio")
+                             "prompt": o.get("prompt"), "speaker": o.get("speaker")}, audio, o.get("name") or "audio")
     q = {}
     if o.get("async") or o.get("wait"):
         q["async"] = "1"
@@ -305,6 +306,41 @@ def catalog_verbs(verb: str, argv: list) -> None:
         print(f"{doc.get('id')}: {STATE_HE.get(doc.get('state'), doc.get('state'))}")
 
 
+RESULT_HE = {"better": "השתפר ונבחר", "no better": "לא השתפר, לא הוחלף", "stopped": "נעצר לטובת עבודה",
+             "goes on": "ממשיך בלילה הבא",
+             "forgotten": "נעצר, אדם ביקש למחוק"}
+
+
+def learn(verb: str, argv: list) -> None:
+    """What hear learns from the DGO's own voices (DGO-4187): `learn`, `learn-agree <id> [name]`, `learn-forget <id>`."""
+    pos, o = flags(argv, {"json": 0})
+    q = urllib.parse.quote
+    if verb == "learn" and not pos:
+        path, method = "/speechLearn", "GET"
+    elif verb == "learn-agree" and pos:
+        path, method = f"/speechLearnAgree?id={q(pos[0])}&name={q(' '.join(pos[1:]))}", "POST"
+    elif verb == "learn-forget" and len(pos) == 1:
+        path, method = f"/speechLearnForget?id={q(pos[0])}", "POST"
+    else:
+        die(2, "./dgo hear learn | learn-agree <id> [name] | learn-forget <id>")
+    doc = as_json(*call(method, path, timeout=60)[:2], path.split("?")[0])
+    if o.get("json"):
+        print(json.dumps(doc, ensure_ascii=False))
+        return
+    card, ready = (doc.get("hearing") or {}).get("learned"), doc.get("ready") or {}
+    print(card["verdict"] if card else "שומע המודל המקורי: עדיין אין מודל שלמד מהלשכה הזאת")
+    for p in doc.get("people") or []:
+        print(f"{p['name']} ({p['id']}): {p['recordings']} הקלטות, {p['minutes']} דקות")
+    print(f"מוכן ללימוד: {ready.get('train', 0)} דקות, למבחן: {ready.get('test_words', 0)} מילים, "
+          f"ממתינות לשמיעה: {doc.get('waiting', 0)}{'; עכשיו: ' + doc['doing'] if doc.get('doing') else ''}")
+    for r in doc.get("runs") or []:
+        was = r.get("before")
+        print(f"{r['at'][:10]}  {RESULT_HE.get(r.get('result'), 'נכשל')}"
+              f"{(': %s%% → %s%%' % (was, r.get('after'))) if was is not None else ''}")
+    if doc.get("error"):
+        print("שגיאה אחרונה: " + doc["error"])
+
+
 def main(argv: list) -> None:
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
@@ -318,9 +354,11 @@ def main(argv: list) -> None:
         reads(verb, rest)
     elif verb in ("catalog", "get", "choose", "remove"):
         catalog_verbs(verb, rest)
+    elif verb in ("learn", "learn-agree", "learn-forget"):
+        learn(verb, rest)
     else:
         die(2, f"unknown verb {verb!r} (transcribe, status, result, cancel, jobs, models, health, busy, "
-               "catalog, get, choose, remove)")
+               "catalog, get, choose, remove, learn, learn-agree, learn-forget)")
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ and use it in the live view. How to use it is in [AGENT.md](AGENT.md); what it i
 | `browser42-browser` | the one Chromium (cloakserve) on a virtual screen, the live view, and the helpers below |
 | `browser42-mcp` | the Playwright MCP door for agents (`@playwright/mcp`, pinned in `Dockerfile.mcp`) |
 | `browser42-task-runner` | the agent door `:8766` (`dgo b42 task`, other offices): runs `group-manager.py`, one work command at a time |
-| `browser42-reaper` | caps and dedupes tabs, decides when the browser sleeps, writes the open tabs down and reopens them |
+| `browser42-reaper` | caps and dedupes tabs, decides when the browser sleeps, writes the open tabs down and reopens them; after two connects that waited in vain it closes a page that answers nobody (its tag cannot be read then), unless a task, a handed-over sign-in or a /view is on |
 | `browser42-task-watchdog` | marks a task nobody drives as stalled and tells the owner; prunes old task records and MCP output |
 | `browser42-caddy` | the app's edge: `/view`, `/websockify`, `/handoff`, `/mcp`, `/v1/*`, each behind the gate |
 

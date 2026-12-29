@@ -296,6 +296,32 @@ def handed_on(doc: dict, home: dict, records: list) -> set:
             if isinstance(rec, dict) and rec.get("id") and herd_peer(doc, home, rec)}
 
 
+def given_between(doc: dict, home: dict, records: list, origin: str, receiver: str) -> set:
+    """{app names} the herd file's `give:` writes FROM the office `origin` TO the office `receiver`, as THIS office
+    (`home`) holds both: the names by which an admin app of `origin`'s passes when this office hands it on to
+    `receiver` (catalog.reshare `named`; the owner, msg 7990, 2026-12-24: «הלשכה שלי בטלפון אמורה לקבל את הכל מכולם
+    … כולל הבסיסיים מחשבים», DGO-4050). The ORIGIN's word, never this office's: what this office names, it names of
+    its own apps (app._handed_withheld). By key at all three ends, as `floor`: this office the herd's, and its records
+    of the origin and of the receiver holding the keys the herd file writes for them; anything else names nothing.
+    Names as written (`_names`): a door is not an app, and catalog.reshare matches a name to a row's id or alias."""
+    o_id, r_id = (str(x or "").strip().lower() for x in (origin, receiver))
+    if not doc or not o_id or not r_id or o_id == r_id:
+        return set()
+    recs = {str(r.get("id") or "").strip().lower(): r for r in records or [] if isinstance(r, dict)}
+    if not all(i in recs and herd_peer(doc, home, recs[i]) for i in (o_id, r_id)):
+        return set()
+    giver, peer = entry_of(doc, o_id), entry_of(doc, r_id)
+    table = doc.get(KEY) if isinstance(doc.get(KEY), dict) else {}
+    items: list = []
+    for g, given in table.items():
+        if entry_of(doc, str(g)) != giver or not isinstance(given, dict):
+            continue
+        for p, listed in given.items():
+            if entry_of(doc, str(p)) == peer:
+                items.extend(listed if isinstance(listed, list) else [listed])
+    return _names(items)
+
+
 def _plain(p) -> bool:
     """catalog.plain_path, repeated so this module stands alone: absolute, no dot segment, nothing escaped."""
     return isinstance(p, str) and bool(_DOOR_PATH_RE.match(p)) and "/../" not in f"{p}/" and "/./" not in f"{p}/"

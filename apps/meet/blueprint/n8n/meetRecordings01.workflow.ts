@@ -158,6 +158,9 @@ const EN_LOST = 'The Whisper transcript failed';
 const HE_TITLE = '<h2>תמלול בעברית (ivrit.ai)</h2>';   // (the line counts right under it, as the writer reads it)
 // …and the line its Hebrew section holds while the Hebrew pass is the second one and still being made
 const PENDING_HE = 'התמלול בעברית עוד בהכנה';
+// the same lines as the writer says them on an English DGO (its WORDS, DGO-3313)
+const IN_ENGLISH = [[FAILED_MARK, 'The transcription was not finished'], [HE_TITLE, '<h2>Hebrew transcript (ivrit.ai)</h2>'],
+  ['<p>' + HE_LOST, '<p>The Hebrew transcript failed'], ['<p>' + PENDING_HE, '<p>The Hebrew transcript is still being made']];
 
 // Only read until the run knows it has work (ONE RUN AT A TIME below): n8n saves this static data at
 // the end of a run that wrote to it, and a run that only stepped aside must not save its old copy over
@@ -356,7 +359,7 @@ function ready(rec, key, r, error, more) {
     duration: any && any.duration ? Math.round(any.duration) : null,
     he_lines: heLines, en_lines: enLines,
     models: { he: modelOf(he), en: modelOf(en) },
-    order: ORDER, en_language: PASSES.en.language,
+    order: ORDER, en_language: PASSES.en.language, language: listing.language || null,
     lost: { he: !!r && !he && lost(key, 'he'), en: !!r && !en && lost(key, 'en') },
     // a failed recording is sent again later (RETRY_ROUNDS in all), when its sound is there
     retry: !!rec.audio && (state.rounds[key] || 1) < RETRY_ROUNDS,
@@ -384,7 +387,10 @@ async function inPlane(key) {
     if (project === undefined) project = rows(await api('/projects/?per_page=100')).find((p) => p.identifier === 'MEET') || null;
     if (!project) return null;
     const got = await api('/projects/' + project.id + '/issues/?external_source=' + SOURCE + '&external_id=' + encodeURIComponent(key));
-    return (got && got.id) ? got : (rows(got).find((i) => i.external_source === SOURCE && i.external_id === key) || null);
+    const item = (got && got.id) ? got : (rows(got).find((i) => i.external_source === SOURCE && i.external_id === key) || null);
+    // on an English DGO the writer wrote these lines in English: read back as the words this node looks for
+    if (item) for (const w of IN_ENGLISH) item.description_html = String(item.description_html || '').split(w[1]).join(w[0]);
+    return item;
   } catch (e) {
     return null;   // 404 is "none"; anything else, the writer asks again before it writes
   }
@@ -806,6 +812,40 @@ const errorEn = (s) => {
   if (t.startsWith('אין קובץ שמע להקלטה הזו')) return 'This recording has no audio file (jibri/finalize.sh did not write it)';
   return t;
 };
+// THE ITEM IS IN THE DGO'S LANGUAGE (DGO-3313: an American client's Projects held «פגישה · exf106»). This writer finds
+// its own sections by their words, so the words inside this node stay one set, the Hebrew, and are turned at Plane's
+// door (\`api\`): into English as an item is written on an English DGO, back as any item is read. Each pair carries
+// the markup around it, so a transcript that says the same words is not touched. (The plan keeps the four it looks for.)
+const WORDS = [
+  ['<h2>הקלטה</h2>', '<h2>Recording</h2>'],
+  ['<strong>חדר:</strong>', '<strong>Room:</strong>'],
+  ['<strong>התחילה:</strong>', '<strong>Started:</strong>'],
+  ['<strong>משך:</strong>', '<strong>Length:</strong>'],
+  ['<strong>נפתחה על ידי:</strong>', '<strong>Opened by:</strong>'],
+  ['<strong>משתתפים:</strong>', '<strong>Participants:</strong>'],
+  ['<strong>מודל התמלול:</strong>', '<strong>Transcription model:</strong>'],
+  ['>צפייה בהקלטה</a>', '>Watch the recording</a>'],
+  ['<h2>תמלול בעברית (ivrit.ai)</h2>', '<h2>Hebrew transcript (ivrit.ai)</h2>'],
+  ['<p>התמלול בעברית עוד בהכנה: הוא יתווסף כאן כשיהיה מוכן.', '<p>The Hebrew transcript is still being made: it is added here when it is ready.'],
+  ['<p>התמלול בעברית נכשל.', '<p>The Hebrew transcript failed.'],
+  [' אין עוד שמע לתמלל.</p>', ' There is no audio left for it.</p>'],
+  [' הוא ינוסה שוב בעוד 6 שעות.</p>', ' It will be tried again in 6 hours.</p>'],
+  ['<p>אין בו דיבור בעברית.</p>', '<p>It holds no Hebrew speech.</p>'],
+  ['<p>אין דיבור בהקלטה הזו.</p>', '<p>There is no speech in this recording.</p>'],
+  ['<strong>⚠️ שקט מלא בהקלטה: ', '<strong>⚠️ Total silence in the recording: '],
+  ['. אם דיברו אז, הקול לא הגיע להקלטה — למשל טלפון שעבר ליישום אחר כשההתראות של Jitsi כבויות.</strong></p>',
+    '. If anyone spoke then, the voice did not reach the recording — for example a phone that moved to another app while the Jitsi notifications were off.</strong></p>'],
+  ['<strong>⚠️ התמלול לא הושלם: ', '<strong>⚠️ The transcription was not finished: '],
+  [' — הוא ינוסה שוב מההתחלה בעוד 6 שעות, ויחליף את הפריט הזה.</strong></p>', ' — it is tried again from the start in 6 hours, and replaces this item.</strong></p>'],
+  ['<p>מצורף קול ההקלטה (', '<p>Attached: the sound of the recording ('],
+  ['); הסרטון עצמו בקישור למעלה.</p>', '); the video itself is at the link above.</p>'],
+  ['<p>לא צורף קובץ: ', '<p>No file was attached: '],
+  [': אין קובץ לצרף</p>', ': there is no file to attach</p>'],
+  ['<p><em>נכתב אוטומטית מיישום הפגישות (apps/meet, תמלול: ', '<p><em>Written automatically by the Meetings app (apps/meet, transcription: '],
+];
+const LABELS = { 'הקלטה': 'Recording', 'תומלל': 'Transcribed', 'אין דיבור': 'No speech' };
+const NAMES = { 'פגישות': 'Meetings' };       // the project's own name, when nobody chose another
+const turned = (html, from, to) => WORDS.reduce((t, w) => t.split(w[from]).join(w[to]), String(html));
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const lines = (text, dir) => text.split('\\n').filter(Boolean).map((l) => '<p dir="' + dir + '">' + esc(l) + '</p>').join('');
@@ -823,27 +863,45 @@ try {
   const plane = src.plane_api;
   // as the plan reached it: meet-start's relay, or Plane's own address (the plan says why)
   const PLANE = src.plane || (MEET + '/api/plane');
-  const api = (method, path, body) => helpers.httpRequest({
-    method, url: PLANE + '/api/v1/workspaces/' + WS + path, json: true, body, timeout: 60000,
-  });
+  const en = src.language === 'en';        // (a meet-start from before it says nothing: Hebrew, as it was)
+  const L = (he, english) => (en ? english : he);
+  const api = async (method, path, body) => {
+    const sent = en && body && typeof body.description_html === 'string'
+      ? Object.assign({}, body, { description_html: turned(body.description_html, 0, 1) }) : body;
+    const got = await helpers.httpRequest({
+      method, url: PLANE + '/api/v1/workspaces/' + WS + path, json: true, body: sent, timeout: 60000,
+    });
+    for (const i of got && typeof got === 'object' ? [got].concat(rows(got)) : []) {
+      if (i && typeof i.description_html === 'string') i.description_html = turned(i.description_html, 1, 0);
+    }
+    return got;
+  };
+  // a name of this writer's own (a label, the project) in the DGO's language: known by either, renamed to this one. A
+  // rename Plane refuses is not worth the recording: the next write asks again.
+  const named = async (path, name, pairs) => {
+    const he = Object.keys(pairs).find((k) => k === name || pairs[k] === name);
+    if (he && name !== L(he, pairs[he])) await api('PATCH', path, { name: L(he, pairs[he]) }).catch(() => {});
+    return he || name;
+  };
   if (!plane) throw new Error('meet-start says no Plane address: apps/meet/hooks/prepare derives MEET_PLANE_API_URL from the link registry');
   const project = rows(await api('GET', '/projects/?per_page=100')).find((p) => p.identifier === 'MEET');
   if (!project) throw new Error('Plane has no project MEET: ./dgo project-pln plan meetings creates it');
   const P = '/projects/' + project.id;
   const labelIds = {};
-  for (const l of rows(await api('GET', P + '/labels/?per_page=100'))) labelIds[l.name] = l.id;
+  await named(P + '/', project.name, NAMES);
+  for (const l of rows(await api('GET', P + '/labels/?per_page=100'))) labelIds[await named(P + '/labels/' + l.id + '/', l.name, LABELS)] = l.id;
 
   const models = src.models || {};
   const one = (m) => (m && m.name
     ? m.name + (m.revision ? ' @' + String(m.revision).slice(0, 8) : '') + (m.compute ? ' · ' + m.compute : '')
-      + (m.rtf ? ' · פי ' + m.rtf + ' מזמן אמת' : '')
+      + (m.rtf ? L(' · פי ' + m.rtf + ' מזמן אמת', ' · ' + m.rtf + '× real time') : '')
     : null);
   // the office's order (Meetings › Settings): English first, then Hebrew here — an item from a plan before the setting
   // has none, and keeps the order it always had
   const order = Array.isArray(src.order) && src.order.length ? src.order : ['he', 'en'];
   const enFirst = order[0] === 'en';
   const model = ((enFirst ? [one(models.en), one(models.he)] : [one(models.he), one(models.en)]).filter(Boolean).join(' | ') || '—')
-    + (src.asr_office ? ' · תומלל ב-' + src.asr_office : '');
+    + (src.asr_office ? L(' · תומלל ב-', ' · transcribed on ') + src.asr_office : '');
   const lost = src.lost || {};
   const heSection = HE_TITLE + (src.he_lines ? lines(src.he_lines, 'rtl')
     : '<p>' + (src.he_pending ? PENDING_HE + ': הוא יתווסף כאן כשיהיה מוכן.'
@@ -872,7 +930,7 @@ try {
   const gaps = (rec.silences || []).filter((g) => Array.isArray(g) && g[1] - g[0] >= 60);
   const gapText = gaps.map((g) => clock(g[0]) + '–' + clock(g[1]) + ' (' + Math.max(1, Math.round((g[1] - g[0]) / 60)) + ' דק׳)').join(', ');
   const gapTextEn = gaps.map((g) => clock(g[0]) + '–' + clock(g[1]) + ' (' + Math.max(1, Math.round((g[1] - g[0]) / 60)) + ' min)').join(', ');
-  const SILENT_NOTE = gaps.length ? '<p><strong>⚠️ ' + SILENT_MARK + ': ' + esc(gapText) + '. אם דיברו אז, הקול לא הגיע להקלטה'
+  const SILENT_NOTE = gaps.length ? '<p><strong>⚠️ ' + SILENT_MARK + ': ' + esc(L(gapText, gapTextEn)) + '. אם דיברו אז, הקול לא הגיע להקלטה'
     + ' — למשל טלפון שעבר ליישום אחר כשההתראות של Jitsi כבויות.</strong></p>' : '';
 
   // Plane answers (external_source, external_id) with the item itself, and 404 with none
@@ -986,7 +1044,7 @@ try {
   }
 
   const want = ['הקלטה', src.kind === 'speech' ? 'תומלל' : (src.error ? null : 'אין דיבור')].filter(Boolean);
-  const minutes = src.duration ? Math.max(1, Math.round(src.duration / 60)) + ' דק׳' : '—';
+  const minutes = src.duration ? Math.max(1, Math.round(src.duration / 60)) + L(' דק׳', ' min') : '—';
   const facts = [
     ['חדר', rec.room], ['התחילה', rec.started], ['משך', minutes],
     ['נפתחה על ידי', rec.initiator || '—'], ['משתתפים', (rec.people || []).join(', ') || '—'],
@@ -997,7 +1055,7 @@ try {
   if (src.kind === 'speech') html += SILENT_NOTE;
   // (FAILED_MARK: the plan reads it as «not finished»; a later round writes this item over)
   if (src.error) {
-    html += '<p><strong>⚠️ התמלול לא הושלם: ' + esc(src.error)
+    html += '<p><strong>⚠️ התמלול לא הושלם: ' + esc(L(src.error, errorEn(src.error)))
       + (src.retry ? ' — הוא ינוסה שוב מההתחלה בעוד 6 שעות, ויחליף את הפריט הזה.' : '') + '</strong></p>';
   }
   // (a recording with no words that lost one pass says which, so that pass's later round has its place)
@@ -1011,7 +1069,7 @@ try {
   html += FOOTER;
 
   const body = {
-    name: 'פגישה · ' + rec.room + ' · ' + rec.started,
+    name: L('פגישה · ', 'Meeting · ') + rec.room + ' · ' + rec.started,
     description_html: html,
     labels: want.map((n) => labelIds[n]).filter(Boolean),
     external_source: SOURCE,

@@ -7,7 +7,7 @@ description: "n8n, the office's automation engine: why it runs even when it is o
 
 «Automations» (`n8n`) is the office's flow engine. Every flow of every app runs in it: for example the sync of [INDOX](/en/apps/indox) and the transcription of [Video meetings](/en/apps/meet). It is for administrators only, and is in the «n8n» tile in the «Infrastructure» group.
 
-**It runs even when it is off.** In the default file it is off, but «Bina», «INDOX», «Files» and «Mail», which are on in a new install, need a flow engine, so the office starts it for them. «Video meetings», «Chat» and «Raphael» need it too when they are turned on. Turning it off does not stop it as long as one of them is on.
+**It runs even when it is off.** In the default file it is off, but «Azaria», «INDOX», «Files» and «Mail», which are on in a new install, need a flow engine, so the office starts it for them. «Video meetings», «Chat» and «Raphael» need it too when they are turned on. Turning it off does not stop it as long as one of them is on.
 
 ## What it is made of
 

@@ -44,6 +44,12 @@ RUN sed -i 's#^pretrained_path: .*#pretrained_path: /opt/diarize#' /opt/diarize/
 # NeMo. Its own layer, pinned, after the heavy ones, so adding it re-downloads no torch on an office that built
 # hear before. The weights themselves come like Whisper's: once, at a pinned revision, into /cache/models.
 RUN pip install --no-cache-dir "sherpa-onnx==2.0.4"
+# What the DGO's own learning needs (DGO-4187, asr/learn_model.py): onnx to write a taught model for sherpa, and the
+# streaming zipformer's own code — seven files of icefall (k2-fsa, Apache-2.0) at a pinned commit, each one's bytes
+# checked. Its other half, the checkpoint that can be trained, is a model: fetched into the cache when first needed.
+RUN pip install --no-cache-dir "onnx==1.19.1" sentencepiece soundfile
+COPY asr/fetch_icefall.py /tmp/fetch_icefall.py
+RUN python /tmp/fetch_icefall.py /opt/icefall && rm /tmp/fetch_icefall.py
 
 COPY asr ./asr
 # the tile «שמע»: three files the service serves itself (asr/app.py, «the screen»)

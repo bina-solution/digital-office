@@ -267,7 +267,7 @@ jobs:
           # …and what G72's tests import that ci-verify.yml used to install for them: the connections broker's and the
           # vault keys' (flask, cryptography), the mail labels' (imapclient), the pytest suites'. ci-verify runs on no
           # live branch since 2026-08-04, and G72 left those tests to it until DGO-2511.
-          python3 -m pip install --quiet pyyaml flask cryptography imapclient pytest
+          python3 -m pip install --quiet pyyaml flask cryptography imapclient pytest pillow requests
           npm ci --prefix apps/n8n/tooling --no-audit --no-fund
           python3 --version; node --version
           # WHAT ALREADY PASSED IS NOT RUN AGAIN WHERE ITS VERDICT CANNOT HAVE CHANGED (DGO-3654, the owner's msg 5814):
@@ -401,7 +401,7 @@ jobs:
           vault_docs="$(sed -nE 's/^[[:space:]]*-?[[:space:]]*from:[[:space:]]*["'\'']?([^"'\''# ]+).*/\1/p' \
             apps/obsidian/vault.yaml 2>/dev/null || true)"
           # shellcheck disable=SC2086  # the documents are paths without spaces, one pathspec each
-          if [ -n "${green}" ] && git diff --quiet "${green}" HEAD -- packaging/trust packaging/installer packaging/relsign \
+          if [ -n "${green}" ] && git diff --quiet "${green}" HEAD -- platform-base/updates/core platform-base/containers apps/ci/core packaging/installer packaging/relsign \
                packaging/dgo platform platform-base/console platform-base/app-management/app.py \
                platform-base/app-management/core platform-base/traefik/core platform-base/bina-ui bbox bbox.cmd dgo dgo.cmd debian-install.sh .env.ex scripts/lib.sh scripts/ci-env.sh \
                packaging/macos compose.yml 'platform.state*.yaml' instances apps/dgo-extend/identity.py \
@@ -524,7 +524,7 @@ jobs:
           # …and what G72's tests import that ci-verify.yml used to install for them: the connections broker's and the
           # vault keys' (flask, cryptography), the mail labels' (imapclient), the pytest suites'. ci-verify runs on no
           # live branch since 2026-08-04, and G72 left those tests to it until DGO-2511.
-          python3 -m pip install --quiet pyyaml flask cryptography imapclient pytest
+          python3 -m pip install --quiet pyyaml flask cryptography imapclient pytest pillow requests
           npm ci --prefix apps/n8n/tooling --no-audit --no-fund
           python3 --version; node --version
           # what already passed on this tree is held (scripts/ci/held.py, DGO-3654): the gates job's reason, above
@@ -727,7 +727,7 @@ jobs:
           if [ -n "${unformatted}" ]; then echo "::error::not gofmt-formatted: ${unformatted}"; exit 1; fi
           go test -count=1 -timeout 10m ./...
 
-      - name: vet, gofmt and the tests of the native core (packaging/trust, installer, relsign, dgo)
+      - name: vet, gofmt and the tests of the native core (platform-base/updates/core/trust, installer, relsign, dgo)
         if: needs.gates.outputs.native == 'true' && steps.cached.outputs.hit != 'true'
         working-directory: .go
         timeout-minutes: 60   # platform/golib's 45, the compiler's (scripts/ci/go-test-limit), the three small modules, vet and the builds (~10 loaded)
@@ -737,7 +737,7 @@ jobs:
           set +e -uo pipefail
           python3 -m pip install --quiet -r platform-base/console/requirements.txt || exit 1
           red=()
-          for m in packaging/trust packaging/installer packaging/relsign platform/golib platform-base/traefik/core platform-base/console/core platform-base/app-management/core apps/phone/core apps/dgo-extend/core packaging/dgo; do
+          for m in platform-base/updates/core/trust packaging/installer packaging/relsign platform/golib platform-base/traefik/core platform-base/console/core platform-base/app-management/core platform-base/updates/core platform-base/containers apps/ci/core apps/phone/core apps/dgo-extend/core packaging/dgo; do
             echo "::group::${m}"
             log="${RUNNER_TEMP}/native-${m//\//_}.log"
             # one limit for the three workflows that run these tests, and why it is what it is: scripts/ci/go-test-limit

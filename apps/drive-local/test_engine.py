@@ -93,6 +93,59 @@ def main() -> int:
         check(False, "a name with / is refused")
     except Exception as e:
         check(getattr(e, "status", 0) == 400, "a name with / is refused")
+    # DGO-4184: a replaced file stays the file it was, and what it held is in the trash BEFORE it is overwritten
+    did, dropped, there, refused = [], [], 2, 0
+    facts = [("lfNew", "a (2).html", "ld1", "m2", 9, "text/html", "d2"), ("lfOld", "a.html", "ld1", "m1", 5, "text/html", "d1")]
+
+    class Cur:
+        def execute(self, sql, args):
+            did.append((sql.split()[0], args))
+
+        def fetchall(self):
+            return [("lfOld",)]
+
+    def ask(sql, args=()):
+        did.append((sql.split()[0], args))
+        return facts[-there:] if sql.startswith("SELECT") else []
+
+    def copy(url, json=None, headers=None, **kw):
+        did.append(("copy", json["sourceKey"], json["destinationKey"], headers["x-upsert"]))
+        no = sum(d[0] == "copy" for d in did) == refused
+        return types.SimpleNamespace(raise_for_status=lambda: (_ for _ in ()).throw(requests.HTTPError("no")) if no else None)
+
+    import contextlib
+    keep = (local.tx, local.q, local.advisory_lock, list(local.ON_REPLACE), requests.post, requests.delete)
+    local.tx, local.ON_REPLACE[:] = lambda: contextlib.nullcontext(Cur()), [dropped.extend]
+    local.q, local.advisory_lock = ask, lambda key: contextlib.nullcontext(True)
+    requests.post = copy
+    requests.delete = lambda url, **kw: did.append(("drop", url.rsplit("/", 1)[1])) or types.SimpleNamespace(status_code=200)
+    try:
+        ad = local.LocalAdapter.__new__(local.LocalAdapter)
+        ad.profile_id, ad._file = "admin", lambda fid: {"id": fid}
+        got, kept = ad.take_content("lfOld", "lfNew"), did[1][2]
+        check(got == {"id": "lfOld"} and did[1:] == [
+            ("copy", "lfOld", kept, "true"),
+            ("INSERT", (kept, "admin", "a.html", "ld1", local.public_link(kept), "m1", 5, "text/html", "d1")),
+            ("copy", "lfNew", "lfOld", "true"), ("UPDATE", ("m2", 9, "text/html", "d2", "lfOld", "admin")),
+            ("DELETE", ("lfNew", "admin")), ("drop", "lfNew")] and dropped == ["lfOld", "lfNew"],
+            "a replace: what the file held is kept in the trash first, then its own object takes the new bytes and its row their facts")
+        for refused, want, what in ((1, ["SELECT", "copy", "drop"], "the first copy refused: nothing was touched"),
+                                    (2, ["SELECT", "copy", "INSERT", "copy", "copy"], "the second refused: the file's own bytes are put back")):
+            did.clear()
+            try:
+                ad.take_content("lfOld", "lfNew")
+                check(False, what)
+            except requests.HTTPError:
+                check([d[0] for d in did] == want and (refused == 1 or did[-1][1:3] == (did[1][2], "lfOld")), what)
+        did.clear()
+        there, refused = 1, 0
+        try:
+            ad.take_content("lfOld", "lfNew")
+            check(False, "a file no longer there is not replaced")
+        except local.AdapterError as e:
+            check(e.status == 409 and len(did) == 1, "a file no longer there is refused (409), and nothing is written")
+    finally:
+        local.tx, local.q, local.advisory_lock, local.ON_REPLACE[:], requests.post, requests.delete = keep
     ids = {local.new_id("lf") for _ in range(2000)}
     check(len(ids) == 2000 and all(i.startswith("lf") for i in ids), "ids are unique and carry their kind")
 
@@ -257,7 +310,7 @@ def main() -> int:
           and html.lower().count("<base ") == 1 and '<base href="">' in html.split("<style>")[0],
           "…not sandboxed (its pictures keep the sign-in), and its own <base> is the link itself, so the console's "
           "proxy writes none of its own (console/app.py _inject_base) and every address stays relative to the link")
-    check('src="?page=1"' in html and 'src="?page=2"' in html and 'src="?page=3"' not in html and 'width="842" height="595"' in html
+    check('src="?page=1&amp;v=m6"' in html and 'src="?page=2&amp;v=m6"' in html and 'src="?page=3' not in html and 'width="842" height="595"' in html
           and 'href="?dl=1"' in html and "width=device-width" in html and "img.pg{width:100%}" in html,
           "…every page of the PDF, each to the width of the screen, and a download button — addresses relative to the link")
     check("<b>" not in html and "<title>PQ 40015 &lt;b&gt;&quot;x&quot;&lt;/b&gt;</title>" in html,
@@ -325,7 +378,7 @@ def main() -> int:
     media_jobs.MAX_PAGES = 2
     html = c.get("/file/d/long/view", headers={"Accept": CHROME}).get_data(as_text=True)
     media_jobs.MAX_PAGES = 300
-    check('src="?page=2"' in html and 'src="?page=3"' not in html and 'class="more"' in html and html.count('href="?dl=1"') == 2,
+    check('src="?page=2&amp;v=' in html and 'src="?page=3' not in html and 'class="more"' in html and html.count('href="?dl=1"') == 2,
           "past MAX_PAGES the page says the rest is in the file, and links its download")
     media_jobs._bytes = real_bytes
 

@@ -24,6 +24,7 @@ os.environ["HOME"] = tempfile.mkdtemp()
 _loader = importlib.machinery.SourceFileLoader("drive", str(Path(__file__).with_name("drive")))
 drive = importlib.util.module_from_spec(importlib.util.spec_from_loader("drive", _loader))
 _loader.exec_module(drive)
+drive.held_by_start, drive.note_sent, drive.unsent = lambda: None, lambda pos: None, lambda: None   # (the hold on a start sent: test_drive_sent)
 OUT = drive.out   # the answer's own: Steer replaces it, and a refusal's `left` is set in it
 _tl = importlib.machinery.SourceFileLoader("tree", str(Path(__file__).with_name("tree")))
 tree_mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("tree", _tl))

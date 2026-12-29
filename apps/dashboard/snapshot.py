@@ -58,6 +58,7 @@ NOTICES = os.environ.get("NOTIFICATIONS_URL", "http://notifications:8977").rstri
 SECURITY = os.environ.get("SECURITY_URL", "http://security:8995").rstrip("/")
 #: the state rows' words for what a dot means, as the page says them
 WORD = {"up": "מחובר", "half": "מחובר, בלי פקודות", "away": "הקישור מכאן לא עונה", "down": "לא עונה", "none": "לא מקושר",
+        "off": "לא מחובר",
         "unknown": "לא ידוע (הקישורים לא נקראו)"}
 
 
@@ -320,7 +321,7 @@ def lines(doc, labels=None, tz_offset=0):
     out = []
     h = p.get("herd")
     if h:
-        offs = h["offices"]
+        offs = [o for o in h["offices"] if o["state"] != "off"]     # mostly off by its nature, and off: not a line (DGO-4045)
         good = [o for o in offs if o["state"] in ("up", "half")]
         bad = [o for o in offs if o["state"] not in ("up", "half")]
         # a row whose link was not read this pass (unknown, DGO-3775) is not counted as disconnected: the count says so

@@ -46,8 +46,8 @@ const Host = (() => {
     docker_image_prune_all: [L("ניקוי תמונות שאינן בשימוש", "Clean up unused images"), L("מסיר תמונות שאף מכולה לא משתמשת בהן. אפשר למשוך או לבנות אותן שוב.", "Removes images no container uses. They can be pulled or built again.")],
   };
   const cleanHe = (o) => CLEAN_HE[o.id] || [o.title || o.id, o.description || ""];
-  const KIND_HE = { "public": L("ציבורי", "public"), "private": L("פרטי", "private"), remote: L("לשכה מקושרת", "linked office"), auth: L("כניסה", "sign-in"),
-                    door: L("דלת", "door"), none: L("ללא נתב", "no router"), link: L("קישור בין לשכות", "link between offices") };
+  const KIND_HE = { "public": L("ציבורי", "public"), "private": L("פרטי", "private"), remote: L("לשכה מקושרת", "linked DGO"), auth: L("כניסה", "sign-in"),
+                    door: L("דלת", "door"), none: L("ללא נתב", "no router"), link: L("קישור בין לשכות", "link between DGOs") };
   // a chart names no colour of its own: the palette's line steps, read where they are written
   const tok = (n) => getComputedStyle(document.documentElement).getPropertyValue("--" + n).trim();
   const colors = () => ({ cpu: tok("sky-d"), mem: tok("olive-d"), disk: tok("plum-d"), net: tok("lime-d") });
@@ -80,7 +80,7 @@ const Host = (() => {
     const row = typeof herdComputer === "function" ? herdComputer(where) : null;
     const q = brief ? "brief=1" : res ? "res=1" : "";
     let r = row && row.gives && row.gives.machine === false
-      ? { ok: false, status: 404, d: { error: L("הלשכה הזאת לא נותנת את שירות המכונה", "This office does not give its machine service") } }
+      ? { ok: false, status: 404, d: { error: L("הלשכה הזאת לא נותנת את שירות המכונה", "This DGO does not give its machine service") } }
       : await timed(read(where, "machine", "api/overview", q));
     let src = "machine";
     const tried = [[L("שירות המכונה", "The machine service"), r]];
@@ -193,7 +193,7 @@ const Host = (() => {
       '<div class="small">' + L("את המשאבים מספר שירות המכונה של המחשב עצמו, ואם הוא אינו פועל שם — יישום האבטחה שלו. " +
       "מחשב של לשכה מקושרת נקרא דרך הקישור, ולכן גם קישור שנפל נראה כך. הדף מנסה שוב לבד.",
       "The resources are told by the computer's own machine service, or — where it does not run — by its security app. " +
-      "A linked office's computer is read through the link, so a link that fell looks like this too. The page tries again by itself.") + "</div>");
+      "A linked DGO's computer is read through the link, so a link that fell looks like this too. The page tries again by itself.") + "</div>");
   }
   // no figure ever arrived: each one reads «לא נמדד» — the skeleton was a loader that never ended
   const UNMEASURED = `<span class="muted">${L("לא נמדד", "Not measured")}</span>`;
@@ -344,8 +344,8 @@ const Host = (() => {
       hm.className = "chip" + (vh.short ? " bad" : "");
       hm.innerHTML = `${L("המחשב:", "The computer:")} ${N(fmtBytes(vh.mem_free))} ${L("פנוי", "free")}`;
       hm.title = L(`זיכרון פנוי במחשב שמריץ את הלשכה, מתוך ${fmtBytes(vh.mem_total)} · נמדד ${ago(vh.age_s)}.`,
-                   `Free memory on the computer that runs the office, of ${fmtBytes(vh.mem_total)} · measured ${ago(vh.age_s)}.`) +
-        (vh.short ? L(" כמעט לא נשאר: כשהוא אוזל, הלשכה כולה מפסיקה לענות.", " Almost none is left: when it runs out, the whole office stops answering.") : "");
+                   `Free memory on the computer that runs the DGO, of ${fmtBytes(vh.mem_total)} · measured ${ago(vh.age_s)}.`) +
+        (vh.short ? L(" כמעט לא נשאר: כשהוא אוזל, הלשכה כולה מפסיקה לענות.", " Almost none is left: when it runs out, the whole DGO stops answering.") : "");
     }
     const disk = (d.storage || {}).root || {};
     el("hDisk").innerHTML = N(pctTxt(disk.percent)); el("hDiskChip").innerHTML = `${N(fmtBytes(disk.free))} ${L("פנוי", "free")}`; setFill("hDiskFill", disk.percent);
@@ -369,7 +369,7 @@ const Host = (() => {
       [L("שם מארח", "Host name"), N(d.host.hostname)], [L("מערכת הפעלה", "Operating system"), N(d.host.os)], [L("ליבה", "Kernel"), N(d.host.kernel)],
       [L("מעבד", "CPU"), `${N(d.cpu.cores)} ${L("ליבות", "cores")} · ${N(d.cpu.model || "—")}`],
       [L("עומס", "Load"), N(`${d.cpu.load1} / ${d.cpu.load5} / ${d.cpu.load15}`)], [L("זמן פעילות", "Uptime"), upTxt],
-      [L("לשכה", "Office"), c.local ? L("הלשכה הזאת", "This office") : esc(herdName(c) || where)],
+      [L("לשכה", "DGO"), c.local ? L("הלשכה הזאת", "This DGO") : esc(herdName(c) || where)],
       [L("זיכרון החלפה (swap)", "Swap"), swapTxt(d.memory)],
       [L("ליד המחשב", "At the computer"), deskTxt(pw.desk)],
       [L("עבודה כבדה", "Heavy work"), heavyTxt(pw.heavy)],
@@ -439,13 +439,13 @@ const Host = (() => {
   const agoLong = (s) => (s >= 172800 ? L(`לפני ${Math.round(s / 86400)} ימים`, `${Math.round(s / 86400)} days ago`) : ago(Math.max(0, s)));
   const sinceTs = (ts) => (ts ? agoLong(Date.now() / 1000 - ts) : "—");
   const tm = (ts) => (ts ? new Date(ts * 1000).toLocaleString(LOC, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—");
-  const KIND_TIP = { "public": L("אתר או שירות שפתוח לכולם", "A site or service open to everyone"), "private": L("יישום של הלשכה, מאחורי הכניסה", "An app of the office, behind the sign-in"),
-                     remote: L("לשכה מקושרת שפתחה כאן יישום", "A linked office that opened an app here"), auth: L("דף הכניסה של הלשכה", "The office's sign-in page"),
-                     door: L("דלת הקישור בין הלשכות", "The door of the link between offices"), none: L("כתובת שאף נתב לא מכיר — בדרך כלל סריקה", "An address no router knows — usually a scan"),
-                     link: L("התנועה של הקישור בין הלשכות", "The traffic of the link between offices") };
+  const KIND_TIP = { "public": L("אתר או שירות שפתוח לכולם", "A site or service open to everyone"), "private": L("יישום של הלשכה, מאחורי הכניסה", "An app of the DGO, behind the sign-in"),
+                     remote: L("לשכה מקושרת שפתחה כאן יישום", "A linked DGO that opened an app here"), auth: L("דף הכניסה של הלשכה", "The DGO's sign-in page"),
+                     door: L("דלת הקישור בין הלשכות", "The door of the link between DGOs"), none: L("כתובת שאף נתב לא מכיר — בדרך כלל סריקה", "An address no router knows — usually a scan"),
+                     link: L("התנועה של הקישור בין הלשכות", "The traffic of the link between DGOs") };
   // what the edge calls a router is an id, not a name: the office's words for the ones that are its own
-  const APP_HE = { authentik: L("הכניסה של הלשכה", "The office's sign-in"), "forward-auth": L("הכניסה של הלשכה", "The office's sign-in"),
-                   "dgo-net": L("הקישור בין הלשכות", "The link between offices"), "dgo-extend-link-door": L("דלת הקישור", "The link's door"), "@host": L("המכונה עצמה", "The machine itself") };
+  const APP_HE = { authentik: L("הכניסה של הלשכה", "The DGO's sign-in"), "forward-auth": L("הכניסה של הלשכה", "The DGO's sign-in"),
+                   "dgo-net": L("הקישור בין הלשכות", "The link between DGOs"), "dgo-extend-link-door": L("דלת הקישור", "The link's door"), "@host": L("המכונה עצמה", "The machine itself") };
   const appText = (a) => {
     const id = String((a && typeof a === "object" ? a.app : a) || ""), title = (a && a.title) || "";
     if (APP_HE[id]) return APP_HE[id];
@@ -462,12 +462,12 @@ const Host = (() => {
                     "587/tcp": L("דואר יוצא", "outgoing mail"), "993/tcp": L("תיבות דואר (IMAPS)", "mailboxes (IMAPS)"),
                     "3478/udp": L("וידאו (TURN)", "video (TURN)"), "10000/udp": L("וידאו (Meet)", "video (Meet)"), "0/icmp": L("פינג (ICMP)", "ping (ICMP)") };
   const STATE_HE = { banned: [L("חסומה", "banned"), "bad"], would: [L("הייתה נחסמת", "would be banned"), "warn"], trusted: [L("נכנסה בשם משתמש", "signed in"), "ok"],
-                     allowed: [L("ברשימת ההיתר", "on the allow list"), "ok"], herd: [L("לשכה בעדר", "an office of the herd"), "ok"], own: [L("המחשב הזה", "this computer"), "ok"],
+                     allowed: [L("ברשימת ההיתר", "on the allow list"), "ok"], herd: [L("לשכה בעדר", "a DGO of the herd"), "ok"], own: [L("המחשב הזה", "this computer"), "ok"],
                      blocked: [L("חסום", "blocked"), "bad"] };
   // the link's door writes the OFFICE that came through it where an address would be (`macbook`): that is the
   // herd, not a stranger — and it has no address of its own to open
   const isIp = (v) => /^[0-9.]+$|:/.test(String(v || ""));
-  const netState = (r) => STATE_HE[r.state] || (r.ip && !isIp(r.ip) ? [L("לשכה מקושרת", "linked office"), "ok"]
+  const netState = (r) => STATE_HE[r.state] || (r.ip && !isIp(r.ip) ? [L("לשכה מקושרת", "linked DGO"), "ok"]
     : r.local ? [L("פנימית", "internal"), "unset"] : [L("לא מוכרת", "unknown"), "unset"]);
   const pill = ([t, cls]) => `<span class="pill ${cls}">${esc(t)}</span>`;
   const idHtml = (v) => `<span class="tok">${esc(v)}</span>`;
@@ -539,7 +539,7 @@ const Host = (() => {
     if (!h.nsum) {
       const missing = h.nsumStatus === 404 || h.nsumStatus === 403;
       notice(alertBox(missing ? "" : "warn", missing
-        ? `<b>${L("יישום האבטחה לא פועל במחשב הזה", "The security app does not run on this computer")}${c.local ? "" : L(", או שהלשכה לא נותנת אותו דרך הקישור", ", or the office does not give it through the link")}.</b> ` +
+        ? `<b>${L("יישום האבטחה לא פועל במחשב הזה", "The security app does not run on this computer")}${c.local ? "" : L(", או שהלשכה לא נותנת אותו דרך הקישור", ", or the DGO does not give it through the link")}.</b> ` +
           L("את הנכנסים והיוצאים של מחשב רואה האבטחה שרצה עליו. המשאבים והאחסון מוצגים גם בלעדיה.",
             "What comes into a computer and goes out of it is seen by the security app running on it. Resources and storage show without it too.")
         : L("<b>האבטחה של המחשב לא ענתה.</b> ", "<b>The computer's security did not answer.</b> ") + esc(h.nsumErr || "")));
@@ -713,8 +713,8 @@ const Host = (() => {
       const row = rows.find((x) => x.ip === d.ip) || {};
       el("netBody").innerHTML = alertBox("", L(`<b>זו הלשכה ${esc(d.ip)}, שנכנסה דרך הקישור.</b> לקישור אין כתובת משלו כאן — ` +
         "את הכתובת שממנה הלשכה מתחברת רואים בתצוגת הרשת של המחשב שלה.",
-        `<b>This is the office ${esc(d.ip)}, which came in through the link.</b> The link has no address of its own here — ` +
-        "the address the office connects from is seen in its own computer's network view.")) +
+        `<b>This is the DGO ${esc(d.ip)}, which came in through the link.</b> The link has no address of its own here — ` +
+        "the address the DGO connects from is seen in its own computer's network view.")) +
         factsHtml([[W.reqs, fmtN(row.n)], [W.failed, fmtN(row.fails)], [W.opened, (row.apps || []).map(appText).join(", ") || "—"],
                    [W.last, sinceTs(row.last)]]);
       return;
@@ -729,7 +729,7 @@ const Host = (() => {
     el("netBody").innerHTML = (d.dir === "in" ? inDetail(where, d.ip, r.d) : outDetail(where, d.ip, r.d)) +
       `<div class="rowacts netacts">${c.local
         ? `<button type="button" class="btn sm" data-open-app="security" title="${L("פתיחת יישום האבטחה של המחשב הזה — שם חוסמים כתובת, מוסיפים כלל ועוברים לאכיפה", "Open this computer's security app — there you ban an address, add a rule and switch to enforcing")}">${L("חסימה וכללים באבטחה", "Bans and rules in Security")}</button>`
-        : `<span class="small muted">${L("חסימה וכללים — מהלשכה של המחשב עצמו, ביישום האבטחה שלה.", "Bans and rules — from the computer's own office, in its security app.")}</span>`}</div>`;
+        : `<span class="small muted">${L("חסימה וכללים — מהלשכה של המחשב עצמו, ביישום האבטחה שלה.", "Bans and rules — from the computer's own DGO, in its security app.")}</span>`}</div>`;
   }
   function closeDetail() {
     T.dgen++;
@@ -841,14 +841,14 @@ const Host = (() => {
       .map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join("");
     const local = where === "local" && h.src === "machine";
     const enabled = local && d.cleanup_enabled;
-    el("dCleanNote").textContent = !local ? (where === "local" ? L("שירות המכונה אינו פועל כאן", "The machine service does not run here") : L("מנקים מהלשכה של המחשב עצמו", "Cleanup is run from the computer's own office"))
+    el("dCleanNote").textContent = !local ? (where === "local" ? L("שירות המכונה אינו פועל כאן", "The machine service does not run here") : L("מנקים מהלשכה של המחשב עצמו", "Cleanup is run from the computer's own DGO"))
       : enabled ? `${L("מותר:", "Allowed:")} ${(d.cleanup_allowed_actions || []).map((id) => cleanHe({ id })[0]).join(", ")}` : L("אין פעולות ניקוי מותרות כרגע", "No cleanup is allowed right now");
     if (!local) {
       el("dClean").innerHTML = `<div class="spin">${where === "local"
         ? L("את הניקוי מריץ שירות המכונה, והוא אינו פועל במחשב הזה — המספרים כאן הם של יישום האבטחה, שרק קורא.",
             "Cleanup is run by the machine service, which does not run on this computer — the numbers here are the security app's, which only reads.")
         : L("ניקוי הוא פעולה על המחשב עצמו, ולכן הוא נעשה מהלשכה שלו — כאן מוצג המצב בלבד.",
-            "Cleanup acts on the computer itself, so it is done from its own office — here the state is shown only.")}</div>`;
+            "Cleanup acts on the computer itself, so it is done from its own DGO — here the state is shown only.")}</div>`;
       return;
     }
     el("dClean").innerHTML = (T.clean || []).map((opt) => {
@@ -886,7 +886,7 @@ const Host = (() => {
     if (!c) {
       el("hSsh").innerHTML = alertBox("", L("<b>אין למחשב הזה גישת SSH מהלשכה.</b> " +
         "את המשאבים והרשת שלו מספרים השירותים שרצים עליו. כדי להריץ בו פקודה או לבדוק את האבטחה שלו, מוסיפים אותו כשרת ב־SSH.",
-        "<b>The office has no SSH access to this computer.</b> " +
+        "<b>The DGO has no SSH access to this computer.</b> " +
         "Its resources and network are told by the services running on it. To run a command on it or check its security, add it as an SSH server."));
       return;
     }

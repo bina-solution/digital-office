@@ -847,12 +847,6 @@ button.mf-file:hover, a.mf-file:hover { border-color: var(--muted); text-decorat
 .mf-drop:hover, .mf-drop.over, .mf-drop:focus-visible { border-color: var(--sky-d); background: var(--sky-soft); outline: none; }
 
 /* a modal: a screen's frame, a document */
-.mf-modal { position: fixed; inset: 0; z-index: 50; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 24px; }
-.mf-modal[hidden] { display: none; }
-.mf-modal-b { width: min(980px, 100%); max-height: 100%; display: flex; flex-direction: column; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow-lg); overflow: hidden; }
-.mf-modal-b > header { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 8px; border-bottom: 1px solid var(--line); }
-.mf-modal-t { flex: 1; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mf-modal-c { overflow: auto; padding: 14px; min-height: 0; }
 .mf-modal-c p { font-size: 13.5px; line-height: 1.7; }
 /* a transcript with no line yet: why, and when the lines come — at the top of the pane, readable at half a sheet */
 .mf-tr-none :is(.mf-tr-bar, .mf-who-filter) { display: none; }
@@ -861,7 +855,10 @@ button.mf-file:hover, a.mf-file:hover { border-color: var(--muted); text-decorat
 .mf-why p { max-width: 60ch; line-height: 1.7; }
 .mf-why b { color: var(--ink); font-size: 14px; }
 .mf-frame { width: 100%; border-radius: 10px; display: block; }
-.mf-docframe { width: 100%; height: min(78vh, 900px); border: 0; display: block; background: var(--surface); }
+.mf-docframe { width: 100%; height: min(72vh, 860px); border: 0; display: block; background: var(--surface); }
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  .mf-modal .bs { width: min(980px, 100%); max-width: none; }
+}
 
 /* the thin bar of a phone */
 .mf-scrubbox { display: none; }
@@ -1019,9 +1016,7 @@ button.mf-file:hover, a.mf-file:hover { border-color: var(--muted); text-decorat
   .mf-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mf-talk-row { grid-template-columns: 96px minmax(0, 1fr) 36px; }
   .mf-edit-row { grid-template-columns: 1fr; }
-  .mf-modal { padding: 0; align-items: flex-end; }
-  .mf-modal-b { max-height: 92dvh; border-radius: 16px 16px 0 0; }
-  .mf-docframe { height: 80dvh; }
+  .mf-docframe { height: calc(100dvh - 110px); }
   .mf-live { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; overflow: auto; }
   .mf-live .mf-stagecol { flex: none; max-height: 52dvh; }
   .mf-live .mf-side { min-height: 40dvh; }

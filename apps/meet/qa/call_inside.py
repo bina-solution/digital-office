@@ -438,12 +438,12 @@ def main():
                     result["guest"]["state"] = gst
                     hosts_of(gp.drain(), net["guest"])
                     # the guest's page when it is told it has no microphone (the pop-up and the banner)
-                    if "guest-nomic" not in shots and any("מיקרופון" in (n.get("text") or "") for n in (gv.get("notes") or {}).values()):
+                    if "guest-nomic" not in shots and any(any(w in (n.get("text") or "") for w in ("מיקרופון", "microphone")) for n in (gv.get("notes") or {}).values()):
                         shots["guest-nomic"] = gp.shot(os.path.join(out, "guest-no-mic.png"))
                 if "host-rec" not in shots and (hv.get("rec") or {}).get("on"):
                     shots["host-rec"] = hp.shot(os.path.join(out, "host-recording.png"))
                 caps = list((hv.get("captions") or {}).keys()) + [m.get("text") or "" for m in (hv.get("chat") or {}).values()
-                                                                 if m.get("from") == "כתוביות"]
+                                                                 if m.get("from") in ("כתוביות", "Captions")]
                 for text in caps:
                     key = "host-caption-" + ("term" if "DGO" in text else "first")
                     if key not in shots:

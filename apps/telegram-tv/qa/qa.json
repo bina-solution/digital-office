@@ -1,0 +1,6 @@
+{
+  "checks": [
+    {"run": "tests/test_accounts.py", "he": "הטלוויזיה משתמשת רק בחשבון טלגרם אישי"},
+    {"run": "tests/test_scrapers.py", "he": "רשימת הסרטים נקראת נכון"}
+  ]
+}

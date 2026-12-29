@@ -18,11 +18,15 @@ sherpa-onnx offline/online) can be downloaded, chosen and removed from the scree
 naming only a language gets; `model=fast` (or `live`) is the chosen streaming model (ivrit.ai's 72 MB zipformer for
 Hebrew, Kroko for English): a first draft in seconds, less accurate than `ivrit`. A small model (≤ 400 MB on disk)
 loads beside the big one; a big one evicts every model not held. A model too big for the disk's reserve (3 GB) is
-refused (507). Research-only entries (`runtime: null`) say why they do not run here (Telegram's TinyASR among them).
+refused (507).
 - **Live draft.** `POST /v1/live?language=he` → `{id}`; `POST /v1/live/<id>/audio` with raw 16 kHz mono int16
   little-endian (≤ 10 s a piece) → `{lines, partial, heard_seconds, decode_ms}`; `POST /v1/live/<id>/end` → the
-  whole draft. Three streams at most; one nobody feeds for 30 s is closed. The screen's recorder shows it while
-  recording, then sends the recording to the accurate model.
+  whole draft. Three streams at most; one nobody feeds for 30 s is closed.
+
+**It learns the DGO's own voices** (DGO-4187; how: `asr/learn.py`; the card «לומד מהלשכה»). A caller that knows who
+talks sends `speaker` and `speaker_name`. `./dgo hear learn` says what came of it; `learn-agree <id>` keeps that
+person's recordings and teaches the small model at night, `learn-forget <id>` deletes them and every model taught by
+them. Never agree for a person who did not. `choose live_he ivrit-zipformer` returns the published model.
 
 ```bash
 # a file — short audio is answered inline, long audio (> 120 s) becomes a job

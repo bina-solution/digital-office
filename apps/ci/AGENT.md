@@ -27,11 +27,21 @@ GitHub for nothing. The plan, its research and the simulation: `ci-artifacts/dgo
 - `./dgo ci probes [--apply]` — the gates' probe work trees left behind (`probes.py`, DGO-3899): a detached tree nobody
   touched for 48 hours, clean, used by no process and no container, goes; the rest is counted and named. `make-room`
   runs it by itself when a heavy job is under its disk floor (lib.sh `disk_prune`).
+- `./dgo ci report` — writes `data/ci/report.json`, every answer above in one object, re-measured without asking
+  GitHub (pull writes it too, at its end).
+  The hour's progress run (`scripts/progress.py --record`, :02) pulls it, where it was ever pulled by hand.
+- In `waste`, `door` is our runner taken and standing until the machine is free (GitHub's step «Set up runner» =
+  `apps/ci-runner/prejob.sh`), apart from set-up; `by_day` shows whether a fix of the line moved it.
+
+## The screen (`/a/ci/`, admins)
+`server.py` + `static/index.html` in the stock python image, no build: it serves `report.json` (mounted read-only)
+and the page, and nothing else — no git, no checkout, no token. A number on the screen is only ever the engine's.
+No report yet = the screen says so (`./dgo ci pull` first). Off by default on a client office.
 
 ## Read, never decided here
 Every list is read where it is held, never written a second time: gates from `scripts/refactor/run-gates.py`
 (discover_all, unwired_gates, table_numbers) and `scripts/ci/gates.sh --list`; G72's tests from
-`plane-tests-lint.py`'s discover(); the inert folders from `packaging/dgo/internal/ci/affected.go`. A list that
+`plane-tests-lint.py`'s discover(); the inert folders from `apps/ci/core/affected.go`. A list that
 cannot be read is said (`NOT READ`), never guessed. Until those files move into this app (the plan's later steps),
 the app reads them where they are.
 
@@ -39,7 +49,7 @@ the app reads them where they are.
 - The host cannot resolve the git app's network name (`git`): the engine asks docker for the `git-<DEPLOYMENT_NAME>`
   container's address; `DGO_GIT_APP=http://<ip>:8978` overrides it.
 - A run on a commit this checkout lacks is not judged (`unknown_tree_runs`): fetch the branch to judge it.
-- The native `dgo` binary claims the verb `ci` (packaging/dgo internal/ci: affected, graph, go/py-affected); those
+- The native `dgo` binary claims the verb `ci` (apps/ci/core: affected, graph, go/py-affected); those
   stay native, CI calls them on the built binary. The bash `./dgo ci <verb>` reaches this app's hooks.
 - The runner itself is `ci-runner` (the Dell's GitHub runner, its job door and heavy slot): this app reads its
   history, it never drives it. Never rerun a release candidate's jobs from here (the release owner's, DGO-3520).

@@ -201,6 +201,12 @@ func TestEveryRouteAsksItsOwnQuestion(t *testing.T) {
 		{"POST", "/api/input", `{"action": "tap", "x": 540, "y": 1200}`, "tap"},
 		{"POST", "/api/input", `{"action": "swipe", "x1": 540, "y1": 1800, "x2": 540, "y2": 600}`, "swipe"},
 		{"POST", "/api/input", `{"action": "type", "text": "שלום"}`, "type"},
+		{"POST", "/api/contacts/find", `{"q": "אמא"}`, "contacts.find"},
+		{"GET", "/api/location", "", "location"},
+		{"POST", "/api/reminders", `{"at": "+10m", "text": "לקנות חלב"}`, "remind"},
+		{"GET", "/api/reminders", "", "reminders"},
+		{"POST", "/api/reminders/cancel", `{"id": 3}`, "reminder.cancel"},
+		{"POST", "/api/navigate", `{"to": "היכל מנורה מבטחים"}`, "navigate"},
 		{"POST", "/api/input", `{"action": "key", "key": "home"}`, "key"},
 	} {
 		w := call(h, c.method, c.path, c.body)
@@ -450,5 +456,202 @@ func TestTheScreenIsTheRootsFiles(t *testing.T) {
 	}
 	if w := call(h, "POST", "/", ""); w.Code != 404 {
 		t.Fatalf("a POST to the page: %d", w.Code)
+	}
+}
+
+// ── what only the phone has: contacts, its place, a reminder, navigation (DGO-4374) ─────────────────
+
+func TestAContactIsAskedByNameAndTheLogKeepsNoName(t *testing.T) {
+	a, sock := newApp(t, func(req map[string]any) (map[string]any, []byte) {
+		return map[string]any{"ok": true, "contacts": []any{
+			map[string]any{"name": "אמא", "number": "0501234567", "label": "נייד"}}}, nil
+	})
+	log := filepath.Join(filepath.Dir(sock), "log.jsonl")
+	h := New(Config{Socket: sock, Log: log})
+	w := call(h, "POST", "/api/contacts/find", `{"q": "  אמא "}`, "X-Authentik-Username", "owner")
+	if w.Code != 200 {
+		t.Fatalf("code %d: %s", w.Code, w.Body)
+	}
+	if got := a.last(); got["op"] != "contacts.find" || got["q"] != "אמא" {
+		t.Fatalf("the app was asked %v", got)
+	}
+	found := fields(t, w)["contacts"].([]any)
+	if len(found) != 1 || found[0].(map[string]any)["number"] != "0501234567" {
+		t.Fatalf("answered %v", found)
+	}
+	// the log says a contact was asked, and by whom — never the name asked, never a name or a number found
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte(`"op":"contacts.find"`)) || !bytes.Contains(raw, []byte(`"who":"owner"`)) ||
+		bytes.Contains(raw, []byte("אמא")) || bytes.Contains(raw, []byte("0501234567")) || bytes.Contains(raw, []byte(`"what"`)) {
+		t.Fatalf("the log: %s", raw)
+	}
+	// a name goes in the body: a URL is written to the edge's log
+	if w := call(h, "GET", "/api/contacts/find?q=x", ""); w.Code != 404 {
+		t.Fatalf("a contact by GET: %d", w.Code)
+	}
+}
+
+func TestAReminderTimeIsAMomentOrTheOwnersClock(t *testing.T) {
+	a, sock := newApp(t, ok)
+	log := filepath.Join(filepath.Dir(sock), "log.jsonl")
+	s := New(Config{Socket: sock, Log: log})
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	ms := func(t time.Time) float64 { return float64(t.UnixMilli()) }
+	for _, c := range []struct {
+		at    string
+		field string
+		want  any
+	}{
+		{"+10m", "at", ms(now.Add(10 * time.Minute))},
+		{"+2h", "at", ms(now.Add(2 * time.Hour))},
+		{"+1d", "at", ms(now.Add(24 * time.Hour))},
+		{"2026-12-27T16:30:00+02:00", "at", ms(time.Date(2026, 12, 27, 14, 30, 0, 0, time.UTC))},
+		// a time with no zone is the owner's clock: the app resolves it, the core does not guess a zone
+		{"18:30", "local", "18:30"},
+		{"7:05", "local", "07:05"},
+		{"2026-12-28T09:00", "local", "2026-12-28T09:00"},
+		{"2026-12-28 09:00", "local", "2026-12-28T09:00"},
+		{"2026-12-28T9:00", "local", "2026-12-28T09:00"},
+		{"2026-12-28 9:00:30", "local", "2026-12-28T09:00:30"},
+	} {
+		body, _ := json.Marshal(map[string]any{"at": c.at, "text": " לקנות חלב "})
+		if w := call(s, "POST", "/api/reminders", string(body)); w.Code != 200 {
+			t.Fatalf("%s: code %d: %s", c.at, w.Code, w.Body)
+		}
+		got := a.last()
+		other := map[string]string{"at": "local", "local": "at"}[c.field]
+		if got["op"] != "remind" || got["text"] != "לקנות חלב" || got[c.field] != c.want || got[other] != nil {
+			t.Errorf("%s: the app was asked %v", c.at, got)
+		}
+	}
+	// its words are the owner's: the log says a reminder was asked, and nothing of it
+	raw, _ := os.ReadFile(log)
+	if !bytes.Contains(raw, []byte(`"op":"remind"`)) || bytes.Contains(raw, []byte("חלב")) {
+		t.Fatalf("the log: %s", raw)
+	}
+	// cancelling names the reminder, and the log does
+	if w := call(s, "POST", "/api/reminders/cancel", `{"id": 7}`); w.Code != 200 || a.last()["id"] != float64(7) {
+		t.Fatalf("cancel: %d, asked %v", w.Code, a.last())
+	}
+	if raw, _ := os.ReadFile(log); !bytes.Contains(raw, []byte(`"op":"reminder.cancel","what":"7"`)) {
+		t.Fatalf("the log after a cancel: %s", raw)
+	}
+}
+
+func TestANavigationGoesToWordsOrToAPoint(t *testing.T) {
+	a, sock := newApp(t, ok)
+	log := filepath.Join(filepath.Dir(sock), "log.jsonl")
+	h := New(Config{Socket: sock, Log: log})
+	if w := call(h, "POST", "/api/navigate", `{"to": " היכל מנורה מבטחים "}`); w.Code != 200 {
+		t.Fatalf("code %d: %s", w.Code, w.Body)
+	}
+	if got := a.last(); got["op"] != "navigate" || got["to"] != "היכל מנורה מבטחים" || got["lat"] != nil {
+		t.Fatalf("words: the app was asked %v", got)
+	}
+	if w := call(h, "POST", "/api/navigate", `{"to": "32.0617, 34.7896"}`); w.Code != 200 {
+		t.Fatalf("code %d: %s", w.Code, w.Body)
+	}
+	if got := a.last(); got["lat"] != 32.0617 || got["lon"] != 34.7896 || got["to"] != nil {
+		t.Fatalf("a point: the app was asked %v", got)
+	}
+	// where the owner goes is not in the log
+	if raw, _ := os.ReadFile(log); bytes.Contains(raw, []byte("מנורה")) || bytes.Contains(raw, []byte("32.06")) {
+		t.Fatalf("the log: %s", raw)
+	}
+}
+
+func TestWhatIsNotANameATimeOrAPlaceNeverReachesTheApp(t *testing.T) {
+	a, sock := newApp(t, ok)
+	s := New(Config{Socket: sock})
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	for _, c := range []struct{ path, body string }{
+		{"/api/contacts/find", `{}`},
+		{"/api/contacts/find", `{"q": "   "}`},
+		{"/api/contacts/find", `{"q": 5}`},
+		{"/api/contacts/find", `{"q": "` + strings.Repeat("א", 81) + `"}`},
+		{"/api/reminders", `{"text": "x"}`},
+		{"/api/reminders", `{"at": "+10m"}`},
+		{"/api/reminders", `{"at": "+10m", "text": "  "}`},
+		{"/api/reminders", `{"at": "+10m", "text": "` + strings.Repeat("א", 501) + `"}`},
+		{"/api/reminders", `{"at": "soon", "text": "x"}`},
+		{"/api/reminders", `{"at": "+0m", "text": "x"}`},
+		{"/api/reminders", `{"at": "+400d", "text": "x"}`},
+		{"/api/reminders", `{"at": "25:00", "text": "x"}`},
+		{"/api/reminders", `{"at": "2026-12-27T11:00:00Z", "text": "x"}`}, // an hour ago
+		{"/api/reminders", `{"at": "2028-01-01T00:00:00Z", "text": "x"}`}, // more than a year on
+		{"/api/reminders/cancel", `{}`},
+		{"/api/reminders/cancel", `{"id": "3"}`},
+		{"/api/reminders/cancel", `{"id": 0}`},
+		{"/api/reminders/cancel", `{"id": 1.5}`},
+		{"/api/navigate", `{}`},
+		{"/api/navigate", `{"to": ""}`},
+		{"/api/navigate", `{"to": "a\nb"}`},
+		{"/api/navigate", `{"to": "` + strings.Repeat("א", 201) + `"}`},
+		{"/api/navigate", `{"to": "91.0,34.0"}`},
+		{"/api/navigate", `{"to": "32.0,181.0"}`},
+	} {
+		if w := call(s, "POST", c.path, c.body); w.Code != 400 {
+			t.Errorf("%s %s: code %d", c.path, c.body[:min(len(c.body), 40)], w.Code)
+		}
+	}
+	if n := a.count(); n != 0 {
+		t.Fatalf("the app was asked %d times: %v", n, a.last())
+	}
+}
+
+func TestTheOwnersNoOnThePhoneIsARefusalAndNamesItself(t *testing.T) {
+	answers := map[string]map[string]any{
+		"call":     {"ok": false, "code": "declined", "error": "לא אושר בטלפון"},
+		"location": {"ok": false, "code": "permission", "needs": "location", "error": "הבעלים עוד לא אישר מיקום"},
+	}
+	_, sock := newApp(t, func(req map[string]any) (map[string]any, []byte) { return answers[req["op"].(string)], nil })
+	h := New(Config{Socket: sock})
+	w := call(h, "POST", "/api/call", `{"to": "5554"}`)
+	if out := fields(t, w); w.Code != 403 || out["code"] != "declined" || out["error"] != "לא אושר בטלפון" {
+		t.Fatalf("declined: %d %v", w.Code, out)
+	}
+	w = call(h, "GET", "/api/location", "")
+	if out := fields(t, w); w.Code != 403 || out["code"] != "permission" || out["needs"] != "location" {
+		t.Fatalf("a row not given: %d %v", w.Code, out)
+	}
+}
+
+func TestAMinuteHoldsTheActsThatRingOpenAndRead(t *testing.T) {
+	a, sock := newApp(t, ok)
+	log := filepath.Join(filepath.Dir(sock), "log.jsonl")
+	s := New(Config{Socket: sock, Log: log})
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	for _, c := range []struct {
+		method, path, body string
+		n                  int
+	}{
+		{"POST", "/api/reminders", `{"at": "+10m", "text": "x"}`, 10},
+		{"POST", "/api/navigate", `{"to": "x"}`, 10},
+		{"GET", "/api/location", "", 20},
+		{"POST", "/api/contacts/find", `{"q": "x"}`, 30},
+	} {
+		before := a.count()
+		for i := 0; i < c.n; i++ {
+			if w := call(s, c.method, c.path, c.body); w.Code != 200 {
+				t.Fatalf("%s %d: %d", c.path, i+1, w.Code)
+			}
+		}
+		w := call(s, c.method, c.path, c.body)
+		if out := fields(t, w); w.Code != 429 || out["code"] != "rate" {
+			t.Fatalf("%s, one more than %d: %d %v", c.path, c.n, w.Code, out)
+		}
+		if got := a.count() - before; got != c.n {
+			t.Fatalf("%s: the app was asked %d times, not %d", c.path, got, c.n)
+		}
+	}
+	// only an act that reaches a person is written before the phone is asked: these have one row each
+	if raw, _ := os.ReadFile(log); bytes.Contains(raw, []byte(`"code":"asked"`)) {
+		t.Fatalf("the log: %s", raw)
 	}
 }

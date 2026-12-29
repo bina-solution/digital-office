@@ -249,7 +249,8 @@ def targets(app_id, manifest, repo=None):
                 origin = public_origin(app_id, r["host"], sso_env, repo)
             out.append({"kind": "external", "url": origin.rstrip("/") + "/", "enforced": True})
         elif alias and m.get("embed", True) is not False:
-            base = env_value(m.get("url_env"), repo) or (m.get("url") or "")
+            base = env_value(m.get("url_env"), repo) or (m.get("url") or (
+                f"http://{r.get('service') or app_id}:{r['port']}" if r.get("port") else ""))   # reconcile.module_url
             if base:
                 out.append({"kind": "embedded", "url": base.rstrip("/") + "/", "enforced": True,
                             "alias": alias})

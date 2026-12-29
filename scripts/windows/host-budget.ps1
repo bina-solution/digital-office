@@ -1,5 +1,12 @@
-﻿# host-budget.ps1 - the HP's memory split: the office's VM may take 8 GB, and Windows keeps the rest for itself and the
-# Claude sessions that run on it. DGO-2621 / DGO-2620 set 12 GB; DGO-3095 (2026-12-09) set 8, why below.
+﻿# host-budget.ps1 - the HP's memory split: the office's VM may take 12 GB, and Windows runs the OS alone in the rest.
+# DGO-2621 / DGO-2620 set 12 GB; DGO-3095 (2026-12-09) set 8; DGO-4246 (2026-12-25) put 12 back, why below.
+#
+# WHY 12 AGAIN (DGO-4246, the owner in msg 8160: the whole white computer is the office's, and the change to 8 was a
+# serious bug). DGO-3095 answered a Windows that did not run alone by shrinking the office, the wrong side: on 12-24 the
+# VM at 8 GB held 5.0 of its 6 GB swap, load 43 on 6 cores, no free 512 KB block, and Windows could not reach it
+# ("deaf") from 11:10; Windows itself still held ~7 GB (Chrome, a Claude Code session on the old C: checkout) with
+# 913 MB free. The office's sessions run inside the office now (bina-claude), so the cure is the owner's rule: nothing
+# but the OS on Windows (steps 2-4 below), and the office gets its 12. The history of 8 is kept below as it was.
 #
 # WHY 8, NOT 12 (DGO-3095, measured on the HP): the owner's split of 2026-11-27 gave Windows "the OS alone (<= 3 GB)" and
 # the office 12. Windows does not run alone: the office's own work is driven from Claude sessions on Windows (claude.exe,
@@ -18,7 +25,7 @@
 #   and a SQL Server writer nobody in the office uses, and Claude's Cowork VM service.
 #
 # WHAT IT DOES (-Apply), every change recorded for -Undo in %LOCALAPPDATA%\platform-os\host-budget.json:
-#   1. .wslconfig: [wsl2] memory=8GB; [experimental] autoMemoryReclaim=dropcache (`gradual` breaks dockerd run as a WSL
+#   1. .wslconfig: [wsl2] memory=12GB; [experimental] autoMemoryReclaim=dropcache (`gradual` breaks dockerd run as a WSL
 #      service: context/private/notes/DGO-2145/wsl-disk-research.md). The file before the first change is kept beside it. It
 #      applies at WSL's next start (a restart of the machine, or `wsl --shutdown`) - never forced here.
 #   2. Autostart: every Run entry (user and machine) but the KEEP list is switched off the way Settings > Startup does
@@ -36,8 +43,11 @@ $ErrorActionPreference = 'Continue'
 
 $KEEP = 'SecurityHealth|RtkAudUService|Platform-OS'            # what Windows itself and the office need at start
 $SERVICES = @('postgresql-x64-17', 'SQLWriter', 'CoworkVMService')
-$STOP = @('copyq', 'CopilotApp', 'CopilotAppHost', 'PhoneExperienceHost', 'figma_agent', 'OneDrive', 'opera', 'Docker Desktop')
-$WSL_MEMORY = '8GB'
+$STOP = @('copyq', 'CopilotApp', 'CopilotAppHost', 'PhoneExperienceHost', 'figma_agent', 'OneDrive', 'opera', 'Docker Desktop',
+          # DGO-4246, measured 2026-12-25 00:20 beside a VM of 7.0 GB: the DGO desktop app 1.1 GB, Claude for Windows
+          # 1.0 GB, Chrome 0.7 GB - the office's sessions and screens run inside the office, not on this Windows
+          'Digital Office', 'claude', 'chrome')
+$WSL_MEMORY = '12GB'
 $dir = Join-Path $env:LOCALAPPDATA 'platform-os'
 $record = Join-Path $dir 'host-budget.json'
 $aside = Join-Path $dir 'startup-disabled'

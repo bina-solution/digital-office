@@ -11,10 +11,10 @@ stands. A row never means a file is here only because it is listed.
 ## Baseline & reference
 | File | What |
 |---|---|
-| `the-idea.md` | **The idea on one page** (DGO-3541): what the digital office is, in the owner's words, in eleven concepts — the one source every door (README, public README, site, store, installer, phone, `dgo help`) quotes, and what each door says today against it. |
+| `the-idea.md` | **The idea on one page** (DGO-3541): what the digital office is, in the owner's words, in twelve concepts — the one source every door (README, public README, site, store, installer, phone, `dgo help`) quotes, and what each door says today against it. |
 | `business-domains.md` | **The business domains** (DGO-2048, DGO-2101): «זהות» (us — `digital-assets`, brand.v1), «ישויות» (everyone else — people and organizations with roles customer / supplier / company / salesperson / contact, entities.v1) and «מסמכים» (documents only: parties by id + a snapshot at issue). One home per fact, both core apps on in every office, the patterns, the contract, what moves and in what order. |
 | `provider-apps.md` | **How DGO implements an outside service** (DGO-1473): a generic app per domain of work + one provider app per service (`<generic>-<service>`, found by name), `external` vs `engine`, the access ladder (official API → the web app's own API → the browser), the four channels, sign-in by itself, consent. Worked example: `apps/domain-internic`. |
-| `dgo-net.md` | **DGO net — the public front** (DGO-1757): the owner's goal of 2026-11-10 in his words (one app on Bina's server serving ten public services: accounts, apps, news, operative collective, domains, compute, public-route, llm, dgo cloud, payments; each a generic DGO app, organised by DGO net), what the office already has for each and what is missing, and where the research lives. Research only: nothing built. The id `dgo-net` is taken by the WireGuard container. |
+| `../private/docs/bina-net.md` | **Bina Net («בינה נט»), «DGO net» until 2026-12-23** (DGO-4078, DGO-1757): one account with Bina, and the one plan for everything under it (models, an office in the cloud, storage, Zooz, public Azaria, apps, news, operatives, domains, compute, payments): each part's items, where it stands and what is missing. Its front is `apps/dgo-cloud`. The container `dgo-net` is the WireGuard one, a different thing. |
 | `office-backup.md` | **Office backup** (DGO-1505): what an office holds (measured, classed secret / git / irreplaceable), the four existing backup paths and their gaps, the design (restic through the generic drive protocol to a chosen office/engine/account/folder, a consistent export per kind, keys held apart, schedule, retention, checks, drills), restore paths and «continue quickly» in minutes. Plan: `plans/office-backup.yaml` (module `ob`). |
 | `deployment-context.txt` | Current inventory: services, domains (prod `<svc>.example…` / dev `<svc>.dev.example…`), networks, auth posture, run commands. Read by the health/review/report job-prompts. |
 | `n8n-cli.md` | **The** n8n operate reference (tested, v2.0.3): CLI (safe/mutating/dangerous) + REST API lifecycle (create→develop→activate→execute→delete) + DB checks + workflow/credential IDs, MCP paths/gids, pull/push, lessons (OAuth, Sheets MCP timeouts). |
@@ -55,9 +55,9 @@ stands. A row never means a file is here only because it is listed.
 | `indox-demo-onboarding-architecture.md` | INDOX clean onboarding + demo: reset → onboarding → rest, three welcome and three small demo documents, deterministic. |
 | `indox-performance-profiles.md` | Resource-matched work progression: apitools queue inflation measured, and the perf profiles in `platform/profiles/perf-profiles.yml`. |
 | `indox-testing.md` | `dgo indox test`: the suites, the pins, the authoring rules, the CI lane and the integration-API backends. |
-| `AUDIT-FINDINGS-2026-08-05.md` | The INDOX deep audit of 2026-08-05: 12 «a bounded query taken as the whole truth» defects (the poller's 1000-row cap…); an open issue cites finding M2. |
+| `AUDIT-FINDINGS-2026-08-05.md` | The INDOX deep audit of 2026-08-05: 12 «a bounded query taken as the whole truth» defects (the poller's 1000-row cap…); history, cited by an open issue for finding M2. |
 | `THE-PLAN-V2.md` | The 2026-08-06 INDOX scale-build plan (5,000+ documents a month, 50k end to end); history, still cited (§F) by a plan item. |
-| `lane-d-n8n-consolidation-2026-08-06.md` | Lane D, 2026-08-06: the n8n consolidation 66→38 and its dead code, measured; cited by `fixtures/schema.sql`. |
+| `lane-d-n8n-consolidation-2026-08-06.md` | Lane D, 2026-08-06: the n8n consolidation 66→38 and its dead code, measured; history, cited by `fixtures/schema.sql`. |
 | `archive/` | `archive/indox-pre-2026-09/`: INDOX plans, RCAs and reviews from before the 2026-09-02 consolidation — history, cited by live files. |
 
 ## Setup (host / accounts)
@@ -83,7 +83,7 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 | `browser42-agentic-browsing-observable-ledger.jsonl.gz` | The compressed event ledger behind the browser42 lifetime report; its manifest is `browser42-agentic-browsing-observable-ledger.manifest.json`. |
 | `browser42-final-architecture.md` | browser42's delegated-browsing end state (2026-08-04): the activity-clock watchdog, runner v2, spans. |
 | `browser42-handoff-from-domains.md` | What `apps/domains` needs from browser42 (2026-09-23): the MCP interface it uses, and the evidence for a solid link. |
-| `browser42-resource-and-load-report-2026-09-22.md` | browser42 and the office measured on 2026-09-22 (4 cores, 4.9 GiB): the 1456 MiB peak behind its compose limit. |
+| `browser42-resource-and-load-report-2026-09-22.md` | browser42 and the office measured on 2026-09-22 (4 cores, 4.9 GiB): the 1456 MiB peak behind its compose limit; history, cited by `apps/browser42/docker-compose.yml` and the office-browser skill. |
 | `captcha.md` | Human-verification challenges and the office browser (DGO-504): the measured Turnstile case, what passes in 2026, what we do. |
 | `dgo-on-the-host.md` | **The DGO on its host** (DGO-3690, 2026-12-18): what the product installs on Windows, macOS and Linux and where (by the code, and as measured on the HP), every outside dependency and which can go, which settings have a screen and which only a terminal, eleven findings, and the plan for one install and ONE Settings app with a «This computer» section; its simulation is `packaging/desktop/sim/host.html`. |
 | `central-business-system-keys.md` | The master table of every `.env` key (purpose, consumer, kind, required, default) and the recovery when `.env` is lost. |
@@ -124,7 +124,7 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 | `console-release-signoff.md` | The console's 2026-07-14 release sign-off; history, kept because `platform-navigation-design.md` cites its 238px limitation. |
 | `console-url-state.md` | The link is the view (the owner, 2026-08-24): view state lives in the URL, action state never; the pattern per page. |
 | `dgo55-56-proof-protocol.md` | DGO-55/56: the one command, and what counts as proof for the comparative beauty score of bina-ds against mailview. |
-| `dgo55-56-results.md` | DGO-55/56 results: the beauty score measured on two offices, the defect named wherever a half could not be measured. |
+| `dgo55-56-results.md` | DGO-55/56 results: the beauty score measured on two offices, the defect named wherever a half could not be measured; history, cited by an issue. |
 | `sim-to-live-backend-audit.md` | For each behaviour the sim shows, does a live endpoint exist? Two apps need endpoints; mail threading is new. |
 | `ui-program-plan.md` | The plan for one real design line across the office (2026-09-27): the beauty score, seven dimensions, phone mode. |
 | `connection-status-standard.md` | **The** disconnection/degraded-status standard: the measured 2026-10-04 tunnel outage and why the console showed a blank frame, the normative state rules (S1–S12) and the per-hop table, the gap inventory against today's four vocabularies, and the ordered plan (P0–P7) with its acceptance and fault-injection requirements. |
@@ -241,15 +241,15 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 | `office-harness-plan-2026-12.md` | *Superseded by `azaria.md`.* **The office harness as one plan** (the owner, msg 4720, DGO-3339). Azaria, Azaria in the group and every provider: one contract (`agent.v1`), three doors (the harness, Claude Desktop, OpenAI desktop), one registry of models, and one choice that is his, with no automatic switch. It covers the 132 harness issues of the office and the lessons of the leading harnesses, messaging gateways and provider gateways, and lays out six stages with their items and measured acceptance. |
 | `agent-harness-comparison-2026-12.md` | Why Azaria's API sessions trail Claude Desktop, measured on real sessions (DGO-3281): reasoning off on half the steps, provider refusals with no chain, the group's days-long window. Also the five leading open-source harnesses and their issue trackers, one provider layer with owner-declared failover chains for sessions and the group, and the staged plan. |
 | `running-the-stack.md` | `dgo run`, the three environments, Docker and traefik (ask the daemon, not its version), cloud sandboxes and `digital-office/`. These are the operating sections of the former `CLAUDE.md`. |
-| `agent-context-cost-2026-10-13.md` | What one Azaria session cost, and why: ≈23K tokens before the first word, 650K at the end, ₪3.78. |
-| `session-timeline-2026-10-14.md` | The 10-14/15 session as a worked example (DGO-644): every owner message, the direction taken at each, the behaviours worth copying, and the mistakes with the rule each one left. |
+| `agent-context-cost-2026-10-13.md` | What one Azaria session cost, and why: ≈23K tokens before the first word, 650K at the end, ₪3.78; history, cited by plan items. |
+| `session-timeline-2026-10-14.md` | The 10-14/15 session as a worked example (DGO-644): every owner message, the direction taken at each, the behaviours worth copying, and the mistakes with the rule each one left; history, cited by a plan item. |
 | `fresh-office-cloud-sandbox-2026-10-15.md` | A fresh office in a Claude cloud sandbox: three runs, three fixes, and the pairing of an office that cannot be dialed. Taken from the branch `ccr-7412490e-ocnhhd`. |
 | `OWNER-MESSAGES-FULL.md` | The owner's 249 directives from 2026-07-23 on, verbatim and in order; cited by GATES.md, plans and an issue. |
 | `agent-economics.md` | The owner's 2026-11-03 ruling as rules (DGO-553): nothing spends without a change, ₪1 a day for self-activated work, no self-continuing session. |
 | `agent-routine-budget.md` | «עזריה שגרה»: nothing runs unattended without an approved item with budget left; the lanes, the cost per item, the 2026-10-13 incident. |
 | `automatic-progress.md` | What a self-driving step must produce, and what happens when it produces nothing (DGO-1294); a design. |
-| `the-plan-2026-10-14.md` | Azaria's work plan of 2026-10-14: the order and three questions. |
-| `session-8a989787-post-mortem-2026-10-11.md` | What session-8a989787 really did over 2026-10-09…11, from its own record, git and the board. |
+| `the-plan-2026-10-14.md` | Azaria's work plan of 2026-10-14: the order and three questions; history, cited by a plan item. |
+| `session-8a989787-post-mortem-2026-10-11.md` | What session-8a989787 really did over 2026-10-09…11, from its own record, git and the board; history, cited by a plan item. |
 | `new-company-office-playbook.md` | Setting up a new company's office, phase by phase, from what Example shop' setup taught us (2026-10-22…30, DGO-1037): what to do, what went wrong, what the product does now, the owner's decisions and the gaps still open. No client data. |
 
 ## Client systems (Exampleu since 2026-11-09, DGO-1494)

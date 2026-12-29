@@ -10,7 +10,7 @@
   "version": "0.1.0",
   "summary": {
     "he": "האוזניים של הלשכה: תמלול עברית ואנגלית במודלים המקומיים הטובים ביותר, הכתבה חיה וזיהוי דוברים — וכל יישום אחר בלשכה שומע דרכו",
-    "en": "The office's ears: Hebrew and English transcription on the best local models, live dictation and who spoke — every other app of the office hears through it"
+    "en": "The DGO's ears: Hebrew and English transcription on the best local models, live dictation and who spoke — every other app of the DGO hears through it"
   },
   "capabilities": [
     {
@@ -67,7 +67,14 @@
         "service": "hear",
         "url_env": "HEAR_URL",
         "url": "http://hear:8987",
-        "passthrough": [{"path": "/", "match": "prefix", "transport": "http", "strip_mount_prefix": true}]
+        "passthrough": [
+          {
+            "path": "/",
+            "match": "prefix",
+            "transport": "http",
+            "strip_mount_prefix": true
+          }
+        ]
       },
       "sso": {
         "slug": "hear",
@@ -85,6 +92,13 @@
       "interval": "30s"
     }
   },
+  "connections": [
+    {
+      "id": "deepseek-key",
+      "required": false,
+      "note": "settling two hearings of a clip into one text, before the small model learns it: text only, never sound (asr/learn_text.py, DGO-4187)"
+    }
+  ],
   "data": {
     "volumes": [
       "apitools_asr_data"
@@ -99,7 +113,7 @@
       "hear"
     ],
     "on_uninstall": "keep",
-    "note": "data/hear/state: every transcription job (its record, words and timings), the uploaded audio for its TTL (7 days), and the live dictations. apitools_asr_data: the pinned models (~1.6 GB each), a cache the office fetches again — it kept its name from the days it was apitools' part, so no office downloads its models twice."
+    "note": "data/hear/state: every transcription job (its record, words and timings), the uploaded audio for its TTL (7 days), and the live dictations. apitools_asr_data: the pinned models (~1.6 GB each), a cache the office fetches again — it kept its name from the days it was apitools' part, so no office downloads its models twice. data/hear/state/learn: the recordings of the people who agreed to be learned from, their settled texts and the models taught from them (DGO-4187); forgetting a person deletes all three."
   },
   "resources": {
     "cpus": "1",
@@ -169,7 +183,7 @@
       "verb": "models",
       "summary": {
         "he": "המודלים שהלשכה שומעת בהם, ואיזה ברירת המחדל",
-        "en": "the models this office hears with, and which is the default"
+        "en": "the models this DGO hears with, and which is the default"
       }
     },
     {
@@ -202,7 +216,7 @@
       "verb": "get",
       "summary": {
         "he": "הורדת מודל מהמאגר לדיסק של הלשכה, ברקע",
-        "en": "download a catalogue model to the office's disk, in the background"
+        "en": "download a catalogue model to the DGO's disk, in the background"
       }
     },
     {
@@ -225,6 +239,39 @@
       "summary": {
         "he": "מחיקת מודל שהורד מהמאגר ולא נבחר",
         "en": "delete a downloaded catalogue model that no role uses"
+      }
+    },
+    {
+      "id": "learn",
+      "method": "GET",
+      "path": "/speechLearn",
+      "access": "read",
+      "verb": "learn",
+      "summary": {
+        "he": "מה «שמע» לומד מהקולות של הלשכה: מי הסכים, כמה נאסף, ומה יצא מכל לילה של אימון",
+        "en": "what hear learns from the DGO's own voices: who agreed, how much was kept, what each night's training gave"
+      }
+    },
+    {
+      "id": "learn-agree",
+      "method": "POST",
+      "path": "/speechLearnAgree",
+      "access": "write",
+      "verb": "learn-agree",
+      "summary": {
+        "he": "אדם מסכים שההקלטות שלו יישמרו בלשכה וילמדו את המודל הקטן",
+        "en": "a person agrees that their recordings are kept here and teach the small model"
+      }
+    },
+    {
+      "id": "learn-forget",
+      "method": "POST",
+      "path": "/speechLearnForget",
+      "access": "write",
+      "verb": "learn-forget",
+      "summary": {
+        "he": "ההסכמה נלקחת חזרה: ההקלטות של האדם והמודלים שלמדו מהן נמחקים",
+        "en": "the agreement taken back: the person's recordings and every model that learned from them are deleted"
       }
     }
   ]

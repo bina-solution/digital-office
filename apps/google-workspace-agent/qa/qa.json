@@ -1,0 +1,5 @@
+{
+  "checks": [
+    {"run": "tests/test_agent_ai_gate.py", "he": "תמונה או הקלטה נשלחות החוצה רק באישור"}
+  ]
+}

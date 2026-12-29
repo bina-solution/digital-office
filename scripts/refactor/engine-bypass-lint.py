@@ -85,7 +85,7 @@ SOCK_SUBJECT = ("packaging/linux/adapt-host.py", "packaging/linux/check-coexiste
                 "platform/manager/catalog_selftest.py", "platform-base/connections/identity.py",
                 # the Go twin of catalog_selftest.py: its fixture mounts the socket so the store's
                 # disclosure (`docker_socket: true`) can be asserted (DGO-599)
-                "packaging/dgo/internal/store/build_test.go")
+                "platform-base/updates/core/store/build_test.go")
 
 #: Apps that genuinely run containers and therefore need a real engine socket
 #: (docker-outside-of-docker). Recorded here so the choice is VISIBLE rather than assumed — each

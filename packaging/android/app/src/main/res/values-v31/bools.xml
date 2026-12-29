@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: the assistant's own recognizer no longer replaces the phone's (AzariaVoice) -->
+    <bool name="vis_on">true</bool>
+</resources>

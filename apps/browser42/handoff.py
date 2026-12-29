@@ -137,10 +137,22 @@ ENDED_TTL_S = float(os.environ.get("BROWSER42_HANDOFF_ENDED_SECONDS", "600"))
 #: What a record may say — and all a list ever shows. No address is among them.
 RECORD_KEYS = ("slug", "for", "state", "sentence", "id", "opened_at", "updated_at")
 SENTENCE_MAX = 300
+def pick(he: str, en: str) -> str:
+    """A sentence in the office's language, as the compiled registry declares it (locale.json, mounted at /registry): Hebrew
+    when it is not there (DGO-3868)."""
+    try:
+        with open(os.environ.get("OFFICE_LOCALE_FILE") or "/registry/locale.json", encoding="utf-8") as f:
+            return en if json.load(f).get("active") == "en" else he
+    except (OSError, ValueError, AttributeError):
+        return he
+
+
 #: What an ended record says when its writer said nothing: a console shows `failed` as a card, and a card
 #: with no sentence is the dead end this record exists to remove.
 ENDED_SENTENCE = {"done": "הושלם — חוזרים ליישום.",
                   "failed": "דפדפן הלשכה לא השלים את מה שהיישום ביקש — נסו שוב מתוך היישום."}
+ENDED_SENTENCE_EN = {"done": "Done — back to the app.",
+                     "failed": "The DGO's browser did not finish what the app asked for — try again from the app."}
 #: A sentence is for a person; one that carries a sign-in's query is a leak, refused by name.
 SECRET_SHAPED = re.compile(r"(?:^|[?&#\s])(?:code|state|hop_nonce|access_token|id_token)=", re.IGNORECASE)
 
@@ -279,7 +291,7 @@ def write_record(slug: str, state: str, app: str | None = None, sentence: str | 
         raise RecordError(f"'{app}' is not an app id — the app's id or alias, lowercase kebab-case")
     if episode is not None and not SLUG.match(episode):
         raise RecordError(f"'{episode}' is not an episode id — lowercase letters, digits and hyphens")
-    sentence = " ".join(str(sentence or "").split())[:SENTENCE_MAX] or ENDED_SENTENCE.get(state, "")
+    sentence = " ".join(str(sentence or "").split())[:SENTENCE_MAX] or pick(ENDED_SENTENCE.get(state, ""), ENDED_SENTENCE_EN.get(state, ""))
     if SECRET_SHAPED.search(sentence):
         raise RecordError("the sentence carries what looks like a sign-in's query (code=, state=, …); a "
                           "record never holds an address — say what happened in words")
@@ -668,9 +680,13 @@ def waking_page(slug: str) -> str:
     office's words, and the page reloads itself into the same launch. It names no colour of its own —
     the office's palette is theme-tokens.css's, and this is a sentence, not a screen."""
     name = escape(slug)
-    return ('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">'
-            f'<meta http-equiv="refresh" content="{WAKING_REFRESH_S}"><title>דפדפן הלשכה מתעורר</title></head>'
-            f"<body><p>דפדפן הלשכה מתעורר… הדף ייטען שוב בעוד {WAKING_REFRESH_S} שניות ויעלה את הכרטיסייה «{name}» קדימה.</p>"
+    lang = pick('lang="he" dir="rtl"', 'lang="en" dir="ltr"')
+    title = pick("דפדפן הלשכה מתעורר", "The DGO's browser is waking")
+    words = pick(f"דפדפן הלשכה מתעורר… הדף ייטען שוב בעוד {WAKING_REFRESH_S} שניות ויעלה את הכרטיסייה «{name}» קדימה.",
+                 f"The DGO's browser is waking… this page loads again in {WAKING_REFRESH_S} seconds and brings the tab «{name}» to the front.")
+    return (f'<!doctype html><html {lang}><head><meta charset="utf-8">'
+            f'<meta http-equiv="refresh" content="{WAKING_REFRESH_S}"><title>{title}</title></head>'
+            f"<body><p>{words}</p>"
             "</body></html>\n")
 
 

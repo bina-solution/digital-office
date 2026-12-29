@@ -25,8 +25,8 @@ function helpers(href) {
   const ic = () => "";
   const window = { top: 1 };
   // eslint-disable-next-line no-new-func
-  return new Function("location", "sibling", "esc", "ic", "window", "L",
-    `${claudeIdLine}${block}\nreturn { inConsole, claudeScreen, signinBtn };`)(location, sibling, esc, ic, window, HE);
+  return new Function("location", "sibling", "esc", "ic", "window", "L", "claudeApp",
+    `${claudeIdLine}${block}\nreturn { inConsole, claudeScreen, signinBtn };`)(location, sibling, esc, ic, window, HE, () => null);
 }
 
 const inside = helpers("https://console.bina-solutions.digital-office.co.il/a/bina/");
@@ -49,6 +49,7 @@ check(!/\/go\/bina-claude/.test(b2) && !/data-act="signin"/.test(b2), "outside: 
 // screen has heard (a signed-in app would be framed), never for a stopped or absent one (nothing to sign in to)
 const pick = (re, what) => { const m = re.exec(src); if (!m) { console.error(`FAIL could not find ${what} in web/app.js`); process.exit(1); } return m[0]; };
 const lineSrc = [
+  pick(/\n  const CLAUDE_IS = [^\n]*\n/, "CLAUDE_IS"),
   pick(/\n  const installClaude = [^\n]*\n/, "installClaude"),
   pick(/\n  function claudeState\(c\) \{[\s\S]*?\n  \}\n/, "claudeState"),
   pick(/\n  const CLAUDE_WORD = [\s\S]*?\};\n/, "CLAUDE_WORD"),

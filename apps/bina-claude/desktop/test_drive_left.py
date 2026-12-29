@@ -30,6 +30,7 @@ _loader = importlib.machinery.SourceFileLoader("drive", str(Path(__file__).with_
 _spec = importlib.util.spec_from_loader("drive", _loader)
 drive = importlib.util.module_from_spec(_spec)
 _loader.exec_module(drive)
+drive.held_by_start, drive.note_sent, drive.unsent = lambda: None, lambda pos: None, lambda: None   # (the hold on a start sent: test_drive_sent)
 
 TEXT = "הודעה מהתור (DGO-2126)"
 SID = "local_left"

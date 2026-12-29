@@ -1,0 +1,14 @@
+{
+  "_note": "DGO-4345 — the kinds of section a product of «מוצרים» may hold, in the order a product shows them. A section is a declaration: a product gains one by naming a kind here, or by a name of its own (the screen's «+ מדור», `dgo product section add`), with no code. `links.item` is where a work item's ref opens in the console that frames the screen.",
+  "kinds": [
+    {"id": "base", "he": "בסיס", "en": "Base", "what": "שם, תיאור, מצב, גרסה, קישורים"},
+    {"id": "pricing", "he": "תמחור", "en": "Pricing", "what": "מסלולים, מחירים, מה כלול"},
+    {"id": "brand", "he": "מיתוג", "en": "Brand", "what": "סמל, צבעים, אותיות, קול וטון"},
+    {"id": "character", "he": "דמות", "en": "Character", "what": "ספר הדמות, שפת הגוף, הנפשות"},
+    {"id": "pages", "he": "דפים", "en": "Pages", "what": "דפי המוצר ודף המותג"},
+    {"id": "posters", "he": "פוסטרים ומדיה", "en": "Posters and media", "what": "פוסטרים, סטיקרים, באנרים, תבניות"},
+    {"id": "films", "he": "סרטונים", "en": "Films", "what": "סרטון היכרות, רילס, הדרכות"},
+    {"id": "content", "he": "תוכן והשקה", "en": "Content and launch", "what": "יומן תוכן, קצב, מדדים"}
+  ],
+  "links": { "item": "#/m/project-pln/bina/browse/{ref}/" }
+}

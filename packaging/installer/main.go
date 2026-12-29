@@ -7,7 +7,7 @@
 // SECURITY MODEL — why this is not just `curl | run`. The stub's OWN signature (Authenticode on
 // Windows, notarization on macOS) proves who shipped THE STUB; it says nothing about the bytes the
 // stub later downloads. So those bytes are trusted only through a chain that starts at root keys whose
-// PUBLIC halves are in this binary (packaging/trust, the office's one signed-document layer): the
+// PUBLIC halves are in this binary (platform-base/updates/core/trust, the office's one signed-document layer): the
 // committed roots.txt, embedded — no build flag can put other roots in a stub. A root signs keys.json, a
 // key it lists signs the manifest, the manifest pins the payload's size and sha256. No roots or no
 // download site ⇒ a development build, which says so on its first screen and installs nothing.
@@ -17,7 +17,7 @@
 // release undoes a leaked key's push.
 //
 // SIZE is part of the contract — at most 4 MiB per target, which packaging/build-binaries.sh enforces.
-// So no net/http (https.go is the client), no encoding/json (packaging/trust reads the documents with
+// So no net/http (https.go is the client), no encoding/json (platform-base/updates/core/trust reads the documents with
 // its own reader) and no os/exec (os.StartProcess launches the core): on windows/amd64 that took this
 // binary from 5,327,872 to 4,093,440 bytes, the key layer included.
 //
@@ -46,7 +46,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bina-solution/digital-office/packaging/trust"
+	"github.com/bina-solution/digital-office/platform-base/updates/core/trust"
 )
 
 // rootKeys is the committed roots.txt: the release roots' PUBLIC keys, the whole of what a stub trusts.

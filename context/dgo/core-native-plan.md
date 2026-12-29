@@ -35,8 +35,10 @@ compiler's 17 verbs natively (`nativeVerbs` in packaging/dgo/main.go: `validate`
 `set-state`, `office-get|set`, `remote-get|set` …; the rest still delegated to platform/manager/reconcile.py) and
 runs five of the office's own processes as children (`children`, `dgo be-child <name>`): `adb`, `console`,
 `control` (app-management's routes), `edge` (where there is no traefik) and `native` — «the phone's core in one
-process: edge, console, control, on its own sockets» (DGO-1090). Its packages (packaging/dgo/internal/: compiler,
-console, edge, engine, serve, store, versions …) are the four things of §2 being absorbed. The table
+process: edge, console, control, on its own sockets» (DGO-1090; the phone starts it, and the machine only for an app
+that runs in a container, in `packaging/android/app/src/main/java/il/co/digitaloffice/app/NativeService.java`). Its packages (compiler, console, edge, engine, serve,
+store, versions … — each in its app's own folder since DGO-4043, [the list](app-folder-standard.md)) are the four things
+of §2 being absorbed. The table
 above is the history; the binary is further along than it says.
 
 ## 2. What the core IS, by layer, after the move of n8n (core-001)

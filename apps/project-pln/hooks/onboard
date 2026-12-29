@@ -47,22 +47,38 @@ WAIT_SECS="${PLANE_ONBOARD_WAIT:-1800}"
 # makes a one-off "this instance belongs to someone else now" a single command line instead of an
 # edit to a secrets file — and .env stays the answer for everything that should be permanent.
 ADMIN_EMAIL="${PLANE_OWNER_EMAIL:-$(read_env PLANE_OWNER_EMAIL)}"
-ADMIN_EMAIL="${ADMIN_EMAIL:-$(read_env N8N_OWNER_EMAIL)}"
+placeholder() {   # `owner@localhost` is no example: it is what a computer with no domain gave itself, below
+  case "$1" in owner@localhost) return 1 ;; *@local.dev|*@example.com|*@example.org|your-*|*-here|*@localhost) return 0 ;; esac
+  return 1
+}
+# THE EXAMPLE'S ADDRESS IS NO ANSWER, AND NO REFUSAL (DGO-3484, msg 4823). A new office's `.env` is the example, whose
+# N8N_OWNER_EMAIL is a placeholder: refusing it left every new office with a Plane nobody could enter — no workspace, no
+# account made for anybody — until a person edited a file (Examplek, 2026-12-18…28). Its people come in by the
+# office's own sign-in, so the owner's Plane account needs no mailbox: it is the office's own address, kept in .env.
+OWN_ADDRESS=0
+# `person5@example.com` is what scripts/ci-env.sh wrote here for every local office until DGO-4552: the generator's, nobody's.
+[ "${ADMIN_EMAIL}" != person5@example.com ] || ADMIN_EMAIL=""
+if [ -z "${ADMIN_EMAIL}" ]; then
+  ADMIN_EMAIL="$(read_env N8N_OWNER_EMAIL)"
+  if [ -z "${ADMIN_EMAIL}" ] || placeholder "${ADMIN_EMAIL}"; then
+    d="$(read_env_value DEPLOYMENT_DOMAIN)"
+    case "${d}" in ""|.*|*.|*..*|*[!a-zA-Z0-9.-]*) d=localhost ;; esac    # no domain yet, or one with an empty name in it
+    ADMIN_EMAIL="owner@${d}"; OWN_ADDRESS=1
+  fi
+fi
 
 # A PLACEHOLDER OWNER IS NOT AN OWNER (DGO-13). The fallback chain ends in whatever this deployment
 # happened to mint for CI (`person5@example.com`), and on the owner's own office that address became the
 # instance administrator — an account nobody can read mail for, whose password lives in a vault row
-# beside a person who never asked for it. Refusing here is the difference between "the office has an
-# owner" and "the office has a login". Name the key, never guess the replacement.
-case "${ADMIN_EMAIL}" in
-  *@local.dev|*@example.com|*@example.org|your-*|*-here|*@localhost)
+# beside a person who never asked for it. So one that somebody WROTE in PLANE_OWNER_EMAIL is refused:
+# name the key, never guess the replacement.
+if [ "${OWN_ADDRESS}" = 0 ] && placeholder "${ADMIN_EMAIL}"; then
     say "${cr}[project-pln] refusing: PLANE_OWNER_EMAIL resolves to '${ADMIN_EMAIL}', which is a placeholder.${c0}"
     say "${cy}[project-pln]   set the real address in .env and run this again:${c0}"
     say "${cy}[project-pln]     PLANE_OWNER_EMAIL=<his address>        # .env, then ./dgo project-pln onboard${c0}"
     say "${cy}[project-pln]   to hand an instance over, add PLANE_OWNER_TAKE_OVER=1 (see AGENT.md).${c0}"
-    exit 0 ;;                      # loud, but not fatal: a bring-up must not die on this
-esac
-ADMIN_EMAIL="${ADMIN_EMAIL:-owner@${DEPLOYMENT_DOMAIN:-localhost}}"
+    exit 0                         # loud, but not fatal: a bring-up must not die on this
+fi
 ADMIN_PASSWORD="${PLANE_OWNER_PASSWORD:-$(read_env PLANE_OWNER_PASSWORD)}"
 ADMIN_FIRST="${PLANE_OWNER_FIRSTNAME:-$(read_env PLANE_OWNER_FIRSTNAME)}"; ADMIN_FIRST="${ADMIN_FIRST:-$(read_env N8N_OWNER_FIRSTNAME)}"
 ADMIN_LAST="${PLANE_OWNER_LASTNAME:-$(read_env PLANE_OWNER_LASTNAME)}";  ADMIN_LAST="${ADMIN_LAST:-$(read_env N8N_OWNER_LASTNAME)}"
@@ -84,12 +100,16 @@ fi
 # in the users table, which cannot answer until the migrator has finished. A curl of `/` would answer
 # from Caddy a second after start, long before the API is usable — the same reason the app's own
 # healthcheck probes the API rather than the front page.
+#
+# And it waits for the Instance row: the API's entrypoint registers it seconds AFTER the last migration, and a hook that
+# came in between failed («no Instance row»), so a new office's Plane stayed empty until its next bring-up (DGO-4552).
 ready=0
 waited=0
 while [ "${waited}" -lt "${WAIT_SECS}" ]; do
   probe="$(dcx exec -T -e PLANE_OWNER_EMAIL="${ADMIN_EMAIL}" "${SVC}" ${MANAGE} shell -c \
-             'import os;from plane.db.models import User;print("PLANE_USERS", User.objects.filter(email=os.environ["PLANE_OWNER_EMAIL"].lower()).count())' \
-             2>/dev/null | tr -d '\r' | grep -o 'PLANE_USERS [0-9]*' | tail -1)"
+             'import os;from plane.db.models import User;from plane.license.models import Instance as I,InstanceAdmin as A;I.objects.exists() and print("PLANE_USERS", User.objects.filter(email=os.environ["PLANE_OWNER_EMAIL"].lower()).count(), "ADMINS", A.objects.filter(user__isnull=False).exclude(user__email=os.environ["PLANE_OWNER_EMAIL"].lower()).count())' \
+             2>/dev/null | tr -d '\r' | grep -o 'PLANE_USERS [0-9]* ADMINS [0-9]*' | tail -1)"
+  ADMINS="${probe##* }"; probe="${probe% ADMINS *}"
   case "${probe}" in
     "PLANE_USERS 0"|"PLANE_USERS 1")
       # "0" is the instance the owner has never signed into (a fresh office); "1" is one that is
@@ -107,18 +127,19 @@ if [ "${ready}" != 1 ]; then
   exit 0                       # loud, but not fatal: a bring-up must not die on one app's timing
 fi
 
+# The office's own address is for an instance nobody has: one with another administrator keeps him, and nothing is minted.
+if [ "${OWN_ADDRESS}" = 1 ] && [ "${ADMINS:-0}" != 0 ]; then
+  say "[project-pln] nothing to do — this instance already has an administrator, and that login stands."
+  exit 0
+fi
+
 # ── 2. the password: read it, or mint it exactly once, when the office has no owner yet ────────
 MINTED=0
 if [ -z "${ADMIN_PASSWORD}" ] && [ "${OWNER_EXISTS}" = 0 ]; then
   ADMIN_PASSWORD="$(python3 -c 'import secrets;print(secrets.token_urlsafe(32))')"
   MINTED=1
-  # Written the same way glitchtip's DSNs are: update the line if it exists, else append. The value
-  # is never printed — by this hook, by `dgo run`, or in any log it produces.
-  if grep -qE '^PLANE_OWNER_PASSWORD=' "${ENV_FILE}"; then
-    sed -i.bak "s#^PLANE_OWNER_PASSWORD=.*#PLANE_OWNER_PASSWORD=${ADMIN_PASSWORD}#" "${ENV_FILE}" && rm -f "${ENV_FILE}.bak"
-  else
-    printf 'PLANE_OWNER_PASSWORD=%s\n' "${ADMIN_PASSWORD}" >>"${ENV_FILE}"
-  fi
+  # Written by the office's one writer of .env. The value is never printed — by this hook, by `dgo run`, or in any log.
+  env_set PLANE_OWNER_PASSWORD "${ADMIN_PASSWORD}" || { say "${cr}[project-pln] the owner's password could not be kept in .env — nothing was made${c0}"; exit 1; }
 fi
 
 # ── 3. the declared state, rendered host-side (no yaml library is required in the image) ────────
@@ -162,6 +183,14 @@ if [ -n "${SKIPPED}" ]; then
   say "[project-pln]   ${ADMIN_EMAIL} was NOT added as a second owner. To adopt this instance with it,"
   say "[project-pln]   set PLANE_OWNER_EMAIL in .env to the existing administrator's address."
   exit 0
+fi
+
+# the address this office gave itself is the one the next run, `verify` and the credential plane read — as the applier
+# used it: the credential plane may have named the owner itself
+if [ "${OWN_ADDRESS}" = 1 ]; then
+  used="$(printf '%s' "${RESULT}" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("owner_email") or "")' 2>/dev/null)"
+  ADMIN_EMAIL="${used:-${ADMIN_EMAIL}}"
+  env_set PLANE_OWNER_EMAIL "${ADMIN_EMAIL}" || say "${cr}[project-pln] PLANE_OWNER_EMAIL could not be written — run this again${c0}"
 fi
 
 summary="$(printf '%s' "${RESULT}" | python3 -c '
