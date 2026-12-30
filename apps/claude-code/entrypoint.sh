@@ -82,6 +82,10 @@ s.language = speaks.toLowerCase();
 // A subagent whose call and agent type name no model runs on the newest Sonnet, not on the session's Opus or Fable
 // (DGO-3663): a default only — a named model wins, Explore and a fork stay on the session's, a value already here stays.
 s.env = { CLAUDE_CODE_SUBAGENT_MODEL: "sonnet", ...(s.env && typeof s.env === "object" ? s.env : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" };
+// A conversation is compacted before 250K tokens, the owner's setting for every model (msg 3698, context/dgo/azaria.md):
+// Claude Code compacts 33K before its window, whose default is 400K, so 45 of the group's 118 conversations of a week
+// passed 250K and stopped at 367K (2026-12-29, DGO-3360). A default only: a value already here stays.
+s.autoCompactWindow ??= 280000;
 fs.writeFileSync(file + ".new", JSON.stringify(s, null, 2) + "\n");
 fs.renameSync(file + ".new", file);
 JS

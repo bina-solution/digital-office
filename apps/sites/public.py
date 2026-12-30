@@ -966,20 +966,27 @@ def edge_dir(machine_id: str) -> dict:
                             or "@" not in m]}
 
 
+#: a ceiling of requests for each client address (platform-base/traefik/config/bina-website-middlewares.yaml)
+RATE_MW = "ratelimit-default@file"
+
+
 def site_middlewares(site: dict, edge: dict) -> list[str]:
     """The edge middlewares a site's public routers carry: the ones its own record names (`edge.middlewares`), else
     the machine's default — each only when the live edge defines it (`middlewares_available`: traefik drops a router
     that names a middleware it cannot resolve), only from the file provider, and never a sign-in one (a public path
     is public). The record's list used to be ignored here: digital-office.co.il and bina-solutions.co.il name
     `security-headers@file` and `ratelimit-default@file`, and served without them from the day the office took them
-    over (no HSTS, nosniff, frame or referrer policy, no rate limit — the sites app's own scan, 2026-11-10)."""
+    over (no HSTS, nosniff, frame or referrer policy, no rate limit — the sites app's own scan, 2026-11-10).
+    The rate per client address is every public site's, named by its record or not (DGO-4467, msg 1978): on 2026-12-30
+    two of vps1's four sites and a client's own had none, only because their records did not say it."""
     available = set(edge.get("middlewares_available") or [])
 
     def usable(names) -> list[str]:
         return [m for m in dict.fromkeys(names or [])
                 if m.endswith("@file") and m.split("@")[0] in available and "auth" not in m.lower()]
     # a record whose every name is gone from the edge keeps the default, not an empty chain (it would lose compress)
-    return usable((site.get("edge") or {}).get("middlewares")) or usable(edge.get("middlewares"))
+    chain = usable((site.get("edge") or {}).get("middlewares")) or usable(edge.get("middlewares"))
+    return chain if RATE_MW in chain else usable([RATE_MW]) + chain
 
 
 def render_edge(sites: list[dict], edge: dict) -> str:
@@ -1242,8 +1249,10 @@ def selftest() -> None:
                                      "authentik@file", "x@docker", "security-headers@file"]}}
     _want = ["ratelimit-default@file", "security-headers@file", "compress@file"]
     assert site_middlewares(_own, _edge) == _want, site_middlewares(_own, _edge)
-    assert site_middlewares({"id": "t"}, _edge) == ["compress@file"]
-    assert site_middlewares({"id": "u", "edge": {"middlewares": ["gone@file"]}}, _edge) == ["compress@file"]
+    # …and the rate per client address, which every public site has (DGO-4467) — where the edge defines it
+    assert site_middlewares({"id": "t"}, _edge) == [RATE_MW, "compress@file"]
+    assert site_middlewares({"id": "u", "edge": {"middlewares": ["gone@file"]}}, _edge) == [RATE_MW, "compress@file"]
+    assert site_middlewares({"id": "t"}, {**_edge, "middlewares_available": ["compress"]}) == ["compress@file"]
     # the edge's catalogue is what a `middlewares:` MAPPING defines — not a router's list, a setting or a header name
     _text = ("http:\n  middlewares:\n    security-headers:\n      headers:\n        customFrameOptionsValue: SAMEORIGIN\n"
              "        customRequestHeaders:\n          Host: x\n    compress:\n      compress: {}\n  routers:\n"

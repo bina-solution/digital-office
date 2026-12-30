@@ -1,6 +1,7 @@
 # platform.state.core.yaml — THE CORE: what a fresh office starts from when it should reach a running
 # console as fast as possible, and offer the rest after (DGO-1090). The phone's office starts from it
-# (packaging/android/engine/guest.sh, .github/workflows/android-engine.yml); a desktop install can too.
+# (packaging/android/engine/guest.sh, .github/workflows/android-engine.yml), and so does every new DGO's first
+# `dgo run` (DGO-3804: scripts/lib.sh start_from_core), whose setup wizard then offers the rest of the default, ticked.
 #
 # Same rules as platform.state.default.yaml (read its header): a product file, tracked, written by
 # nobody; an office copies it to platform.state.yaml once and owns its copy from then on. Every line is
@@ -66,3 +67,6 @@ apps:
   drive:            { enabled: false }
   mail:             { enabled: false }
   azaria:           { enabled: false }
+  digital-assets:   { enabled: false }
+  entities:         { enabled: false }
+  skycity:          { enabled: false }

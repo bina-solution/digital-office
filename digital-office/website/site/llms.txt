@@ -21,6 +21,8 @@ curl -fsSL https://www.digital-office.co.il/install.sh | bash
 ## הלשכה הדיגיטלית
 
 - [הלשכה הדיגיטלית | מערכת ההפעלה של העידן המודרני](https://www.digital-office.co.il/)
+- [לשכה דיגיטלית בקוד פתוח](https://www.digital-office.co.il/open-source-digital-office.html) · [The open source digital office](https://www.digital-office.co.il/en/open-source-digital-office.html): מהי לשכה דיגיטלית בקוד פתוח, במה היא שונה מחבילת מסמכים, התקנה בקובץ אחד, ומה פתוח היום בחשבון בינה נט. A free, local digital office: one installer for Windows, Mac and Linux.
+- [המאמר שמאחורי המוצר, ב-70 שפות · The essay, in 70 languages](https://bina-solutions.co.il/en/open-source-digital-office/)
 - [פתרונות תוכנה בקוד פתוח לעסק](https://www.digital-office.co.il/open-source-business-software.html): מה DGO מריצה לעסק ישראלי בכל תחום (משימות ופרויקטים ב-Plane, לקוחות וספקים, מסמכים נכנסים והפקת חשבוניות, מייל, קבצים, אוטומציות ב-n8n, צ'אט ווואטסאפ, סוכן AI בעברית), הרישיון של כל פרויקט, והמחיר (התוכנה 0 ₪ בהתקנה עצמית).
 - [לחברות וארגונים](https://www.digital-office.co.il/business.html)
 - [לחברות שירות](https://www.digital-office.co.il/services.html)

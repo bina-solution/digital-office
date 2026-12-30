@@ -17,6 +17,7 @@ defences by default (the rule G85 holds for the link's own declaration).
 """
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import os
@@ -390,7 +391,10 @@ def on_auth_line(ts: float, line: str) -> bool:
     gs = np.forward_auth_gate_state(line)
     if gs:
         # forward-auth said it loaded the list (or has none): the proof the gate runs (readiness, the account)
-        store.put("gate_loaded", {**gs, "at": ts or time.time()})
+        # `since`: from when its heartbeats come with no gap, in this mode — a gate that was down saw nobody
+        at, was = ts or time.time(), store.get("gate_loaded") or {}
+        going = was.get("since") and was.get("mode") == gs.get("mode") and at - float(was.get("at") or 0) < GATE_HEARTBEAT
+        store.put("gate_loaded", {**gs, "at": at, "since": was["since"] if going else at})
         return True
     e = np.authentik_event(line) or np.forward_auth_event(line)
     if not e or not e.get("ip"):
@@ -415,6 +419,7 @@ def on_auth_line(ts: float, line: str) -> bool:
 #: is the finest a window is counted in; whole days double-counted the hours two accounts share — the reader)
 GATE_DAYS = 60
 WOULD_PEOPLE_KEEP = 500
+READY_HOURS = 48        # so long with nobody of the office it would have refused, and the gate may enforce
 #: forward-auth says «access: mode …» each time it loads the list, which access.py renews every 10 minutes: a
 #: heartbeat older than this means the gate is not reading the list (a broken mount, an old image, a stopped tail)
 GATE_HEARTBEAT = 30 * 60
@@ -752,7 +757,11 @@ def decide() -> None:
             store.event("ban", "warn", title, body, d["ip"], d["jail"])
             body_en = (f"{JAIL_EN.get(d['jail'], d['jail'])}: {d['reason']}. Blocked for {hours} hours (offence no. "
                        f"{b['offences']}). {place.get('cc') or ''} {place.get('org') or ''}").strip()
-            notify(title, body, "warning", f"ban:{d['ip']}", en=(f"Blocked {d['ip']}", body_en))   # the English twin (DGO-3313)
+            if d["jail"] == "auth":              # failed sign-ins may be a person of the office: a row of its own
+                notify(title, body, "warning", f"ban:{d['ip']}", en=(f"Blocked {d['ip']}", body_en))   # the English twin (DGO-3313)
+            else:                                # a scanner asks nothing of anyone: one row, the last with the day's count —
+                n = scans_blocked(now)           # vps1 had 392 rows in two weeks, one per address (DGO-4636, msg 9222)
+                notify(f"סריקות שנחסמו ביממה האחרונה: {n}", f"האחרונה: {d['ip']}. {body}", "info", "ban:scans")
         else:
             title = f"היה נחסם: {d['ip']}"
             body = f"{JAIL_HE.get(d['jail'], d['jail'])}: {d['reason']}. מצב צפייה — לא נחסם בפועל."
@@ -760,6 +769,13 @@ def decide() -> None:
     for r in store.expire_bans():
         store.event("unban", "info", f"החסימה של {r['ip']} הסתיימה", "", r["ip"], r["jail"])
     write_desired()
+
+
+def scans_blocked(now: float) -> int:
+    """The addresses the jails blocked in the last 24 hours, failed sign-ins and hand-made bans apart."""
+    r = store.one("SELECT COUNT(DISTINCT ip) n FROM ban_log WHERE action='ban' AND by='jail' AND mode='enforce' "
+                  "AND jail<>'auth' AND ts>?", (now - 86400,))
+    return int((r or {}).get("n") or 0)
 
 
 JAIL_HE = {"scan": "סריקה", "auth": "כניסות שנכשלו", "sshd": "SSH", "manual": "ידני"}
@@ -944,12 +960,75 @@ def country_refresh() -> None:
     write_desired()
 
 
+APPLIED_STALE = 600      # the sensor writes the rules to the kernel every minute; so long without one, they stand still
+
+
+def _booted() -> float:
+    """When the machine started (/proc/stat btime: the host's, in a container too), or 0 when it does not say."""
+    try:
+        with open("/proc/stat") as f:
+            return next((float(x.split()[1]) for x in f if x.startswith("btime ")), 0.0)
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+def kernel_applied(now: float | None = None) -> dict:
+    """What the sensor last wrote to the kernel (applied.json, written only when it SUCCEEDS) with its age judged:
+    `stale` and `error` once it is older than APPLIED_STALE, and `ok` false. Exampleu's rules stood still from 22.12 to
+    30.12 — every write crashed — while the screen went on saying they were applied (EXU-228). `gone`: the machine
+    started since, and the kernel keeps no rules across that — nothing is in force. {} = never wrote."""
+    a = read_json(os.path.join(SENSOR, "applied.json"), {}) or {}
+    if not a:
+        return {}
+    now = time.time() if now is None else now
+    at = float(a.get("at") or 0)
+    if -60 <= now - at <= APPLIED_STALE:          # (one from the future: the clock was set back, and says nothing)
+        return {**a, "stale": False}
+    if at < _booted() - 60:
+        a = {**a, "gone": True, "bans": 0, "blocks": 0, "closed": False}
+    nft = ((read_json(os.path.join(SENSOR, "facts.json"), {}) or {}).get("health") or {}).get("nft") or {}
+    return {**a, "ok": False, "stale": True, "error": str(nft.get("error") or "")[:300]}
+
+
+def watch_kernel() -> None:
+    """Says once a day that the kernel's rules stand still — on the second look in a row, a minute apart: a machine that
+    woke has an old file for the seconds until the sensor writes. And says once when they are written again."""
+    now, a = time.time(), kernel_applied()
+    said = store.get("kernel_stale") or {}
+    if not a:
+        return                                    # no word from the sensor is not «it is back»
+    if not a.get("stale"):
+        if said.get("told"):
+            store.event("kernel", "info", "חומת האש מתעדכנת שוב", "")
+            notify("חומת האש מתעדכנת שוב", "החסימות והכתובות המאושרות מוחלות שוב בכל דקה.", "info", "kernel:stale",
+                   en=("The firewall is being updated again", "Bans and approved addresses are applied every minute again."))
+        if said:
+            store.put("kernel_stale", {})
+        return
+    if not said:
+        store.put("kernel_stale", {"seen": now, "told": 0})
+        return
+    if now - float(said.get("seen") or now) < 60 or now - float(said.get("told") or 0) < 86400:
+        return
+    since = _local(float(a.get("at") or 0), "%d.%m.%Y %H:%M")
+    title = "חומת האש לא מתעדכנת"
+    body = f"העדכון האחרון שהוחל: {since}. חסימה חדשה או כתובת שאושרה מאז לא מוחלת; מה שהוחל קודם בתוקף עד שיפוג."
+    en = (f"The last update applied: {since}. A ban or an approved address since then is not applied; what was applied "
+          "before holds until it ends.")
+    if a.get("gone"):
+        body = f"המחשב הופעל מחדש אחרי העדכון האחרון ({since}), ולכן כרגע שום חסימה לא בתוקף."
+        en = f"The machine started again after the last update ({since}), so no ban is in force now."
+    store.event("kernel", "warn", title, f"{body} {a['error']}".strip())
+    notify(title, body, "warning", "kernel:stale", en=("The firewall is not being updated", en))
+    store.put("kernel_stale", {**said, "told": now})
+
+
 def countries_applied() -> bool:
     """The countries' networks are in the KERNEL, not only in the wish: the sensor applied a closed
     posture after they were loaded. Until then a knock from those countries is still worth an alert."""
     if not COUNTRY_NETS["nets"]:
         return False
-    a = read_json(os.path.join(SENSOR, "applied.json"), {}) or {}
+    a = read_json(os.path.join(SENSOR, "applied.json"), {}) or {}     # (its age aside: what was applied still holds)
     return bool(a.get("ok")) and bool(a.get("closed")) and float(a.get("at") or 0) > COUNTRY_NETS["at"]
 
 
@@ -1003,7 +1082,9 @@ def digest_tick() -> None:
         en_whole = digest_say(facts, lang="en")          # …and its whole one, kept for /api/report (DGO-15)
     except Exception as e:                               # noqa: BLE001
         print(f"security: the account's English twin was not made: {type(e).__name__}: {e}"[:300], flush=True)
-    notify(title_out, body_out, "info", f"daily:{day}", en=en)  # sent first: keeping it must never cost the sending
+    # one row, today's over yesterday's: 37 unread accounts stood in Exampleu's list (DGO-4636). Sent first: keeping it
+    # must never cost the sending
+    notify(title_out, body_out, "info", "daily:latest", en=en)
     try:
         # the control group, when there is one — never through the group's lent bot: the group app's own «door-daily»
         # report already brings this account there, so it would come twice
@@ -1339,10 +1420,22 @@ def tg_token():
     else:
         refused = False
     tok = (env.get("SECURITY_TELEGRAM_TOKEN") or "").strip()
-    if tok:
-        return tok, "connections"
-    if TG_TOKEN_SEED:
-        return TG_TOKEN_SEED, "env"
+    own = (tok, "connections") if tok else (TG_TOKEN_SEED, "env") if TG_TOKEN_SEED else None
+    if own:
+        # The group's own bot typed here as well is still ONE bot, and its one reader is the group's relay: it is lent,
+        # sent with and never polled. Measured on an office on 2026-12-28: both apps held the one bot, this one polled
+        # it, and Azaria heard nothing of the group (DGO-4636)
+        lent, mark = group_bot(), hashlib.sha256(own[0].encode()).hexdigest()
+        if lent is None:
+            # Not known now: what stands is kept, and it is asked again in a minute. At a start nothing stands yet, and
+            # the group's app starts beside this one: the token is taken only if it was already found to be this app's
+            # own (`tg_own`), or this would poll the group's bot and lose what the group said (the second reader)
+            TG_LEASE["at"] = 0.0
+            return own if not BOT.me and store.get("tg_own") == mark else None
+        groups = bool(lent) and lent[0] == own[0]
+        if store.get("tg_own") != ("" if groups else mark):
+            store.put("tg_own", "" if groups else mark)
+        return lent if groups else own
     if refused:
         # the plane refused the slot: as before for this app's own bot; never a switch to the group's on a refusal
         return None if BOT.lent else ("", "")
@@ -1854,6 +1947,7 @@ def boot() -> None:
     loop("host", 10, host.tick)
     threading.Thread(target=refresh_overview, daemon=True, name="overview").start()
     loop("sensor", 15, sensor_watch)
+    loop("kernel", 60, watch_kernel)
     loop("port80", PORT80_EVERY_S, port80_tick)
     loop("retention", 3600, store.retention)
     loop("geo", 6 * 3600, geo.refresh)
@@ -1976,6 +2070,7 @@ def summary(hours: float = 24):
     for r in top_a:
         r["title"] = routers.title(r["app"], r["office"]) if r["app"] else ""
     facts = read_json(os.path.join(SENSOR, "facts.json"), {}) or {}
+    kernel = kernel_applied()
     try:
         undeclared = undeclared_count(hours)
     except Exception:                                                   # noqa: BLE001 — a count never takes the summary down
@@ -1991,6 +2086,7 @@ def summary(hours: float = 24):
             "health": {"edge": TAILS["edge"].health if "edge" in TAILS else {"ok": None, "error": "no edge container declared"},
                        "auth": TAILS["auth"].health if "auth" in TAILS else {"ok": None, "error": "no sign-in container declared"},
                        **({"auth_lan": TAILS["auth-lan"].health} if "auth-lan" in TAILS else {}),
+                       "kernel": {"ok": None if not kernel else not kernel["stale"], "at": kernel.get("at"), "error": kernel.get("error") or ""},
                        "sensor": HEALTH["sensor"], "sensor_parts": (facts.get("health") or {}),
                        "geo": geo.status, "door": HEALTH["door"], "notify": HEALTH["notify"],
                        "egress": {"ok": EGRESS is not None, "error": EGRESS_ERROR}},
@@ -2426,7 +2522,7 @@ def bans():
     for w in watching:
         w["trust"] = trust.why(w["ip"])
     hist = store.q("SELECT l.*, a.cc, a.org FROM ban_log l LEFT JOIN addr a ON a.ip=l.ip ORDER BY l.ts DESC LIMIT 300")
-    applied = read_json(os.path.join(SENSOR, "applied.json"), {}) or {}
+    applied = kernel_applied()
     return {"mode": mode(), "active": active, "watching": watching, "history": hist, "applied": applied,
             "jails": {k: {**v, "enabled": jails.enabled.get(k, True)} for k, v in jails.rules.items()},
             "learning_until": store.get("learning_until", 0)}
@@ -2560,11 +2656,12 @@ def closed_get():
     only for visitors who reach THIS machine's own edge: one who comes through another office's
     published door arrives as a private address and passes (that is v040-106's gate in forward-auth)."""
     c = store.get("closed", {}) or {}
-    wish = closed_wish(time.time())
+    wish, kernel = closed_wish(time.time()), kernel_applied()
     return {"on": bool(c.get("on")), "now": closed_now(), "until": c.get("until") or 0, "lapsed": bool(wish.get("lapsed")),
             "allowed": len(wish.get("allow") or []), "allow": wish.get("allow") or [],
             **closed_open_ports(), "port80": dict(_PORT80),
-            "applied": (read_json(os.path.join(SENSOR, "applied.json"), {}) or {}).get("closed"),
+            "applied": kernel.get("closed"),       # it holds even while it stands still: `kernel` says which
+            "kernel": {k: kernel.get(k) for k in ("at", "closed", "stale", "gone", "error")},
             "countries": {"codes": CLOSED_COUNTRIES, "nets": len(COUNTRY_NETS["nets"]), "at": COUNTRY_NETS["at"]}}
 
 
@@ -2653,20 +2750,25 @@ def usage_get(day: str = "", hours: float = 0):
 def access_readiness(now: float | None = None) -> dict:
     """Is this office ready for the gate to enforce (v040-109)? After 48 hours of observing, with no PERSON the
     gate would have refused in them — an address it said «would refuse» that then signed in (it was someone of
-    the office, without a device or a session). Counted, never listed."""
+    the office, without a device or a session). Counted, never listed. Only the LAST 48 hours are asked, and a
+    person is counted once: exampleu was «not ready, 3 people» for a week over one person's three sign-ins of one
+    minute (22.12, DGO-2619). Who it was is asked of the sign-in itself; one whose row is gone counts as its own."""
     now = time.time() if now is None else now
     since = float(store.get("access_observe_since") or now)
-    people = sum(1 for t in (store.get("would_people") or []) if since <= float(t) <= now)
-    hours = (now - since) / 3600
+    first = max(since, now - READY_HOURS * 3600)
+    people = len({(store.one("SELECT user FROM signin WHERE ts=? AND verdict='ok'", (t,)) or {}).get("user") or t
+                  for t in store.get("would_people") or [] if first <= float(t) <= now})
+    # the hours watched are those the gate RAN with no gap (`since`, on_auth_line): one that was down saw nobody
+    loaded = store.get("gate_loaded") or {}
+    hours = max(0.0, now - max(since, float(loaded.get("since") or now))) / 3600
     # evidence that the gate RAN in observe mode through the window — forward-auth said it loaded the list (its
     # «access: mode observe» line), and the list is being written — else zero refusals mean nothing (the reader)
-    loaded = store.get("gate_loaded") or {}
     ran = (loaded.get("mode") == "observe" and now - float(loaded.get("at") or 0) < GATE_HEARTBEAT
            and bool(ACCESS_HEALTH.get("ok")))
     alive = loaded.get("mode") in access.MODES and now - float(loaded.get("at") or 0) < GATE_HEARTBEAT
     return {"observing_since": since, "hours": round(hours, 1), "people_would_be_refused": people,
             "gate_seen": loaded, "gate_alive": alive, "ready": store.get("access_mode", "observe") == "observe" and ran
-            and hours >= 48 and people == 0}
+            and hours >= READY_HOURS and people == 0}
 
 
 #: the intermediaries in front of the edge this office trusts (EDGE_TRUSTED_PROXIES, v040-113) — the same list, read
@@ -2956,7 +3058,7 @@ def certs_get():
 @app.get("/api/network")
 def network():
     facts = read_json(os.path.join(SENSOR, "facts.json"), {}) or {}
-    applied = read_json(os.path.join(SENSOR, "applied.json"), {}) or {}
+    applied = kernel_applied()
     published = {}
     try:
         for c in docker.containers():

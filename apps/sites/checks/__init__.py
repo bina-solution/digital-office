@@ -14,7 +14,7 @@ other files would be a check nobody adds.
 """
 from __future__ import annotations
 
-from . import beauty, security, seo, uptime, visits
+from . import beauty, google, security, seo, uptime, visits
 
 #: name → (module, human name, what it answers, how often it is worth running by itself)
 CATALOG: dict[str, dict] = {
@@ -29,6 +29,12 @@ CATALOG: dict[str, dict] = {
         "question": "האם מנוע חיפוש יכול למצוא את האתר ולהציג אותו נכון",
         "question_en": "Can a search engine find the site and show it properly",
         "kind": "scan", "default_hours": 24 * 7,
+    },
+    "google": {
+        "module": google, "title": "התוצאה בגוגל", "title_en": "The result in Google",
+        "question": "האם גוגל יציג את שם האתר ואת האייקון שלו כמו שצריך",
+        "question_en": "Will Google show the site's name and its icon as they should be",
+        "kind": "scan", "default_hours": 24,
     },
     "beauty": {
         "module": beauty, "title": "ציון יופי", "title_en": "Beauty score",
@@ -71,6 +77,8 @@ def run(name: str, site: dict, **opts) -> dict:
     if name == "beauty":
         return mod.run(site, min_score=opts.get("min_score"),
                        viewports=opts.get("viewports"), mode=opts.get("mode", "ui"))
+    if name == "google":
+        return mod.run(site)
     raise KeyError(f"{name} is not runnable through run()")
 
 

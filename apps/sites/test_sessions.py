@@ -79,15 +79,15 @@ def test_memory_is_bounded():
 
 
 def test_aggregate_reports_each_address_once_per_hour_with_its_span():
-    lines = [_line(1000, "1.1.1.1"), _line(1180, "1.1.1.1"), _line(1100, "93.184.216.9"),
-             _line(1200, "93.184.216.13", ua="Googlebot/2.1")]
+    lines = [_line(1000, "1.1.1.1"), _line(1180, "1.1.1.1"), _line(1100, "93.184.216.11"),
+             _line(1200, "93.184.216.15", ua="Googlebot/2.1")]
     agg = visits.aggregate(lines)
     hour = list(agg["hours"].values())[0]
     assert hour["hits"] == 4 and hour["bots"] == 1 and hour["uniques"] == 2
     spans = {s["ip"]: s for s in agg["spans"]}
     assert spans["1.1.1.1"]["first"] == 1000 and spans["1.1.1.1"]["last"] == 1180
     assert spans["1.1.1.1"]["hits"] == 2
-    assert "93.184.216.13" not in spans                              # a bot is a hit, never a stay
+    assert "93.184.216.15" not in spans                              # a bot is a hit, never a stay
 
 
 if __name__ == "__main__":

@@ -421,10 +421,24 @@ async function ownHostState(m) {
   try {
     const r = await fetch(externalUrl(m) + m.signed_in,
                           { credentials: "include", redirect: "manual", cache: "no-store" });
+    UNREACHED.delete(m.id);
     return r.type === "opaqueredirect" ? "signin" : "ok";
   } catch (e) {
+    UNREACHED.add(m.id);
     return /(^|\.)localhost$/i.test(location.hostname) ? "down" : "address";
   }
+}
+// A host that REFUSED the question on a real domain (not one that was slow: a limit reached marks nothing) has no
+// certificate yet or no name: its frame is the browser's error page. Measured 2026-12-29 (DGO-3808): ten apps moved to
+// the Dell in one day, Let's Encrypt had given the domain its 50 certificates of the week, and nine of the ten opened
+// as a blank grey pane on the public console. Such an app is framed through this console's own path (`proxy`, which
+// `/a/<alias>.<office>/` already answers) until its host answers. ONLY an app of this business's own machines
+// (`ownHerd`): a page served here is in the console's origin, and a client's DGO keeps its own (app.py, «WHAT THIS COSTS»).
+const UNREACHED = new Set();
+function wayIn(m, url) {
+  const own = externalUrl(m);
+  if (!m.proxy || !ownHerd(m) || !UNREACHED.has(m.id) || !String(url).startsWith(own)) return url;
+  return m.proxy + String(url).slice(own.length).replace(/^\/+/, "");
 }
 // …and "signin" is not an errand for the person. The office's sign-in is alive — this page is drawn
 // from it — and the host has only never been shown it. So the browser is TAKEN there: a top-level
@@ -545,7 +559,7 @@ function openOnDomain(m, url) {
   return domainOpen(() => askHostBriefly(m), here,
     () => {
       OWN_HOST_WAITING = "";
-      showEmbed(url);
+      showEmbed(wayIn(m, url));
       setTimeout(() => externalFallback(m, url), 2500);   // card only when nothing rendered
       watchOwnHost(m, url);                               // …and the host again, once the frame had its chance
     },
@@ -1090,6 +1104,7 @@ async function boot() {
   ME = await fetch("/api/me").then(r => r.json()).catch(() => null);
   await lang;
   if (!ME) ME = { name: t("אורח", "Guest") };
+  HOME_LAYOUT.load();          // the person's own arrangement of the phone's home, from this browser and then from the DGO
   tbMeInit();
   // The sign-out address is read HERE, once, in the background — never on a press (DGO-2992: opening the account
   // menu waits for it no more, see meMenu). After /api/me, so the read records WHO it answered for: a session that
@@ -1382,7 +1397,7 @@ function ringCopies(m, copies) {
   for (const c of [m].concat(copies || [])) { const k = (remoteInfo(c) || {}).office || ""; if (!by.has(k)) by.set(k, c); }
   return [...by].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((e) => e[1]);
 }
-const RING_HUES = ["grey", "lime", "sky", "violet", "olive", "plum"];
+const RING_HUES = ["grey", "lime", "sky", "violet", "olive", "plum", "teal", "sea", "forest", "sage", "sand", "honey", "terracotta", "clay", "coral", "rose", "lavender", "slate"];
 function ringHues(mods, own) {
   const out = new Map([["", own]]), used = new Set(own ? [own] : []), late = own ? [] : [""];       // no colour here yet: the others keep their marks, and this one is first at what is free
   for (const m of mods) {
@@ -1526,45 +1541,27 @@ const HOME_BAR_RECORDER = "recorder";
 const recorderOf = (tiles) => tiles.find((m) => m.tab === "center") || tiles.find((m) => kindOf(m) === HOME_BAR_RECORDER) || null;
 // AZARIA'S OWN MARK leads the bar that talks to him (DGO-2994, msg 3966: «בעצם למעלה זה מושלם ולמטה זה צריך להיות
 // הסמל של עזריה»): his standing line, digital-office/brand/logo-2026-12/svg/azaria-official-inline.svg. The office's mark
-// stays beside its name at the top. In the bar it has no ground and is the size of the bar's icons (style.css .hb-mark).
+// stays beside its name at the top. In the bar it has no ground and is the size of the bar's icons (azaria-bubble.css .hb-mark).
 const AZARIA_MARK = '<svg viewBox="215 215 570 570" aria-hidden="true" focusable="false"><rect class="t" x="215" y="215" ' +
   'width="570" height="570"/><rect class="m" x="464.38" y="286.25" width="71.25" height="427.5" rx="19.24"/></svg>';
-// SEND, in the bar (DGO-4441, msgs 8714, 8772): the same standing line with two arms open from its head — an arrow up, as
-// send is in his own app, and the same in either direction of writing. How it opens and flies off: style.css .hb-send.
-const HB_SEND = '<svg class="ic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" ' +
-  'stroke-linejoin="round" aria-hidden="true"><path d="M12 4.4V19.8"/><path class="arm-r" d="M12 4.4V13"/><path class="arm-l" d="M12 4.4V13"/></svg>';
+// «עזריה בקונסולה» (DGO-4648, msg 9240): the bar at the home's foot, and the assistant's sheet, are the shell using
+// «עזריה בבועה» — how the bubble looks, what it is made of and what it does are azaria-bubble.css and azaria-bubble.js.
+// What the shell gives it is its own: who he is here, his app's address, and the recorder's.
 function homeBar(kinds) {
   const agent = (kinds.find((e) => kindOf(e.tile) === HOME_BAR_AGENT) || {}).tile;
   if (!agent) return "";
-  const rec = recorderOf(kinds.map((e) => e.tile));
-  const who = esc(modName(agent)), recName = rec ? esc(modName(rec)) : "";
-  const voice = t(`הקלטה קולית ל${who}`, `Voice message to ${who}`), video = t(`סרטון ל${who}`, `Video to ${who}`);
-  const btn = (cls, act, icon, name) => `<button type="button" class="${cls}" data-b="${act}" aria-label="${name}" title="${name}">${icon === "stop" ? '<i class="hb-sq" aria-hidden="true"></i>' : icon === "send" ? HB_SEND : mIcon(icon)}</button>`;
-  // THE BAR IS LIVE (DGO-3816, msg 8183; azaria-bubble.js): his words are written in it, the conversation rolls inside it
-  // (.hb-stage) and the bar grows to hold it, the mic and the camera record in it (.hb-recbar). Only his mark leaves, for
-  // the same conversation in his app. The two links stay links: a browser that cannot record goes to the recorder.
-  return `<div class="hbar"><div class="hb-pill" role="group" aria-label="${t(`${who} מהמסך הראשי`, `${who} from the home screen`)}">` +
-    `<div class="hb-head"><span class="hb-ttl" dir="auto"></span>${btn("hb-ic", "stop", "stop", t(`לעצור את ${who}`, `Stop ${who}`))}` +
-    `${btn("hb-ic", "new", "plus", t("שיחה חדשה", "New conversation"))}${btn("hb-ic", "close", "chevron", t("סגירה", "Close"))}</div>` +
-    `<div class="hb-stage"><div class="hb-first" dir="auto" hidden></div></div><div class="hb-note" role="status" hidden></div>` +
-    `<div class="hb-row"><a class="hb-ask" href="#/m/${esc(agent.id)}" title="${esc(remoteTip(agent))}" aria-label="${t(`פתיחת ${who} במסך מלא`, `Open ${who} in full`)}">` +
-    `<span class="logo hb-mark" aria-hidden="true">${AZARIA_MARK}</span></a>` +
-    `<label class="hb-field"><span class="hb-hint">${t(`כתבו ל${who}, או דברו איתו`, `Write or talk to ${who}`)}</span>` +
-    `<textarea class="hb-box" rows="1" enterkeyhint="enter" aria-label="${t(`הודעה ל${who}`, `A message to ${who}`)}"></textarea></label>` +
-    (rec ? `<a class="hb-act" data-rec="audio" href="#/m/${esc(rec.id)}${CENTER_GO}" aria-label="${voice}" title="${recName}: ${voice}">${mIcon(rec.icon)}</a>` : "") +
-    (rec ? `<a class="hb-act hb-vid" data-rec="video" href="#/m/${esc(rec.id)}${CENTER_VIDEO}" aria-label="${video}" title="${recName}: ${video}">${mIcon("video")}</a>` : "") +
-    `<button type="button" class="hb-send" hidden aria-label="${t("שליחה", "Send")}" title="${t("שליחה", "Send")}">${HB_SEND}</button></div>` +
-    (ASSIST ? `<div class="hb-hear" role="status"><span class="hb-ear" aria-hidden="true"></span><b>${t("אני מקשיב", "I'm listening")}</b></div>` : "") +
-    `<div class="hb-recbar">${btn("hb-ic hb-drop", "drop", "trash", t("מחיקת ההקלטה", "Discard the recording"))}<span class="hb-dot" aria-hidden="true"></span>` +
-    `<span class="hb-time" dir="ltr">0:00</span><canvas class="hb-wave" aria-hidden="true"></canvas>${btn("hb-send", "done", "send", t(`שליחה ל${who}`, `Send to ${who}`))}</div>` +
-    `</div>${ASSIST_STAYS ? '<i class="hb-glow" aria-hidden="true"></i>' : ""}</div>`;
+  const rec = recorderOf(kinds.map((e) => e.tile)), at = (m) => `#/m/${esc(m.id)}`;
+  return BinaBubble.html({
+    who: esc(modName(agent)), mark: AZARIA_MARK, open: at(agent), tip: esc(remoteTip(agent)), hears: ASSIST, glow: ASSIST_STAYS, t, icon: mIcon,
+    rec: rec && { name: esc(modName(rec)), icon: rec.icon, audio: at(rec) + CENTER_GO, video: at(rec) + CENTER_VIDEO },
+  });
 }
 // The bar stands on the page itself, not in the home's content: the content is written anew whenever the list of apps
 // changes, and a bar somebody is writing in, or that Azaria is answering in, is not (azaria-bubble.js mount).
 // AZARIA AT A PRESS (DGO-4357, msg 8426: «עזריה בלחיצה … במקום סירי וגוגל … לכלול את כל מה שיש בווידגט … למנוע כפילות»).
 // The phone's assistant button opens the app's sheet (packaging/android AssistActivity), and the sheet holds THIS page
 // at `?assist=1`: the home's own bar and nothing else of the shell, on a clear ground, over whatever was on the screen
-// (style.css `html.assist`). Not a second bar: the same homeBar, the same azaria-bubble.js, the same page of his inside
+// (azaria-bubble.css `html.assist`). Not a second bar: the same homeBar, the same azaria-bubble.js, the same page of his inside
 // it — what the home's bar learns, the button has. The sheet is spoken to through the one object the app gives this
 // page (`DgoAssist`: wake, ready, haptic, full, away, close); a browser that opens the address without it shows the bar
 // and simply has nobody to tell.
@@ -1657,23 +1654,90 @@ function mountHomeBar(kinds) {
   });
 }
 
+// «עזריה בבועה» OVER A WORLD (DGO-4648, msg 9240: «שזה יתבסס על אותו קוד … בדיוק כמו הווידג'ט»). «סקיי סיטי» is an app in a
+// frame of this shell, on its own address, and whoever goes up to Azaria there meets the home's bubble and not a second
+// one drawn in the world: the app asks, and the shell opens its bar over the app's frame (azaria-bubble.js `over`).
+//   in   { type: "bina:azaria", op: "hello" } → { op: "can", on } · "open" → "opened" | "no" · "close" · { op: "did", n, say }
+//   out  { op: "top", … } where the bubble begins · "state" · "body" what he does · { op: "do", n, text } · { op: "closed", why, words }
+// Heard only from the frame that is on the screen now, showing this business's own app of this kind, at the address the
+// frame was given; and answered to that address alone. The world is not told what Azaria answers, nor what is asked of
+// him: only a short line that asks nothing, said into the bubble that stands over it, since it may be an order to him
+// there («צא החוצה»; azaria-bubble.js mayOrder). A client's own world is not this one, and is told nothing.
+const WORLD_KIND = "skycity", WORLD_DO_MS = 3000;
+const WORLD = { asked: new Map(), n: 0, on: null };
+const worldShown = (m, f) => !!m && kindOf(m) === WORLD_KIND && ownHerd(m) && !!f && f.isConnected && f.getClientRects().length > 0;
+// the frame a world speaks from, and whether it is still what the person looks at: the shell's one frame, or the desk's window in front
+function worldSeat(source) {
+  if (window.BinaDesktop && BinaDesktop.isOn()) {
+    const wm = BinaDesktop.wm, w = wm.wins().find((x) => x.frame && x.frame.contentWindow === source);
+    return w && { f: w.frame, here: () => wm.focused() === w && !w.sleeping && worldShown(wm.modById(String(w.mid).replace(/^ext:/, "")), w.frame) };
+  }
+  const f = $("#frame"); if (!f || f.contentWindow !== source) return null;
+  return { f, here: () => { const at = parseModuleHash(); return f.contentWindow === source && worldShown(at && BinaModuleRef.resolve(MODULES, at[1]), f); } };
+}
+function worldBar() {                         // the bar may never have been drawn: a link opened the world, or this is the desk
+  const html = document.documentElement, was = html.classList.contains("home-bar");
+  mountHomeBar(homeModel().kinds);
+  html.classList.toggle("home-bar", was);
+}
+const worldCan = () => { const e = homeModel().kinds.find((x) => kindOf(x.tile) === HOME_BAR_AGENT); return !ASSIST && !!e && barHolds(e.tile); };
+window.addEventListener("message", (e) => {
+  const d = e.data; if (!d || d.type !== "bina:azaria") return;
+  const seat = worldSeat(e.source); if (!seat || !seat.here()) return;
+  let from = ""; try { from = new URL(seat.f.src, location.href).origin; } catch (err) { return; }
+  if (from !== e.origin) return;
+  const told = (m) => { try { e.source.postMessage({ type: "bina:azaria", ...m }, from); } catch (err) { /* the world is gone */ } };
+  if (d.op === "hello") told({ op: "can", on: worldCan() });
+  else if (d.op === "did") { const f = WORLD.asked.get(d.n); if (f) f(String(d.say || "")); }
+  else if (d.op === "close") { if (WORLD.on === e.source) BinaBubble.close(); }
+  else if (d.op === "open") {
+    if (WORLD.on === e.source && BinaBubble.isOpen()) return told({ op: "opened" });
+    if (worldCan()) worldBar();
+    const on = worldCan() && BinaBubble.over({
+      told, box: () => (seat.here() ? seat.f.getBoundingClientRect() : null),
+      order: (text) => new Promise((done) => {
+        const n = ++WORLD.n, end = (say) => { clearTimeout(late); WORLD.asked.delete(n); done(say); }, late = setTimeout(() => end(""), WORLD_DO_MS);
+        WORLD.asked.set(n, end); told({ op: "do", n, text });
+      }),
+      closed: (m) => { WORLD.on = null; told({ op: "closed", ...m }); },
+    });
+    WORLD.on = on ? e.source : null;
+    told({ op: on ? "opened" : "no" });
+  }
+});
+
+// The herd's apps stand on desks in that world, each by the name it has on its own DGO, and this console shows some of them and not
+// others (DGO-4690). So the world asks which: the names of the tiles alone, by the same rule of who is heard.
+//   in   { type: "bina:tiles" } → { type: "bina:tiles", tiles: [id, …], open: [[id, seconds], …] }
+// `open` is what this person has open here and how long ago he left it: over that app's desk the world says who is at it
+// now (DGO-4678). Which app, and never what is on its screen. On a telephone one app is before him, until the address is
+// another's: the next app, the home, a screen of the console's own.
+const WORLD_OPEN_S = 600;
+window.addEventListener("hashchange", () => {
+  const o = OPEN[0], at = parseModuleHash(), m = at && BinaModuleRef.resolve(MODULES, at[1]);
+  if (o && !o.left && (!m || m.id !== o.id)) { o.left = Date.now(); openSave(); }
+});
+function worldOpen() {
+  const now = Date.now(), rows = window.BinaDesktop && BinaDesktop.isOn()
+    ? BinaDesktop.wm.wins().filter((w) => !w.sleeping).sort((a, b) => (b.lastFocus || 0) - (a.lastFocus || 0)).map((w) => [String(w.mid).replace(/^ext:/, ""), 0])
+    : OPEN.filter((o) => o.left).map((o) => [o.id, Math.round((now - o.left) / 1000)]);
+  return rows.filter(([id, s]) => { const m = MODULES.find((x) => x.id === id); return s >= 0 && s <= WORLD_OPEN_S && m && kindOf(m) !== WORLD_KIND; }).slice(0, 8);
+}
+window.addEventListener("message", (e) => {
+  if (!e.data || e.data.type !== "bina:tiles") return;
+  const seat = worldSeat(e.source); if (!seat || !seat.here()) return;
+  let from = ""; try { from = new URL(seat.f.src, location.href).origin; } catch (err) { return; }
+  if (from === e.origin) try { e.source.postMessage({ type: "bina:tiles", tiles: MODULES.map((m) => m.id), open: worldOpen() }, from); } catch (err) { /* the world is gone */ }
+});
+
 // THE PHONE'S HOME IS A LAUNCHER, as the approved simulation (msg 2199 on 2187; the owner on it, msg 2295: «זה צריך
 // להיות התצוגה של השלכה במובייל מעכשו … לעבור על כל הפרטים הקטנים», DGO-1883): the day on top (homeTitle), a grid of
-// round icons and a dock of four over the home's bar, and every app in the DRAWER — a sheet a swipe up on the home
-// opens: the search on top, the five most used, then every app by name, then the computers and the linked offices.
-// The lists are the simulation's (digital-office/sim/pixel-mode-mock.src.html GRID, DOCK, SUGGEST), by kind; a kind this
-// office does not run is left out, never replaced by a guess. The simulation's «ניהול הלשכה» is a FOLDER, as there
-// (msg 2388: «כמו בהדגמה לא חצי עבודה»): its tile is four of its apps in small, a tap opens them over the home.
-// The phone's shell only (style.css `.ph`, `.pd`, `.pf`): the desk's «בית» and a console in a desk's window keep homeBody.
-// Its English is the folder's own, not the group's: DGO-3311 measured the group's then name «Office management» at 112px on a
-// tile of 84 at 375. One word is DGO, never office (msg 4691, DGO-3328).
-// «הטלפון» (apps/phone, DGO-3686) is beside «מחשבים»: on a phone it is that office's own machine, and in the herd the
-// phone that was given to this office — an app of the management group that only the drawer showed.
-const PHONE_FOLDER = { name: "ניהול הלשכה", name_en: "DGO admin", kinds: ["computers", "phone", "security", "connections", ["apps", "app-management"],
-  "settings", "office-routes", "dgo-extend", "data-management", "alerts"] };
-const PHONE_GRID = ["dashboard", ["project-pln", "plane"], "my-docs", "drive", ["mail", "mailview"], "telegram", "meet", "n8n",
-  PHONE_FOLDER, "bina-claude", "digital-assets", "sites"];
-const PHONE_DOCK = ["bina", "recorder", "azaria-group", "browser42"];
+// round icons over the home's bar, and every app in the DRAWER — a sheet a swipe up on the home opens: the search on
+// top, the five most used, then every app by name, then the computers and the linked offices.
+// WHAT STANDS ON IT, AND WHERE, is home-layout.js: a few apps and the folders, and then as the person arranged it (msg
+// 9475: «רק את עזריה, פגישות, אתרים … כל השאר מאורגן בתקיות»; before it, twelve icons, a folder and a dock of four with no
+// names). Here is only how it is drawn. The phone's shell only (style.css `.ph`, `.pd`, `.pf`): the desk's «בית» and a
+// console in a desk's window keep homeBody.
 const PHONE_SUGGEST = ["bina", "drive", ["project-pln", "plane"], ["mail", "mailview"], "recorder"];
 function pickKinds(kinds, list) {
   const by = new Map(kinds.map((e) => [kindOf(e.tile), e]));
@@ -1683,52 +1747,77 @@ function phoneHome(kinds, offices) {
   const tiles = (es) => es.map((e) => homeTile(e.tile, e.copies)).join("");
   // every app by the name its tile shows, in the order of the office's language
   const byName = kinds.slice().sort((a, b) => String(modName(a.tile)).localeCompare(String(modName(b.tile)), shellLocale()));
-  // the folder holds what the office runs of its list: two or more are a folder, one is that app's own tile
-  const inFolder = pickKinds(kinds, PHONE_FOLDER.kinds), folder = inFolder.length > 1;
-  const folderName = t(PHONE_FOLDER.name, PHONE_FOLDER.name_en);
-  const grid = PHONE_GRID.map((k) => (k !== PHONE_FOLDER ? tiles(pickKinds(kinds, [k]))
-    : folder ? folderTile(folderName, inFolder.map((e) => e.tile)) : tiles(inFolder))).join("");
-  return `<div class="ph"><div class="ph-grid">${grid}</div>` +
-    `<div class="ph-dock">${tiles(pickKinds(kinds, PHONE_DOCK))}</div></div>` +
-    (folder ? `<div class="pf" id="phoneFolder" role="dialog" aria-modal="true" aria-label="${esc(folderName)}" inert>` +
-      `<div class="pf-box"><div class="pf-name">${esc(folderName)}</div><div class="pf-grid">${tiles(inFolder)}</div></div></div>` : "") +
+  const by = new Map(kinds.map((e) => [kindOf(e.tile), e]));
+  const grid = HOME_LAYOUT.view(kinds).map((n) => (n.f ? homeCell("f:" + n.f, folderTile(n.name, n.apps.map((k) => by.get(k).tile), n.f), "")
+    : homeCell(n.k, tiles([by.get(n.k)]), modName(by.get(n.k).tile)))).join("");
+  return `<div class="ph"><div class="ph-grid">${grid}</div></div>` +
+    `<div class="pf" id="phoneFolder" role="dialog" aria-modal="true" inert></div>` +
     `<div class="pd" id="phoneDrawer" role="dialog" aria-modal="true" aria-label="${t("כל היישומים", "All apps")}" inert><div class="pd-sheet">` +
     `<button type="button" class="pd-search"><span class="logo pd-mark" aria-hidden="true">${brandSvg()}</span>` +
     `<span>${t("חיפוש בלשכה", "Search the DGO")}</span></button><div class="pd-sug">${tiles(pickKinds(kinds, PHONE_SUGGEST))}</div>` +
     `<div class="pd-all">${tiles(byName)}</div>` + officesSection(t("מחשבי הלשכה", "The DGO's computers"), offices.filter((o) => o.herd)) +
     officesSection(t("לשכות מקושרות", "Linked DGOs"), offices.filter((o) => !o.herd)) + `</div></div>`;
 }
+// One place on the home, or in a folder: the tile, and — seen only while the home is arranged — the «−» that takes it off
+function homeCell(key, tile, name) {
+  return `<div class="ph-cell" data-key="${esc(key)}">${tile}` +
+    (name ? `<button type="button" class="ph-off" aria-label="${esc(t(`הסרת ${name} ממסך הבית`, `Remove ${name} from the home`))}"></button>` : "") + `</div>`;
+}
 // A divided ring pressed in its middle: the folder's own box, holding the app's copies — each named by its computer and
 // wearing that computer's whole ring.
 const copiesBox = (name, list) => `<div class="pf-box"><div class="pf-name">${esc(name)}</div><div class="pf-grid">${list.map(copyTile).join("")}</div></div>`;
 const copyTile = (m) => homeTile(m, null).replace(/(<span class="lt-nm">)[^<]*/, (_x, a) => a + esc(remoteInfo(m) ? officeName(remoteInfo(m)) : t("הלשכה הזאת", "This DGO")));
 // A folder's tile: four of its apps in small, each in its group's colour, and the folder's name under them.
-function folderTile(name, mods) {
-  return `<button type="button" class="lt pf-tile" aria-haspopup="dialog" aria-expanded="false">` +
+function folderTile(name, mods, id) {
+  return `<button type="button" class="lt pf-tile" aria-haspopup="dialog" aria-expanded="false" data-folder="${esc(id)}">` +
     `<span class="lt-ic pf-ic" aria-hidden="true">${mods.slice(0, 4).map((m) =>
       `<i data-hue="${GROUP_HUE[groupOf(m)] || "grey"}">${mIcon(m.icon)}</i>`).join("")}</span>` +
     `<span class="lt-nm">${esc(name)}</span></button>`;
 }
-// The folder opens over the home with a step in the history, as the drawer does, so the phone's back closes it.
-function setFolder(on, name, box, from) {
-  const pf = $("#phoneFolder"), html = document.documentElement;
+// The folder's box: its name, which a tap writes over, and its apps, four to a row
+function folderBox(id) {
+  const { kinds } = homeModel(), n = HOME_LAYOUT.view(kinds).find((x) => x.f === id); if (!n) return null;
+  const by = new Map(kinds.map((e) => [kindOf(e.tile), e]));
+  return { name: n.name, html: `<div class="pf-box"><input class="pf-name" value="${esc(n.name)}" maxlength="40" autocomplete="off" enterkeyhint="done" aria-label="${t("שם התיקייה", "The folder's name")}">` +
+    `<div class="pf-grid">${n.apps.map((k) => homeCell(k, homeTile(by.get(k).tile, by.get(k).copies), modName(by.get(k).tile))).join("")}</div></div>` };
+}
+// One box for whatever is open over the home: a folder, by its id in the arrangement, or a tile's copies (`box`). It
+// opens with a step in the history, as the drawer does, so the phone's back closes it; `quiet` leaves the history alone.
+let folderOpen = "";
+const folderNow = () => folderOpen;
+function setFolder(on, { id = "", name = "", box = "", from = null, quiet = false } = {}) {
+  const html = document.documentElement, pf = $("#phoneFolder"), writing = document.activeElement;
+  if (!on && writing && writing.matches("input.pf-name")) writing.blur();      // its new name is kept (home-layout.js), while it is still open
   if (!pf || on === html.classList.contains("folder-on")) return;
+  const tileOf = (f) => (f ? $(`#content .pf-tile[data-folder="${CSS.escape(f)}"]`) : null);
   if (on) {
-    if (pf._own === undefined) pf._own = pf.innerHTML;
-    pf.innerHTML = box || pf._own; pf.setAttribute("aria-label", name || t(PHONE_FOLDER.name, PHONE_FOLDER.name_en));
+    const made = id ? folderBox(id) : { name, html: box }; if (!made) return;
+    folderOpen = id;
+    pf.innerHTML = made.html; pf.setAttribute("aria-label", made.name);
   }
+  const tile = tileOf(folderOpen);
   html.classList.toggle("folder-on", on);
   pf.inert = !on;
-  const tile = $("#content .pf-tile"); if (tile) tile.setAttribute("aria-expanded", String(on));
+  if (tile) tile.setAttribute("aria-expanded", String(on));
   if (on) {
-    try { history.pushState({ folder: 1 }, ""); } catch (e) {}
+    try { if (!quiet) history.pushState({ folder: 1 }, ""); } catch (e) {}
     pf._from = from || tile;
     const first = pf.querySelector(".lt"); if (first) first.focus({ preventScroll: true });
   } else {
+    folderOpen = "";
     const back = pf._from && pf._from.isConnected ? pf._from : tile;
-    if (back) back.focus({ preventScroll: true });
-    if (history.state && history.state.folder) history.back();
+    if (back && !HOME_LAYOUT.busy()) back.focus({ preventScroll: true });     // not while its own app is carried out of it
+    if (!quiet && history.state && history.state.folder) history.back();
   }
+}
+// The home drawn anew under an open folder (the list of apps changed, or the person moved one): the box is drawn anew
+// too, where it was; a folder that is no longer there is closed.
+function folderAgain() {
+  if (!document.documentElement.classList.contains("folder-on")) return;
+  const pf = $("#phoneFolder"), made = folderOpen ? folderBox(folderOpen) : null;
+  if (!made) { document.documentElement.classList.remove("folder-on"); folderOpen = ""; if (history.state && history.state.folder) history.back(); return; }
+  pf.innerHTML = made.html; pf.setAttribute("aria-label", made.name); pf.inert = false;
+  const tile = $(`#content .pf-tile[data-folder="${CSS.escape(folderOpen)}"]`); if (tile) tile.setAttribute("aria-expanded", "true");
 }
 // The drawer leaves a step in the history when it opens, as Android's does, so the phone's back closes it.
 function setDrawer(on) {
@@ -1751,28 +1840,31 @@ function wireDrawer() {
   // drawn = the phone's shell shows the launcher (a fixed element has no offsetParent, so its boxes are asked)
   const onHome = () => { const ph = $("#content .ph"); return html.classList.contains("at-home") && !!$("#phoneDrawer") && !!ph && ph.getClientRects().length > 0; };
   const sheetTop = () => { const s = $("#phoneDrawer .pd-sheet"); return !s || s.scrollTop <= 0; };
-  let y0 = null, fromTop = false, fromBar = false, pageTop = true;
+  let y0 = null, fromTop = false, fromBar = false, pageTop = true, homeEnd = true;
   document.addEventListener("touchstart", (e) => {
     y0 = null;
     // an overlay's own swipes are its own: a card swiped up in the recents, a drag in the search, the handle's hold
-    if (!onHome() || shadeOn() || e.touches.length !== 1 || html.classList.contains("folder-on")
+    if (!onHome() || shadeOn() || e.touches.length !== 1 || html.classList.contains("folder-on") || HOME_LAYOUT.editing()
       || e.target.closest(".hbar, .modal-ov, .shade, .switcher, .pal-ov, .nav-pill")) return;
     y0 = e.touches[0].clientY;
     fromTop = sheetTop();
     fromBar = !!e.target.closest(".topbar");   // the At a Glance: a pull down there is the shade's, never the drawer's
     // a short screen scrolls the launcher with the page (style.css): a pull down there scrolls back up first
-    pageTop = (document.scrollingElement || document.documentElement).scrollTop <= 0 && (($("#content") || {}).scrollTop || 0) <= 0;
+    // …and so does a home with more on it than the screen holds: the drawer opens from its end, the shade from its top
+    const long = $("#content .ph.scrolls");
+    pageTop = (document.scrollingElement || document.documentElement).scrollTop <= 0 && (($("#content") || {}).scrollTop || 0) <= 0 && (!long || long.scrollTop <= 0);
+    homeEnd = !long || long.scrollTop + long.clientHeight >= long.scrollHeight - 2;
   }, { passive: true });
   document.addEventListener("touchend", (e) => {
-    if (y0 === null) return;
+    if (y0 === null || HOME_LAYOUT.editing()) { y0 = null; return; }      // a tile was taken in this touch: it is not a swipe
     const dy = e.changedTouches[0].clientY - y0;
     y0 = null;
     // closed: up is the drawer, down is the shade (msg 2255, the simulation's home surface)
-    if (!html.classList.contains("drawer-on")) { if (dy < -48 && !fromBar) setDrawer(true); else if (dy > 64 && pageTop) setShade(true); }
+    if (!html.classList.contains("drawer-on")) { if (dy < -48 && !fromBar && homeEnd) setDrawer(true); else if (dy > 64 && pageTop) setShade(true); }
     else if (dy > 64 && fromTop) setDrawer(false);
   }, { passive: true });
   document.addEventListener("wheel", (e) => {
-    if (!onHome() || e.target.closest(".modal-ov")) return;
+    if (!onHome() || HOME_LAYOUT.editing() || e.target.closest(".modal-ov,.pf,.ph.scrolls")) return;
     if (!html.classList.contains("drawer-on")) { if (e.deltaY > 30) setDrawer(true); }
     else if (e.deltaY < -30 && sheetTop()) setDrawer(false);
   }, { passive: true });
@@ -1787,22 +1879,23 @@ function wireDrawer() {
   // the folder: its tile opens it; a tap beside its box and Esc close it; an app in it opens in the folder's place in
   // the history, so the phone's back from that app is the home in one press
   document.addEventListener("click", (e) => {
-    if (e.target.closest("#content .pf-tile")) return setFolder(true);
+    const ft = e.target.closest("#content .pf-tile");
+    if (ft) return setFolder(true, { id: ft.dataset.folder, from: ft });
     const many = e.target.closest("#content .lt[data-copies]");
     if (many && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
       const { one, all, name } = ringPress(e, many);
       if (one) {
         e.preventDefault();
-        if (!many.closest("#phoneFolder")) { location.hash = `#/m/${one.id}`; return; }
+        if (!many.closest(".pf")) { location.hash = `#/m/${one.id}`; return; }
         html.classList.remove("folder-on"); location.replace(`#/m/${one.id}`); return;
       }
       // the middle: the copies — over the home itself; inside the drawer or a folder the tile opens its own copy, as ever
       if (many.closest(".ph") && $("#phoneFolder")) {
         e.preventDefault();
-        return setFolder(true, name, copiesBox(name, all), many);
+        return setFolder(true, { name, box: copiesBox(name, all), from: many });
       }
     }
-    if (!e.target.closest("#phoneFolder")) return;
+    if (!e.target.closest(".pf")) return;
     const a = e.target.closest("a[href]");
     if (a) { e.preventDefault(); html.classList.remove("folder-on"); location.replace(a.getAttribute("href")); return; }
     if (!e.target.closest(".pf-box")) setFolder(false);
@@ -2012,6 +2105,11 @@ function officePage(o, mods) {
 }
 
 function renderHome() {
+  if (HOME_LAYOUT.busy()) {                // a tile is in the person's hand: drawn when it is put down (home-layout.js) —
+    document.documentElement.classList.add("at-home");          // and the home stays under it (route() took it off)
+    if (folderOpen) document.documentElement.classList.add("folder-on");
+    return;
+  }
   setActive("");
   setViewTitle(null);
   showContent();
@@ -2022,6 +2120,8 @@ function renderHome() {
   wireRegistryAgain();          // the card homeBody drew in place of an empty screen (`#registry-again`)
   homeTitle();
   wireDrawer();
+  folderAgain();
+  HOME_LAYOUT.drawn();
   // The home's bar stands in the bottom bar's place (style.css `home-bar`; route() takes it off), and carries the
   // bottom bar's hand: a swipe up opens «פתוחים», a swipe along walks the open apps (gestures.js).
   mountHomeBar(kinds);
@@ -2683,6 +2783,20 @@ function parseModuleHash() {
 // still naming one transport. The app's alias and service were already `chat`.
 const LEGACY_MODULE_IDS = { whatsapp: "chat" };
 
+// This office's OWN app, by the name it has on every other console: `<alias>.<this office>`. A link is written once and
+// read wherever it lands, and here that name is no tile's id. Only the server knows what this office is called, and its
+// resolver has the rule (links.py `find_all`), so it is asked, once a name; `route()` then rewrites the address as it does
+// for a renamed module. Name → the tile's id here; "" — asked, and there is none.
+const OWN_NAMES = {};
+function askOwnName(name) {
+  OWN_NAMES[name] = "";
+  fetch("/go/" + encodeURIComponent(name), { headers: { Accept: "application/json" }, credentials: "same-origin", redirect: "manual" })
+    .then(r => (r.ok ? r.json() : null))
+    .then(j => { if (j && typeof j.tile === "string") OWN_NAMES[name] = j.tile; })
+    .catch(() => {})
+    .then(() => { const now = parseModuleHash(); if (now && now[1] === name) route(); });   // he may have gone on meanwhile
+}
+
 function route() {
   // Plain fragments (#content — the a11y skip link) are the BROWSER's business, not a
   // module address. Hijacking them to the fallback silently teleported the user to the
@@ -2716,6 +2830,9 @@ function route() {
   if (renamed && MODULES.some(x => x.id === renamed)) {
     return location.replace("#/m/" + renamed + (dm[2] || ""));
   }
+  const own = dm && OWN_NAMES[dm[1]];
+  if (own && MODULES.some(x => x.id === own)) return location.replace("#/m/" + own + (dm[2] || ""));
+  if (dm && MODULES.length && dm[1].includes(".") && !(dm[1] in OWN_NAMES)) return askOwnName(dm[1]);
   // A LINK THAT NAMES NOTHING IS SAID, NOT TELEPORTED. Until now an unknown id went to the office's
   // FIRST tile (`location.replace("#/m/" + MODULES[0].id)`), so a link to an app this office does not
   // run put the person in a different app, under a different address, with nothing explaining it —
@@ -2981,10 +3098,11 @@ function watchFrameRoute() {
   const map = parseModuleHash();
   const m = map && MODULES.find(x => x.id === map[1]);
   if (!m || !m.embed) return;                                       // an external host: its own URL is its own
-  const mount = m.embed.replace(/\/+$/, "");                        // "/a/<alias>"
+  // "/a/<alias>" — or, for a linked office's app framed through this console (wayIn), its path here, "/a/<alias>.<office>"
+  const mount = ((m.external && m.proxy) || m.embed).replace(/\/+$/, "");
   const inner = (href) => {
     const url = new URL(href, location.origin);
-    if (!url.pathname.startsWith(mount)) return null;               // the frame left the app
+    if (url.pathname !== mount && !url.pathname.startsWith(mount + "/")) return null;   // the frame left the app
     const path = url.pathname.slice(mount.length);
     // The mount itself IS the root: `/a/bina/` must read as `#/m/bina`, never `#/m/bina/`, or the
     // address a person copies after a step is a different string from the one they arrived with.
@@ -3047,6 +3165,7 @@ function openSave() {
   try { sessionStorage.setItem(OPEN_KEY, JSON.stringify(OPEN.slice(0, 8))); } catch (e) { /* ignore */ }
 }
 function openTouch(id, route) {
+  if (OPEN[0] && OPEN[0].id !== id && !OPEN[0].left) OPEN[0].left = Date.now();      // …and he left the one before it (worldOpen)
   const i = OPEN.findIndex((e) => e.id === id);
   if (i >= 0) OPEN.splice(i, 1);
   // The bar's centre opens an app at its `go` — an ACTION, not a place: «פתוחים» and a swipe return to the app, never

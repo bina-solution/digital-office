@@ -13,7 +13,7 @@ import path from "node:path";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { officeEnv } from "./office.mjs";
+import { officeEnv, until, up } from "./office.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(HERE, "..", "server.mjs");
@@ -77,14 +77,13 @@ async function adapter(extra = {}) {
   let err = "";
   child.stderr.on("data", (d) => { err += d; });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) { try { await fetch(`${base}/v1/health`); break; } catch { await sleep(50); } }
+  await up(base);
   const call = async (p, body) => {
     const r = await fetch(base + p, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined,
       headers: { authorization: `Bearer ${TOKEN}`, ...(body ? { "content-type": "application/json" } : {}) } });
     return { status: r.status, json: await r.json().catch(() => null) };
   };
   const calls = () => { try { return fs.readFileSync(path.join(root, "calls.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
-  const until = async (f, ms = 5000) => { const t = Date.now() + ms; while (Date.now() < t) { if (await f()) return true; await sleep(50); } return false; };
   // the app's record of a session the fake `new` made: what GET /v1/sessions/<id> reads
   const record = (id, mode) => fs.writeFileSync(path.join(desk, ".config/Claude/claude-code-sessions/x/y", `${id}.json`),
     JSON.stringify({ sessionId: id, cliSessionId: id.slice(6), createdAt: Date.now(), lastActivityAt: Date.now(), cwd: "/office",

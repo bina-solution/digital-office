@@ -1,4 +1,4 @@
-// DGO-4128: where «עזריה לייב» stands is read ONCE — liveState — and the line in the list's foot, the home's card and
+// DGO-4128: where «עזריה בשוטף» stands is read ONCE — liveState — and the line in the list's foot, the home's card and
 // the «now» card all draw that reading (the bar's mark did too, until DGO-4265 took it out). The night it was written
 // (2026-12-24) the guard's sessions did not come up for hours: 29 slots of 40 were empty while the sheet's dot said
 // «working». So the cases here are the status as
@@ -82,7 +82,7 @@ check(liveState(on({ now: { ...now, starts: "x", ends: "y" } }), at("03:25")).fr
 check(["run", "wait", "stall"].map((s) => liveOn({ s })), [true, true, true], "a slot is running in run, wait and stall");
 check(["off", "armed", "unknown"].map((s) => liveOn({ s })), [false, false, false], "…and in no other state");
 check(["off", "armed", "run", "wait", "stall"].every((s) => typeof LIVE_STATE[s] === "string" && LIVE_STATE[s]), true, "every state has its word");
-check(LIVE_STATE.stall, "נתקע", "beside «עזריה לייב» the word is masculine");
+check(LIVE_STATE.stall, "נתקע", "beside «עזריה בשוטף» the word is masculine");
 
 // no mark of Live in the bar (DGO-4265, msg 8213: «הבועה למעלה שסימנתי מיותרת»), and the three places read the one reading
 check(/live-pill|livePill/.test(part(/\n  function renderTop\(\) \{[\s\S]*?\n  \}\n/, "renderTop")), false, "the bar holds no mark of Live: the home's card says the same slot under it");
@@ -169,7 +169,7 @@ check(/if \(a === "live-open"\) \{ st\.liveSlot = b\.dataset\.n; openScreen\("li
   "a line of the morning's list opens its slot on the board, in view, with the focus on its square");
 // where each of Live's places is hung: taken away, the functions below would still pass
 check(/<div id="liverow"><\/div>\n\s*<button type="button" class="newbtn" data-act="new"/.test(src), true, "the row's place is in the side's frame, right above «new conversation»");
-check(/\n    renderLiveRow\(\);[^\n]*\n  \}\n  \/\/ ── עזריה לייב/.test(src), true, "…and it is drawn with the list's foot");
+check(/\n    renderLiveRow\(\);[^\n]*\n  \}\n  \/\/ ── עזריה בשוטף/.test(src), true, "…and it is drawn with the list's foot");
 check(/el\.body\.className = "hero";\n      el\.body\.innerHTML = `\$\{liveHome\(\)\}/.test(src), true, "the home's card stands first on the home: no heading over it (DGO-4265)");
 check(/const out = \[\], strip = liveStrip\(st\.cur\);\n    if \(strip\) out\.push\(info\("livestrip", strip\)\);/.test(src), true, "the strip is the first block of the run's conversation");
 check(/\.blk:has\(>\.live-strip\)\{position:sticky;top:0;z-index:5;margin-top:-6px;padding-top:6px;background:var\(--surface\)\}/.test(css), true,
@@ -251,7 +251,7 @@ check([placesOf(morn,{}, { screen: "live", cur: "new" }).liveShown(), placesOf(m
   placesOf(morn,{}, { screen: "live", cur: "new", outbox: { id: "new" } }).liveShown()], [true, false, false, false], "Live's screen is what the body shows only where the home stands, and never over a message on its way");
 check(/if \(liveShown\(\)\) \{ el\.down\.hidden = true; return paintLive\(st\.screen === "morning" \? liveMorning\(\) : liveBody\(\)\); \}/.test(src), true, "renderBody draws the screen");
 check(/\n    st\.screen = "";/.test(part(/\n  (async )?function open\(id[^\n]*\{[\s\S]*?\n  \}\n/, "open")), true, "opening a conversation leaves Live's screen");
-check(/\n    \}\n    if \(liveShown\(\)\) \{ ttl = st\.screen === "morning" \? L\("חשבון הבוקר", "The morning's account"\) : L\("עזריה לייב", "Azaria Live"\); sub = ""; \}[^\n]*\n    const running = working\(s\);/.test(src), true,
+check(/\n    \}\n    if \(liveShown\(\)\) \{ ttl = st\.screen === "morning" \? L\("חשבון הבוקר", "The morning's account"\) : L\("עזריה בשוטף", "Azaria Live"\); sub = ""; \}[^\n]*\n    const running = working\(s\);/.test(src), true,
   "the bar names Live's screen — set AFTER the chain that names a conversation or the home, so it wins and that chain is left as it is");
 check(/\.on-live \.cwrap\{display:none\}/.test(css), true, "no composer under Live's screen");
 check(/\.live-home\{flex:none;/.test(css), true, "the home's card keeps its own height: the home is a column that shrinks its children, and a shrunk card spilled its question over the tiles below (the first phone proof)");
@@ -276,7 +276,7 @@ check([ls.groupOf({ id: "local_a" }), ls.groupOf({ id: "p" }), ls.groupOf({ id: 
 check([ls.liveListed({ ...run3, session: { id: "local_c" } }), ls.ids().get("local_c")], [true, ""], "the session of the moment that has not written yet is one of them");
 check([ls.liveListed({ ...run3, session: { id: "p" } }), ls.groupOf({ id: "p" })], [true, "live"], "a pinned conversation that is the run's stands with the run, not with the pinned");
 check([ls.liveListed({ ...run3, live: false }), ls.ids().size, mkList().liveListed({ failed: true }), mkList().liveListed(null)], [true, 0, false, false], "Live off, or no status: no such group");
-check(/const GROUPS = \{ live: L\("הסשנים של לייב", "Live's sessions"\), pinned:/.test(src), true, "the group is the list's first");
+check(/const GROUPS = \{ live: L\("הסשנים של עזריה בשוטף", "Live's sessions"\), pinned:/.test(src), true, "the group is the list's first");
 check((src.match(/if \(liveListed\(st\.live\)\) render\(\["list"\]\);[^\n]*\n    liveDrawn\(\);/g) || []).length, 2, "after a read of the status — and after the switch — the list is drawn again only when the run's conversations changed");
 const inCode = part(/\n  function liveIn\(s\) \{[\s\S]*?\n  \}\n/, "liveIn");
 const liveIn = (st, ids) => new Function("st", "liveIds", "L", "esc", `${inCode}\nreturn liveIn;`)(st, ids, (he) => he, E);

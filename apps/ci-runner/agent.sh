@@ -59,6 +59,10 @@ beat() {   # the screen's one source for «is it up»: written every round, read
 registered() { [ -s "${REG}/.runner" ] && [ -s "${REG}/.credentials" ]; }
 
 start_listener() {
+  # What a job looks for in the runner's own home (the phone app's signing key, ~/.android/debug.keystore) is kept on
+  # the volume under /state/home and put back at every start: the home itself goes with the container, and an APK run
+  # of three hours then stopped on a key it had just made (2026-12-28, run 52276037437, DGO-4570)
+  [ ! -d "${STATE}/home" ] || cp -a "${STATE}/home/." "${HOME:-/root}/" || say "the kept home could not be put back"
   for f in .runner .credentials .credentials_rsaparams; do
     [ -s "${REG}/${f}" ] && cp -p "${REG}/${f}" "${RUNNER}/${f}"
   done

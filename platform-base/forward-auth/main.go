@@ -36,6 +36,13 @@ func main() {
 	doorOnly := flag.Bool("door-code", false, "print a one-time link that approves the browser opening it as a device (device.go), then exit")
 	enterOnly := flag.Bool("enter-link", false, "print a one-time link that signs the browser opening it in as the office's agent (enter.go), then exit")
 	enterRd := flag.String("enter-rd", "", "with -enter-link: where the signed-in browser goes (an address of this office)")
+	guestOnly := flag.Bool("guest-link", false, "print a one-time link that lets one person in for some hours with everything one account may do (guest.go), then exit")
+	guestFor := flag.String("guest-for", "", "with -guest-link: the person's name, as the card greets them")
+	guestAs := flag.String("guest-as", "", "with -guest-link: the account of the users file they act as")
+	guestHours := flag.Int("guest-hours", 6, "with -guest-link: the hours until the link and the sign-in end")
+	guestOffset := flag.Int("guest-offset", 0, "with -guest-link: the office's seconds east of UTC, for the hour on the card")
+	guestList := flag.Bool("guests", false, "print the guests whose hour has not come; never a code (guest.go), then exit")
+	guestRevoke := flag.String("guest-revoke", "", "end this guest now: the link and every session it made (guest.go), then exit")
 	secondReset := flag.String("second-reset", "", "forget this account's second step (a lost phone); it enrols again at its next sign-in (second.go), then exit")
 	localAdd := flag.Bool("local-key-add", false, "read «public key (base64) [account]» on stdin and enrol it as a key of the app on this computer (localkey.go), then exit")
 	localName := flag.String("local-key-name", "", "with -local-key-add: what the key is called in the list")
@@ -71,6 +78,19 @@ func main() {
 		os.Exit(mintEnterLink(&enterCodes{path: env("FORWARD_AUTH_ENTER_FILE", defaultEnterFile)},
 			env("FORWARD_AUTH_USERS_FILE", defaultUsersFile), env("FORWARD_AUTH_INVITES_FILE", defaultInvitesFile),
 			env("FORWARD_AUTH_EXTERNAL_URL", ""), *enterRd, os.Stdout, time.Now()))
+	}
+
+	if *guestOnly || *guestList || *guestRevoke != "" {
+		gs := &guests{path: env("FORWARD_AUTH_GUESTS_FILE", defaultGuestsFile)}
+		switch {
+		case *guestOnly:
+			os.Exit(mintGuest(gs, env("FORWARD_AUTH_USERS_FILE", defaultUsersFile), env("FORWARD_AUTH_EXTERNAL_URL", ""),
+				*guestFor, *guestAs, *guestHours, *guestOffset, os.Stdout, time.Now()))
+		case *guestList:
+			os.Exit(listGuests(gs, os.Stdout, time.Now()))
+		default:
+			os.Exit(revokeGuest(gs, *guestRevoke, os.Stdout, time.Now()))
+		}
 	}
 
 	if *doorOnly {
@@ -178,12 +198,14 @@ func main() {
 		access: newAccessGate(env("FORWARD_AUTH_ACCESS_FILE", "")),
 		doors:  &doorCodes{path: env("FORWARD_AUTH_DOOR_FILE", defaultDoorFile)},
 		enters: &enterCodes{path: env("FORWARD_AUTH_ENTER_FILE", defaultEnterFile)},
+		guests: &guests{path: env("FORWARD_AUTH_GUESTS_FILE", defaultGuestsFile)},
 		// signing in with a code (code.go): the relay and sender the mail app contributes, empty = off; the sender the
 		// telegram app contributes, kept only where the office's setting says on (off by default)
 		codes: newMailCodes(env("FORWARD_AUTH_CODE_FILE", defaultCodeFile),
 			env("FORWARD_AUTH_CODE_SMTP", ""), env("FORWARD_AUTH_CODE_FROM", "")).
 			withTelegram(env("FORWARD_AUTH_CODE_TELEGRAM", ""), env("FORWARD_AUTH_CODE_TELEGRAM_ON", "")),
 	}
+	go s.access.keepReading(accessBeat, nil) // for as long as it runs: a quiet DGO's gate is heard too (access.go)
 	if s.codes.mailOn() {
 		log.Printf("forward-auth: sign-in by a mailed code: on, through %s as %s", s.codes.relay, s.codes.from)
 	} else {

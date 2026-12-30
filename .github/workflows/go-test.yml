@@ -370,7 +370,13 @@ jobs:
               (cd "${m}" && DGO_TESTLOG_DIR="${actions}" go test -p 2 -count=1 -timeout "${t}" -v "${through[@]}" ${rest}) 2>&1 | tee -a "${log}"
               rc2="${PIPESTATUS[0]}"; [ "${rc2}" = 0 ] || rc="${rc2}"
             fi
-            [ "${rc}" = 0 ] || red+=("${m}: go test")
+            # which test, on the job's last lines: the log runs to thousands, its reader gets the tail, and two red runs in
+            # a row said only «go test» (DGO-4545)
+            if [ "${rc}" != 0 ]; then
+              red+=("${m}: go test")
+              while IFS= read -r t; do red+=("${m}: ${t}"); done \
+                < <(grep -E '^(--- FAIL: |panic: )' "${log}" | cut -c1-200 | head -n 20)
+            fi
             echo "::endgroup::"
             # An oracle that skipped proved nothing: the job fails instead of reading as green — known by
             # its name (…MatchesPython), or by its reason, which -v prints on a line BEFORE the skip: serve's

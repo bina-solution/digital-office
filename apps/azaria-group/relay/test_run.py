@@ -488,7 +488,7 @@ class SecondReaderTests(unittest.TestCase):
             self.assertTrue(ticks, "the scheduler ticks")
             self.assertEqual(t.name, "reports")
             self.assertIn(t.is_alive, run.relay_group.ALIVE, "a dead scheduler is an unhealthy service")
-            self.assertEqual(sorted(made["produce"]), ["desk", "door-daily", "herd", "search", "shabbat"])
+            self.assertEqual(sorted(made["produce"]), ["desk", "door-daily", "herd", "search", "shabbat", "work"])
             self.assertTrue(made["path"].endswith(os.path.join("relay", "reports.json")), "the app's own store")
             run.reports._send, real = (lambda url, body: sent.append(json.loads(body))), run.reports._send
             try:

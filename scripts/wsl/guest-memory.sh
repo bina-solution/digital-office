@@ -200,6 +200,20 @@ cmd_tick() {
   if [ -n "${MIRROR}" ]; then
     timeout 5 sh -c '[ -d "$(dirname "$2")" ] && printf "%s\n" "$1" > "$2.tmp" && mv -f "$2.tmp" "$2"' _ "${doc}" "${MIRROR}" 2>/dev/null || true
   fi
+  # THE HOST'S DRIVE, BY THE MINUTE (DGO-4814). C: went from room enough to zero in nine minutes on 2026-12-30, the office
+  # went with it, and nothing had written down how: C: was read every five minutes and kept nowhere. Said to the journal
+  # when it moved by 256 MB or more, beside what the guest's files hold (not the .vhdx's size: files written and deleted
+  # may have grown it). Not said of a folder that lies on the guest's own disk. A line in the guest's journal outlives a restart; a drive that cannot be read says nothing.
+  if [ -n "${MIRROR}" ] && [ "$(timeout 5 stat -c %d "$(dirname "${MIRROR}")" 2>/dev/null)" != "$(timeout 5 stat -c %d / 2>/dev/null)" ]; then
+    local cfree held cwas
+    cfree="$(num "$(timeout 5 stat -f -c '%a %S' "$(dirname "${MIRROR}")" 2>/dev/null | awk 'NF == 2 { printf "%.0f", $1 * $2 / 1048576 }')" -1)"
+    held="$(num "$(timeout 5 stat -f -c '%b %f %S' / 2>/dev/null | awk 'NF == 3 { printf "%.0f", ($1 - $2) * $3 / 1048576 }')" 0)"
+    cwas="$(num "$(cat "${RUN_DIR}/guest-memory.drive" 2>/dev/null)" -1)"
+    if [ "${cfree}" -ge 0 ] && { [ "${cwas}" -lt 0 ] || [ $((cfree - cwas)) -ge 256 ] || [ $((cwas - cfree)) -ge 256 ]; }; then
+      { printf '%s\n' "${cfree}" > "${RUN_DIR}/guest-memory.drive"; } 2>/dev/null || true
+      say "drive: ${cfree} MB free on the host's drive$([ "${cwas}" -lt 0 ] || echo " (was ${cwas})"); the guest's disk holds ${held} MB"
+    fi
+  fi
   if [ -n "${acted}" ] || [ "${ok}" != true ]; then
     local line="blocks ${before}→${after} (low ${LOW}, min ${MIN}), ${fails} failure(s) in 2 min${acted:+; ${acted}}${why:+; ${why}}"
     command -v logger >/dev/null 2>&1 && [ -z "${GM_PROC:-}" ] && logger -t "${UNIT}" -- "${line}" 2>/dev/null

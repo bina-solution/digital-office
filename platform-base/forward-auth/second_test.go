@@ -63,7 +63,7 @@ func stepKeyOf(t *testing.T, body string) string {
 func stepServer(t *testing.T) (*server, http.Handler, string) {
 	t.Helper()
 	s, _, usersFile := inviteOffice(t)
-	hash, err := hashPassword(testPassword)
+	hash, err := testHash()
 	if err != nil {
 		t.Fatal(err)
 	}

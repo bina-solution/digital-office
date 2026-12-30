@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#: close a tab by its id:  ./dgo dgo-browser close <id>
+[ $# -eq 1 ] || { echo "close <id>" >&2; exit 2; }
+exec "$(dirname "${BASH_SOURCE[0]}")/_ask" close "$1"

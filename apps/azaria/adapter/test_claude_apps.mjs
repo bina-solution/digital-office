@@ -203,10 +203,11 @@ rmSync(coded, { recursive: true, force: true });
 // DGO-2575: the context a Claude conversation uses (the ring beside the run mode) passes from its app's door to the
 // screen — on its row, and on every read of it — as two counts, or null; anything else the door says is no ring
 const four = await fakeApp("four", { sessions: [
-  { id: "local_four-ok", title: "ok", updated_at: "2026-11-27T10:00:04Z", context: { used: 412003, window: 1000000 }, readContext: { used: 500000.4, window: 1000000 } },
-  { id: "local_four-x", title: "x", updated_at: "2026-11-27T10:00:03Z", context: { used: "x", window: 1000000 }, readContext: null },
-  { id: "local_four-zero", title: "zero", updated_at: "2026-11-27T10:00:02Z", context: { used: 5, window: 0 }, readContext: { used: 5, window: 0 } },
-  { id: "local_four-neg", title: "neg", updated_at: "2026-11-27T10:00:01Z", context: { used: -1, window: 1000000 } },
+  { id: "local_four-ok", title: "ok", updated_at: "2026-11-27T10:00:04Z", context: { used: 412003, window: 1000000 }, readContext: { used: 500000.4, window: 1000000 },
+    stopped: { why: "usage-limit", resets_at: "2099-11-27T15:10:00Z", type: "five_hour" } },
+  { id: "local_four-x", title: "x", updated_at: "2026-11-27T10:00:03Z", context: { used: "x", window: 1000000 }, readContext: null, stopped: { why: "usage-limit", resets_at: "soon" } },
+  { id: "local_four-zero", title: "zero", updated_at: "2026-11-27T10:00:02Z", context: { used: 5, window: 0 }, readContext: { used: 5, window: 0 }, stopped: { why: "usage-limit", resets_at: "2026-11-27T15:10:00Z" } },
+  { id: "local_four-neg", title: "neg", updated_at: "2026-11-27T10:00:01Z", context: { used: -1, window: 1000000 }, running: true, stopped: { why: "usage-limit", resets_at: "2099-11-27T15:10:00Z" } },
   { id: "local_four-none", title: "none", updated_at: "2026-11-27T10:00:00Z" },
 ] });
 const fourUi = createUi({ listSessions: async () => [], snapshotEvents: async () => [], prompt: async () => {}, rpc: async () => ({ groups: [] }),
@@ -223,6 +224,8 @@ const rows4 = (await callFour("/ui/sessions")).data.sessions;
 check(rows4.map((s) => [s.id, s.context]), [["local_four-ok", { used: 412003, window: 1000000 }], ["local_four-x", null], ["local_four-zero", null],
                                             ["local_four-neg", null], ["local_four-none", null]],
   "/ui/sessions: a row carries the door's context as two counts; a malformed one (a word, a window of 0, a negative count) or none is null");
+check(rows4.map((s) => s.stopped), [{ why: "usage-limit", resets_at: "2099-11-27T15:10:00.000Z", type: "five_hour" }, null, null, null, null],
+  "…and a conversation the subscription's limit cut says when that limit resets; a time that is none, one that passed, or a conversation at work again: nothing (DGO-4609)");
 const read4 = async (id) => (await callFour(`/ui/sessions/${id}/messages?limit=50`)).data;
 check((await read4("local_four-ok")).context, { used: 500000, window: 1000000 }, "a read passes the context its door said with it, in whole tokens");
 check([(await read4("local_four-x")).context, (await read4("local_four-zero")).context], [null, null], "…null, and a malformed one, as null");

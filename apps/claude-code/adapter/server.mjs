@@ -14,10 +14,12 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cliEnv, createHub, EFFORTS, Fail, MODES, SIGNED_OUT } from "./claude.mjs";
+import { mediaOf } from "./media.mjs";
 import { createPeerGate, screenPeers } from "./peers.mjs";
 import { createSignin, SigninFail } from "./signin.mjs";
 import { createWords } from "./words.mjs";
 import { createOpening } from "./opening.mjs";
+import { createOfficeEffort } from "./office-effort.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const env = process.env;
@@ -52,7 +54,8 @@ async function notify(n) {
 }
 
 const signin = createSignin({ bin: BIN, env: childEnv, configDir: CONFIG, stateDir: STATE, notify, link: LINK, log });
-const hub = createHub({ bin: BIN, env: childEnv, office: OFFICE, configDir: CONFIG, stateDir: STATE, signin, notify, log,
+const officeEffort = createOfficeEffort({ url: env.CLAUDE_CODE_OFFICE_SETTINGS_URL ?? "http://azaria-group:8080/api/settings", stateDir: STATE, log });
+const hub = createHub({ effort: officeEffort.word, bin: BIN, env: childEnv, office: OFFICE, configDir: CONFIG, stateDir: STATE, signin, notify, log,
                         maxTurns: MAX_TURNS, maxLive: MAX_LIVE, idleMin: Number(env.CLAUDE_CODE_IDLE_MIN) || 10,
                         hungMin: Number(env.CLAUDE_CODE_HUNG_MIN) || 20, rssMaxMb: Number(env.CLAUDE_CODE_RSS_MB ?? 1500) });
 
@@ -201,6 +204,21 @@ async function agent(req, res, url) {
   if (p === "/v1/permissions") return { permissions: MODES.map((m) => ({ ...m, isDefault: m.id === hub.defaults.mode })) };
   if (p === "/v1/sessions" && req.method === "GET") return { sessions: hub.list(!!url.searchParams.get("all")) };
   if (p === "/v1/sessions" && req.method === "POST") return hub.create(await json(req));
+  // a message that waits, put into the running turn or taken back, as Azaria's own queue does it (DGO-4616)
+  const q = req.method === "POST" && p.match(/^\/v1\/sessions\/([^/]+)\/queue\/([A-Za-z0-9-]+)$/);
+  if (q) {
+    const { action } = await json(req);
+    if (!["steer", "remove", "go"].includes(action)) throw new Fail(400, "action", "action is steer, remove or go");
+    return [202, await hub.get(q[1]).requeue(q[2], action)];
+  }
+  const shown = req.method === "GET" && p.match(/^\/v1\/sessions\/([^/]+)\/media\/([A-Za-z0-9_.-]{1,120})$/);
+  if (shown) {                                              // what a step opened (media.mjs)
+    const file = await mediaOf(hub.get(shown[1]).past(3000), shown[2]);
+    if (!file) throw new Fail(404, "media", "no picture, sound or video of that step is here");
+    res.writeHead(200, { "content-type": file.type, "content-length": file.bytes.length, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+    res.end(file.bytes);
+    return null;
+  }
   const m = p.match(/^\/v1\/sessions\/([^/]+)(?:\/([a-z]+))?$/);
   if (!m) throw new Fail(404, "no-route", `no route ${req.method} ${p}`);
   const s = hub.get(m[1]), verb = m[2] || "";
@@ -224,6 +242,21 @@ async function agent(req, res, url) {
   if (verb === "model" && req.method === "POST") return hub.model(s, await json(req));
   if (verb === "mode" && req.method === "POST") return hub.mode(s, await json(req));
   if (verb === "archive" && req.method === "POST") return hub.archive(s);
+  if (verb === "unarchive" && req.method === "POST") return hub.unarchive(s);      // out of the archive again (DGO-4668)
+  // what each turn changed in files, and its undo (changes.mjs, DGO-4612). An undo that cannot be answers 200 with `blocked`
+  if (verb === "changes" && req.method === "GET") {
+    const name = url.searchParams.get("file");
+    if (!name) return { id: s.id, turns: hub.changes.turns(s.rec.uuid) };
+    const one = await hub.changes.diff(s.rec.uuid, Number(url.searchParams.get("turn")), name);
+    if (!one) throw new Fail(404, "changes/file", "this turn did not change that file");
+    return { id: s.id, ...one };
+  }
+  if (verb === "undo" && req.method === "POST") {
+    const b = await json(req);
+    if (!Number.isSafeInteger(b.turn)) throw new Fail(400, "undo/turn", "turn is the number of the turn to take back");
+    if (s.busy) throw new Fail(409, "undo/running", "the conversation is at work: stop it first");
+    return { id: s.id, ...(await hub.changes.undo(s.rec.uuid, b)) };
+  }
   if (verb === "commands") return { commands: [] };
   if (verb === "goal") return { goal: null };
   if (verb === "subagents") return { subagents: [] };
@@ -302,7 +335,8 @@ function main() {
   setInterval(() => { signin.status(true).catch(() => {}); }, 60000).unref();
   setTimeout(() => signin.watch().catch(() => {}), 20000).unref();
   setInterval(() => { signin.watch().catch((e) => log(`watch: ${e.message}`)); }, 15 * 60000).unref();
-  http.createServer(serve(agent)).listen(PORT, "0.0.0.0", () => log(`agent.v1 on :${PORT} · office ${OFFICE} · at most ${MAX_TURNS || "any"} workers' turns`));
+  // a kept connection lives 65 s, not node's 5: Azaria's screen, asking every few seconds, met one just closing (DGO-3360)
+  http.createServer({ keepAliveTimeout: 65000 }, serve(agent)).listen(PORT, "0.0.0.0", () => log(`agent.v1 on :${PORT} · office ${OFFICE} · at most ${MAX_TURNS || "any"} workers' turns`));
   http.createServer(serve(screen)).listen(SCREEN_PORT, "0.0.0.0", () => log(`the screen on :${SCREEN_PORT}`));
   for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => { log(`${sig}: closing the sessions`); signin.stop(); opening.stop(); hub.shutdown(); setTimeout(() => process.exit(0), 3000).unref(); });
 }

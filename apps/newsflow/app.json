@@ -18,6 +18,7 @@
       "type": "service",
       "interface": "newsflow.v1",
       "endpoint": "http://newsflow:8991",
+      "link": true,
       "contract": "platform-service.v1",
       "required_ops": [
         "list",

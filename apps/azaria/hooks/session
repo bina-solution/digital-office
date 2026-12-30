@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: session — the office agent's sessions over agent.v1, the one door (`dgo azaria` is the same): list|new|send|show|follow|log|wait|cancel|rename … [--json]:  ./dgo bina session list
+#: session — the office agent's sessions over agent.v1, the one door (`dgo azaria` is the same): list|new|send|show|follow|log|wait|cancel|rename … [--json]:  ./dgo azaria list
 # DGO-1247 (cli-205): the agent verbs of an agent app live under the app (`dgo <app> <noun> <verb>`,
 # context/dgo/app-cli-api-standard.md §5); `dgo azaria` stays as their alias.
 set -uo pipefail

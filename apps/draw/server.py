@@ -64,7 +64,7 @@ app.mount("/static", StaticFiles(directory=str(APP / "static")), name="static")
 
 # One drawing at a time, and the status says what the one is.
 LOCK = asyncio.Lock()
-STATE: dict = {"started_at": 0, "mode": "", "prompt": "", "size": "", "steps": 0, "refs": 0, "last": None}
+STATE: dict = {"started_at": 0, "mode": "", "prompt": "", "size": "", "steps": 0, "refs": 0, "order": "", "last": None}
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,120}\.png$")
 
@@ -91,6 +91,9 @@ class Ask(BaseModel):
     height: int = Field(512, ge=256, le=1024)
     steps: int = Field(4, ge=1, le=12)
     seed: int = Field(-1, ge=-1)
+    # the caller's own mark, given back in /api/status: a drawing is minutes, so a door on the way may cut the answer,
+    # and the one who asked must know its own drawing from another's (the screen does, static/app.js)
+    order: str = Field("", max_length=64)
 
 
 def weights() -> list[dict]:
@@ -158,10 +161,10 @@ async def draw(ask: Ask, mode: str, refs: list[Path]) -> dict:
     IMAGES.mkdir(parents=True, exist_ok=True)
     out = IMAGES / f"{time.strftime('%Y%m%d-%H%M%S')}-{abs(hash(ask.prompt)) % 10_000:04d}.png"
     async with LOCK:
-        STATE.update(started_at=time.time(), mode=mode, prompt=ask.prompt[:200], refs=len(refs),
+        STATE.update(started_at=time.time(), mode=mode, prompt=ask.prompt[:200], refs=len(refs), order=ask.order,
                      size=f"{engine.grid(ask.width)}x{engine.grid(ask.height)}", steps=ask.steps)
         ok, log, seconds = await asyncio.to_thread(run, ask, out, refs)
-        STATE["last"] = {"file": out.name if ok else None, "seconds": round(seconds, 1), "mode": mode,
+        STATE["last"] = {"file": out.name if ok else None, "seconds": round(seconds, 1), "mode": mode, "order": ask.order,
                          "at": int(time.time()), "ok": ok, "device": GPU["description"] if GPU else "CPU"}
         if not ok:
             raise HTTPException(500, {"error": "the engine did not write an image", "log": log[-1500:]})
@@ -271,7 +274,8 @@ async def edit(request: Request):
             except Exception as e:                           # noqa: BLE001 — a bad upload is the caller's
                 raise HTTPException(422, f"reference {i + 1} is not an image ({e})") from e
             refs.append(p)
-        ask = Ask(prompt=prompt, width=max(256, width), height=max(256, height), steps=steps, seed=seed)
+        ask = Ask(prompt=prompt, width=max(256, width), height=max(256, height), steps=steps, seed=seed,
+                  order=str(get("order") or "")[:64])
         return await draw(ask, "edit", refs)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -57,7 +57,13 @@ placeholder() {   # `owner@localhost` is no example: it is what a computer with 
 # office's own sign-in, so the owner's Plane account needs no mailbox: it is the office's own address, kept in .env.
 OWN_ADDRESS=0
 # `person5@example.com` is what scripts/ci-env.sh wrote here for every local office until DGO-4552: the generator's, nobody's.
-[ "${ADMIN_EMAIL}" != person5@example.com ] || ADMIN_EMAIL=""
+# An office of the PUBLIC release carries it under the export's stand-in, `person<n>@example.com`, whose number is the
+# export's of that day (v0.4.6: 5): any number, or an office made then refuses for ever (a clean v0.4.6, 2026-12-29).
+stand_in="${ADMIN_EMAIL#person}"; stand_in="${stand_in%@example.com}"
+case "${ADMIN_EMAIL}" in
+  person5@example.com) ADMIN_EMAIL="" ;;
+  person[0-9]*@example.com) case "${stand_in}" in *[!0-9]*) ;; *) ADMIN_EMAIL="" ;; esac ;;
+esac
 if [ -z "${ADMIN_EMAIL}" ]; then
   ADMIN_EMAIL="$(read_env N8N_OWNER_EMAIL)"
   if [ -z "${ADMIN_EMAIL}" ] || placeholder "${ADMIN_EMAIL}"; then

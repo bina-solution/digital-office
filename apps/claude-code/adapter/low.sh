@@ -5,4 +5,8 @@
 # the project to hooks alone (CLAUDE_PROJECT_DIR) — because it has a deadline, and one that misses it refuses the command
 # it guards (office-branch.py, 10 s: seen twice on the HP at load 60, 2026-12-28).
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] && exec /bin/bash -c "$1"
+# A command that takes the engine's one heavy-job slot keeps its place too: every other waits for it to let go. At nice 10
+# and load 107 an `up` of one container held the slot 19 minutes on 16 s of processor (2026-12-29, DGO-4590). Its build
+# runs in the engine, not here; and a nice once raised cannot be lowered again without root, so it is decided here.
+case "$1" in *scripts/dc\ * | *dgo\ apps\ * | *dgo\ run* | *dgo\ update* | *dgo\ apply* | *dgo\ rollback*) exec /bin/bash -c "$1" ;; esac
 exec nice -n 10 /bin/bash -c "$1"

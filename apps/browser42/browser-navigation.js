@@ -1,4 +1,5 @@
 import UI from "./ui.js";
+import { L, officeLang } from "./browser42-lang.js";
 
 const button = document.getElementById("browser42_navigation_button");
 
@@ -14,7 +15,8 @@ button.addEventListener("click", () => {
 const lost = new URLSearchParams(window.location.search).get("lost");
 if (lost && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(lost)) {
     setTimeout(() => UI.showStatus(
-        `הכרטיסייה של «${lost}» לא נמצאה — אם היא עוד פתוחה, בחר אותה מרצועת הכרטיסיות למעלה`,
+        L(`הכרטיסייה של «${lost}» לא נמצאה — אם היא עוד פתוחה, בחר אותה מרצועת הכרטיסיות למעלה`,
+          `The tab of «${lost}» was not found — if it is still open, pick it from the tab strip above`),
         "warn", 15000), 3000);
 }
 
@@ -117,8 +119,8 @@ if (lost && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(lost)) {
         sheet.media = "all";
         if (!over) {
             over = el("div", "b42 b42-over");
-            over.setAttribute("dir", "rtl");
-            over.setAttribute("lang", "he");
+            over.setAttribute("dir", L("rtl", "ltr"));
+            over.setAttribute("lang", officeLang());
             const card = el("div", "xn-card");
             const ic = el("span", "xn-ic");
             ic.innerHTML = ICON;
@@ -128,7 +130,7 @@ if (lost && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(lost)) {
             const acts = el("div", "xn-acts");
             acts.append(now);
             const raw = el("details");
-            raw.append(el("summary", "", "מה ענה המסך"), el("pre"));
+            raw.append(el("summary", "", L("מה ענה המסך", "What the screen answered")), el("pre"));
             card.append(ic, el("h2"), el("div", "xn-sub"), el("p"), acts, raw);
             const wall = el("div", "xn");
             wall.append(card);
@@ -137,25 +139,34 @@ if (lost && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(lost)) {
         }
         if (lapsed) kind = "signin";
         const first = kind === "first";
-        over.querySelector("h2").textContent = first ? "מתחבר למסך של דפדפן הלשכה"
-            : kind === "signin" ? "הכניסה לדפדפן הלשכה פגה" : "המסך של דפדפן הלשכה לא מתחבר";
-        over.querySelector("p").textContent = first ? "הדפדפן מופעל על המחשב של הלשכה. המסך יעלה בעוד רגע."
-            : kind === "signin" ? "הדפדפן עצמו עונה, אבל הכניסה שלך אליו פגה. אחרי כניסה מחדש המסך יחזור לכאן."
-            : "הדפדפן של הלשכה לא עונה כרגע. ייתכן שהוא עולה מחדש. המסך יחזור לבד ברגע שהוא יענה.";
+        over.querySelector("h2").textContent = first ? L("מתחבר למסך של דפדפן הלשכה", "Connecting to the screen of the DGO's browser")
+            : kind === "signin" ? L("הכניסה לדפדפן הלשכה פגה", "Your sign-in to the DGO's browser has expired")
+            : L("המסך של דפדפן הלשכה לא מתחבר", "The screen of the DGO's browser does not connect");
+        over.querySelector("p").textContent = first
+            ? L("הדפדפן מופעל על המחשב של הלשכה. המסך יעלה בעוד רגע.",
+                "The browser is starting on the DGO's computer. Its screen will be here in a moment.")
+            : kind === "signin"
+            ? L("הדפדפן עצמו עונה, אבל הכניסה שלך אליו פגה. אחרי כניסה מחדש המסך יחזור לכאן.",
+                "The browser itself answers, but your sign-in to it has expired. Sign in again and the screen comes back here.")
+            : L("הדפדפן של הלשכה לא עונה כרגע. ייתכן שהוא עולה מחדש. המסך יחזור לבד ברגע שהוא יענה.",
+                "The DGO's browser is not answering right now. It may be restarting. The screen comes back by itself as soon as it answers.");
         const sub = over.querySelector(".xn-sub");
-        const n = `ניסיון ${Math.max(1, first ? 1 : failures + (kind === "trying" ? 1 : 0))}`;
+        const nth = Math.max(1, first ? 1 : failures + (kind === "trying" ? 1 : 0));
+        const n = L(`ניסיון ${nth}`, `attempt ${nth}`);
         sub.textContent = kind === "waiting"
-            ? `מנסה שוב ${left <= 1 ? "בעוד שנייה" : `בעוד ${left} שניות`} · ${n}`
-            : kind === "trying" ? `מנסה עכשיו · ${n}` : kind === "signin" ? "לא מנסה שוב בלי כניסה" : n;
+            ? L(`מנסה שוב ${left <= 1 ? "בעוד שנייה" : `בעוד ${left} שניות`} · ${n}`,
+                `Trying again in ${left <= 1 ? "a second" : `${left} seconds`} · ${n}`)
+            : kind === "trying" ? L(`מנסה עכשיו · ${n}`, `Trying now · ${n}`)
+            : kind === "signin" ? L("לא מנסה שוב בלי כניסה", "Not trying again without a sign-in") : n;
         if (kind === "first" || kind === "trying") {
             const spin = el("span", "b42-spin");
             spin.setAttribute("aria-hidden", "true");
             sub.prepend(spin);
         }
         const now = over.querySelector("button");
-        now.textContent = kind === "signin" ? "כניסה מחדש" : "נסה עכשיו";
-        now.title = kind === "signin" ? "טוען את הדף מחדש, דרך הכניסה של הלשכה"
-            : "מבקש את המסך מהדפדפן עכשיו, בלי לחכות לניסיון הבא";
+        now.textContent = kind === "signin" ? L("כניסה מחדש", "Sign in again") : L("נסה עכשיו", "Try now");
+        now.title = kind === "signin" ? L("טוען את הדף מחדש, דרך הכניסה של הלשכה", "Reloads the page through the DGO's sign-in")
+            : L("מבקש את המסך מהדפדפן עכשיו, בלי לחכות לניסיון הבא", "Asks the browser for its screen now, without waiting for the next attempt");
         over.querySelector(".xn-acts").hidden = first;
         now.disabled = kind === "trying";
         over.querySelector("details").hidden = first || !said;

@@ -249,7 +249,10 @@ class Live(Door):
         return Stream()
 
 
-def soon(cond, s=5.0) -> bool:
+HANG_S = 120        # a thread that ends by itself: the bound is for a hang, never for a busy machine (DGO-3360)
+
+
+def soon(cond, s=HANG_S) -> bool:
     """`cond` holds within `s` seconds (a route's own thread does it)."""
     end = time.time() + s
     while time.time() < end and not cond():
@@ -271,7 +274,7 @@ def take(r, e, ctx, line="TG: ED 12:00 UTC msg N …", clock=None):
     try:
         got = commands.take(r, e, line, ctx)
         if got and got.get("deliver") is False and not got.get("kept_out") and not got.get("note"):
-            assert done.wait(10), "the route's thread did not end"
+            assert done.wait(HANG_S), "the route's thread did not end"
         return got
     finally:
         route.run = orig
@@ -687,6 +690,53 @@ class Claude(unittest.TestCase):
             # …but the door's own «nothing was sent» is never live, whatever else it says
             self.assertTrue(keeps(ConnectionError("the agent door: HTTP 502 the select timed out; nothing was sent")))
 
+    def silent(self, *broken):
+        """The door, silent («timed out») for these calls; every other call is answered."""
+        door = Door(WITH_CLAUDE)
+
+        def call(method, path, body=None):
+            if (method, path) in broken:
+                door.calls.append((method, path, body))
+                raise TimeoutError("timed out")
+            return door(method, path, body)
+        return door, call
+
+    def kept_open(self, msg, call, engine=route.CLAUDE):
+        """His request with work in it, through this door → (its record, what was said)."""
+        bot = Bot()
+        ctx = Ctx(self.r, call, bot)
+        with unittest.mock.patch.dict(os.environ, {"RELAY_ENGINE": engine}):
+            take(self.r, record(self.r, msg, "/opus מה עם הכתבה על 2027"), ctx)
+        self.assertEqual(ctx.delivered, [], "no other model takes it at once")
+        return desk.load(self.r, GROUP, msg), bot
+
+    def test_msg_9315_an_opening_that_timed_out_leaves_the_request_with_the_desk(self):
+        """msg 9315 (2026-12-29 08:01Z, DGO-4721): the door was silent at the session's OPENING, which carries none of his
+        words; it was read as «may be live», handed to nobody, and rested until he was answered by hand."""
+        door, call = self.silent(("POST", "/v1/sessions"))
+        rec, bot = self.kept_open(9315, call)
+        self.assertEqual([p for m, p, b in door.calls if p.endswith("/messages")], [], "his words never left")
+        self.assertEqual(rec["state"], "received")
+        self.assertNotIn("routed", rec, "the route let go of it: the sweep and the lanes take it")
+        self.assertIn(route.KEPT.strip(), bot.said[-1][1])
+        self.assertNotIn((9315, "💔"), bot.marks)
+
+    def test_a_message_that_timed_out_on_its_way_is_still_never_the_desks(self):
+        door, call = self.silent(("POST", "/v1/sessions/session-1/messages"), ("GET", "/v1/sessions/session-1"))
+        rec, bot = self.kept_open(9316, call)
+        self.assertEqual(rec["state"], "failed", "it may be typed yet: a lane would be a second worker")
+        self.assertNotIn(route.KEPT.strip(), bot.said[-1][1])
+
+    def test_a_catalog_that_does_not_answer_leaves_the_request_with_the_desk(self):
+        with unittest.mock.patch.object(route, "catalog", side_effect=TimeoutError("timed out")):
+            rec, bot = self.kept_open(9317, Door(WITH_CLAUDE))
+            self.assertEqual(rec["state"], "received")
+            self.assertNotIn("routed", rec)
+            self.assertIn(route.KEPT.strip(), bot.said[-1][1])
+            self.assertNotIn("לא הועברה למודל אחר", bot.said[-1][1])
+            rec, bot = self.kept_open(9318, Door(WITH_CLAUDE), engine="azaria")
+            self.assertEqual(rec["state"], "failed", "a desk on another provider never takes it (DGO-3244)")
+
     def test_a_start_the_app_never_confirms_ends_on_a_claude_desk_too(self):
         late = {"id": "session-1", "running": False, "blank": True, "failed": "not-confirmed", "maybe": True}
         door, call = self.unconfirmed([dict(late) for _ in range(800)])
@@ -947,7 +997,7 @@ class GroupModel(unittest.TestCase):
         try:
             got = commands.take(self.r, record(self.r, mid, text), "TG: ED msg %d %s" % (mid, text), self.ctx)
             self.assertEqual(got, {"mark": "", "note": "", "deliver": False})
-            self.assertTrue(done.wait(10), "«/model»'s thread did not end")
+            self.assertTrue(done.wait(HANG_S), "«/model»'s thread did not end")
         finally:
             commands.run_model = orig
         (msg, said), = [s for s in self.bot.said if s[0] == mid]
@@ -1789,6 +1839,34 @@ class Outcome(unittest.TestCase):
         self.assertEqual(route.outcome(turn + [{"type": "assistant", "seq": 5, "text": "מוכן"}, {"type": "turn.end", "seq": 6, "reason": "done"}]), ("answer", "מוכן"))
         self.assertEqual(route.outcome(turn + [{"type": "turn.end", "seq": 5, "reason": "done"}]), ("empty", "done"))
 
+    def test_a_dot_after_the_answer_adds_nothing_and_takes_nothing_away(self):
+        # msg 9422 (DGO-3683): the answer, then the Stop hook sent the session back, and it wrote «.»
+        say = lambda seq, text: {"type": "assistant", "seq": seq, "text": text}  # noqa: E731
+        end, tool = {"type": "turn.end", "seq": 9, "reason": "done"}, {"type": "tool.call", "seq": 6}
+        opened = [{"type": "turn.start", "seq": 1}, say(2, "Checking the desk."), {"type": "tool.call", "seq": 3}]
+        self.assertEqual(route.outcome(opened + [say(5, "פתחתי באג."), say(7, "."), end]), ("answer", "פתחתי באג."))
+        self.assertEqual(route.outcome(opened + [say(5, "פתחתי באג."), say(7, "."), say(8, "."), end]), ("answer", "פתחתי באג."))
+        # sent back, it worked some more: the answer is still the one before, where the door says that it was sent back
+        self.assertEqual(route.outcome(opened + [say(4, "פתחתי באג."), {"type": "hook", "seq": 5}, tool, say(8, "."), end]),
+                         ("answer", "פתחתי באג."))
+        # a line of work its tools followed is no answer, and a «.» alone is itself
+        self.assertEqual(route.outcome(opened + [say(8, "."), end]), ("answer", "."))
+        self.assertEqual(route.outcome([opened[0], say(2, "."), end]), ("answer", "."))
+
+    def test_a_stop_is_said_as_a_stop_and_its_last_line_is_no_answer(self):
+        # Azaria's own engine writes every stop as {kind: aborted}, with who did it (read on the HP, 28.12.2026): the
+        # line before the next tool was posted as the answer, and a stop with no line was «ended with nothing said»
+        turn = [{"type": "turn.start", "seq": 1}, {"type": "assistant", "seq": 2, "text": "Let me check the files."},
+                {"type": "tool.call", "seq": 2}]
+        end = lambda who: {"type": "turn.end", "seq": 3, "reason": {"kind": "aborted", "reason": {"kind": who}}}  # noqa: E731
+        self.assertEqual(route.outcome(turn + [end("user")]), ("stopped", "user"))
+        self.assertEqual(route.outcome(turn[:1] + [end("user")]), ("stopped", "user"))
+        # the engine went down under it: cut, as any other turn that was — the desk has the request again
+        self.assertEqual(route.outcome(turn + [end("disposed")]), ("cut", "aborted"))
+        self.assertEqual(route.outcome(turn + [{"type": "turn.end", "reason": "aborted"}]), ("cut", "aborted"))
+        for lang in route.WORDS:
+            self.assertEqual(route.WORDS[lang]["stopped"].count("%s"), 1)
+
     def test_a_refusal_a_full_context_and_a_turn_still_running(self):
         kind, err = route.outcome(REFUSED)
         self.assertEqual((kind, err["status"]), ("error", 402))
@@ -2492,7 +2570,7 @@ class Route(unittest.TestCase):
         self.assertEqual(commands.replied(ev(2621, "ותבדוק גם את הדיסק", reply_to=first)["data"], ctx),
                          ("deepseek-official/deepseek-flash", "ותבדוק גם את הדיסק"))
         door.end(sid, self.FIRST)
-        self.assertTrue(ended.wait(5))
+        self.assertTrue(ended.wait(HANG_S))
         self.assertEqual(bot.said, [(2620, route.RLM + self.FIRST)])
 
     def test_a_reply_while_the_answer_is_written_goes_in_once_that_answer_is_out(self):
@@ -2508,7 +2586,7 @@ class Route(unittest.TestCase):
         self.assertIn("msg 2623", waiting["told"])                            # kept, should the relay stop now
         self.assertFalse(soon(lambda: len(door.posted) > 1, 0.3), "nothing goes into the session while its turn runs")
         door.end(sid, self.FIRST)
-        self.assertTrue(ended.wait(5) and answered_too.wait(5))
+        self.assertTrue(ended.wait(HANG_S) and answered_too.wait(HANG_S))
         self.assertEqual(self.created(door), 1)                               # the same session …
         self.assertIn("msg 2623", door.posted[1][1])                          # … took his reply after its answer
         self.assertEqual(bot.said, [(2622, route.RLM + self.FIRST),           # the first answer stays as it was
@@ -2559,7 +2637,7 @@ class Route(unittest.TestCase):
         was = route.WAIT_S
         route.WAIT_S = 0.2
         self.addCleanup(setattr, route, "WAIT_S", was)
-        self.assertTrue(self.go(ctx, 2627, "ותבדוק גם את הדיסק", reply_to=9001).wait(5))
+        self.assertTrue(self.go(ctx, 2627, "ותבדוק גם את הדיסק", reply_to=9001).wait(HANG_S))
         (msg, said), = bot.said
         self.assertEqual(msg, 2627)
         self.assertIn("עוד עבד על ההודעה הקודמת", said)
@@ -2761,6 +2839,72 @@ class Starting(unittest.TestCase):
                     {"message_id": 1, "text": "@opus היי"}, "היי", pause=waits.append)
         self.assertEqual((waits, len(door.sent)), ([route.UP_STEP_S] * 3, 1))
 
+    AWAY = ('the agent door: HTTP 502 {"error":"the Claude app (claude-code) did not answer (%s); nothing was sent",'
+            '"code":"no-app"}')
+
+    def app(self, away, words):
+        """Azaria's door is up; the Claude app behind it takes no post for `away` tries."""
+        class Away(Door):
+            left, tries = away, 0
+
+            def __call__(self, method, path, body=None):
+                if method == "POST":
+                    self.tries += 1
+                    if self.left:
+                        self.left -= 1
+                        raise ConnectionError(words)
+                return super().__call__(method, path, body)
+        return Away()
+
+    def test_a_claude_message_waits_for_the_claude_app_and_is_sent_once(self):
+        """Msg 9099 (2026-12-28): the Claude app's container was being made anew, and the message ended at the first try."""
+        for why in ("ENOTFOUND", "ECONNREFUSED"):
+            fresh()
+            door, waits = self.app(4, self.AWAY % why), []
+            sid, _ = route.start(door, "opus", {"provider": route.CLAUDE, "model": "claude-opus-5-6"},
+                                 {"message_id": 9099, "text": "@opus היי"}, "היי", pause=waits.append)
+            self.assertEqual((waits, door.sent), ([route.UP_STEP_S] * 4, {sid: "היי"}), why)
+
+    def test_the_turns_before_a_continued_message_are_read_once_the_claude_app_is_back(self):
+        ends, left, waits = [{"type": "turn.end", "seq": 7}], [3], []
+
+        def door(method, path, body=None):
+            if left[0]:
+                left[0] -= 1
+                raise ConnectionError(self.AWAY % "ENOTFOUND")
+            return {"events": ends}
+        want = route.turns_ended(lambda *a: {"events": ends}, "local_x")
+        self.assertIsNotNone(want)
+        self.assertEqual((route.turns_ended(door, "local_x", waits.append), waits), (want, [route.UP_STEP_S] * 3))
+
+    def test_slow_tries_count_in_its_patience(self):
+        now, tries = [0.0], []
+
+        def slow():
+            tries.append(1)
+            now[0] += 60
+            raise ConnectionError(self.AWAY % "ENOTFOUND")
+        with unittest.mock.patch.object(route.time, "monotonic", lambda: now[0]), self.assertRaises(ConnectionError):
+            route.up(slow, lambda s: None, route.APP_AWAY)
+        self.assertEqual(len(tries), route.UP_S / 60)
+
+    def test_a_post_that_may_have_gone_in_is_never_made_again(self):
+        for words in ('the agent door: HTTP 504 {"error":"the Claude app (claude-code) did not answer in 240 s; the message may '
+                      'or may not have been delivered","code":"timeout"}', "Remote end closed connection without response",
+                      "<urlopen error [Errno 104] Connection reset by peer>"):
+            waits, door = [], self.app(1, words)
+            with self.assertRaises(ConnectionError):
+                route.up(lambda: door("POST", "/v1/sessions/x/messages", {"text": "היי"}), waits.append, route.APP_AWAY)
+            self.assertEqual((waits, door.tries), ([], 1), words)
+
+    def test_a_harness_whose_parts_are_still_loading_is_waited_for(self):
+        """Msg 9583 (2026-12-30): the harness answered, its catalog not yet, and the message ended 3 s later."""
+        words = ('the agent door: HTTP 502 {"error":"typert gateway: session/modelCatalog: active Service '
+                 '\\"sessionController\\" is unavailable","code":"gateway/service-unavailable"}')
+        waits, door = [], self.door(3, words)
+        route.up(lambda: door("GET", "/v1/models"), waits.append)
+        self.assertEqual(waits, [route.UP_STEP_S] * 3)
+
     def test_a_message_that_waits_holds_no_other(self):
         held = []
         route.awake(self.door(1), {"provider": "deepseek-official"}, lambda s: held.append(route._SELECT.locked()))
@@ -2779,6 +2923,27 @@ class Starting(unittest.TestCase):
             with self.assertRaises(ConnectionError):
                 route.up(lambda: self.door(9, words)("GET", "/v1/models"), waits.append)
             self.assertEqual(waits, [], words)
+
+    def test_a_token_the_door_does_not_know_yet_is_waited_for_and_the_message_is_sent_once(self):
+        """Msgs 9227-9244 (2026-12-28): the relay held another container's token, and each ended at its first 401."""
+        words = 'the agent door: HTTP 401 {"error":"missing or wrong Bearer token","code":"auth"}'
+        for pick in ({"provider": "deepseek-official", "model": "deepseek-flash"},
+                     {"provider": route.CLAUDE, "model": "claude-opus-5-6"}):
+            fresh()
+            door, waits = self.door(5, words), []
+            sid, _ = route.start(door, "x", pick, {"message_id": 9244, "text": "@x קדימה"}, "קדימה", pause=waits.append)
+            self.assertEqual((waits, door.sent), ([route.UP_STEP_S] * 5, {sid: "קדימה"}))
+
+    def test_a_vault_with_no_token_this_minute_is_waited_for_and_one_that_forbids_is_not(self):
+        said = "the vault did not give azaria's token (HTTP %s; asked again within a minute)"
+        for words, steps in ((said % "404 no running container of azaria", 2), ("the vault has no token for azaria", 2),
+                             (said % "403 this app is not a declared reader", 0)):
+            waits, door = [], self.door(2, words)
+            try:
+                route.up(lambda: door("GET", "/v1/models"), waits.append)
+            except ConnectionError:
+                pass
+            self.assertEqual(len(waits), steps, words)
 
 
 class PictureClaim(unittest.TestCase):
@@ -2822,6 +2987,14 @@ class Failed(unittest.TestCase):
         route.say(Ctx(self.r, Door(), bot), e["data"], "הכל תקין.", "answered by the model he chose")
         self.assertEqual(bot.marks, [(4670, "💯")])
         self.assertEqual(desk.load(self.r, GROUP, 4670)["state"], "dropped")
+
+
+class WhatItRunsOnTests(unittest.TestCase):
+    def test_a_claude_route_is_told_it_runs_on_the_apps_subscription_and_no_other_is(self):
+        """The owner, msg 8439: a model's name alone read as an API provider he has no credit with (DGO-4355)."""
+        for provider, told in (("claude", True), ("deepseek-official", False)):
+            text = route.brief("x", {"provider": provider, "model": "m"}, "TG: ED msg 1 איזה מודל אתה ?", "G", "ED", 1)
+            self.assertEqual("not on API credit" in text, told, provider)
 
 
 if __name__ == "__main__":

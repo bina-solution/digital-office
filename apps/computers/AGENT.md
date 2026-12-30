@@ -85,9 +85,9 @@ adds it with `POST /api/computers {"door",…}` and exec/probe/stream then go th
 - A command that needs a login shell, a TTY or an interactive prompt hangs until the timeout.
 - Adding a machine is an owner action in the UI (`/a/computers/`): the app shows the public key and
   the exact `authorized_keys` line. You never create, delete or re-key a machine on your own.
-- `CONNECTIONS_URL` down = an empty-looking fleet. `{"computers": []}` and "the vault is unreachable"
-  are different states: read the `reason`/error, do not report "no machines".
+- `CONNECTIONS_URL` down = an empty-looking fleet: read the `reason`/error, do not report "no machines".
+- In «סקיי סיטי» each computer is a cabinet with its state (`station.py`, DGO-4674).
 - **A `stream` needs room for the archive AND the extracted copy** on the destination (about twice the
   data); the refusal says the number. `resume:false` trades that space for the ability to resume.
-- **One transfer at a time.** A second `stream` is refused by name (`active_job`), not queued: the
-  link is shared: two at once are both slow.
+- **One transfer at a time.** A second `stream` is refused by name (`active_job`), not queued: two
+  at once are both slow.

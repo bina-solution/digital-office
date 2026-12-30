@@ -807,6 +807,7 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 	if err != nil {
 		return nil, err
 	}
+	serve.Signs(control)                   // Sign, below: what its screen asks of a linked office's apps (DGO-4811)
 	peers := filepath.Join(o.Dir, "peers") // dgo-extend's linked offices' tiles: none until it runs
 	if err := os.MkdirAll(peers, 0o700); err != nil {
 		return nil, err
@@ -916,6 +917,12 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 	con, err := console.New(console.Config{Static: o.Static, Shell: shell, Upstream: o.Console,
 		Trusted: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, Lookup: lookup, Logf: logger.Printf,
 		Fallback: machineConsole(gate.get, serve.Absent(m), logger.Printf), More: tiles.get, Doors: doors,
+		Linked: func(id string) http.Handler {
+			if l := links.Load(); l != nil {
+				return l.Acts(id) // asked by the console's own page: signed (App, a linked office's page, never is)
+			}
+			return nil
+		},
 		Gone: nothingAnswers, InUse: func() bool { return len(paired()) > 0 }})
 	if err != nil {
 		return nil, err
@@ -993,6 +1000,7 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 		// are, and their apps through the tunnel (use.go, DGO-4040)
 		l := link.Start(link.Config{Office: joiner.NameTo, Label: map[string]string{"he": joiner.Label()},
 			Version: os.Getenv("DGO_APP_VERSION"), Key: joiner.TunnelKey(), Records: joiner.Records, Logf: logger.Printf,
+			Sign:  joiner.SignAct, // a change of a linked office's apps, asked from here (DGO-4811)
 			Tiles: func(block []byte) ([]byte, []string, error) { return compiler.RemoteTiles(root, block) },
 			Dir:   filepath.Join(o.Dir, "join", "linked"), Show: peers,
 			Gives: func(office string) []link.App {

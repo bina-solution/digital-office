@@ -10,7 +10,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 
 # this office's own meet-start: the app's own CLI (fast, no address or key)
-if docker ps --filter 'name=^meet-start-' --format '{{.Names}}' 2>/dev/null | head -1 | grep -q .; then
+. "${REPO_ROOT}/scripts/own-container.sh"   # … and not the other office's, where two share the server (DGO-4735)
+if [ -n "$(own_container meet-start)" ]; then
   dcx exec -T meet-start python /app/cli.py new
   exit $?
 fi

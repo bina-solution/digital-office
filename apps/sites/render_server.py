@@ -171,6 +171,50 @@ def score(req: ScoreRequest):
             "run": str(run_id), "dir": f"{site}/{run_id}", "screenshots": shots}
 
 
+# ── how an icon looks in Google's circle (checks/google.py, DGO-3973): the browser draws it, this reads the pixels ──
+_FACE_JS = """async (src) => {
+  const i = new Image(); i.src = src;
+  try { await i.decode(); } catch (e) { return null; }
+  const n = 128, c = document.createElement('canvas'); c.width = c.height = n;
+  const w = i.naturalWidth || n, h = i.naturalHeight || n, k = n / Math.max(w, h), x = c.getContext('2d');
+  x.drawImage(i, (n - w * k) / 2, (n - h * k) / 2, w * k, h * k);
+  const d = x.getImageData(0, 0, n, n).data, at = (a, b) => { const o = (b * n + a) * 4; return [d[o], d[o + 1], d[o + 2], d[o + 3]]; };
+  // the ground is what stands at the middle of the four sides; a side that is clear is Google's white
+  const sides = [[n / 2, 2], [n / 2, n - 3], [2, n / 2], [n - 3, n / 2]].map((p) => at(p[0], p[1]));
+  const near = (p, q) => Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1]), Math.abs(p[2] - q[2])) < 48;
+  const full = sides.filter((p) => p[3] > 128), ground = full.length > 2 ? full.sort((p, q) => full.filter((r) => near(r, q)).length - full.filter((r) => near(r, p)).length)[0] : [255, 255, 255, 255];
+  let reach = 0, x0 = n, x1 = -1, y0 = n, y1 = -1;
+  for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
+    const p = at(a, b); if (p[3] < 128 || near(p, ground)) continue;
+    reach = Math.max(reach, Math.hypot(a + .5 - n / 2, b + .5 - n / 2) / (n / 2));
+    x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b);
+  }
+  return { w, h, reach: +reach.toFixed(3), short: +(Math.max(0, Math.min(x1 - x0, y1 - y0) + 1) / n).toFixed(3) };
+}"""
+
+
+class FaceRequest(BaseModel):
+    """`data`: the icon file, base64; `type`: its content type. Sync `def` for Playwright, as /score."""
+    data: str = ""
+    type: str = "image/png"
+
+
+@app.post("/icon-face")
+def icon_face(req: FaceRequest):
+    if not re.fullmatch(r"image/[a-z0-9.+-]{2,40}", req.type) or not re.fullmatch(r"[A-Za-z0-9+/=]{8,2800000}", req.data):
+        return JSONResponse({"ok": False, "error": "הקובץ לא נקרא כתמונה"}, status_code=400)
+    from playwright.sync_api import sync_playwright
+    with _lock, sync_playwright() as p:
+        browser = p.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
+        try:
+            got = browser.new_page().evaluate(_FACE_JS, f"data:{req.type};base64,{req.data}")
+        finally:
+            browser.close()
+    if not got:
+        return JSONResponse({"ok": False, "error": "הקובץ לא נקרא כתמונה"}, status_code=400)
+    return {"ok": True, "vector": "svg" in req.type, **got}
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8981")))

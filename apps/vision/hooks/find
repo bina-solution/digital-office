@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: find <file-id> "<label>" [--json] — the value written after a label in a document already read:  ./dgo vision find <file-id> "סה\"כ"
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh"
+vision_cli find "$@"

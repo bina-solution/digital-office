@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: pull — read the Actions runs of every workflow, their jobs and steps, and each gates job's per-gate lines, through the git app into data/ci/ (reads GitHub, writes only data/ci/):  ./dgo ci pull [--limit N]
+#: pull — read the Actions runs of every workflow, their jobs and steps, and each gates job's per-gate lines, through the git app into data/ci/ (reads GitHub, writes only data/ci/):  ./dgo ci pull [--limit N] [--whole: every workflow by itself, as once a day]
 # The engine is apps/ci/ci.py (DGO-3855): it reads, and runs nothing.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

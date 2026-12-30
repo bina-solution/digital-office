@@ -55,6 +55,13 @@ func TestHerdOffices(t *testing.T) {
 			"{\n  \"offices\": {\n    \"a\": {\n      \"wg_public_key\": \"" + k1 + "\",\n      \"aliases\": [],\n      \"tier\": \"other\"\n    }\n  },\n" +
 				"  \"keys\": [\n    \"" + k1 + "\"\n  ],\n" +
 				"  \"consoles\": {\n    \"exw\": \"console.willi.example.co\",\n    \"exw-vps\": \"console.willi.example.co\"\n  }\n}"},
+		{"an office of the herd says its own console, by its id and its aliases; one that is no host is none (DGO-4754)",
+			"offices:\n  a:\n    aliases: [a-1]\n    wg_public_key: '" + k1 + "'\n    console: console.a.example.co\n" +
+				"  b:\n    wg_public_key: '" + k2 + "'\n    console: https://console.b.example.co/\n",
+			"{\n  \"offices\": {\n    \"a\": {\n      \"wg_public_key\": \"" + k1 + "\",\n      \"aliases\": [\n        \"a-1\"\n      ],\n      \"tier\": \"other\"\n    },\n" +
+				"    \"b\": {\n      \"wg_public_key\": \"" + k2 + "\",\n      \"aliases\": [],\n      \"tier\": \"other\"\n    }\n  },\n" +
+				"  \"keys\": [\n    \"" + k2 + "\",\n    \"" + k1 + "\"\n  ],\n" +
+				"  \"consoles\": {\n    \"a\": \"console.a.example.co\",\n    \"a-1\": \"console.a.example.co\"\n  }\n}"},
 		{"not YAML", "offices: [unclosed\n", empty},
 	}
 	for _, c := range cases {

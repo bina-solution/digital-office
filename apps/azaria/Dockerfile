@@ -28,7 +28,13 @@ COPY plugins ./plugins
 COPY harness/profile/package.json harness/profile/pnpm-lock.yaml ./harness/profile/
 # The Hebrew bundle is generated from its JSON dictionaries; the build refuses key-set drift.
 RUN cd plugins/locale-he && node build-client.mjs
-RUN cd harness/profile && pnpm install --prod --frozen-lockfile && test -x node_modules/.bin/dsh \
+# What was downloaded outlives the build (a cache mount), and a download that broke goes on from there: on 2026-12-29 one
+# package of 613 did not come down in fifty minutes, every other was thrown away with it, and no change of the day went
+# live (DGO-3360). The store is no part of the image; a plugin's change installs from it, not from the network.
+RUN --mount=type=cache,id=dgo-azaria-pnpm,target=/pnpm-store cd harness/profile \
+ && { for n in 1 2 3 4; do pnpm install --prod --frozen-lockfile --store-dir /pnpm-store --network-concurrency 8 --config.fetch-retries=5 && break; \
+      [ "$n" -lt 4 ] || exit 1; echo "pnpm install: attempt $n broke, going on from what came down"; sleep 10; done; } \
+ && test -x node_modules/.bin/dsh \
  # what no process of the harness reads at run time: source maps and TypeScript declarations
  && find node_modules/.pnpm -type f \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \) -delete
 COPY harness/profile ./harness/profile

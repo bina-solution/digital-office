@@ -15,6 +15,7 @@
 // path here fails quietly and noVNC's manual Clipboard panel remains the way to move text.
 
 import UI from "./ui.js";
+import { L } from "./browser42-lang.js";
 
 const XK_CTRL = 0xffe3;
 const XK_ALT = 0xffe9;
@@ -62,7 +63,7 @@ function hint(message) {
         el.id = "b42clip_hint";
         el.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:9999;"
             + "background:rgba(20,20,20,.92);color:#fff;padding:8px 14px;border-radius:6px;"
-            + "font:13px/1.5 sans-serif;direction:rtl;max-width:80vw;pointer-events:none;display:none";
+            + "font:13px/1.5 sans-serif;direction:" + L("rtl", "ltr") + ";max-width:80vw;pointer-events:none;display:none";
         document.body.appendChild(el);
     }
     el.textContent = message;
@@ -108,7 +109,8 @@ async function pasteFromLocalClipboard(e) {
     const text = await readLocalClipboard();
     if (text === null && !warned) {
         warned = true;
-        hint("הדבקה מהמחשב: לא הצלחתי לקרוא את הלוח. אשר \"Allow\" לחלון של כרום (או השתמש בפאנל הלוח) ונסה שוב.");
+        hint(L("הדבקה מהמחשב: לא הצלחתי לקרוא את הלוח. אשר \"Allow\" לחלון של כרום (או השתמש בפאנל הלוח) ונסה שוב.",
+            "Paste from your computer: the clipboard could not be read. Press \"Allow\" in Chrome's window (or use the clipboard panel) and try again."));
     }
     if (text) {
         pushed = text;

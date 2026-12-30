@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: hear <slug> <line-id>… — whisper.cpp listens back, word error against the script -> voice/hear.json:  ./dgo kolnoa hear <slug> 1 2 [--json]
+#: hear <slug> <line-id>… — «שמע» listens back (./dgo hear), word error against the script -> voice/hear.json:  ./dgo kolnoa hear <slug> 1 2 [--json]
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"

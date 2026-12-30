@@ -26,6 +26,8 @@ services:
       - AUTOHEAL_STREAK=${AUTOHEAL_STREAK:-3}
       # Comfortably above the workers' `start_period: 180s`.
       - AUTOHEAL_COOLDOWN=${AUTOHEAL_COOLDOWN:-900}
+      # how long an app that says `booting:` in its healthcheck is left to finish (autoheal.py, decide)
+      - AUTOHEAL_BOOT_MAX=${AUTOHEAL_BOOT_MAX:-3600}
       # The circuit breaker. After this many restarts in AUTOHEAL_WINDOW seconds with the container
       # STILL unhealthy, stop and escalate: restarting is clearly not the fix, and an unbounded
       # restart loop driven by a faulty probe is a worse outage than the fault it is chasing.

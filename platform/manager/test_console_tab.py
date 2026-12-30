@@ -70,6 +70,20 @@ class ConsoleTab(unittest.TestCase):
         for aid in "abcd":
             self.assertNotIn("tab", tiles[aid], aid)
 
+    def test_a_folder_of_the_phones_home_reaches_the_tile(self):
+        # DGO-4636: a client's own apps under one name on the phone's home (static/app.js phoneHome) — embedded or framed
+        tiles = self.tiles({"a": _app("a", folder="Our Apps"), "b": _app("b", folder="Our Apps", external=True), "c": _app("c")})
+        self.assertEqual([tiles[x].get("folder") for x in "abc"], ["Our Apps", "Our Apps", None])
+        module = json.loads(rc.SCHEMA.read_text(encoding="utf-8"))["properties"]["routing"]["items"]["properties"]["module"]
+        self.assertEqual(module["properties"]["folder"]["type"], "string")
+
+    def test_a_business_app_on_the_phones_home_reaches_the_tile(self):
+        # msg 9475: the business's own apps stand on the home itself (static/home-layout.js) — embedded or framed; only a true
+        tiles = self.tiles({"a": _app("a", home=True), "b": _app("b", home=True, external=True), "c": _app("c", home="yes"), "d": _app("d")})
+        self.assertEqual([tiles[x].get("home") for x in "abcd"], [True, True, None, None])
+        module = json.loads(rc.SCHEMA.read_text(encoding="utf-8"))["properties"]["routing"]["items"]["properties"]["module"]
+        self.assertEqual(module["properties"]["home"]["type"], "boolean")
+
     def test_the_schema_declares_it(self):
         schema = json.loads(rc.SCHEMA.read_text(encoding="utf-8"))
         module = schema["properties"]["routing"]["items"]["properties"]["module"]

@@ -54,6 +54,9 @@ OK = "ok"
 NEEDS_HUMAN = ("needs_human_login", "needs_2fa", "captcha", "session_expired")
 HARD_STOP = NEEDS_HUMAN + ("selector_missing", "assert_failed", "blocked", "unknown_error")
 
+#: A sign-in page, by its address.
+SIGN_IN_PATH = re.compile(r"/(user/)?(login|signin|sign-in|entrar|anmelden)", re.I)
+
 LOGIN_HINTS = re.compile(
     r"(sign\s?in|log\s?in|התחברות|כניסה|התחבר|password|סיסמה|connexion|anmelden)", re.I)
 
@@ -506,6 +509,11 @@ class Session:
             return {"role": "css", "name": locator["css"], "ref": None, "css": locator["css"]}
         return None
 
+    def _on_sign_in_page(self, origin: str) -> bool:
+        """Does the tab stand on the sign-in page of this very site?"""
+        site, _, path = self.current_url().partition("://")[2].partition("/")
+        return bool(site) and site == origin.partition("://")[2].partition("/")[0] and bool(SIGN_IN_PATH.match("/" + path))
+
     def state(self, origin: str | None = None) -> dict:
         """Is this session logged in? THE question that decides whether anything else is attempted.
 
@@ -518,7 +526,14 @@ class Session:
         """
         try:
             if origin:
-                self.open(origin, snapshot=False)
+                try:
+                    self.open(origin, snapshot=False)
+                except SessionError as e:
+                    # A signed-out portal moves the tab to its sign-in page by itself, and the navigation that move cut
+                    # short comes back ERR_ABORTED: the tab already stands on the answer. Said as «cannot open», the
+                    # office never signed in again (InterNIC, 2026-12-29).
+                    if "ERR_ABORTED" not in (e.detail or "") or not self._on_sign_in_page(origin):
+                        raise
             res = self.call("browser_evaluate", {"function": JS_PROBE})
             probe = _json_from_text(res.get("text"))
         except SessionError as e:
@@ -536,7 +551,7 @@ class Session:
                     "reason": "האתר הציג חסימת בוטים (Incapsula/WAF) שלא עברנו אותה",
                     "how": "נסה שוב מהדפדפן של הלשכה (תצוגה חיה) — סשן אנושי עובר אותה.",
                     **evidence}
-        login_path = re.search(r"/(user/)?(login|signin|sign-in|entrar|anmelden)", url, re.I)
+        login_path = SIGN_IN_PATH.search(url)
         if probe.get("password_fields") or probe.get("passwordish") or (
                 login_path and probe.get("len", 0) < 3000):
             return {"authenticated": False, "state": "needs_human_login",

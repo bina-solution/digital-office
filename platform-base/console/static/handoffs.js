@@ -185,7 +185,7 @@
     const head = document.createElement("div"); head.className = "modal-h";
     const title = document.createElement("h3"); title.textContent = L("לא הושלם", "Not completed");
     const text = document.createElement("span"); text.textContent = sentence;
-    const ok = document.createElement("button"); ok.className = "btn"; ok.type = "button"; ok.textContent = L("הבדוגמה", "Got it");
+    const ok = document.createElement("button"); ok.className = "btn"; ok.type = "button"; ok.textContent = L("הבנתי", "Got it");
     ok.onclick = () => el.remove();
     head.appendChild(title); card.append(head, text, ok); el.appendChild(card);
     document.body.appendChild(el);

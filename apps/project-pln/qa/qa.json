@@ -23,6 +23,7 @@
     {"run": "test_tasks_identity.py", "he": "כל פעולה נרשמת בשם מי שעשה אותה"},
     {"run": "test_tasks_item.py", "he": "משימה נוצרת, משתנה ונמחקת נכון"},
     {"run": "test_tasks_module.py", "he": "רואים לאיזה נושא משימה שייכת"},
-    {"run": "test_where_probe.py", "he": "קישור למשימה מוביל לכתובת שעונה"}
+    {"run": "test_where_probe.py", "he": "קישור למשימה מוביל לכתובת שעונה"},
+    {"run": "test_write_key.py", "he": "כתיבה שנשלחה פעמיים יוצרת משימה אחת ותגובה אחת"}
   ]
 }

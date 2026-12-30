@@ -52,8 +52,13 @@ services:
     - 256mb
     - --maxmemory-policy
     - noeviction
+    # A SAVE THAT FAILS DOES NOT STOP THE WRITES. With 'yes', a full disk made this redis refuse every write, and
+    # sign-in stands on it: on EXW, 2026-10-15, authentik restarted 1,600 times and every sign-in answered 500. What a
+    # crash while the disk is full can lose is what was written since the last save (n8n's queue and caches, sessions);
+    # the filling disk itself is said by machine's notice at 80% and 92%. Proved on a 1 MB /data: after a failed save
+    # 'yes' answers MISCONF and 'no' takes the write, and saves again once there is room.
     - --stop-writes-on-bgsave-error
-    - 'yes'
+    - 'no'
     - --protected-mode
     - 'yes'
     volumes:

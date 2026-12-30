@@ -1273,9 +1273,10 @@ class Builder:
                                        owner={"type": "system"}), v)
         for disk in f.get("disks") or []:
             st = (f.get("stat") or {}).get(disk["id"]) or {}
+            st_end = (f.get("stat_end") or {}).get(disk["id"]) or {}
             dn = lin_nodes[disk["id"]]
-            unmeasured = self.unmeasured_linux(disk, dn, st)
-            disks_out.append(self.disk_summary(disk["id"], disk["host_mount"], st, dn, unmeasured))
+            unmeasured = self.unmeasured_linux(disk, dn, st, st_end)
+            disks_out.append(self.disk_summary(disk["id"], disk["host_mount"], st, dn, unmeasured, st_end))
         if cnode is not None:
             c = win["c"]
             unmeasured = self.unmeasured_windows(win, cnode)
@@ -1354,7 +1355,7 @@ class Builder:
     def self_bytes(self, n: dict) -> int:
         return n["bytes"] - sum(self.nodes[c]["bytes"] for c in n["children"])
 
-    def unmeasured_linux(self, disk: dict, dn: dict, st: dict) -> list[dict]:
+    def unmeasured_linux(self, disk: dict, dn: dict, st: dict, st_end: dict | None = None) -> list[dict]:
         r, f = self.r, self.f
         out = []
         used = st.get("used")
@@ -1370,8 +1371,15 @@ class Builder:
             out.append({"reason": "processes", "bytes": None, "count": procs["unreadable"], "of": procs.get("total")})
         if used is not None:
             rest = used - dn["bytes"] - deleted
-            out.append({"reason": "deleted-open" if rest >= 0 else "changed", "bytes": rest, "measured": False,
-                        "residual": True})
+            # what the walk did not find is never one thing: open deleted files /proc did not show AND what the disk lost
+            # while the walk ran — the deleted-open that WAS measured is its own row above. On the HP root's rest was
+            # +3.39 GB «deleted-open» with 12 KB of it measured, after a take had rebuilt 55 images (DGO-4173)
+            row = {"reason": "walk-rest" if rest >= 0 else "changed", "bytes": rest, "measured": False, "residual": True}
+            end = (st_end or {}).get("used")
+            if end is not None:
+                row["used_end"] = end
+                row["moved"] = end - used
+            out.append(row)
         for u in out:
             u.update(r.unmeasured.get(u["reason"]) or {})
         return out
@@ -1416,7 +1424,8 @@ class Builder:
                 out[n["kind"]] = out.get(n["kind"], 0) + b
         return out
 
-    def disk_summary(self, did: str, label: str, st: dict, dn: dict, unmeasured: list[dict]) -> dict:
+    def disk_summary(self, did: str, label: str, st: dict, dn: dict, unmeasured: list[dict],
+                     st_end: dict | None = None) -> dict:
         r = self.r
         kinds = self.kinds_of(dn)
         own = self.self_bytes(dn)
@@ -1425,8 +1434,15 @@ class Builder:
         explained = sum(u["bytes"] for u in unmeasured if u.get("bytes") and u.get("measured"))
         residual = next((u["bytes"] for u in unmeasured if u.get("residual")), 0) or 0
         used = st.get("used") or 0
+        end = (st_end or {}).get("used")
         measured = dn["bytes"] if did != "C" else sum(self.nodes[c]["bytes"] for c in dn["children"])
-        diff = (measured + explained - used) / used * 100 if used else 0.0
+        val = measured + explained
+        diff_start = (val - used) / used * 100 if used else 0.0
+        # a walk reads the disk across its whole run, so what it adds up is right when it lies between df at its start and
+        # df at its end; against the start alone a disk that moved while it walked reads as a wrong sum (DGO-4173)
+        lo, hi = (min(used, end), max(used, end)) if end else (used, used)
+        edge = lo if val < lo else hi if val > hi else None
+        diff = (val - edge) / edge * 100 if edge else 0.0
         tol = r.s("sum_tolerance_pct", 1)
         free = st.get("free") or 0
         state = "red" if free < r.s("floor_gb", 20) * GIB else "orange" if free < r.s("warn_gb", 40) * GIB else "green"
@@ -1437,7 +1453,8 @@ class Builder:
         bar.append({"kind": "free", "bytes": free, **r.words("free")})
         return {"id": did, "label": label, "node": dn["id"], "total": st.get("total"), "used": used, "free": free,
                 "state": state, "measured": measured, "unmeasured": unmeasured, "kinds": kinds, "bar": bar,
-                "sum": {"used": used, "measured": measured, "explained": explained, "diff_pct": round(diff, 3),
+                "sum": {"used": used, "used_end": end, "measured": measured, "explained": explained,
+                        "diff_pct": round(diff, 3), "diff_start_pct": round(diff_start, 3),
                         "ok": abs(diff) <= tol, "tolerance_pct": tol}}
 
     def recommendations(self) -> list[dict]:
@@ -1489,7 +1506,7 @@ def gather(full: bool = False, survey: bool = False, api=None, now: float | None
     extra = {w["host_path"] for w in wts if w["host_path"]}
     extra |= {m["source"] for c in ctrs for m in c["mounts"] if m["type"] == "bind" and m["source"]}
     cache = Cache(cache_path if cache_path is not None else DATA_DIR / "storage-cache.sqlite", full)
-    walks, stat, devs, unreadable, wstats = {}, {}, {}, {}, {}
+    walks, stat, stat_end, devs, unreadable, wstats = {}, {}, {}, {}, {}, {}
     try:
         for d in disks:
             st = statvfs(d["mount"])
@@ -1502,6 +1519,7 @@ def gather(full: bool = False, survey: bool = False, api=None, now: float | None
             t0 = time.time()
             walks[d["id"]] = walk(d["mount"], rules, cache, skip, now, extra, s)
             s["seconds"] = round(time.time() - t0, 1)
+            stat_end[d["id"]] = statvfs(d["mount"]) or {}    # and again at its end: the sum is judged between the two
             unreadable[d["id"]] = s.pop("unreadable", [])
             wstats[d["id"]] = s
     finally:
@@ -1541,7 +1559,7 @@ def gather(full: bool = False, survey: bool = False, api=None, now: float | None
     prune_remove, prune_keep = pruned.get("remove") or [], pruned.get("keep") or []
     if pruned.get("error"):
         notes["prune"] = pruned["error"]
-    facts = {"disks": disks, "stat": stat, "walks": walks, "devs": devs, "unreadable": unreadable,
+    facts = {"disks": disks, "stat": stat, "stat_end": stat_end, "walks": walks, "devs": devs, "unreadable": unreadable,
              "docker": dk, "namer": nm, "herd": herd, "worktrees": wts, "process_tokens": procs["tokens"],
              "deleted": procs["deleted"], "processes": {"total": procs["total"], "unreadable": procs["unreadable"]},
              "named": named, "scheduled": scheduled, "windows": win, "plane": plane,

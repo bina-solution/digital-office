@@ -27,6 +27,9 @@ O="${T}/office"
 # test's own TMPDIR keeps the kill to the test's cycles: with /tmp, a run on vps1 killed vps1's live cycle in the
 # middle of its take's `dgo run` and left 16 apps Created (2026-11-03 02:35:52).
 mkdir -p "${T}/tmp"; export TMPDIR="${T}/tmp"
+# a cycle drops the second names of the images its office replaced (lib.sh build_turn_drop): on a machine with an engine,
+# this suite's office must not be a real one by its project's name
+export COMPOSE_PROJECT_NAME="follow-suite-$$"
 fails=0
 say() { printf '%s  %s\n' "$1" "$2"; }
 # a check is read WITHOUT pipefail: `git log … | grep -q x` stops reading at the first match, git takes a SIGPIPE, and under
@@ -757,25 +760,25 @@ fi
 if in_part 3; then
 
 # 5r. A RELEASE ON THE PUBLIC MAIN (DGO-3510 step 5b, DGO-3540; msgs 4823, 4989): a patch inside the office's version is
-#     taken by itself; a new minor waits for the choice on the card «גרסה חדשה» — asked of azaria-group (a stub here:
-#     its release-choice.json and release.auto) — «all» the tag, «chosen» the core and those apps as ONE commit, taken
+#     taken by itself; a new minor waits for the choice in the app «עדכונים» (DGO-4559) — asked of its `choice --json` (a
+#     stub here: the choice, and «לעדכן בלי לשאול») — «all» the tag, «chosen» the core and those apps as ONE commit, taken
 #     core first and then app by app, «later» or none stays. One answer in the group (a stub) for a part taken and for
 #     a failure. The line (dgo-stable) never asks.
-cat > "${T}/bin/group" <<'EOF'
-#!/bin/sh
-# azaria-group's answer (group_choice): STUB/group, or none chosen; group.down = the app did not answer
-echo asked >> "${STUB}/asked"
-[ -e "${STUB}/group.down" ] && exit 1
-cat "${STUB}/group" 2>/dev/null || echo '{"auto": false, "choice": {}}'
-EOF
 cat > "${T}/bin/said" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$1" >> "${STUB}/said"
 EOF
 cat > "${T}/bin/updates" <<'EOF'
 #!/bin/sh
-# the Updates app's `choice --json` (updates_choice, DGO-3844): STUB/updates, or none recorded
-cat "${STUB}/updates" 2>/dev/null || echo '{"choice": {}}'
+# the Updates app's `choice --json` (updates_choice): STUB/updates, or none recorded; updates.down = it gave no answer
+echo asked >> "${STUB}/asked"
+[ -e "${STUB}/updates.down" ] && exit 1
+cat "${STUB}/updates" 2>/dev/null || echo '{"auto": null, "choice": {}}'
+EOF
+cat > "${T}/bin/group" <<'EOF'
+#!/bin/sh
+# an azaria-group from before DGO-4559 (group_auto): 0 when it still holds «לעדכן בלי לשאול» on (STUB/group.auto)
+[ -e "${STUB}/group.auto" ]
 EOF
 cat > "${T}/bin/updates-check" <<'EOF'
 #!/bin/sh
@@ -816,14 +819,13 @@ rel() {
     && { [ "${tag}" = - ] || { git tag "${tag}" && git push -q origin "${tag}"; }; } )
   git -C "${T}/side" rev-parse HEAD
 }
-choice() { printf '{"auto": %s, "choice": %s}\n' "${2:-false}" "$1" > "${STUB}/group"; }
-upd() { printf '{"choice": %s}\n' "$1" > "${STUB}/updates"; }
+choice() { printf '{"auto": %s, "choice": %s}\n' "${2:-null}" "$1" > "${STUB}/updates"; }
 said() { if [ -f "${STUB}/said" ]; then grep -c . "${STUB}/said"; else echo 0; fi; }
 msg() { git -C "${O}" log -1 --format=%B; }
 
-rel_office; touch "${STUB}/group.down"; p="$(rel v0.4.1 code.txt=patch)"
+rel_office; touch "${STUB}/updates.down"; p="$(rel v0.4.1 code.txt=patch)"
 DGO_FOLLOW_GREEN_CMD= follow
-ok "release, a patch of the office's version: taken by itself, one run — even with azaria-group down" \
+ok "release, a patch of the office's version: taken by itself, one run — even with no answer from Updates" \
    'has "${p}" && [ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = took ] && [ "$(said)" = 0 ] && [ -z "$(st PUSH_PENDING)" ]'
 ok "…and Updates read the public repository once in that cycle, through the cycle's own source, AFTER the take (facts of what runs now)" \
    '[ "$(cat "${STUB}/checked" 2>/dev/null)" = "origin $(head_of)" ]'
@@ -832,7 +834,8 @@ DGO_FOLLOW_GREEN_CMD= follow
 ok "…an Updates check that fails is its own: the cycle still takes the patch" \
    '[ "$(grep -c . "${STUB}/checked")" = 1 ] && has "${p}" && [ "$(st LAST_RESULT)" = took ]'
 fresh; DGO_FOLLOW_GREEN_CMD= follow
-ok "…and the line (dgo-stable) never runs it: nothing of the public repository is read there" '[ ! -e "${STUB}/checked" ]'
+ok "…and on the line (dgo-stable) it runs with no source of the cycle's: Updates reads the public repository itself (DGO-4559)" \
+   '[ "$(cat "${STUB}/checked" 2>/dev/null)" = " $(head_of)" ]'
 
 rel_office; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five apps/mail/m.txt=m5 apps/drive/d.txt=d5)"
 mkdir -p "${O}/data/follow"; printf 'CURRENT_EPOCH=%s\n' "$(( $(date +%s) - 3 * 86400 ))" > "${O}/data/follow/state"
@@ -846,9 +849,9 @@ choice '{"version": "0.4.9", "choice": "all", "apps": [], "at": 1797500000}'; DG
 ok "…a choice made for another version is no choice for this one" '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = waiting ]'
 choice '{"version": "0.5.0", "choice": "chosen", "apps": ["../../etc"], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
 ok "…a choice naming something that is no app id is none: nothing is taken as a path" '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = waiting ]'
-touch "${STUB}/group.down"; DGO_FOLLOW_GREEN_CMD= follow
-ok "…azaria-group does not answer: it waits, and says so" '[ "$(head_of)" = "${h}" ] && grep -q "azaria-group did not answer" <<<"$(st LAST_DETAIL)"'
-rm -f "${STUB}/group.down"; choice '{"version": "0.5.0", "choice": "all", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
+touch "${STUB}/updates.down"; DGO_FOLLOW_GREEN_CMD= follow
+ok "…Updates gives no answer: it waits, and says so" '[ "$(head_of)" = "${h}" ] && grep -q "Updates did not answer" <<<"$(st LAST_DETAIL)"'
+rm -f "${STUB}/updates.down"; choice '{"version": "0.5.0", "choice": "all", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
 ok "…«all»: the tag taken whole, one run, nothing pushed" \
    'has "${n}" && [ "$(runs)" = "take " ] && [ "$(cat "${O}/apps/drive/d.txt")" = d5 ] && [ "$(st LAST_RESULT)" = took ] && [ -z "$(st PUSH_PENDING)" ]'
 
@@ -947,10 +950,23 @@ ok "…its tag v0.5.0 comes: a new version, which waits for the owner's choice" 
    '[ "$(head_of)" = "${h}" ] && grep -q "v0.5.0 is a new version: it waits for the owner.s choice" <<<"$(st LAST_DETAIL)"'
 
 rel_office; n="$(rel v0.5.0 code.txt=five)"; choice '{}' true; DGO_FOLLOW_GREEN_CMD= follow
-ok "release, a new minor where «לעדכן בלי לשאול» (release.auto) is on: taken by itself" 'has "${n}" && [ "$(runs)" = "take " ]'
+ok "release, a new minor where «לעדכן בלי לשאול» is on: taken by itself" 'has "${n}" && [ "$(runs)" = "take " ]'
 rel_office; sed -i '/azaria-group/d' "${O}/platform.state.yaml"; n="$(rel v0.5.0 code.txt=five)"; DGO_FOLLOW_GREEN_CMD= follow
-ok "release, a new minor where no azaria-group is declared: nobody to ask — taken as before, nothing asked" \
-   'has "${n}" && [ "$(runs)" = "take " ] && [ ! -e "${STUB}/asked" ]'
+ok "release, a new minor where no azaria-group is declared and nobody set «לעדכן בלי לשאול»: nobody to offer it to — taken as before" \
+   'has "${n}" && [ "$(runs)" = "take " ]'
+rel_office; sed -i '/azaria-group/d' "${O}/platform.state.yaml"; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five)"; choice '{}' false
+DGO_FOLLOW_GREEN_CMD= follow
+ok "…but where somebody switched «לעדכן בלי לשאול» off there, it waits for the choice (DGO-4559)" \
+   '[ "$(head_of)" = "${h}" ] && [ -z "$(runs)" ] && [ "$(st LAST_RESULT)" = waiting ]'
+rm -f "${STUB}/updates"; touch "${STUB}/updates.down"; DGO_FOLLOW_GREEN_CMD= follow
+ok "…and where Updates gives no answer there, it waits too: «off» or «later» may be what was not read" \
+   '[ "$(head_of)" = "${h}" ] && [ -z "$(runs)" ] && grep -q "Updates did not answer" <<<"$(st LAST_DETAIL)"'
+rel_office; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five)"; touch "${STUB}/group.auto"; choice '{}' false; DGO_FOLLOW_GREEN_CMD= follow
+ok "release, an azaria-group from before the move holds the switch on, and it is off in Updates: Updates' stands — it waits" \
+   '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = waiting ]'
+choice '{}'; DGO_FOLLOW_GREEN_CMD= follow
+ok "…nobody set it in Updates (the version was taken in part, without azaria-group): the old switch still takes it" \
+   'has "${n}" && [ "$(runs)" = "take " ]'
 
 # …the line itself (the HP's own shape, dgo-stable): a green commit tagged as a new minor is taken as it always was —
 # no choice is read, nothing is said in the group
@@ -983,48 +999,21 @@ git -C "${O}" commit -q --allow-empty -m "a session's own commit"; p="$(rel v0.6
 ok "…but a session's own commit there is a real divergence: nothing merged, and said" \
    '! has "${p}" && [ "$(st LAST_RESULT)" = blocked ] && grep -q "התפצל" "${STUB}/notices"'
 
-# …the Updates app's choice (DGO-3844, `dgo updates choose`): the same record, in the one app of every update. For this
-# very release the later of the two choices stands; with no azaria-group, or none answering, Updates' is the choice —
-# never «taken as before» or «waits» once Updates holds one for this version, and one for another version is none.
-rel_office; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five apps/mail/m.txt=m5 apps/drive/d.txt=d5)"
-choice '{"version": "0.5.0", "choice": "all", "apps": [], "at": 1797500000}'
-upd '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797500100}'; DGO_FOLLOW_GREEN_CMD= follow
-ok "release, Updates' «later» recorded after the card's «all»: the later stands — it waits, and says where it was recorded" \
-   '[ "$(head_of)" = "${h}" ] && [ -z "$(runs)" ] && grep -q "the owner chose «later» (recorded in Updates)" <<<"$(st LAST_DETAIL)"'
-upd '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
-ok "…recorded at the same second as the card's: Updates' stands («later or equal»)" \
-   '[ "$(head_of)" = "${h}" ] && grep -q "(recorded in Updates)" <<<"$(st LAST_DETAIL)"'
-upd '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797400000}'; DGO_FOLLOW_GREEN_CMD= follow
-ok "…the card's «all» recorded after Updates' «later»: the card's stands — the tag taken whole" \
-   'has "${n}" && [ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = took ]'
-
-rel_office; n="$(rel v0.5.0 code.txt=five)"; choice '{"version": "0.5.0", "choice": "all", "apps": [], "at": 1797500000}'
-upd '{"version": "0.5.0", "choice": "soon", "apps": [], "at": 1797600000}'; DGO_FOLLOW_GREEN_CMD= follow
-ok "…a record in Updates that is no choice, recorded later, is never taken over the card's good one: «all», taken" \
-   'has "${n}" && [ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = took ]'
-
+# …a choice named for this very version stands over «לעדכן בלי לשאול», and over «no azaria-group: taken as before»; one
+# for another version, or a record that is no choice, is none (DGO-3844, DGO-4559)
 rel_office; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five)"
-choice '{"version": "0.5.0", "choice": "chosen", "apps": ["../etc"], "at": 1797600000}'
-upd '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
-ok "…the card's record no choice (an app that is no id), recorded later: Updates' good «later» stands" \
-   '[ "$(head_of)" = "${h}" ] && grep -q "the owner chose «later» (recorded in Updates)" <<<"$(st LAST_DETAIL)"'
-choice '{}' true; DGO_FOLLOW_GREEN_CMD= follow
-ok "…release.auto on, and Updates' «later» for this version: the named choice stands — it waits" \
-   '[ "$(head_of)" = "${h}" ] && [ -z "$(runs)" ] && [ "$(st LAST_RESULT)" = waiting ]'
-rm -f "${STUB}/updates"; DGO_FOLLOW_GREEN_CMD= follow
-ok "…and with no choice in Updates, release.auto takes it by itself, as before" 'has "${n}" && [ "$(runs)" = "take " ]'
-
-rel_office; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five apps/mail/m.txt=m5 apps/drive/d.txt=d5)"; touch "${STUB}/group.down"
-upd '{"version": "0.5.0", "choice": "chosen", "apps": ["mail"], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
-ok "…azaria-group not answering and Updates' «chosen»: the core and that app taken — not «waits»" \
-   '[ "$(cat "${O}/apps/mail/m.txt")" = m5 ] && [ "$(cat "${O}/apps/drive/d.txt")" = d0 ] && [ "$(st LAST_RESULT)" = took ] && msg | grep -qx "Release-Apps: mail"'
+choice '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797500000}' true; DGO_FOLLOW_GREEN_CMD= follow
+ok "release, «לעדכן בלי לשאול» on and «later» for this version: the named choice stands — it waits" \
+   '[ "$(head_of)" = "${h}" ] && [ -z "$(runs)" ] && [ "$(st LAST_RESULT)" = waiting ] && grep -q "the owner chose «later»" <<<"$(st LAST_DETAIL)"'
+choice '{"version": "0.5.0", "choice": "soon", "apps": [], "at": 1797600000}' true; DGO_FOLLOW_GREEN_CMD= follow
+ok "…a record that is no choice is none: the switch takes it" 'has "${n}" && [ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = took ]'
 
 rel_office; sed -i '/azaria-group/d' "${O}/platform.state.yaml"; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five)"
-upd '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
-ok "…no azaria-group declared and Updates' «later»: it waits — not «taken as before», nothing asked of the group" \
-   '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = waiting ] && [ ! -e "${STUB}/asked" ]'
-upd '{"version": "0.4.9", "choice": "later", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
-ok "…a choice in Updates for another version is none: taken as before" 'has "${n}" && [ "$(runs)" = "take " ]'
+choice '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
+ok "…no azaria-group declared and «later» in Updates: it waits — not «taken as before»" \
+   '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = waiting ]'
+choice '{"version": "0.4.9", "choice": "later", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
+ok "…a choice for another version is none: taken as before" 'has "${n}" && [ "$(runs)" = "take " ]'
 unset DGO_FOLLOW_GROUP_CMD DGO_FOLLOW_SAY_CMD DGO_FOLLOW_UPDATES_CMD DGO_FOLLOW_UPDATES_CHECK_CMD
 
 # 5b'. the REAL green_shas on GitHub's replies (DGO-2123): a proof run still IN PROGRESS — its re-ask job queued behind
@@ -1712,6 +1701,28 @@ ok "conflict, branch moved: tried again and taken" 'grep -q "trying it again" "$
 printf 'FAILED_TARGET=%s\nFAILED_AT=x\n' "$(stable code.txt newer green)" > "${O}/data/follow/state"
 ( cd "${O}" && printf 'y\n' > other.txt && git commit -qam "office: other" ); h="$(head_of)"; follow
 ok "failed without FAILED_HEAD, branch moved: still waits" '[ "$(head_of)" = "${h}" ] && tail -1 "${O}/data/follow/log" | grep -q "waiting for a newer one"'
+# 16a''. an app of the office uses a volume the target removes: no conflict, yet no compose call of the take would work —
+#        refused before anything runs, and tried again once the branch moved (Examplen's take of v0.4.6, DGO-4626)
+x_with() { printf 'services:\n  web:\n    image: w\n  db:\n    image: d\n  init:\n    image: i\nvolumes:\n  %s:\n' "$1"; }
+own_app() {   # <the volume's line at the end, or nothing> — the office's own app «a», which is on, mounting old_home
+  ( cd "${O}" && mkdir -p apps/a && printf 'services:\n  ask:\n    image: a\n    volumes: [ "old_home:/d:ro", "./x:/x" ]\n%b' "$1" > apps/a/docker-compose.yml \
+    && git add apps/a && git commit -qm "office: its own app a" ); }
+fresh; stable apps/x/docker-compose.yml "$(x_with old_home)" green >/dev/null; follow; own_app ""; h="$(head_of)"
+g="$(stable apps/x/docker-compose.yml "$(x_with new_home)" green)"; rm -f "${STUB}/runs" "${STUB}/backups"; follow
+ok "an app here uses a volume the target removes: nothing ran, no copy was taken, the branch is back" \
+   '[ "$(head_of)" = "${h}" ] && [ ! -e "${STUB}/runs" ] && [ ! -e "${STUB}/backups" ] && [ -z "$(git -C "${O}" diff --name-only HEAD)" ] && [ -z "$(st TAKING)" ]'
+ok "…failed naming the app and the volume, and told once" \
+   '[ "$(st LAST_RESULT)" = failed ] && [ "$(st FAILED_HEAD)" = "${h}" ] && tail -1 "${O}/data/follow/log" | grep -q "a uses the volume old_home, which .* removed — nothing ran" && [ "$(grep -c "a uses the volume old_home" "${STUB}/notices")" = 1 ]'
+follow; follow status
+ok "…waits for the app, and never calls it a conflict" \
+   '[ "$(head_of)" = "${h}" ] && tail -1 "${O}/data/follow/log" | grep -q "a session must mend the app on o-dgo" && grep -q "removes a name an app here uses" "${T}/out" && ! grep -q "conflicts" "${T}/out"'
+own_app 'volumes:\n  old_home:\n'; follow status; cp "${T}/out" "${T}/status.out"; follow
+ok "…mended on the branch: status says it is tried again, and it is taken" \
+   'grep -q "over a name an app here uses, and o-dgo has moved" "${T}/status.out" && grep -q "removed a name an app here uses: trying it again" "${T}/out" && has "${g}" && [ "$(st LAST_RESULT)" = took ] && [ -s "${STUB}/runs" ]'
+# …while the same app switched off holds back nothing
+fresh; stable apps/x/docker-compose.yml "$(x_with old_home)" green >/dev/null; follow; own_app ""
+( cd "${O}" && git mv apps/a apps/e && git commit -qm "office: the app is e, which is off" ); g="$(stable apps/x/docker-compose.yml "$(x_with new_home)" green)"; follow
+ok "an app that is off uses it: taken as before" 'has "${g}" && [ "$(st LAST_RESULT)" = took ]'
 # 16a'. a take that RAN and left the office unhealthy (the Dell's console build, «context deadline exceeded», 12-12):
 #       tried again ONCE after DGO_FOLLOW_RETRY_H; already retried, it waits for a newer one (DGO-2159)
 fresh; h="$(head_of)"; g="$(stable code.txt retried green)"; mkdir -p "${O}/data/follow"   # a new office has none yet
@@ -2023,6 +2034,26 @@ ok "current, one own commit not pushed: said with origin's tip, in UTC" \
    '[ "$(st LAST_RESULT)" = current ] && grep -q "is in o-dgo; 1 commit(s) of o-dgo not on origin, whose tip is $(git -C "${O}" rev-parse --short "${t1}") of [0-9-]* [0-9:]* UTC$" <<<"$(st LAST_DETAIL)"'
 git -C "${T}/origin.git" update-ref -d refs/heads/o-dgo; follow   # origin cannot give the branch: the old ref is stale
 ok "current, the branch's fetch failed: no count from the stale ref" '[ "$(st LAST_RESULT)" = current ] && ! grep -q "not on origin" <<<"$(st LAST_DETAIL)"'
+# …and an office that declares the hours delivers its own commits by itself, once in them (DGO-4146)
+own_commit() { ( cd "${O}" && printf '%s\n' "$1" > mine.txt && git add mine.txt && git commit -qm "office: $1" ); }
+fresh; head_of >> "${STUB}/green"      # the line is green and taken: every cycle here says «current»
+own_commit a; h0="$(origin_of o-dgo)"; follow
+ok "own commits, no hours declared: said, never pushed" '[ "$(origin_of o-dgo)" = "${h0}" ] && grep -q "1 commit(s) of o-dgo not on origin" <<<"$(st LAST_DETAIL)"'
+printf 'DGO_FOLLOW_DELIVER_H=3\n' >> "${O}/.env"; follow --dry-run
+ok "own commits, a dry run: nothing pushed" '[ "$(origin_of o-dgo)" = "${h0}" ]'
+printf "DGO_FOLLOW_HOLD='not yet'\n" >> "${O}/.env"; follow
+ok "own commits under a hold: nothing pushed" '[ "$(st LAST_RESULT)" = held ] && [ "$(origin_of o-dgo)" = "${h0}" ]'
+sed -i '/^DGO_FOLLOW_HOLD=/d' "${O}/.env"; follow
+ok "own commits, the hours declared: delivered, and said" '[ "$(origin_of o-dgo)" = "$(head_of)" ] && [ "$(origin_of o-dgo)" != "${h0}" ] && grep -q "own commits delivered" <<<"$(st LAST_DETAIL)" && ! grep -q "not on origin" <<<"$(st LAST_DETAIL)"'
+h1="$(head_of)"; own_commit b; follow
+ok "own commits again inside the hours: they wait" '[ "$(origin_of o-dgo)" = "${h1}" ] && grep -q "1 commit(s) of o-dgo not on origin" <<<"$(st LAST_DETAIL)"'
+printf 'DELIVERED_AT=%s\n' "$(( $(date +%s) - 10801 ))" >> "${O}/data/follow/state"; follow
+ok "own commits, the hours passed: delivered" '[ "$(origin_of o-dgo)" = "$(head_of)" ] && [ "$(head_of)" != "${h1}" ]'
+h2="$(head_of)"; own_commit c; printf 'DELIVERED_AT=\n' >> "${O}/data/follow/state"
+printf '#!/bin/sh\nexit 1\n' > "${T}/origin.git/hooks/pre-receive"; chmod +x "${T}/origin.git/hooks/pre-receive"; follow
+ok "own commits, the push refused: said, and not counted as delivered" '[ "$(origin_of o-dgo)" = "${h2}" ] && grep -q "was refused" <<<"$(st LAST_DETAIL)" && [ -z "$(st DELIVERED_AT)" ]'
+rm -f "${T}/origin.git/hooks/pre-receive"; follow
+ok "own commits, refused once: the next cycle delivers" '[ "$(origin_of o-dgo)" = "$(head_of)" ]'
 
 # 20. the push is refused: healthy, kept, retried by the next cycle, then the row is closed
 fresh; g="$(stable code.txt two green)"; printf '#!/bin/sh\n[ -e "%s/reject" ] && exit 1\nexit 0\n' "${STUB}" > "${T}/origin.git/hooks/pre-receive"
@@ -2101,6 +2132,37 @@ g="$(stable code.txt two green)"
 named_images "${g}" ',"y":{"digest":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","name":"ghcr.io/bina-solution/digital-office/y","built_from":"x","dir":"apps/y"}'; follow
 ok "images: a build with args is built here, the plain one pulled" '! grep -q "^pull -q 127.0.0.1:5055/x@" "${STUB}/engine" && grep -q "^pull -q 127.0.0.1:5055/y@" "${STUB}/engine" && [ "$(cat "${STUB}/built")" = "web xs" ] && grep -q "images: built here, not pulled — x: its build here declares args" "${T}/out" && [ "$(prebuilt)" = "take:1 " ]'
 
+# i9. the image a pulled one replaces keeps a name until the office is judged on the new one (DGO-4655): Docker 29 deletes
+# an image once its last name moves. Held BEFORE the pulled one takes its name, and let go once the take is judged
+fresh; opt_in; config_of; touch "${STUB}/store.up"; mkdir -p "${T}/dockerwrap"
+cat > "${T}/dockerwrap/docker" <<'EOF'
+#!/bin/sh
+echo "docker $*" >> "${STUB}/engine"
+case "$1 $2" in
+  "image inspect") for a in "$@"; do case "${a}" in *:rollback-turn-*) exit 1 ;; esac; done; echo sha256:before ;;
+  "image ls") sed -n 's/^docker tag sha256:before //p' "${STUB}/engine" ;;
+esac
+EOF
+cat > "${T}/dockerwrap/engine" <<'EOF'
+#!/bin/sh
+[ "$1 $2" != "image inspect" ] || echo sha256:before
+exec "${T_ENGINE}" "$@"
+EOF
+chmod +x "${T}/dockerwrap/docker" "${T}/dockerwrap/engine"
+g="$(stable code.txt two green)"; named_images "${g}"
+T_ENGINE="${T}/bin/engine" DGO_FOLLOW_ENGINE_CMD="${T}/dockerwrap/engine" PATH="${T}/dockerwrap:${PATH}" follow
+line_of() { grep -n "$1" "${STUB}/engine" | head -1 | cut -d: -f1; }
+kept="ghcr.io/bina-solution/digital-office/x:rollback-turn-${COMPOSE_PROJECT_NAME}"
+ok "images: the one a pulled image replaces is given a name first" \
+  'has "${g}" && [ "$(line_of "^docker tag sha256:before ${kept}\$")" -lt "$(line_of "^tag 127.0.0.1:5055/x@")" ]'
+ok "images: …and the name goes once the office was judged on the new one" \
+  '[ "$(line_of "^docker rmi ${kept}\$")" -gt "$(line_of "^tag 127.0.0.1:5055/x@")" ]'
+# …and on a small machine the rest is built one at a time, the disk read before each (lib.sh build_in_turn), never in a bake
+ok "images: what was not pulled is built in turn where there is no room for a bake" '[ "$(REPO_ROOT="${T}" bash -c "
+  build_turn_why() { echo \"2 cores\"; }; build_in_turn() { echo \"turn: \$* named \${BUILD_TURN_NAMED:-}\"; return 28; }; dcx() { echo bake; }
+  $(sed -n "/^images_build()/,/^}/p" "${HERE}/follow.sh")
+  unset DGO_FOLLOW_BUILD_CMD; images_build web api; echo \"rc \$?\"" | tr "\n" " ")" = "turn: 2 cores web api named 1 rc 28 " ]'
+
 fi
 if in_part 6; then
 
@@ -2127,7 +2189,8 @@ gates_hold() {   # <where the gates run> <seconds since the hold> [build] — on
   flock "${O}/data/.locks/heavy" sleep 60 & hp=$!
   for _ in $(seq 100); do flock -n "${O}/data/.locks/heavy" true || break; sleep 0.1; done
   printf '#!/bin/sh\n[ "$1" != bina-claude-desktop ] || echo o-dgo\n' > "${STUB}/hosts"; chmod +x "${STUB}/hosts"
-  DGO_FOLLOW_HOST_CMD="${STUB}/hosts" follow; kill "${hp}" 2>/dev/null; wait "${hp}" 2>/dev/null
+  printf '#!/bin/sh\n[ "$1" = "%s" ]\n' "${GONE:-none}" > "${STUB}/gone"; chmod +x "${STUB}/gone"
+  DGO_FOLLOW_GONE_CMD="${STUB}/gone" DGO_FOLLOW_HOST_CMD="${STUB}/hosts" follow; kill "${hp}" 2>/dev/null; wait "${hp}" 2>/dev/null
 }
 put_off() { ! has "${g}" 2>/dev/null && [ "$(runs)" = "${1:-}" ] && grep -q "heavy job holds the slot: gates" <<<"$(st LAST_DETAIL)"; }
 gates_hold elsewhere 10800
@@ -2137,6 +2200,8 @@ gates_hold elsewhere 3600
 ok "…a hold under the bound waits for a free slot, as before" '[ ! -s "${STUB}/held" ] && put_off'
 gates_hold elsewhere 10800 build
 ok "…an app one of whose services asks a build waits too, all of it" '[ ! -s "${STUB}/held" ] && put_off'
+GONE=bina-claude-desktop gates_hold elsewhere 10800
+ok "…so does an app whose image is gone from the engine: its recreate would build it" '[ ! -s "${STUB}/held" ] && put_off'
 gates_hold bina-claude 10800
 ok "…gates that run inside the held service are not cut at the bound" '[ ! -s "${STUB}/held" ] && put_off'
 gates_hold o-dgo 10800
@@ -2222,10 +2287,12 @@ fresh; g="$(stable code.txt two green)"; ci_job; DGO_FOLLOW_MAX_LOAD=0 want_foll
 ok "…the load the job leaves behind holds nothing (C2): the old ceiling of 0, every load over it, is unread — taken, no settling" \
    'has "${g}" && [ "$(runs)" = "take " ] && want_free && grep -q "the slot is free after [0-9]*s — the take goes on" "${T}/out" && ! grep -q "load settled\|load stayed" "${T}/out"'
 fresh; g="$(stable code.txt two green)"; touch "${STUB}/runner.busy"; ci_job; GAPW=60 want_follow & fp=$!
-for _ in $(seq 1 50); do pgrep -f "tail --pid=[0-9]" >/dev/null && break; sleep 0.2; done   # past its exec, not the bash -c
-cp=""   # the cycle the holder watches — only one whose command line is THIS test's copy of follow.sh, never another's
-for p in $(pgrep -af "tail --pid=" | sed -nE 's/.*tail --pid=([0-9]+).*/\1/p'); do
-  tr '\0' ' ' < "/proc/${p}/cmdline" 2>/dev/null | grep -qF "${T}/tmp/dgo-follow" && { cp="${p}"; break; }
+cp=""   # the cycle the holder watches — only one whose command line is THIS test's copy of follow.sh, never another's: a
+# suite beside this one has a `tail --pid` too, and waiting for just any was over before this test's own had begun
+for _ in $(seq 1 150); do   # past its exec, not the bash -c
+  for p in $(pgrep -af "tail --pid=" | sed -nE 's/.*tail --pid=([0-9]+).*/\1/p'); do
+    tr '\0' ' ' < "/proc/${p}/cmdline" 2>/dev/null | grep -qF "${T}/tmp/dgo-follow" && { cp="${p}"; break 2; }
+  done; sleep 0.2
 done
 [ -n "${cp}" ] && kill -9 "${cp}" 2>/dev/null; wait "${fp}" 2>/dev/null; done_job
 ok "…the cycle killed while it waits (kill -9): the lock goes with it, nothing taken" '[ -n "${cp}" ] && want_free && ! has "${g}"'

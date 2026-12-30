@@ -16,7 +16,7 @@ world() {
     printf 'Node 0, zone    DMA32 %s\n' "${2:-0 0 0 0 0 0 0 0 0 0 0}"
     printf 'Node 0, zone   Normal %s\n' "$1"; } > "${T}/w/proc/buddyinfo"
   : > "${T}/w/proc/sys/vm/compact_memory"; : > "${T}/w/proc/sys/vm/drop_caches"
-  echo '93.184.216.49-microsoft-standard-WSL2' > "${T}/w/proc/sys/kernel/osrelease"
+  echo '93.184.216.54-microsoft-standard-WSL2' > "${T}/w/proc/sys/kernel/osrelease"
   echo 'always [madvise] never' > "${T}/w/sys/kernel/mm/transparent_hugepage/enabled"
   printf 'MemTotal:       %s kB\nMemFree:          437000 kB\n' "${MEMTOTAL_KB:-10188800}" > "${T}/w/proc/meminfo"
 }
@@ -185,6 +185,19 @@ winworld 500 60 900; winrun
 ok "under 1 GB of cache here: nothing to give back" '! wrote drop_caches'
 winworld 1200 60 3000; winrun env DGO_GUEST_WIN_LOW_MB=800
 ok "an office's own floor (800) still decides: 1.2 GB free is above it" '! wrote drop_caches'
+
+# 9c. THE HOST'S DRIVE BY THE MINUTE (DGO-4814): said once, then when it moved by 256 MB, with what the guest holds
+winworld 1600 60 100; mkdir -p "${T}/drv"
+printf '#!/bin/sh\ncase "$1 $2 $3" in "-c %%d /") echo 1 ;; "-c %%d "*) cat "%s/dev" ;; *"%%b %%f %%S"*) echo "3000 1000 1048576" ;; *) cat "%s/free" 2>/dev/null ;; esac\n' "${T}/drv" "${T}/drv" > "${T}/drv/stat"; echo 2 > "${T}/drv/dev"
+chmod +x "${T}/drv/stat"
+drive() { printf '%s 1048576\n' "$1" > "${T}/drv/free"; winrun env PATH="${T}/drv:${PATH}"; }
+drive 9000; ok "the drive's room is said at the first pass, with what the guest's disk holds" \
+  'grep -q "drive: 9000 MB free on the host.s drive; the guest.s disk holds 2000 MB" "${T}/out"'
+drive 8800; ok "…200 MB less: no line" '! grep -q "drive:" "${T}/out"'
+drive 8700; ok "…300 MB less than the last line: said, with what it was" 'grep -q "drive: 8700 MB free.*(was 9000)" "${T}/out"'
+echo 1 > "${T}/drv/dev"; drive 5000; ok "…a folder on the guest's own disk is not the host's drive: no line" '! grep -q "drive:" "${T}/out"'
+echo 2 > "${T}/drv/dev"; rm -f "${T}/drv/free"; winrun env PATH="${T}/drv:${PATH}"; rc=$?
+ok "…a drive that cannot be read: no line, and the pass ends well" '[ "${rc:-0}" = 0 ] && ! grep -q "drive:" "${T}/out"'
 
 # 10. install, as root would run it (id, systemctl and sysctl stood in for; every path made up): the guard on the
 #     distro's own disk, the office's copy named, the sysctl file, the unit and its timer — and the timer started.

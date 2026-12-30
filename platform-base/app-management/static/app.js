@@ -48,12 +48,17 @@ if (ASKED_APP) STATE.q = ASKED_APP;
 let askedShown = !ASKED_APP;
 // an office with nothing to run containers with (a phone): a package from an address or a file cannot be installed there
 const noMachine = () => STATE.apps.some((a) => a.lacks);
+/* …and `&do=move` asks at once where that app should move (the console's long press on its tile, DGO-4754): the same
+   question its «העבר» button asks, once — when both the list and the linked offices are known, for both decide it. */
+let askedMove = (() => { try { return !!ASKED_APP && new URLSearchParams(location.search).get("do") === "move"; } catch { return false; } })();
+// the app a link names: by its own id, or by its tile's (the console knows an app only by its tile)
+const askedApp = (apps) => apps.find((x) => x.id === ASKED_APP) || apps.find((x) => x.launch && x.launch.module === ASKED_APP);
 const askedOn = () => !!ASKED_APP && STATE.q === ASKED_APP;     // the link's filter is still what the screen shows
 function askedDone() {                                           // the person moved on: the link no longer decides
   askedShown = true;
   try {
     const u = new URL(location.href);
-    if (u.searchParams.has("app")) { u.searchParams.delete("app"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
+    if (u.searchParams.has("app")) { u.searchParams.delete("app"); u.searchParams.delete("do"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
   } catch { /* not ours */ }
 }
 
@@ -548,7 +553,7 @@ function remoteOf(m) {
   const r = m && m.remote;
   if (!r || typeof r !== "object") return null;
   const mk = (r.mark && typeof r.mark === "object") ? r.mark : null;
-  return { office: String(r.office || ""), label: said(r.label) || String(r.office || ""), off: r.ok === false,
+  return { office: String(r.office || ""), label: said(r.label) || String(r.office || ""), off: r.ok === false, herd: r.herd === true,
            hue: mk && mk.color ? String(mk.color) : "", animal: mk && mk.animal ? String(mk.animal) : "" };
 }
 
@@ -593,6 +598,7 @@ async function loadRemote() {
     }
   }
   REMOTE.offices = remoteOffices();
+  askMove();
 }
 
 /* The linked offices, from the two halves: every office the registry knows an app of, plus every
@@ -617,6 +623,7 @@ function remoteOffices() {
     const o = add(r.office);
     o.label = r.label || o.label;
     o.off = o.off || r.off;
+    o.herd = o.herd || r.herd;
     o.hue = o.hue || r.hue;
     o.animal = o.animal || r.animal;
     // `/a/<alias>/` is the module's own statement of the alias; the id is the fallback and is what
@@ -653,6 +660,18 @@ function remoteOffices() {
     .sort((a, b) => String(a.label).localeCompare(String(b.label), "he"));
 }
 
+/* May this screen change the apps of a LINKED office? Only where this office's changes are signed and the herd lets it
+   (`manages`, DGO-4811: the owner's phone) — anywhere else the linked office refuses, so nothing is offered. */
+const managesRemote = (o) => STATE.manages && placeable().some((x) => x.office === o.office);
+function remoteActs(o, a) {
+  const job = STATE.jobs.get(a.id);
+  const btn = (act, label, title) => `<button class="btn ghost" data-act="${act}" data-remote="${esc(a.id)}" title="${esc(title)}"${job ? " disabled" : ""}>${label}</button>`;
+  const more = !a.off && a.alias !== "app-management" && managesRemote(o) && placeable().length > 1
+    ? btn("installRemote", L("התקן בלשכה אחרת", "Install in another DGO"), L("עותק נוסף של היישום, בלשכה שתבחר", "Another copy of the app, in the DGO you choose"))
+      + btn("moveRemote", L("העבר", "Move"), L("העברת היישום והנתונים שלו ללשכה שתבחר", "Move the app and its data to the DGO you choose")) : "";
+  return (job ? progress(job) : "") + `<div class="acts">${btn("openRemote", L("פתח", "Open"), L("פתיחת היישום", "Open the app"))}${more}</div>`;
+}
+
 function remoteCard(o, a) {
   return `<article class="card is-remote${a.off ? " is-offline" : ""}"${officeHue(o)} data-remote="${esc(a.id)}">
     <div class="top">
@@ -665,7 +684,7 @@ function remoteCard(o, a) {
       <span class="badge b-rem"${officeHue(o)}><i class="dot"></i>${o.animal ? `<span class="office-animal">${icon(o.animal)}</span>` : ""}${L("לשכה", "DGO")} ${esc(o.label)}</span>
       ${a.off ? `<span class="badge b-off">${esc(o.label)} — ${L("אין חיבור כרגע", "no link right now")}</span>` : ""}
     </div>
-    <div class="acts"><button class="btn ghost" data-act="openRemote" data-remote="${esc(a.id)}">${L("פתח", "Open")}</button></div>
+    ${remoteActs(o, a)}
   </article>`;
 }
 
@@ -1142,8 +1161,23 @@ async function untilDone(base, verb, init, onStep) {
    is no second lifecycle here: installing on another office is the same call to the same API, sent
    through that door — and an office that does not give its app-management simply is not offered. */
 function placeable() {
-  return REMOTE.offices.filter((o) => !o.off && o.apps.some((x) =>
+  const can = REMOTE.offices.filter((o) => !o.off && o.apps.some((x) =>
     x.alias === "app-management" && x.tile && !x.off && !x.hidden));
+  // An office of a herd moves its apps among the herd's own machines: a client's office gives its app-management too,
+  // so the company can care for it, and an app of the company's — with its data — is not to be placed there (DGO-4754).
+  return REMOTE.offices.some((o) => o.herd) ? can.filter((o) => o.herd) : can;
+}
+/* The question a link asked (`&do=move`), or in one line why it is not asked. */
+function askMove() {
+  if (!askedMove || !STATE.loaded || !REMOTE.at) return;      // a registry that did not answer is asked again (loadRemote)
+  askedMove = false;
+  const a = askedApp(STATE.apps);
+  const no = !a || !a.installed ? L("היישום הזה לא מותקן בלשכה הזאת.", "This app is not installed in this DGO.")
+    : a.core ? L(`${a.name} הוא חלק מכל לשכה, ולכן לא עובר למחשב אחר.`, `${appName(a)} is part of every DGO, so it does not move to another computer.`)
+    : a.lacks || copyOf(a) || a.archived ? L(`${a.name} לא עובר למחשב אחר במצבו הנוכחי.`, `${appName(a)} cannot move to another computer as it is now.`)
+    : !placeable().length ? L("אין כרגע מחשב מקושר שאפשר להעביר אליו יישומים.", "No linked computer can take apps right now.") : "";
+  if (no) binaTell(no, "warn");
+  else act(a.id, "move");
 }
 const officeApi = (o, id) => `/a/app-management.${o.office}/api/apps/${encodeURIComponent(id)}`;
 
@@ -1219,6 +1253,77 @@ function whereSheet({ a, title, body, here, verb }) {
       if (on) room(o.office, officeApi(o, a.id));
     });
   });
+}
+
+/* A second copy of an app the herd runs elsewhere starts empty, so the person is asked — the office that would run it
+   refuses until it is told so (409 with `herd`, DGO-579). `at` is where the copy would run. */
+const askSecond = (name, there, at) => binaAsk({
+  title: L(`להפעיל עותק נוסף של ${name}?`, `Start another copy of ${name}?`),
+  body: L(`${name} כבר פועל ב${there}.\nהעותק הנוסף מתחיל ריק: בלי הנתונים ובלי הכניסות שיש שם. כדי לקחת אותם, בוחרים «העבר».`,
+    `${name} already runs on ${there}.\nThe other copy starts empty: without the data and the sign-ins it has there. To take them along, choose «Move».`),
+  facts: [[L("פועל ב", "Runs on"), there], [L("העותק הנוסף", "The other copy"), at]],
+  ok: L("התקן עותק נוסף", "Install another copy") });
+
+/* An app of a linked office, installed on ANOTHER linked office or moved there with its data (DGO-4811; the owner, msg
+   9551: from the phone, every app on every DGO of the herd). An install is asked of the office that will run it; a
+   move of the office that holds the app — the same calls those offices' own screens make. */
+async function actRemote(rid, action) {
+  const o = REMOTE.offices.find((x) => x.apps.some((y) => y.id === rid));
+  const a = o && o.apps.find((y) => y.id === rid);
+  if (!a || STATE.jobs.has(rid)) return;
+  const id = a.alias, moving = action === "move";
+  let theirs = null;
+  try {
+    const r = await fetch(`/a/app-management.${o.office}/api/apps`, { cache: "no-store" });
+    if (!r.ok) throw new Error(binaSaid(r.status));
+    theirs = ((await r.json()).apps || []).find((x) => x.id === id);
+  } catch (e) { return binaTell(L(`${o.label} לא ענתה: ${e.message}`, `${o.label} did not answer: ${e.message}`), "bad", 9000); }
+  if (!theirs || theirs.instance_of || copyOf(theirs)) return binaTell(L(`${a.name} הוא מופע נוסף ב${o.label}. מוסיפים מופע במסך היישומים של הלשכה שתריץ אותו.`, `${a.name} is another instance in ${o.label}. An instance is added on the apps screen of the DGO that will run it.`), "warn");
+  if (theirs.core) return binaTell(L(`${a.name} הוא חלק מכל לשכה, ולכן אין מה להתקין או להעביר.`, `${a.name} is part of every DGO, so there is nothing to install or move.`), "warn");
+  const app = Object.assign({}, theirs, { name: a.name, installed: false, enabled: false });
+  const asleep = theirs.total > 0 ? theirs.running !== theirs.total : !theirs.enabled;
+  const where = await whereSheet({ a: app, here: false, verb: moving ? L("העבר", "Move") : L("התקן", "Install"),
+    title: moving ? L(`לאן להעביר את ${a.name}?`, `Where should ${a.name} move?`) : L(`איפה להתקין את ${a.name}?`, `Where should ${a.name} be installed?`),
+    body: moving ? L(`היישום יותקן בלשכה שתבחר, <b>הנתונים שלו יועברו אליה</b> וייבדקו שם, ורק אז הוא יכובה ב${esc(o.label)}. הנתונים שם נשמרים.${asleep ? ` היישום אינו פועל כרגע, ולכן <b>יודלק לזמן קריאת הנתונים</b>.` : ""}`,
+      `The app is installed in the DGO you choose, <b>its data is moved there</b> and checked there, and only then is it switched off in ${esc(o.label)}. The data there is kept.${asleep ? " The app is not running now, so it <b>is switched on for the time the data is read</b>." : ""}`)
+      : L("היישום יותקן ויופעל בלשכה שתבחר, וייפתח מכאן כמו כל יישום אחר.", "The app is installed and started in the DGO you choose, and opens from here like any other app.") });
+  if (!where) return;
+  if (!moving && !await bringsSheet(app, where, "install")) return;
+  const job = { action, following: true, steps: STEPS[action].map((s, i) => ({ ...s, state: i === 0 ? "active" : "" })) };
+  if (moving) job.steps[1].label = L(`מכבה ב${o.label}`, `Switching off in ${o.label}`);
+  const ask = (body) => untilDone(officeApi(moving ? o : where, id), moving ? "move" : "enable", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }, (step) => {
+    if (step === "automations" || step === "off") { job.steps[0].state = "done"; job.steps[1].state = "active"; }
+    else job.steps[0].label = BRINGUP_HE[step] || job.steps[0].label;
+    render();
+  });
+  STATE.jobs.set(rid, job); render();
+  let done = false;
+  try {
+    let r = await ask(moving ? { to: where.office, wake: asleep } : {});
+    let d = await r.json().catch(() => ({}));
+    if (r.status === 409 && d.herd) {
+      if (!await askSecond(a.name, d.herd.label || d.herd.home, where.label)) return;
+      r = await ask({ anyway: true });
+      d = await r.json().catch(() => ({}));
+    }
+    if (r.status === 403) throw new Error(L(`${(moving ? o : where).label} לא מרשה ללשכה הזאת לנהל בה יישומים`, `${(moving ? o : where).label} does not let this DGO manage its apps`));
+    if (!r.ok) throw new Error(d.error || (d.create_errors || [])[0] || binaSaid(r.status));
+    job.steps.forEach((s) => { s.state = "done"; });
+    done = true;
+    binaTell(moving ? L(`${a.name} עבר ל${where.label}. הנתונים ב${o.label} נשמרו.`, `${a.name} moved to ${where.label}. The data in ${o.label} is kept.`)
+      : L(`${a.name} הותקן ב${where.label}`, `${a.name} was installed in ${where.label}`), "ok");
+  } catch (e) {
+    job.steps.forEach((s) => { if (s.state === "active") s.state = "fail"; });
+    binaTell(L(`הפעולה על ${a.name} נכשלה: ${e.message}`, `The action on ${a.name} failed: ${e.message}`), "bad", 9000);
+  } finally {
+    render();
+    setTimeout(() => {
+      STATE.jobs.delete(rid);
+      if (done) { notifyModulesChanged(); REMOTE.at = 0; REMOTE.linkAt = 0; loadRemote().then(render).catch(() => {}); } else render();
+    }, done ? 1500 : 300);
+  }
 }
 
 /* What a capability an app can REQUIRE gives, in words (DGO-3057): the store says why an app comes along with another
@@ -1474,8 +1579,8 @@ async function act(id, action) {
   const body = action === "uninstall" ? { purge: a.on_uninstall === "purge" }
     : action === "move" ? { to: where.office, wake: asleep } : anyway ? { anyway: true } : {};
   try {
-    const r = await untilDone(base, path, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    const ask = (said) => untilDone(base, path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(said),
     }, (step) => {
       // the job names the step it is at, so the card says THAT rather than guessing from counts
       job.following = true;
@@ -1484,7 +1589,12 @@ async function act(id, action) {
       else first.label = BRINGUP_HE[step] || first.label;
       render();
     });
-    const d = await r.json().catch(() => ({}));
+    let r = await ask(body), d = await r.json().catch(() => ({}));
+    if (r.status === 409 && d.herd && where && !anyway) {        // the office it lands on asks before a second copy
+      if (!await askSecond(appName(a), d.herd.label || d.herd.home, where.label)) return;
+      r = await ask({ anyway: true });
+      d = await r.json().catch(() => ({}));
+    }
     // An app another enabled app REQUIRES (drive needs the object store) is not taken from under
     // it: the office refuses to archive, remove or move it, and a switch-off leaves it running.
     // Said here in the owner's words, with the apps' names — not the engine's sentence.
@@ -1821,15 +1931,16 @@ async function load() {
   if (!r.ok || !Array.isArray(d.apps)) {
     return loadFailed(d.message || d.error ? String(d.message || d.error).slice(0, 160) : binaSaid(r.status));
   }
-  STATE.apps = d.apps; STATE.counts = d.counts || {}; STATE.project = d.project || "";
+  STATE.apps = d.apps; STATE.counts = d.counts || {}; STATE.project = d.project || ""; STATE.manages = d.manages === true;
   STATE.loadError = null;
   STATE.loaded = true;
   if (!askedShown) {                      // the app a link named: its section, once (ASKED_APP above)
-    const a = STATE.apps.find((x) => x.id === ASKED_APP);
-    if (a) STATE.tab = bucket(a);
+    const a = askedApp(STATE.apps);
+    if (a) { STATE.tab = bucket(a); if (askedOn()) STATE.q = a.id; }
     askedDone();
   }
   render();
+  askMove();
   // the copies' facts never hold the list back: drawn when they come (the office computes them in the background)
   loadInstances().then(render).catch(() => {});
 }
@@ -1863,6 +1974,8 @@ document.addEventListener("click", (e) => {
     if (t.dataset.act === "close") return closeDetail();
     if (t.dataset.act === "connect") return window.open("/a/dgo-extend/connect", "_blank", "noopener");
     if (t.dataset.act === "openRemote") return openRemote(t.dataset.remote);
+    if (t.dataset.act === "installRemote") return actRemote(t.dataset.remote, "install");
+    if (t.dataset.act === "moveRemote") return actRemote(t.dataset.remote, "move");
     if (t.dataset.act === "tpl") return installTemplate(t.dataset.id);
     return act(t.dataset.id, t.dataset.act);
   }

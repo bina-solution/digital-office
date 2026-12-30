@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: this app's own tests: the rules, and the whole way on two real Chromiums (about a minute):  ./dgo dgo-browser test
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # cn, say, colors
+C="$(cn dgo-browser)"
+[ -n "${C}" ] || { say "${cy}dgo-browser is not running here${c0}"; exit 1; }
+docker exec -u 1000 -e HOME=/home/browser "${C}" node --test test/rules.test.mjs && docker exec -u 1000 -e HOME=/home/browser "${C}" node test/e2e.mjs && docker exec -u 1000 -e HOME=/home/browser "${C}" node test/film.mjs

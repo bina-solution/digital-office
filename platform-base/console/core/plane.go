@@ -96,11 +96,44 @@ func (s *Server) doorOf(r *http.Request) (string, http.Handler) {
 	}
 	id, _, ok := strings.Cut(rest, "/")
 	h := s.doors[id]
+	if h == nil && s.linkedPlane(id, rest) {
+		if h = s.linked(id); h != nil {
+			h = dataOnly(h)
+		}
+	}
 	if !ok || h == nil || !ownSpelling(r, "/a/"+id+"/") {
 		return "", nil
 	}
 	return id, h
 }
+
+// linkedPlane is a request for the API of a linked office's app-management. Its API alone: a page of another office
+// served here would run on this console's own origin.
+func (s *Server) linkedPlane(id, rest string) bool {
+	return s.linked != nil && strings.HasPrefix(id, "app-management.") && strings.HasPrefix(rest, id+"/api/")
+}
+
+// dataOnly is another office's answer on this console's origin: read by the screen that asked, never a page here — it is
+// not guessed to be one, and opened by itself it runs nothing.
+func dataOnly(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(&data{ResponseWriter: w}, r) })
+}
+
+type data struct{ http.ResponseWriter }
+
+func (d *data) WriteHeader(code int) {
+	d.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	d.Header().Set("X-Content-Type-Options", "nosniff")
+	d.ResponseWriter.WriteHeader(code)
+}
+
+func (d *data) Write(b []byte) (int, error) {
+	d.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	d.Header().Set("X-Content-Type-Options", "nosniff")
+	return d.ResponseWriter.Write(b)
+}
+
+func (d *data) Unwrap() http.ResponseWriter { return d.ResponseWriter }
 
 // throughDoor hands r to an app answered in this process (doorOf), as newPlane hands one to the control plane.
 func throughDoor(id string, h http.Handler, w http.ResponseWriter, r *http.Request) {

@@ -38,6 +38,7 @@ MAIL_URL = os.environ.get("MAIL_URL", "http://mailapi:8970").rstrip("/")
 MAIL_CONNECTION = os.environ.get("DOMAIN_INTERNIC_MAIL_CONNECTION", "").strip()
 LIVE_VIEW = "/a/browser42/"
 _BUSY = threading.Lock()
+_FORM = {"sent": False}          # did THIS sign-in press the portal's button (under _BUSY); answered as `form_sent`
 
 # ── the form, found by what its fields MEAN (the portal renders its password as a plain textbox with a
 # Hebrew placeholder: browser_session.state's docstring). These expressions hold no secret. ─────────────
@@ -261,17 +262,24 @@ def mail_code(since: float, wait: int = 120) -> str | None:
     return None
 
 
-def sign_in(endpoint: str | None = None) -> dict:
-    """One sign-in at a time (`_BUSY`), and while it runs nothing else of this app drives the shared tab
+def sign_in(endpoint: str | None = None, before_form=None) -> dict:
+    """`before_form` is called right before the form is sent; if it raises, nothing is sent (a caller that tries
+    again by itself writes down there that an attempt is spent, so a container that dies now cannot forget it).
+    One sign-in at a time (`_BUSY`), and while it runs nothing else of this app drives the shared tab
     (`bs.driving()`, the lock every panel read and write already takes): a state read between the fill and
     the submit reloads the page (the second reader)."""
     if not _BUSY.acquire(blocking=False):
-        return {"ok": False, "state": "busy", "reason": "a sign-in is already running — one at a time"}
+        return {"ok": False, "state": "busy", "reason": "a sign-in is already running — one at a time",
+                "form_sent": False}
+    _FORM["sent"] = False
     try:
-        with bs.driving():
-            return _sign_in(endpoint)
-    except bs.SessionError as e:
-        return {"ok": False, "state": e.state, "reason": e.message}
+        try:
+            with bs.driving():
+                res = _sign_in(endpoint, before_form)
+        except bs.SessionError as e:
+            res = {"ok": False, "state": e.state, "reason": e.message, "detail": e.detail}
+        # said in every answer: a caller that tries again by itself must know an attempt was spent (DGO-4746)
+        return {**res, "form_sent": _FORM["sent"]}
     finally:
         _BUSY.release()
 
@@ -280,7 +288,7 @@ def busy() -> bool:
     return _BUSY.locked()
 
 
-def _sign_in(endpoint: str | None) -> dict:
+def _sign_in(endpoint: str | None, before_form=None) -> dict:
     s = portal.SCRIPTS[PORTAL]
     origin = s["origin"]
     started = time.time()
@@ -339,7 +347,10 @@ def _sign_in(endpoint: str | None) -> dict:
                             "the office browser's password store has no login for the portal yet — the row is "
                             "mirrored into it at every browser start and by `./dgo b42 logins sync`",
                             how="./dgo b42 logins sync")
+        if before_form:
+            before_form()
         submitted_at = time.time()
+        _FORM["sent"] = True     # before the click, not after: a click whose answer was lost may have arrived
         sent = _submit(sess, SUBMIT_LOGIN_JS, origin)
         if sent not in ("clicked", "submitted"):
             raise LoginStop("login_selector_missing" if sent != "wrong_page" else "wrong_page",

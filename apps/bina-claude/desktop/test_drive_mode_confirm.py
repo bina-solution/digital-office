@@ -164,6 +164,36 @@ class LateDialog(unittest.TestCase):
         self.assertEqual(f.keys, [])
 
 
+class EscapeOnlyOnTheNewPage(unittest.TestCase):
+    """Escape on a session's page stops its turn, which reads there as the owner's own stop (DGO-3796)."""
+    def tearDown(self):
+        restore()
+        drive.busy_elsewhere = self.busy
+
+    def setUp(self):
+        self.busy = drive.busy_elsewhere
+
+    def pressed_on(self, page, busy=None):
+        f = Fake(None)
+        install(f)
+        drive.click_composer = drive.menu_keys = lambda *a: None
+        drive.selection = lambda: ""
+        drive.shown_session, drive.busy_elsewhere = lambda: page, lambda sid: busy
+        return drive.mode_first({"mode": "plan"}, "x"), f.keys
+
+    def test_a_sessions_page_is_never_escaped(self):
+        why, keys = self.pressed_on("local_working", "local_working")
+        self.assertIn("not the New page", why)
+        self.assertEqual(keys, [])
+
+    def test_a_page_not_known_while_a_turn_runs_is_not_escaped(self):
+        self.assertEqual(self.pressed_on(None, "local_working"), (None, []))
+
+    def test_the_new_page_is(self):
+        self.assertEqual(self.pressed_on("null", "local_working"), (None, ["Escape"]))
+        self.assertEqual(self.pressed_on(None), (None, ["Escape"]))
+
+
 def answer(call):
     buf = io.StringIO()
     with redirect_stdout(buf):

@@ -135,8 +135,11 @@ def main() -> int:
                 check(False, f"{m['id']}: a runnable model is pinned to a revision")
             if m["id"] not in E and m.get("builtin") not in E:
                 check(False, f"{m['id']}: a runnable entry is an engine")
-            if rt["kind"] != "faster-whisper" and not m.get("builtin") and not (rt.get("ctor") and rt.get("files")):
+            if rt["kind"].startswith("sherpa") and not m.get("builtin") and not (rt.get("ctor") and rt.get("files")):
                 check(False, f"{m['id']}: a sherpa model names its constructor and files")
+            if rt["kind"] == "tinyasr" and not (rt.get("pack") and set(rt.get("files") or {}) == {"model", "vad"}
+                                                and set(rt["files"].values()) == set(rt.get("allow_patterns") or [])):
+                check(False, f"{m['id']}: a TinyASR pack names its folder and its two files, and fetches only them")
         else:
             if m["id"] in E:
                 check(False, f"{m['id']}: a research entry is not an engine")
@@ -205,7 +208,7 @@ def main() -> int:
         for role, mid, why in (("he", "parakeet-ultra", "a model for a language it does not hear"),
                                ("en", "ivrit", "a built-in Hebrew model for English"),
                                ("live_he", "ivrit-large-v3", "a non-streaming model for live"),
-                               ("he", "telegram-tinyasr-he", "a research entry"),
+                               ("he", "kroko-he", "a research entry"),
                                ("he", "no-such-model", "an unknown model"),
                                ("xx", "ivrit", "an unknown role")):
             try:
@@ -235,7 +238,7 @@ def main() -> int:
         v = catalog.view()
         row = {m["id"]: m for m in v["models"]}
         check(row["parakeet-ultra"]["roles"] == ["en"] and row["parakeet-ultra"]["on_disk"], "the screen sees the choice")
-        check(row["telegram-tinyasr-he"]["runnable"] is False and "runtime" not in row["telegram-tinyasr-he"],
+        check(row["kroko-he"]["runnable"] is False and "runtime" not in row["kroko-he"],
               "the screen sees a research entry as not runnable")
     finally:
         eng.Engine.ensure_model = orig_ensure

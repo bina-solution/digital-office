@@ -18,9 +18,9 @@ const fn = (name) => new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n
 const line = (name) => new RegExp(`(?:const|let) ${name} = [^\\n]*\\n`).exec(src)?.[0];
 const cls = (name) => new RegExp(`class ${name} [\\s\\S]*?\\n}\\n`).exec(src)?.[0];
 const FNS = ["lockHolderGone", "takeOverGoneLock", "takeHarnessLock", "releaseHarnessLock", "harnessDefault",
-  "putDefaultBack", "guardDefault", "selectSessionModel", "selectSessionModelSoon", "selectOne", "levelOfDefault", "levelAtStart"];
+  "putDefaultBack", "guardDefault", "namesModel", "inModelTurn", "selectSessionModel", "selectSessionModelSoon", "selectOne", "levelOfDefault", "levelAtStart"];
 const LINES = ["OFFICE", "sleep", "HARNESS_LOCK", "MODEL_HOLD_MS", "LOCK_WAIT_MS", "LATE_SAVE_MS", "ASKED_SAVE_MS", "GUARD_MS",
-  "modelTurn", "turnsOf"];
+  "modelTurn", "modelLine", "modelWatch", "turnsOf"];
 for (const n of FNS) if (!fn(n)) { console.error(`FAIL could not find ${n} in server.mjs`); process.exit(1); }
 for (const n of LINES) if (!line(n)) { console.error(`FAIL could not find ${n} in server.mjs`); process.exit(1); }
 if (!cls("Fail")) { console.error("FAIL could not find class Fail in server.mjs"); process.exit(1); }
@@ -214,7 +214,7 @@ try {
   await h.settled();
   check([r.default, (r.office_default || {}).model, h.def, h.archived], ["restored", "deepseek-flash", DS, ["session-back-1"]],
     "a save that came after the hold → put back as well");
-  const behindIt = () => ask(fakeHarness({ def: GLM }), {}, "session-after");   // waits for the turn before it, watch and all
+  const behindIt = () => idle();                  // the turn before it, its watch and all, is over
   // …and when no session can be opened to put it back on, said as it is, never «kept»
   h = fakeHarness({ startMs: HOLD - 100, createFails: 99 });
   r = await ask(h, {});
@@ -310,6 +310,46 @@ try {
   await h.settled();
   check([a.default, b.default, h.def, h.saved], ["kept", "kept", DS, []], "two overlapping selections → both kept, the office's default never moved");
 
+  // …and the second does not wait the first one's watch out (DGO-4632): its hold and its read, and it goes on
+  await idle();
+  h = fakeHarness();
+  await Promise.all(["a", "b", "c", "d"].map((x, i) => ask(h, { provider: "glm-coding", model: `glm-${i}` }, `session-${x}`)));
+  const lastAnswer = Date.now(), gaps = h.at.slice(1).map((t1, i) => t1 - h.at[i]);
+  check([gaps.length >= 3, gaps.every((g) => g < HOLD + GUARD), h.at[1] - h.at[0] >= HOLD], [true, true, true], `four conversations' models at once → each waits a hold, and no watch (${gaps.join(", ")} ms)`);
+  await idle(); await h.settled();
+  check([h.def, Date.now() - lastAnswer >= GUARD - 100], [DS, true], "…the default is where it was, and it is watched whole behind the last of them");
+
+  // what the first one's watch still waited for goes to the second: the first's save lands somewhere in the second's turn
+  for (const [ms, where] of [[HOLD + LATE + HOLD + 100, "as the second lets go"], [2 * (HOLD + LATE) + 500, "behind the second's answer"]]) {
+    h = fakeHarness({ startMs: ms });
+    const [w1] = await Promise.all([ask(h, {}, "session-a"), ask(h, { provider: "glm-coding", model: "glm-5.3" }, "session-b")]);
+    await idle(); await h.settled();
+    check([w1.default, h.saved[0], h.def, h.archived], ["kept", "glm/glm-5.4", DS, ["session-back-1"]], `a save of the first that lands ${where} → the default put back`);
+  }
+  // …also when the catalog could not be read before the second's selection: what the first knew is what is put back
+  h = fakeHarness({ startMs: HOLD + LATE + HOLD + 100 });
+  const blind = async (m, a, ms) => {
+    if (m === "session/selectModel" && a.request.sessionId === "session-b") h.catalog = true;
+    const v = await h.call(m, a, ms);
+    if (m === "session/modelCatalog" && h.selected.length === 1 && h.answered) h.catalog = false;
+    return v;
+  };
+  const first = selectSessionModel(blind, "session-a", { ...GLM }).then((v) => { h.answered = true; return v; });
+  await Promise.all([first, selectSessionModel(blind, "session-b", { provider: "glm-coding", model: "glm-5.3" })]);
+  h.catalog = true; await idle(); await h.settled();
+  check([h.saved[0], h.def], ["glm/glm-5.4", DS], "…and when the catalog did not answer before the second");
+  // …also when the second was refused
+  h = fakeHarness({ startMs: HOLD + LATE + HOLD + 200 });
+  const refusing = async (m, a, ms) => { if (m === "session/selectModel" && a.request.sessionId === "session-b") throw new Error("404 no such session"); return h.call(m, a, ms); };
+  const pair = await Promise.all([selectSessionModel(refusing, "session-a", { ...GLM }), caught(selectSessionModel(refusing, "session-b", { provider: "glm-coding", model: "glm-5.3" }))]);
+  await idle(); await h.settled();
+  check([pair[0].default, pair[1]?.message, h.saved[0], h.def], ["kept", "404 no such session", "glm/glm-5.4", DS], "…and when the second was refused");
+  // the office's own model does wait the watch out: a late save would undo it
+  h = fakeHarness({ startMs: HOLD + LATE + 300 });
+  const [, chosen] = await Promise.all([ask(h, {}, "session-a"), ask(h, { provider: "google-gemini", model: "gemini-3-pro", default: true }, "session-b")]);
+  await idle(); await h.settled();
+  check([chosen.default, h.def.model, h.archived], ["changed", "gemini-3-pro", ["session-back-1"]], "a choice of the office's default waits for the watch before it, and stands");
+
   // the catalog does not answer → unknown, never «kept» for what was not read
   h = fakeHarness({ catalog: false });
   r = await ask(h, {});
@@ -335,7 +375,7 @@ try {
   // the screen's answer is gone by the time a late save lands: the door puts the default back all the same
   h = fakeHarness({ startMs: HOLD - 100 });
   r = await selectSessionModelSoon(h.call, "session-s", { ...GLM });
-  await ask(fakeHarness({ def: GLM }), {}, "session-after");   // waits for it, behind
+  await idle();                                   // waits for it, behind
   await h.settled();
   check([r, h.def, h.archived], [null, DS, ["session-back-1"]], "the screen's selection whose save came late → put back behind the answer");
   await ask(fakeHarness({ def: GLM }), {});          // waits for the refused one's hold, behind

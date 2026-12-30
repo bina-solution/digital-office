@@ -100,6 +100,9 @@ class Who(unittest.TestCase):
         self.assertEqual(call("GET", "/api/events")[0], 401)
         self.assertEqual(call("GET", "/api/events", cookie="staff")[0], 403)
         self.assertEqual(call("POST", "/api/event", {"title": "x", "start": "2027-01-01T10:00"}, cookie="staff")[0], 403)
+        for who in ({"cookie": "staff"}, {"token": "tok-test"}):       # an account's calendar is an admin's to connect
+            self.assertEqual(call("POST", "/api/accounts", {"url": "https://example.com/x.ics"}, **who)[0], 403)
+        self.assertEqual(call("POST", "/api/accounts", {"url": "http://connections:8990/x"}, cookie="admin")[0], 400)
         self.assertEqual(admin("GET", "/api/events")[0], 200)
         self.assertEqual(admin("POST", "/api/event", {"title": "x", "start": "2027-01-01T10:00"}, site="same-site")[0], 403)
         self.assertEqual(admin("POST", "/api/event", {"title": "x"}, ctype="text/plain")[0], 400)

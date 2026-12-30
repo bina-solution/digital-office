@@ -19,7 +19,7 @@ if ! [[ "${name}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$ ]]; then
   echo "[forward-auth] not a sign-in name: ${name}" >&2
   exit 2
 fi
-out="$("${REPO_ROOT}/scripts/dc" run --rm --no-deps -T forward-auth -second-reset "${name}" 2>&1 | tr -d '\r' | tail -n 1 || true)"
+out="$("${REPO_ROOT}/platform-base/forward-auth/ask.sh" -second-reset "${name}" 2>&1 | tr -d '\r' | tail -n 1 || true)"
 case "${out}" in
   reset) echo "[forward-auth] ${name}: the second step is forgotten — it enrols again at its next sign-in" ;;
   none) echo "[forward-auth] ${name} has no second step to forget" ;;

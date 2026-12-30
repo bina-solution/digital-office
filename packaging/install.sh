@@ -12,6 +12,8 @@
 # installs it: DGO_OWNER_EMAIL, DGO_MANAGER_EMAIL (a comma-separated list) and/or DGO_OWNER_TELEGRAM go into .env, the
 # first-run link is sent to them by the office itself once it is up (platform-base/forward-auth/hooks/owner-link), and
 # this terminal hears only «sent to o...@example.com».
+#   What was asked for the office is kept with it (DGO-3804): DGO_SETUP_APPS="mail,drive" — app ids, or a business
+# template's id — and the setup wizard its link opens has them ticked already; whoever opens it can change each one.
 #
 # It runs exactly the public README's steps and nothing else:
 #   git clone → (Linux) ./debian-install.sh → (Linux, named) BUSINESS_NAME in .env → ./dgo run.
@@ -31,12 +33,12 @@ REPO="https://github.com/bina-solution/digital-office"
 say()  { printf '\033[1m[dgo]\033[0m %s\n' "$*"; }
 stop() { printf '\033[1m[dgo]\033[0m %s\n' "$*" >&2; exit 1; }
 
-# remember_owner — the owner named at install, kept in .env for every run after this one (a no-op before .env exists:
+# remember_owner — the owner named at install and what was asked, kept in .env for every run after this one (a no-op before .env exists:
 # the run that makes it has them from this environment)
 remember_owner() {
   local k v rc
   [ -f .env ] || return 0
-  for k in DGO_OWNER_EMAIL DGO_MANAGER_EMAIL DGO_OWNER_TELEGRAM; do
+  for k in DGO_OWNER_EMAIL DGO_MANAGER_EMAIL DGO_OWNER_TELEGRAM DGO_SETUP_APPS; do
     v="${!k:-}"
     [ -n "$v" ] || continue
     # a copy with .env's own mode, then one rename: a reader never sees a half-written .env
@@ -88,8 +90,12 @@ main() {
     || stop "DGO_MANAGER_EMAIL: an email address, or several joined by commas"
   [ -z "${DGO_OWNER_TELEGRAM:-}" ] || [[ "$DGO_OWNER_TELEGRAM" =~ ^-?[0-9]{3,20}$ ]] \
     || stop "DGO_OWNER_TELEGRAM: a Telegram chat id (a number)"
+  [ -z "${DGO_SETUP_APPS:-}" ] || [[ "$DGO_SETUP_APPS" =~ ^[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*$ ]] \
+    || stop "DGO_SETUP_APPS: app ids or template ids joined by commas (mail,drive)"
   # …and the same names on a command this script tells a person to run later, where no .env holds them yet
   local owner_env="${DGO_OWNER_EMAIL:+DGO_OWNER_EMAIL=$DGO_OWNER_EMAIL }${DGO_MANAGER_EMAIL:+DGO_MANAGER_EMAIL=$DGO_MANAGER_EMAIL }${DGO_OWNER_TELEGRAM:+DGO_OWNER_TELEGRAM=$DGO_OWNER_TELEGRAM }"
+  local name run_as=()
+  local asked_env="${DGO_SETUP_APPS:+DGO_SETUP_APPS=$DGO_SETUP_APPS }"
 
   if [ -d "$dir/.git" ]; then
     say "using the checkout already in $dir"
@@ -120,27 +126,38 @@ main() {
       if [ -f .env ] && grep -q '^BUSINESS_NAME=..*' .env \
          && [ "$(grep -m1 '^BUSINESS_NAME=' .env)" = "$(grep -m1 '^BUSINESS_NAME=' .env.ex)" ]; then
         say "this version of DGO has no local office yet, and .env holds the template's own name."
-        say "write your business's name on the BUSINESS_NAME line of $dir/.env, then run:  cd $dir && ${owner_env}${cli} run"
+        say "write your business's name on the BUSINESS_NAME line of $dir/.env, then run:  cd $dir && ${owner_env}${asked_env}${cli} run"
         exit 0
       fi
     fi
     if ! id -nG | grep -qw docker && getent group docker | grep -qw "$(id -un)"; then
       remember_owner
-      say "you were added to the 'docker' group: log out and back in, then run:  cd $dir && ${owner_env}${cli} run"
-      exit 0
+      # this shell is from before the docker group, and a new login is a second visit to the server: root's runuser reads
+      # the same person's groups anew, so one command ends with the setup link (DGO-3804). Only the names this script
+      # documents go along: sudo writes its command line to the system's log
+      if sudo runuser -u "$(id -un)" -- id -nG 2>/dev/null | grep -qw docker; then
+        run_as=(sudo runuser -u "$(id -un)" -- env "HOME=$HOME" "PATH=$PATH")
+        for name in DGO_OWNER_EMAIL DGO_MANAGER_EMAIL DGO_OWNER_TELEGRAM DGO_SETUP_APPS DGO_FULL; do
+          [ -z "${!name:-}" ] || run_as+=("$name=${!name}")
+        done
+      else
+        say "you were added to the 'docker' group: log out and back in, then run:  cd $dir && ${owner_env}${asked_env}${cli} run"
+        exit 0
+      fi
     fi
   fi
 
-  say "bringing the office up (the first run builds images: 10–15 minutes on a small machine)"
+  say "bringing the office up (the core first; the setup link offers the rest)"
   remember_owner
   local rc=0
-  "${cli}" run || rc=$?
+  # (an empty array under `set -u` stops bash 4.3 and macOS's 3.2: spelled so)
+  ${run_as[@]+"${run_as[@]}"} "${cli}" run || rc=$?
   remember_owner                  # kept for the next run whether or not this one finished
   [ "$rc" = 0 ] || exit "$rc"
   if [ -n "${owner_env}" ]; then
     say "done. Where the first-admin link went is in the output above: «sent to …», or the link itself where it could not be sent."
   else
-    say "done. The first-admin link is in the output above (a line with /setup?code=): open it yourself, and share it with no one."
+    say "done. The first-admin link is in the output above (a line with /setup?code=): whoever opens it becomes this DGO's owner and finishes the setup, so open it yourself or send it only to the person it is for."
   fi
   # The console's address is the office's own, as its .env declares it after the first run — never written here
   # (G95: a link a person is given is not built by hand; a stranger's office has no hub to build one on).

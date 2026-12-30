@@ -90,7 +90,7 @@ services:
     # it: a front with it intercepts acme-tls/1 itself and its neighbour's challenge never arrives (measured:
     # TLSV1_UNRECOGNIZED_NAME). false is the resolver as before (Examplen's edge with it: the same routers, no new error)
     - --certificatesresolvers.myresolver.acme.tlschallenge=${EDGE_ACME_TLSALPN:-false}
-    - --certificatesresolvers.myresolver.acme.email=${TRAEFIK_ACME_EMAIL:-person91.x@example.com}
+    - --certificatesresolvers.myresolver.acme.email=${TRAEFIK_ACME_EMAIL:-person156.x@example.com}
     - --certificatesresolvers.myresolver.acme.storage=/etc/traefik/acme.json
     # ONE CERTIFICATE FOR THE WHOLE OFFICE (DGO-2614). `myresolver` orders a certificate per app address over HTTP-01,
     # so Let's Encrypt must reach port 80 from abroad — which an office closed to abroad never lets in (Exampleu,
@@ -101,7 +101,7 @@ services:
     # `myresolver` orders nothing for a name it covers, so a new app's address is served the moment it appears.
     - --certificatesresolvers.wild.acme.dnschallenge=true
     - --certificatesresolvers.wild.acme.dnschallenge.provider=httpreq
-    - --certificatesresolvers.wild.acme.email=${TRAEFIK_ACME_EMAIL:-person91.x@example.com}
+    - --certificatesresolvers.wild.acme.email=${TRAEFIK_ACME_EMAIL:-person156.x@example.com}
     - --certificatesresolvers.wild.acme.storage=/etc/traefik/acme.json
     - --providers.docker.exposedbydefault=false
     # TWO OFFICES ON ONE SERVER (DGO-3588). The edge reads the whole docker daemon, so beside a second office it would
@@ -131,6 +131,10 @@ services:
     - --providers.file.directory=/etc/traefik/
     - --log.level=INFO
     - --accesslog=true
+    # WHAT A VISITOR LOOKS WITH: traefik drops every header from its log unless it is named here, so the security app read
+    # «-» for everybody and a telephone could not be told from a robot (DGO-4672, msg 9509). The log is the machine's own; the
+    # app keeps only the browser's family («Chrome Android»), never the string (netparse.ua_family, EXU-157).
+    - --accesslog.fields.headers.names.User-Agent=keep
     - --metrics.prometheus=true
     environment:
     - BBOX_SSO=${BBOX_SSO:-on}
@@ -243,7 +247,7 @@ services:
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-5s}
       retries: 3
-      start_period: 10s
+      start_period: 90s   # asked every 5 s until ready, not every 30 (DGO-3804)
     deploy:
       resources:
         limits:

@@ -26,3 +26,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY desktop/autostart /usr/local/bin/meet-zoom-desktop
 RUN chmod 755 /usr/local/bin/meet-zoom-desktop \
  && printf '/usr/local/bin/meet-zoom-desktop\n' > /defaults/autostart
+
+# THE WAITING SCREEN'S WORDS in the office's language (DGO-4763, msg 4658): Selkies says «Waiting for stream...» in
+# English alone. The same file as bina-claude's, whose test_selkies_words.py holds the copies equal.
+COPY desktop/selkies-words.py /opt/selkies-words.py
+RUN python3 /opt/selkies-words.py /usr/share/selkies

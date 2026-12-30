@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title data-lang-he="סקיי סיטי" data-lang-en="Sky City">סקיי סיטי</title>
+<script>
+/* The app's root, from its own address: under the console it is /a/<alias>/, alone it is / (G83). …/start is the way in: the root, beginning in the sky. */
+(function () {
+  var p = location.pathname;
+  if (/\/start\/?$/.test(p)) { p = p.replace(/start\/?$/, ''); history.replaceState(null, '', p + location.search + '#/start'); }
+  window.SKY_ROOT = p.endsWith('/') ? p : p + '/';
+  document.write('<link rel="stylesheet" href="' + window.SKY_ROOT + 'static/app.css">');
+})();
+</script>
+<script>
+/* @bina-lang:start */
+/* bina-lang.js — the office's language, in the browser.
+ *
+ * WHY THIS EXISTS
+ * The office is bilingual by construction: every manifest carries `title`/`summary` as `{he, en}`,
+ * and every screen was written in Hebrew only. Nothing ever asked WHICH language to show, so a
+ * second language was impossible in practice — the shell, the rail and each app UI each hardcoded
+ * Hebrew, and there was no single place that could answer "what language is this office in".
+ *
+ * The office's answer is one variable (`language:` in platform.state.yaml, compiled to
+ * .generated/registry/locale.json) and one switcher (the console's top bar). This file is how a
+ * PAGE learns that variable and swaps its own strings. It is deliberately tiny and dependency-free,
+ * because it is bundled into every surface — the console's own shell and every app it frames.
+ *
+ * HOW A PAGE GETS ITS LANGUAGE (first hit wins)
+ *   1. `?lang=xx`           — explicit, and what a link or a screenshot link can pin.
+ *   2. `<meta name="bina-lang" content="xx">` — what the CONSOLE injects into every app it proxies
+ *      under /a/<alias>/. It is the reason a framed app needs no fetch, no cookie and no CORS: the
+ *      shell already knows the office's language, and it says so in the document it hands over.
+ *   3. `localStorage["bina.lang"]` — a per-browser memory, so an app opened on its OWN host
+ *      (`computers.localhost`) still remembers the last switch instead of snapping back.
+ *   4. the document's own `<html lang>` — the value the app was compiled with.
+ *   5. `he` — the office's original language and the only one every screen was written in first.
+ *
+ * HOW A STRING GETS TRANSLATED
+ *   · Markup: put both languages on the element and the runtime keeps it right, forever —
+ *         <h1 data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
+ *     Any attribute can be translated instead of the text, with data-lang-attr="title|placeholder|
+ *     aria-label|…". The Hebrew stays visible in the file as the source text, so a translator reads
+ *     the page it is translating rather than a key.
+ *   · Script: `L("מחשבים", "Computers")` for one-off strings, `BinaLang.pick(he, en)` verbatim.
+ *   Both are the same function; `L` is the shorthand because it appears hundreds of times.
+ *
+ * An element added by ANY renderer is translated without that renderer knowing about languages: a
+ * MutationObserver picks up new nodes and applies the attributes to them. That is deliberate — the
+ * alternative is calling apply() after every innerHTML assignment in every app, and the one place
+ * somebody forgets is a screen that stays Hebrew in an English office.
+ */
+(function (global) {
+  "use strict";
+
+  /* The languages this office has. Extending the office means a row here and a row in
+     reconcile.LANGUAGES — the two lists are the artifact and its compiler, not two opinions. */
+  var DIRS = { he: "rtl", en: "ltr" };
+  var ORDER = ["he", "en"];
+  var DEFAULT_LANG = "he";
+  var STORE_KEY = "bina.lang";
+
+  function known(code) {
+    return typeof code === "string" && code && DIRS.hasOwnProperty(code.toLowerCase())
+      ? code.toLowerCase() : "";
+  }
+
+  function fromQuery() {
+    try {
+      return known(new URLSearchParams(global.location.search).get("lang"));
+    } catch (e) { return ""; }
+  }
+
+  function fromMeta() {
+    var m = document.querySelector('meta[name="bina-lang"]');
+    return m ? known(m.getAttribute("content")) : "";
+  }
+
+  function fromStore() {
+    try { return known(global.localStorage.getItem(STORE_KEY)); } catch (e) { return ""; }
+  }
+
+  function fromDocument() {
+    return known(document.documentElement.getAttribute("lang"));
+  }
+
+  var lang = fromQuery() || fromMeta() || fromStore() || fromDocument() || DEFAULT_LANG;
+  var listeners = [];
+
+  function pick(he, en) {
+    /* The whole translation API in one expression. `en` may be omitted, and then Hebrew serves both
+       — a name that is the same in both languages should not have to be written twice. */
+    return lang === "en" ? (en == null || en === "" ? he : en) : he;
+  }
+
+  function value(el, code) {
+    var v = el.getAttribute("data-lang-" + code);
+    return v == null ? "" : v;
+  }
+
+  function applyOne(el) {
+    var he = value(el, "he"), en = value(el, "en");
+    if (!he && !en) return;
+    var out = pick(he || en, en || he);
+    var attr = el.getAttribute("data-lang-attr");
+    if (attr) {
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
+    } else if (el.textContent !== out) {
+      el.textContent = out;
+    }
+  }
+
+  function apply(root) {
+    root = root || document;
+    // A DOCUMENT IS NOT AN ELEMENT, and this guard used to skip it: `document.nodeType` is 9, so
+    // `apply(document)` — the call this file makes on load — did nothing at all. Static markup
+    // carrying `data-lang-he/en` was therefore never translated, and only elements a renderer added
+    // LATER were (the MutationObserver passes elements). The symptom is the one this whole feature
+    // exists to remove: a page whose JS-built strings are English and whose own buttons are Hebrew —
+    // measured on the live server for `sites` and `domains` (2026-10-11), and it is why the first
+    // browser screenshot showed "New site"/"Adopt an existing site" in Hebrew under an English header.
+    if (root.nodeType === 9) root = root.documentElement || document.body;
+    if (!root || root.nodeType !== 1) return;
+    if (root.hasAttribute("data-lang-he") || root.hasAttribute("data-lang-en")) applyOne(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll("[data-lang-he],[data-lang-en]");
+      for (var i = 0; i < list.length; i++) applyOne(list[i]);
+    }
+  }
+
+  function direction() {
+    document.documentElement.setAttribute("lang", lang);
+    document.documentElement.setAttribute("dir", DIRS[lang]);
+  }
+
+  function set(code, opts) {
+    var next = known(code);
+    if (!next) return false;
+    if ((opts && opts.store) !== false) {
+      try { global.localStorage.setItem(STORE_KEY, next); } catch (e) { /* private mode: fine */ }
+    }
+    if (next === lang) { direction(); apply(document); return false; }
+    lang = next;
+    direction();
+    apply(document);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](lang, DIRS[lang]); } catch (e) { /* a listener may not break the switch */ }
+    }
+    return true;
+  }
+
+  direction();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  } else {
+    apply(document);
+  }
+
+  /* New nodes, translated as they arrive. `apply` is idempotent and cheap (it only walks elements
+     that carry the attributes), and the observer is attached once for the whole document. */
+  if (global.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) apply(added[j]);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  global.BinaLang = {
+    /* read */
+    get lang() { return lang; },
+    get dir() { return DIRS[lang]; },
+    ORDER: ORDER,
+    DIRS: DIRS,
+    pick: pick,
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
+    set: set,
+    apply: apply,
+    /* called after a switch, for a renderer that builds its own markup without the attributes */
+    onChange: function (fn) { listeners.push(fn); }
+  };
+  /* The shorthand. Every UI string in the office compares two languages and takes one; spelling
+     `BinaLang.pick` at each of ~600 sites would be noise around the thing being translated. */
+  global.L = pick;
+})(window);
+/* @bina-lang:end */
+</script>
+</head>
+<body>
+<canvas id="world" aria-label="סקיי סיטי" data-lang-attr="aria-label" data-lang-he="סקיי סיטי, עולם תלת־ממדי של הלשכה" data-lang-en="Sky City, the DGO as a three-dimensional world" tabindex="0"></canvas>
+<div id="words" aria-hidden="true"></div>
+<div id="stick" aria-hidden="true" hidden><i id="knob"></i></div>
+
+<header id="top">
+  <div class="chip"><b data-lang-he="סקיי סיטי" data-lang-en="Sky City">סקיי סיטי</b><span id="where"></span></div>
+  <div class="chip counts"><span class="dot"></span><b id="n-work">0</b><span data-lang-he="עובדים" data-lang-en="working">עובדים</span><b id="n-rest">0</b><span data-lang-he="נחים" data-lang-en="resting">נחים</span></div>
+</header>
+<button id="self" type="button" aria-pressed="false" data-lang-attr="aria-label" data-lang-he="לראות את עצמי מאחור" data-lang-en="See myself from behind" aria-label="לראות את עצמי מאחור"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.4"/><path d="M12 7.6v6.2M12 9.4l-3.6 3M12 9.4l3.6 3M12 13.8l-2.8 6M12 13.8l2.8 6"/></svg></button>
+<button id="sound" type="button" aria-pressed="false" data-lang-attr="aria-label" data-lang-he="קולות העולם" data-lang-en="The sounds of the world" aria-label="קולות העולם"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.4L12 18.5v-13L7.4 9.5z"/><path class="yes" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="no" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+<button id="make" type="button" aria-pressed="false" data-lang-attr="aria-label" data-lang-he="לבנות כאן" data-lang-en="Build here" aria-label="לבנות כאן"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 4v8l-7 4-7-4V7z"/><path d="M5 7l7 4 7-4M12 11v8"/></svg></button>
+<div id="trouble" class="chip bad" role="alert" hidden data-lang-he="עזריה לא עונה כרגע. העולם מראה את מה שידוע לאחרונה." data-lang-en="Azaria does not answer right now. The world shows what was last known.">עזריה לא עונה כרגע. העולם מראה את מה שידוע לאחרונה.</div>
+<div id="hint" class="chip" hidden data-lang-he="משמאל הולכים, מימין מסתכלים, נוגעים בעזריה" data-lang-en="Left to walk, right to look, touch Azaria">משמאל הולכים, מימין מסתכלים, נוגעים בעזריה</div>
+
+<small id="credit" hidden data-lang-he="המפה: עיריית תל אביב-יפו, © OpenStreetMap" data-lang-en="Map: Tel Aviv-Yafo Municipality, © OpenStreetMap contributors">המפה: עיריית תל אביב-יפו, © OpenStreetMap</small>
+
+<section id="card" aria-live="polite" hidden>
+  <button id="card-x" type="button" data-lang-attr="aria-label" data-lang-he="סגירה" data-lang-en="Close" aria-label="סגירה">×</button>
+  <span id="card-state"></span><h2 id="card-name"></h2><p id="card-now"></p><p id="card-said"></p><p id="card-facts"></p><div id="card-apps" hidden></div>
+  <form id="talk" hidden><input id="talk-in" type="text" maxlength="2000" autocomplete="off" enterkeyhint="send" data-lang-attr="placeholder" data-lang-he="לשאול את עזריה…" data-lang-en="Ask Azaria…" placeholder="לשאול את עזריה…"><button id="talk-go" class="btn primary" type="submit" data-lang-he="שליחה" data-lang-en="Send">שליחה</button></form>
+  <div class="acts"><a id="card-open" class="btn primary" target="_top" data-lang-he="לשיחה איתו" data-lang-en="Talk to him">לשיחה איתו</a><button id="card-tour" class="btn primary" type="button" data-lang-he="תראה לי" data-lang-en="Show me">תראה לי</button></div>
+</section>
+<div id="places" hidden></div>
+<button id="sit" class="btn primary" type="button" hidden></button>
+<section id="lift" hidden><label for="lift-in" data-lang-he="לאיזו קומה?" data-lang-en="Which floor?">לאיזו קומה?</label><input id="lift-in" type="search" autocomplete="off" data-lang-attr="placeholder" data-lang-he="שם של יישום" data-lang-en="An app's name" placeholder="שם של יישום"><div id="floors"></div></section>
+<nav id="bar" data-lang-attr="aria-label" data-lang-he="לאן הולכים" data-lang-en="Where to" aria-label="לאן הולכים">
+  <button id="rise" class="btn primary" type="button" hidden data-lang-he="חזרה לעולם" data-lang-en="Back to the world">חזרה לעולם</button>
+  <button id="to" class="btn" type="button" data-lang-he="לאן?" data-lang-en="Where to?">לאן?</button>
+  <button id="tour" class="btn" type="button" aria-pressed="false" data-lang-he="סיור" data-lang-en="Tour">סיור</button>
+  <button id="god" class="btn" type="button" aria-pressed="false" data-lang-he="מבט על" data-lang-en="From above">מבט על</button>
+  <button id="room" class="btn" type="button" hidden data-lang-he="אצלי בחדר" data-lang-en="In my room">אצלי בחדר</button>
+</nav>
+<section id="land" hidden>
+  <div id="land-view" tabindex="0" role="application" data-lang-attr="aria-label" data-lang-he="מפת הארץ בתלת־ממד" data-lang-en="The country in three dimensions" aria-label="מפת הארץ בתלת־ממד"></div>
+  <div id="land-names" aria-hidden="true"></div>
+  <form id="land-find" role="search"><input id="land-q" type="search" maxlength="120" autocomplete="off" enterkeyhint="search" data-lang-attr="placeholder" data-lang-he="רחוב, עיר או מקום בעולם" data-lang-en="Street, town, anywhere on Earth" placeholder="רחוב, עיר או מקום בעולם"><button class="btn primary" data-lang-he="חיפוש" data-lang-en="Search">חיפוש</button></form>
+  <ul id="land-hits" hidden></ul>
+  <p id="land-say" class="chip" role="status" hidden></p>
+  <section id="land-card" aria-live="polite" hidden>
+    <button id="land-x" type="button" data-lang-attr="aria-label" data-lang-he="סגירה" data-lang-en="Close" aria-label="סגירה">×</button>
+    <h2 id="land-name"></h2><p id="land-about"></p>
+    <div id="land-floor" hidden><button id="floor-down" class="btn" type="button" data-lang-attr="aria-label" data-lang-he="קומה למטה" data-lang-en="One floor down" aria-label="קומה למטה">−</button><b id="floor-now" role="status"></b><button id="floor-up" class="btn" type="button" data-lang-attr="aria-label" data-lang-he="קומה למעלה" data-lang-en="One floor up" aria-label="קומה למעלה">+</button></div>
+    <div class="acts"><button id="land-go" class="btn primary" type="button"></button><button id="land-room" class="btn" type="button" hidden></button><button id="land-drop" class="btn" type="button" hidden data-lang-he="להסיר" data-lang-en="Remove">להסיר</button></div>
+  </section>
+  <nav id="land-bar" data-lang-attr="aria-label" data-lang-he="הארץ" data-lang-en="The country" aria-label="הארץ"><button id="land-home" class="btn" type="button" data-lang-attr="aria-label" data-lang-he="חזרה לסקיי סיטי" data-lang-en="Back to Sky City" aria-label="חזרה לסקיי סיטי"><span data-lang-he="סקיי סיטי" data-lang-en="Sky City">סקיי סיטי</span></button><button id="land-all" class="btn" type="button" data-lang-he="כל הארץ" data-lang-en="The whole country">כל הארץ</button><button id="land-mine" class="btn" type="button" hidden data-lang-he="הלשכה שלי" data-lang-en="My DGO">הלשכה שלי</button></nav>
+  <small id="land-credit" dir="ltr"></small>
+</section>
+<div id="ar" hidden>
+  <span id="ar-size" class="chip" role="status"></span>
+  <div class="acts"><button id="ar-next" class="btn primary" type="button" hidden></button><button id="ar-undo" class="btn" type="button" hidden></button><button id="ar-less" class="btn" type="button" data-lang-he="להקטין" data-lang-en="Smaller">להקטין</button><button id="ar-more" class="btn" type="button" data-lang-he="להגדיל" data-lang-en="Bigger">להגדיל</button><button id="ar-x" class="btn" type="button" data-lang-he="סגירה" data-lang-en="Close">סגירה</button></div>
+</div>
+<div id="load">
+  <b data-lang-he="סקיי סיטי" data-lang-en="Sky City">סקיי סיטי</b>
+  <div id="load-bar" aria-hidden="true"><i></i></div>
+  <span id="load-what" data-lang-he="מביא את העולם" data-lang-en="Bringing the world">מביא את העולם</span>
+  <button id="load-again" class="btn primary" type="button" hidden data-lang-he="לנסות שוב" data-lang-en="Try again">לנסות שוב</button>
+</div>
+<script type="application/json" id="load-list">{}</script>
+<script>
+/* Brings the world's files, and says so. It stands in the page and needs none of them: a file that does not arrive is asked
+   again, and when it never comes the screen says that, with a button — never a name on a dark wall (DGO-4599). */
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); }, L = window.BinaLang ? BinaLang.pick : function (he) { return he; };
+  var list = JSON.parse($("load-list").textContent), at = window.SKY_ROOT + (list.at || "static/"), files = list.files || {}, names = Object.keys(files);
+  var PATIENCE = 90000, SILENCE = 30000, began = Date.now(), have = {}, all = 0, over = false, slow = 0;
+  var LOST = L("העולם לא הגיע עד הסוף. הלשכה לא עונה כרגע, או שהחיבור חלש.", "The world did not arrive in full. The DGO is not answering now, or the connection is weak.");
+  names.forEach(function (n) { all += files[n]; });
+
+  function say(text) { var w = $("load-what"); w.removeAttribute("data-lang-he"); w.removeAttribute("data-lang-en"); w.textContent = text; }
+  function bar(part) { $("load-bar").firstElementChild.style.width = Math.round(100 * Math.min(1, part)) + "%"; }
+  function count() { var n = 0; for (var k in have) n += have[k]; bar(all ? 0.8 * n / all : 0); return all ? Math.floor(100 * n / all) : 0; }
+  function brought() { if (!over && Date.now() > slow) say(L("מביא את העולם", "Bringing the world") + " · " + count() + "%"); else count(); }
+  function fail(text) { if (over) return; over = true; $("load-what").setAttribute("role", "alert"); say(text); $("load").classList.add("bad"); $("load-again").hidden = false; }
+
+  /* only when the DGO answers: a page opened again on a silent one is the browser's own error, and the way back is lost */
+  function reopen(text, last) {
+    over = true; $("load").classList.remove("bad"); $("load-again").hidden = true; say(text); var since = Date.now();
+    (function wait() {
+      fetch(window.SKY_ROOT, { credentials: "same-origin", cache: "no-store", redirect: "manual" }).then(function (r) { if (r.status >= 500) throw new Error("page " + r.status); location.reload(); })
+        .catch(function () { if (Date.now() - since < PATIENCE) return setTimeout(wait, 3000); over = false; fail(last); });
+    })();
+  }
+  $("load-again").onclick = function () { try { sessionStorage.removeItem("sky.again"); } catch (e) { /* a private window */ } reopen(L("מנסה שוב", "Trying again"), LOST); };
+
+  /* the page opens again by itself once the DGO answers, twice in five minutes at the most: then a person is told */
+  function again(text, last) {
+    if (over) return; var past = [];
+    try { past = JSON.parse(sessionStorage.getItem("sky.again") || "[]").filter(function (t) { return Date.now() - t < 300000; }); } catch (e) { past = [0, 0]; }
+    if (past.length > 1) return fail(last);
+    try { past.push(Date.now()); sessionStorage.setItem("sky.again", JSON.stringify(past)); } catch (e) { return fail(last); }
+    reopen(text, last);
+  }
+
+  function told(what, how) { var e = new Error(what); e[how] = true; return e; }
+  function once(name, seen) {
+    var stop = window.AbortController ? new AbortController() : null, quiet = 0;
+    function heard() { clearTimeout(quiet); quiet = setTimeout(function () { if (stop) stop.abort(); }, SILENCE); }
+    heard();
+    return fetch(at + name, { credentials: "same-origin", redirect: "manual", signal: stop ? stop.signal : undefined }).then(function (r) {
+      if (r.type === "opaqueredirect" || r.status === 401 || r.status === 403) throw told("signed out", "out");
+      if (r.status === 410) throw told("updated", "updated");
+      if (!r.ok) throw new Error(name + " " + r.status);
+      if (!r.body || !r.body.getReader) return r.arrayBuffer();
+      var from = r.body.getReader(), parts = [], n = 0;
+      return from.read().then(function on(x) { if (x.done) return new Blob(parts).arrayBuffer(); heard(); parts.push(x.value); n += x.value.length; if (seen) seen(n); return from.read().then(on); });
+    }).then(function (b) { clearTimeout(quiet); return b; }, function (e) { clearTimeout(quiet); throw e; });
+  }
+  function bring(name, seen) {
+    var since = 0, tries = 0;
+    return once(name, seen).catch(function on(e) {
+      if (e.updated || e.out || over) throw e;
+      since = since || Date.now(); if (Date.now() - since > PATIENCE) throw e;
+      if (seen) { seen(0); slow = Date.now() + 4000; say(Date.now() - since < 15000 ? L("הלשכה לא עונה לרגע. מנסה שוב", "The DGO is silent for a moment. Trying again") : L("הלשכה עדיין לא עונה. ממשיך לנסות", "The DGO is still silent. Trying on")); }
+      return new Promise(function (r) { setTimeout(r, [700, 1500, 3000][tries++] || 5000); }).then(function () { return once(name, seen); }).catch(on);
+    });
+  }
+  function add(o) { return new Promise(function (ok, no) { var s = document.createElement("script"); for (var k in o) s[k] = o[k]; s.onload = ok; s.onerror = function () { no(new Error(o.src)); }; document.head.append(s); if (!o.src) ok(); }); }
+
+  /* the console on this world's own desk (post.js) was asked for the world again: one is enough */
+  try { if (parent !== window && parent.parent !== parent && parent.parent.SKY) { over = true; $("load-bar").hidden = true; say(L("סקיי סיטי כבר פתוחה סביב השולחן הזה.", "Sky City is already open around this desk.")); return; } } catch (e) { /* another address: not this world */ }
+
+  window.SKY_FILES = at;
+  function broke(e) {
+    if (e && e.out) return again(L("הכניסה ללשכה פגה. פותח אותה שוב", "Your sign-in has ended. Opening it again"), LOST);
+    if (e && e.updated) return again(L("הגיעה גרסה חדשה של העולם. פותח אותה", "A new version of the world is here. Opening it"), LOST);
+    console.error(e); fail(LOST);
+  }
+  window.SKY_LOAD = { say: say, bar: bar, fail: fail, bring: bring, broke: broke };
+  addEventListener("error", function (e) { if (e.message && String(e.filename).indexOf(at) >= 0 && !(window.SKY && SKY.ready)) fail(L("העולם לא נפתח במכשיר הזה: ", "The world did not open on this device: ") + e.message); });
+
+  /* who works now is asked for along with the files, not after the world is built */
+  window.SKY_FIRST = fetch(window.SKY_ROOT + "api/world", { credentials: "same-origin", cache: "no-store" }).catch(function () { return null; });
+  brought();
+  Promise.all(names.map(function (n) { have[n] = 0; return bring(n, function (b) { have[n] = b; brought(); }).then(function () { have[n] = files[n]; brought(); }); })).then(function () {
+    if (over) return; bar(0.8); performance.mark("brought");
+    return add({ src: at + "lineman.js" }).then(function () { return add({ type: "importmap", textContent: JSON.stringify({ imports: { three: at + "vendor/three.min.js" } }) }); })
+      .then(function () { return add({ type: "module", src: at + "world/main.js" }); })
+      .then(null, function () { again(L("קובץ אחד נעלם בדרך. פותח מחדש", "One file was lost on the way. Opening again"), LOST); });
+  }).catch(broke);
+  /* the device builds the world by itself now; when that takes long, a person hears it and may start over */
+  setInterval(function () { if (over || (window.SKY && SKY.ready) || Date.now() - began < 60000) return; $("load-again").hidden = false; }, 2000);
+})();
+</script>
+</body>
+</html>

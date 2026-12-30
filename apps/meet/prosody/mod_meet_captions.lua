@@ -311,6 +311,7 @@ local function rooms_now()
             local m = room.meet_captions;
             out[#out + 1] = { room = jid_unescape((jid_split(room.jid))), node = (jid_split(room.jid)), people = people, hosts = hosts,
                 names = #names > 0 and names or json.empty_array, recording = status, failure = failure,
+                users = (function () local u = {}; for id in pairs(room.meet_users or {}) do u[#u + 1] = id; end return #u > 0 and u or json.empty_array; end)(),
                 since = room.meet_since, captions = next(captions) and captions or json.empty_array,
                 captioned_words = m and (function () local n = 0; for _, s in pairs(m.segs) do n = n + words(s.text); end return n; end)() or 0,
                 last_caption = m and (function () local t = 0; for _, s in pairs(m.segs) do t = math.max(t, s.wrote or 0); end return math.floor(t); end)() or 0 };

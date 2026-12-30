@@ -11,7 +11,10 @@ import json, urllib.request, sys
 d = json.load(urllib.request.urlopen("http://localhost:8995/api/summary?hours=1", timeout=10))
 h = d.get("health") or {}
 bad = [k for k in ("edge", "sensor") if (h.get(k) or {}).get("ok") is False]
-print(json.dumps({"mode": d.get("mode"), "requests_1h": (d.get("kpi") or {}).get("requests"), "down": bad}))
+print(json.dumps({"mode": d.get("mode"), "requests_1h": (d.get("kpi") or {}).get("requests"), "down": bad,
+    # rules that stand still (nft cannot read this machine): said, and never what stops an update — it is the machine
+    # that differs, not this version (EXU-228)
+    "kernel_stale": (h.get("kernel") or {}).get("ok") is False}))
 sys.exit(1 if bad else 0)' 2>&1)"
 rc=$?
 say "[security] ${out}"

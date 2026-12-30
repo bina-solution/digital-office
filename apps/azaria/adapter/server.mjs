@@ -23,12 +23,26 @@ import { createServer } from "node:http";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { createUi, pictureType } from "./ui.mjs";
+import path from "node:path";
+import { createUi, mediaOf, pictureType, serveBytes, serveGiven } from "./ui.mjs";
+import { updates } from "./updates.mjs";
+import { withHelpers } from "./family.mjs";
 import { perMinuteCap } from "./model-pick.mjs";
 import { startLevel, withFacts } from "./model-facts.mjs";
 import { createEngines } from "./engine.mjs";
+import { createClaudeFirst } from "./claude-first.mjs";
+import { stoppedByPerson } from "./stopped.mjs";
+import { createSearch } from "./search.mjs";
+import { createForget, openNow } from "./forget.mjs";
+import { createChanges } from "./changes.mjs";
+import { view as settingsView } from "./settings-view.mjs";
+import { createMcp } from "./mcp.mjs";
+import { createAccounts } from "./accounts.mjs";
+import { tail } from "./tail.mjs";
 import { createFaces } from "./faces.mjs";
-import { createOpening } from "./opening.mjs";
+import { createScale } from "./scale.mjs";
+import { createOpening, OPENERS } from "./opening.mjs";
+import { createTanks, TANKS, WORLD } from "./tanks.mjs";
 import { VaultSource } from "../plugins/vault-key/lib/vault.mjs";
 import { watchRelease } from "./released.mjs";
 import { createRefusals, lastEnd } from "./refused.mjs";
@@ -201,10 +215,15 @@ const summary = (s) => {
     // be continued — the screen answers and retries from here (EXU-64)
     questions: (v.userQuestions?.active || []).map((q) => ({ call_id: q.callId, state: q.state, questions: q.questions })),
     can_retry: !!v.conversationContinuation,
+    // how its last turn ended when it ended on an error, whether or not it can be continued (noteTurnEnd), and when
+    // anything last happened in it — the list says «failed» and «nothing moved for N minutes» from these (DGO-4604)
+    turn_failed: (!s.running && s.failed) || null,
+    moved_at: s.movedAt ? new Date(s.movedAt).toISOString() : null,
     turns: null,                // no true count in a list row (turnsOf, above); `GET /v1/sessions/<id>?fresh=1` asks the harness
     tokens: v.tokenUsage || null,
     // the money this conversation has cost, folded by the cost-meter plugin (DGO-3507): usd + office currency
     cost: v.costMeter || null,
+    helper_of: s.helperOf || null,                                   // the conversation that opened this one as its helper
     // A message sent while a turn runs is moved by the harness from its queue into the INBOX at once (next-turn /
     // next-step) and waits there for the turn's end — so the queue reads empty while the message waits (DGO-3920, the
     // owner, msg 6694: «כתוב ממתין וזה נעלם»; measured 21.12 21:47Z: accepted, then queue 0 / [] for 34 s, then answered
@@ -241,6 +260,8 @@ const LIST_SOON_MS = 8000;
 // the queue was still listed as waiting 27 s later, until the next `session/list` (measured live 2026-12-22, DGO-3521).
 const changesOf = (item) => (Array.isArray(item.changes) ? item.changes.filter((c) => c && c.key) : item.key ? [{ key: item.key, val: item.value }] : []);
 class Live {
+  // what a person chose for a conversation, or its name: written on it, and nothing happened in it (DGO-4604)
+  static NOT_A_MOVE = new Set(["title", "titleInput", "modelSelection", "permissions", "agentPreset", "sandboxMode"]);
   constructor() { this.items = new Map(); this.ready = false; this.stream = null; this.opening = null; this.listAt = 0; this.listPending = null; this.soon = null; }
   refreshSoon() {
     if (this.soon) return;
@@ -283,11 +304,16 @@ class Live {
         if (key === "modelSelection") cur.selected = null;                   // the harness's own word on it: noted no more
       }
       cur.projections = { asOfSeq: Math.max(at, cur.projections.asOfSeq ?? -1), values };
-      cur.updatedAt = Date.now();
+      if (changes.some((c) => !Live.NOT_A_MOVE.has(c.key))) this.moved(cur);
       this.onMoved?.(item.sessionId);                                        // its turn may have ended (noteTurnEndSoon, DGO-4358)
       if (changes.some((c) => c.key === "conversationContinuation" && c.val)) goOnAfterFailure(item.sessionId);
     } else if (item.type === "queue") { this.entry(item.sessionId).queueItems = item.items; }
-    else if (item.type === "jobs") { this.entry(item.sessionId).jobs = item.jobs; }
+    else if (item.type === "jobs") { const cur = this.entry(item.sessionId); cur.jobs = item.jobs; this.moved(cur); }
+  }
+  // Something happened in it, and so in the conversation that opened it: one that waits for its helpers' work is not still
+  moved(cur) {
+    const now = Date.now();
+    for (let c = cur, n = 0; c && n < 9; c = c.helperOf ? this.items.get(c.helperOf) : null, n += 1) c.updatedAt = c.movedAt = now;
   }
   // `since`: when the list these projections come from was asked for (none: the stream's baseline, the truth now)
   mergeProjections(cur, proj, since = Infinity) {
@@ -312,17 +338,31 @@ class Live {
     cur.selected = { at: Date.now() };
     cur.projections = { ...cur.projections, values: { ...cur.projections.values, modelSelection: { lastUsed: was?.lastUsed ?? null, next: sel } } };
   }
+  // How the last turn ended, when it is over: {code} for an error, null for an answer or a stop. A turn that is running
+  // says nothing yet, and the row does not read this while one runs (DGO-4604).
+  noteEnd(id, events) {
+    const at = (events || []).findLastIndex((e) => e.type === "turn.end"), cur = this.items.get(id);
+    if (!cur || at < 0 || events.slice(at + 1).some((e) => e.type === "turn.start")) return;
+    const r = events[at].reason;
+    cur.failed = r && r.kind === "error" ? { code: String((r.error && r.error.code) || "") } : null;
+  }
   refreshList(force = false) {
     if (this.listPending) return this.listPending;
     if (!force && Date.now() - this.listAt < LIST_REFRESH_MS) return Promise.resolve();
+    // the harness's own `updatedAt` is the person's last MESSAGE: taken as it came, it put the clock back every 20 s, and
+    // a turn that ended an hour after it was asked for never read as new (DGO-4604)
+    const later = (s, cur) => (cur.movedAt > (Number(s.updatedAt) || 0) ? cur.movedAt : s.updatedAt);
     const since = Date.now();
     this.listPending = rpc("session/list", { _request: {} }, 600000).then((v) => {
       for (const s of v?.items || []) {
         const cur = this.entry(s.sessionId);
-        Object.assign(cur, { running: s.running, blank: s.blank, cwd: s.cwd, updatedAt: s.updatedAt, stale: false });
+        Object.assign(cur, { running: s.running, blank: s.blank, cwd: s.cwd, updatedAt: later(s, cur), stale: false });
         this.mergeProjections(cur, s.projections, since);
+        if (s.origin === "subagent" && s.parentSessionId) cur.helperOf = s.parentSessionId;   // its cost is the parent's too (family.mjs)
       }
+      const first = !this.listAt;
       this.listAt = Date.now();
+      if (first) this.onFirst?.();
     }, () => {}).finally(() => { this.listPending = null; });
     return this.listPending;
   }
@@ -360,12 +400,21 @@ function noteTurnEndSoon(id) {
   endTimers.set(id, t);
 }
 live.onMoved = noteTurnEndSoon;
+// After a restart no end was read yet, and a turn that failed on a key or a quota (nothing of it stays in the projections)
+// looked in the list like one that ended well (DGO-4604): the newest conversations' ends are read once, one at a time.
+const FIRST_ENDS = 60;
+live.onFirst = async () => {
+  const rows = [...live.items.values()].filter((s) => !s.running && !s.blank && !s.stale && !s.helperOf);
+  for (const s of rows.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0)).slice(0, FIRST_ENDS))
+    await noteTurnEnd(s.sessionId).catch(() => {});
+};
 async function noteTurnEnd(id) {
   // the provider the last turn ran on, read BEFORE the events and again after: a model chosen while they were read
   // would give this end to another provider. Such an end, or one whose provider is not known yet, stays to be noted.
   const ranOn = () => live.items.get(id)?.projections?.values?.modelSelection?.lastUsed?.provider || null;
   const provider = ranOn();
-  const end = lastEnd(await snapshotEvents(id, 12));
+  const events = await snapshotEvents(id, 12), end = lastEnd(events);
+  live.noteEnd?.(id, events);                                          // the row's «failed», before anything below returns
   if (!end || endNoted.get(id) === end.seq) return;
   if (!provider || ranOn() !== provider) return;
   endNoted.set(id, end.seq);
@@ -420,7 +469,7 @@ function goOnAfterFailure(id) {
     } catch (e) { console.error(`azaria: ${id} — could not continue the failed turn: ${e.message}`); }
   }, 4000).unref?.();
 }
-async function listSessions(fresh) { return (await live.sessions(fresh)).map(summary); }
+async function listSessions(fresh) { return withHelpers((await live.sessions(fresh)).map(summary)).filter((s) => !forget.deleted(s.id)); }
 
 // Which conversations the person archived: the harness's Workspace registry holds it, and its follow stream
 // sends a baseline and then `archived` frames — kept here like the session model, so the screen's list is a
@@ -434,6 +483,8 @@ class Shelf {
         onItem: (f) => {
           if (f.type === "baseline") this.archived = new Set(f.value?.archivedSessionIds || []);
           else if (f.type === "archived") this.archived = new Set(f.archivedSessionIds || []);
+          else return;
+          forget.stillArchived(this.archived);
         },
         onEnd: () => { this.stream = null; },
         onError: () => { this.stream = null; },
@@ -446,6 +497,7 @@ const shelf = new Shelf();
 
 // agent.v1 on the office's DEFAULT engine — Azaria's own, or the office's Claude app (engine.mjs; msgs 1895/1915)
 const engines = createEngines();
+createClaudeFirst({ current: engines.current, home: process.env.DSH_HOME || "/data/dsh", log: (m) => console.error(`[azaria] ${m}`) }).start();
 
 // a model's first words for any provider the office has (opening.mjs, DGO-3143): the group's relay asks here, never the
 // provider. Its keys are leased in this container's own name, as the harness's are (plugins/vault-key), and kept 10 min.
@@ -453,6 +505,12 @@ const vault = new VaultSource({ url: process.env.CONNECTIONS_URL || "http://conn
                                 cacheSeconds: 600, log: (m) => console.error(`opening: ${m}`) });
 const opening = createOpening({ secret: (spec) => vault.secret(spec.ref, spec.connection), forget: (spec) => vault.forget(spec.connection),
                                 claude: (method, b, signal) => ui.opening(method, b, signal) });
+
+const tanks = createTanks({ catalog: async () => refusals.forScreen(await rpc("session/modelCatalog", {})), balance: (id) => opening.balance(id),
+                            balances: Object.keys(OPENERS).filter((id) => OPENERS[id].balance), plans: () => ui.plans() });
+
+// what was said in every conversation, found by its words, in a process of its own (search.mjs, DGO-3360)
+const search = createSearch({ home: process.env.DSH_HOME || "/data/dsh", log: (m) => console.error(`[azaria] ${m}`) });
 
 // which model each face of Azaria answers on (faces.mjs, DGO-4344): made with the screen, which knows the office's apps
 let faces = null;
@@ -464,7 +522,11 @@ const ui = createUi({ listSessions, snapshotEvents: (id, limit) => snapshotEvent
                       archived: () => { shelf.ensure(); return shelf.archived; },
                       setArchived: (ids) => { shelf.archived = new Set(ids || []); },
                       follow: (res, id, q) => follow(res, id, q), upload: uploadTo,
+                      scale: (o) => createScale({ ...o, home: process.env.DSH_HOME || "/data/dsh", office: OFFICE, log: (m) => console.error(`[azaria] ${m}`) }),
                       waitingIn: (id) => { const s = live.items.get(id); return s ? waiting(s, s.projections?.values || {}) : []; },
+                      accounts: createAccounts({ file: path.join(process.env.DSH_HOME || "/data/dsh", "provider-accounts.json"), url: process.env.CONNECTIONS_URL || "http://connections:8990", keyNow: (o) => { vault.forget(o.connection); return vault.secret(o.ref, o.connection); }, forget: (o) => vault.forget(o.connection) }),   // several of one provider (DGO-4609)
+                      mcp: createMcp({ home: process.env.DSH_HOME || "/data/dsh", log: (m) => console.error(`[azaria] ${m}`) }), settings: () => settingsView(),   // the settings' own pages (DGO-4610, DGO-4613)
+                      remove: (id) => deleteSession(id), changes: () => changes,          // for good, and what its turns changed in files (DGO-4614, DGO-4612)
                       faces: (apps) => (faces = createFaces({ engines, rpc, apps, setOfficeModel: (b) => setOfficeModel(b) })), refusals,
                       selectModel: (id, m) => selectSessionModelSoon(rpc, id, m).then((r) => { live.noteSelection(id, m); return r; }) });
 
@@ -517,6 +579,50 @@ async function archiveSession(id, archived) {
   const same = (x) => x === id || x === `session-${id}` || `session-${x}` === id;
   return { id, archived: ids.some(same), archived_ids: ids };
 }
+
+// a conversation deleted for good (forget.mjs, DGO-4614). One the harness still held open goes when nothing holds it.
+const forget = createForget({ home: process.env.DSH_HOME || "/data/dsh", log: (m) => console.error(`[azaria] ${m}`) });
+const offShelf = async (ids) => { for (const id of ids) await archiveSession(id, false).catch(() => {}); };   // the archive's list drops a gone one
+setInterval(() => { if (forget.waiting()) shelf.ensure(); offShelf(forget.sweep()); }, 600_000).unref?.();
+/** What the archive holds now, asked afresh: the shelf's own copy may be from before a stream that ended. */
+function archivedNow() {
+  return new Promise((resolve, reject) => {
+    let stream = null, settled = false;
+    const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); try { stream?.cancel(); } catch {} fn(v); };
+    const no = () => finish(reject, new Fail(503, "session/archive-unread", "the archive could not be read, so nothing was deleted: try again"));
+    const timer = setTimeout(no, 30000);
+    mux.open("workspace/follow", {}, { onItem: (f) => { if (f.type === "baseline") finish(resolve, new Set(f.value?.archivedSessionIds || [])); }, onEnd: no, onError: no })
+      .then((s) => { stream = s; if (settled) { try { s.cancel(); } catch {} } }, no);
+  });
+}
+/** Delete a conversation and the helpers it opened: only one that is in the archive already, and none of them running.
+ *  Nothing brings it back, so putting it away and deleting it are two acts. Both facts are asked of the harness now (a
+ *  list that fails refuses, it does not fall back on what was known), the archive last. */
+async function deleteSession(id) {
+  const notThere = () => new Fail(409, "session/not-archived", "only a conversation in the archive is deleted: archive it first");
+  if (!(await archivedNow()).has(id)) throw notThere();
+  const all = (await rpc("session/list", { _request: {} }, 600000))?.items || [], family = [id];
+  for (let i = 0; i < family.length; i += 1) for (const s of all) if (s.origin === "subagent" && s.parentSessionId === family[i] && !family.includes(s.sessionId)) family.push(s.sessionId);
+  if (all.some((s) => s.running && family.includes(s.sessionId))) throw new Fail(409, "session/running", "it is still running: stop it first");
+  if (!(await archivedNow()).has(id)) throw notThere();
+  const r = forget.forget(family);
+  await offShelf(r.deleted);
+  return { id, ...r };
+}
+
+/** A message that joins and never wakes (plugins/quiet-note, DGO-4606): a quiet conversation stays quiet, and its next
+ *  turn, whoever starts it, reads the note. `from` names who left it. Refused, never sent as an ordinary message. */
+async function leave(id, { text, from, files, steer }) {
+  if (!String(text || "").trim()) throw new Fail(400, "text", "text is required");
+  if (steer || files?.length) throw new Fail(400, "wake", "a message that does not wake is text alone, and never a steer");
+  const v = await rpc("commands/execute", { agentId: id, line: `/quiet-note ${JSON.stringify({ text: String(text), from })}`, submittedAttachments: [] });
+  if (v?.result?.kind !== "success") throw new Fail(502, "wake", `the note was not left: ${v?.result?.text || "the harness does not know this command"}`);
+}
+
+/** What each turn changed in files, and its undo (plugins/turn-undo, DGO-4612). The door reads the record; only the harness,
+ *  which knows whether the conversation is at work, writes to the files. */
+const changes = createChanges({ home: process.env.DSH_HOME || "/data/dsh",
+  run: (id, line) => rpc("commands/execute", { agentId: id, line, submittedAttachments: [] }, 60000) });
 
 async function prompt(id, text, files, steer) {
   const content = [];
@@ -600,7 +706,7 @@ function normalize(ev) {
       if (files.length) out.push({ ...base, type: "given", files });
       break;
     }
-    case "llm/retry": out.push({ ...base, type: "retry", provider: d.provider, reason: d.reason || d.failure?.message || null, attempt: d.retry ?? null, of: d.maxRetries ?? null }); break;
+    case "llm/retry": out.push({ ...base, type: "retry", provider: d.provider, reason: d.reason || d.failure?.message || null, attempt: d.retry ?? null, of: d.maxRetries ?? null, wait_ms: Number.isFinite(d.delayMs) ? Math.round(d.delayMs) : null }); break;
     case "llm/retry-started": out.push({ ...base, type: "retry.start", attempt: d.retry }); break;
     case "agent/inbox/spliced": {
       // inserted = a steer or queued message reached the agent; an empty splice is the inbox being
@@ -691,7 +797,8 @@ function sse(res) {
 // write of the harness waits too (2 s, then fails): 3.5 s a selection, a selection a few times a day. A request with
 // `default: true` takes no lock: the harness saves it, as asked. A save that waited past the hold (the harness busy)
 // is seen in the catalog after the door lets go, and the default is put back the way an operator does it; the door
-// watches 10 s more behind its answer, for a save later still, before the next selection may take the lock.
+// watches 10 s more behind its answer, for a save later still. Another conversation's selection takes that watch over
+// and does not wait for it; one that sets the default waits it out (guardDefault, DGO-4632).
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // the harness's writer lock: `withFileLock(join(profile.dir, "package.json"))`, a `wx` sibling holding its owner's pid
@@ -705,8 +812,8 @@ const LOCK_WAIT_MS = 5000;
 const LATE_SAVE_MS = 1000;
 // how long a selection that asked to be the default is read for, until the harness's background save lands
 const ASKED_SAVE_MS = 5000;
-// how long the default is watched behind a selection's answer, inside its turn (the next selection waits for it): a
-// save that waited longer still (the harness busy for seconds), or a put-back whose own save was late
+// how long the default is watched behind a selection's answer: a save that waited longer still (the harness busy for
+// seconds), or a put-back whose own save was late. Another conversation's selection does not wait for it (guardDefault)
 const GUARD_MS = 10000;
 
 /** Whether the lock's record (`<pid>\n`) names a writer that is gone: the harness's `holderExited`, except that this
@@ -812,7 +919,7 @@ async function setOfficeModel(b) {
   const effort = asked || startLevel(provider, m) || null;
   const want = { provider, model, effort };
   const names = (e) => !!e && e.provider === provider && e.model === model && (e.effort || null) === (effort || null);
-  const run = modelTurn.then(async () => {
+  const run = inModelTurn("default", async () => {
     const k = await putDefaultBack(rpc, want, "עזריה: המודל של הלשכה נבחר מההגדרות");
     const now = await harnessDefault(rpc);
     if (!names(now)) throw fail(502, "model/not-saved", `the office's default was not saved: the catalog names ${now ? `${now.provider}/${now.model}` : "nothing"}; nothing was changed`);
@@ -826,7 +933,7 @@ async function setOfficeModel(b) {
  *  keeps a default with no level as the provider's own, and every conversation of Azaria's started on that. Once, after
  *  this door starts: a default that names no level gets the DGO's (model-facts.mjs startLevel). One that names a level —
  *  a person chose it — stays. It is the default that carries it, so a new conversation asks for no selection of its own
- *  (each holds the harness's settings 3.5 s, and the next one waits for its watch). → the level it set, "" when there is
+ *  (each holds the harness's settings 3.5 s, and the next one waits for that). → the level it set, "" when there is
  *  nothing to set; it throws when it could not find out or could not set it, so levelAtStart asks again (`put`: it tried). */
 async function levelOfDefault(call) {
   const cat = await call("session/modelCatalog", {}, 20000), d = cat?.default;
@@ -836,7 +943,7 @@ async function levelOfDefault(call) {
   if (!group) throw new Error(`the catalog holds no models of ${d.provider} yet`);
   const effort = startLevel(d.provider, group.models?.find((m) => m.id === d.model));
   if (!effort) return "";
-  const run = modelTurn.then(async () => {
+  const run = inModelTurn("default", async () => {
     const now = await harnessDefault(call);                                 // its turn came: somebody may have chosen meanwhile
     if (!now) throw new Error("the default could not be read again");
     const same = (x) => !!x && !x.effort && x.provider === d.provider && x.model === d.model;
@@ -867,21 +974,36 @@ async function levelAtStart(call, tries = 20, pause = 60000) {
  *  if it comes to name the selection after all. A put-back whose own save is still on its way (`pending`) is waited
  *  for, not repeated: only a default seen back and then moved again is put back again, twice at most. A person who
  *  picks this very model in the harness's own picker within those 10 s is read as the late save (accepted: a
- *  selection's own model, in seconds, from the one picker that saves). */
-async function guardDefault(call, before, sel, pending, id) {
+ *  selection's own model, in seconds, from the one picker that saves).
+ *  Another conversation's selection does not wait the 10 s out (DGO-4632: four conversations opened together, 15.6 s
+ *  more for each): once the default is seen in its place, what is still watched is handed to it (`modelWatch`), and
+ *  its own watch goes on with both (so what was handed is looked at once more when that selection lets the lock go,
+ *  a few seconds past its 10 s, and a person's own pick of that very model in between is read as the late save too). Whoever sets the default itself does wait: a late save would undo what they set.
+ *  `sels`: the selections watched, each `{provider, model, effort, id, until}`. */
+async function guardDefault(call, before, sels, pending) {
   const back = (e) => e.provider === before.provider && e.model === before.model && (e.effort || null) === (before.effort || null);
-  const names = (e) => e.provider === sel.provider && e.model === sel.model && (!sel.effort || e.effort === sel.effort);
   let tries = 0;
-  for (const until = Date.now() + GUARD_MS; Date.now() < until; await sleep(500)) {
+  for (; sels.length; await sleep(500)) {
+    const looked = sels;                             // the last look at a selection comes after its time, not up to 500 ms before it
+    sels = sels.filter((s) => Date.now() < s.until);
     const now = await harnessDefault(call);
     if (!now) continue;
-    if (back(now)) { pending = false; continue; }
-    if (pending || tries >= 2 || !names(now)) continue;
+    if (back(now)) {
+      pending = false;
+      if (modelLine[0] === "session") { modelWatch = sels.length ? { before, sels } : null; return; }
+      continue;
+    }
+    const sel = looked.find((s) => namesModel(now, s));
+    if (pending || tries >= 2 || !sel) continue;
     tries += 1;
     const k = await putDefaultBack(call, before);
     pending = !!k;                                   // made: its save is on its way; not made: tried again, once
-    console.error(`[model] session ${id} on ${sel.provider}/${sel.model}: the harness saved it as the office's default after the answer — ${k ? `put back on ${k}, archived` : "not put back yet (the line above says why)"}`);
+    console.error(`[model] session ${sel.id} on ${sel.provider}/${sel.model}: the harness saved it as the office's default after the answer — ${k ? `put back on ${k}, archived` : "not put back yet (the line above says why)"}`);
   }
+}
+/** Whether the default `e` names the selection `sel` (one with no level of its own matches any level). */
+function namesModel(e, sel) {
+  return e.provider === sel.provider && e.model === sel.model && (!sel.effort || e.effort === sel.effort);
 }
 
 /** Select one session's model; the office's default moves only when `b.default === true` (A SESSION'S MODEL IS ITS
@@ -893,15 +1015,22 @@ async function guardDefault(call, before, sel, pending, id) {
  *  else's choice, left as it is; or a late save whose put-back did not land), "unknown" with why (the catalog could
  *  not be read, or a save that was asked for had not landed). */
 let modelTurn = Promise.resolve();
+const modelLine = [];     // who waits for the turn, in order: "session" (one conversation's model) or "default" (the office's)
+let modelWatch = null;    // what a watch handed to the selection after it: {before, sels} (guardDefault)
+/** `work` when its turn comes. The caller sets `modelTurn` to what ends the turn, in the same breath. */
+function inModelTurn(kind, work) {
+  modelLine.push(kind);
+  return modelTurn.then(() => { modelLine.shift(); return work(); });
+}
 function selectSessionModel(call, id, b, selected) {
   let behind = null;   // the watch behind its answer (guardDefault): the turn ends with it, not with the answer
-  const run = modelTurn.then(() => selectOne(call, id, b, selected, (p) => { behind = p; }));
+  const run = inModelTurn(b.default === true ? "default" : "session", () => selectOne(call, id, b, selected, (p) => { behind = p; }));
   modelTurn = run.then(() => behind, () => behind).catch(() => {});
   return run;
 }
 /** The same for Azaria's screen (ui.mjs): answered once the harness has selected or refused, while the hold and the
  *  reading of the default go on behind it — the person's first message does not wait the 3.5 s. (A selection made
- *  seconds after another still waits for that one's turn to end, its watch included: up to 10 s more.) */
+ *  seconds after another still waits for that one's hold.) */
 function selectSessionModelSoon(call, id, b) {
   return new Promise((resolve, reject) => {
     selectSessionModel(call, id, b, (e) => (e ? reject(e) : resolve(null))).then(resolve, reject);
@@ -913,12 +1042,15 @@ async function selectOne(call, id, b, selected = () => {}, behind = () => {}) {
   const request = { sessionId: id, provider: b.provider, model: b.model, ...(b.effort ? { reasoningEffort: b.effort } : {}) };
   const said = (e) => `${e.provider}/${e.model}${e.effort ? `@${e.effort}` : ""}`;
   const same = (a, c) => a.provider === c.provider && a.model === c.model && (a.effort || null) === (c.effort || null);
-  const names = (e) => e.provider === sel.provider && e.model === sel.model && (!sel.effort || e.effort === sel.effort);
+  const names = (e) => namesModel(e, sel);
+  const handed = modelWatch;                                       // the watch of the selection before this one, now this one's
+  modelWatch = null;
+  const saved = (e) => names(e) || !!handed?.sels.some((s) => namesModel(e, s));   // a late save: this selection's, or a handed one's
   const select = async () => {
     try { await call("session/selectModel", { request }, 20000); } catch (e) { selected(e); throw e; }
     selected(null);
   };
-  let before = await harnessDefault(call), now, back = null;
+  let before = await harnessDefault(call), now, back = null, whose = "this";
   if (asked) {
     await select();
     // the harness saves in the background: read until it names the selection
@@ -927,31 +1059,39 @@ async function selectOne(call, id, b, selected = () => {}, behind = () => {}) {
   } else {
     // under the lock even when the selection is the default's own model: a person's choice in the harness's own picker
     // a moment before would otherwise be saved over
-    const lock = await takeHarnessLock();
     try {
-      before = (await harnessDefault(call)) || before;   // read again under the lock: no save of the harness lands now
-      try { await select(); } finally {
-        // held through the harness's background save even when the call failed: it may have selected before it did
-        await sleep(MODEL_HOLD_MS);
-      }
-    } finally { releaseHarnessLock(lock); }
+      const lock = await takeHarnessLock();
+      try {
+        before = (await harnessDefault(call)) || before || handed?.before;   // read again under the lock: no save of the harness lands now
+        if (before && handed && !same(before, handed.before) && handed.sels.some((s) => namesModel(before, s))) before = handed.before;   // …one landed just before it
+        try { await select(); } finally {
+          // held through the harness's background save even when the call failed: it may have selected before it did
+          await sleep(MODEL_HOLD_MS);
+        }
+      } finally { releaseHarnessLock(lock); }
+    } catch (e) {
+      if (handed) behind(guardDefault(call, handed.before, handed.sels, false));   // not selected: what was handed is watched on
+      throw e;
+    }
     now = await harnessDefault(call);
     for (const until = Date.now() + LATE_SAVE_MS; now && before && same(now, before) && Date.now() < until;) { await sleep(250); now = (await harnessDefault(call)) || now; }
-    if (now && before && !same(now, before) && names(now)) {          // saved all the same, after the hold: put back
+    if (now && before && !same(now, before) && saved(now)) {          // saved all the same, after the hold: put back
+      if (!names(now)) whose = "an earlier";
       back = await putDefaultBack(call, before);
       now = (await harnessDefault(call)) || now;
     }
     // …and watched behind the answer, for a save later still and for a put-back whose own save is late — not for the
     // default's own model, whose save is the default it has (the next selection then need not wait)
-    if (before && !same(before, sel)) behind(guardDefault(call, before, sel, !!back && !(now && same(now, before)), id));
+    const sels = [...(handed?.sels || []), { ...sel, id, until: Date.now() + GUARD_MS }].filter((s) => before && !same(before, s));
+    if (sels.length) behind(guardDefault(call, before, sels, !!back && !(now && same(now, before))));
   }
-  const late = `the harness saved this selection as the office's default after the door let its settings go (${MODEL_HOLD_MS / 1000} s)`;
+  const late = `the harness saved ${whose} selection as the office's default after the door let its settings go (${MODEL_HOLD_MS / 1000} s)`;
   const kept = !now ? { default: "unknown", why: "the harness's model catalog could not be read after the selection" }
     : asked ? (!names(now) ? { default: "unknown", why: `asked, but after ${ASKED_SAVE_MS / 1000} s the default still names ${said(now)}` }
       : before && same(now, before) ? { default: "kept" } : { default: "changed", why: "asked" })
     : !before ? { default: "unknown", why: "the harness's model catalog could not be read before the selection" }
     : same(now, before) ? (back ? { default: "restored", why: `${late}; put back (on ${back}, archived)` } : { default: "kept" })
-    : names(now) ? { default: "changed", why: `${late}; ${back ? `the put-back on ${back} had not landed — watched behind this answer` : "it could not be put back yet (the door's log says why) — tried again behind this answer"}` }
+    : saved(now) ? { default: "changed", why: `${late}; ${back ? `the put-back on ${back} had not landed — watched behind this answer` : "it could not be put back yet (the door's log says why) — tried again behind this answer"}` }
     : { default: "changed", why: `the default names ${said(now)}, not this selection; left as it is` };
   if (!asked && kept.default !== "kept" && kept.default !== "unknown") console.error(`[model] session ${id} on ${said(sel)}: the office's default — ${kept.default}: ${kept.why}`);
   return { id, provider: b.provider, model: b.model, effort: b.effort || null, ...kept, office_default: now };
@@ -983,8 +1123,18 @@ async function route(req, res) {
   const url = new URL(req.url, "http://x");
   const p = url.pathname.replace(/\/+$/, "") || "/";
   const q = url.searchParams;
+  if (req.method === "GET" && p === "/healthz") return [200, { ok: true }];   // this door is up: the office's one address for it (G134)
   if (req.method === "GET" && p === "/v1/health") { const h = await health(q.get("deep") === "1", q.get("engine") || ""); return [h.ok ? 200 : 502, h]; }
+  // What this door declares it can do (app.schema.json `limits`), read as /v1/health is: no token, nothing secret. Its own
+  // harness has no cap of running turns; a message with `steer: true` enters the running turn at its next step (`prompt`).
+  // what is left at every provider, for the bar of Sky City (tanks.mjs, msg 9469): asked by the herd without a token, as every
+  // question about an app is, and it holds no key, no account and no conversation
+  if (req.method === "GET" && p === WORLD) return [200, tanks.world()];
+  if (req.method === "GET" && p === TANKS) return [200, await tanks.tanks()];
+  if (req.method === "GET" && p === "/v1/limits") return [200, { concurrency: null, headless: true, steer: true, receipts: true, first_words: "stream" }];
   // the screen of עזריה and its door (ui.mjs): behind the office's sign-in, not this token
+  const named = /^\/(?:ui|v1)\/sessions\/([A-Za-z0-9_.-]+)/.exec(p);
+  if (named && forget.deleted(named[1])) throw new Fail(404, "session/deleted", `session ${named[1]} was deleted`);   // by either door (DGO-4614)
   if (await ui(req, res, p, q)) return null;
   // ── the office timeline's lane (SPAN_SOURCE_BINA, apps/azaria/app.json) ─────────────────────
   // Deliberately outside the token gate, and read-only on purpose: an any-concurrency span source
@@ -1006,6 +1156,7 @@ async function route(req, res) {
   if (!authorized(req)) throw new Fail(401, "auth", "missing or wrong Bearer token");
   if (await engines.handle(req, res, p)) return null;                      // GET / PUT /v1/engine
   if (await opening.handle(req, res, p, jsonBody)) return null;            // GET / POST /v1/opening (DGO-3143)
+  if (p === "/v1/settings" && req.method === "GET") return [200, await settingsView()];      // in force: who set each part, and what is wrong
   if (p === "/v1/faces" && (req.method === "GET" || req.method === "PUT")) {  // the model of each face (faces.mjs)
     try { return [200, req.method === "PUT" ? await faces.set(await jsonBody(req)) : await faces.read()]; }
     catch (e) { throw e.status ? new Fail(e.status, e.code, e.message) : e; }
@@ -1013,7 +1164,8 @@ async function route(req, res) {
   // ── collections
   if (req.method === "GET" && p === "/v1/sessions") {
     const own = await listSessions(q.get("fresh") === "1"), claudes = await engines.list(url.search);
-    return [200, { sessions: [...own, ...claudes.sessions], partial: live.partial || !claudes.ok }];
+    if (!shelf.stream) await Promise.race([shelf.ensure(), new Promise((r) => setTimeout(r, 1000))]);      // `archived`, as a Claude conversation says it (DGO-4668)
+    return [200, { sessions: [...own.map((s) => (shelf.archived.has(s.id) ? { ...s, archived: true } : s)), ...claudes.sessions], partial: live.partial || !claudes.ok }];
   }
   if (req.method === "POST" && p === "/v1/sessions") {
     const b = await jsonBody(req);
@@ -1030,16 +1182,32 @@ async function route(req, res) {
     // on «claude» the default engine's own catalog rides beside the harness's groups as `models` (engine.mjs);
     // `?engine=claude` asks for the Claude app's on any default (the group's «/sonnet», DGO-3134)
     const [catalog, models] = await Promise.all([rpc("session/modelCatalog", {}), engines.models(q.get("engine") || "")]);
-    return [200, withFacts(models ? { ...catalog, models } : catalog)];      // each provider's Hebrew name, each model's score
+    // `refusingProviders`: who answers every request with a refusal now (refused.mjs), beside the harness's own
+    // `routableProviders`, which stays as it is: the group's buttons under a refusal do not offer one (DGO-3360)
+    return [200, withFacts({ ...catalog, ...(models ? { models } : {}), refusingProviders: refusals.list() })];      // each provider's Hebrew name, each model's score
   }
   if (req.method === "GET" && p === "/v1/presets") return [200, await rpc("agentPresets/list", {})];
   if (req.method === "GET" && p === "/v1/permissions") return [200, await rpc("permissionPresets/catalog", {})];
   if (req.method === "GET" && p === "/v1/search") {
     const query = q.get("q") || "";
     if (!query) throw new Fail(400, "query", "q is required");
-    return [200, await rpc("session/search", { request: { query } })];
+    // what was said, by any part of a word (search.mjs): only conversations a person has in his list, each with its title
+    const title = new Map((await listSessions(false)).map((r) => [r.id, r.title]));
+    const got = await search.search(query, { ids: title.keys() });
+    return [200, { ...got, items: got.items.map((i) => ({ ...i, title: i.title || title.get(i.sessionId) || null })) }];
   }
   if (req.method === "GET" && p === "/v1/watch") { await watch(res, q); return null; }
+
+  // ── what a step opened: a picture, a sound or a video, for the app that shows him at work (ui.mjs mediaOf, DGO-4639)
+  const shown = req.method === "GET" && p.match(/^\/v1\/sessions\/([A-Za-z0-9_.-]+)\/media\/([A-Za-z0-9_.-]{1,120})$/);
+  if (shown) {
+    const claude = engines.isClaudeId(shown[1]), id = claude ? shown[1] : await resolveId(shown[1]);
+    if (!claude && forget.deleted(id)) throw new Fail(404, "session/deleted", `session ${id} was deleted`);
+    const file = mediaOf(claude ? await engines.events(id, 60) : await snapshotEvents(id, 60), shown[2], claude ? OFFICE : "");
+    const his = claude && !file && await engines.media(id, shown[2]).catch((e) => { throw e.status ? new Fail(e.status, e.code, e.message) : e; });     // a file of the Claude app's own container (its /tmp)
+    await (his ? serveBytes(req, res, his, q.has("small")) : serveGiven(req, res, file, q.has("small"), true));
+    return null;
+  }
 
   // ── one session
   const m = p.match(/^\/v1\/sessions\/([A-Za-z0-9_.-]+)(?:\/([a-z]+))?(?:\/([a-z]+))?$/);
@@ -1047,8 +1215,11 @@ async function route(req, res) {
   if (engines.isClaudeId(m[1])) { await engines.forward(req, res, p, url.search, m[1]); return null; }   // the Claude app's
   const id = await resolveId(m[1]);
   const sub = m[2] || "", act = m[3] || "";
+  if (forget.deleted(id)) throw new Fail(404, "session/deleted", `session ${id} was deleted`);          // named by a prefix
+  if (!sub && req.method === "DELETE") return [200, await deleteSession(id)];
 
   if (!sub && req.method === "GET") {
+    if (!live.listAt) await live.refreshList(true);                       // who its helpers are comes with the list: its cost is told whole or not yet
     const s = (await listSessions(q.get("fresh") === "1")).find((x) => x.id === id);
     if (!s) throw new Fail(404, "session", `no session ${id}`);
     // its turns, counted by the harness for this one session (read without activating it, as `subagents` below) — on a
@@ -1059,6 +1230,8 @@ async function route(req, res) {
   }
   if (sub === "messages" && req.method === "POST") {
     const b = await jsonBody(req);
+    if (b.wake !== undefined && typeof b.wake !== "boolean") throw new Fail(400, "wake", "wake is true or false");
+    if (b.wake === false) { await leave(id, b); return [202, { accepted: true, id, waits: true }]; }
     await prompt(id, b.text, b.files, !!b.steer);
     return [202, { accepted: true, id }];
   }
@@ -1066,6 +1239,10 @@ async function route(req, res) {
     const limit = Math.max(1, Math.min(500, Number(q.get("limit") || 20)));
     const events = await snapshotEvents(id, limit);
     return [200, { id, has_more: false, events }];
+  }
+  if ((sub === "changes" && req.method === "GET") || (sub === "undo" && req.method === "POST")) {
+    try { return [200, { id, ...(sub === "undo" ? await changes.undo(id, await jsonBody(req)) : q.get("file") ? await changes.diff(id, Number(q.get("turn")), q.get("file")) : { turns: changes.turns(id) }) }]; }
+    catch (e) { throw e.status ? new Fail(e.status, e.code, e.message) : e; }
   }
   if (sub === "events" && req.method === "GET") { await follow(res, id, q); return null; }
   if (sub === "cancel" && req.method === "POST") { await rpc("session/cancel", { request: { sessionId: id } }); return [202, { accepted: true, id }]; }
@@ -1160,15 +1337,18 @@ async function follow(res, id, q) {
   const done = () => { stream?.cancel(); out.close(); };
   res.on("close", done);
   try {
+    const told = updates(normalize);                // one reader for the whole stream: what it read first says what comes next
     stream = await mux.open("session/follow", followRequest(address(id), history, true), {
       onItem: (item) => {
         if (raw) { out.send("raw", item, item.event?.seq); return; }
         if (item.type === "event" && item.event) {
           if (item.event.seq <= since) return;
-          for (const e of normalize(item.event)) out.send(e.type, e, item.event.seq);
+          for (const e of told(item.event)) out.send(e.type, e, item.event.seq);
         } else if (item.type === "snapshot") {
           // the history the follow request asked for: {header, cursor, records:[{type:"event", event}]}
-          const evs = snapshotRecords(item.records, history, since).flatMap((r) => normalize(r.event));
+          // every record is read, and the ones asked for are sent: an order before them marks the words after it
+          const kept = new Set(snapshotRecords(item.records, history, since));
+          const evs = (item.records || []).flatMap((r) => { const e = r?.type === "event" && r.event ? told(r.event) : []; return kept.has(r) ? e : []; });
           out.send("snapshot", { id, header: item.header || null, cursor: item.cursor ?? null, events: evs });
         } else if (item.type === "assistant-stream" && item.frame) {
           for (const e of normalizeFrame(item.frame)) out.send(e.type, e);
@@ -1188,7 +1368,16 @@ async function follow(res, id, q) {
 // "obtained from the corresponding follow opening frame"; -1 is the empty cut — measured 2026-09-30:
 // `session/page` with throughSeq -1 answers zero records, always), so the stream is the one source
 // that is consistent by construction, and it costs the same one round trip.
-function snapshotEvents(id, history) {
+// One the harness does not hold open is read off the end of its own log instead (tail.mjs, DGO-4614): the harness would
+// decode the whole of it first, 12-35 s for the largest.
+async function snapshotEvents(id, history) {
+  if (!openNow().has(id)) {
+    const read = await tail(process.env.DSH_HOME || "/data/dsh", id, history);
+    if (read) return read.flatMap(updates(normalize));
+  }
+  return snapshotOfHarness(id, history);
+}
+function snapshotOfHarness(id, history) {
   return new Promise((resolve, reject) => {
     let stream = null, settled = false;
     const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); try { stream?.cancel(); } catch {} fn(v); };
@@ -1198,7 +1387,8 @@ function snapshotEvents(id, history) {
     mux.open("session/follow", { request: { address: address(id), maxMessages: history } }, {
       onItem: (item) => {
         if (item.type !== "snapshot") return;
-        finish(resolve, (item.records || []).flatMap((r) => (r.type === "event" && r.event ? normalize(r.event) : [])));
+        const told = updates(normalize);
+        finish(resolve, (item.records || []).flatMap((r) => (r.type === "event" && r.event ? told(r.event) : [])));
       },
       onEnd: () => finish(resolve, []),
       onError: (e) => finish(reject, new Fail(/not-found/.test(e.code || "") ? 404 : 502, e.code || "stream", e.message)),
@@ -1251,7 +1441,7 @@ createServer(async (req, res) => {
   // an update rolled back to a version without this app: the port and the hosts go back to the agent it has (DGO-4070)
   const dn = process.env.DEPLOYMENT_NAME;
   if (dn) watchRelease({ office: OFFICE, names: [`azaria-${dn}`, `azaria-llm-routes-${dn}`] });
-  console.log(`azaria adapter: ${VERSION} + the timeline lane on :${PORT} (stream: ${WS ? "ws" : "unavailable"})`); setTimeout(rearmGoals, 45000); setTimeout(() => levelAtStart(rpc), 60000); });
+  console.log(`azaria adapter: ${VERSION} + the timeline lane on :${PORT} (stream: ${WS ? "ws" : "unavailable"})`); setTimeout(rearmGoals, 45000); setTimeout(() => levelAtStart(rpc), 60000); setTimeout(() => search.warm(), 180000); });
 
 // A RESTART NEVER ENDS THE WORK (DGO-3927, the owner msg 6807 «למה זה עצר ?», 2026-12-21): the harness comes
 // back with every goal disarmed, so a deploy of this app silently stopped every running objective. Once, after
@@ -1264,9 +1454,13 @@ async function rearmGoals(attempt = 1) {
     const since = Date.now() - 24 * 3600 * 1000;
     for (const s of v?.items || []) {
       if (!(Date.parse(s.updatedAt ?? "") >= since || Number(s.updatedAt) >= since)) continue;
+      if (s.origin === "subagent") continue;   // a helper opened on this conversation's history holds its goal as history: it is the parent's to run (DGO-4608)
       try {
         const g = await rpc("goals/get", { agentId: s.sessionId });
         if (!g || g.phase !== "active") continue;
+        // a goal whose last turn a PERSON stopped is still `active` here (the harness only disarms it): his stop stands
+        // (stopped.mjs, DGO-3360). One that cannot be read goes on, as before.
+        if (stoppedByPerson(await snapshotEvents(s.sessionId, 60).catch(() => null))) { console.log(`azaria adapter: goal of ${s.sessionId} not re-armed (a person stopped it)`); continue; }
         await rpc("goals/resume", { agentId: s.sessionId, ref: { id: g.id, revision: g.revision } });
         console.log(`azaria adapter: goal of ${s.sessionId} re-armed after boot`);
       } catch (error) {

@@ -161,12 +161,20 @@ class Secrets:
     The vault is a service; this is on the request path, so it is read once per office per `ttl`. `fetch` is
     injected (it does the HTTP) so this class can be proved without a network — and so an app names the vault in
     exactly one place. A vault that did not answer (None) is not remembered: the next request asks again.
+
+    `keep` (0: never): for how long after it was read a secret still stands while the vault does NOT answer — a busy
+    machine's vault answers late, and a person signed in a minute ago read «no key for this link» (DGO-4595). A vault
+    that answers is believed at once, also when it says there is no secret; a silent one is asked again in AGAIN seconds.
     """
 
-    def __init__(self, fetch, ttl: float = 60.0):
+    AGAIN = 5.0
+
+    def __init__(self, fetch, ttl: float = 60.0, keep: float = 0.0):
         self._fetch = fetch
         self._ttl = float(ttl)
+        self._keep = float(keep)
         self._cache: dict[str, tuple[float, str]] = {}
+        self._silent: dict[str, float] = {}      # office -> when the vault last did not answer about it
 
     def get(self, office: str) -> str:
         office = str(office or "").strip().lower()
@@ -176,12 +184,16 @@ class Secrets:
         hit = self._cache.get(office)
         if hit and now - hit[0] < self._ttl:
             return hit[1]
+        kept = hit[1] if hit and now - hit[0] < self._keep else ""
+        if kept and now - self._silent.get(office, 0.0) < self.AGAIN:
+            return kept
         try:
             token = self._fetch(office)
         except Exception:                        # noqa: BLE001 — a vault that is down is "no secret"
             token = None
         if token is None:
-            return ""
+            self._silent[office] = now
+            return kept
         self._cache[office] = (now, str(token))
         return str(token)
 

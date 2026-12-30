@@ -57,18 +57,23 @@ try {
     }
     const ids = [];
     for (const s of sessions) {
-      if (!s.running && !s.queue) continue;
+      // (what a screen sent and was never read is kept with the conversation, and goes in after the notice: claude.mjs `hold`)
+      const waits = s.queue_items || [], lost = s.queue_items ? waits.filter((q) => !q.rid).length : s.queue || 0;
+      if (!s.running && !lost && !waits.some((q) => !q.held)) continue;
       // one that waits in the adapter's line runs nothing yet: its words live in its memory alone, so they are kept
       const said = s.line ? (await get(`/v1/sessions/${s.id}/messages?limit=500`, true)).events || [] : [];
       const texts = [];
       for (let i = said.length - 1; i >= 0 && said[i].type === "user" && said[i].queued; i--) texts.unshift(said[i].text);
-      ids.push({ id: s.id, lost: s.queue || 0, ...(texts.length ? { texts } : {}) });
+      ids.push({ id: s.id, lost, ...(texts.length ? { texts } : {}) });
     }
     fs.mkdirSync(KEPT, { recursive: true, mode: 0o700 });
     // the conversations and the sign-in are on the host's disk and no recreate touches them; the list alone is rewritten
     const list = path.join(STATE, "sessions.json");
     if (fs.existsSync(list)) fs.copyFileSync(list, path.join(KEPT, "sessions.json"));
     fs.writeFileSync(AT_WORK, JSON.stringify(ids), { mode: 0o600 });
+    // the hook runs this as root; the adapter, which takes the list again at the cut, is the owner of STATE (DGO-4618)
+    const own = fs.statSync(STATE);
+    if (process.getuid() === 0) for (const f of [KEPT, AT_WORK, path.join(KEPT, "sessions.json")]) if (fs.existsSync(f)) fs.chownSync(f, own.uid, own.gid);
     console.log(`kept: ${ids.length} session(s) at work`);
     process.exit(0);
   }

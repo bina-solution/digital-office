@@ -19,6 +19,12 @@ herd: Bina Solutions
 # public and must always be up (meetings, sites, mail, the herd's door); the MacBook controlled every client's herd
 # (until msg 2163, below) and runs no app of the organisation. The roles below say it in his words; an app is placed
 # against them.
+# THE WHITE LAPTOP IS KEPT FREE — the owner, 2026-12-29 (msg 9377, DGO-4754), word for word:
+#   «להשתדל מעכשו להשאיר את המחשב הלבן נקי ופנוי לעבוד עצמה וליישומי הליבה של החברה שים לב שהשארתי את הדברים הכי
+#    מרכזיים בחברה על המחשב הלבן ומעבירים את הצדדים יותר ומה שבפיתוח»
+# So the HP runs the company's core and nothing else: an app on the side, or one still being developed, is placed on the
+# Dell from its first day (`apps:` below), and is seen from every console over the link. Moved that day: ComfyUI, vision,
+# voice, products, the DGO browser, cameras, the news flow, CI/CD, quality and the architecture diagrams.
 # THE STATION MOVES TO THE HP — the owner, 2026-11-28 (msg 2163, DGO-2684), word for word:
 #   «תעביר את כל המחשבים שמחוברים במק וכל העדרים ומרכז בקרה לhp מעכשו המק יהיה לשכה שרק מקבלת את כל היישומים
 #    ושום דבר לא יהיה תלוי בה»
@@ -68,6 +74,7 @@ offices:
     label: {he: הטלפון, en: Phone}
     aliases: [phone-0a0b0c]         # the id it joined vps1 by
     wg_public_key: 'CFwmlUte2ZxUuf+2xmuwPZAl4o72ZHo4XMJ3hX9ARho='
+    ed25519_public_key: 'pjwtKAzBMuBqm0fyyns6s1DJVCtbEfCM52tiJznmGHI='   # what it signs with (`manages_apps:` below)
     role:
       he: 'לשכה בטלפון שרק מקבלת את כל היישומים — הבסיס רץ עליו, כל השאר מגיע מהעדר; שום דבר לא תלוי בה'
       en: 'an office on the phone that only receives every app — its base runs on it, the rest comes from the herd; nothing depends on it'
@@ -79,8 +86,13 @@ offices:
     tier: base
     aliases: [hp-laptop, hp, white]   # the id this office declares is still `hp-laptop`; all three answer for it
     label: {he: המחשב הלבן, en: HP}
+    console: console.bina-solutions.digital-office.co.il   # its own console on the internet: where an app of it is moved from (DGO-4754)
     wg_public_key: 'OUBWvxLVZJDWW19J9sZPePVPi3i1rickvdqcXagbbns='
     alert_after_s: 300              # always on: its silence is told after five minutes, not ten (DGO-922)
+    # IT GETS EVERYTHING, WITH NO LINE PER APP — the owner, msg 9225 (2026-12-28, DGO-4635): «למה זה קורה כל יישום מחדש ?
+    # המחשב הלבן מקבל הכל תמיד בלי שאצטרך להגיד כל פעם מחדש». No `serve.only` list of another office narrows it (the
+    # Dell's hid Sky City); an admin app still crosses by its name in `give:` alone (give.takes_all)
+    takes: all
     role:
       he: 'המחשב המרכזי של הארגון — דלוק תמיד: כל היישומים של הארגון עצמו, כל אוטומציה, כל הנתונים והשליטה בכל עדרי הלקוחות'
       en: 'the central computer of the organisation — always on: every app of the organisation itself, every automation, all the data, the control of every client herd'
@@ -97,6 +109,7 @@ offices:
     label: {he: שרת ראשי בינה פתרונות, en: bs main server}   # the owner, msg 7990; the id stays, every link carries it
     wg_public_key: 'ka9qFHK11KwtSPR1MDftp9Kpd9yb8Y6rvmf2ESWLHgQ='
     link_host: link.staging.digital-office.co.il
+    console: console.staging.digital-office.co.il
     public: true                    # on the internet: never given another office's admin surfaces by `*`
     alert_after_s: 300              # always on, like the HP (DGO-922)
     role:
@@ -128,7 +141,7 @@ hub_console: console.bina-solutions.digital-office.co.il
 # office that still runs it must not give it away by `*` meanwhile.
 admin_apps: [connections, computers, app-management, git, security, console, claude-terminal, terminal,
              azaria,      # the office's agent, acting as its owner (DGO-3933)
-             bina-claude, claude-code, openhands, browser42, machine, office-routes, data-management, portainer, redisinsight,
+             bina-claude, claude-code, openhands, browser42, dgo-browser, machine, office-routes, data-management, portainer, redisinsight,
              n8n, domain-internic, dgo-extend,   # domain-internic writes the company's DNS (DGO-1473)
              phone]   # «הטלפון»: a phone's SMS, calls, apps and screen — it acts as its owner (DGO-3686)
 
@@ -205,19 +218,22 @@ give:
     # search («חיפוש», msg 7655/7983, DGO-4127): one search over every app of the HP, on his phone through the hub
     # product («מוצרים», 2026-12-26, DGO-4345): every product of the organization and what each still lacks, his phone too
     # design («עיצוב», 2026-12-27, DGO-4451): every product's and app's live screens; its camera is a browser of this machine
-    vps1: [calendar, qa, siach-demo, accounting, azaria, bina-claude, claude-code, browser42, telegram, newsflow, project-pln, bs-group, my-docs, documents, entities,
+    # voice («קול», 2026-12-29, DGO-3809): text to speech with its own screen — «מה קורה עם יישום קול למה זה לא מופיע לי עדיין»
+    # vision («ראייה», 2026-12-29, DGO-3810): the text of documents and pictures, with its own screen
+    # updates («עדכונים», 2026-12-28, msg 9045, DGO-4559): the group's button about a new version opens it on the hub's console
+    vps1: [calendar, qa, siach-demo, accounting, azaria, bina-claude, claude-code, browser42, dgo-browser, telegram, newsflow, project-pln, bs-group, my-docs, documents, entities,
            azaria-group, dashboard, digital-assets, security, git, domain-internic, any-concurrency, console, cameras,
-           attendance, archify, calculator, kadima, telegram-desktop, meet-telegram, search, product, design, comfyui,
+           attendance, archify, calculator, kadima, telegram-desktop, meet-telegram, search, product, design, comfyui, music, voice, vision, updates,
            {door: esign-public, paths: [/s/], public: true}]
-    macbook: [azaria, bina-claude, browser42, computers, project-pln, machine, security, bs-group, entities,
+    macbook: [azaria, bina-claude, browser42, dgo-browser, computers, project-pln, machine, security, bs-group, entities,
               azaria-group, dashboard, digital-assets, git]
-    dell: [security, machine, office-routes, azaria, bina-claude, browser42, git]
+    dell: [security, machine, office-routes, azaria, bina-claude, browser42, dgo-browser, git]
     # THE OWNER'S PHONE (msg 7990: «לקבל את הכל מכולם … כולל הבסיסיים מחשבים», DGO-4050): every admin app, from every
     # office — the same line in each office's block, with its own Claude Desktop instances. The phone links vps1 alone, so
     # what an office gave vps1 reaches it handed on, by this office's line for it (give.given_between, catalog.reshare
     # `named`); vps1's own by vps1's.
     phone: [connections, computers, app-management, git, security, console, claude-terminal, terminal, azaria,
-            bina-claude, bina-claude-third, claude-code, browser42, machine, office-routes, data-management, n8n,
+            bina-claude, bina-claude-third, claude-code, browser42, dgo-browser, machine, office-routes, data-management, n8n,
             domain-internic, dgo-extend, phone]
   macbook:
     # digital-assets («זהות») left the MacBook for the HP on 2026-11-26 (msg 1860), git on 2026-11-27 (DGO-2623) and
@@ -231,15 +247,19 @@ give:
     hp-laptop: [computers, security, azaria]
     dell: [security, azaria]
     phone: [connections, computers, app-management, git, security, console, claude-terminal, terminal, azaria,
-            bina-claude, claude-code, browser42, machine, office-routes, data-management, n8n, domain-internic, dgo-extend, phone]
+            bina-claude, claude-code, browser42, dgo-browser, machine, office-routes, data-management, n8n, domain-internic, dgo-extend, phone]
   vps1:
     # zooz («מטבע זוז», the company's coin, DGO-4090): its book is on vps1, where his phone opens the wallet and where it is
     # always on; every other computer that runs it follows that book, signs it and lends its own processor. The owner,
     # msg 7551: «אנחנו נריץ את זה על הדל הישן» — the Dell joins once its disk is over its floor, and the book can move there
     macbook: [computers, machine, security, azaria, bina-claude]
     hp-laptop: [computers, machine, security, azaria, bina-claude, zooz]
+    # security: Sky City runs on the Dell and seats whoever is on our sites now, and the sites are here (DGO-4598, DGO-4672).
+    # The owner, msg 9509: «למה אני עדיין לא רואה כאן את כל מי שמבקר בכל אחד מכל היישומים הציבוריים בעדר שלנו». Reads only: a
+    # request that crossed a link may change nothing in security (guard_write), as for the HP's and the MacBook's above
+    dell: [security]
     phone: [connections, computers, app-management, git, security, console, claude-terminal, terminal, azaria,
-            bina-claude, claude-code, browser42, machine, office-routes, data-management, n8n, domain-internic, dgo-extend, phone]
+            bina-claude, claude-code, browser42, dgo-browser, machine, office-routes, data-management, n8n, domain-internic, dgo-extend, phone]
   # the owner, 2026-11-13: «I want to see it [the Dell's emulator] from staging». The Dell narrows what it gives the
   # hub to nothing (its `serve.only.vps1: []`), so vps1 gets exactly this line: the phone's screen — its full API on
   # :8080 never crosses a link (apps/android-emulator/app.json names an `interface`, so no agent door is derived).
@@ -255,7 +275,7 @@ give:
     # machine: the owner's 825 ask 3 — «המחשב הזה» of the Dell loading to the end, opened from his phone; on 11-29
     # 10:48Z it loaded whole through the HP's link (CPU, memory, disk, network, 42/48 containers), never on the hub
     # the Dell's OTHER Claude Desktops — one account each (DGO-1920 instances): the owner, msg 3388 (2026-12-06)
-    # «תתקין עוד קלוד דסקטופ על הדל ותחבר את החשבון של person22@example.com», and A second copy beside it (DGO-2868).
+    # «תתקין עוד קלוד דסקטופ על הדל ותחבר את החשבון של person82@example.com», and A second copy beside it (DGO-2868).
     # Shared by their own ids so every office can hand a conversation to that account behind the scenes (msg 3390:
     # «בלי להפנות אותי ליישום שם פשוט לנתב מאחורי הקלעים את שכבת הספק»); until they were named here only the first
     # copy crossed the link, and the second copies had no agent door at all (`agent_api_port: null`).
@@ -267,11 +287,19 @@ give:
     # hub console and on the HP's — the owner's msg 6179, «כל מה שקשור לשמיעה … ייכנס ליישום חדש שמע»
     # draw («ציור», DGO-3811): drawn and edited on the Dell's GPU; its screen on the hub console, and to Azaria on the
     # HP, the conversation in front of it — msg 7434, «הממשק של זה מהישום ציור וגם מתוך עזריה»
-    vps1: [android-emulator, bina-claude, bina-claude-second, bina-claude-third, machine, kolnoa, knesset-cloud, hear, draw, cad-solidcraft, slicer-pancake]
+    # skycity («סקיי סיטי», DGO-4560): on the hub, which hands it on to his phone — msg 9119, «ויתן לאפלקציה בטלפון את
+    # הגישה ליישום סקיי סיטי»; and on the HP's console
+    # THE TEN THAT MOVED HERE (msg 9377, DGO-4754): on the hub's console, on his phone through it, and on the HP's, as before
+    vps1: [android-emulator, bina-claude, bina-claude-second, bina-claude-third, machine, kolnoa, knesset-cloud, hear, draw, cad-solidcraft, slicer-pancake, skycity,
+           comfyui, vision, voice, product, dgo-browser, cameras, newsflow, ci, qa, archify]
     macbook: [computers, machine, azaria]
-    hp-laptop: [computers, machine, git, azaria, bina-claude, bina-claude-second, bina-claude-third, kolnoa, hear, draw, cad-solidcraft, slicer-pancake]
+    # app-management: an app is moved between the two from the HP's console (a long press on it, msg 9377): the receiving
+    # office is asked for room and brings it up. The HP already runs any command on the Dell through «מחשבים», so this
+    # opens nothing it did not have
+    hp-laptop: [computers, machine, git, azaria, bina-claude, bina-claude-second, bina-claude-third, kolnoa, hear, draw, cad-solidcraft, slicer-pancake, skycity,
+                app-management, comfyui, vision, voice, product, dgo-browser, cameras, newsflow, ci, qa, archify]
     phone: [connections, computers, app-management, git, security, console, claude-terminal, terminal, azaria,
-            bina-claude, bina-claude-second, bina-claude-third, claude-code, browser42, machine, office-routes, data-management,
+            bina-claude, bina-claude-second, bina-claude-third, claude-code, browser42, dgo-browser, machine, office-routes, data-management,
             n8n, domain-internic, dgo-extend, phone]
 
 # STAGED (DGO-863, AGENTS rule 8): the offices that give admin apps to the home offices BY NAME only. An office not
@@ -291,6 +319,14 @@ admin_by_name: [macbook, hp-laptop, vps1, dell]
 # Claude Desktop on another account), is handed on this way only by name, whatever the office in the middle gives by
 # name of its own (apps/dgo-extend/app.py _handed_withheld).
 hand_on: herd
+
+# WHO MANAGES EVERY OFFICE'S APPS FROM AFAR (DGO-4811; the owner, msg 9551, 2026-12-30: «בהרחבת לשכה צריך שכל הלשכות יתנו
+# לטלפון את ההרשאות המלאות בניהול יישומים ושאוכל להתקין מפה כל יישום על כל לשכה בעדר ולהעביר יישום קומפלט מלשכה ללשכה»).
+# An office listed here installs, moves, switches and removes apps on every office of THIS file's `offices:`; every
+# other linked office is refused, as before (§9 of the pairing contract). It is believed by its own signature on each
+# act, checked against its `ed25519_public_key:` above (platform-base/app-management/signed_act.py) — never by the
+# link's word: the phone's requests come through the hub, and the hub itself is let to do none of this.
+manages_apps: [phone]
 
 # A company's office this office set up is linked to it one way, and listed here: its herd, its link door and the
 # fingerprint its owner approved (DGO Extend's clients, apps/dgo-extend/clients.py). An office lists none until then.
@@ -342,6 +378,7 @@ apps:
   azaria-group: hp-laptop        # «עזריה בקבוצה», the office's Telegram group, beside Azaria and telegram (msg 1858)
   dashboard: hp-laptop           # «מרכז הבקרה»: on the HP, given to the MacBook and vps1 (the owner, msg 1860)
   browser42: hp-laptop
+  dgo-browser: dell              # «דפדפן DGO»: one profile that holds its sign-ins, moved with it (DGO-3042, DGO-4754)
   digital-assets: hp-laptop      # «זהות», the business itself: one per herd, every office reads it (DGO-2048)
   entities: hp-laptop            # «ישויות», everyone the business works with, beside the documents (DGO-2101)
   social-list: hp-laptop
@@ -350,7 +387,7 @@ apps:
   chat: hp-laptop                # its webhooks enter at vps1's edge and cross the link
   git: hp-laptop                 # if it holds what GitHub lacks — decided on DGO-935
   glitchtip: hp-laptop           # or retired — decided on DGO-927
-  archify: hp-laptop
+  archify: dell                  # «ארכיטקטורה», the diagrams of the repository (DGO-4754)
   attendance: hp-laptop          # «נוכחות», the owner's time clock (DGO-3503): shared on vps1's hub above, never placed
   my-docs: hp-laptop
   bs-group: hp-laptop            # the company at a glance, beside the data it reads (DGO-1974)
@@ -361,9 +398,10 @@ apps:
   claude-code: hp-laptop         # «קלוד קוד», Claude Code headless beside it, a provider of Azaria (DGO-4336)
   documents: hp-laptop           # «מסמכים», the archive's search, beside my-docs
   esign: hp-laptop               # «חתימות»; its signer page reaches the internet through vps1 (give: esign-public)
-  newsflow: hp-laptop            # «זרימת חדשות», through the office browser
+  newsflow: dell                 # «זרימת חדשות»; it reads through the HP's browser over the link (BROWSER42_OFFICE, DGO-4754)
   calculator: hp-laptop
-  comfyui: hp-laptop             # ComfyUI, picture recipes and its node editor: its image is 3 GB and the Dell's disk is full (DGO-3696)
+  comfyui: dell                  # picture recipes and the node editor (DGO-3696); moved from the HP 2026-12-29 (msg 9377, DGO-4754)
+  music: hp-laptop               # «מוזיקה», pieces from a few presses: its image is 5 GB and the Dell's disk is full (DGO-3696)
   cad: hp-laptop                 # «מודלים תלת־ממד»
   cad-api: hp-laptop             # «מודלים פרמטריים»
   accounts: hp-laptop            # «חשבונות» — the office's own users, beside entities and the sign-in (msg 2163);
@@ -373,11 +411,17 @@ apps:
   apitools: dell                 # OCR, after the measurement of DGO-930
   hear: dell                     # «שמע», speech to text: it was apitools' part; the owner, transcription runs on the Dell, always (DGO-3808)
   ollama: dell
-  voice: dell                    # the office's local voices (ONNX on the CPU): heavy work, beside the other models
+  voice: dell                    # «קול», the local voices, beside the other models (DGO-3809, DGO-4754)
   # «ציור», images drawn and edited locally: the Dell is the herd's one machine with a GPU — its AMD Radeon R7 M265
   # (4 GiB) drew 512×512 through Vulkan on 2026-12-23; the owner, msg 7434's thread: «כל היישומים החדשים … ירוצו שם»
+  vision: dell                   # «ראייה», reading documents and pictures: beside `apitools`, its engine (DGO-3810, DGO-4754)
   draw: dell
   kolnoa: dell                   # «קולנוע», the film studio: a render is heavy work (DGO-2629); given to the HP and vps1
+  # «סקיי סיטי», the DGO as a world: the owner, msg 9119, «שכל הפיתוח של סקיי סיטי והיישום עצמו ירוץ כרגע בדל הישן כדי לא
+  # להעמיס על המחשב הלבן». Its people are the HP's conversations, read over the link (SKYCITY_AGENT_OFFICE, DGO-4560)
+  skycity: dell
+  ci: dell                       # «CI/CD», beside the runner it reads about (DGO-4754)
+  product: dell                  # «מוצרים» (DGO-4345, DGO-4754)
   # placed where they run, as the herd read them on 2026-11-28 (msg 947: «NOT IN TARGET — give it an office»)
   android-emulator: dell         # the office's Android device: heavy, on the workshop; the Dell gives vps1 its screen (give:)
   ci-runner: dell                # the office's GitHub Actions runner — the gates run on the Dell's own runner
@@ -403,10 +447,10 @@ apps:
   # TARGET»): placed by the split (msg 1860, «הישומים של הארגון עצמו רצים בhp») where each already runs
   accounting: hp-laptop          # the business's books
   calendar: hp-laptop            # the owner's calendar, and what every app here feeds into it (DGO-3104)
-  qa: hp-laptop                  # the checks of this checkout; the staging DGO runs its own (DGO-4102, DGO-4197)
+  qa: dell                       # the checks of the Dell's own checkout; the staging DGO runs its own (DGO-4102, DGO-4754)
   search: hp-laptop              # one search over the HP's apps: it reads them on this office's own network (DGO-4127)
   web-search: hp-laptop          # the DGO's web search (SearXNG): beside Azaria and the MCP door, which ask it (DGO-4351)
-  cameras: hp-laptop             # the office's Canon over CCAPI, on the HP's network
+  cameras: dell                  # the office's Canon over CCAPI: the Dell is on the same network (DGO-4754)
   kadima: hp-laptop              # how fast the office moves: it reads this office's own record
   techglob: hp-laptop            # the Hebrew tech-news writer: newsflow and Azaria beside it; no public route of its own
   telegram-desktop: hp-laptop    # the owner's Telegram client, beside «טלגרם» and «עזריה בקבוצה» (msg 1858)

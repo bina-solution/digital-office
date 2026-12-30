@@ -211,7 +211,8 @@ def files_of(p: dict) -> list[dict]:
 # ── the browser ───────────────────────────────────────────────────────────────────────────────────
 
 class Browser:
-    def __init__(self, wake: bool = False):
+    def __init__(self, wake: bool = False, waited: bool = False):
+        self.shares = "1024" if waited else "128"      # a run of the clock gives way to every app; one a person waits for is an app like them
         self.wake = wake                         # an app that is asleep is started, as when a person opens it
         rows = [x.split("\t") for x in docker("ps", "--format", '{{.Label "com.docker.compose.service"}}\t{{.Names}}\t{{.Image}}').splitlines()]
         self.by = {x[0]: x for x in rows if len(x) == 3 and x[0]}
@@ -244,7 +245,7 @@ class Browser:
         proc = subprocess.Popen(
             ["docker", "run", "--rm", "-i", "--init", "--name", box, "--label", "binaos.max-age=10800", "--log-driver", "none", "--user", f"{own.st_uid}:{own.st_gid}",
              "-e", "HOME=/tmp", "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", f"TZ={os.environ.get('TZ') or 'Asia/Jerusalem'}", *env,
-             "--memory", "1200m", "--cpus", "2", "--cpu-shares", "128", "--network", "traefik-network",
+             "--memory", "1200m", "--cpus", "2", "--cpu-shares", self.shares, "--network", "traefik-network",
              "-v", f"{host}/apps/design/capture:/cam:ro", "-v", f"{host}/data/design:/out", "-v", f"{host}/data/design/inbox:/src:ro",
              "--entrypoint", "python3", image, "-u", "/cam/camera.py", "/out"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
@@ -259,7 +260,15 @@ class Browser:
             code = proc.wait(30)
         finally:
             docker("rm", "-f", box)
-        return "" if code == 0 else f"the camera ended ({code}): {(said or ['—'])[-1][:200]}"
+        return "" if code == 0 else f"the camera ended ({code}): {why_of(said)}"
+
+
+def why_of(said: list[str]) -> str:
+    """The line of a fallen run that says why: the error's own, and not what stands after it (a browser's error ends with
+    a call log and an empty line, and nine runs of one picture said «ended (1):» and nothing, 2026-12-29)."""
+    lines = [x for x in said if x]
+    named = [x for x in lines if re.match(r"[\w.]*(Error|Exception|Exit|Interrupt)\b", x)]
+    return (named or lines or ["it said nothing"])[-1][:200]
 
 
 def spec(p: dict, s: dict) -> dict:
@@ -288,7 +297,13 @@ def held():
     DATA.mkdir(parents=True, exist_ok=True)
     f = os.open(DATA / ".lock", os.O_CREAT | os.O_RDONLY, 0o644)
     try:
-        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            # a silent wait looks stuck, and is started again (DGO-4602)
+            now = docker("ps", "--filter=name=design-camera-", "--format", "{{.Names}}, {{.Status}}").strip()
+            print(f"the camera is busy ({now or 'another capture'}); this one is in line and goes in by itself — do not run it again", file=sys.stderr, flush=True)
+            fcntl.flock(f, fcntl.LOCK_EX)
         yield
     finally:
         os.close(f)
@@ -300,7 +315,7 @@ def capture(names: list[str], what: set[str], only: str | None = None, wake: boo
     lost = [n for n in names if n not in {p["id"] for p in every}]
     if lost:
         raise SystemExit(f"no such project: {', '.join(lost)} — `./dgo design plan` lists them")
-    bad = 0
+    bad, unmet = 0, set(only.split(",")) if only else set()
     with contextlib.suppress(OSError):           # what a manager sees is in it: the checkout's owner and root alone
         DATA.mkdir(parents=True, exist_ok=True)
         DATA.chmod(0o700)
@@ -323,10 +338,11 @@ def capture(names: list[str], what: set[str], only: str | None = None, wake: boo
                     order.setdefault(x["id"], n * 100 + m)
             if only:
                 screens = [s for s in screens if s["id"].partition("/")[2] in only.split(",")]
+                unmet -= {s["id"].partition("/")[2] for s in screens}
             if not screens:
                 continue
             # the project first: its screens show as they come
-            write(DATA / "live" / p["id"] / "project.json", {**{k: p.get(k) for k in ("id", "name", "kind", "group", "icon", "order", "sections", "from")}, "at": started})
+            write(DATA / "live" / p["id"] / "project.json", {**{k: p.get(k) for k in ("id", "name", "kind", "group", "icon", "order", "sections", "from", "app")}, "at": started})
             state = {"project": p["id"], "at": started, "done": 0, "of": sum(len(s.get("profiles") or ["", ""]) * (1 + len(s.get("states", [])) + int(s.get("crawl") or 0) // 2) for s in screens)}
             write(DATA / "run.json", state)
             tally, last = {"ok": 0, "bad": 0, "worst": 0.0}, {"why": ""}
@@ -366,7 +382,10 @@ def capture(names: list[str], what: set[str], only: str | None = None, wake: boo
             os.utime(DATA / "live" / p["id"] / "project.json")
             bad += tally["bad"] + (1 if why else 0)
             say(f"{p['id']}: {tally['ok']} screens" + (f", {tally['bad']} did not come" if tally["bad"] else "") + (f" — {why}" if why else "") + f" · furthest from the live one: {tally['worst'] * 100:.1f}%")
-    return bad
+    # a name that is no screen took nothing and ended 0, which read as «taken» (2026-12-30)
+    for n in sorted(unmet):
+        say(f"  ✗ no such screen: {n}" + (f" — a state is taken with its screen: --only {n.partition('~')[0]}" if "~" in n else ""))
+    return bad + len(unmet)
 
 
 def put(pid: str, name: str, file: str, section: str | None) -> int:
@@ -381,7 +400,7 @@ def put(pid: str, name: str, file: str, section: str | None) -> int:
     if not at.is_file():
         raise SystemExit(f"no such file: {file}")
     f = {"id": "p" + hashlib.sha256((pid + name).encode()).hexdigest()[:9], "section": section, "name": name, "path": str(at)}
-    browser, got = Browser(), []
+    browser, got = Browser(waited=True), []
     with held():
         s = file_spec({"id": pid}, f, brought(f))
         why = browser.take([s], got.append)

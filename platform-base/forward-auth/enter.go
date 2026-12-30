@@ -40,7 +40,7 @@ const (
 	enterLive        = 5
 	defaultEnterFile = "/etc/forward-auth/enter"
 	// The office's agent is Azaria, by name, address and display (DGO-3813, msg 6190: «במקום "סוכן הלשכה" agent ו
-	// agent@office.local זה צריך להיות עזריה, azaria ו person78@example.com»). Its line was
+	// agent@office.local זה צריך להיות עזריה, azaria ו person143@example.com»). Its line was
 	// «agent agent@office.local סוכן-הלשכה» until then; ensureAgent rewrites such a line in place.
 	agentName       = "azaria"
 	agentLegacyName = "agent"

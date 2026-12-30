@@ -509,6 +509,14 @@ def _told(result) -> dict:
     return {k: r[k] for k in ("files", "bytes", "added", "check") if isinstance(r.get(k), (int, float, str))}
 
 
+def _english() -> bool:
+    """Is the DGO's language English — its one fact, in the compiled registry this service reads off the checkout (DGO-3868)."""
+    try:
+        return json.loads((REPO / ".generated/registry/locale.json").read_text(encoding="utf-8")).get("active") == "en"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 async def _run_backup(job_id: str, target: str):
     """The run, in a worker thread, its sentences in the job's log. Refused = skipped (nothing started,
     and why); Failed = failed. Neither is ever reported as done."""
@@ -520,7 +528,7 @@ async def _run_backup(job_id: str, target: str):
         del job["log"][:-400]
 
     job["state"] = "running"
-    title = f"גיבוי · {target}"
+    title = f"{'Backup' if _english() else 'גיבוי'} · {target}"
     bar = flowpub.span_start(FLOW_APP, "backup.run", title, {"target": target, "by": job.get("by", "")}) if flowpub else None
     try:
         job["result"] = await asyncio.to_thread(

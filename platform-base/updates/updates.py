@@ -12,17 +12,22 @@ and the API are step 3 (the plan: ci-artifacts/dgo-3844/notes.md on the HP, the 
     updates.py history [--json]                 the public releases, newest first, and what this DGO recorded
     updates.py choose  vX.Y.Z all|later|chosen --apps <id>…   record the choice about the newest release
     updates.py choice  [--json]                 the choice recorded, or none
+    updates.py settings [auto=on|off] [tell=on|off] [channel=stable|preview]   what a person set, or set it
 
 INSTALLING IS FOLLOW'S, and there is one engine (scripts/follow.sh, release_gate → release_take/take): a release is
 its own tag; a patch of the version that runs here is taken by itself; a new version waits for the choice — «all»
 (the tag), «chosen» (the core, then each chosen app, a stage at a time) or «later» — and the take backs up, builds,
 runs, watches health and rolls back. This app does not install a second way: `choose` writes data/updates/choice.json
-({version, choice, apps, at, by} — the shape azaria-group's card writes in its own data, DGO-3510), and follow reads it
-by `choice --json`. For the version follow is taking, a choice here stands over the card's when it is the later of the
-two, over release.auto, and where there is no azaria-group or it does not answer; with none for that version all is
-as before (an office with no azaria-group still takes a new version by itself). Only a DGO that follows the public
-main (DGO_FOLLOW=main) can choose, and only about the newest release vX.Y.Z — never an rc, never a patch follow takes by
-itself regardless («later» for it, or «chosen» where its version runs whole): `choose` refuses what would not be read.
+({version, choice, apps, at, by}), and follow reads it, with «update without asking» (settings.json's auto), by
+`choice --json`. It is the one place of both since DGO-4559: azaria-group's card is gone, and what it kept was handed
+over (set_prefs, adopt). A choice for the version follow is taking stands over auto; while nobody set auto, an office
+with no azaria-group still takes a new version by itself. Only a DGO that follows the public main (DGO_FOLLOW=main) can
+choose, and only about the newest release vX.Y.Z — never an rc, never a patch follow takes by itself regardless
+(«later» for it, or «chosen» where its version runs whole): `choose` refuses what would not be read.
+
+WHAT IS KEPT, in data/updates (the door's own data home): state.json (the last check), facts.json (what the door
+serves), choice.json, settings.json, and history.jsonl — a line for each version that came to run here (note_install).
+AZARIA IN THE GROUP reads `offer` (offer(), through server.py) and tells of it; nothing about a version is decided there.
 
 THE SOURCE is the public repository and nothing else (bina-solution/digital-office): .env's DGO_UPDATES_SOURCE (a
 remote's name or a URL) when it names one, else the remote of this checkout whose address ends in that name, else
@@ -30,11 +35,12 @@ its address on GitHub. It is read with git alone — `git ls-remote --tags`, and
 GitHub's API: a client cannot read it (DGO-3540, 16.12) and it allows 60 calls an hour to an address. The address is
 never printed (the git door's path names a connection); the repository's name is.
 
-THE CHANNEL is .env's DGO_UPDATES_CHANNEL: `stable` (the default) offers vX.Y.Z, `preview` also vX.Y.Z-rc.N.
+THE CHANNEL is the one chosen in the settings, else .env's DGO_UPDATES_CHANNEL: `stable` (the default) offers vX.Y.Z,
+`preview` also vX.Y.Z-rc.N.
 
-WHAT IS INSTALLED, in the order it is asked (the releases are the v* tags known here: refs/tags and the ones a check
-fetched into refs/dgo-updates/tags/, a namespace of this app's own, so `git describe` and every other reader of
-refs/tags see nothing new):
+WHAT IS INSTALLED, in the order it is asked (the releases are the v* tags known here: refs/tags, the ones the
+follower fetched into refs/follow/tags/, and the ones a check fetched into refs/dgo-updates/tags/, a namespace of this
+app's own, so `git describe` and every other reader of refs/tags see nothing new):
   1. HEAD IS a release's commit — a DGO installed from the public repository and nothing on top;
   2. a release's commit is an ancestor of HEAD — that release, plus the DGO's own commits on top of it (a merge is
      not counted): a version cannot be installed over them (they go upstream, to the DGO's own apps, or to .env),
@@ -55,7 +61,8 @@ here counts as that release only when it holds that object. A git answer that do
 is said as «not read», never taken as «nothing».
 
 Written by `check`: data/updates/state.json (the last answer: when, the tags, the newest on the channel, an error in
-its own words) and refs/dgo-updates/tags/<tag> (the newest release's objects, so `apps` can diff it); by `choose`:
+its own words) and refs/dgo-updates/tags/<tag> (the newest release, so `apps` can diff it: fetched, or
+named from the follower's tag when that is here already); by `choose`:
 data/updates/choice.json. The working tree, HEAD, the branch and refs/tags are never touched here.
 """
 from __future__ import annotations
@@ -70,6 +77,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 _HERE = pathlib.Path(__file__).resolve()
@@ -80,6 +88,7 @@ DATA = pathlib.Path(os.environ.get("DGO_UPDATES_DATA") or REPO / "data" / "updat
 PUBLIC = "bina-solution/digital-office"
 PUBLIC_URL = f"https://github.com/{PUBLIC}.git"
 NS = "refs/dgo-updates/tags/"
+FOLLOW_NS = "refs/follow/tags/"      # the release tags the follower fetched (scripts/follow.sh): read here, never written
 TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.?(\d+))?$")
 PRE = {"alpha": 0, "beta": 1, "rc": 2}
 NET_S = 60
@@ -172,10 +181,59 @@ def utc_now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+PREFS = {"auto": None, "tell": True, "channel": ""}       # «הגדרות» of the app; None: nobody set it, "": .env's
+CHANNELS = ("stable", "preview")
+
+
+def prefs() -> dict:
+    """The app's settings as a person set them (data/updates/settings.json), each checked: a value that is none of a
+    key's is that key's default. auto: a new version is taken without a choice (follow reads it, `choice --json`);
+    None while nobody chose — off, but an office with no azaria-group takes one by itself then, as it always did ·
+    tell: Azaria in the group tells of a version · channel: over .env's DGO_UPDATES_CHANNEL when one is chosen."""
+    try:
+        doc = json.loads((DATA / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {}
+    doc = doc if isinstance(doc, dict) else {}
+    out = dict(PREFS)
+    for k in ("auto", "tell"):
+        if isinstance(doc.get(k), bool):
+            out[k] = doc[k]
+    if doc.get("channel") in CHANNELS:
+        out["channel"] = doc["channel"]
+    return out
+
+
+_prefs_lock = threading.Lock()          # the door answers in threads: a value handed over never crosses a person's
+
+
+def set_prefs(patch, by: str = "", adopt: bool = False) -> dict:
+    """Write what `patch` names into the settings; → prefs(). ValueError, said, for a key or a value that is none.
+    `adopt`: the value another app kept until now (azaria-group's «לעדכן בלי לשאול», DGO-4559) — it is taken only
+    for a key nobody has set here, so an app that hands its old value again never undoes a person's choice."""
+    if not isinstance(patch, dict) or not patch:
+        raise ValueError("the settings are sent as an object: auto, tell, channel")
+    for k, v in patch.items():
+        if k not in PREFS:
+            raise ValueError(f"unknown setting «{str(k)[:40]}»: auto, tell, channel")
+        if (k == "channel" and v not in CHANNELS) or (k != "channel" and not isinstance(v, bool)):
+            raise ValueError("channel is stable or preview" if k == "channel" else f"{k} is on or off")
+    with _prefs_lock:
+        try:
+            doc = json.loads((DATA / "settings.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            doc = {}
+        doc = doc if isinstance(doc, dict) else {}
+        new = {k: v for k, v in patch.items() if not (adopt and k in doc)}
+        if new:
+            write_json("settings.json", {**doc, **new, "at": time.time(), "by": by or ""})
+    return prefs()
+
+
 def settings() -> dict:
     e = env_file()
-    channel = (e.get("DGO_UPDATES_CHANNEL") or "stable").strip().lower()
-    return {"channel": channel if channel in ("stable", "preview") else "stable",
+    channel = prefs()["channel"] or (e.get("DGO_UPDATES_CHANNEL") or "stable").strip().lower()
+    return {"channel": channel if channel in CHANNELS else "stable",
             "channel_said": e.get("DGO_UPDATES_CHANNEL", ""),
             # follow's cycle names ITS source (origin, or the linked office's git door) in a name only it sets: the
             # facts are about the release follow takes, so that source wins over .env's (DGO-3844 step 3)
@@ -208,12 +266,13 @@ def source() -> dict:
 
 
 def local_releases() -> dict:
-    """Every release ref this checkout holds: {tag: [(ref, object, commit)…]}, refs/tags before this app's namespace.
-    A name can be held twice — the line's own tag in refs/tags and the public one a check fetched under NS — so a
+    """Every release ref this checkout holds: {tag: [(ref, object, commit)…]}, refs/tags before the follower's namespace
+    and this app's: what follow fetched already is not asked for again (DGO-3844). A name can be held more than once —
+    the line's own tag in refs/tags, the public one under FOLLOW_NS or NS — so a
     release is told by its OBJECT (what the public repository lists), never by its name alone."""
     out: dict = {}
     _, refs = git("for-each-ref", "--sort=refname", "--format=%(refname) %(objectname) %(*objectname)", "refs/tags/")
-    _, mine = git("for-each-ref", "--sort=refname", "--format=%(refname) %(objectname) %(*objectname)", NS)
+    _, mine = git("for-each-ref", "--sort=refname", "--format=%(refname) %(objectname) %(*objectname)", FOLLOW_NS, NS)
     for line in (refs + "\n" + mine).splitlines():
         parts = line.split()
         if len(parts) < 2:
@@ -252,7 +311,7 @@ def releases() -> dict:
 def merged(rel: dict) -> set:
     """Which of these releases are under HEAD — ONE walk of the history (`for-each-ref --merged`), by commit. Asked
     one by one (`merge-base --is-ancestor`) it was 6.5 s a tag at the HP's load of 45 (measured 20.12)."""
-    out = git("for-each-ref", "--merged", "HEAD", "--format=%(objectname) %(*objectname)", "refs/tags/", NS,
+    out = git("for-each-ref", "--merged", "HEAD", "--format=%(objectname) %(*objectname)", "refs/tags/", FOLLOW_NS, NS,
               timeout=180, need=True)[1]
     under = {w for line in out.splitlines() for w in line.split()}
     return {t for t, c in rel.items() if c in under}
@@ -381,7 +440,12 @@ def check() -> dict:
     # fetched when no ref here holds the object the source names — a line tag of the same name is not it. The newest
     # release vX.Y.Z too where the channel's newest is an rc: that is the one follow takes and a choice is about
     for t in [x for x in dict.fromkeys([top, newest(tags, "stable")]) if x]:
-        if any(r[1] == tags[t] for r in local_releases().get(t, [])):
+        held = [r[0] for r in local_releases().get(t, []) if r[1] == tags[t]]
+        if held:
+            # held by the follower alone: named here too, with no network — follow prunes its tags by whichever source
+            # answered it, and the installed release must not go unknown with them (the second reader, 29.12)
+            if all(r.startswith(FOLLOW_NS) for r in held):
+                git("update-ref", f"{NS}{t}", tags[t])
             continue
         rc, _ = git("fetch", "--no-tags", "--no-write-fetch-head", "--quiet", src["url"],
                     f"+refs/tags/{t}:{NS}{t}", timeout=NET_S * 5)
@@ -397,6 +461,11 @@ def publish(state: dict) -> dict:
     a choice is decided on). The facts ride back on the answer, never written into state.json."""
     write_state(state)
     f = facts(state)
+    try:
+        note_install(f["running"], f["in_part"])
+        f["installs"] = installs()[-KEPT:]
+    except OSError:
+        pass                                # the install's line waits for the next check; the facts are still written
     write_json("facts.json", f)
     return {**state, "facts": f}
 
@@ -484,7 +553,8 @@ def running() -> tuple:
 
 
 FACTS_SCHEMA = "dgo.updates.v1"
-STALE_S = 3 * 3600      # follow's cycle checks every 30 min: older facts are nobody's answer (the card's UPDATES_STALE)
+KEPT = 20               # releases and installs the screen shows
+STALE_S = 3 * 3600      # follow's cycle checks every 30 min: older facts are nobody's answer (offer(), choose_on())
 AHEAD_S = 300           # a check stamped further ahead than this is a clock gone wrong, never fresh for ever
 
 
@@ -509,8 +579,67 @@ def write_json(name: str, doc: dict) -> None:
         raise
 
 
+def follow_failed(rel: dict) -> dict | None:
+    """The release whose take failed and was rolled back, as follow's own state says it (data/follow/state:
+    FAILED_TARGET, the commit it took) — {"version", "at"}, or None: nothing failed, or it was no release."""
+    try:
+        lines = (REPO / "data" / "follow" / "state").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    kv = dict(x.split("=", 1) for x in lines if "=" in x)
+    tag = next((t for t, c in rel.items() if c == kv.get("FAILED_TARGET", "")), None)
+    m = re.match(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)", kv.get("FAILED_AT", ""))
+    return {"version": tag, "at": f"{m.group(1)}T{m.group(2)}Z" if m else None} if tag else None
+
+
+def installs() -> list:
+    """What was installed here, oldest first (history.jsonl): one line for each version the check found running."""
+    out = []
+    try:
+        for line in (DATA / "history.jsonl").read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue                    # a line a power cut left half written loses itself alone
+            if isinstance(row, dict) and row.get("version"):
+                out.append(row)
+    except OSError:
+        pass
+    return out
+
+
+def note_install(version: str | None, in_part: bool) -> None:
+    """A version that runs here and is not the last one written is an install (or a way back), whoever took it: the
+    check runs at the end of the cycle that moved the office. The first line is what ran when this began."""
+    if not version:
+        return
+    last = (installs() or [{}])[-1]
+    if (last.get("version"), bool(last.get("part"))) == (version, bool(in_part)):
+        return
+    row = {"version": version, "part": bool(in_part), "from": last.get("version"), "at": utc_now()}
+    DATA.mkdir(parents=True, exist_ok=True)
+    new = not (DATA / "history.jsonl").exists()
+    with open(DATA / "history.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    if new:
+        os.chmod(DATA / "history.jsonl", 0o644)
+
+
+def listing(c: dict, commit: str, full: str) -> dict:
+    """A comparison (changes()) in release.json's shape: from, files, core, base, apps — an app the release removes
+    marked «removed»: its folder is gone from it, so it is not one to take in part."""
+    apps = []
+    for a in c["apps"]:
+        rc, _ = git("cat-file", "-e", f"{commit}:apps/{a['id']}/app.json")
+        if rc == 124:
+            raise Unread(f"git did not answer whether {full} still holds {a['id']}")
+        apps.append(a if rc == 0 else {**a, "removed": True})
+    return {"version": full[1:], "from": c["from"].lstrip("v"), "files": c["files"], "core": {"files": c["core"]},
+            "base": c["base"], "apps": apps}
+
+
 def facts(st: dict | None = None) -> dict:
-    """Everything a choice is decided on, and everything the card «עדכונים» shows, read from git HERE (DGO-3844 step
+    """Everything a choice is decided on, and everything the screen «עדכונים» shows, read from git HERE (DGO-3844 step
     3): the last check's answer (`st`, default the state it left), the newest release vX.Y.Z — the one follow takes,
     whatever the channel shows — when it was published, what runs here as follow reads it, and what that release
     changes against it, app by app, in release.json's shape (scripts/release/manifest.py: from, files, core, base,
@@ -522,35 +651,72 @@ def facts(st: dict | None = None) -> dict:
            "checked_at": st.get("checked_at"), "ok_at": st.get("ok_at"), "error": st.get("error"),
            "newest": st.get("newest"), "release": newest(public_tags(st), "stable") if st else None,
            "published_at": None, "running": None, "in_part": False, "unread": None,
-           "manifest": None, "manifest_error": None}
+           "manifest": None, "manifest_error": None, "brings": None,
+           "hold": s["follow_hold"], "failed": None, "releases": [], "installs": []}
     try:
         out["running"], out["in_part"] = running()
     except Unread as e:
         out["unread"] = str(e)
         return out
     full, rel = out["release"], releases()
+    out["failed"] = follow_failed(rel)
+    out["releases"], out["installs"] = history(rel)["releases"][:KEPT], installs()[-KEPT:]
     if not full or full not in rel:
         return out
     rc, at = git("log", "-1", "--format=%ct", rel[full])
     if rc == 0 and at.isdigit():
         out["published_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(at)))
-    if not out["running"] or version_key(full) <= version_key(out["running"]):
-        return out                                          # nothing newer to list
     try:
-        c = changes(full, out["running"])
-    except LookupError as e:
+        if s["follow"] != "main":
+            # the line is offered nothing: it is told what a published version brings, against the one before it
+            before = newest([t for t in rel if version_key(t) < version_key(full)], "stable")
+            out["brings"] = listing(changes(full, before), rel[full], full) if before else None
+        elif out["running"] and version_key(full) > version_key(out["running"]):
+            out["manifest"] = listing(changes(full, out["running"]), rel[full], full)
+    except (LookupError, Unread) as e:
         out["manifest_error"] = str(e)
+    return out
+
+
+def _age(iso) -> float:
+    try:
+        at = dt.datetime.strptime(str(iso), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return float("inf")
+    return (dt.datetime.now(dt.timezone.utc) - at).total_seconds()
+
+
+def offer(f: dict, choice: dict | None = None) -> dict:
+    """What the group is told of the newest release, from the facts alone — Azaria in the group reads this and decides
+    nothing about a version itself (DGO-4559). `state`:
+      unread   no fresh answer (never checked, over 3 h old, a clock gone wrong, git silent): nothing is told
+      none     the public repository has no release · unknown: what runs here is no release
+      line     an office of the internal line: told that a version was published, never offered it
+      patch    a fix of the version that runs here: follow takes it by itself
+      waiting  a new version: it waits for the one choice · current: it runs here"""
+    out = {"state": "unread", "version": None, "running": None, "in_part": False, "published_at": None,
+           "list": None, "choice": None, "hold": str(f.get("hold") or ""), "failed": None}
+    age = _age(f.get("checked_at"))
+    if f.get("schema") != FACTS_SCHEMA or f.get("unread") or not -AHEAD_S <= age <= STALE_S:
         return out
-    apps = []
-    for a in c["apps"]:
-        # an app the release removes is not one to take in part: its folder is gone from the release
-        rc, _ = git("cat-file", "-e", f"{rel[full]}:apps/{a['id']}/app.json")
-        if rc == 124:
-            out["manifest_error"] = f"git did not answer whether {full} still holds {a['id']}"
-            return out
-        apps.append(a if rc == 0 else {**a, "removed": True})
-    out["manifest"] = {"version": full[1:], "from": c["from"].lstrip("v"), "files": c["files"],
-                       "core": {"files": c["core"]}, "base": c["base"], "apps": apps}
+    rel, here = f.get("release"), f.get("running")
+    out.update(version=(rel or "")[1:] or None, running=(here or "")[1:] or None, in_part=bool(f.get("in_part")),
+               published_at=f.get("published_at"), list=f.get("manifest") or f.get("brings"))
+    if not rel:
+        out["state"] = "unread" if f.get("error") else "none"
+    elif f.get("follow") != "main":
+        out["state"] = "line"
+    elif not here:
+        out["state"] = "unknown"
+    elif version_key(rel) <= version_key(here):
+        out["state"] = "current"
+    else:
+        out["state"] = "patch" if version_key(rel)[:2] == version_key(here)[:2] else "waiting"
+        c = choice or {}
+        if c.get("version") == out["version"] and c.get("choice") in CHOICES:
+            out["choice"] = {k: c.get(k) for k in ("version", "choice", "apps", "at", "by")}
+        if (f.get("failed") or {}).get("version") == rel:
+            out["failed"] = f["failed"]
     return out
 
 
@@ -584,11 +750,7 @@ def choose_on(f: dict, version: str, kind: str, apps=None, by: str = "") -> dict
     # no facts: not even the line this DGO follows is known, so that is what is said
     if f.get("schema") != FACTS_SCHEMA or not f.get("checked_at"):
         raise ValueError("Updates has not read the public repository yet (`dgo updates check`): nothing recorded")
-    try:
-        at = dt.datetime.strptime(str(f["checked_at"]), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
-        age = (dt.datetime.now(dt.timezone.utc) - at).total_seconds()
-    except ValueError:
-        age = float("inf")
+    age = _age(f["checked_at"])
     if age > STALE_S:
         raise ValueError(f"the last check was at {f['checked_at']}, over {STALE_S // 3600} hours ago — nobody refreshes "
                          "it, so nothing is decided on it (`dgo updates check`): nothing recorded")
@@ -645,20 +807,13 @@ def choose(version: str, kind: str, apps=None, by: str = "") -> dict:
     return choose_on(st["facts"], version, kind, apps, by)
 
 
-def history() -> dict:
-    rel = releases()
+def history(rel: dict | None = None) -> dict:
+    rel = releases() if rel is None else rel
     rows = []
-    for tag in sorted(rel, key=version_key, reverse=True):
+    for tag in sorted(rel, key=version_key, reverse=True)[:KEPT]:
         _, at = git("log", "-1", "--format=%cI", rel[tag])
         rows.append({"version": tag, "at": at, "commit": rel[tag][:12]})
-    done = []
-    try:
-        for line in (DATA / "history.jsonl").read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                done.append(json.loads(line))
-    except (OSError, ValueError):
-        pass
-    return {"releases": rows, "installs": done}
+    return {"releases": rows, "installs": installs()}
 
 
 # ── the words ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -728,6 +883,10 @@ def main(argv=None) -> int:
         if v == "apps":
             p.add_argument("--version", help="the version to compare with (default: the newest offered)")
             p.add_argument("--from", dest="from_tag", help="the version to compare from (default: installed)")
+    p = sub.add_parser("settings")
+    p.add_argument("set", nargs="*", metavar="key=value", help="auto=on|off · tell=on|off · channel=stable|preview")
+    p.add_argument("--by", default="")
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("choose")
     p.add_argument("version", help="the newest release offered, vX.Y.Z")
     p.add_argument("kind", choices=CHOICES)
@@ -752,10 +911,27 @@ def main(argv=None) -> int:
             say(f"recorded: v{rec['version']} «{rec['choice']}»" + (f" — {' '.join(rec['apps'])}" if rec["apps"] else "")
                 + "; follow takes it at its next cycle (`dgo follow` runs one now)")
         return 0
+    if a.verb == "settings":
+        try:
+            pairs = dict(x.split("=", 1) if "=" in x else (x, "") for x in a.set)
+            words = {"on": True, "off": False}
+            now = set_prefs({k: v if k == "channel" else words.get(v, v) for k, v in pairs.items()}, a.by or "cli") \
+                if pairs else prefs()
+        except (ValueError, OSError) as e:
+            why = str(e) if isinstance(e, ValueError) else f"{DATA / 'settings.json'} could not be written ({e.strerror or e})"
+            print(json.dumps({"error": why}, ensure_ascii=False)) if a.json else say(f"not set: {why}")
+            return 4
+        now["channel"] = settings()["channel"]
+        if a.json:
+            print(json.dumps(now, ensure_ascii=False))
+        else:
+            say(f"auto {'not set' if now['auto'] is None else 'on' if now['auto'] else 'off'} (a new version is taken without a choice) · "
+                f"tell {'on' if now['tell'] else 'off'} (Azaria in the group tells of a version) · channel {now['channel']}")
+        return 0
     if a.verb == "choice":
         rec = read_choice()
         if a.json:
-            print(json.dumps({"choice": rec}, ensure_ascii=False))
+            print(json.dumps({"auto": prefs()["auto"], "choice": rec}, ensure_ascii=False))
         elif rec:
             try:
                 at = dt.datetime.fromtimestamp(float(rec.get("at") or 0), dt.timezone.utc).strftime("%Y-%m-%d %H:%MZ")
@@ -795,7 +971,10 @@ def main(argv=None) -> int:
     else:
         for r in h["releases"]:
             say(f"{r['version']:<10} published {r['at']}")
-        say(f"{len(h['installs'])} install(s) recorded here" + ("" if h["installs"] else " (installing is step 2)"))
+        say(f"{len(h['installs'])} install(s) recorded here" + ("" if h["installs"] else " (the next check writes the first)"))
+        for r in h["installs"]:
+            say(f"{r['version']:<10} seen running {r.get('at')}" + (f", from {r['from']}" if r.get("from") else "")
+                + (" (in part)" if r.get("part") else ""))
     return 0
 
 

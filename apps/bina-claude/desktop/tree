@@ -136,7 +136,10 @@ START_WAIT = 30.0
 POLL = 0.03
 MAIN_TITLE = "Claude"   # the app's main window's title (measured; a pop-out session window is titled by its session)
 # a pop-out's own title-bar button back to the main window, as the app names it — both names measured (Tree._popout)
-POPOUT_MARKS = ("Open in main window", "Move to main window")
+# …and «Window options», the menu that way back moved into: read on the app 20.3155 and 20.10192 (Examplen, examplex, 2026-12-30),
+# in every pop-out and never in the main window. Unknown, the door's own windows stood for days, their session's level
+# refused «page» (DGO-3976)
+POPOUT_MARKS = ("Open in main window", "Move to main window", "Window options")
 # set_model presses nothing after this many seconds (only its own menu's close): its caller's socket waits 24 s
 # (desktop/drive SET_MODEL_S + 4), so it never presses on after the caller gave up (DGO-3491, the third reader)
 SET_MODEL_DEADLINE = 15.0
@@ -149,6 +152,8 @@ SET_MODEL_DEADLINE = 15.0
 READ_GRACE = 12.0
 READS = ("state", "focus", "wait", "overlay", "frames")
 BIDI = dict.fromkeys(map(ord, "؜‎‏‪‫‬‭‮⁦⁧⁨⁩"))   # as desktop/drive's
+# a limit's card says it in a title of its own, its reset in other pieces beside it (2026-12-30: Tree._card)
+LIMIT_TITLE = re.compile(r"[\w-]+(?: [\w-]+){0,2} limit reached", re.I)
 # a frame's own path on the accessibility bus, given by the app for the window's whole life (measured 2026-12-15:
 # «/org/a11y/atspi/accessible/172», «…/7004», «…/8261», «…/8324» for four «Ready» pop-outs)
 FRAME_PATH = "/org/a11y/atspi/accessible/"
@@ -162,16 +167,25 @@ FRAME_PATH = "/org/a11y/atspi/accessible/"
 # click on a place opened «Pay $95.94 now»). Any other dialog is its person's.
 # «A project is now a conversation with Claude»: an announcement of the app with one button, «Dismiss» (read on Examplex
 # 2026-12-27 06:2xZ, where it stood over every start — the door refused each one «a dialog is up over the app»; DGO-3863).
+# «Not every message was copied»: said after the app's account was changed (read on the HP 2026-12-30 13:57Z, over every
+# start since 02:39Z). «Copy conversation» beside it is its person's to press; «Dismiss» only takes the words away.
 KNOWN_DIALOGS = {"Need more usage?": ("Close", re.compile(r"Get usage credits|Wait until .{1,40}")),
-                 "A project is now a conversation with Claude": ("Dismiss", re.compile(r"(?!)"))}
+                 "A project is now a conversation with Claude": ("Dismiss", re.compile(r"(?!)")),
+                 "Not every message was copied": ("Dismiss", re.compile(r"Copy conversation"))}
 # …and the one whose name carries a number: the app's warning on a full disk (read on a client's DGO, 2026-12-27 21:06Z). It stays up
 # after the room is back — 23 GB were free and it still refused every start, a client's message among them (DGO-3971).
-KNOWN_DIALOG_NAMES = ((re.compile(r"Low disk space: [\d.,]+ [KMGT]?B free"), ("Dismiss", re.compile(r"Manage storage"))),)
+# «Switched “Ready” to Opus 5.6, the newer version of Opus 5.5.»: a notice in the corner, «Undo» and an «×», which stayed up
+# and refused every start in Examplen's office until a click on its «×» (2026-12-29, DGO-4742). The «×» was seen, its name was not
+# read: either of the two names the app gives such a button is taken, and beside «Undo» alone — any other is still refused.
+KNOWN_DIALOG_NAMES = ((re.compile(r"Low disk space: [\d.,]+ [KMGT]?B free"), ("Dismiss", re.compile(r"Manage storage"))),
+                      (re.compile(r"Switched “.{1,300}” to .{1,40}, the newer version of .{1,40}\.", re.S),
+                       (("Dismiss", "Close"), re.compile(r"Undo"))))
 DIALOG_GONE_S = 3.0      # how long one is watched for after its way out was pressed
 
 
 def way_out(name):
-    """(its way out, the other buttons it is known by) of a dialog that may be closed; (None, None) of any other."""
+    """(its way out — a name, or the names it may have — and the other buttons it is known by) of a dialog that may be
+    closed; (None, None) of any other."""
     return KNOWN_DIALOGS.get(name) or next((w for n, w in KNOWN_DIALOG_NAMES if n.fullmatch(name)), (None, None))
 
 
@@ -573,6 +587,12 @@ class Tree:
             if not pop_scope(frame):
                 return {"ok": False, "why": "read failed twice: the page's address was not answered"}
             uri = ""                              # a pop-out is never told by its page's address (below): as it was
+        u = urlparse(uri)
+        new = self._new = u.hostname == "claude.ai" and u.path.rstrip("/") == "/epitaxy"   # (kept for _dock)
+        if page == "new" and new and not pop_scope(frame) and not any(
+                (n or "").translate(BIDI).strip().startswith("Model:") for n in names) and self._row_in_view():
+            got = self.r.read(row) or got         # (its row was below the window's edge: read again, now that it shows)
+            names = [b["name"] for b in got["buttons"]]
         # the box's text — some hundreds of reads for a long one — only for a question that compares it (answer)
         try:
             text = self.text() if getattr(self, "_reads_text", True) else None
@@ -580,16 +600,72 @@ class Tree:
             return {"ok": False, "why": "read failed twice: %s — the box's text is not known" % e}
         # a session's page ends in its id; the New page is exactly claude.ai's /epitaxy (measured), no other page. A
         # pop-out's document is about:blank (measured): its session is the window the drive activated, checked above
-        u = urlparse(uri)
         ok = pop_scope(frame) or (bool(page) and u.hostname == "claude.ai" and (
-            u.path.rstrip("/") == "/epitaxy" if page == "new" else u.path.endswith("/" + page)))
+            new if page == "new" else u.path.endswith("/" + page)))
         return {"ok": True, "page": uri, "page_ok": ok, "title": (got.get("page") or "").translate(BIDI).strip(),
                 "frame": frame or "main",
                 "focused": got["composer"]["focused"], "placeholder": got["composer"]["placeholder"],
                 "text": text, "buttons": names, "send": "Send" in names, "stop": "Stop" in names,
                 "dock": self._dock() if getattr(self, "_reads_dock", True) else None}
 
+    ROW_VIEW_S = 1.0                              # how long the row is waited for, once the page was asked to show it
+    ROW_VIEW_AGAIN = 5.0                          # asked, and it did not show: not asked again for so long (a wait's polls)
+
+    def _row_in_view(self):
+        """The New page's row («Folder: …», «Model: …», «Send» above it) brought into the window, where the page's cards
+        pushed it below the edge → was it. Measured on a client's DGO 2026-12-30 (1024×768, the size with nobody watching): under
+        «Weekly limit reached …» and a link's «Use caution before running this prompt …» the row is drawn at y=833:
+        VISIBLE, not SHOWING, so every search of this file passed it by and 3 starts of 3 were refused «no «Model: …»
+        button by the composer» (DGO-4828; the HP's DGO-4254, DGO-4255 say the same words). The page scrolls to it when
+        asked, nothing is pressed. Anything that fails here leaves the read as it was: no row."""
+        if time.monotonic() < getattr(self, "_row_view_at", 0.0):
+            return False
+        try:
+            At = self.a.Atspi
+            for b in self.a.buttons_after(self.r.page, self.r.box, 10, [At.StateType.VISIBLE]):
+                if not (self._asked(b.get_name) or "").translate(BIDI).strip().startswith("Model:"):
+                    continue
+                if not b.scroll_to(At.ScrollType.ANYWHERE):
+                    return False
+                end = time.monotonic() + self.ROW_VIEW_S
+                while not b.get_state_set().contains(At.StateType.SHOWING):
+                    if time.monotonic() > end:
+                        self._row_view_at = time.monotonic() + self.ROW_VIEW_AGAIN
+                        return False
+                    time.sleep(0.05)
+                return True
+        except Exception:                         # noqa: BLE001 — not answered, or a libatspi without scroll_to
+            pass
+        return False
+
     DOCK_UP, DOCK_MOST = 7, 12
+
+    def _row_ups(self):
+        """The nearest regions around the composer's «Model: …» button, as this question's read took it; [] with none."""
+        b = next((b for b, said in getattr(self.r, "row", None) or ()
+                  if (said or "").translate(BIDI).strip().startswith("Model:")), None)
+        ups = []
+        while b is not None and len(ups) < 4:
+            b = b.get_parent()
+            if b is not None:
+                ups.append(b)
+        return ups
+
+    def _card(self, n, root, statics):
+        """A limit's card as one line. The app draws it in pieces — «Weekly limit reached» · «Get more usage to keep
+        working» · «Resets» · «Sat, Jan 2, 6:00 PM» (read 2026-12-30) — and a title alone says no reset. The card is all
+        that holds the title and not the box. None where it says no «Resets»."""
+        At, around, a = self.a.Atspi, [root], self.r.box
+        while a is not None and a != root:
+            around.append(a)
+            a = a.get_parent()
+        top, up = n, n.get_parent()
+        while up is not None and up not in around:
+            top, up = up, up.get_parent()
+        # (asked: a card not answered is not a card with no reset — the strip is then not read at all, _dock)
+        said = [(m.get_name() or "").translate(BIDI).strip() for m in self._asked(
+            lambda: top.get_matches(statics, At.CollectionSortOrder.CANONICAL, 8, True), ([], None)) or []]
+        return " ".join(s for s in said if s) if any(s.startswith("Resets") for s in said) else None
 
     def _dock(self):
         """The strip just above the composer, where the app puts its banners («Approaching 5-hour limit», «Over 90% of
@@ -601,18 +677,29 @@ class Tree:
         MESSAGE — an ancestor below the region that holds a «You said: …» or «Claude responded: …» label — is the
         transcript's, never a banner: a refusal the CLI wrote there, or a session that quotes the banner (the second
         reader). One Collection query, ~2 ms (a few more only for a «limit» text). None when it cannot be read — never
-        «no banner» for a strip nobody read."""
+        «no banner» for a strip nobody read.
+        The New page (`_new`, as state read it) keeps its cards one level further out by now: 8 there and still 7 on a
+        session's page (two DGOs, 2026-12-30) — and in both the composer's ROW meets the box exactly there. So the region
+        is the first, from DOCK_UP on, that holds the row too. The New page has no transcript, and a card of it may be above the
+        window's edge: its texts are taken VISIBLE, not only SHOWING (DGO-4828)."""
         try:
             At = self.a.Atspi
             # (the box's ancestor DOCK_UP levels up is asked for once per box, not at every read: seven roundtrips)
-            box, kept = self.r.box, getattr(self, "_dock_of", None)
-            statics = self.a.rule([At.Role.STATIC], [At.StateType.SHOWING])
+            box, kept, new = self.r.box, getattr(self, "_dock_of", None), getattr(self, "_new", False)
+            statics = self.a.rule([At.Role.STATIC], [At.StateType.VISIBLE if new else At.StateType.SHOWING])
 
             def walked():
                 root = box
                 for _ in range(self.DOCK_UP):
                     root = root.get_parent() if root is not None else None
-                self._dock_of = (box, root) if root is not None else None
+                ups, out = self._row_ups() if root is not None else [], root
+                for _ in range(2 if ups else 0):
+                    if out is not None and out not in ups:
+                        out = out.get_parent()
+                if ups and out in ups:
+                    root = out
+                # (a New page read with no row: its region is not known yet, and is asked for again)
+                self._dock_of = (box, root, new) if root is not None and (ups or not new) else None
                 return root
 
             def texts(root):
@@ -621,7 +708,8 @@ class Tree:
                 return self._asked(lambda: root.get_matches_to(
                     box, statics, At.CollectionSortOrder.CANONICAL, At.CollectionTreeTraversalType.INORDER, False,
                     self.DOCK_MOST, True), ([], None)) or []
-            was = kept[1] if kept is not None and kept[0] is box else None
+            # (kept for this KIND of page only: one box may live through the way from a session to the New page)
+            was = kept[1] if kept is not None and kept[0] is box and kept[2] == new else None
             root = was if was is not None else walked()
             if root is None:
                 return None
@@ -650,7 +738,7 @@ class Tree:
                 text = (n.get_name() or "").translate(BIDI).strip()
                 if "limit" in text.lower() and in_message(n):
                     continue
-                out.append(text)
+                out.append((self._card(n, root, statics) if LIMIT_TITLE.fullmatch(text) else None) or text)
             return out[-self.DOCK_MOST:]
         except Exception:                         # noqa: BLE001 — a node gone mid-read: no strip read, never a guess
             self._dock_of = None                  # …and its root asked for again at the next read
@@ -842,6 +930,10 @@ class Tree:
         At = self.a.Atspi
         return root.get_matches(self.a.rule(roles, [At.StateType.SHOWING]), At.CollectionSortOrder.CANONICAL, 0, True) or []
 
+    def _drawn(self, roles, root):
+        """As _showing, and what is scrolled out of sight too."""
+        return root.get_matches(self.a.rule(roles), self.a.Atspi.CollectionSortOrder.CANONICAL, 0, True) or []
+
     def _action(self, node):
         """(its action interface, the index of the action that presses it) — read, nothing pressed. An error here is
         an error BEFORE any press (the reader: never «unknown»). A node with no action interface says so in words
@@ -988,7 +1080,7 @@ class Tree:
             return {"ok": False, "why": "unknown"}
         return {"ok": True, "pressed": "New window"}
 
-    def set_model(self, name, more=False, page=None):
+    def set_model(self, name, more=False, page=None, frame=None, title=None):
         """The composer's model chosen BY NAME (DGO-3491): its «Model: …» button, the menu's item named `name` (the app's
         catalog name, «Haiku 5.5»), in the menu itself or under its «More models», wherever it stands (_model_item: `more`,
         the catalog's word on it, is not asked), then the button read back. Measured on the Dell
@@ -1001,9 +1093,9 @@ class Tree:
         says what the button read before (`was`), so the drive can put the New page back as it found it (DGO-3491, the
         conductor 15:57Z: «the drive leaves the app as it found it»)."""
         want = "Model: " + str(name)
-        return self._by_menu(page, name, lambda: self._set_model(name, want), lambda: self._model_is(want))
+        return self._by_menu(page, name, lambda: self._set_model(name, want), lambda: self._model_is(want), frame, title)
 
-    def set_effort(self, name, page=None):
+    def set_effort(self, name, page=None, frame=None, title=None):
         """The composer's effort chosen BY NAME (DGO-3976): the «Model: …» button, its menu's «Effort …», the level
         named `name` there (the app's catalog name, «Extra»), then the button read back — it ends in the level.
         Measured on the HP 2026-12-22: the button reads «Model: Opus 5.5 Medium»; its menu has one item «Effort
@@ -1012,12 +1104,12 @@ class Tree:
         level per ACCOUNT: signed in to another one it is back on the model's recommended level, Medium — every session
         of 2026-12-22 opened so. Everything else as set_model: already so, nothing pressed; not found, its menu closed
         by its own button; a dialog up, nothing pressed; `was` when the button changed."""
-        return self._by_menu(page, name, lambda: self._set_effort(name), lambda: self._effort_is(name))
+        return self._by_menu(page, name, lambda: self._set_effort(name), lambda: self._effort_is(name), frame, title)
 
-    def _by_menu(self, page, name, choose, is_set):
+    def _by_menu(self, page, name, choose, is_set, frame=None, title=None):
         """What set_model and set_effort share: the page and the screen looked at, their time and page kept, an error on
-        the way read back, and what the button read before."""
-        st = self._on_page(page)
+        the way read back, and what the button read before. In the main window, or in the session's own (`frame`)."""
+        st = self._on_page(page, frame, title)
         if not st["ok"]:
             return st
         over = self.overlay()
@@ -1309,10 +1401,11 @@ class Tree:
             return {"ok": False, "why": "no dialog with a known way out", "dialog": up, "pressed": False}
         buttons = showing([At.Role.PUSH_BUTTON], ds[0])
         names = named(buttons)
-        if names.count(out) != 1 or any(n != out and not others.fullmatch(n) for n in names):
+        ways = [i for i, n in enumerate(names) if n in (out if isinstance(out, tuple) else (out,))]
+        if len(ways) != 1 or any(i != ways[0] and not others.fullmatch(n) for i, n in enumerate(names)):
             return {"ok": False, "why": "its buttons are not the ones it is known by", "dialog": up, "pressed": False}
         self._mark("way out")
-        self._do(buttons[names.index(out)])
+        self._do(buttons[ways[0]])
         end = time.monotonic() + DIALOG_GONE_S
         while time.monotonic() < end:
             time.sleep(0.2)
@@ -1610,6 +1703,23 @@ class Tree:
         as a name, it made a menu «drawn, and without it»: here it raises, as an unanswered look does (the reader)."""
         return [((self._asked(n.get_name) or "").translate(BIDI).strip(), n) for n in self._showing(roles, self.r.app)]
 
+    def _listed(self, name, more_words=False):
+        """The model menu's own radio item named `name` (with `more_words`, and the app's own words after it), on the
+        screen or below its edge — None when the menu that shows has none. The app 20.10192 (a client's DGO, 2026-12-30)
+        has ONE list: its models, the levels «Low» … «Max», «Ultracode …» and the older models, with no «Effort …» and no
+        «More models» to open; 550 px of it show, and «Extra» stood below them, in the tree and not SHOWING — every
+        conversation there opened on the account's medium (msg 7139, DGO-3976). Looked for inside the menu named as
+        its button only, so an item not on the screen is never another menu's."""
+        At = self.a.Atspi
+        for menu in self._showing([At.Role.MENU], self.r.app):
+            if not (self._asked(menu.get_name) or "").translate(BIDI).strip().startswith("Model:"):
+                continue
+            for n in self._drawn([At.Role.RADIO_MENU_ITEM], menu):
+                said = (self._asked(n.get_name) or "").translate(BIDI).strip()
+                if said == name or (more_words and said.startswith(name + " ")):
+                    return n
+        return None
+
     def _parents(self):
         """The names of a menu that is up, before a press opens another under it: looked again while they are not answered,
         and never answered so late that nothing could be chosen under it (the reader)."""
@@ -1624,19 +1734,26 @@ class Tree:
             time.sleep(0.1)
         raise TimeoutError("set_model ran out of its %g s" % SET_MODEL_DEADLINE)
 
-    def _named(self, roles, what, more_words=False, over=frozenset()):
+    def _named(self, roles, what, more_words=False, over=frozenset(), level=None):
         """A showing item of the model button's menu named `what` — or, with `more_words`, `what` and the app's own words
         after it («Medium Recommended») — waited for as long as this call has, less 1 s for the close. It was 6 s from
         the press: under load the menu, or the submenu under it, took longer to be drawn at all (2026-12-22 13:24Z, load
         36), and the call gave up on an item that was coming. `over`: the items that showed before the press that opens
         this menu — the parent's, for a submenu. None: this menu showed, without it — an absence the caller never asks
-        again; no item of its own in all that time raises, as any call out of its time (the third reader)."""
+        again; no item of its own in all that time raises, as any call out of its time (the third reader). `level`: the
+        name that answers too when it stands in the menu itself, with no `what` to open (_listed) —
+        `_in_list` says that it did, with no further read of the app."""
+        self._in_list = False
         what, own = str(what), 0
         while time.monotonic() < self._sm_end - 1.0:
             try:
                 for said, n in self._said(roles) if self._own_menu() else ():
                     if said == what or (more_words and said.startswith(what + " ")):
                         return n
+                n = self._listed(str(level), more_words=True) if level is not None and self._own_menu() else None
+                if n is not None:
+                    self._in_list = True
+                    return n
                 # drawn, and still without it: read inside the time, never after it — a menu drawn between the last look
                 # and a read past the end was said to lack what it had
                 got = {name for name, _ in self._said([getattr(self.a.Atspi.Role, r) for r in self.MENU_ROLES])} - over
@@ -1661,6 +1778,10 @@ class Tree:
         while time.monotonic() < self._sm_end - 1.0:
             try:
                 items = dict(self._said([R.RADIO_MENU_ITEM, R.MENU_ITEM])) if self._own_menu() else {}
+                if items and str(name) not in items and "More models" not in items:   # one list, longer than the screen
+                    below = self._listed(str(name))
+                    if below is not None:
+                        return below, None
             except Exception as e:                # noqa: BLE001 — a look not answered: looked again (_late)
                 if not self._late(e):
                     raise
@@ -1715,10 +1836,13 @@ class Tree:
         if self._effort_is(name):
             return {"ok": True, "model": self._model_reads(), "pressed": None}
         self._press_own(btn, opens=True)
-        item = self._named([At.Role.MENU_ITEM], "Effort", more_words=True)
+        item = self._named([At.Role.MENU_ITEM], "Effort", more_words=True, level=name)
         if item is None:
             self._close_own()
             return {"ok": False, "why": "the model menu has no «Effort …»"}
+        if self._in_list:                         # the level itself: this app's menu is one list
+            self._press_own(item, choice=True)
+            return self._chosen(name, lambda: self._effort_is(name), "… " + str(name))
         over = self._parents()
         self._press_own(item)
         item = self._named([At.Role.RADIO_MENU_ITEM], name, more_words=True, over=over)
@@ -1911,9 +2035,9 @@ class Tree:
         if op == "close_window":
             return self.close_window(fr, ti)
         if op == "set_model":
-            return self.set_model(str(q.get("name") or ""), bool(q.get("more")), q.get("page"))
+            return self.set_model(str(q.get("name") or ""), bool(q.get("more")), q.get("page"), fr, ti)
         if op == "set_effort":
-            return self.set_effort(str(q.get("name") or ""), q.get("page"))
+            return self.set_effort(str(q.get("name") or ""), q.get("page"), fr, ti)
         if op == "set_folder":
             return self.set_folder(str(q.get("path") or ""), q.get("page"))
         if op == "overlay":

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+#: wake Chromium now:  ./dgo dgo-browser wake
+exec "$(dirname "${BASH_SOURCE[0]}")/_ask" wake

@@ -74,7 +74,8 @@ export function fold(state, event) {
   // $0.07 / $1.40, not Z.ai's own $1.40 / $4.40 (the second reader, DGO-3871). A route naming its model with its own
   // id («glm/glm-5.3») is not another company's.
   const at = route !== undefined ? route.model.indexOf('/') : -1
-  const foreign = at > 0 && route.model.slice(0, at).toLowerCase() !== route.provider.toLowerCase()
+  // …and one on a computer of the DGO's own is that route's too: Z.ai is not paid for a GLM that runs at home (DGO-3360)
+  const foreign = route !== undefined && (route.provider.startsWith('dgo-ollama-') || (at > 0 && route.model.slice(0, at).toLowerCase() !== route.provider.toLowerCase()))
   const known = priced.known && !foreign
   // A model this file's book does not know, on a named route (an OpenRouter model, DGO-3871), is filed under its
   // route and model, so the routes' price book prices it when the value is published (pricing.js BOOK_FILE); an

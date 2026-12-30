@@ -103,6 +103,26 @@ secrets.get("silent")
 check("a vault that did not answer (None) is not remembered: the next ask reads again",
       reads.count("silent") == 2, str(reads))
 
+# …and a secret already read stands while the vault is silent, for `keep` seconds and no more (DGO-4595)
+says = [SECRET]
+asked = []
+kept = L.Secrets(lambda office: (asked.append(office), says[0])[1], ttl=0, keep=600)
+kept.get("macbook")
+says[0] = None
+check("a silent vault leaves the secret it gave a moment ago", kept.get("macbook") == SECRET)
+kept.get("macbook")
+check("…and is not asked again by every request", len(asked) == 2, str(asked))
+kept._silent.clear()
+says[0] = ""
+check("a vault that answers «no secret» is believed at once", kept.get("macbook") == "")
+says[0] = None
+kept._silent.clear()
+kept._cache["macbook"] = (kept._cache["macbook"][0] - 601, SECRET)
+check("a secret older than `keep` does not stand", kept.get("macbook") == "")
+never = L.Secrets(lambda office: says[0], ttl=0)
+never._cache["macbook"] = (L.time.time(), SECRET)
+check("without `keep` a silent vault is «no secret», as before", never.get("macbook") == "")
+
 # ── the whole door flow, in one line each ──────────────────────────────────────────────────────
 check("a local request carries neither header", L.parse("") is None)
 fields = L.parse(claim())

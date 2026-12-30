@@ -555,6 +555,9 @@ function getsFrom(p, giving, gives) {
   return giving.apps.filter((a) => a.given && (!list || list.includes(a.alias) || list.includes(a.app))).map(appName);
 }
 function giveRow(p, link, giving, gives) {
+  // not read yet (undefined; null is «this server cannot say»): the card is drawn without it, and the row says so
+  if (gives === undefined && p.direction !== "use" && giving)
+    return share(isPhone(link) ? L("מקבל מכאן", "Gets from here") : L("מקבלת מכאן", "Gets from here"), `<span class="muted">${L("טוען…", "Loading…")}</span>`, "");
   const names = getsFrom(p, giving, gives);
   if (!names) return "";
   const phone = isPhone(link), narrowed = !!(giving && (giving.only || {})[p.office]);
@@ -646,15 +649,34 @@ function pairedCard(p, link, giving, gives) {
           title="${L("מסיר את הקישור מהלשכה הזו: הרשומה, האסימון, העמית במנהרה והאריחים שלה", "Removes the link from this DGO: the record, the token, the tunnel peer and its tiles")}">${phone ? L("ניתוק הטלפון", "Disconnect the phone") : L("ביטול צימוד", "Unpair")}</button></div>`)}</div>`;
 }
 
+// WHO IS CONNECTED IS DRAWN AS SOON AS IT IS KNOWN. What each one's door gives it is the slow read (a catalog built for
+// every office: 19 s on vps1, and the list said «טוען…» all that time, DGO-3605), so it is drawn when it arrives, over
+// the one read before it. GIVES: undefined = not read yet. LISTING, DRAWN: a read
+// never draws over a newer one that already did.
+let GIVES, LISTING = 0, DRAWN = 0;
 async function loadList() {
-  const [{ items: all }, pairs, link, giving, gives] = await Promise.all([
+  const mine = ++LISTING;
+  const later = api("api/link/gives").then((d) => d.offices).catch(() => null);
+  const read = await Promise.all([
     api("api/office"),
     // an office on older code has no pairing yet; one that REFUSES it in words (409: a phone, DGO-1328) is said so
     api("api/pair").catch((e) => ({ items: [], refused: e.status === 409 })),
     api("api/link").catch(() => ({ items: [] })),
     api("api/pair/giving").catch(() => null),              // …and which office is given less than the rest
-    api("api/link/gives").then((d) => d.offices).catch(() => null),   // …and what each one's door gives it now
   ]);
+  if (mine < DRAWN) return;
+  DRAWN = mine;
+  // an office paired since the last answer is not in it: «not read yet», never a guess
+  const held = GIVES && (read[1].items || []).some((p) => p.direction !== "use" && !GIVES[p.office]) ? undefined : GIVES;
+  drawList(read, held);
+  const gives = await later;
+  if (mine < DRAWN) return;
+  const same = JSON.stringify(gives) === JSON.stringify(held);
+  GIVES = gives;
+  // never under a person's hand (relist's rule), unless the rows still say «טוען…»: nothing else would draw them
+  if (held === undefined || (!same && !$("list").querySelector(".chips.all, input:focus, select:focus, textarea:focus"))) drawList(read, gives);
+}
+function drawList([{ items: all }, pairs, link, giving], gives) {
   // the newest first: the phone that was just connected is what a person came here to see
   const paired = [...(pairs.items || [])].sort((a, b) => (b.paired_at || 0) - (a.paired_at || 0));
   const pairedIds = new Set(paired.map((p) => p.office));
@@ -1164,6 +1186,7 @@ $("btnGiveSave").onclick = async () => {
     const r = out.render || {}, bad = (r.rendered || []).find((x) => x.ok === false);
     const why = r.ok === false ? r.error || r.reason || "?" : (r.proxy || {}).refused || (bad && (bad.reason || bad.office));
     if (why) alertBox(L("הבחירה נשמרה, אבל הדלתות של הקישור לא עודכנו: ", "The choice was saved, but the link's doors were not updated: ") + why);
+    GIVES = undefined;                                  // what was given before this choice is not drawn after it
     await Promise.all([loadSelf(), loadList()]);
   }
   catch (e) { $("giveErr").innerHTML = `<div class="callout bad">${esc(e.message)}</div>`; }
@@ -1196,7 +1219,8 @@ async function loadJoin() {
         <div><div class="k">${L("מצב", "State")}</div><div class="v"><span class="pill ${cls}">${esc(word)}</span></div></div>
         <div><div class="k">${L("טביעת זהות להשוואה", "Fingerprint to compare")}</div><div class="v"><span class="tok">${esc(me.fingerprint || "")}</span></div></div>
         <div><div class="k">${L("לפי", "By")}</div><div class="v">${me.declared_by === "screen" ? L("קוד שניתן במסך «צימוד לשכה»", "A code given on the “Pair a DGO” screen")
-          : me.declared_by === "env" ? L("שורת <span class=\"tok\">DGO_JOIN</span> ב-.env", "The <span class=\"tok\">DGO_JOIN</span> line in .env") : ""}</div></div>
+          : me.declared_by === "env" ? L("שורת <span class=\"tok\">DGO_JOIN</span> ב-.env", "The <span class=\"tok\">DGO_JOIN</span> line in .env")
+          : me.declared_by === "app" ? L("יישום הלשכה בטלפון — הדלת של העדר בנויה בו", "The DGO app on the phone — the herd's door is built into it") : ""}</div></div>
       </div>
       ${me.error || me.note ? `<div class="callout subline ${me.error ? "bad" : ""}">${ticks(me.error || me.note)}</div>` : ""}
       ${me.declared_by === "screen" ? `<div class="rowacts subline"><button class="btn ghost sm" id="btnDropCode" type="button"

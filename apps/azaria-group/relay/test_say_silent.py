@@ -128,6 +128,12 @@ class TheVerb(Files):
         self.say("--attach", self.video, "--for", "5984", "--quiet", "הסרטון")
         self.assertEqual([c["silent"] for c in self.calls], [False])
 
+    def test_two_files_are_refused_and_nothing_is_sent(self):
+        with self.assertRaises(SystemExit) as said:
+            self.say("--attach", self.picture, "--attach", self.video, "--for", "5984", "הסרטון")
+        self.assertIn("one --attach a message", str(said.exception))
+        self.assertEqual(self.calls, [])
+
     def test_a_picture_in_the_text_silent(self):
         rc, _ = self.say("--silent", "![המסך](%s)" % self.picture)
         self.assertEqual(rc, 0)

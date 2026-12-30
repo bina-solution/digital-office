@@ -53,7 +53,7 @@ import { StringDecoder } from "node:string_decoder";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { CLOUD, catalogDir, catalogModels, catalogPrices, liveCatalog, plan as cloudPlanOf, priceBook,
-         apply as applyCloud } from "./cloud-routes.mjs";
+         apply as applyCloud, machineWrote } from "./cloud-routes.mjs";
 import { scoresOf } from "../adapter/model-facts.mjs";
 
 const HOME = process.env.DSH_HOME || "/data/dsh";
@@ -71,6 +71,8 @@ const STATE = path.join(HOME, "llm-routes.json");
 // cacheRead?, cacheWrite?}}}, USD per 1M tokens). Neither holds a secret: both are a provider's public catalog.
 const LIVE = path.join(HOME, "llm-routes.live.json");
 const PRICES = path.join(HOME, "cloud-prices.json");
+// which parts of the settings this writer wrote, by provider: names only (machineWrote, DGO-4613)
+const WROTE = path.join(HOME, "settings-machine.json");
 // Each model's Artificial Analysis Intelligence Index, off the same live catalog ({at, source, scores}): what the door
 // says beside a model (adapter/model-facts.mjs, DGO-3889)
 const SCORES = path.join(HOME, "model-scores.json");
@@ -1378,12 +1380,18 @@ function write(routes) {
     for (const [n, r] of Object.entries(routes)) doc.setIn(at("config", "providers", n), doc.createNode(r));
     // the cloud routes, against the map as it now stands (toJS: the GLM routes share anchors). A failure here
     // is said and costs nothing else: the local routes above are written all the same (the second reader)
+    let done = { create: {}, fields: {}, models: {} };
     try {
       const now = ((rowOf(doc.toJS(), ROUTES_ROW.id) || {}).config || {}).providers || {};
-      const done = applyCloud(doc, at("config", "providers"), cloudPlan(now), YAML);
+      done = applyCloud(doc, at("config", "providers"), cloudPlan(now), YAML);
       if (planSize(done)) log(`cloud routes: ${planText(done)}`);
       for (const s of done.skipped) log(`cloud routes: ${s} — left as it is`);
     } catch (e) { log(`cloud routes: ${e.message} — left as they are`); }
+    try {
+      const had = readJson(WROTE, {}), all = Object.keys(((rowOf(doc.toJS(), ROUTES_ROW.id) || {}).config || {}).providers || {});
+      const wrote = machineWrote(had, done, Object.keys(routes), all);
+      if (!DRY && JSON.stringify(wrote) !== JSON.stringify(had)) fs.writeFileSync(WROTE, JSON.stringify(wrote));
+    } catch (e) { log(`settings-machine.json: ${e.message}`); }      // a record is never worth the routes themselves
     return JSON.stringify(doc.getIn(at("config")) ? doc.getIn(at("config")).toJSON() : {}) !== before;
   });
 }

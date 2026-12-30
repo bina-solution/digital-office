@@ -36,7 +36,8 @@ fi
 # This office's volumes as the other offices' are read (:65 below): its own machine app's cached storage, docker_df —
 # 0.3 s. `docker system df -v` walks every volume itself, 100 s on the HP's mount (2026-12-15), and held the whole round
 # past its callers (DGO-2514's group rows never printed); it stays the way when machine does not run or cannot say.
-M="$(docker ps --filter 'name=^machine-' --format '{{.Names}}' 2>/dev/null | head -1)"
+. "${REPO_ROOT}/scripts/own-container.sh"   # this office's own, where two share the server (DGO-4735)
+M="$(own_container machine)"
 if [ -z "${M}" ] || ! docker exec "${M}" python3 -c 'import json, urllib.request
 d = json.load(urllib.request.urlopen("http://127.0.0.1:8080/api/storage", timeout=30)).get("docker_df") or {}
 assert d.get("Volumes") is not None
@@ -51,7 +52,7 @@ fi
 
 # The linked offices, through the computers app. The container is discovered by name, because
 # DEPLOYMENT_NAME is not exported everywhere dgo runs (hooks/state in dgo-extend says why).
-C="$(docker ps --filter 'name=^computers-' --format '{{.Names}}' 2>/dev/null | head -1)"
+C="$(own_container computers)"
 if [ -n "${C}" ]; then
   docker exec "${C}" python3 -c '
 import json, os, sys

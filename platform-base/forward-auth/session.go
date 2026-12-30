@@ -264,7 +264,7 @@ func (s *signer) readOne(value string, now time.Time, store *userStore) (*sessio
 	// A signature proves THIS office minted the cookie; it does not prove the account still exists.
 	// Re-reading the store on every request is what makes deleting a line from the users file take
 	// effect at once, instead of whenever that person's TTL happens to run out.
-	u, ok := store.byName[name]
+	u, ok := store.person(name)
 	if !ok {
 		return nil, refusedNoAccount
 	}

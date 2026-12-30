@@ -124,7 +124,9 @@ export function createTally({ chunk = 4 << 20 } = {}) {
         if (!n) break;
         st.offset += n;
         used += n;
-        const lines = (st.rest + st.decoder.write(n < buf.length ? buf.subarray(0, n) : buf)).split("\n");
+        const more = st.decoder.write(n < buf.length ? buf.subarray(0, n) : buf);
+        if (!more.includes("\n")) { st.rest += more; continue; }   // a long line is joined once, at its end (server.mjs readOn)
+        const lines = (st.rest + more).split("\n");
         st.rest = lines.pop();
         for (const s of lines) if (s) line(st, s);
       }

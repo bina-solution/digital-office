@@ -14,7 +14,7 @@ first); shipped disabled.
   fresh boot; the desk is said («would wait»), not waited for. One bound (45 min); a refused job gives the slot back.
   A run cancelled while it waits leaves in seconds, and a
   version's proof (gates-hosted on dgo-stable) stands first in line (`HEAVY_QUEUE_FIRST`); any other
-  job 30 min ahead (`CI_QUEUE_AHEAD_S`).
+  job 73 min ahead (`CI_QUEUE_AHEAD_S`); a `short` one (`classes.yaml`) never waits for it.
 - The work folder is a host directory mounted at the SAME path (`CI_RUNNER_WORK`): jobs drive the office's engine
   through its socket, and the engine resolves a job's bind mounts on the host. The steps a job runs in the agent are
   bounded by its ceiling (2 cores, 4 GB); what it starts through the socket runs beside it — the slot is what keeps
@@ -51,8 +51,7 @@ runs one at a time in the office's checkout, in a clean environment and its own 
 «כל מקביל». `./dgo ci-runner door [<words…>]`; API `/api/door/names`, `/api/door/jobs[/<id>[/log]]`.
 
 ## Not yet — said, not hidden
-- The desk as a condition (after a week of «would wait» lines, AGENTS rule 8); load never is. A short job (`decide`)
-  waits for the slot like a long one. The holder's end is read from the runner's source, not seen.
+- The desk as a condition (after a week of «would wait» lines, AGENTS rule 8); load never is. The holder's end is read from the runner's source, not seen.
 - The `ssd` jobs come here now; none has run here yet (toolchains from the setup-* actions, keys from GitHub, never
   the host: each first run is its proof). No `/dev/kvm`: the Android check asks the office's device (`check.py`), its
   host-way job fails here. The screen's `ssd` warning needs a token that may list runners (`github-runner-token-local`); without one: «לא ידוע».

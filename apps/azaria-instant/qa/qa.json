@@ -1,0 +1,11 @@
+{
+  "also": [],
+  "checks": [
+    { "id": "nothing", "run": "tests/test_instant_nothing.mjs", "he": "משפטים שלא מבקשים כלום לא מפעילים כלום", "en": "Sentences that ask for nothing do nothing" },
+    { "id": "server", "run": "tests/test_instant_server.mjs", "he": "היישום עצמו עולה, מבין משפט, ולומד ידע חדש בלי הפעלה מחדש", "en": "The app itself starts, understands a sentence, and learns what is new without a restart" },
+    { "id": "sentence", "run": "tests/test_instant.mjs", "he": "משפט אחד הופך לפעולה, והודעה או שיחה אף פעם לא יוצאות בלי נגיעה", "en": "One sentence becomes an act, and a message or a call never leaves without a tap" },
+    { "id": "when", "run": "tests/test_instant_when.mjs", "he": "זמן נקרא לפי כלל, וזמן לא ברור נשאל ולא מנוחש", "en": "A time is read by rule, and one that is not plain is asked and never guessed" },
+    { "id": "engine", "run": "tests/test_instant_engine.mjs", "he": "מודל יורד פעם אחת, נבדק, ואף משפט לא מחכה לו", "en": "A model is fetched once, checked, and no sentence waits for it" },
+    { "id": "know", "run": "tests/test_instant_know.mjs", "he": "הידע של הלשכה נמצא בזיכרון, לפי המילים שאומרים", "en": "What the DGO knows is found in memory, by the words people say" }
+  ]
+}

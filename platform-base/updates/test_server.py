@@ -30,6 +30,7 @@ class Door(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="dgo-updates-door-"))
         self.saved = (updates.DATA, updates.choose_on)
+        self.registry, server.REGISTRY = server.REGISTRY, self.tmp / "registry"
         updates.DATA = self.tmp
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Door)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -40,7 +41,7 @@ class Door(unittest.TestCase):
     def tearDown(self):
         self.httpd.shutdown()
         self.httpd.server_close()
-        server.HOSTS = self.hosts
+        server.HOSTS, server.REGISTRY = self.hosts, self.registry
         updates.DATA, updates.choose_on = self.saved
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -55,13 +56,37 @@ class Door(unittest.TestCase):
             return e.code, json.loads(e.read())
 
     def test_the_facts_and_the_choice_are_served(self):
-        self.assertEqual(self.call("/api/updates"), (200, {"facts": {}, "choice": {}}))
+        code, doc = self.call("/api/updates")
+        self.assertEqual((code, doc["facts"], doc["choice"], doc["offer"]["state"]), (200, {}, {}, "unread"))
         facts = {"newest": "v0.5.0", "ok_at": "2026-12-20T18:00:00Z"}
         (self.tmp / "facts.json").write_text(json.dumps(facts), encoding="utf-8")
         rec = {"version": "0.5.0", "choice": "later", "apps": [], "at": 1797500000.0, "by": "t"}
         (self.tmp / "choice.json").write_text(json.dumps(rec), encoding="utf-8")
-        self.assertEqual(self.call("/api/updates"), (200, {"facts": facts, "choice": rec}))
+        code, doc = self.call("/api/updates")
+        self.assertEqual((code, doc["facts"], doc["choice"]), (200, facts, rec))
         self.assertEqual(self.call("/healthz"), (200, {"ok": True}))
+
+    def test_a_write_of_a_container_the_office_does_not_know_is_said_and_served(self):
+        import io
+        table = {"console-x": {"10.0.0.2"}}
+
+        def lookup(name):
+            return table.get(name) or set()
+        gate = server.peers.Gate(["console-x", "azaria-group"], lookup=lookup)
+        out = io.StringIO()
+        self.assertFalse(server.peers.note("10.0.0.2", "/api/updates/choice", gate, out))
+        self.assertFalse(server.peers.note("::ffff:127.0.0.1", "/api/updates/choice", gate, out))
+        self.assertEqual(out.getvalue(), "")
+        self.assertTrue(server.peers.note("10.0.0.9", "/api/updates/choice", gate, out))
+        self.assertIn("write-peer unknown 10.0.0.9 /api/updates/choice", out.getvalue())
+        asked, real = [], server.peers.note
+        server.peers.note = lambda address, path: asked.append(path)
+        try:
+            self.call("/api/updates")
+            self.call("/api/updates/settings", {"auto": "yes"})
+        finally:
+            server.peers.note = real
+        self.assertEqual(asked, ["/api/updates/settings"], "a write is asked about, a read is not")
 
     def test_a_choice_is_recorded_on_the_facts_or_refused_with_its_reason(self):
         seen = []
@@ -112,6 +137,57 @@ class Door(unittest.TestCase):
             self.assertEqual(self.raw("POST", "/api/updates/choice", b'{"version": "0.5.0", "choice": "all"}',
                                       {"Content-Type": kind} if kind else {})[0], 415, kind)
 
+    def lay(self, name, doc):
+        server.REGISTRY.mkdir(exist_ok=True)
+        (server.REGISTRY / name).write_text(json.dumps(doc), encoding="utf-8")
+
+    def test_the_settings_are_served_set_and_refused(self):
+        self.assertEqual(self.call("/api/updates")[1]["settings"], {"auto": False, "tell": True, "channel": "stable"})
+        code, doc = self.call("/api/updates/settings", {"auto": True, "channel": "preview"})
+        self.assertEqual((code, doc["settings"]["auto"], doc["settings"]["channel"]), (200, True, "preview"))
+        self.assertEqual(self.call("/api/updates")[1]["settings"], {"auto": True, "tell": True, "channel": "preview"})
+        code, doc = self.call("/api/updates/settings", {"auto": "yes"})
+        self.assertEqual((code, doc["error"]), (409, "auto is on or off"))
+        self.assertEqual(self.call("/api/updates/settings", raw=b"[]")[0], 400)
+        # what azaria-group kept, handed over: never over what a person set
+        self.assertEqual(self.call("/api/updates/settings", {"auto": False, "adopt": True, "by": "azaria-group"})[1]["settings"]["auto"], True)
+
+    def test_a_dgo_with_no_azaria_group_and_no_word_about_it_takes_a_version_by_itself_and_shows_so(self):
+        self.lay("office.apps.json", {"apps": [{"app": "mail", "alias": "mail"}]})
+        self.assertTrue(self.call("/api/updates")[1]["settings"]["auto"])
+        self.lay("office.apps.json", {"apps": [{"app": "mail"}, {"app": "azaria-group", "alias": "azaria-group"}]})
+        self.assertFalse(self.call("/api/updates")[1]["settings"]["auto"])
+
+    def test_the_language_and_the_page_of_the_dgo_that_publishes(self):
+        doc = self.call("/api/updates")[1]
+        self.assertEqual((doc["lang"], doc["page"]), ("he", ""))
+        self.lay("locale.json", {"active": "en"})
+        self.lay("office.apps.json", {"apps": [{"app": "bs-group", "alias": "bs-group"}, {"app": "azaria-group"}]})
+        doc = self.call("/api/updates")[1]
+        self.assertEqual((doc["lang"], doc["page"]), ("en", "/#/m/bs-group/release-request"))
+        (self.tmp / "facts.json").write_text(json.dumps({"follow": "main"}), encoding="utf-8")
+        self.assertEqual(self.call("/api/updates")[1]["page"], "", "never a client's")
+
+    def test_the_screen_is_served_and_another_sites_page_can_neither_open_nor_drive_it(self):
+        for path, kind in (("/", "text/html"), ("/app.js", "application/javascript"), ("/app.css", "text/css"),
+                           ("/bina-lang.js", "application/javascript"), ("/?lang=en", "text/html")):
+            with urllib.request.urlopen(self.base + path, timeout=10) as r:
+                self.assertEqual((r.status, r.headers.get_content_type()), (200, kind), path)
+        updates.choose_on = lambda *a: self.fail("another site's page may decide nothing")
+        for method, path, body in (("GET", "/", None), ("POST", "/api/updates/choice", b'{"choice": "all"}'),
+                                   ("POST", "/api/updates/settings", b'{"auto": true}')):
+            self.assertEqual(self.raw(method, path, body, {"Sec-Fetch-Site": "cross-site", "Content-Type": "application/json"})[0],
+                             403, (method, path))
+        self.assertFalse((self.tmp / "settings.json").exists())
+
+    def test_who_chose_is_the_name_the_offices_door_gives(self):
+        seen = []
+        updates.choose_on = lambda f, v, k, a, by: seen.append(by) or {"choice": k}
+        for headers in ({"X-authentik-username": "willi"}, {}):
+            self.raw("POST", "/api/updates/choice", b'{"version": "0.5.0", "choice": "all", "by": "me"}',
+                     {"Content-Type": "application/json", **headers})
+        self.assertEqual(seen, ["willi", "me"])
+
     def raw(self, method, path, body=None, headers=None):
         """A request sent as written — urllib would add a Content-Type to a POST that has none."""
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -137,7 +213,17 @@ class Door(unittest.TestCase):
             self.assertIn("service name", doc["error"])
         self.assertEqual(self.raw("GET", "/healthz", None, {"Host": "127.0.0.1:8971"})[0], 200, "the probe is any name's")
         self.assertEqual(server.HOSTS & {"updates", "updates:8971"}, set())
-        self.assertEqual(self.hosts, {"updates", "updates:8971"}, "the card's address is the door's name by default")
+        self.assertEqual(self.hosts, {"updates", "updates:8971"}, "azaria-group's address is the door's name by default")
+
+    def test_a_linked_dgos_console_asks_by_the_name_the_registry_gives(self):
+        """The tile on the hub's console reaches this door as `updates.<domain>`: only the registry's own name passes."""
+        ask = lambda host: self.raw("GET", "/api/updates", None, {"Host": host})[0]
+        self.assertEqual(ask("updates.localhost"), 421, "no registry, no name")
+        server.REGISTRY.mkdir(exist_ok=True)
+        (server.REGISTRY / "office.apps.json").write_text(json.dumps(
+            {"apps": [{"app": "mail", "host": "mail.localhost"}, {"app": "updates", "host": "updates.localhost"}]}), encoding="utf-8")
+        self.assertEqual([ask(h) for h in ("updates.localhost", "Updates.localhost", "mail.localhost", "evil.example", "")],
+                         [200, 200, 421, 421, 421])
 
     def test_a_client_that_stops_sending_frees_its_thread(self):
         self.assertLessEqual(server.Door.timeout, 30)

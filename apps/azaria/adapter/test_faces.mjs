@@ -36,6 +36,7 @@ const ds = { provider: "deepseek", model: "deepseek-flash" };
 const cat = { default: { ...ds, reasoningEffort: "high" }, groups: [{ id: "deepseek", name: "DeepSeek", models: [{ id: "deepseek-flash", reasoning: { efforts: [{ id: "low" }, { id: "high" }] } }, { id: "DeepSeek-Pro" }] }] };
 const office = [];
 const faces = createFaces({ engines, apps: () => apps, groupUrl: `http://127.0.0.1:${srv.address().port}`,
+  readMs: 60000,   // the fake group answers in its own time on a busy machine: past the product's 3 s it read as «no model»
   rpc: async () => cat, setOfficeModel: async (c) => { office.push(c); cat.default = { provider: c.provider, model: c.model, ...(c.effort ? { reasoningEffort: c.effort } : {}) }; } });
 const kept = () => JSON.parse(readFileSync(engines.file, "utf8"));
 const DS = { engine: "azaria", ...ds, effort: "high" };

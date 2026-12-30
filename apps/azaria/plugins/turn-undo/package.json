@@ -1,0 +1,16 @@
+{
+  "name": "@bina/dsh-turn-undo",
+  "description": "What each turn of a conversation changed in files, and its undo (DGO-4612). Loaded by its path in the image (cordis.patch.yml), not installed.",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "AGPL-3.0-or-later"
+}

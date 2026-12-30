@@ -40,14 +40,14 @@ eq([R.spread([1, 2, 3], 4), R.spread([1, 2, 3, 4, 5, 6, 7], 4)], [[1, 2, 3], [1,
 // the camera (DGO-4359, msg 8426: «מצלמה קדמית בברירת מחדל לא סלפי והחלפה בהחלקה»)
 eq(/const r = b\.rec = \{[^}]*facing: "environment"/.test(src), true, "a video starts on the main camera, never the selfie one");
 eq([R.camAsk("environment", false).facingMode, R.camAsk("user", true).facingMode], [{ ideal: "environment" }, { exact: "user" }], "the first ask takes the main camera where there is one; a switch asks for the other side exactly");
-const css = fs.readFileSync(path.join(HERE, "static/style.css"), "utf8");
+const css = fs.readFileSync(path.join(HERE, "static/azaria-bubble.css"), "utf8");
 eq([/\.hb-cam\{[^}]*scaleX\(-1\)/.test(css), /\.hb-cam\.selfie\{[^}]*scaleX\(-1\)/.test(css)], [false, true], "the picture is a mirror only for the selfie camera");
 eq(/new MediaRecorder\(painted\(r\) \|\| r\.stream/.test(src) && /pointerup[\s\S]{0,300}flip\(b, r\)/.test(src), true, "the film is drawn from the picture, so a swipe that switches camera never ends it");
 
 // the caret of an empty box (DGO-4466, msg 8775: «למה זה … מוצמד לשמאל»): on the hint's side, and there on a new line too
 eq(["", " \n", "15", "054-", "054-1234567", "🙂", "?"].map(R.sideOf).join(""), "", "with no letter in it, a box is written from the page's side");
 eq(["שלום", "hello", "15 דקות", "054 123 4567", "+972541234567", "*6565", "3 + 4"].filter((w) => R.sideOf(w) !== "auto"), [], "a letter gives it its language's side, and numbers that a Hebrew page would turn around keep their order");
-const drawn = fs.readFileSync(path.join(HERE, "static/app.js"), "utf8").match(/<textarea class="hb-box"[^>]*>/g) || [];
+const drawn = src.match(/<textarea class="hb-box"[^>]*>/g) || [];
 eq([drawn.length, drawn.some((x) => / dir=/.test(x)), /function drawWords\(b\) \{[^}]*b\.box\.dir = sideOf\(b\.box\.value\);\s*b\.box\.style\.unicodeBidi = \/\\n\\s\*\$\/\.test\(b\.box\.value\)/.test(src), /on\(box, "input", \(\) => drawWords\(b\)\);/.test(src)], [1, false, true, true], "the box is drawn with no side of its own, and takes it — a new line with it — as he types");
 
 // the words and the sound of a person: to Azaria's own page and to nobody else
@@ -96,7 +96,7 @@ eq(/html\.assist body>:not\(\.hbar\):not\(\.hb-scrim\)\{display:none!important\}
 const rule = (s) => (new RegExp(`^${s.replace(/[.]/g, "\\.")}\\{([^}]*)\\}`, "m").exec(css) || [])[1] || "";
 const ground = (s) => (/background:([^;]+)/.exec(rule(s)) || [])[1];
 eq([ground(".hb-send"), ground(".hb-send") === ground(".hb-act.hb-vid")], ["var(--olive-soft)", true], "send stands on the same ground as the camera whose place it takes");
-eq([(shell.match(/\bHB_SEND\b/g) || []).length, /hb-send[^\n]*mIcon\("send"\)/.test(shell)], [3, false], "one drawing of send, on the words' button and on the recorder's");
+eq([(src.match(/\bHB_SEND\b/g) || []).length, /hb-send[^\n]*icon\("send"\)/.test(src)], [3, false], "one drawing of send, on the words' button and on the recorder's");
 const [, len, wait] = /\.hb-send\.go \.ic-svg\{animation:hb-fly ([\d.]+)s ([\d.]+)s/.exec(css) || [];
 eq(Number((/const FLY_MS = (\d+)/.exec(src) || [])[1]), Math.round((Number(len) + Number(wait)) * 1000), "the button stays for exactly as long as its arrow flies");
 eq(/prefers-reduced-motion:reduce\)\{[^\n]*\.hb-send \*\{animation:none!important\}/.test(css) && /function fly\(b\) \{\s*if \(matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches\) return;/.test(src), true, "a person who asked for less motion gets the arrow standing, and the button goes at once");

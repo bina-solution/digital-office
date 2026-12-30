@@ -13,7 +13,8 @@
 //   3. the exact DeepSeek targets keep the owner's numbers (msg 3698): the trigger at 250,000 tokens of the
 //      official window and 120,000 kept;
 //   4. every GLM model the providers sheet declares, on both routes, is condensed at 90,000 tokens with 20,000 kept (DGO-3663),
-//      and a condensation lands under the trigger again.
+//      and a condensation lands under the trigger again;
+//   5. a big model with no row — every other cloud model — is condensed by the rule harness/customize.sh adds (DGO-4607).
 // The functions are read out of the plugin's bundle in the harness's image (resolveConfig … resolveCompactSpec, as
 // one span), the way test_preset_pairing.mjs reads llm-routes.mjs. Where the harness is not installed the test
 // ends the way G72 reads as NOT RUN («No module named …», exit 1) — never as a pass of what it did not run.
@@ -63,8 +64,8 @@ if (from < 0 || to < from) {
   process.exit(1);
 }
 // eslint-disable-next-line no-new-func
-const { resolveConfig, resolveTargetPolicy, resolveCompactSpec } = new Function("deepFreeze",
-  `${bundle.slice(from, to)}\nreturn { resolveConfig, resolveTargetPolicy, resolveCompactSpec };`)(deepFreeze);
+const { resolveConfig, resolveTargetPolicy, resolveCompactSpec, bigWindowPolicy } = new Function("deepFreeze",
+  `${bundle.slice(from, to)}\nreturn { resolveConfig, resolveTargetPolicy, resolveCompactSpec, bigWindowPolicy: typeof bigWindowPolicy === "function" ? bigWindowPolicy : (_c, p) => p };`)(deepFreeze);
 
 // DeepSeek's own window and default answer reservation, as its adapter declares them
 const ds = fs.readFileSync(path.join(deepseekDir, "lib", "index.js"), "utf8");
@@ -149,6 +150,48 @@ for (const [provider, model] of GLM_TARGETS) {
   if (!s.error) check(SESSION_START + s.maxTokens + s.retainTokens < s.thresholdTokens, true,
     `${provider}/${model}: after a condensation the session's start, a full summary and the kept tail sit under the trigger again`);
 }
+
+// ── 5. a big model with no row of its own: every other cloud model (DGO-4607) ─────────────────────────
+// harness/customize.sh adds the rule to the plugin; the windows are the installed catalogs' (cloud-routes.mjs offers
+// every model of them), each with the answer it reserves when its route configures a cap (google-gemini) or none.
+const big = (window, answer, model = "a-model-with-no-row", provider = "anthropic") => {
+  try { return resolveCompactSpec(bigWindowPolicy(resolved, resolveTargetPolicy(resolved, { provider, model }), window, answer), window, answer); }
+  catch (e) { return { error: String(e && e.message || e).slice(0, 160) }; }
+};
+for (const [window, answer, want, who] of [
+  [1000000, 0, [250000, 120000, 32768], "Claude 5"], [1048576, 65536, [250000, 120000, 32768], "Gemini"],
+  [100000, 0, [83616, 20000, 16384], "the smallest it takes"], [400000, 0, [180000, 50000, 32768], "GPT-5"], [200000, 0, [90000, 20000, 32768], "Claude 4.5"], [128000, 0, [90000, 20000, 16384], "a 128k model"]]) {
+  const s = big(window, answer);
+  // a ratio of the window is rounded down: one token under the round number is the same trigger
+  check(s.error ? s.error : [Math.abs(s.thresholdTokens - want[0]) <= 1, s.retainTokens, s.maxTokens], [true, ...want.slice(1)],
+    `${who}, ${window.toLocaleString("en")} with ${answer.toLocaleString("en")} reserved: condensed at ${want[0].toLocaleString("en")}, ${want[1].toLocaleString("en")} kept, summary up to ${want[2].toLocaleString("en")}`);
+  if (!s.error) check(SESSION_START + s.maxTokens + s.retainTokens < s.thresholdTokens, true, "…and after it the session sits under the trigger again");
+}
+check([[1000000, "glm", "glm-5.3"], [DS_WINDOW, "deepseek-official", DS_MODELS[0]], [32768, "dgo-ollama-local", "any"], [99999, "x", "y"]]
+  .map(([w, p, m]) => JSON.stringify(big(w, 0, m, p)) === JSON.stringify(spec(p, m, w, 0))), [true, true, true, true],
+  "a model with a row, and a window under 100,000, keep their numbers");
+check(JSON.stringify(big(200000, 180000)) === JSON.stringify(spec("anthropic", "a-model-with-no-row", 200000, 180000)), true,
+  "a window the answer nearly fills is left as the plugin has it");
+{
+  // gpt-4-turbo: 128,000 in, 4,096 out — the adapter's own line, run on such a model: only a summary's request is cut
+  const piDir = pkgDir("@deepseek-ai+dsh-llm-pi-ai@", "@deepseek-ai", "dsh-llm-pi-ai");
+  const line = /\n\t+(\.\.\.options\.maxTokens === void 0 \? \{\} : \{ maxTokens: [^\n]*\}),\n/.exec(fs.readFileSync(path.join(piDir, "lib", "index.js"), "utf8"))?.[1];
+  // eslint-disable-next-line no-new-func
+  const asked = (options, model) => new Function("options", "model", `return { ${line || ""} }`)(options, model).maxTokens;
+  check([asked({ maxTokens: 16384, purpose: "compaction" }, { maxTokens: 4096 }), asked({ maxTokens: 16384, purpose: "compaction" }, { maxTokens: 64000 }),
+    asked({ maxTokens: 16384 }, { maxTokens: 4096 }), asked({ purpose: "compaction" }, { maxTokens: 4096 })], [4096, 16384, 16384, undefined],
+  "a summary is asked for in no more tokens than the model writes, and no other request is touched");
+}
+{
+  // the two places that use it: when to condense, and how long the summary may be
+  const at = bundle.indexOf("async summarize(input, agent, signal)"), own = bundle.slice(at, bundle.indexOf("\n\t}\n", at));
+  check([/resolveCompactSpec\(bigWindowPolicy\(this\.config, policy, info\.context\.contextWindow, reserved\)/.test(bundle), /config = bigWindowPolicy\(this\.config, config, /.test(own)],
+    [true, true], "the pressure check and the summary's own call both ask the rule");
+}
+
+// the goal is kept in the person's own words through a condensation (DGO-4617, «עזריה מושלם» r16)
+check(/the user's original and evolving goals; quote verbatim/.test(bundle), true, "the summary is asked to quote the person's goals word for word");
+check(/Do not copy it forward verbatim: preserve still-true facts, drop stale ones, and merge/.test(bundle), true, "…and to merge an earlier summary, not to carry it whole: it does not swell");
 
 if (failed) { console.error(`${failed} check(s) failed`); process.exit(1); }
 console.log("all checks passed");

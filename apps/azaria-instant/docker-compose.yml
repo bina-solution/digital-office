@@ -1,0 +1,99 @@
+# azaria-instant — «עזריה ברגע» (DGO-4571); see server.mjs. It understands a sentence and says what to do; it never acts,
+# so nothing here reaches a person. Together its two containers hold a quarter of a 6-core, 12 GB machine and no more.
+services:
+  azaria-instant:
+    image: azaria-instant:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: missing
+    container_name: azaria-instant-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: azaria-instant
+    restart: unless-stopped
+    networks: [traefik-network]
+    environment:
+      # who may ask: Azaria's server and «חיפוש» (search.json); made by scripts/env-secrets.py
+      - AZARIA_INSTANT_TOKEN=${AZARIA_INSTANT_TOKEN:-}
+      - AZARIA_INSTANT_ENGINE=http://azaria-instant-engine:8080
+      # what the engine's container may hold, in MB: a model that needs more is shown and not run. More on a bigger machine
+      - AZARIA_INSTANT_ENGINE_MB=${AZARIA_INSTANT_ENGINE_MB:-2700}
+      - TZ=${TZ:-Asia/Jerusalem}
+    volumes:
+      # what the DGO knows about itself, read only: the operatives and the apps' own words, and Obsidian's compiled vault
+      - ../../apps:/office/apps:ro
+      - ../../platform-base:/office/platform-base:ro
+      - ../../.generated/vault:/vault:ro
+      # the model that was chosen, and the files of the models that were
+      - ../../data/azaria-instant/state:/data
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]      # its data folder is the office user's
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8994/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 40s
+    # it works a few milliseconds a sentence, and those come before the machine's long work (the default is 1024)
+    cpu_shares: 4096
+    # and the budget leaves it its half core (gate G65's `x-cpu-floor`): at 0.21 on the HP the kernel held it back in 33%
+    # of the periods it worked in (cpu.stat, 2026-12-29, DGO-3360)
+    x-cpu-floor: ${AZARIA_INSTANT_CPU_FLOOR:-0.5}
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+  # The graphics card's engine: a part an office may run or not (app.json `parts`). With no model chosen it holds 50 MB.
+  azaria-instant-engine:
+    image: ghcr.io/ggml-org/llama.cpp:server-openvino@sha256:e521bb72cbca91c6051d257667571aa1e77a1405da64cd2ee51c2b7c1be9e9ed
+    container_name: azaria-instant-engine-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: azaria-instant-engine
+    restart: unless-stopped
+    networks: [traefik-network]
+    entrypoint: ["/bin/sh", "/engine/engine.sh"]
+    environment:
+      - TZ=${TZ:-Asia/Jerusalem}
+    # The card, where there is one (.env AZARIA_INSTANT_GPU_*, .env.ex says which): Windows' WSL gives it as /dev/dxg with
+    # its libraries in /usr/lib/wsl, a Linux machine as /dev/dri/renderD128. None: a quarter of the processor.
+    devices:
+      - ${AZARIA_INSTANT_GPU_DEVICE:-/dev/null}:${AZARIA_INSTANT_GPU_DEVICE:-/dev/null}
+    volumes:
+      - ./engine:/engine:ro
+      - ${AZARIA_INSTANT_GPU_LIBS:-./engine}:${AZARIA_INSTANT_GPU_LIBS:-/engine.none}:ro
+      - ../../data/azaria-instant/state/models:/models:ro
+      # what the card compiled, so a model is ready in seconds the second time
+      - ../../data/azaria-instant/compiled:/cache
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]      # its data folder is the office user's
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -m 5 http://127.0.0.1:8080/health || exit 1"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 30s
+    cpu_shares: 4096
+    # A person waits for its answer: the CPU budget (gate G65) never plans it under its core (DGO-4725).
+    x-cpu-floor: ${AZARIA_INSTANT_ENGINE_CPU_FLOOR:-1}
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: ${AZARIA_INSTANT_ENGINE_MB:-2700}M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#: read <file|-> [--engine local|google] [--again] [--json] — the text of a PDF or a picture:  ./dgo vision read invoice.pdf
+# The text goes to stdout, and a line about it (words, seconds, the file_id that `find` takes) to stderr.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh"
+file="${1:-}"
+[ -n "${file}" ] || { sed -n 's/^#: /usage: .\/dgo vision /p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+shift
+if [ "${file}" = "-" ]; then vision_cli read "$@"; exit; fi
+[ -f "${file}" ] && [ -r "${file}" ] || { echo "vision: ${file} is not a file that can be read" >&2; exit 2; }
+vision_cli read "$@" < "${file}"

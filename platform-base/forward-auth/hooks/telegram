@@ -13,7 +13,7 @@
 # store (`dc run`, the second-reset hook's way: a scratch image has no shell).
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-run() { "${REPO_ROOT}/scripts/dc" run --rm --no-deps -T forward-auth "$@"; }
+run() { "${REPO_ROOT}/platform-base/forward-auth/ask.sh" "$@"; }
 usage() { sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; }
 case "${1:-}" in
   -h|--help) usage; exit 0 ;;

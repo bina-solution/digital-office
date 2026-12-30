@@ -21,14 +21,16 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "  ok   $1"; }
 no() { fail=$((fail + 1)); echo "  FAIL $1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; }
 check() { if eval "$2"; then ok "$1"; else no "$1" "${3:-}"; fi; }
-wait_for() { local i; for i in $(seq 1 50); do eval "$1" && return 0; sleep 0.1; done; return 1; }
+wait_for() { local i; for i in $(seq 1 300); do eval "$1" && return 0; sleep 0.1; done; return 1; }
 windows() { ls "${W}/tmp" 2>/dev/null | grep -c '^bina-claude-signin\.'; }
 
-# The fake browser: records its arguments, notes that its profile folder exists, and stays open FAKE_STAY s.
+# The fake browser: records its arguments, notes that its profile folder exists, and stays open FAKE_STAY s, or until the
+# file FAKE_UNTIL is there (60 s at most).
 cat > "${W}/browser" <<'SH'
 #!/bin/sh
 printf '%s\n' "$@" > "${FAKE_ARGS:-/dev/null}"
 for a in "$@"; do case "$a" in --user-data-dir=*) [ -d "${a#--user-data-dir=}" ] && echo yes > "${FAKE_MARK:-/dev/null}";; esac; done
+i=0; while [ -n "${FAKE_UNTIL:-}" ] && [ ! -e "${FAKE_UNTIL}" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
 sleep "${FAKE_STAY:-0}"
 SH
 chmod 755 "${W}/browser"
@@ -60,10 +62,11 @@ CODE="c0de-$(head -c 9 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 ANSWER="claude://login/google-auth?code=${CODE}&hop_nonce=${NONCE}"
 
 echo "signin-browser"
-t0=$(date +%s)
-FAKE_ARGS="${W}/args1" FAKE_MARK="${W}/mark1" FAKE_STAY=3 sh "${OPEN}" "${SIGNIN}"; rc=$?
-t1=$(date +%s)
-check "returns at once while the window stays open" "[ $rc = 0 ] && [ $((t1 - t0)) -lt 2 ]" "rc=$rc took $((t1 - t0)) s"
+# the window closes only once this test lets it, so «at once» is read from the order of things and not from a clock: a
+# busy machine took 3 s to start the same processes, and it read as a wait for the window
+FAKE_ARGS="${W}/args1" FAKE_MARK="${W}/mark1" FAKE_UNTIL="${W}/close1" sh "${OPEN}" "${SIGNIN}"; rc=$?
+check "returns at once while the window stays open" "[ $rc = 0 ] && ! grep -q 'closed sign-in window=' '${LOG}'" "rc=$rc $(cat "${LOG}")"
+wait_for "[ -s '${W}/mark1' ]"; : > "${W}/close1"
 wait_for "grep -q 'closed sign-in window=' '${LOG}'"
 check "the log says a sign-in opened, by host and path, and names its window" \
   "grep -q -E ' opened sign-in https://claude.com/cai/login/app-google-auth window=[A-Za-z0-9]+\$' '${LOG}'" "$(cat "${LOG}")"

@@ -9,6 +9,7 @@
                                 404 for it at once, and the page is rebuilt without it (seconds; a minute if a refresh runs)
   GET  /api/state               the last refresh: when, how much, what failed
   POST /api/refresh             refresh now — from inside the container only (the CLI: `dgo knesset-cloud refresh`)
+  GET  /.well-known/world.json  its floor in Sky City: a control room, and a room to a kind of content (kc/floor.py)
   GET  /healthz · /robots.txt
 
 Closed for now: the router is `auth: sso` (only people the office signs in), and every answer says noindex
@@ -27,7 +28,7 @@ import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from kc import collect, site
+from kc import collect, floor, site
 
 PORT = int(os.environ.get('KC_PORT', '8989'))
 DATA = os.environ.get('KC_DATA', '/data')
@@ -100,6 +101,13 @@ def removed_now(profile_or_entry, rows):
 def removals():
     with REMOVE:                                    # never read while a line is being appended
         return collect.removed()
+
+
+def accounts():
+    """The network's accounts, one line each, without whoever was removed."""
+    f = os.path.join(DATA, 'accounts', 'index.json')
+    rows = removals()                                           # a broken removals file: 500, never the removed
+    return [e for e in (json.load(open(f, encoding='utf-8')) if os.path.exists(f) else []) if not removed_now(e, rows)]
 
 
 def refresh(reason):
@@ -223,9 +231,9 @@ class H(BaseHTTPRequestHandler):
         if p == '/api/state':
             return self.send(200, read_state())
         if p == '/api/accounts':
-            f = os.path.join(DATA, 'accounts', 'index.json')
-            rows = removals()                                   # a broken removals file: 500, never the removed
-            return self.send(200, [e for e in (json.load(open(f, encoding='utf-8')) if os.path.exists(f) else []) if not removed_now(e, rows)])
+            return self.send(200, accounts())
+        if p == floor.WELL_KNOWN:                               # its floor in Sky City
+            return self.send(200, floor.world(accounts()))
         m = re.match(r'^/api/accounts/([^/]+)$', p)
         if m:
             aid = m.group(1)

@@ -26,6 +26,13 @@ try:
 except ImportError:
     sys.exit("PyYAML required: pip install pyyaml")
 
+
+
+def read_yaml(text):
+    """`yaml.safe_load`, by the C reader where PyYAML has one: the same reading, about eight times sooner (DGO-3360)."""
+    return yaml.load(text, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 # The reverse plane (apps of ANOTHER office, shown here) lives in its own module beside this one:
 # its rules are pure functions of a declaration, and keeping them out of this file is what lets the
@@ -99,7 +106,7 @@ MAX_BRIEF_BYTES = 6000
 #     -> COMPANY_SLUG          example
 #        -> DEPLOYMENT_NAME    example                        -> n8n-example, mailserver-example, …
 #        -> DEPLOYMENT_DOMAIN  example.digital-office.co.il   -> console.example…, n8n.example…, …
-#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person92@example.com
+#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person157@example.com
 #        -> MAIL_DKIM_SELECTOR example
 #        -> GLITCHTIP_ORG_SLUG example
 #
@@ -774,7 +781,9 @@ OFFICE_FIELDS = ("name", "animal", "hue", "terms_version", "terms_accepted_at", 
 #: owns colour (platform-base/bina-ui/theme-tokens.css) must still declare `--<hue>:`, and a screen
 #: resolves `var(--<hue>)`. `muted` is the palette's grey (the elephant's); the rest are the hues a
 #: fill may take. The set is the palette's vocabulary, not a design decision made here.
-OFFICE_HUES = ("olive", "lime", "sky", "plum", "violet", "muted")
+OFFICE_HUES = ("olive", "lime", "sky", "plum", "violet", "muted",
+               "teal", "sea", "forest", "sage", "sand", "honey",
+               "terracotta", "clay", "coral", "rose", "lavender", "slate")
 OFFICE_NAME_MAX = 60
 _OFFICE_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 _OFFICE_WORD = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
@@ -785,13 +794,25 @@ _OFFICE_HEADER = ("# ── this office's own record: written by the install wiz
 def office_block():
     """The `office:` block as the FILE has it — this office's own record. {} before the wizard ran."""
     try:
-        doc = yaml.safe_load(STATE.read_text(encoding="utf-8")) or {}
+        doc = read_yaml(STATE.read_text(encoding="utf-8")) or {}
     except OSError:
         return {}
     block = doc.get("office")
     if not isinstance(block, dict):
         return {}
     return {k: str(v) for k, v in block.items() if k in OFFICE_FIELDS and v is not None}
+
+
+def write_office_mark(reg=None):
+    """`.generated/registry/office.mark.json`: the animal and hue of `office:`, and nothing else of it — what the
+    link's catalog tells the linked offices (apps/dgo-extend/identity.py `published_mark`, DGO-3956). Until it was
+    written, a colour chosen in Settings stayed in this office, and every linked one drew the colour it was minted
+    with. Written by the render, and by set_office at once: a new colour waits for no render."""
+    rec = office_block()
+    reg = reg or REPO / ".generated" / "registry"
+    reg.mkdir(parents=True, exist_ok=True)          # set_office may come before the first render
+    write(reg / "office.mark.json",
+          json.dumps({k: rec[k] for k in ("animal", "hue") if rec.get(k)}) + "\n")
 
 
 def _glyph_names():
@@ -835,7 +856,7 @@ def set_language(code, by="user"):
     # `"language": he` or a second top-level `language:` further down were written and changed nothing. So the
     # result is parsed first, and anything but this code read back writes nothing and says what to fix.
     try:
-        doc = yaml.safe_load(new)
+        doc = read_yaml(new)
     except yaml.YAMLError:          # no class name: dgo's reader cannot know which one PyYAML raises (DGO-1238)
         raise ValueError("platform.state.yaml would not parse with this change: nothing written — its "
                          "`language:` is in a shape this writer does not replace; fix it by hand")
@@ -911,12 +932,16 @@ def set_office(fields, by="wizard"):
             + yaml.safe_dump({"office": new}, allow_unicode=True, sort_keys=False,
                              default_flow_style=False, width=1000))
     _write_state(text)
+    try:
+        write_office_mark()
+    except OSError as e:            # the record stands; the next render writes the mark
+        print(f"  WARN the office's mark was not written to the registry: {e}", file=sys.stderr)
     return True, []
 
 
 def remote_block():
     """The `remote:` block as the FILE has it — what linked offices give this one, declared."""
-    block = (yaml.safe_load(STATE.read_text(encoding="utf-8")) or {}).get("remote")
+    block = (read_yaml(STATE.read_text(encoding="utf-8")) or {}).get("remote")
     return block if isinstance(block, list) else []
 
 
@@ -1152,7 +1177,7 @@ def _default_apps():
     set IS the product's, not whether two people wrapped it in the same comments. None — missing,
     unreadable, or no apps — never matches anything."""
     try:
-        doc = yaml.safe_load(DEFAULT_STATE.read_text(encoding="utf-8")) or {}
+        doc = read_yaml(DEFAULT_STATE.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return None
     apps = doc.get("apps") if isinstance(doc, dict) else None
@@ -1174,7 +1199,7 @@ def _canonical_apps(apps):
 
 def load_state():
     ensure_state()
-    st = yaml.safe_load(STATE.read_text(encoding="utf-8")) or {}
+    st = read_yaml(STATE.read_text(encoding="utf-8")) or {}
     if st.get("schema_version") != 1:
         sys.exit(f"FATAL platform.state.yaml schema_version {st.get('schema_version')} unsupported (expected 1)")
     apps = st.get("apps") or {}
@@ -1230,7 +1255,7 @@ def default_bindings():
     install's copy does not make its own binding. A default file that is missing, unreadable or binds
     nothing answers {}, and an ambiguity is refused as before."""
     try:
-        doc = yaml.safe_load(DEFAULT_STATE.read_text(encoding="utf-8")) or {}
+        doc = read_yaml(DEFAULT_STATE.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return {}
     raw = doc.get("product_bindings") if isinstance(doc, dict) else None
@@ -1637,7 +1662,7 @@ def resolve(cat, state, roots=None):
     legacy_caps = {}
     lc = REPO / "platform/legacy-capabilities.yaml"
     if lc.exists():
-        legacy_caps = yaml.safe_load(lc.read_text(encoding="utf-8")) or {}
+        legacy_caps = read_yaml(lc.read_text(encoding="utf-8")) or {}
 
     # transitively pull in providers of hard-used capabilities (ref-counted implicitly)
     # Admin-chosen capability -> provider bindings (the durable half of the decision).
@@ -1729,6 +1754,16 @@ def resolve(cat, state, roots=None):
                             f"{aid}: capability '{cap}' has {len(ok)} eligible providers "
                             f"({', '.join(sorted(ok))}) and no rule to choose — set "
                             f"`bindings.{cap}` in platform.state.yaml or `default_provider` on the use[] entry"))
+            # …unless this office says the provider is used from a LINKED office and does not run here
+            # (`apps.<provider>: { state: disabled, linked: <office> }`, DGO-4754): an app that moved to another computer
+            # keeps the engine that stayed behind (the Dell's NewsFlow reads through the HP's browser). The office stated
+            # it; nothing is guessed from what the link happens to publish. The Go twin is resolve.go, in the same words.
+            listed = state.get("apps")                  # an `apps:` that is no mapping names no app, as the Go twin reads it
+            entry = listed.get(chosen) if chosen and isinstance(listed, dict) else None
+            if chosen and chosen not in want and linked_from(entry) and disposition(entry) != "enabled":
+                diags.append(("info", f"{chosen}: '{cap}' for {aid} is used from the linked office "
+                                      f"'{linked_from(entry)}'"))
+                continue
             if chosen and chosen not in want:
                 want.add(chosen); frontier.append(chosen)
                 diags.append(("info", f"{chosen}: pulled in as provider of '{cap}' for {aid}"))
@@ -2142,17 +2177,17 @@ def _compiled_services():
     plus the routing/connections overlays. Raises on an unreadable file — callers decide what a
     missing answer means for them: compose_files()' overlays fail open (no overlay rather than a broken
     project); render_logging() lets it stop the render."""
-    compiled = yaml.safe_load((GEN / "compose.yml").read_text(encoding="utf-8")) or {}
+    compiled = read_yaml((GEN / "compose.yml").read_text(encoding="utf-8")) or {}
     have = set((compiled.get("services") or {}).keys())
     # The compiled file is an `include:` list; the services live in the included files.
     for inc in compiled.get("include") or []:
         p = REPO / (inc if isinstance(inc, str) else inc.get("path", ""))
         if p.is_file():
-            have |= set(((yaml.safe_load(p.read_text(encoding="utf-8")) or {}).get("services") or {}).keys())
+            have |= set(((read_yaml(p.read_text(encoding="utf-8")) or {}).get("services") or {}).keys())
     for extra in ("routing.override.yml", "connections.override.yml"):
         p = GEN / extra
         if p.exists():
-            have |= set(((yaml.safe_load(p.read_text(encoding="utf-8")) or {}).get("services") or {}).keys())
+            have |= set(((read_yaml(p.read_text(encoding="utf-8")) or {}).get("services") or {}).keys())
     return have
 
 
@@ -2197,7 +2232,7 @@ def _services_without_logging():
     postgres and the whole supabase gateway were among the 19 that had nothing (DGO-1393)."""
     missing = set()
     try:
-        compiled = yaml.safe_load((GEN / "compose.yml").read_text(encoding="utf-8")) or {}
+        compiled = read_yaml((GEN / "compose.yml").read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
         return missing                       # no compile yet, or a compile being rewritten
     for inc in compiled.get("include") or []:
@@ -2205,7 +2240,7 @@ def _services_without_logging():
         if not path.is_file():
             continue
         try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            doc = read_yaml(path.read_text(encoding="utf-8")) or {}
         except (OSError, yaml.YAMLError):
             # A compose another session is writing right now: leave it out rather than abort the
             # render of the whole office.
@@ -2293,7 +2328,7 @@ def ceiling_warnings(cat, order):
         if not a.get("compose"):
             continue
         try:
-            doc = yaml.safe_load((a["_dir"] / a["compose"]).read_text(encoding="utf-8"))
+            doc = read_yaml((a["_dir"] / a["compose"]).read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, yaml.YAMLError):
             continue
         services = doc.get("services") if isinstance(doc, dict) else None
@@ -2364,7 +2399,7 @@ def _service_names_by_text() -> set:
     compiled = GEN / "compose.yml"
     files = []
     try:
-        doc = yaml.safe_load(compiled.read_text(encoding="utf-8")) or {}
+        doc = read_yaml(compiled.read_text(encoding="utf-8")) or {}
         for inc in doc.get("include") or []:
             files.append(REPO / (inc if isinstance(inc, str) else inc.get("path", "")))
     except Exception:
@@ -2393,7 +2428,7 @@ def _aliases_with_a_host(src):
     written here is the one compose is given (the rendered overlay stays as serve.py wrote it)."""
     out = GEN / "remote.override.with-host.yml"
     try:
-        doc = yaml.safe_load(src.read_text(encoding="utf-8")) or {}
+        doc = read_yaml(src.read_text(encoding="utf-8")) or {}
         # A service name is asked of the INCLUDED FILES AS TEXT — `^  <name>:` — not of a full YAML parse of every one
         # of them: `_compiled_services()` costs 4.2 s here and this runs on every `dc` call, which turned `./dgo status`
         # (six `dc` calls) into 4 m 29 s (measured 2026-12-07). A text scan of the same files is ~40 ms.
@@ -2432,7 +2467,7 @@ def overlay_for_compiled(src):
     p = pathlib.Path(src)
     p = p if p.is_absolute() else REPO / p
     try:
-        doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        doc = read_yaml(p.read_text(encoding="utf-8")) or {}
         if doc.get("x-dgo-only-compiled") is not True:
             return src
         services = doc.get("services") or {}
@@ -2474,7 +2509,7 @@ def _effective_cpu_budget():
     src = GEN / "cpu-budget.yml"
     out = GEN / "cpu-budget.effective.yml"
     try:
-        overlay = yaml.safe_load(src.read_text(encoding="utf-8")) or {}
+        overlay = read_yaml(src.read_text(encoding="utf-8")) or {}
         # …by the same cheap text scan the alias overlay uses: `_compiled_services()` (a full YAML parse of every
         # included file, 4.2 s) ran on EVERY `dc` call, and `./dgo status` makes six of them — 4 m 29 s, measured
         # 2026-12-07. The names compose keys on are the same either way.
@@ -2530,7 +2565,7 @@ def compose_services(app, mounting=None):
         return []                      # kind: blueprint/library — declares no containers
     p = app["_dir"] / comp
     try:
-        doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        doc = read_yaml(p.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as e:
         sys.exit(f"FATAL {p.relative_to(REPO)}: {e}")
     services = doc.get("services") or {}
@@ -2754,7 +2789,7 @@ def waits_on_volume(aid, services):
 def _default_off():
     """The ids the product default switches off (platform.state.default.yaml), or none when it cannot be read."""
     try:
-        doc = yaml.safe_load(DEFAULT_STATE.read_text(encoding="utf-8")) or {}
+        doc = read_yaml(DEFAULT_STATE.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return set()
     apps = doc.get("apps") if isinstance(doc, dict) else None
@@ -2854,7 +2889,7 @@ def parts_compose(app, drop):
         errs.append(f"{aid}: a part's service is not a block of its own in {rel} (`  <name>:` on a line of its "
                     f"own under services:) — cannot leave out: {', '.join(missed)}")
     try:
-        doc = yaml.safe_load(text) or {}
+        doc = read_yaml(text) or {}
     except yaml.YAMLError as e:
         return text, errs + [f"{aid}: {rel} without {', '.join(drop)} is not YAML: {e}"]
     svcs = doc.get("services") if isinstance(doc, dict) else None
@@ -2922,7 +2957,7 @@ def parts_overlay(cat, order, off):
             when = p.get("when_off") if isinstance(p.get("when_off"), dict) else {}
             alias, ans = when.get("alias"), when.get("answers")
             if p["id"] in off and isinstance(ans, dict):
-                doc = yaml.safe_load((cat[aid]["_dir"] / cat[aid]["compose"]).read_text(encoding="utf-8")) or {}
+                doc = read_yaml((cat[aid]["_dir"] / cat[aid]["compose"]).read_text(encoding="utf-8")) or {}
                 gone = (doc.get("services") or {}).get(ans["for"])
                 add = own.setdefault(ans["service"], {"environment": {}, "labels": {}})
                 add["environment"].update(ans.get("env") or {})
@@ -2943,7 +2978,7 @@ def parts_overlay(cat, order, off):
             want = _endpoint_host(endpoint)
             doc = {}
             if prov.get("compose"):
-                doc = yaml.safe_load((prov["_dir"] / prov["compose"]).read_text(encoding="utf-8")) or {}
+                doc = read_yaml((prov["_dir"] / prov["compose"]).read_text(encoding="utf-8")) or {}
             found = None
             for name, svc in sorted(((doc.get("services") or {}) if isinstance(doc, dict) else {}).items()):
                 svc = svc if isinstance(svc, dict) else {}
@@ -5444,7 +5479,7 @@ def main():
         f = PLANS / f"{pid}.yaml"
         if not f.is_file():
             sys.exit(f"FATAL no plan '{pid}' (have: {', '.join(have)})")
-        doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        doc = read_yaml(f.read_text(encoding="utf-8")) or {}
         now = inputs_digest(cat, state)
         if doc.get("inputs_digest") != now:
             sys.exit(f"FATAL plan {pid} is STALE — it was made against inputs {doc.get('inputs_digest')} "
@@ -5655,7 +5690,7 @@ def _vault_manifest():
     if not p.is_file():
         return None
     try:
-        man = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        man = read_yaml(p.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError:
         return None
     return man if isinstance(man, dict) else None
@@ -5699,13 +5734,15 @@ HERD_TIERS = ("base", "extra", "other")
 
 #: a client's link door as herd.yaml writes it: an office's doors are labels on its one address (link., console.)
 CLIENT_DOOR = re.compile(r"https://link\.([a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+)/?")
+#: an office of the herd's own console on the internet, as its `offices:` line writes it (`console:`): a bare host
+CONSOLE_HOST = re.compile(r"[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+")
 
 
 def herd_offices():
     """computers' registry of the herd (DGO-1800): {"offices": {id: {"wg_public_key", "aliases", "tier"}}, "keys":
-    every office's key, sorted, "consoles": {a client office's id or alias: its own console's host}} — the last from
-    each `clients:` line's `door`, for the console's `/go/<app>.<office>` of an office whose screen is not here
-    (DGO-4559); the public copy ships no `clients:`, so a client's own office compiles none. `tier` is one of HERD_TIERS, `other` where the file says none or something else.
+    every office's key, sorted, "consoles": {an office's id or alias: its own console's host}} — the last from
+    an `offices:` line's `console` (DGO-4754) and each `clients:` line's `door`, for the console's `/go/<app>.<office>`
+    of an office whose screen is not here (DGO-4559); the public copy ships no `clients:`, so a client's own office compiles none. `tier` is one of HERD_TIERS, `other` where the file says none or something else.
     A door read from an office whose pair key is in `keys` is the owner's own and keeps the whole view; any other
     linked office is narrowed to what this office gives it (computers' half).
 
@@ -5716,11 +5753,11 @@ def herd_offices():
     office without a well-formed key is none of the herd's — so every linked office is narrowed.
     """
     try:
-        doc = yaml.safe_load((REPO / "apps" / "computers" / "herd.yaml").read_text(encoding="utf-8"))
+        doc = read_yaml((REPO / "apps" / "computers" / "herd.yaml").read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         doc = None
     offices = doc.get("offices") if isinstance(doc, dict) else None
-    out = {}
+    out, consoles = {}, {}
     for oid, o in (offices.items() if isinstance(offices, dict) else ()):
         key = o.get("wg_public_key") if isinstance(o, dict) else None
         if not (isinstance(oid, str) and HERD_NAME.fullmatch(oid) and isinstance(key, str)
@@ -5734,8 +5771,11 @@ def herd_offices():
         tier = o.get("tier")
         out[oid] = {"wg_public_key": key, "aliases": named,
                     "tier": tier if isinstance(tier, str) and tier in HERD_TIERS else "other"}
+        host = o.get("console")
+        if isinstance(host, str) and CONSOLE_HOST.fullmatch(host):
+            for name in [oid, *named]:
+                consoles.setdefault(name, host)
     clients = doc.get("clients") if isinstance(doc, dict) else None
-    consoles = {}
     for cid, c in (clients.items() if isinstance(clients, dict) else ()):
         door = c.get("door") if isinstance(c, dict) else None
         m = CLIENT_DOOR.fullmatch(door) if isinstance(door, str) else None
@@ -5763,7 +5803,7 @@ def where_you_run():
     be read names no office, and an office with no id is told so rather than given a guess."""
     me = (_envfile_value("DGO_OFFICE_ID") or "").strip()
     try:
-        doc = yaml.safe_load((REPO / "apps" / "computers" / "herd.yaml").read_text(encoding="utf-8"))
+        doc = read_yaml((REPO / "apps" / "computers" / "herd.yaml").read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         doc = None
     doc = doc if isinstance(doc, dict) else {}
@@ -6144,7 +6184,7 @@ def agent_token_readers(cat, order):
         if not a.get("compose"):
             continue
         try:
-            doc = yaml.safe_load((a["_dir"] / a["compose"]).read_text(encoding="utf-8"))
+            doc = read_yaml((a["_dir"] / a["compose"]).read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, yaml.YAMLError):
             continue
         services = doc.get("services") if isinstance(doc, dict) else None
@@ -6287,6 +6327,10 @@ def render_registries(cat, order, served=None, state=None):
                     ext["tab"] = m["tab"]
                 if m.get("clipboard") == "read":    # its frame may read the clipboard (DGO-3149, the schema says why)
                     ext["clipboard"] = "read"
+                if m.get("folder"):                 # the phone home's folder it stands in (DGO-4636, the schema says how)
+                    ext["folder"] = str(m["folder"])
+                if m.get("home") is True:           # the business's own app: on the phone's home itself (the schema says how)
+                    ext["home"] = True
                 if isinstance(m.get("frame"), dict):   # it draws its own window bar (DGO-3149, the schema says how)
                     ext["frame"] = m["frame"]
                 handoffs = handoffs_address(aid, cat[aid], r)
@@ -6320,6 +6364,10 @@ def render_registries(cat, order, served=None, state=None):
             # declares it may ask (app.js frameAllow)
             if m.get("clipboard") == "read":
                 e["clipboard"] = "read"
+            if m.get("folder"):                     # the phone home's folder it stands in (DGO-4636)
+                e["folder"] = str(m["folder"])
+            if m.get("home") is True:               # the business's own app: on the phone's home itself
+                e["home"] = True
             # …and an app that draws its own window bar says where its caption and its –▢✕ are: its desk window draws
             # none of its own (static/own-frame.js)
             if isinstance(m.get("frame"), dict):
@@ -6354,6 +6402,7 @@ def render_registries(cat, order, served=None, state=None):
     # Compiled here, beside the tiles, because a language is the same kind of fact as a tile: a property
     # of the office, not of the app that happens to be rendering it.
     write(reg / "locale.json", json.dumps(locale_doc(state), ensure_ascii=False, indent=2) + "\n")
+    write_office_mark(reg)
 
     # ── the remote-office plane (DGO-30/DGO-37) ───────────────────────────────────────────────────
     # TWO artifacts, and the split is the whole design: `office.apps.json` is what THIS office knows

@@ -90,7 +90,8 @@
   const THEMES = () => [["light", say("בהיר", "Light")], ["midnight", say("כהה", "Dark")], ["", say("לפי המכשיר", "As the device")]];
   // the colours a DGO may choose for itself (reconcile.py OFFICE_HUES), painted by the palette's [data-office-hue] rules —
   // which name the record's `muted` by the mark's own word, grey
-  const DGO_HUES = () => [["olive", say("זית", "Olive")], ["lime", say("צהוב", "Yellow")], ["sky", say("תכלת", "Sky")], ["plum", say("שזיף", "Plum")], ["violet", say("סגול", "Violet")], ["muted", say("אפור", "Grey")]];
+  const DGO_HUES = () => [["olive", say("זית", "Olive")], ["lime", say("צהוב", "Yellow")], ["sky", say("תכלת", "Sky")], ["plum", say("שזיף", "Plum")], ["violet", say("סגול", "Violet")], ["muted", say("אפור", "Grey")],
+    ["teal", say("טורקיז", "Teal")], ["sea", say("ים", "Sea")], ["forest", say("יער", "Forest")], ["sage", say("מרווה", "Sage")], ["sand", say("חול", "Sand")], ["honey", say("דבש", "Honey")], ["terracotta", say("טרקוטה", "Terracotta")], ["clay", say("חימר", "Clay")], ["coral", say("אלמוג", "Coral")], ["rose", say("ורד", "Rose")], ["lavender", say("לבנדר", "Lavender")], ["slate", say("צפחה", "Slate")]];
   const HUES = ["olive", "lime", "sky", "plum", "mark", "violet", "grey", "plain", "soft"];
   // words a person types for a setting that the rows spell otherwise
   const SAME = { "גוגל": "google", "גיט": "git", "קלוד": "claude", "טלגרם": "telegram", "ג׳ימייל": "gmail", "גימייל": "gmail",
@@ -266,7 +267,7 @@
         ? { k: "open", t: say("המחשב הזה", "This computer"), s: say("הלשכה הזאת רצה עליו", "This DGO runs on it"), glyph: "monitor", hue: "mark", href: own("computers") ? "#/m/computers" : "", app: say("מחשבים", "Computers"),
             title: c.office, kw: c.office }
         : { k: "open", t: label, s: reads.length ? say("נקראים מכאן: ", "Read from here: ") + reads.join(say(" ו", " and ")) : say("מקושרת", "Linked"), glyph: mark.animal || "network",
-            hue: HUES.includes(mark.color) ? mark.color : "soft", href: own("computers") ? "#/m/computers" : "", app: say("מחשבים", "Computers"), kw: c.office };
+            hue: mark.color || "soft", href: own("computers") ? "#/m/computers" : "", app: say("מחשבים", "Computers"), kw: c.office };
     };
     const herd = comps ? comps.filter(c => c.local || (linkOf[c.office] && linkOf[c.office].herd === true)) : null;
     const clients = comps ? comps.filter(c => !c.local && !(linkOf[c.office] && linkOf[c.office].herd === true)) : null;
@@ -504,7 +505,7 @@
     const svg = S.ctx && S.ctx.icon ? S.ctx.icon(name) : "";
     return cls ? svg.replace('class="ic-svg"', `class="ic-svg ${cls}"`) : svg;
   };
-  const IC = (glyph, hue) => `<span class="st-ic" data-hue="${HUES.includes(hue) ? hue : "soft"}">${G(glyph)}</span>`;
+  const IC = (glyph, hue) => `<span class="st-ic" ${HUES.includes(hue) ? `data-hue="${hue}"` : DGO_HUES().some(h => h[0] === hue) ? `data-office-hue="${hue}"` : `data-hue="soft"`}>${G(glyph)}</span>`;
   const n = x => `<span class="num">${esc(x)}</span>`;
   const chip = r => r.k === "state" ? `<span class="st-chip ${r.state}">${esc(r.said)}</span>` : "";
   const tx = (t, ltr) => ltr ? `<span class="ltr">${esc(t)}</span>` : esc(t);

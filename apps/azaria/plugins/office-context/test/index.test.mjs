@@ -74,7 +74,8 @@ test('the section is read once, and again only when the compiler rewrites its fi
   s.text(); await new Promise((r) => setTimeout(r, 30))
   assert.equal(s.text(), first)
   writeFileSync(twin, JSON.stringify({ apps: [{ id: 'mail', title: 'דואר', brief: 'Mail.' }] }))
-  s.text(); await new Promise((r) => setTimeout(r, 30))   // …and a rewritten file is the next text
+  // …and a rewritten file is the next text (read in the background: waited for, not timed)
+  for (let i = 0; i < 1000 && !s.text().includes('`mail`'); i++) await new Promise((r) => setTimeout(r, 30))
   assert.match(s.text(), /1 app\(s\):[\s\S]*`mail`/)
 })
 

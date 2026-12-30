@@ -21,11 +21,11 @@ const GROUP_LEVEL = "xhigh";                                        // …and it
 
 const refuse = (status, code, message) => Object.assign(new Error(message), { status, code });
 
-export function createFaces({ engines, rpc, setOfficeModel, apps, groupUrl = process.env.AZARIA_GROUP_URL || "http://azaria-group:8080" }) {
+export function createFaces({ engines, rpc, setOfficeModel, apps, groupUrl = process.env.AZARIA_GROUP_URL || "http://azaria-group:8080", readMs = 3000 }) {
   const catalog = () => rpc("session/modelCatalog", {}, 20000).catch(() => null);
 
   async function group(method, p, body) {
-    const r = await fetch(groupUrl + p, { method, signal: AbortSignal.timeout(method === "GET" ? 3000 : 10000),
+    const r = await fetch(groupUrl + p, { method, signal: AbortSignal.timeout(method === "GET" ? readMs : 10000),
                                           ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) });
     const doc = await r.json().catch(() => null);
     if (!r.ok) throw refuse(502, "group", (doc && doc.detail) || `azaria-group answered ${r.status}`);

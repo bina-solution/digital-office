@@ -4,13 +4,14 @@
     GET  /                                the screen (static/), `?q=<words>&app=<app>` is its state
     GET  /api/search?q=&app=&limit=&offset=     {"ok": true, "op": "query", "data": {results, by_app, total, took_ms}}
     GET  /api/sources                     {"ok": true, "op": "sources", "data": {sources, problems, viewer, rows}}
+    GET  /.well-known/world.json          the search as a place in Sky City (world.v1, world.py)
     POST /api/reindex?source=<app>[/<id>]&accept_shrink=1   {"ok": true, "op": "reindex", "data": [...]}
 
 WHO ASKS. In the platform door's order (platform-base/forward-auth/signin.py, the ONE copy, built into the image):
 the app's token (`Authorization: Bearer $SEARCH_API_TOKEN`) and its own CLI on loopback are the office's operator and
 see everything; a person the link's door signed (`Link`) or whose session the sign-in vouches for (`SignIn`) sees
 what their place in this DGO lets them — `office` records always, `admins` records when they are an admin, `owner`
-records that are theirs. Nobody else gets anything but /healthz. A header never says who someone is.
+records that are theirs. Nobody else gets anything but /healthz and the furniture (world.json). A header never says who someone is.
 Re-reading a source is the operator's and an admin's.
 """
 from __future__ import annotations
@@ -26,6 +27,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import core
+import world
 
 for p in ("/opt/dgo", os.path.join(os.path.dirname(__file__), "..", "..", "..", "platform-base", "forward-auth"),
           os.path.join(os.path.dirname(__file__), "..", "..", "..", "platform-base", "connections")):
@@ -186,6 +188,8 @@ class Handler(BaseHTTPRequestHandler):
         path = u.path.rstrip("/") or "/"
         if path == "/healthz":
             return self._json(*SERVICE.health())
+        if path == world.WELL_KNOWN and self.command in ("GET", "HEAD"):
+            return self._json(200, world.world())         # furniture, and not a word of what is found (world.py)
         if path.startswith("/static/") and self.command in ("GET", "HEAD"):
             return self._static(path[len("/static/"):])   # the screen's own files hold no record: it says «sign in»
         viewer, why = viewer_of(self)

@@ -130,6 +130,9 @@ jobs:
             list="$list $id"
           done
           list="${list# }"
+          # …and the two images of the core that are built below their app's root (DGO-3804): a new DGO's first run built
+          # them, a whole Go toolchain with them, when every other image of the core was fetched (scripts/ready-images.py)
+          list="$list dgo-carry socket-proxy"
           # A dispatch may narrow the set, and a name that is not in it is an ERROR: a filter that
           # silently builds everything (or nothing) is worse than no filter at all.
           if [ -n "${WANT:-}" ]; then
@@ -164,7 +167,7 @@ jobs:
             | sed 's|.*/||' | sort -u | while read -r id; do
                 case " ${SKIP:-} " in *" $id "*) ;; *) echo "$id" ;; esac
               done > /tmp/overlay.txt
-          echo '${{ steps.set.outputs.apps }}' | tr -d '[]"' | tr ',' '\n' | sed '/^$/d' | sort -u > /tmp/matrix.txt
+          echo '${{ steps.set.outputs.apps }}' | tr -d '[]"' | tr ',' '\n' | sed '/^$/d;/^dgo-carry$/d;/^socket-proxy$/d' | sort -u > /tmp/matrix.txt
           if ! diff -u /tmp/overlay.txt /tmp/matrix.txt; then
             echo "::error file=platform/profiles/ci-images.yml::the overlay and the image matrix disagree (above)" >&2
             exit 1
@@ -202,7 +205,11 @@ jobs:
       - id: ctx
         name: The build context
         run: |
-          if [ -d "apps/${{ matrix.app }}" ]; then
+          if [ "${{ matrix.app }}" = dgo-carry ]; then
+            dir="apps/dgo-extend/carrier"      # scripts/ready-images.py BELOW names the same folders
+          elif [ "${{ matrix.app }}" = socket-proxy ]; then
+            dir="platform-base/traefik/socket-proxy"
+          elif [ -d "apps/${{ matrix.app }}" ]; then
             dir="apps/${{ matrix.app }}"
           else
             dir="platform-base/${{ matrix.app }}"

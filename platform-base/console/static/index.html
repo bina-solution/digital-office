@@ -22,6 +22,7 @@
 <meta name="description" content="הלשכה הדיגיטלית — כל היישומים של העסק במקום אחד, עם סוכן AI שמפעיל אותם."/>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
 <link rel="stylesheet" href="/style.css"/>
+<link rel="stylesheet" href="/azaria-bubble.css"/>
 <link rel="stylesheet" href="/desktop.css"/>
 <link rel="stylesheet" href="/settings-app.css"/>
 <!-- FIRST, and before any other script: the mount point and the fetch seam (see mount.js). -->
@@ -115,6 +116,9 @@
 <!-- the white bar of the phone's home is a live conversation with Azaria (DGO-3816); lineman.js is his own moving
      figure, the same file as his app's (gate G27) -->
 <script src="/lineman.js"></script>
+<!-- «עזריה בגוף» (DGO-4562): how he moves; what was read comes from his own page, so his weights are not loaded here -->
+<script src="/body-moves.js"></script>
+<script src="/body.js"></script>
 <script src="/azaria-bubble.js"></script>
 <!-- an app that needs a person in another app's screen (a sign-in in the office browser) gets him
      there and back (DGO-1336; platform-base/console/test_handoffs.mjs runs its rule without a browser) -->
@@ -131,6 +135,11 @@
 <script src="/shell-lang.js"></script>
 <!-- «הגדרות», the DGO's one Settings app (DGO-2686): app.js mounts it at `#/m/settings` -->
 <script src="/settings-app.js"></script>
+<!-- a long press on an app's tile: open it, or move it to another computer (DGO-4754;
+     platform-base/console/test_tile_menu.mjs runs its rules without a browser) -->
+<script src="/tile-menu.js"></script>
+<!-- the phone's home: what stands on it, and arranging it by hand (msg 9475): before app.js, which draws it -->
+<script src="/home-layout.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

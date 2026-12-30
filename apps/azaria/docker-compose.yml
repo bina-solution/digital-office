@@ -33,9 +33,22 @@ services:
     # hour later. docker-init as PID 1 reaps them; it costs nothing and changes nothing else.
     init: true
     environment:
+      # nobody sits at a keyboard here: a command that would ask (a password, an editor, a pager's «q») answers at once
+      # instead of holding the turn until its time is up (DGO-3360, r18)
+      - GIT_TERMINAL_PROMPT=0
+      - EDITOR=true
+      - GIT_PAGER=cat
+      - PAGER=cat
+      - DEBIAN_FRONTEND=noninteractive
       # where the voice plugin transcribes (plugins/voice/lib/index.js): empty is this office's own hear; the
       # HP names the Dell's door (`http://speech.portable-ubuntu:9004`, C24 — transcription on the Dell, always)
       - SPEECH_URL=${SPEECH_URL:-}
+      # where he speaks (adapter/speak.mjs, DGO-4822): empty is beside the ears — the computer SPEECH_URL names, else this DGO's own voice
+      - VOICE_URL=${VOICE_URL:-}
+      # «עזריה ברגע» (the app azaria-instant, DGO-4571): what one sentence asks for, in milliseconds. Where it does not run
+      # the bar waits for nothing
+      - AZARIA_INSTANT_URL=${AZARIA_INSTANT_URL:-http://azaria-instant:8994}
+      - AZARIA_INSTANT_TOKEN=${AZARIA_INSTANT_TOKEN:-}
       # who the office agent is to `computers` when it runs a command on a machine (its AGENT.md curl;
       # the writes answer only a known caller — DGO-1304)
       - COMPUTERS_EXEC_TOKEN=${COMPUTERS_EXEC_TOKEN:-}
@@ -50,11 +63,16 @@ services:
       - BINA_DS_ADAPTER_PORT=3081
       # the app's own id, for the names the code tells others: the vault lease, the flow stream, /v1/health, notices
       - DGO_APP_ID=azaria
+      # which office of the herd this is («עזריה בסקייל», adapter/scale.mjs): empty is no herd, and no other computer
+      - DGO_OFFICE_ID=${DGO_OFFICE_ID:-}
       - AGENT_TOKEN_FILE=/data/dsh/api-token
       - DSH_PROFILE_DIR=/opt/bina/harness/profile
       # The identity header authentik's forward-auth adds to every request Traefik lets through —
       # the same trust every embedded first-party app already places in it (owner-approved).
       - DSH_TRUST_PROXY_AUTH_HEADER=X-authentik-username
+      # ...and who may say it: the edge, the console and the link between DGOs, the same names as the other screen's
+      # (adapter/ui.mjs). Any other container of the shared network that sends the header is refused (DGO-4354).
+      - DSH_TRUST_PROXY_AUTH_PEERS=${BINA_DS_UI_PEERS:-traefik-${DEPLOYMENT_NAME:-bina-deployment},console-${DEPLOYMENT_NAME:-bina-deployment},dgo-net}
       # The permission preset new sessions start in (read-only | workspace-write | danger-full-access).
       # The office agent operates the deployment, so the sandbox and the approval prompt are off by
       # default; the owner can still switch a session with /permission. Owner decision 2026-09-17.
@@ -156,7 +174,9 @@ services:
       # /tmp is not ours alone: on 2026-12-05 23:40 the record was gone from a two-day-old container and
       # the probe failed 94 times in a row, marking a running office «unhealthy» (the pulse's one warning).
       # The file is a shortcut, not the truth: with it missing the probe asks the container's OWN addresses.
-      test: ["CMD", "node", "-e", "const os=require('os'),fs=require('fs');const t=[];try{t.push(fs.readFileSync('/tmp/dsh-bind-host','utf8').trim())}catch{};(async()=>{for(const i of Object.values(os.networkInterfaces()).flat()){if(i&&i.family==='IPv4'&&!i.internal)t.push(i.address)}for(const h of t){try{if((await fetch('http://'+h+':3080/favicon.svg')).ok)process.exit(0)}catch{}}process.exit(1)})()"]
+      # The agent door (3081) is asked first, and any answer of it will do: on 2026-12-30 it died at every start
+      # for seven hours while the harness beside it kept this container «healthy» (DGO-4806).
+      test: ["CMD", "node", "-e", "const os=require('os'),fs=require('fs');const t=[];try{t.push(fs.readFileSync('/tmp/dsh-bind-host','utf8').trim())}catch{};(async()=>{try{await fetch('http://127.0.0.1:3081/healthz')}catch{console.error('the agent door does not answer');process.exit(1)}for(const i of Object.values(os.networkInterfaces()).flat()){if(i&&i.family==='IPv4'&&!i.internal)t.push(i.address)}for(const h of t){try{if((await fetch('http://'+h+':3080/favicon.svg')).ok)process.exit(0)}catch{}}process.exit(1)})()"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-8s}
       retries: 5

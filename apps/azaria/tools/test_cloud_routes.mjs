@@ -24,7 +24,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CLOUD, LIVE_MAX_TOKENS, apply, catalogDir, catalogModels, catalogPrices, liveCatalog, plan, priceBook } from "./cloud-routes.mjs";
+import { CLOUD, LIVE_MAX_TOKENS, apply, catalogDir, catalogModels, catalogPrices, liveCatalog, machineWrote, plan, priceBook } from "./cloud-routes.mjs";
 
 let failed = 0;
 const check = (name, ok, detail) => {
@@ -236,9 +236,18 @@ check("live row: the owner's «no» (null) stays", !planSize(plan({ openrouter: 
 check("catalogPrices: the installed catalog's chat prices per 1M, never a router's",
   same(catalogPrices(dir, "openrouter")["meta/muse-glimmer-30b"], { input: 0.3, output: 1.2, cacheRead: 0.04 }) && !catalogPrices(dir, "openrouter")["openrouter/auto"]);
 const book = priceBook(liveFn(lc), (p) => catalogPrices(dir, p));
-check("priceBook: the live price first, the installed one for an id the live catalog does not price; only live rows",
-  same(Object.keys(book), ["openrouter"]) && same(book.openrouter["meta/muse-glimmer-1.5"], { input: 0.3, output: 1.2, cacheRead: 0.04 })
+check("priceBook: the live price first, the installed one for an id the live catalog does not price",
+  same(Object.keys(book), Object.keys(CLOUD).filter((id) => id === "openrouter" || Object.keys(CLOUD[id].catalog ? catalogPrices(dir, CLOUD[id].catalog) : {}).length)) && same(book.openrouter["meta/muse-glimmer-1.5"], { input: 0.3, output: 1.2, cacheRead: 0.04 })
   && book.openrouter["meta/muse-glimmer-30b"].input === 1 && book.openrouter["openai/gpt-retired"].input === 9, book);
+{
+  const paid = fs.mkdtempSync(path.join(os.tmpdir(), "cloud-prices-"));
+  for (const [f, id, cost] of [["anthropic", "claude-opus-5-5", { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }], ["google", "gemini-3.8-flash", { input: 1, output: 3 }], ["openai", "gpt-6-sol", { input: 2, output: 8 }]])
+    fs.writeFileSync(path.join(paid, `${f}.json`), JSON.stringify({ api: { [`chat:${id}`]: entry(id, id, { cost }) } }));
+  const own = priceBook(() => null, (p) => catalogPrices(paid, p));
+  check("priceBook: Claude, Gemini and OpenAI by their own keys are priced from the installed catalog, with no live one (DGO-3360)",
+    same(own, { anthropic: { "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } }, openai: { "gpt-6-sol": { input: 2, output: 8 } }, "google-gemini": { "gemini-3.8-flash": { input: 1, output: 3 } } }), own);
+  fs.rmSync(paid, { recursive: true, force: true });
+}
 
 // 8 — Bina Net (DGO-4390): a live row with no catalog of pi-ai's. The card is dgo-cloud/router.py's `models()` shape
 const NET = { "bina-net": CLOUD["bina-net"] };
@@ -255,6 +264,18 @@ check("bina-net: read, the route carries its address, its key's reference, DeepS
                reasoningEfforts: { high: "high", max: "max" } }] })
   && CLOUD["bina-net"].compat.thinkingFormat === "deepseek", netPlan);
 check("bina-net: applied once, nothing is left to do", !planSize(plan(applyJson({}, netPlan), models, NET, () => net)));
+
+// 8 — whose each part is: the machine's own record beside the settings (DGO-4613)
+const none = { create: {}, fields: {}, models: {} };
+const first = machineWrote({}, { create: { openai: {} }, fields: { gem: { api: "x" } }, models: { gem: [{ id: "g-2" }] } }, ["local-a"], ["openai", "gem", "local-a", "his"]);
+check("the machine's record names what it wrote, and not the provider a person added",
+  same(first, { "local-a": "all", openai: "all", gem: { fields: ["api"], models: ["g-2"] } }), first);
+const second = machineWrote(first, { ...none, fields: { openai: { api: "y" } }, models: { gem: [{ id: "g-3" }] } }, [], ["openai", "gem", "his"]);
+check("the record grows, a part that is gone leaves it, and one wholly the machine's stays so",
+  same(second, { openai: "all", gem: { fields: ["api"], models: ["g-2", "g-3"] } }), second);
+check("a pass that wrote nothing changes nothing, and a broken record starts again", same(machineWrote(second, none, [], ["openai", "gem"]), second) && same(machineWrote("x", none, [], []), {}));
+const writer = fs.readFileSync(new URL("./llm-routes.mjs", import.meta.url), "utf8");
+check("the writer keeps it on every pass, never on a dry run", /machineWrote\(had, done, Object\.keys\(routes\), all\)/.test(writer) && /if \(!DRY && JSON\.stringify\(wrote\)/.test(writer));
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? `${failed} FAILED` : "all passed");

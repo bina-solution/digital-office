@@ -85,6 +85,20 @@ class NotifyTwinTest(unittest.TestCase):
         watch.notify("ok", "✅ תקין", "fine", "s1", "r1")
         self.assertNotIn("title_en", self.sent[-1][1])
 
+    def test_the_hebrew_body_is_hebrew_not_the_raw_numbers(self):
+        # the live notice of 2026-12-28 on a Hebrew office read «degraded for 22 s; {"throttled_share": 0.0, …}»
+        said = watch.he_numbers({"throttled_share": 0.0, "pace": 1.039, "lag_seconds": -0.9, "speed": 1.0})
+        self.assertEqual(said, "קצב ההקלטה 104% מזמן אמת, המעבד חנק את המקליט 0% מהזמן.")
+        self.assertIn("פיגור של 7 שניות", watch.he_numbers({"lag_seconds": 7.2}))
+        self.assertEqual(watch.he_numbers({}), "")
+        with open(watch.__file__, encoding="utf-8") as f:
+            source = f.read()
+        bodies = re.findall(r'notify\("\w+", f"[^"]*",\s*(f"(?:[^"\\]|\\.)*")', source)
+        self.assertEqual(len(bodies), 3)
+        for body in bodies:
+            words = re.sub(r"\{[^}]*\}", "", body[2:-1]).replace("capture.json", "")
+            self.assertIsNone(re.search(r"[A-Za-z]", words), body)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,22 @@
 #!/usr/bin/env bash
-#: prepare — before hear comes up: run migrate (apitools' transcriber part → hear); nothing once done
-# hear's prepare — before the transcriber comes up: an office that ran apitools' transcriber part moves to hear
-# (hooks/migrate, idempotent: nothing to do once it is done).
+#: prepare — before hear comes up: moves apitools' transcriber part to hear (once), and gives the transcriber this machine's graphics card when it has one (HEAR_DRI in .env; nobody types it)
 set -uo pipefail
-bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/migrate"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+bash "${SCRIPT_DIR}/migrate" || exit $?
+
+# The card is looked for in /sys, the host's own list wherever this hook runs (app-management has no /dev/dri: DGO-3811),
+# and only one with 1 GB of its own counts: Intel's shares the RAM and hears slower than the CPU. A value an operator
+# wrote that is not /dev/dri is never touched.
+[ -f "${REPO_ROOT}/.env" ] || exit 0
+. "${REPO_ROOT}/scripts/lib.sh"
+now="$(read_env_value HEAR_DRI)"
+[ -z "${now}" ] || [ "${now}" = /dev/dri ] || exit 0
+vram="$(cat "${HEAR_DRM_ROOT:-/sys/class/drm}"/card*/device/mem_info_vram_total 2>/dev/null | sort -n | tail -1)"
+if [ "${vram:-0}" -ge 1073741824 ] 2>/dev/null; then
+  [ -n "${now}" ] || { env_set HEAR_DRI /dev/dri && echo "[hear] this machine has a graphics card: Hebrew is heard on it (.env)"; }
+elif [ -n "${now}" ]; then
+  env_unset HEAR_DRI && echo "[hear] no graphics card here: everything is heard on the CPU"
+fi
+exit 0

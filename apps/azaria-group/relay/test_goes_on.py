@@ -360,11 +360,17 @@ class GoesOn(Timed):
         # asked again for the same period (a run after a restart): followed on, and not said a second time
         self.assertEqual(self.on(door, ctx), T0 + 6 * HOUR)
         self.assertEqual(len(self.said()), 1)
-        # …and three hours later it still works: said again, with its real count
-        self.t["now"] = T0 + 6 * HOUR
-        self.assertEqual(self.on(door, ctx), T0 + 9 * HOUR)
+        # TEST CHANGED with the rule (DGO-3990's own, 2026-12-29: 14 such lines in one night): it was said again at every
+        # end of its time. Now it is followed on in silence for the rest of the day…
+        for h in range(6, 24, 3):
+            self.t["now"] = T0 + h * HOUR
+            self.assertEqual(self.on(door, ctx), T0 + (h + 3) * HOUR)
+        self.assertEqual(len(self.said()), 1)
+        # …and after a whole day it is said again, in hours
+        self.t["now"] = T0 + 24 * HOUR
+        self.assertEqual(self.on(door, ctx), T0 + 27 * HOUR)
         self.assertEqual(len(self.said()), 2)
-        self.assertIn("360", self.said()[1])
+        self.assertIn("עדיין עובד אחרי 24 שעות", self.said()[1])
 
     def test_what_holds_the_request_is_written_again_past_the_new_end(self):
         self.t["now"] = T0 + 3 * HOUR
@@ -493,7 +499,7 @@ class GoesOn(Timed):
         self.on(door)
         self.assertEqual(len(self.said()), 1)
 
-    def test_with_a_short_time_it_is_never_said_more_often_than_every_half_hour(self):
+    def test_with_a_short_time_it_is_never_said_more_often_than_once_a_day(self):
         route.WAIT_S = 30.0
         door = Session(self.t)
         for _ in range(20):                                # ten minutes, asked every half minute
@@ -507,7 +513,7 @@ class GoesOn(Timed):
     def test_the_lines_are_said_in_english_too(self):
         for key in ("goes_on", "waits_on"):
             he, en = route.WORDS["he"][key], route.WORDS["en"][key]
-            self.assertEqual((he.count("%s"), he.count("%d"), en.count("%s"), en.count("%d")), (1, 1, 1, 1), key)
+            self.assertEqual((he.count("%s"), he.count("%d"), en.count("%s"), en.count("%d")), (2, 0, 2, 0), key)
 
     def test_a_route_adopted_after_a_restart_counts_from_when_his_message_came(self):
         # the flight record's `until` has moved once (flight_more); the run that takes it up must not count the
@@ -813,6 +819,24 @@ class LiveWords(Timed):
         live.follow(lambda path: Stream(), "s", until)
         return seen
 
+    def test_a_word_between_commands_is_never_shown_as_the_answer(self):
+        # azaria's own engine, a step sent with its tools off after six silent commands (DGO-4540): it calls no tool and
+        # the turn goes on after it, so without its mark the group had it as the reply to his message
+        for mark, want in (({"update": True}, ["התשובה"]), ({}, ["מצאתי, בודק", "התשובה"])):
+            live = route.Words(Ctx(Redis(), Session(self.t), Bot()), ev(7151, "@azaria/deepseek-flash עבודה")["data"],
+                               self.clock, None)
+            live.show = lambda: None
+            live.event("turn.start", {})
+            for kind, d in (("tool.call", {"seq": 3}), ("tool.result", {"seq": 4}), ("step.end", {}), ("step.start", {}),
+                            ("attempt.start", {}), ("delta", {"kind": "text", "text": "מצאתי, בודק"}),
+                            ("assistant", {"seq": 7, "text": "מצאתי, בודק", **mark}), ("step.end", {}), ("inbox", {"text": "x"}),
+                            ("step.start", {}), ("user", {"source": "talk-between-go-on"}), ("attempt.start", {}),
+                            ("tool.call", {"seq": 9}), ("tool.result", {"seq": 10}), ("attempt.start", {}),
+                            ("assistant", {"seq": 12, "text": "התשובה"}), ("step.end", {})):
+                self.assertFalse(live.event(kind, d))
+            self.assertTrue(live.event("turn.end", {"reason": {"kind": "completed"}}))
+            self.assertEqual(live.done, want)
+
     def test_a_turn_followed_on_shows_its_steps_past_the_first_end(self):
         # the reader of 96d603664: the reader of the live words was given the route's FIRST end and stopped there —
         # after a follow-on the group saw no step until the answer
@@ -884,7 +908,7 @@ class Wired(unittest.TestCase):
         return [s for m, s in self.bot.said if m == mid]
 
     def told(self, mid, words):
-        return soon(lambda: any(words in s for s in self.said(mid)), 8)
+        return soon(lambda: any(words in s for s in self.said(mid)))
 
     def adopt(self):
         threads = []

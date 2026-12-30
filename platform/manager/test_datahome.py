@@ -1133,7 +1133,7 @@ def test_a_move_keeps_and_compares_the_extended_attributes():
     """storage-api keeps each Drive object's content-type as a `user.supabase.*` attribute, which busybox tar drops
     while every count and hash agrees (the reader of Drive's bytes). The helper's script copies them and lists them;
     a move whose copy differs in them fails — the store stays on its volume."""
-    import os, subprocess
+    import os, struct, subprocess
     d = pathlib.Path(tempfile.mkdtemp(prefix="dgo2019-xa-"))
     src, dst = d / "src", d / "dst"
     (src / "obj").mkdir(parents=True)
@@ -1151,6 +1151,26 @@ def test_a_move_keeps_and_compares_the_extended_attributes():
         assert run("list", str(dst)) == ""
         run("copy", str(src), str(dst))
         assert run("list", str(dst)) == run("list", str(src))
+        # a copy made under a folder with a default ACL inherits it: taken off, and nothing else it gained is (DGO-4619)
+        acl = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *e) for e in (
+            (1, 7, 0xffffffff), (2, 7, 1000), (4, 5, 0xffffffff), (16, 7, 0xffffffff), (32, 5, 0xffffffff)))
+        heir = d / "heir"
+        heir.mkdir()
+        try:
+            os.setxattr(heir, "system.posix_acl_default", acl)
+        except OSError:
+            print("  (this filesystem keeps no ACL: the inherited one is skipped)")
+        else:
+            (heir / "obj").mkdir()
+            (heir / "obj" / "v1").write_text("bytes", encoding="utf-8")
+            os.chmod(heir / "obj" / "v1", 0o644)
+            assert "obj/v1|system.posix_acl_access|" in run("list", str(heir)), run("list", str(heir))
+            run("copy", str(src), str(heir))
+            assert run("list", str(heir)) == run("list", str(src)), run("list", str(heir))
+            assert os.stat(heir / "obj" / "v1").st_mode & 0o777 == 0o644
+            os.setxattr(heir / "obj" / "v1", "user.gained", b"x")
+            run("copy", str(src), str(heir))
+            assert "user.gained" in run("list", str(heir)), "only an inherited ACL is taken off"
     # the move: its lists differ after the copy → it fails, never records a move
     d2, apps = _tree()
     dh.os.environ["COMPOSE_PROJECT_NAME"] = "office"

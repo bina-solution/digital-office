@@ -632,6 +632,19 @@ def cmd_archive(c: Client, a) -> int:
     return 0 if ok else 1
 
 
+def cmd_delete(c: Client, a) -> int:
+    """`delete` (DGO-4614): its files, for good. Only one already in the archive, and only with --yes: nothing brings it back."""
+    sid = sid_of(c, a.id)
+    if not a.yes:
+        out(f"{sid}: not deleted. Nothing brings a deleted conversation back; say it with --yes"); return 2
+    r = c.call("DELETE", f"/v1/sessions/{sid}")
+    if getattr(a, "json", False):
+        out(json.dumps(r, ensure_ascii=False)); return 0
+    gone, waits = r.get("deleted") or [], r.get("waiting") or []
+    out(f"{sid}: {len(gone)} deleted" + (f"; {len(waits)} still open in the harness, shown no more, and deleted once it is closed" if waits else ""))
+    return 0
+
+
 def cmd_fork(c: Client, a) -> int:
     sid = sid_of(c, a.id)
     r = c.call("POST", f"/v1/sessions/{sid}/fork", {"at_seq": a.at_seq} if a.at_seq is not None else {})
@@ -890,11 +903,33 @@ def cmd_board(c: Client, a) -> int:
     cmd = [str(REPO / "apps/azaria/hooks/board")]
     if a.aspect is not None:
         cmd += ["--aspect", str(a.aspect)]
-    cmd += [flag for flag, on in (("--json", a.json), ("--record", a.record)) if on]
+    cmd += [flag for flag, on in (("--json", a.json), ("--record", a.record), ("--models", a.models)) if on]
     try:
         return subprocess.run(cmd).returncode
     except FileNotFoundError:
         raise AgentError("this checkout has no board (apps/azaria/hooks/board)", 3)
+
+
+def cmd_contract(c: Client, a) -> int:
+    """`dgo azaria contract`: one suite of agent.v1 against every provider that is up here, reading only, by the app's
+    own verb (apps/azaria/hooks/contract, DGO-3360)."""
+    try:
+        return subprocess.run([str(REPO / "apps/azaria/hooks/contract"), *a.apps, *(["--json"] if a.json else [])]).returncode
+    except FileNotFoundError:
+        raise AgentError("this checkout has no contract suite (apps/azaria/hooks/contract)", 3)
+
+
+def cmd_costs(c: Client, a) -> int:
+    """`dgo azaria costs`: what the conversations spent between two times, by the app's own verb (apps/azaria/hooks/costs,
+    DGO-3507). The verb was there and this command refused it: «azaria» is this CLI's name, so no hook of hers is reached
+    unless it is named here (DGO-3360). Unsaid, the window is the last seven days."""
+    since = a.since or time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(time.time() - 7 * 86400))
+    cmd = [str(REPO / "apps/azaria/hooks/costs"), "--since", since, "--top", str(a.top)]
+    cmd += (["--until", a.until] if a.until else []) + (["--json"] if a.json else [])
+    try:
+        return subprocess.run(cmd).returncode
+    except FileNotFoundError:
+        raise AgentError("this checkout has no costs verb (apps/azaria/hooks/costs)", 3)
 
 
 def cmd_do(c: Client, a) -> int:
@@ -1074,6 +1109,8 @@ def build_parser() -> argparse.ArgumentParser:
     sid(p); p.set_defaults(fn=cmd_archive, unarchive=False)
     p = sub.add_parser("unarchive", help="bring it back from the archive")
     sid(p); p.set_defaults(fn=cmd_archive, unarchive=True)
+    p = sub.add_parser("delete", help="delete an archived conversation's files for good, with its helpers' (needs --yes)")
+    sid(p); p.add_argument("--yes", action="store_true"); p.set_defaults(fn=cmd_delete)
     p = sub.add_parser("fork", help="fork a session"); sid(p); p.add_argument("--at-seq", type=int, default=None); p.set_defaults(fn=cmd_fork)
     p = sub.add_parser("cmd", aliases=["slash"], help="run a slash command in a session"); sid(p); p.add_argument("-f", "--file", action="append", default=[]); p.add_argument("line", nargs="+"); p.set_defaults(fn=cmd_cmd)
     p = sub.add_parser("commands", help="the slash commands a session offers"); sid(p); p.set_defaults(fn=cmd_commands)
@@ -1099,7 +1136,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("board", help="the board of Azaria as a product: every row read from its source now, by aspect")
     p.add_argument("--aspect", type=int, help="one aspect, by its number")
     p.add_argument("--record", action="store_true", help="keep the reading; a row that stopped being green is notified")
+    p.add_argument("--models", action="store_true", help="how each model does in the group, this week beside the one before")
     p.set_defaults(fn=cmd_board)
+    p = sub.add_parser("contract", help="the same suite of agent.v1 against every provider that is up here (reads only)")
+    p.add_argument("apps", nargs="*", metavar="app", help="only these: azaria, bina-claude, claude-code"); p.set_defaults(fn=cmd_contract)
+    p = sub.add_parser("costs", help="what the conversations of her own engine spent, the last 7 days or between two times")
+    p.add_argument("--since", help="an ISO time, like 2026-12-15T13:47Z"); p.add_argument("--until", help="an ISO time; now when unsaid")
+    p.add_argument("--top", type=int, default=12, help="how many conversations to name"); p.set_defaults(fn=cmd_costs)
     p = sub.add_parser("do", help="hand the agent a work item: complete task @project-pln/<REF>")
     p.add_argument("ref", help="the work item, like DGO-12"); p.add_argument("-s", "--session", help="into this session instead of a new one")
     p.add_argument("-p", "--preset"); p.add_argument("-F", "--follow", action="store_true"); p.add_argument("--thinking", action="store_true"); p.add_argument("-v", "--verbose", action="store_true")

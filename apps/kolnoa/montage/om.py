@@ -73,6 +73,9 @@ def pipelines() -> list:
     return out
 
 
+MEASURED: dict = {}                       # (a file, when it was written) → its measures, for as long as the server lives
+
+
 def renders() -> list:
     out = []
     for f in sorted(RENDERS.glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True):
@@ -81,8 +84,11 @@ def renders() -> list:
             meta = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
         except (OSError, ValueError):   # a record being written, or broken: the video is still listed
             meta = {}
-        if "measures" not in meta:
-            meta["measures"] = probe(f)
+        if "measures" not in meta:         # a master's record holds none: measured once, not at every look at the list
+            key = (f.name, f.stat().st_mtime_ns)
+            meta["measures"] = MEASURED.get(key) or probe(f)
+            if "error" not in meta["measures"]:            # what failed now is measured again at the next look
+                MEASURED[key] = meta["measures"]
         meta["file"] = f.name
         meta["gif"] = f.with_suffix(".gif").name if f.with_suffix(".gif").exists() else None
         meta["at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(f.stat().st_mtime))

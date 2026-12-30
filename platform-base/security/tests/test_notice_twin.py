@@ -87,7 +87,7 @@ day = app.store.get("digest_day")
 n = [x for x in sent() if str(x.get("source_id")).startswith("daily:")]
 d = n[0] if n else {}
 check("the day's account: sent with its English twin, no Hebrew letter in it",
-      len(n) == 1 and d.get("title_en", "").startswith("DGO entry summary · ") and "Needs you: " in d.get("body_en", "")
+      len(n) == 1 and d.get("source_id") == "daily:latest" and d.get("title_en", "").startswith("DGO entry summary · ") and "Needs you: " in d.get("body_en", "")
       and not HEBREW.search(d.get("title_en", "") + d.get("body_en", "")) and HEBREW.search(d.get("body", "")), n)
 kept = (app.store.get("report_en") or {}).get(day) or {}
 check("the day's account: its English kept beside the Hebrew report",
@@ -105,6 +105,23 @@ asyncio.run(app.report_resend(Req()))
 n = [x for x in sent() if str(x.get("source_id")).startswith(f"daily:{day}:again:")]
 check("a resend of the day's account carries the English kept for it",
       len(n) == 1 and n[0].get("title_en") == kept.get("title") and n[0].get("body_en") == kept.get("counted"), n)
+
+# DGO-4636 (msg 9222): vps1 had 392 rows of «נחסם <address>» in two weeks — a scanner is one row, a person's own is not lost
+app.trust.why, app.mode = (lambda ip: ""), (lambda: "enforce")
+for jail, ips in (("scan", ("198.51.100.21", "198.51.100.22")), ("sshd", ("198.51.100.23",)), ("auth", ("198.51.100.24",))):
+    for one in ips:
+        app.jails.decide = lambda now, j=jail, i=one: [{"ip": i, "jail": j, "reason": "7 כשלונות, 3 נתיבי בדיקה: /wp-login.php"}]
+        app.decide()
+n = [x for x in sent() if str(x.get("source_id")).startswith("ban:")]
+scans = [x for x in n if x["source_id"] == "ban:scans"]
+check("bans: every scanner writes to the one row, with the day's count and the last address",
+      [x["title"] for x in scans] == [f"סריקות שנחסמו ביממה האחרונה: {i}" for i in (1, 2, 3)]
+      and "198.51.100.23" in scans[-1]["body"] and scans[-1]["title_en"] == "Scans blocked in the last day: 3"
+      and scans[-1]["level"] == "info", n)
+check("bans: failed sign-ins keep a row of their own, a warning",
+      [(x["source_id"], x["level"]) for x in n if x not in scans] == [("ban:198.51.100.24", "warning")], n)
+check("bans: a scan's row has an English twin with no Hebrew letter in it",
+      not HEBREW.search(scans[-1]["title_en"] + scans[-1]["body_en"]), scans[-1:])
 
 if FAILS:
     print(f"test_notice_twin: FAIL — {len(FAILS)}: " + "; ".join(FAILS))

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-#: board — the board of Azaria as a product: every row read from its source now, by aspect; a row nothing measures is never green:  ./dgo azaria board [--aspect N] [--json] [--record]
+#: board — the board of Azaria as a product: every row read from its source now, by aspect; a row nothing measures is never green:  ./dgo azaria board [--aspect N] [--json] [--record] [--models]
 # DGO-4430. The rows are apps/azaria/board/rows.yaml and the reader is apps/azaria/board/board.py. It changes nothing
-# of the product: `./dgo qa list` refreshes QA's own report as it answers, and --record keeps the reading under
-# data/azaria/board/ and keeps one notice on the DGO's notice board about the rows that stopped being green.
+# of the product: it reads what qa keeps (`./dgo qa list --kept`, whose look asks qa's runner for a new count), and
+# --record keeps the reading under data/azaria/board/, keeps one notice on the DGO's notice board about the rows that
+# stopped being green, and asks qa's runner for the next run of the checks the rows lean on.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"

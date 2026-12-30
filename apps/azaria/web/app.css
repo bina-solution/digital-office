@@ -61,6 +61,10 @@
      palette's own hue — no fourth value is invented, and because the ground re-points the hue, the
      office mark follows the ground by itself. Each office's animal (elephant, deer, eagle) is a
      glyph of bina-icons.js. */
+  /* TWELVE MORE, FOR A DGO TO CHOOSE (the owner, 2026-12-20, dgo101; DGO-1889): identities only, never a state, so no
+     part of a screen names them for anything but a DGO's mark. The deep ones are lifted on the dark ground below. */
+  --teal:#3e8a85; --sea:#2f6f8f; --forest:#2f5d3a; --sage:#8fa58a; --sand:#c8a96a; --honey:#d3a334;
+  --terracotta:#b5653d; --clay:#9c6b4f; --coral:#d97a5f; --rose:#b0607a; --lavender:#8a7fb5; --slate:#4f5d6b;
   --office-hp:var(--muted);   /* hp · elephant — grey: the heavy laptop at home, in the palette's own grey */
   --office-mac:var(--lime);   /* macbook · deer — yellow: the palette has one yellow and it is lime. A FILL, so what is written ON it is --lime-ink, never this */
   --office-vps:var(--sky-d);  /* vps · eagle — deep sky blue, «the eagle in the clouds». THE OWNER'S OWN CHOICE (2026-10-09, in writing: vps = נשר + כחול-שמיים) — this line is the colour he picked, not a default kept for him */
@@ -69,7 +73,7 @@
 /* ── A LINKED OFFICE'S MARK, BY NAME (flt-004) ───────────────────────────────────────────────
    The link carries a NAME — mark: {color, animal} in the catalog, from the office's own identity
    — and never a value: the office that DRAWS a linked tile owns the pixels, so it paints the name
-   with its own palette. These seven rules are that translation, one per family above; a screen sets
+   with its own palette. These rules are that translation, one per name; a screen sets
    data-office-hue="lime" and paints var(--office-hue).
    A name this file does not know paints nothing, which is why the vocabulary in
    apps/dgo-extend/identity.py may only name families that exist here — and why --red and --ok
@@ -81,6 +85,18 @@
 [data-office-hue="plum"]   { --office-hue:var(--plum); }
 [data-office-hue="blue"]   { --office-hue:var(--blue); }
 [data-office-hue="violet"] { --office-hue:var(--violet); }
+[data-office-hue="teal"]     { --office-hue:var(--teal); }
+[data-office-hue="sea"]      { --office-hue:var(--sea); }
+[data-office-hue="forest"]   { --office-hue:var(--forest); }
+[data-office-hue="sage"]     { --office-hue:var(--sage); }
+[data-office-hue="sand"]     { --office-hue:var(--sand); }
+[data-office-hue="honey"]    { --office-hue:var(--honey); }
+[data-office-hue="terracotta"] { --office-hue:var(--terracotta); }
+[data-office-hue="clay"]     { --office-hue:var(--clay); }
+[data-office-hue="coral"]    { --office-hue:var(--coral); }
+[data-office-hue="rose"]     { --office-hue:var(--rose); }
+[data-office-hue="lavender"] { --office-hue:var(--lavender); }
+[data-office-hue="slate"]    { --office-hue:var(--slate); }
 /* the dark ground is the same four hues on the logo's deep green, and the SAME legend. Olive on that
    ground is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.49
    on a card, 4.82 on its own tint) — and «it is well» takes that step; the brand and the main action
@@ -96,6 +112,8 @@
          --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
          --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
          --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
+         --teal:#56a39d; --sea:#5f9fc0; --forest:#5f9a6c; --terracotta:#cf8058;
+         --clay:#b98a6d; --rose:#cc839b; --lavender:#a89ece; --slate:#8595a6;
          --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
          --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
          --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
@@ -109,6 +127,8 @@
   --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
   --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
   --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
+  --teal:#56a39d; --sea:#5f9fc0; --forest:#5f9a6c; --terracotta:#cf8058;
+  --clay:#b98a6d; --rose:#cc839b; --lavender:#a89ece; --slate:#8595a6;
   --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
   --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
   --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
@@ -206,6 +226,9 @@ svg.i.sm{width:16px;height:16px}
 /* a Claude message its app did not take (DGO-2044): the row says so until it is sent again */
 .dot.bad{background:var(--danger)}
 .unsent{color:var(--danger);font-weight:600}
+/* its turn runs and nothing moved in it for a long while (DGO-4604): no pulse, and how long */
+.dot.still{background:var(--warn)}
+.still-for{color:var(--ink);white-space:nowrap}
 .note .quote{color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
 /* finished since the person last looked: an olive dot and a bold title (the Claude apps' unread mark) */
 .dot.new{background:var(--olive)}
@@ -258,7 +281,8 @@ svg.i.sm{width:16px;height:16px}
 .thread{flex:1;overflow-y:auto;overflow-x:hidden;min-height:0;overscroll-behavior:contain}
 .col{max-width:var(--col);margin:0 auto;padding:22px 18px 14px;display:flex;flex-direction:column;gap:18px}
 /* the person's own message sits where a Hebrew reader starts — on the right (the owner, EXU-64 07:48) */
-.msg-u{align-self:flex-start;max-width:85%;background:var(--surface-2);border:1px solid var(--line);border-radius:20px;padding:10px 15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg-u{align-self:flex-start;max-width:85%;background:var(--surface-2);border:1px solid var(--line);border-radius:20px;padding:10px 15px;white-space:pre-wrap;overflow-wrap:anywhere;
+  unicode-bidi:plaintext;text-align:start}  /* every paragraph of his in its own direction, not the message's (DGO-4615) */
 /* ONE track that may shrink below its content (the owner, group msg 3588: «באג בתצוגה של עזריה שמחליק לצד»).
    A grid item's automatic minimum is its min-content, and a fenced block's min-content is its LONGEST line —
    so one command in an answer made the whole conversation wider than the phone and slid it sideways instead of
@@ -781,6 +805,16 @@ details.co>.in{display:grid;gap:2px;padding-inline-start:8px;min-width:0}
 .field{height:42px;padding-inline:12px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface);color:var(--ink);font:inherit;font-size:15px;width:100%}
 .btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:var(--r-ctl);background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:13.5px;text-decoration:none}
 .btn.ghost{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+.btn.danger{background:var(--danger)}
+/* what each turn changed in files, and its undo (DGO-4612) */
+.chg{display:grid;gap:6px;padding:10px 0;border-top:1px solid var(--line)}
+.chg:first-of-type{border-top:0}
+.chg-h{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--muted)}
+.chg-f{min-width:0}
+.chg-f summary{display:flex;align-items:center;gap:8px;min-height:36px;cursor:pointer;min-width:0}
+.chg-f summary bdi{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.chg-f summary span{flex:none;font-size:12px;color:var(--muted)}
+.chg-f pre{margin:0;padding:10px;max-height:240px;overflow:auto;direction:ltr;text-align:left;font-size:12px;background:var(--surface-2);border-radius:var(--r-ctl)}
 .btn.sm{height:30px;padding:0 12px;font-size:13px;justify-self:start}
 .btn[disabled]{opacity:.6}
 .toast{position:absolute;bottom:110px;inset-inline:0;margin:auto;width:max-content;max-width:90%;background:var(--ink);color:var(--surface);padding:9px 15px;border-radius:var(--r-ctl);font-size:13.5px;z-index:30;box-shadow:var(--shadow-lg);animation:come .18s ease}
@@ -865,7 +899,7 @@ details.co>.in{display:grid;gap:2px;padding-inline-start:8px;min-width:0}
 .tk-t{flex:none;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .tk-v{display:block;width:100%;max-width:260px;max-height:340px;border-radius:14px;background:var(--media);object-fit:cover}
 .tk-m{display:inline-flex;vertical-align:-3px;margin-inline-end:6px;color:var(--muted)}
-.tk-said{white-space:pre-wrap;overflow-wrap:anywhere}
+.tk-said{white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:start}
 .take-in{display:grid;gap:10px;justify-items:start}
 
 /* THE BUBBLE (DGO-3816; app.js HOST): this page inside the white bar of the phone's home. The bar is its frame, its
@@ -907,7 +941,9 @@ details.co>.in{display:grid;gap:2px;padding-inline-start:8px;min-width:0}
 .cfg-nav{width:280px;flex:none;display:flex;flex-direction:column;background:var(--surface-2);border-inline-end:1px solid var(--line);padding:14px 10px 10px;overflow:auto;overscroll-behavior:contain}
 .cfg-top{display:flex;align-items:center;gap:8px;padding:4px 8px 2px}
 .cfg-top h1{flex:1;margin:0;font-size:18px;font-weight:700}
-.cfg-ng{display:flex;flex-direction:column;gap:1px;margin-top:12px}
+/* flex:none — on a phone the group clips its corners (overflow:hidden), so its least height is 0: a list longer than the
+   screen squeezed the groups to empty stripes instead of scrolling (msg 9088) */
+.cfg-ng{flex:none;display:flex;flex-direction:column;gap:1px;margin-top:12px}
 .cfg-item{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:4px 8px;border-radius:8px;font-size:14px;text-align:start;color:var(--ink);text-decoration:none}
 .cfg-item:hover{background:var(--olive-soft)}
 .cfg-item[aria-current="true"]{background:var(--accent);color:var(--accent-ink)}
@@ -940,6 +976,12 @@ button.cr:hover,a.cr:hover{background:var(--olive-soft)}
 .cchip{font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap;background:var(--surface);color:var(--muted);border:1px solid var(--line)}
 .cchip.ok{background:var(--olive-soft);color:var(--olive-d);border-color:var(--olive-line)}
 .cchip.warn{background:var(--lime-soft);color:var(--lime-d);border-color:var(--lime-line)}
+/* a number set by two presses («עזריה בסקייל»): less, the number, more */
+.cstep{display:inline-flex;align-items:center;gap:4px}
+.cstep .btn{min-width:36px;justify-content:center;font-size:17px;line-height:1;padding-inline:0}
+.cstep .cn{min-width:32px;text-align:center;color:var(--ink);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.cr-step>.ce{max-width:none}
+@media (pointer:coarse){.cstep .btn{min-width:44px}}
 /* Live's switch, the very one of Live's screen (`.live-switch .knob`) */
 .cr .knob{position:relative;width:42px;height:24px;border-radius:999px;background:var(--line);flex:none;transition:background .2s}
 .cr .knob::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:18px;height:18px;border-radius:50%;background:var(--surface);box-shadow:var(--shadow);transition:inset-inline-start .2s}

@@ -6,6 +6,7 @@
     POST /cancel  ?id=                  stop one that is speaking; closing the connection stops it too
     POST /warm                          load the model now (a conversation opened): the first answer does not wait for it
     GET  /voices  /jobs  /health  /healthz
+    GET  /  /app.css  /app.js           the screen, the tile «קול» (static/)
 
 format: `wav` (default; one WAV whose length is not known in advance), `pcm` (the bare samples: 44.1 kHz, 16-bit,
 mono, little-endian), or `events`: one JSON object a line — {type: start|audio|end|error}, each `audio` a whole small WAV in
@@ -29,6 +30,7 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .engine import FIRST_STEPS, LANGUAGES, SAMPLE_RATE, STEPS, STEPS_RANGE, VOICES, Engine
@@ -41,6 +43,11 @@ IDLE_SECONDS = float(os.environ.get("VOICE_IDLE_UNLOAD_SECONDS", "600"))     # 0
 MAX_CHARS = int(os.environ.get("VOICE_MAX_CHARS", "20000"))
 MAX_ACTIVE = int(os.environ.get("VOICE_MAX_ACTIVE", "4"))
 DEFAULT_VOICE = os.environ.get("VOICE_DEFAULT", "daniel")
+
+# the screen: three files, read per request (the compose mounts them, so an edit is live with no rebuild)
+STATIC = Path(os.environ.get("VOICE_STATIC_DIR") or Path(__file__).resolve().parent.parent / "static")
+SCREEN = {"/": ("index.html", "text/html; charset=utf-8"), "/app.css": ("app.css", "text/css; charset=utf-8"),
+          "/app.js": ("app.js", "text/javascript; charset=utf-8")}
 
 # the office's one flow.v1 publisher, mounted by the compose; without it nothing is published and speech is the same
 sys.path.append("/opt/dgo")
@@ -254,7 +261,21 @@ class Handler(BaseHTTPRequestHandler):
                                      "voices": [{"id": v, "name": n, "provider": "local"} for v, n in VOICES.items()]})
         if path == "/jobs":
             return self.answer(200, {"jobs": self.speaker.jobs()})
+        if path in SCREEN:
+            return self.screen(*SCREEN[path])
         return self.answer(404, {"detail": f"no such route: {path}"})
+
+    def screen(self, name: str, kind: str) -> None:
+        try:
+            body = (STATIC / name).read_bytes()
+        except OSError:
+            return self.answer(404, {"detail": "this image carries no screen"})
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):  # noqa: N802
         url = urlsplit(self.path)

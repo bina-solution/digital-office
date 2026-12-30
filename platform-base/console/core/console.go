@@ -82,6 +82,11 @@ type Config struct {
 	// (plane.go doorOf); an id not here is the container's — Upstream's, or Fallback's — as always. Read
 	// only on the native side, and asked before Fallback: a door is this process's own answer.
 	Doors map[string]http.Handler
+	// Linked answers one app of a linked office, by its tile's id (`<alias>.<office>`), or nil — the phone's core,
+	// which has no console container to proxy /a/<alias>.<office>/ for it. Asked for one thing only: the API of a
+	// linked office's app-management, which the apps screen here asks to place an app there (plane.go linkedPlane, DGO-4811).
+	// What is asked through it is this console's own page's word (throughDoor), and only that may be signed.
+	Linked func(id string) http.Handler
 	// Gone, when it answers true, says this office's containers will never answer and nothing leads to them
 	// from here: the phone's core in an APK that carries no machine, names none to fetch (DGO-1089) and names
 	// no business's door. The rail then leaves out each tile of this office's own that nothing in this
@@ -117,10 +122,11 @@ type Server struct {
 	version  string // BUILD_VERSION, stripped, or "dev"
 	own      string // DGO_OFFICE_ID, stripped and lowered: _own_office()'s first answer (herdIDs, modules.go)
 	office   *officeRecord
-	door     http.Handler            // /a/app-management/ to a control plane on a socket (plane.go), or nil
-	doors    map[string]http.Handler // Config.Doors
-	gone     func() bool             // Config.Gone
-	inUse    func() bool             // Config.InUse
+	door     http.Handler              // /a/app-management/ to a control plane on a socket (plane.go), or nil
+	doors    map[string]http.Handler   // Config.Doors
+	linked   func(string) http.Handler // Config.Linked
+	gone     func() bool               // Config.Gone
+	inUse    func() bool               // Config.InUse
 	now      func() time.Time
 	// Config.More: another console's tiles, the phone's machine's — or nil
 	more func(*http.Request) []byte
@@ -144,7 +150,7 @@ func New(c Config) (*Server, error) {
 	}
 	s.native = true
 	s.doors = maps.Clone(c.Doors) // the caller's map may change; this server's doors do not
-	s.gone, s.inUse = c.Gone, c.InUse
+	s.gone, s.inUse, s.linked = c.Gone, c.InUse, c.Linked
 	switch {
 	case c.Static != "":
 		if s.static, err = filepath.Abs(c.Static); err != nil {

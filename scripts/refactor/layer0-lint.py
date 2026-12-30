@@ -133,6 +133,8 @@ DEBT = [
     ("dgo", "n8n workflows+credentials, documents, auth users", "DGO-1754"),
     ("dgo", "storage_state for", "DGO-1754"),
     ("scripts/lib.sh", "containers cannot be handed a socket", "DGO-1754"),
+    # [2026-12-30] DGO-3360: heavy_full_speed reads its own container's id off Docker's path, /containers/<id>/
+    ("scripts/lib.sh", "'/containers/[0-9a-f]{64}/' /proc/self/mountinfo", "DGO-1754"),
     ("scripts/lib.sh", "stale_containers() {", "DGO-1754"),
     ("scripts/lib.sh", "foreign_containers() {", "DGO-1754"),
     ("scripts/remote.py", "which containers are attached", "DGO-1754"),

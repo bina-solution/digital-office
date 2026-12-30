@@ -1,6 +1,7 @@
 package link
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -43,6 +44,7 @@ const hubCatalog = `{"schema":1,"office":"hub","herd":"Ours","label":{"he":"הר
   {"alias":"mail","app":"mail","title":{"he":"דואר"},"order":"soon","port":9001}],
  "shared":[
   {"office":"hp","label":"המחשב","apps":[{"alias":"n8n","app":"n8n","title":{"he":"זרימות"},"host":"n8n.hp","identity":{"to":"root"}},
+                                        {"alias":"app-management","title":{"he":"ניהול יישומים"},"host":"app-management.hp"},
                                         {"alias":"notes","title":{"he":"פתקים"},"host":"notes.elsewhere"}]},
   {"office":"client","herd":"Theirs","apps":[{"alias":"drive","title":{"he":"קבצים"},"host":"drive.client"}]},
   {"office":"phone-test","apps":[{"alias":"phone","title":{"he":"אני"},"host":"phone.phone-test"}]},
@@ -114,6 +116,9 @@ func TestWhatALinkedOfficeGivesIsShownAndOpens(t *testing.T) {
 	var paired atomic.Bool
 	paired.Store(true)
 	l := Start(Config{Office: func(string) string { return "phone-test" }, Label: map[string]string{"he": "ט"}, Key: private,
+		Sign: func(from, to, method, path string, body []byte) string {
+			return "signed " + to + " " + path + " " + string(body)
+		},
 		Records: func() (map[string]map[string]any, map[string]string, error) {
 			if !paired.Load() {
 				return map[string]map[string]any{}, nil, nil
@@ -125,7 +130,7 @@ func TestWhatALinkedOfficeGivesIsShownAndOpens(t *testing.T) {
 	// its own apps and the ones it hands on, each under the only name its door answers — and no app of this
 	// office, of the hub under another section, or of a third office's host; nor one that says its screen is inside
 	// another app (`tile: false`)
-	want := []string{"drive.client.json", "drive.hub.json", "link.json", "mail.hub.json", "n8n.hp.json"}
+	want := []string{"app-management.hp.json", "drive.client.json", "drive.hub.json", "link.json", "mail.hub.json", "n8n.hp.json"}
 	until(t, "the tiles", func() bool { return reflect.DeepEqual(shown(show), want) })
 	var tile struct {
 		Alias  string
@@ -176,14 +181,14 @@ func TestWhatALinkedOfficeGivesIsShownAndOpens(t *testing.T) {
 		return w
 	}
 	w := open("drive.hub", "/files?q=%D7%90&b", "Cookie", "dgo_session=mine; a=1; authentik_csrf=2; b=2",
-		"X-Authentik-Username", "me@example.org", "X-Dgo-Office", "forged", "Origin", "http://drive.hub.console.localhost:8080")
+		"X-Authentik-Username", "me@example.org", "X-Dgo-Office", "forged", ActHeader, "forged", "Origin", "http://drive.hub.console.localhost:8080")
 	if w.Code != 200 || w.Body.String() != "drive.localhost /files?q=%D7%90&b" {
 		t.Fatalf("drive: %d %q", w.Code, w.Body)
 	}
 	mu.Lock()
 	got := asked.Header
 	mu.Unlock()
-	if got.Get("Cookie") != "a=1; b=2" || got.Get("X-Authentik-Username") != "akadmin" || got.Get("X-Dgo-Office") != "" ||
+	if got.Get("Cookie") != "a=1; b=2" || got.Get("X-Authentik-Username") != "akadmin" || got.Get("X-Dgo-Office") != "" || got.Get(ActHeader) != "" ||
 		got.Get("Origin") != "http://drive.localhost" || got.Get("X-Forwarded-Host") != "drive.hub.console.localhost:8080" {
 		t.Fatalf("what crossed the link: %v", got)
 	}
@@ -209,6 +214,22 @@ func TestWhatALinkedOfficeGivesIsShownAndOpens(t *testing.T) {
 	mu.Unlock()
 	if who != "" {
 		t.Fatalf("an app handed on was opened as %q", who)
+	}
+	// a change of a linked office's apps: signed when this office's own screen asked it, and never when the page that
+	// asks is the other office's own — the hub hands that page on, and could write what it asks (DGO-4811)
+	act := func(h http.Handler) string {
+		r := httptest.NewRequest(http.MethodPost, "http://app-management.hp.console.localhost:8080/api/apps/notes/enable", strings.NewReader(`{"a":1}`))
+		r.Header.Set(ActHeader, "forged")
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Join(asked.Header.Values(ActHeader), "|")
+	}
+	if got := act(l.Acts("app-management.hp")); got != `signed hp /api/apps/notes/enable {"a":1}` {
+		t.Fatalf("this office's own change left as %q", got)
+	}
+	if got := act(l.App("app-management.hp")); got != "" {
+		t.Fatalf("a linked office's page had its change signed: %q", got)
 	}
 	for _, id := range []string{"drive", "drive.hp", "phone.phone-test", "notes.hp", "x.hub", ""} {
 		if l.App(id) != nil {
@@ -307,4 +328,47 @@ func quick(t *testing.T) {
 	u, f, s := pullUsed, pullFailed, settle
 	pullUsed, pullFailed, settle = 100*time.Millisecond, 100*time.Millisecond, 100*time.Millisecond
 	t.Cleanup(func() { pullUsed, pullFailed, settle = u, f, s })
+}
+
+// A change asked of a linked office's app-management leaves signed over exactly what is sent, and its body still reaches
+// that office; a read, another app, a request with a query, and an office that signs nothing leave with no proof; and a
+// body too large to be a change is refused rather than sent unsigned (DGO-4811).
+func TestAChangeOfALinkedOfficesAppsIsSigned(t *testing.T) {
+	type act struct{ from, to, method, path, body string }
+	var got []act
+	l := &Links{c: Config{Office: func(peer string) string { return "phone-at-" + peer },
+		Sign: func(from, to, method, path string, body []byte) string {
+			got = append(got, act{from, to, method, path, string(body)})
+			return "proof"
+		}}}
+	plane := target{id: "app-management.dell", via: "hub"}
+	ask := func(l *Links, t target, method, path string, body []byte) (string, bool, *http.Request) {
+		r := httptest.NewRequest(method, "http://x"+path, bytes.NewReader(body))
+		proof, ok := l.signed(t, r)
+		return proof, ok, r
+	}
+	proof, ok, r := ask(l, plane, "POST", "/api/apps/notes/enable", []byte(`{"a":1}`))
+	if want := (act{"phone-at-hub", "dell", "POST", "/api/apps/notes/enable", `{"a":1}`}); !ok || proof != "proof" || len(got) != 1 || got[0] != want {
+		t.Fatalf("a change = %q %v, signed %+v", proof, ok, got)
+	}
+	if b, _ := io.ReadAll(r.Body); string(b) != `{"a":1}` || r.ContentLength != 7 {
+		t.Fatalf("what goes on after it is signed: %q, length %d", b, r.ContentLength)
+	}
+	for name, c := range map[string]struct {
+		l            *Links
+		t            target
+		method, path string
+	}{
+		"a read":               {l, plane, "GET", "/api/apps"},
+		"another app":          {l, target{id: "drive.dell", via: "hub"}, "POST", "/api/x"},
+		"a query":              {l, plane, "POST", "/api/apps/notes/enable?x=1"},
+		"nothing to sign with": {&Links{c: Config{Office: l.c.Office}}, plane, "POST", "/api/apps/notes/enable"},
+	} {
+		if proof, ok, _ := ask(c.l, c.t, c.method, c.path, nil); proof != "" || !ok {
+			t.Errorf("%s: %q %v", name, proof, ok)
+		}
+	}
+	if _, ok, _ := ask(l, plane, "POST", "/api/apps/notes/enable", make([]byte, maxAct+1)); ok || len(got) != 1 {
+		t.Fatalf("a body past the bound was let through (%v), signed %d times", ok, len(got))
+	}
 }

@@ -28,12 +28,15 @@ import { createSpanStore, liveSessions } from "./spans.mjs";
 import { createFlowTell } from "./flowtell.mjs";
 import { TILE_EN, accountName, createWatch, desktopSignIn, desktopSignInLog, desktopToken, logMark, startRefused } from "./signin-watch.mjs";
 import { APP_ID, TILE, desktopContainer } from "./identity.mjs";
+import { createDialogs, errorOf } from "./dialog.mjs";
 import { accountEmail, createHomeFolder, currentAccount, recordsOf } from "./home-folder.mjs";
 import { capOf, createTurnQueue, maxAgeOf, LEFT_TRIES } from "./turn-queue.mjs";
 import { createWrites, changedOf, everyRecord, orphansOf, DEFAULT_DAYS as DEFAULT_WRITE_DAYS } from "./writes.mjs";
 import { bounded, contextStep, shrink, textOf, windowOf } from "./records.mjs";
 import { BRIEF, createPool, isBrief, setOf, targetOf, wordsOf } from "./pool.mjs";
-import { PLANS_SOURCE, PRICES_SOURCE, WINDOW_MS, createTally, planPrice, rateFrom } from "./usage-cost.mjs";
+import { pacer } from "./pace.mjs";
+import { keepLevel } from "./settings-effort.mjs";
+import { PLANS_SOURCE,PRICES_SOURCE, WINDOW_MS, createTally, planPrice, rateFrom } from "./usage-cost.mjs";
 
 const PORT = Number(process.env.BINA_CLAUDE_ADAPTER_PORT || 3091);
 const STATE = process.env.BINA_CLAUDE_STATE || "/data/bina-claude";
@@ -151,6 +154,10 @@ if (process.env.BINA_CLAUDE_HOME_FOLDER !== "off") {
     drive: (args) => drive(args, ""),
   }).start();
 }
+
+// A dialog that stands over the app is said (dialog.mjs; DGO-4341): by health, and by one notice on the board.
+const dialogs = createDialogs({ noteFile: path.join(DESK, ".bina-claude-drive.dialog"), stateFile: path.join(STATE, "dialog.json"),
+                                post: noticeOf, office: process.env.DEPLOYMENT_NAME || "" });
 
 function transcriptOf(rec) {
   if (!rec.cliSessionId) return null;
@@ -317,7 +324,7 @@ const MAX_SESSIONS = Math.max(0, Number(process.env.BINA_CLAUDE_MAX_SESSIONS ?? 
 // message.
 const TIGHT_SESSIONS = Math.max(1, Number(process.env.BINA_CLAUDE_MAX_SESSIONS_TIGHT ?? 4) || 4);
 const TIGHT_AVAIL_MB = Math.max(0, Number(process.env.BINA_CLAUDE_TIGHT_AVAIL_MB ?? 2560) || 2560);
-// …and fewer still when it is CRITICAL — under a quarter of that, or the swap more than 97% used (DGO-3322): on 12-14
+// …and fewer still when it is CRITICAL — under a quarter of that, or short with the swap more than 97% used (DGO-3322): on 12-14
 // the HP had 283 MB available, swap full, load 14, and four idle sessions met the tight cap of four, so nothing was
 // ended; the same reaper at a cap of two freed 210 MB.
 const CRITICAL_SESSIONS = Math.max(1, Number(process.env.BINA_CLAUDE_MAX_SESSIONS_CRITICAL ?? 2) || 2);
@@ -337,7 +344,10 @@ export function memoryNow(text) {
     const swapUsed = swapTotal - Math.round((kb.SwapFree || 0) / 1024);
     if (!kb.MemTotal) return { tight: false };
     const swap = swapTotal > 0 ? swapUsed / swapTotal : 0;
-    return { tight: avail < TIGHT_AVAIL_MB || swap > 0.85, critical: avail < TIGHT_AVAIL_MB / 4 || swap > 0.97,
+    // (a full swap beside plenty available is old pages nobody asked back, not a machine out of memory: the Dell on
+    // 12-30 had 8,469 MB available, swap 98.6% and no swapping, and was held at two sessions — DGO-3360)
+    return { tight: avail < TIGHT_AVAIL_MB || swap > 0.85,
+             critical: avail < TIGHT_AVAIL_MB / 4 || (swap > 0.97 && avail < TIGHT_AVAIL_MB),
              avail, swapUsed, swapTotal };
   } catch { return { tight: false }; }
 }
@@ -401,7 +411,9 @@ function askDead() {
   const p = spawn("docker", ["exec", "-u", "abc", "-e", "HOME=/config", DESKTOP, "python3", ...driverArgs(source), "live"],
                   { stdio: ["ignore", "pipe", "ignore"] });
   let out = "";
-  const kill = setTimeout(() => p.kill("SIGKILL"), 20000);
+  // 100 s: asked every minute, an answer that slow is still inside the three health allows. At 20 s every ask was killed on
+  // the HP at a load of 100 — the exec and python's own start took 17 — and a well desktop read «no-answer» (DGO-3360)
+  const kill = setTimeout(() => p.kill("SIGKILL"), 100000);
   p.stdout.on("data", (d) => { out += d; });
   p.on("error", () => { clearTimeout(kill); asking = false; });
   p.on("close", () => {
@@ -610,7 +622,7 @@ const ANSWER_TRIES = 3;
 async function noticeOf(path, body) {
   const r = await fetch(`${NOTICES}${path}`, { method: "POST", headers: { "content-type": "application/json" },
                                                body: JSON.stringify(body || {}), signal: AbortSignal.timeout(10000) });
-  if (!r.ok) throw new Error(`notifications answered ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(`notifications answered ${r.status}`), { status: r.status });
   return r.json().catch(() => ({}));
 }
 // the wait, told on the board — what it waits on, and what the office did about it (Hebrew: the DGO's language)
@@ -1355,6 +1367,21 @@ function effortOn(word, id, models = catalogListed()) {   // a model's levels ar
   return m ? effortFor(word, m) : EFFORTS.has(word) ? word : DEFAULT_EFFORT;
 }
 let officeRead = { at: 0, word: null, effort: null, said: undefined };   // the group's word as last read (a read that failed keeps it)
+// …kept on disk too: a door just restarted on a loaded machine, whose first read ran out of time, opened conversations on
+// the app's own last model and level instead of the DGO's, and said so only in the log (DGO-3360)
+const OFFICE_WORD_FILE = path.join(STATE, "office-model.json");
+if (OFFICE_MODEL_URL && OFFICE_MODEL_URL !== "off") {
+  try {
+    const k = JSON.parse(fs.readFileSync(OFFICE_WORD_FILE, "utf8"));
+    if (typeof k.word === "string" && k.word) { officeRead.word = k.word; officeRead.effort = typeof k.effort === "string" ? k.effort : null; }
+  } catch { /* never read yet */ }
+}
+function keepOfficeWord() {
+  try {
+    fs.writeFileSync(`${OFFICE_WORD_FILE}.tmp`, JSON.stringify({ word: officeRead.word, effort: officeRead.effort }));
+    fs.renameSync(`${OFFICE_WORD_FILE}.tmp`, OFFICE_WORD_FILE);
+  } catch (e) { console.error(`[bina-claude] the DGO's model was not kept on disk: ${e.message}`); }
+}
 const officeNow = () => (officeRead.word ? modelNamed(officeRead.word, catalog()) : null);
 // The group's word when it names nothing the app runs and a model the app marks disabled — its exact id, or a family
 // whose every model is marked: {id, name, said}. A start that names no model is then refused, in the same words as one
@@ -1407,10 +1434,15 @@ async function officeModel(within = OFFICE_MODEL_EVERY_MS) {
         const r = await fetch(OFFICE_MODEL_URL, { signal: AbortSignal.timeout(5000) });
         const a = r.ok ? ((await r.json()) || {}).azaria : null;
         if (!a || typeof a !== "object") throw new Error(`no settings (HTTP ${r.status})`);
+        const was = `${officeRead.word}\n${officeRead.effort}`;
         officeRead.word = String(a.model || "").trim() || "opus";
         officeRead.effort = String(a.effort || "").trim() || null;
         officeRead.failed = false;
+        if (`${officeRead.word}\n${officeRead.effort}` !== was) keepOfficeWord();
       } catch { officeRead.failed = true; officeRead.at = Date.now() - OFFICE_MODEL_EVERY_MS + OFFICE_MODEL_AGAIN_MS; }   // the last word kept
+      // …and for a session this door does not open: one opened by hand in the app, or by its scheduled task
+      await keepLevel({ file: path.join(DESK, ".claude", "settings.json"), word: officeRead.effort, known: officeRead.word !== null, models: catalogListed().map((m) => String(m.id)),
+                        uid: APP_UID, gid: APP_GID, log: (t) => console.error(`[bina-claude] ${t}`) });
     })().finally(() => { officeRead.reading = null; });
   }
   if (officeRead.reading) await officeRead.reading;
@@ -1777,7 +1809,9 @@ function refresh(rec) {
   }
   p.used = Date.now();
   if (!file) return p;
-  return readOn(p);
+  readOn(p);
+  p.used = Date.now();         // current from the read's end: a read longer than CURRENT was stale as it was given (DGO-3360)
+  return p;
 }
 
 // What the transcript holds past what was read, each new line as its events to the followers — a stat when nothing
@@ -1796,7 +1830,11 @@ function readOn(p) {
       if (!n) break;
       p.offset += n;
       // The decoder keeps a character the read cut in half for the next read (Hebrew is two bytes a letter).
-      const lines = (p.rest + p.decoder.write(n < buf.length ? buf.subarray(0, n) : buf)).split("\n");
+      const more = p.decoder.write(n < buf.length ? buf.subarray(0, n) : buf);
+      // a line of many reads is joined once, when its end comes: copied at every read, one of 30 MB held the door for
+      // 11 s on a busy machine, and holds it 0.7 s so (DGO-3360)
+      if (!more.includes("\n")) { p.rest += more; continue; }
+      const lines = (p.rest + more).split("\n");
       p.rest = lines.pop();
       for (const line of lines) {
         if (!line.trim()) continue;
@@ -1955,6 +1993,7 @@ function run(what, args, text) {
   what.phase = "running";
   inFlight.add(what);
   let holding = true;
+  const from = Date.now();                // when this call began: what a start proves of a dialog (dialog.mjs)
   const letGo = () => { if (holding) { holding = false; handFreed(); } };
   const keys = () => { const f = what.onKeys; what.onKeys = null; if (f) f(); letGo(); };
   return new Promise((resolve, reject) => {
@@ -1982,6 +2021,7 @@ function run(what, args, text) {
       clearTimeout(kill);
       let j = null;
       try { j = JSON.parse(out.trim().split("\n").pop()); } catch { /* not the driver's answer */ }
+      dialogs.met(what.verb, j, from);          // a dialog over the app, met or gone (dialog.mjs, DGO-4341)
       // a start that changed the New page's model says so on every answer, failed ones too (DGO-3491): kept on its Fail
       // …and a send the account's limit refused, when its window resets (DGO-3091)
       // (and its session's id: the app took the message there — never «session: null» for it, the second reader)
@@ -2554,17 +2594,24 @@ const COST_EVERY_MS = Number(process.env.BINA_CLAUDE_COST_EVERY_MS || 1000);
 const COST_MB = Number(process.env.BINA_CLAUDE_COST_MB || 4), COST_ASK_MB = Number(process.env.BINA_CLAUDE_COST_ASK_MB || 8);
 const tally = createTally();
 let costCaught = false, costLast = 0;
-const transcriptsAll = () => {
+let transcriptsAt = 0, transcriptsWere = [];
+const transcriptsAll = (behind = false) => {           // reading on a backlog, the list of 10 s ago does: N files on the HP
+  if (behind && Date.now() - transcriptsAt < 10000) return transcriptsWere;
   const root = path.join(DESK, ".claude/projects");
   try {
-    return [...fs.globSync(path.join(root, "*", "*.jsonl")), ...fs.globSync(path.join(root, "*", "*", "subagents", "*.jsonl"))];
+    transcriptsWere = [...fs.globSync(path.join(root, "*", "*.jsonl")), ...fs.globSync(path.join(root, "*", "*", "subagents", "*.jsonl"))];
+    transcriptsAt = Date.now();
+    return transcriptsWere;
   } catch { return []; }
 };
+const costPace = pacer(COST_MB << 20);                  // by the time a tick takes (pace.mjs)
 // caught up, the transcripts are listed again every 30 s; behind, every tick reads on (main() starts it)
 function costTick() {
   if (costCaught && Date.now() - costLast < 30000) return;
-  costLast = Date.now();
-  try { costCaught = tally.pump(transcriptsAll(), Date.now() - WINDOW_MS, COST_MB << 20); } catch { costCaught = false; }
+  costPace((bytes) => {
+    costLast = Date.now();
+    try { costCaught = tally.pump(transcriptsAll(!costCaught), Date.now() - WINDOW_MS, bytes); } catch { costCaught = false; }
+  });
 }
 
 // ── whose uncommitted work nobody carries (DGO-3671) ───────────────────────────────────────────────────────────────
@@ -2576,13 +2623,16 @@ function costTick() {
 const WRITES_EVERY_MS = Number(process.env.BINA_CLAUDE_WRITES_EVERY_MS ?? 1000);
 const WRITES_MB = Number(process.env.BINA_CLAUDE_WRITES_MB) || 4;
 const WRITES_DAYS = Number(process.env.BINA_CLAUDE_WRITES_DAYS) || DEFAULT_WRITE_DAYS;
-const writes = createWrites({ file: path.join(STATE, "writes.json"), list: transcriptsAll, days: WRITES_DAYS,
+const writesPace = pacer(WRITES_MB << 20);
+const writes = createWrites({ file: path.join(STATE, "writes.json"), list: () => transcriptsAll(!writesCaught), days: WRITES_DAYS,
                               log: (m) => console.error(m) });
 let writesCaught = false, writesLast = 0;
 function writesTick() {                              // caught up, listed again every 30 s, as the cost's tally is
   if (writesCaught && Date.now() - writesLast < 30000) return;
-  writesLast = Date.now();
-  try { writesCaught = writes.pump(WRITES_MB << 20); } catch (e) { writesCaught = false; console.error(`[bina-claude] the index of writes: ${e.message}`); }
+  writesPace((bytes) => {
+    writesLast = Date.now();
+    try { writesCaught = writes.pump(bytes); } catch (e) { writesCaught = false; console.error(`[bina-claude] the index of writes: ${e.message}`); }
+  });
 }
 // the checkout as the sessions name it: where this office keeps it, and the in-container path a session may use
 const ROOTS = [...new Set([OFFICE, "/workspace/office"])];
@@ -3034,8 +3084,11 @@ const SIGNOUT_FILE = path.join(STATE, "signout.json");
 const ALARM_SOURCE = APP_ID;
 const SIGNOUT_TITLE = "Claude נותק מהחשבון — הסשנים בו עצרו";
 const SIGNIN_TITLE = "Claude מחובר שוב";
+const SIGNOUT_TITLE_EN = "Claude was signed out of its account — its sessions stopped";
+const SIGNIN_TITLE_EN = "Claude is signed in again";
 // What the body names when no address is configured: the tile the person already has.
 const SIGNIN_TILE = `האריח «${TILE}» בקונסול`;
+const SIGNIN_TILE_EN = "the Claude Desktop tile in the console";
 
 // The hour the OWNER reads, not the container's. An office that sets TZ=Etc/UTC in its .env (the HP
 // does) would say an hour he does not read, and DGO-1357 measured what that costs — «מאז 12:16» was
@@ -3259,6 +3312,10 @@ export async function alarmStep(state, observation, now, io) {
       // the body (not the link field), so the address is in the body.
       body: `${a.seen ? `מאז ${when(a.since, now)}` : `נמצא מנותק ב-${when(a.since, now)}`}.` +
             ` להתחבר: ${SIGNIN_LINK || SIGNIN_TILE} → Continue with Google.`,
+      // …and its English twin (the board's own contract, DGO-3313)
+      title_en: SIGNOUT_TITLE_EN,
+      body_en: `${a.seen ? `Since ${when(a.since, now)}` : `Found signed out at ${when(a.since, now)}`}.` +
+               ` To sign in: ${SIGNIN_LINK || SIGNIN_TILE_EN} → Continue with Google.`,
       link: SIGNIN_LINK,
     });
     next.posted = true;
@@ -3280,6 +3337,7 @@ export async function alarmStep(state, observation, now, io) {
     id = (await io.notify({
       source: ALARM_SOURCE, source_id: sid, level: "info", title: SIGNIN_TITLE,
       body: `שוב מחובר. ההתראה מ-${when(a.since, now)} נסגרה.`, link: SIGNIN_LINK,
+      title_en: SIGNIN_TITLE_EN, body_en: `Signed in again. The notice from ${when(a.since, now)} is closed.`,
     })) ?? id;
   }
   const closed = { ...IDLE, last_in: now };   // the episode ends with the closing LINE, not with the read
@@ -3341,7 +3399,9 @@ async function route(req, res, url) {
     // …nor a sign-in claude.ai refuses as too old, once the app refused a conversation on it (DGO-3526): latched alone it
     // still starts them on a held credential, and stays a door
     const tooOld = lg.stale && lg.stale.blocked ? lg.stale : null;
-    const out = { ok: handoff.session !== false && !stale && !refused && !tooOld, provider: APP_ID, version: VERSION, harness: "claude-desktop", harness_ms: 0,
+    // …nor an app a dialog stands over: no conversation starts under it (dialog.mjs, DGO-4341)
+    const dialog = dialogs.state();
+    const out = { ok: handoff.session !== false && !stale && !refused && !tooOld && !dialog, provider: APP_ID, version: VERSION, harness: "claude-desktop", harness_ms: 0,
                   uptime_s: Math.round((Date.now() - startedAt) / 1000), stream: true, desktop: DESKTOP, login: lg,
                   handoff,
                   signout: { since_ms: signout.began, seen: signout.seen, posted: signout.posted,
@@ -3351,6 +3411,8 @@ async function route(req, res, url) {
                   ...(modeHeld && Date.now() - modeHeld.at < MODE_HOLD_MS ? { mode_unconfirmed: { mode: modeHeld.mode, at: modeHeld.at } } : {}),
                   // the last start the app opened in another mode than asked, and how many since this door started (DGO-3863)
                   ...(modeOffLast ? { mode_mismatch: { ...modeOffLast, count: modeOffCount } } : {}),
+                  // the dialog that stands over the app (DGO-4341): its names, since when, and when a call last met it
+                  ...(dialog ? { dialog } : {}),
                   // the hand (DGO-3303): typing now, calls not yet answered, and those waiting for the hand
                   hand: { driving, in_flight: inFlight.size, waiting: handWaiters.length },
                   // sessions in a window of their own (DGO-3303): how many, the most, the room's cap
@@ -3380,9 +3442,11 @@ async function route(req, res, url) {
       : tooOld
       ? { code: "signin-stale", error: `${tooOld.how}; the app refused ${tooOld.session} on it at ${tooOld.blocked_at}: no ` +
                                        "conversation is started on it" }
-      : { code: "account-refused", refused: refused.code,
+      : refused
+      ? { code: "account-refused", refused: refused.code,
           error: `Anthropic refused the app's signed-in account a token (${refused.code}, ${refused.at} in the app's log): ` +
-                 `no conversation can start — ${refusalHint(refused.code)}` });
+                 `no conversation can start — ${refusalHint(refused.code)}` }
+      : { code: "dialog", error: errorOf(dialog) });
     return out;
   }
   // SPAN_SOURCE_BINA_CLAUDE (app.json) — outside the token gate and read-only, as azaria's lane is: an
@@ -3743,6 +3807,12 @@ function main() {
   if (pool) setInterval(() => { poolRound().catch(() => {}); }, Math.max(200, Number(process.env.BINA_CLAUDE_POOL_ROUND_MS ?? 60000) || 60000)).unref();
   // sessions' own windows (DGO-3303): opened for the hot ones, closed for the idle ones, in the room there is
   if (WINDOWS_MOST) setInterval(() => { windowRound().catch(() => {}); }, Math.max(200, Number(process.env.BINA_CLAUDE_WINDOW_ROUND_MS ?? 30000) || 30000)).unref();
+  // the DGO's model and level read with nobody asking too: Claude's own settings hold the level for what this door does
+  // not open (settings-effort.mjs), and a change of it in Azaria must reach them with no session started here (DGO-3976)
+  if (OFFICE_MODEL_URL && OFFICE_MODEL_URL !== "off") {
+    const read = () => { officeModel().catch((e) => console.error(`[bina-claude] the DGO's settings: ${e.message}`)); };
+    read(); setInterval(read, OFFICE_MODEL_EVERY_MS).unref();
+  }
   setTimeout(askDead, 5000).unref();               // the dead live files, and whether the hand-off has its session
   setInterval(askDead, 60 * 1000).unref();
   // what the transcripts spent, for a session's share of the plan (DGO-3630)
@@ -3774,7 +3844,9 @@ function main() {
   // and this one also spoke on a fresh office that was never signed in (the release that took both lines,
   // DGO-969). Its pure step (alarmStep) stays, tested by test_signout.mjs.
 
-  http.createServer(async (req, res) => {
+  // a kept connection lives 65 s, not node's 5: a caller that asks every few seconds sent its next request into one this
+  // door was just closing — «fetch failed», ECONNRESET, on a machine at a load of 100 (DGO-3360)
+  http.createServer({ keepAliveTimeout: 65000 }, async (req, res) => {
     const url = new URL(req.url, "http://adapter");
     try {
       const out = await route(req, res, url);

@@ -139,6 +139,14 @@ func appTiles(aid string, doc *yamlish.Map, framed map[string]string, env *doten
 		if get(m, "clipboard") == "read" {
 			e.Set("clipboard", "read")
 		}
+		// the phone home's folder its tile stands in (`folder`, a name — DGO-4636), as reconcile.py
+		if f := get(m, "folder"); truthy(f) {
+			e.Set("folder", pyval.Str(f))
+		}
+		// the business's own app: its tile stands on the phone's home itself (`home: true`), as reconcile.py
+		if get(m, "home") == true {
+			e.Set("home", true)
+		}
 		if fr, ok := get(m, "frame").(*yamlish.Map); ok {
 			e.Set("frame", fr)
 		}
@@ -201,6 +209,9 @@ func renderRegistries(repo, gen string, cat *Catalog, order []string, served []r
 		doc = st.Doc
 	}
 	if err := write(filepath.Join(reg, "locale.json"), yamlish.IndentJSON(localeDoc(doc))+"\n"); err != nil {
+		return err
+	}
+	if err := writeOfficeMark(repo, reg); err != nil {
 		return err
 	}
 

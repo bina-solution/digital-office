@@ -23,7 +23,7 @@ Every app of this release, from its own manifest (`app.json` — its title and w
 | [`redis`](../platform-base/redis/) | Redis | Cache, queues and locks |
 | [`security`](../platform-base/security/) | Security | Who reaches the DGO and what it calls — address maps, inbound and outbound, a built-in fail2ban, the router, the machine and the herd |
 | [`traefik`](../platform-base/traefik/) | Traefik | The edge router — routing, TLS and forward-auth |
-| [`updates`](../platform-base/updates/) | Updates | The one app of every update: which version runs here, what the public repository offers, and what each version changes, app by app |
+| [`updates`](../platform-base/updates/) | Updates | The one app of every update: which version runs here, what the public repository offers, what each version changes, the choice, the history and the settings |
 
 ## The apps — each office chooses (`apps/`)
 
@@ -38,6 +38,7 @@ Every app of this release, from its own manifest (`app.json` — its title and w
 | [`attendance`](attendance/) | Attendance | The DGO's time clock — work hours per person, by project: start/stop timer, day journal, month calendar, reports, and a paid/unpaid mark on every entry |
 | [`azaria`](azaria/) | Azaria | The DGO's agent — a Hebrew-native DeepSeek Harness that follows and acts across every app |
 | [`azaria-group`](azaria-group/) | Azaria chat | The DGO's group on Telegram (WhatsApp next): see it, keep Azaria in it answering, manage who may speak and the door's requests, and scheduled reports — the same app in every DGO |
+| [`azaria-instant`](azaria-instant/) | Azaria Instant | One sentence and Azaria is already doing it: a song, a message, a reminder, a way. All of it understood on this machine, in milliseconds, on a quarter of it at most |
 | [`bina-claude`](bina-claude/) | Claude Desktop | The official Claude Desktop app inside the DGO, with ONE sign-in per instance — its screen in the console, and the CLI, the API and the flow on that same sign-in. Another instance is another Claude account |
 | [`browser42`](browser42/) | Browser42 | Shared stealth browser for automation and QA, with a shared clipboard and a live view |
 | [`calculator`](calculator/) | Calculator | The DGO's small calculator — born from a request, not from an installation |
@@ -54,6 +55,7 @@ Every app of this release, from its own manifest (`app.json` — its title and w
 | [`cura`](cura/) | UltiMaker Cura | UltiMaker Cura in the browser: slicing models into layers, the printer's profile, and a print-ready G-code file |
 | [`dashboard`](dashboard/) | Control centre | Every computer of every DGO with its dot, and the work under way |
 | [`design`](design/) | Design | A project for every product and app: its live screens on one canvas, any part changed by hand or by Azaria, and then built in the product |
+| [`dgo-browser`](dgo-browser/) | DGO Browser | The DGO's browser, reaching you as a real page and not as a picture of a screen: text that is sharp, scrolls and copies like any site, laid out for your phone, and asleep when nobody looks |
 | [`dgo-cloud`](dgo-cloud/) | Bina Net | A client's account with Bina: a private area, 10 Zooz a week, model keys with budgets, and a DGO in the cloud paid monthly — and the management of every client and server |
 | [`dgo-extend`](dgo-extend/) | DGO Extend | Create, link and run further DGO instances from here — a DGO is a declaration, a link is a one-way trust, and an app placed on another DGO appears here as one more connection of the same capability |
 | [`digital-assets`](digital-assets/) | Identity | The one place the business is defined — name, legal details, contact details, marks, colours, texts, content and media — and the whole DGO reads it from here: documents, websites, networks and products |
@@ -86,6 +88,7 @@ Every app of this release, from its own manifest (`app.json` — its title and w
 | [`meet`](meet/) | Video meetings | The DGO's video meetings — Jitsi Meet in Hebrew, from a browser or a phone; hosts sign in with the DGO's account, guests join by link |
 | [`meet-telegram`](meet-telegram/) | Meetings from the group | The Telegram meeting provider — a recording sent to the DGO's group and said to be a meeting enters the DGO's meetings: the transcript, the timeline and the work item, and the bot answers in the group with the link |
 | [`meet-zoom`](meet-zoom/) | Zoom | The Zoom meeting provider — every recorded Zoom meeting of the account enters the DGO's own meetings: the recording, the transcript and the work item, as any other meeting |
+| [`music`](music/) | Music | The DGO's music: a description becomes an original instrumental piece, for a reel or a film, on this computer |
 | [`my-docs`](my-docs/) | Documents | Business document ledger — invoices and documents |
 | [`n8n`](n8n/) | Automations | The automation engine — schedules, triggers, workflows |
 | [`newsflow`](newsflow/) | NewsFlow | Every news item that matters to BINA Solutions — collected through the DGO's browser, organised by category, in one place |
@@ -105,6 +108,8 @@ Every app of this release, from its own manifest (`app.json` — its title and w
 | [`search`](search/) | Search | One search over everything the DGO's apps give it: files, documents, tasks, meetings, calendar, entities and automations — each person sees only what they may |
 | [`signal`](signal/) | Signal | Signal Desktop, the official client, inside the DGO: its screen in the console, linked to the owner's phone. No API: Signal has no official headless side. |
 | [`sites`](sites/) | Sites | The business's websites end to end — and the DGO serves them itself at a public path: uptime, visits, security, SEO, beauty and content taken from digital assets |
+| [`skycity`](skycity/) | Sky City | The DGO as a world you walk through: Azaria at the reception, a desk for every conversation that works now, a hall for all that ended, and a city in the clouds above Tel Aviv |
+| [`skycity-net`](skycity-net/) | Sky City network | The street every Sky City shares: who stands on Cloud Boulevard, at which number, and what is seen of them from outside. One DGO holds it for all |
 | [`slack`](slack/) | Slack | Slack's own Linux client inside the DGO: its screen in the console, and the CLI and the API on the owner's account (chat.v1). |
 | [`sms-019`](sms-019/) | 019sms | The personal area of the provider 019 — SMS to one, several or on schedule, balances, reports, contact lists, the blacklist and WhatsApp; the key comes from «Connections» |
 | [`social-list`](social-list/) | Social networks | Every social network the business is on behind one API — profile, posts, comments and reactions, through the DGO's browser (browser42) or the network's own API |
@@ -114,5 +119,6 @@ Every app of this release, from its own manifest (`app.json` — its title and w
 | [`telegram-desktop`](telegram-desktop/) | Telegram Desktop | Telegram Desktop, the official client, inside the DGO: its screen in the console, with the owner's account. What agents and automations call is the DGO's «telegram» app — the accounts, the bots, the chats and the stream. |
 | [`telegram-tv`](telegram-tv/) | Telegram TV | The film library hiding inside Telegram channels — a row per chat, a card per film, a player that streams straight from Telegram |
 | [`terminal`](terminal/) | Terminal | A command line on any machine in the DGO — pick a machine and work on it. Also opened from any row of the computers screen. |
+| [`vision`](vision/) | Vision | The DGO's eyes: the text of documents and pictures in Hebrew and English, on this computer, and questions about what was read — every other app of the DGO reads documents through it |
 | [`voice`](voice/) | Voice | The DGO's voice: text becomes Hebrew and English speech on this computer, sentence by sentence, so playback starts after the first one — every other app of the DGO speaks through it |
 | [`web-search`](web-search/) | Web search | The DGO's web search, one door every agent asks: open-source SearXNG with no key and no account, asking several engines at once and answering within a second — and when every engine refuses, saying which and why |

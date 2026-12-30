@@ -277,7 +277,7 @@ func TestMailable(t *testing.T) {
 	for addr, want := range map[string]bool{
 		at("owner", "bina-solutions.co.il"): true, at("a", "gmail.com"): true, at("no-reply", "staging.digital-office.co.il"): true,
 		"owner@localhost": false, "agent@office.local": false, "ci@example.com": false, "x@y.test": false,
-		"no-reply@": false, "": false, "a person77@example.com": false, "x@host": false, "a@b.invalid": false,
+		"no-reply@": false, "": false, "a person142@example.com": false, "x@host": false, "a@b.invalid": false,
 	} {
 		if got := mailable(addr); got != want {
 			t.Errorf("mailable(%q) = %v, want %v", addr, got, want)

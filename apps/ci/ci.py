@@ -15,7 +15,7 @@ of it runs, what each run cost, and how much of that time was spent on nothing.
     ci.py waste [--days N] [--json]   the minutes spent on nothing, each kind measured on its own (see waste())
     ci.py recent [--n N] [--json]     the last runs that ran, each with its jobs, as the screen draws them
     ci.py report [--json]             data/ci/report.json, everything the screen draws (pull writes it too) — the
-                                      screen's container reads only this file
+                                      screen reads only this file
 
 READ, NEVER DECIDED HERE. Every list is read from the thing that holds it, never written down a second time: the gates
 from scripts/refactor/run-gates.py (discover_all, unwired_gates, table_numbers) and scripts/ci/gates.sh --list, G72's
@@ -31,11 +31,13 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import http.client
 import importlib.util
 import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -241,14 +243,88 @@ def git_app() -> tuple[str, str, str]:
                 if ip:
                     api = f"http://{ip[0]}:{m.group(1).rsplit(':', 1)[1]}"
             return api, m.group(2), f"{m.group(3)}/{m.group(4)}"
-    raise SystemExit("ci: no GitHub remote through the git app in this checkout (github or origin) — nothing to read")
+    # …or, where no remote goes through a git app of this office (the Dell's origin is GitHub itself), the door the office
+    # FOLLOWS through: a linked office's git app, as DGO_FOLLOW_VIA declares it (DGO-4320 — `dgo ci pull` read nothing
+    # on the office whose runner runs the proof, while `dgo follow status` fetched «via: the git app of hp-laptop, …»)
+    # — the first that ANSWERS, in order, as follow.sh takes it: a published door whose office is down is passed over
+    tried = []
+    for office, api, account, repo, path in via_doors():
+        why = door_answers(api + path)
+        if not why:
+            return api, account, repo
+        tried.append(f"{office}: {why}")
+    raise SystemExit("ci: no git app to read runs through — no remote in the git app's form (github or origin), and no "
+                     "linked office of DGO_FOLLOW_VIA whose git app the link publishes and answers"
+                     + (f" ({'; '.join(tried)})" if tried else "") + " — nothing to read")
+
+
+#: a DGO_FOLLOW_VIA entry's path, the git app's own form: /git/gh/<account>/<owner>/<repo>[.git]
+VIA_PATH = re.compile(r"^/git/gh/([^/\s]+)/([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
+
+
+def via_doors():
+    """(office, api, account, owner/repo, path) for each linked office DGO_FOLLOW_VIA names, in its order — yielded one
+    at a time, so the link is asked about an office only once the one before it did not answer — the door
+    scripts/follow.sh fetches through (resolve_src): the list split on spaces and commas as follow.sh splits it
+    (`macbook,vps1`), the port the link publishes for that office's git-accounts app, and the entry's own path or
+    DGO_FOLLOW_VIA_PATH. An office the link does not publish is left out, as follow.sh leaves it. `here`, this office's
+    own git app, is left out too: this reads a linked office's door only (DGO-4320)."""
+    via = os.environ.get("DGO_FOLLOW_VIA") or _env("DGO_FOLLOW_VIA")
+    shared = os.environ.get("DGO_FOLLOW_VIA_PATH") or _env("DGO_FOLLOW_VIA_PATH")
+    for entry in via.replace(",", " ").split():
+        office, _, path = entry.partition(":")
+        path = path if path.startswith("/") else shared
+        m = VIA_PATH.match(path)
+        if not office or office == "here" or not m:
+            continue
+        port = link_port(office)
+        if port:
+            yield office, f"http://git-accounts.{office}:{port}", m.group(1), f"{m.group(2)}/{m.group(3)}", path
+
+
+def door_answers(url: str, timeout: int = 20) -> str:
+    """'' when the git app at `url` (its proxy path for the repository) answers what `git ls-remote` asks first —
+    follow.sh's probe of a door before it fetches; else what it said, short."""
+    req = urllib.request.Request(url.rstrip("/") + "/info/refs?service=git-upload-pack", headers={"User-Agent": "dgo-ci"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return "" if r.status == 200 else f"HTTP {r.status}"
+    except urllib.error.HTTPError as e:
+        return f"HTTP {e.code}"
+    except (OSError, ValueError, http.client.HTTPException) as e:     # a reply that is no HTTP: no answer either
+        return f"{type(e).__name__}: {str(e)[:80]}"
+
+
+def link_port(office: str) -> int | None:
+    """The port the link publishes for `office`'s git-accounts app — what `dgo remote` itself calls, as follow.sh asks
+    it (registry.link_port, else the app's own port); None when the link does not publish it."""
+    # the compiled registry holds the same port, and the app's own container has it and no `dgo` that can run (DGO-3855)
+    kept = os.environ.get("DGO_CI_REGISTRY")
+    if kept:
+        d = _read(pathlib.Path(kept) / f"remote.{office}.git-accounts.json", {})
+        return int(d.get("link_port") or 0) or None if isinstance(d, dict) else None
+    dgo = REPO / "dgo" if (REPO / "dgo").is_file() else REPO / "bb"
+    try:
+        r = subprocess.run([str(dgo), "remote", office, "git-accounts", "--json"], capture_output=True, text=True,
+                           timeout=60)
+        d = json.loads(r.stdout)
+        return int((d.get("registry") or {}).get("link_port") or d["app"]["port"])
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _env(key: str) -> str:
+    """A value of the checkout's .env as the shell reads it: its quotes removed and a comment after it dropped — the
+    Dell's `DGO_FOLLOW_VIA="hp-laptop:/git/gh/… macbook"  # the HP first, …` (DGO-4320); a line shlex cannot read is
+    taken as before."""
     try:
         for line in (REPO / ".env").read_text(encoding="utf-8", errors="replace").splitlines():
             if line.startswith(f"{key}="):
-                return line.split("=", 1)[1].strip().strip('"')
+                raw = line.split("=", 1)[1].strip()
+                try:
+                    return " ".join(shlex.split(raw, comments=True))
+                except ValueError:
+                    return raw.strip('"')
     except OSError:
         pass
     return ""
@@ -262,6 +338,10 @@ class GitAppError(RuntimeError):
     def __init__(self, text: str, code: int = 0, provider: bool = False):
         super().__init__(text)
         self.code, self.provider = code, provider
+
+
+PAGE = 100                      # the runs one question asks for
+WHOLE_HOURS = 24                # every workflow is read by itself at least this often
 
 
 def call(api: str, op: str, body: dict, timeout: int = 90):
@@ -307,7 +387,30 @@ def _read(path: pathlib.Path, default):
         return default
 
 
-def pull(limit: int) -> int:
+def newest_runs(api: str, account: str, repo: str, limit: int, runs: dict, last: dict) -> list | None:
+    """The repository's newest runs in one question, when they are all that moved since the last pull; None when a page
+    per workflow is owed: once in WHOLE_HOURS (an old run asked again keeps its old place in the list, far behind this
+    page), when the page does not reach the last pull, or when a run kept unfinished since the last whole reading is not on it."""
+    whole, at = ts(last.get("whole_at")), ts(last.get("at"))
+    if not runs or not whole or not at or (now() - whole).total_seconds() > WHOLE_HOURS * 3600:
+        return None
+    try:
+        got = call(api, "listRuns", {"account": account, "repo": repo, "limit": limit})
+    except Exception as e:                                        # noqa: BLE001 — said, and each workflow asked instead
+        print(f"  the whole repository: not read ({e})", file=sys.stderr)
+        return None
+    rs = (got.get("runs", got) if isinstance(got, dict) else got) or []
+    here = {str(r.get("id")) for r in rs}
+    made = [t for t in (ts(r.get("created_at")) for r in rs) if t]
+    day = whole - dt.timedelta(hours=WHOLE_HOURS)                 # GitHub itself ends a run that waited a day
+    gone = [i for i, r in runs.items() if r.get("status") != "completed" and i not in here
+            and (ts(r.get("started_at") or r.get("created_at")) or day) > day]     # asked again, it starts anew
+    if not made or min(made) > at or gone:
+        return None
+    return rs
+
+
+def pull(limit: int, whole: bool = False) -> int:
     # asked before the first call to GitHub, not found at the first write after all of them: the screen's compose binds
     # data/ci, and a daemon that comes up before any pull creates the folder as ITS user (root) — this user cannot write
     try:
@@ -322,17 +425,45 @@ def pull(limit: int) -> int:
     api, account, repo = git_app()
     runs = _read(DATA / "runs.json", {})
     jobs = _read(DATA / "jobs.json", {})
-    for w in workflows():
+    last = _read(DATA / "pulled.json", {})
+    # one page of the whole repository when it reaches the last pull (2 s), else a page per workflow (22 of them were 80 s
+    # of the hour's 150 on a busy HP, and the hour cut the pull before the screen's file was written — DGO-3855)
+    missed, read, began = False, 0, now().isoformat(timespec="seconds")
+    newest = None if whole else newest_runs(api, account, repo, limit, runs, last)
+    for r in newest or []:
+        runs[str(r.get("id"))] = r
+    if newest is not None:
+        print(f"  the whole repository: {len(newest)} runs, back past the last pull", flush=True)
+    wfs, unread = workflows() if newest is None else [], []
+    for w in wfs:
         try:
             got = call(api, "listRuns", {"account": account, "repo": repo, "workflow": w["file"], "limit": limit})
         except Exception as e:                                    # noqa: BLE001 — said, and the next workflow read
+            # GitHub's own 404: a workflow file of this checkout it does not know yet. That is an answer, not a page owed —
+            # unless nothing at all was read, where a 404 is a token with no access
+            unknown = isinstance(e, GitAppError) and e.code == 404 and e.provider
+            missed = missed or not unknown
             print(f"  {w['file']}: not read ({e})", file=sys.stderr)
+            unread.append(w["file"])
             continue
         rs = got.get("runs", got) if isinstance(got, dict) else got
+        read += 1
         for r in rs or []:
             runs[str(r.get("id"))] = r
         print(f"  {w['file']}: {len(rs or [])} runs", flush=True)
+    if wfs and len(unread) == len(wfs):
+        # nothing was read now: no «runs kept» line and no fresh pulled.json, which the screen and the reports show as
+        # the history's age — what data/ci holds is an earlier pull's (DGO-4322)
+        before = _read(DATA / "pulled.json", {}).get("at")
+        print(f"ci: no workflow's runs were read through {api} (all {len(wfs)} refused, each said above) — nothing was "
+              f"pulled now; data/ci keeps " + (f"the pull of {before}" if before else "no pull yet"), file=sys.stderr)
+        return 2
     _write(DATA / "runs.json", runs)
+    # kept with the list, before the jobs, the logs and the report: a pull cut after it goes on from here, and never reads
+    # every workflow again each hour. A workflow that was not read, or a short page, leaves the next pull to read them all
+    whole_at = last.get("whole_at") if newest is not None else \
+        None if missed or not read or limit < PAGE else began
+    _write(DATA / "pulled.json", {**last, "at": began, "runs": len(runs), "repo": repo, "whole_at": whole_at})
     n = 0
     for rid, r in sorted(runs.items(), key=lambda kv: kv[1].get("created_at") or "", reverse=True):
         done = r.get("status") == "completed"
@@ -354,10 +485,13 @@ def pull(limit: int) -> int:
             _write(DATA / "jobs.json", jobs)
     _write(DATA / "jobs.json", jobs)
     logs = pull_gate_logs(api, account, repo, runs, jobs)
-    _write(DATA / "pulled.json", {"at": now().isoformat(timespec="seconds"), "runs": len(runs), "jobs_read": n,
-                                  "gate_logs_read": logs, "repo": repo})
+    _write(DATA / "pulled.json", {"at": began, "runs": len(runs), "jobs_read": n,
+                                  "gate_logs_read": logs, "repo": repo, "whole_at": whole_at,
+                                  "unread": unread})              # its age is not theirs: the workflows NOT read now
     print(f"ci: {len(runs)} runs kept, the jobs of {n} and the gate lines of {logs} jobs read now — "
-          f"{DATA.relative_to(REPO) if DATA.is_relative_to(REPO) else DATA}")
+          f"{DATA.relative_to(REPO) if DATA.is_relative_to(REPO) else DATA}"
+          + (f"; {len(unread)} of {len(wfs)} workflows NOT read now: {', '.join(unread)}" if unread else ""))
+    fetch_commits(api, account, repo)
     write_report()
     return 0
 
@@ -411,8 +545,8 @@ def report(days: float = 7, n: int = 40) -> dict:
 
 
 def write_report() -> pathlib.Path | None:
-    """data/ci/report.json — what the screen's container reads, and the only thing it reads (it has no git and no
-    checkout: the engine measures here, on the host, after each pull). None when there is no history to report."""
+    """data/ci/report.json — the one file the screen draws the history from, written after each pull (feed.py's, in the
+    app's container, or a `./dgo ci pull` by hand). None when there is no history to report."""
     try:
         rep = report()
     except SystemExit:
@@ -694,6 +828,37 @@ def recent(n: int, workflow: str = "") -> dict:
     return {"runs": out, "pulled": _read(DATA / "pulled.json", {})}
 
 
+def fetch_commits(api: str, account: str, repo: str, days: float = 7) -> int:
+    """The commits of the last runs that this checkout lacks, read through the same git app into an object store of our
+    own (GIT_OBJECT_DIRECTORY, the app's container; the checkout's is behind it, read-only): the app may run on an
+    office whose checkout never saw another office's branch, and a run on a commit it lacks is not judged — 55 of a
+    week's on the Dell (DGO-3855). Without a store of our own nothing is fetched: a checkout is never written here.
+    → how many are still missing."""
+    if not os.environ.get("GIT_OBJECT_DIRECTORY"):
+        return 0
+    pathlib.Path(os.environ["GIT_OBJECT_DIRECTORY"]).mkdir(parents=True, exist_ok=True)
+
+    def missing() -> list[str]:
+        return sorted(s for s in {r.get("head_sha") or "" for r in history(days)[0]} if s and not tree_of(s, {}))
+
+    def fetch(shas: list[str], timeout: int) -> bool:
+        try:
+            return subprocess.run(["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "-q", "--no-tags",
+                                   "--no-write-fetch-head", f"{api.rstrip('/')}/git/gh/{account}/{repo}.git", *shas],
+                                  cwd=REPO, capture_output=True, timeout=timeout).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    want = missing()
+    if want and not fetch(want, 300):
+        for s in want[:10]:                                       # one that GitHub no longer has refuses them all
+            fetch([s], 60)
+    left = missing() if want else []
+    if want:
+        print(f"ci: {len(want) - len(left)} commits this checkout lacked were read"
+              + (f", {len(left)} are not to be had" if left else ""))
+    return len(left)
+
+
 def tree_of(sha: str, cache: dict) -> str:
     """The commit's tree, or '' when this checkout does not hold the commit (then nothing is said of it)."""
     if sha not in cache:
@@ -896,7 +1061,8 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("inventory")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("pull")
-    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--limit", type=int, default=PAGE)
+    s.add_argument("--whole", action="store_true")
     for name in ("runs", "waste", "gates"):
         s = sub.add_parser(name)
         s.add_argument("--days", type=float, default=7)
@@ -937,7 +1103,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(inv, ensure_ascii=False, indent=1)) if a.json else say_inventory(inv)
         return 0
     if a.verb == "pull":
-        return pull(a.limit)
+        return pull(a.limit, a.whole)
     report, say = {"runs": (runs_report, say_runs), "waste": (waste, say_waste),
                    "gates": (gates_report, say_gates)}[a.verb]
     try:

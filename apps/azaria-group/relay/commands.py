@@ -518,8 +518,9 @@ def kept_out(r, data: dict):
 
 
 def parse(data: dict):
-    """(verb, argument) for a command of the owner's or of a person the office named (azg-401), or None."""
-    if not data:
+    """(verb, argument) for a command of the owner's or of a person the office named (azg-401), or None. A message he
+    forwarded from someone else commands nothing: its words are the other's (DGO-4353)."""
+    if not data or data.get("forwarded_from"):
         return None
     text = (data.get("text") or "").strip()
     s = route.slash(text, os.environ.get("RELAY_BOT_USERNAME") or "") if route is not None else None
@@ -649,7 +650,7 @@ def routed(data: dict, ctx=None, door=None):
     if route is None or not data:
         return None
     text, bot = data.get("text") or "", os.environ.get("RELAY_BOT_USERNAME") or ""
-    hit = route.parse(text, bot)
+    hit = None if data.get("forwarded_from") else route.parse(text, bot)      # another's «@name» is no choice of his
     if hit is None:
         return replied(data, ctx) or chosen(data, ctx)
     if ctx is not None or route.slash(text, bot):
@@ -874,15 +875,32 @@ class Bot:
     """The bot's own voice: replies in the group, and the marks. The token from the vault, in memory, re-read hourly."""
 
     AGAIN_S = 2.0                            # a reply that never left goes once more after this: one reset is no outage
+    buttons = True                           # `reply` takes rows of buttons (taps.offer asks)
 
     def __init__(self, token_fn):
         self.token_fn, self.tok, self.at = token_fn, "", 0.0
         self.last = threading.local()        # how the last reply of THIS thread failed (unreached)
 
     def token(self) -> str:
-        if not self.tok or time.time() - self.at > 3600:
+        """The bot's token. One held for an hour still answers at once and is read again beside the call: a vault that
+        stands still must not stop a reply the held token can send (DGO-2907, msg 9315)."""
+        if not self.tok:
             self.tok, self.at = self.token_fn(), time.time()
+        elif time.time() - self.at > 3600:
+            self.at = time.time() - 3540                 # tried again in a minute unless this read succeeds
+            try:
+                threading.Thread(target=self._renew, daemon=True, name="bot-token-renew").start()
+            except RuntimeError as e:                    # no thread to be had: the held token still answers
+                log("the bot's token was not read again (%s)" % e)
         return self.tok
+
+    def _renew(self) -> None:
+        try:
+            tok = self.token_fn()
+        except Exception as e:  # noqa: BLE001 — the held one stands
+            log("the bot's token was not read again, the one held stands (%s)" % str(e).replace(self.tok, "***")[:120])
+            return
+        self.tok, self.at = tok, time.time()             # "" too: a bot taken out of the vault stops speaking
 
     def unreached(self) -> bool:
         """Did this thread's last reply surely never reach the group (never_left)? The route then waits for the network
@@ -898,13 +916,17 @@ class Bot:
             except Exception as e:           # noqa: BLE001 — said without the token
                 self.last.unreached = never_left(e)
                 log("msg %s: the reply was not sent (%s)" % (message_id, str(e).replace(self.tok or "\0", "***")[:160]))
+                if more and isinstance(e, urllib.error.HTTPError) and e.code == 401:
+                    self.tok = ""                # replaced since it was read: Telegram took nothing, the vault says the new one
+                    continue
                 if not (more and self.last.unreached) or isinstance(e, urllib.error.HTTPError) \
                         or time.monotonic() - began > 5:
                     return None
                 time.sleep(self.AGAIN_S)
 
-    def reply(self, chat_id, message_id, text: str):
-        """The message id of the reply, or None. Internal addresses are masked first (clean).
+    def reply(self, chat_id, message_id, text: str, keys=None):
+        """The message id of the reply, or None. Internal addresses are masked first (clean). `keys`: the rows of buttons
+        under it (taps.py).
         A ``` block goes out as ONE `pre` entity and a `**line**` bold (say_group.phone_text), the way the
         say-group CLI already sends — the route's answer used to skip it, so the fences arrived literally (msg 4900)."""
         text = clean(text)[:4000]
@@ -918,6 +940,8 @@ class Bot:
                 "reply_parameters": {"message_id": int(message_id), "allow_sending_without_reply": True}}
         if entities:
             body["entities"] = entities
+        if keys:
+            body["reply_markup"] = {"inline_keyboard": keys}
         got = self._send(message_id, body)
         if got is None:
             return None

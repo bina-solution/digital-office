@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import qa  # noqa: E402  (its read/write alone: QA_DATA names /data in the container)
+import qa  # noqa: E402  (its read, write and leave alone: QA_DATA names /data in the container)
 
 DATA = qa.DATA
 PORT = int(os.environ.get("QA_PORT") or "8966")
@@ -51,41 +51,22 @@ def frame_ancestors() -> str:
     return "frame-ancestors " + " ".join(out)
 
 
-FRESH_S = 120
-
-
-def age(path) -> float:
-    try:
-        return time.time() - path.stat().st_mtime
-    except OSError:
-        return float("inf")
-
-
 def state() -> dict:
-    """The engine's report with the results that came after it laid over: a run is seen as it goes."""
-    doc = qa.read(DATA / "report.json", {})
-    results, shots = qa.read(DATA / "results.json", {}), qa.read(DATA / "screens.json", {})
-    total = {"ok": 0, "bad": 0, "none": 0, "new": 0, "due": 0, "moved": 0}
+    """What the engine keeps (qa.kept: its last count, with the results that came after it), each screen with its
+    pictures, and the run going on now."""
+    doc, shots = qa.kept(), qa.read(DATA / "screens.json", {})
+    doc["total"]["moved"] = 0
     for app in doc.get("apps") or []:
         for c in app["checks"]:
-            r = results.get(c["id"])
-            if r and r.get("at") and r["at"] != c.get("at"):
-                c.update(v=r["v"], s=r["s"], at=r["at"], said=r["said"], h=r["h"], due=False, old=False)
-            total[c["v"]] += 1
-            total["due"] += bool(c.get("due"))
             if c["id"] in shots and "tile" in c:
                 one = shots[c["id"]]
                 c["shot"] = {**{k: one.get(k) for k in ("at", "phone", "desktop")}, "when": one.get("when") or {},
                              "raw": bool(one.get("raw")) and c["v"] == "bad" and "raw value" in c["said"]}
-                c["moved"] = c["v"] == "ok" and any((one.get("over") or {}).values())
-                total["moved"] += c["moved"]
-    running = qa.read(DATA / "run.json", {}) or None
-    if not running and age(DATA / "report.json") > FRESH_S and not (DATA / "ask" / "measure.json").exists():
-        qa.write(DATA / "ask" / "measure.json", {"measure": True})      # somebody looks: the runner counts again
+                c["moved"] = c["v"] == "ok" and c["moved"]
+                doc["total"]["moved"] += c["moved"]
     asked = len([f for f in (DATA / "ask").glob("*.json") if f.name != "measure.json"])
     auto = qa.read(DATA / "auto.json", {})
-    return {**doc, "total": total, "run": running, "asked": asked,
-            "last": max((r.get("at") or "" for r in results.values()), default=""),
+    return {**doc, "run": qa.read(DATA / "run.json", {}) or None, "asked": asked,
             "auto": {k: bool(auto.get(k)) for k in ("each", "night")}}
 
 
@@ -188,9 +169,8 @@ class Door(BaseHTTPRequestHandler):
             what, which = str(q.get("what") or ""), str(q.get("which") or "")
             if bool(what) == bool(which) or (what and not NAME.fullmatch(what)) or which not in ("", "changed", "screens", "all"):
                 return self.answer(400, "run", error="לא נאמר מה לבדוק")
-            if len(list((DATA / "ask").glob("*.json"))) >= 20:
+            if not qa.leave(what, which):
                 return self.answer(429, "run", error="כבר מחכות יותר מדי בדיקות")
-            qa.write(DATA / "ask" / f"{time.time_ns()}.json", {"what": what, "which": which, "name": what or which})
             return self.answer(202, "run")
         return self.answer(404, "", error="אין כאן דבר כזה")
 

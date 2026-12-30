@@ -30,7 +30,8 @@ open, an agent working with a person's session counts as that person. `/api/usag
 clock. **Ready to enforce** (v040-109): `/api/access` `readiness` — 48 hours of observing since the first list was
 written (or since observe was set again), forward-auth said it loaded the list in observe mode (its `access: mode
 observe` line — zero refusals from a gate that never ran mean nothing), and no person the gate would have refused in
-them: an address it said «would refuse» that signed in within 48 hours (`would:<ip>` → `would_people`).
+the last 48: an address it said «would refuse» that signed in within 48 hours (`would:<ip>` → `would_people`), a person
+counted once. The hours are those the gate ran with no gap: one that was silent for 30 minutes starts them anew.
 **Codes are not stored** (v040-108): the edge's paths and referers are kept with their one-time codes and tokens
 blacked out (`netparse.redact_path`: `dgo_code`, `code`, `state`, `token`… and `/s/<token>`, `/file/d/<id>`,
 `/share/<id>`), so `hit.path` and the address detail no longer hold a link that opens something; counts unchanged.

@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -276,10 +277,11 @@ password = need("PLANE_OWNER_PASSWORD")
 # it has to see the address that will be acted for.
 #
 # `person5@example.com` there is nobody: scripts/ci-env.sh wrote it for every local office until DGO-4552, and the credential
-# plane keeps the line its container was made with — the hook's own address must not lose to it.
+# plane keeps the line its container was made with — the hook's own address must not lose to it. In the public release it
+# is the export's stand-in, under any number (hooks/onboard).
 _declared = declared_values()
 declared_email = str(_declared.get("PLANE_OWNER_EMAIL") or "").strip().lower()
-if declared_email and declared_email != "person5@example.com":
+if declared_email and not re.fullmatch(r"ci@local\.dev|person[0-9]+@example\.com", declared_email):
     if declared_email != email:
         log(f"the credential plane names {declared_email} as the owner — using it")
         email = declared_email

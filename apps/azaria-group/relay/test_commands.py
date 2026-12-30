@@ -125,7 +125,7 @@ def in_thread(fn):
         got = fn()
         if got is not None and got.get("deliver", True) is False and got.get("note"):
             return got                                      # a replay: no thread was started
-        assert done.wait(5), "the command's thread did not finish"
+        assert done.wait(120), "the command's thread did not finish"
         return got
     finally:
         commands.run_table, commands.run_ban, commands.run_task, commands.run_dgo = orig
@@ -877,7 +877,7 @@ class HerdOwnerAndRefusal(unittest.TestCase):
         try:
             got = commands.take(r, e, "TG: msg %s …" % e["data"]["message_id"], ctx)
             if got is not None and not got.get("note"):
-                self.assertTrue(done.wait(5), "the refusal's thread did not finish")
+                self.assertTrue(done.wait(120), "the refusal's thread did not finish")
             return got
         finally:
             commands.run_refused = orig

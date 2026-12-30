@@ -30,6 +30,53 @@ export function spendIn(events, since, until, { fold, initial, view }, settings,
   return { usd: Math.max(0, upTo(until) - upTo(since)) }
 }
 
+/** The day a time falls on, where the DGO is («2026-12-28»). A quarter of an hour is one answer: no zone turns a day
+ *  inside one, and a conversation has tens of thousands of events. */
+export function dayIn(zone) {
+  const said = new Map(), words = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' })
+  return (time) => {
+    const quarter = Math.floor(time / 900000)
+    if (!said.has(quarter)) said.set(quarter, words.format(quarter * 900000))
+    return said.get(quarter)
+  }
+}
+
+/** The same spend, and where it went: {usd, days: {<day>: usd}, models: {<the meter's own name of a price row>: usd},
+ *  unpriced: [<model>]}. One pass in the order of time: the price of the life so far is read each time the day turns,
+ *  and a day is what was added to it — so the days, like the windows, add up to the whole. */
+export function spendBy(events, since, until, { fold, initial, view }, settings, book, dayOf) {
+  const priced = (state) => {
+    const each = {}
+    for (const key of Object.keys(state.windows)) {
+      const row = key.slice(0, key.lastIndexOf('|'))
+      each[row] = (each[row] || 0) + view({ ...state, windows: { [key]: state.windows[key] } }, settings, book).usd
+    }
+    return each
+  }
+  const sum = (o) => Object.values(o).reduce((s, x) => s + x, 0)
+  const timed = events.filter((e) => typeof e?.time === 'number' && e.time < until).sort((x, y) => x.time - y.time)
+  let state = initial(), day = null, last = {}, first = null
+  const days = {}
+  const turn = (next) => {
+    const now = priced(state)
+    if (day !== null) { const spent = sum(now) - sum(last); if (spent > 0) days[day] = (days[day] || 0) + spent }
+    last = now
+    day = next
+  }
+  for (const e of timed) {
+    if (e.time >= since) {
+      const d = dayOf(e.time)
+      if (d !== day) { turn(d); first = first || last }
+    }
+    state = fold(state, e)
+  }
+  if (first === null) return { usd: 0, days, models: {}, unpriced: [] }
+  turn(null)
+  const models = {}
+  for (const row of Object.keys(last)) { const spent = last[row] - (first[row] || 0); if (spent > 0) models[row] = spent }
+  return { usd: Math.max(0, sum(last) - sum(first)), days, models, unpriced: view(state, settings, book).unpriced || [] }
+}
+
 /** The conversation's own title, the last one it was given. */
 export function titleOf(events) {
   let title = ''
@@ -56,11 +103,12 @@ function eventsOf(file) {
 }
 
 export function args(argv) {
-  const a = { since: NaN, until: Infinity, top: 12, json: false }
+  const a = { since: NaN, until: Infinity, top: 12, json: false, zone: process.env.TZ || 'Asia/Jerusalem' }
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]
     if (k === '--since') a.since = Date.parse(argv[++i])
     else if (k === '--until') a.until = Date.parse(argv[++i])
+    else if (k === '--zone') a.zone = argv[++i] || a.zone
     else if (k === '--top') a.top = Number(argv[++i])
     else if (k === '--json') a.json = true
   }
@@ -80,6 +128,8 @@ async function main() {
   try { book = JSON.parse(fs.readFileSync(BOOK, 'utf8')) } catch { book = undefined }
   const rows = []
   const skipped = []
+  const dayOf = dayIn(a.zone), days = {}, models = {}, unpriced = new Set()
+  const add = (to, from) => { for (const [k, usd] of Object.entries(from)) to[k] = (to[k] || 0) + usd }
   for (const project of fs.readdirSync(SESSIONS)) {
     for (const id of fs.readdirSync(path.join(SESSIONS, project))) {
       const file = path.join(SESSIONS, project, id, 'session.v4.jsonl.zstd')
@@ -88,8 +138,10 @@ async function main() {
       if (stat.mtimeMs < a.since) continue               // nothing written since the window opened
       let events
       try { events = eventsOf(file) } catch (e) { skipped.push(id); console.error(`skipped ${id}: ${e.code || e.message}`); continue }
-      const v = spendIn(events, a.since, a.until, meter, settings, book)
+      const v = spendBy(events, a.since, a.until, meter, settings, book, dayOf)
       if (v.usd > 0) rows.push({ id, title: titleOf(events), usd: v.usd })
+      add(days, v.days); add(models, v.models)
+      for (const m of v.unpriced) unpriced.add(m)
     }
   }
   rows.sort((x, y) => y.usd - x.usd)
@@ -97,12 +149,16 @@ async function main() {
   if (a.json) {
     console.log(JSON.stringify({ since: new Date(a.since).toISOString(), until: Number.isFinite(a.until)
       ? new Date(a.until).toISOString() : null, conversations: rows.length, usd: total, skipped,
-      rows: rows.slice(0, a.top) }))
+      currency: settings.currency, rate: settings.rate, days, models, unpriced: [...unpriced], rows: rows.slice(0, a.top) }))
     return
   }
-  console.log(`$${total.toFixed(2)} in ${rows.length} conversation(s), ${new Date(a.since).toISOString()} → `
+  const both = (usd) => `$${usd.toFixed(2)} (${settings.currency}${(usd * settings.rate).toFixed(2)})`
+  console.log(`${both(total)} in ${rows.length} conversation(s), ${new Date(a.since).toISOString()} → `
     + `${Number.isFinite(a.until) ? new Date(a.until).toISOString() : 'now'}`
     + (skipped.length ? ` — ${skipped.length} conversation(s) could not be read (stderr)` : ''))
+  for (const day of Object.keys(days).sort()) console.log(`  ${day}  ${both(days[day])}`)
+  for (const [m, usd] of Object.entries(models).sort((x, y) => y[1] - x[1])) console.log(`  ${both(usd)}  ${m}`)
+  if (unpriced.size) console.log(`  no price of its own, counted at the default row: ${[...unpriced].join(', ')}`)
   for (const r of rows.slice(0, a.top)) console.log(`  $${r.usd.toFixed(2)}  ${(r.title || r.id).slice(0, 80)}  ${r.id}`)
   if (rows.length > a.top) console.log(`  … and ${rows.length - a.top} more`)
 }

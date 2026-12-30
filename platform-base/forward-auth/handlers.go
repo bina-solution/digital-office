@@ -58,6 +58,8 @@ type server struct {
 	doors *doorCodes
 	// enters is the agent's one-time sign-in links (enter.go, DGO-2623); nil: `/enter` is not served.
 	enters *enterCodes
+	// guests is the people a link let in for some hours (guest.go, DGO-4591); nil: `/guest` is not served.
+	guests *guests
 	// codes is signing in with a code mailed to the account's own address (code.go, DGO-2632); nil, or no relay
 	// and sender: `/code` is not served and the sign-in card offers no code.
 	codes *mailCodes
@@ -78,10 +80,11 @@ type server struct {
 // store is the users as they stand now: the file re-read when it changed, or the fixed set a test
 // built.
 func (s *server) store() *userStore {
+	now := time.Now()
 	if s.live != nil {
-		return s.live.get(time.Now())
+		return s.guests.over(s.live.get(now), now)
 	}
-	return s.users
+	return s.guests.over(s.users, now)
 }
 
 // session resolves the caller: THIS service's cookie first, then authentik's, so a browser that was
@@ -197,7 +200,7 @@ func (s *server) gate(w http.ResponseWriter, r *http.Request, admins bool) {
 	for k, v := range identityHeaders(who) {
 		w.Header().Set(k, v)
 	}
-	s.uses.note(who.Name, r.Header.Get("X-Forwarded-Host"), time.Now()) // a minute of use (usage.go)
+	s.uses.note(sess.User.Name, r.Header.Get("X-Forwarded-Host"), time.Now()) // a minute of use (usage.go)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -394,7 +397,7 @@ func (s *server) redeemCode(w http.ResponseWriter, r *http.Request) bool {
 	if nb := s.sign.revokedBefore(name); !nb.IsZero() && minted.Before(nb) {
 		return false
 	}
-	if _, ok := s.store().byName[name]; !ok {
+	if _, ok := s.store().person(name); !ok {
 		return false // removed from the users file since the code was minted
 	}
 	// host-only (no Domain): it is THIS host's cookie, which is the whole point on `.localhost` — but for the host
@@ -639,7 +642,7 @@ func (s *server) onward(w http.ResponseWriter, r *http.Request, rd, st string) b
 	if err != nil {
 		return false
 	}
-	if _, ok := s.deviceAt(r, time.Now()); !ok {
+	if _, ok := s.deviceAt(r, time.Now()); !ok && sess.User.as == nil { // never a guest's browser (guest.go)
 		s.setDevice(w, time.Now()) // signed in before devices existed: marked now (the third reader)
 	}
 	if rd == "" {
@@ -815,6 +818,7 @@ func (s *server) routes() *http.ServeMux {
 	m.HandleFunc("/access/request", s.accessRequest) // «בקש אישור» on the card a stranger's address meets (access.go)
 	m.HandleFunc("/door", s.door)                    // a door code approves this browser as a device (device.go)
 	m.HandleFunc("/enter", s.enter)                  // a sign-in link signs this browser in as the office's agent (enter.go)
+	m.HandleFunc(guestPath, s.guest)                 // one person, one link, a few hours (guest.go, DGO-4591)
 	m.HandleFunc("/code", s.codeHandler)             // a code mailed to the account's own address signs it in (code.go)
 	m.HandleFunc("/logout", s.logout)
 	m.HandleFunc(accountPath, s.account)    // the person's own account (account.go, DGO-2843)
@@ -828,6 +832,7 @@ func (s *server) routes() *http.ServeMux {
 	m.HandleFunc("/bina-wall.svg", serveUI) // the logo wall, at the path THE card asks for on every surface
 	// the same people as JSON, for «חשבונות» only, on the office's network (accounts_api.go, DGO-2632)
 	m.HandleFunc(accountsAPIPath, s.accountsAPI)
+	m.HandleFunc(peopleAPIPath, s.peopleAPI) // the install wizard's accounts step, through the console (people_api.go, DGO-3804)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
 			http.Redirect(w, r, s.external+"/login", http.StatusFound)

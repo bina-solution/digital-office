@@ -209,6 +209,20 @@ test('an OpenRouter model is priced from the routes’ book, at every hour, and 
   }
 })
 
+test('Claude by its own key costs what Claude costs, and a model on the DGO’s own computer costs nothing (DGO-3360)', () => {
+  const book = { anthropic: { 'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } } }
+  const opus = view(foldAll([routed(1, 1, usage(1e6, 1e6), 'anthropic', 'claude-opus-5-5')]), settings, book)
+  assert.equal(Number(opus.usd.toFixed(6)), 24, 'it was shown as $0.75, DeepSeek Flash off-peak')
+  assert.deepEqual(opus.unpriced, [])
+  const local = view(foldAll([routed(1, 1, usage(1e6, 1e6), 'dgo-ollama-examplen', 'qwen3.5:4b')]), settings, book)
+  assert.equal(local.usd, 0)
+  assert.deepEqual(local.unpriced, [])
+  // …and a GLM at home is paid to nobody too, though Z.ai's own GLM has a price
+  const glm = view(foldAll([routed(1, 1, usage(1e6, 1e6), 'dgo-ollama-examplen', 'glm-4.7-flash:latest')]), settings, book)
+  assert.equal(glm.usd, 0)
+  assert.deepEqual(glm.unpriced, [])
+})
+
 test('with no book, an OpenRouter model is priced exactly as before — the fallback row — and named as unpriced', () => {
   const u = usage(1e6, 1e6, 1e6)
   const shown = view(foldAll([routed(1, 1, u, 'openrouter', GLIMMER)]), settings)

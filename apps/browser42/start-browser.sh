@@ -286,7 +286,7 @@ STANDARD_MARK=/tmp/.b42-standard            # handoff.py writes the window ids i
         compacted="${w}"
       fi
     fi
-    fit_browser_windows
+    [ -z "${w}" ] || fit_browser_windows     # asleep there is no window, and this was half of what the loop started (DGO-3837)
     if [ "${converged}" = 0 ] && [ -n "${w}" ]; then
       [ "${first_seen}" -gt 0 ] || first_seen="$(date +%s)"
       [ $(( first_seen - booted )) -le 300 ] || converged=1
@@ -348,7 +348,7 @@ keep websockify run_websockify
 #     rebuild the message names. (The injected <script> tag follows the file: §4b's `stamped` emits
 #     nothing for a module that is not there, so a missing one is one line on stderr, not a 404 in
 #     every viewer.)
-for module in navigation clipboard keyboard; do
+for module in lang navigation clipboard keyboard; do
   src="/usr/local/share/browser42/browser-${module}.js"
   if [ -f "${src}" ]; then
     cp "${src}" "/usr/share/novnc/app/browser42-${module}.js"
@@ -369,6 +369,33 @@ from pathlib import Path
 
 path = Path("/usr/share/novnc/vnc.html")
 html = path.read_text()
+
+# 4b-lang. THE OFFICE'S LANGUAGE (DGO-4763, msg 4658). noVNC speaks the browser's language and ships no Hebrew: a Hebrew
+# office read its 43 English words. Its localization.js asks browser42-lang.js instead (every start, idempotent), its
+# Hebrew stands beside its other languages, and the page names the office's language for a console that adds no meta of
+# its own (a linked office's). A noVNC whose files read otherwise keeps its own way, said in a line: never a lost screen.
+import json
+app = Path("/usr/share/novnc/app")
+loc, words = app / "localization.js", Path("/usr/local/share/browser42/novnc.he.json")
+if (app / "browser42-lang.js").exists() and words.exists() and loc.exists():
+    (app / "locale" / "he.json").write_bytes(words.read_bytes())
+    js, head = loc.read_text(), "    _setupLanguage(supportedLanguages) {\n"
+    if "browser42-lang.js" not in js:
+        if js.count(head) == 1:
+            loc.write_text('import { officeLang } from "./browser42-lang.js";\n' + js.replace(
+                head, head + "        this.language = officeLang();   // browser42: the office's language, never the browser's\n"
+                             "        return;\n"))
+        else:
+            print("[4b] noVNC's localization.js is not as it was read: its words stay in the browser's own language")
+try:
+    lang = json.loads(Path("/registry/locale.json").read_text(encoding="utf-8")).get("active")
+except (OSError, ValueError, AttributeError):
+    lang = None
+html = re.sub(r'    <!-- b42-lang -->.*?<!-- /b42-lang -->\n', '', html)
+meta = f'<meta name="bina-lang" content="{lang}">' if lang in ("he", "en") else ""
+# ...and a Hebrew label with its colon reads from the right inside noVNC's left-to-right panels
+html = html.replace("</head>", f'    <!-- b42-lang -->{meta}<style>#noVNC_status,.noVNC_panel :is(label,li,p,div,button)'
+                               '{unicode-bidi:plaintext}</style><!-- /b42-lang -->\n</head>', 1)
 
 # IDEMPOTENT, AND IT HEALS WHAT EARLIER STARTS BROKE. vnc.html lives in the container's writable
 # layer, so "insert once" ran again on every restart and accumulated a copy each time — observed

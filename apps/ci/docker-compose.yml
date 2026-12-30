@@ -1,13 +1,16 @@
 # ci — «CI/CD», the screen of everything that checks and ships the DGO's code (DGO-3855, the owner's msg 6380).
 #
-# The screen only reads: the engine (ci.py) measures on the host — it needs the checkout's git and the git app — and
-# writes everything the screen draws into data/ci/report.json after each pull. This container serves that file and the
-# page, and nothing else: no git, no checkout, no token, its data read-only. No image is built: the code is this
-# directory, mounted read-only into the stock Python image (as techglob).
+# The app reads its own history, wherever it runs: every CI_PULL_S the engine (ci.py) asks GitHub through the git app —
+# this office's, or the linked one it follows through — and writes data/ci/report.json; «what runs now» is asked when
+# somebody looks (feed.py). It holds no key, and of the checkout it is given .git alone, read-only: HEAD's files are
+# written inside the container, so nothing git does not track (.env, data/) is here. The image is Python with git and
+# PyYAML (Dockerfile); the code is this directory, mounted read-only.
 services:
   ci:
-    image: python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
-    pull_policy: missing
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true                        # git's helpers are orphaned to PID 1, and Python reaps none of them
     container_name: ci-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: ci
     restart: unless-stopped
@@ -17,6 +20,21 @@ services:
       - PYTHONUNBUFFERED=1
       - CI_PORT=8969
       - CI_DATA=/data
+      - CI_PULL_S=${CI_PULL_S:-600}
+      # the engine's paths here, as its own words name them (ci.py)
+      - DGO_CI_DATA=/data
+      - DGO_CI_REPO=/work/tree
+      - DGO_CI_REGISTRY=/registry
+      - GIT_DIR=/repo.git
+      - GIT_INDEX_FILE=/work/index
+      - GIT_OPTIONAL_LOCKS=0
+      # the commits of runs this checkout never saw go to a store of the app's own, in front of the checkout's
+      - GIT_OBJECT_DIRECTORY=/work/objects
+      - GIT_ALTERNATE_OBJECT_DIRECTORIES=/repo.git/objects
+      # where GitHub is asked: this office's git app, and the linked offices' it follows through (scripts/follow.sh)
+      - DGO_GIT_APP=${DGO_GIT_APP:-http://git:8978}
+      - DGO_FOLLOW_VIA=${DGO_FOLLOW_VIA:-}
+      - DGO_FOLLOW_VIA_PATH=${DGO_FOLLOW_VIA_PATH:-}
       # the consoles that may frame the screen besides its own origin: this office's, and the hub's that shows its tile
       # (on ci.<office>.console.<domain> — another origin, which 'self' alone refuses)
       - CI_FRAME_ANCESTORS=${CI_FRAME_ANCESTORS:-https://console.${DEPLOYMENT_DOMAIN:-localhost}}
@@ -25,8 +43,12 @@ services:
     volumes:
       # this directory, not single files: a single-file bind mount goes stale when the file is replaced
       - ./:/app:ro
-      # the history and the report the engine writes (data.paths, gate G118) — read-only: pull is its one writer
-      - ../../data/ci:/data:ro
+      # the history and the report the engine writes (data.paths, gate G118)
+      - ../../data/ci:/data
+      # the checkout's git and nothing else of it, READ-ONLY (as any-concurrency); and the compiled registries, for the
+      # port the link publishes for an office's git app
+      - ../../.git:/repo.git:ro
+      - ../../.generated/registry:/registry:ro
     networks:
       - traefik-network
     healthcheck:
@@ -38,8 +60,9 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '0.1'
-          memory: 64M
+          # measured on the Dell: see app.json's resources
+          cpus: '0.5'
+          memory: 384M
     logging:
       driver: ${LOGGING_DRIVER:-json-file}
       options:

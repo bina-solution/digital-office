@@ -190,6 +190,8 @@
 # changed-files card of the harness's own screen — is not on the office's screen (web/app.js).
 - id: workspace-changes
   disabled: true
+- id: ui-deliverables        # its card waits for that record for ever, and every start said so in the log
+  disabled: true
 # ── the model's first words before any thinking (DGO-2758) ────────────────────────────────────
 # The owner, msg 2670: the first letter must be the MODEL's. With thinking on, DeepSeek thinks before it writes
 # (0.3–1.2 s measured); `first-words` runs a DeepSeek turn's first step without reasoning and every later step on
@@ -205,8 +207,9 @@
 # The owner, msg 2696: in Examplen's office Azaria on DeepSeek Flash ran 78 commands over 4 min 43 s before its first word,
 # while the app said «חושב…». The persona says to talk between commands (agent-presets/azaria, «מדבר בין הפקודות»);
 # `talk-between` is the floor under it: past 3 commands or 40 s with no word, the next step gets one reminder, which
-# the app never shows, and on DeepSeek that step runs without thinking (plugins/talk-between: the measured best of four
-# settings on Examplen's ask, 2026-12-02). Loaded by its path in the image, like first-words.
+# the app never shows (plugins/talk-between: the measured best of four settings on Examplen's ask, 2026-12-02). A step runs
+# at the effort in `providers` when it is the one that has to speak: the ordered one where `wordsOnly` has the route, the
+# reminded one elsewhere (DGO-4819). Loaded by its path in the image, like first-words.
 - insert:
     - id: talk-between
       name: '/opt/bina/plugins/talk-between/lib/index.js'
@@ -217,6 +220,35 @@
         # Anthropic too (DGO-3927, 2026-12-21): Opus wrote the owner's sentence inside its thinking in 3 of 5 steps;
         # it has no `off`, so its reminded step runs at `low`.
         providers: { deepseek-official: 'off', anthropic: 'low' }
+        # A reminder that was passed over is followed by a step that can only speak (DGO-4540: runs of up to 26 commands
+        # on DeepSeek, past some 38 reminders). Only a route whose request door asks the plugin (harness/customize.sh).
+        wordsOnly: [deepseek-official]
+# ── a message that joins a conversation and never wakes it (DGO-4606) ───────────────────────────
+# Both of the door's ways in, queue and steer, start a turn in a quiet conversation. `quiet-note` gives it the inbox's
+# third one, for an app that leaves a word and asks for no work. Loaded by its path in the image, like first-words.
+- insert:
+    - id: quiet-note
+      name: '/opt/bina/plugins/quiet-note/lib/index.js'
+# ── MCP servers that run only while a conversation uses them (DGO-4610) ─────────────────────────
+# The harness's own manager starts every server at boot and puts every tool before every conversation. The office gives
+# one tool, `mcp`, and starts a server at its first use. The servers: $DSH_HOME/mcp-servers.json; none declared, no tool.
+- insert:
+    - id: mcp-on-demand
+      name: '/opt/bina/plugins/mcp-on-demand/lib/index.js'
+      config:
+        idleSeconds: 300
+# ── a restore point for every turn, and its undo (DGO-4612) ─────────────────────────────────────
+# `workspace-changes` (off above) snapshots the whole office with git. `turn-undo` copies only the files the conversation's
+# own file tools write to, just before they do, and takes a turn back when the person asks (the door's `POST …/undo`).
+- insert:
+    - id: turn-undo
+      name: '/opt/bina/plugins/turn-undo/lib/index.js'
+# ── declared actions before a tool and after it (DGO-4613) ───────────────────────────────────────
+# A small list in $DSH_HOME/tool-actions.json, each with its own time limit: before a tool it can stop the call, after
+# one it can add a word. None is declared today, so nothing runs (plugins/tool-actions).
+- insert:
+    - id: tool-actions
+      name: '/opt/bina/plugins/tool-actions/lib/index.js'
 # ── a picture on a model without eyes is read by the same provider's model that has them (DGO-3644) ──
 # The owner, msgs 5740/5748: on glm-5.3 (text only) his screenshot was refused and the session moved to Gemini;
 # «לא ביקשתי שתשתמש בספק אחר». `image-reader` is asked by the three places the harness refuses a picture on such a
@@ -270,8 +302,6 @@
   disabled: true
 - id: schedule
   disabled: true
-- id: tool-schedule
-  disabled: true
 
 # ── where a conversation is condensed (the owner, msg 3698) ──────────────────────────────────
 # dsh-base mounts compaction-basic with NO config, so the trigger is its default 0.8 of the window:
@@ -296,8 +326,8 @@
 # So the owner's numbers are the policy of the exact DeepSeek targets (250,000 of 1,048,576; 120k
 # kept), and the global is the plugin's own trigger (0.8) and retention (0.16) with a headroom — and
 # summary cap — of 1,024 tokens. That leaves a budget down to a 2,048-token window: the trigger is
-# 512 tokens there, 11,264 on 16k and 23,552 on 32k. A target not named below gets the global; a big
-# window an office adds deserves a row of its own.
+# 512 tokens there, 11,264 on 16k and 23,552 on 32k. A target not named below gets the global, and one with
+# a window of 100,000 or more the rule of harness/customize.sh («a big window», DGO-4607).
 # GLM (Z.ai) is that big window (DGO-3663, measured 2026-12-18). Its models declare no maxTokens, so the
 # answer reserves nothing and the global put the trigger at 0.8 of the window: 160,000 on glm-5.4 (200k)
 # and 800,000 on glm-5.3 (1M, both routes) — never reached. The three long conversations of 12-17/18 grew

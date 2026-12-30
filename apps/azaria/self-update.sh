@@ -123,6 +123,27 @@ current_container() {
   printf '%s\n' "${c}"
 }
 
+# The other running services of this office that run THIS app's image (azaria-llm-routes) follow it (DGO-4620):
+# only the harness was replaced, and the price book went on being written by the previous image's code. Asked
+# once the harness is healthy, never before. A sibling that does not come up is said in the log and fails nothing.
+#   $1  the live container of the app
+follow_image() {
+  local cid="$1" id ref image svc image2
+  IFS='|' read -r id ref < <(docker inspect -f '{{.Image}}|{{.Config.Image}}' "${cid}" 2>/dev/null || true) || true
+  [ -n "${id}" ] && [ -n "${ref}" ] || return 0
+  for svc in $(dc ps --services 2>/dev/null || true); do
+    [ "${svc}" != "${SERVICE}" ] || continue
+    case "${svc}" in "${APP}"-*) ;; *) continue ;; esac
+    IFS='|' read -r image image2 < <(docker inspect -f '{{.Image}}|{{.Config.Image}}' \
+      "$(dc ps -q "${svc}" 2>/dev/null | head -n1)" 2>/dev/null || true) || true
+    [ "${image2}" = "${ref}" ] && [ "${image}" != "${id}" ] || continue
+    log "following: ${svc} runs the previous image (${image:7:12})"
+    COMPOSE_GUARD_OFF=1 dc_logged up -d --no-deps --no-build "${svc}" \
+      || log "FAILED: ${svc} did not follow the new image; run ./scripts/dc up -d ${svc}"
+  done
+  return 0
+}
+
 # One upsert-style notification (same source_id → the same row is updated, never piled up).
 # A notice is updated in place by (source, source_id), so the door's own progress notices share one
 # key and each replaces the last. A notice that must SURVIVE the next one (the list of conversations
@@ -174,6 +195,27 @@ selfcheck() {
     "" "" "Bina's update was not applied — the self-check of the replacement path failed" \
     "The check that runs before every replacement (apps/azaria/tools/update-path-selfcheck.py) failed, so the replacement was not made and Bina keeps running as it was. Details: ${LOG#"${REPO}/"}"
   return 1
+}
+
+# What the update brought, and whether every part of it is up (DGO-4613). Healthy means that a page answers; a plugin
+# that did not start is one line in the harness's log. The notice above is out already, and this one takes its place:
+# reading the work items can take a minute on a busy machine, and nothing waits for it.
+#   $1  the image that ran before
+tell_new() {
+  local tool="${REPO}/apps/${APP}/tools/whats-new.py" since new down
+  [ -f "${tool}" ] || return 0
+  down="$(docker logs "$(current_container)" 2>&1 | python3 "${tool}" parts 2>/dev/null || true)"
+  if [ -n "${down}" ]; then
+    log "FAILED: parts of azaria did not start: ${down}"
+    notify warning "עזריה עודכן, אבל חלק ממנו לא עלה" "${down}" "" "" "Azaria was updated, but a part of it did not start" "${down}"
+  fi
+  since="$(docker image inspect -f '{{.Created}}' "$1" 2>/dev/null || true)"
+  new="$([ -z "${since}" ] || timeout 900 python3 "${tool}" list "${since}" 2>/dev/null || true)"
+  [ -n "${new}" ] || { log "what is new in this version: no list"; return 0; }
+  log "new in this version: ${new//$'\n'/ · }"
+  # a part that is down keeps its own row: the list never takes a warning's place
+  notify info "עזריה עודכן" "מה התחדש:
+${new}" "${down:+whats-new}" "" "Azaria was updated" "The update was applied."
 }
 
 wait_healthy() {   # → 0 healthy, 1 not healthy within HEALTH_TIMEOUT
@@ -690,11 +732,13 @@ cmd_apply() {
       return 1
     fi
     log "ok: azaria healthy on image $(docker inspect -f '{{.Image}}' "$(current_container)" | cut -c8-19)"
+    [ "${verb}" = restart ] || follow_image "$(current_container)"
     wait_api_ready "$(current_container)" || true    # the agent API is a sibling that can be seconds
     resume_sessions "${live}"                        # behind the harness the health check probes
     notify info "בינה עודכנה והופעלה מחדש" "העדכון הוחל ובינה תקינה." \
       "" "" "Bina was updated and restarted" "The update was applied and Bina is healthy."   # the cut list keeps its own
-    return 0                                                          # notice (its own key)
+    [ "${verb}" = restart ] || tell_new "${prev}" || true             # notice (its own key)
+    return 0
   fi
   log_harness_tail
   [ "${verb}" = restart ] && { notify error "בינה לא חזרה אחרי הפעלה מחדש" "השורות האחרונות מיומן בינה:

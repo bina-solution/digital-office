@@ -35,6 +35,8 @@ import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
+import zlib
+import zoneinfo
 
 DATA = os.environ.get('KC_DATA', '/data')
 SEED = os.environ.get('KC_SEED', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'seed'))
@@ -57,7 +59,9 @@ def get(url, tries=3, timeout=25, cap=CAP):
     for k in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
-                return r.read(cap)
+                body = r.read(cap)
+                # a site may send it packed though it was not asked to (sites.one.co.il, KNST-38)
+                return zlib.decompressobj(31).decompress(body, cap) if r.headers.get('Content-Encoding') == 'gzip' else body
         except urllib.error.HTTPError as e:
             err = e
             if e.code in (400, 401, 403, 404, 406, 410):
@@ -88,6 +92,9 @@ def cut(s, limit):
     return s if len(s) <= limit else s[:limit].rsplit(' ', 1)[0].rstrip('.,;:') + '…'
 
 
+ISRAEL = zoneinfo.ZoneInfo('Asia/Jerusalem')     # two sites write «20:37:00 IST»: their own clock, summer too (KNST-39)
+
+
 def when(s):
     if not s:
         return None
@@ -97,10 +104,18 @@ def when(s):
         return (d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc)
     except ValueError:
         pass
+    if re.fullmatch(r'\d{4}/\d\d/\d\d \d\d:\d\d:\d\d', s):     # ice.co.il: its own clock, no zone named
+        try:
+            return dt.datetime.fromisoformat(s.replace('/', '-')).replace(tzinfo=ISRAEL).astimezone(dt.timezone.utc)
+        except ValueError:                      # «2026/13/01»: that one item is left out, not its whole source
+            return None
     try:
-        return email.utils.parsedate_to_datetime(s).astimezone(dt.timezone.utc)
+        d = email.utils.parsedate_to_datetime(s)
     except (TypeError, ValueError):
         return None
+    if d.tzinfo is None:                        # a zone the mail standard does not name; «-0000» is UTC (RFC 5322)
+        d = d.replace(tzinfo=ISRAEL if s.endswith((' IST', ' IDT')) else dt.timezone.utc)
+    return d.astimezone(dt.timezone.utc)
 
 
 def num(s):
@@ -219,8 +234,25 @@ def blocked(el):
     return el is not None and (el.findtext('itunes:block', '', NS) or '').strip().lower() == 'yes'
 
 
+PREFIXES = {'atom': NS['a'], 'media': NS['m'], 'itunes': NS['itunes'], 'content': NS['content'], 'dc': 'http://purl.org/dc/elements/1.1/'}
+
+
+def tree(body):
+    """A feed's tree. One that uses a prefix and never says what it is (ice.co.il: atom, dc, media) is read as if it did."""
+    try:
+        return ET.fromstring(body)
+    except ET.ParseError as e:
+        head = re.search(rb'<(rss|feed)\b[^>]*', body)
+        if 'unbound prefix' not in str(e) or not head:
+            raise
+    said = {x.decode() for x in re.findall(rb'xmlns:([\w.-]+)\s*=', head[0])}
+    used = {x.decode() for x in re.findall(rb'<([A-Za-z][\w.-]*):', body)} - said
+    more = ''.join(f' xmlns:{x}="{PREFIXES.get(x, "urn:unsaid:" + x)}"' for x in sorted(used))
+    return ET.fromstring(body[:head.end()] + more.encode() + body[head.end():])
+
+
 def rss(src, since, podcast):
-    root = ET.fromstring(get(src['feed'] if podcast else src['url']))
+    root = tree(get(src['feed'] if podcast else src['url']))
     ch = root.find('channel')
     if blocked(ch):
         return [], {}, ['the feed asks not to be listed (itunes:block)']

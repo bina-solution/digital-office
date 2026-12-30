@@ -34,6 +34,7 @@ Environment: AGENT_URL (the door; without it there is no quick stage) · QUICK_F
 and the route goes on as before) · QUICK_MAX_TOKENS (160: an opening, not the answer) · TELEGRAM_BOT_API (another Bot
 API than Telegram's own: the opening then goes the bot's own way)
 """
+import base64
 import http.client
 import json
 import os
@@ -62,6 +63,10 @@ def _num(name: str, default: float) -> float:
 TELEGRAM = "api.telegram.org"
 OPENING = "/v1/opening"          # the agent door's (azaria adapter opening.mjs, DGO-3143)
 FIRST_S = _num("QUICK_FIRST_SECONDS", 6)
+#: the machine's load for each of its cores past which no opening is asked. It was 15: at 95–116 on the HP's six cores 7 of
+#: 7 openings came to no word in FIRST_S, asked of the app's own door. Asked of `claude-code-first` (a processor weight of its
+#: own) 12 of 12 came in 1.4–2.5 s at 88–108, so 15 would refuse what now works (DGO-2907, 2026-12-29). 0 = always asked
+MAX_LOAD = _num("QUICK_MAX_LOAD", 25)
 READ_S = 30                      # once it writes, a pause this long ends the stream
 MAX_TOKENS = int(_num("QUICK_MAX_TOKENS", 160))
 IDLE_S = 40                      # a kept connection idle longer is never used (one survived 45 s, measured)
@@ -84,7 +89,7 @@ def brief(name: str, pick: dict, sender: str, attached: str = "", said: str = ""
     in it that the opening could take for his words (the owner, msg 3130: «הקונטקסט שם על זה יותר מידי דגש», DGO-2856):
       * no group's name: in «הלשכה של דוגמה» the opening greeted ED «היי דוגמה» (msgs 42, 44; DGO-2845), and «never call
         him by it» still did in 2 of 12 (DeepSeek, 2026-12-05) — the opening needs no group to say one sentence;
-      * files only when one came (`attached`, its kind; route.attached): told of files on every message, even «never
+      * a picture only when one is given with the words (`attached`): told of files on every message, even «never
         mention one» opened a plain «היי» with «אם צירפת קובץ» in 1 of 6.
     The opening is in the office's language, or in the language the person wrote in when that is another (DGO-3486,
     msg 4834) — `said` is his own words; without them the office's own language stands."""
@@ -94,10 +99,47 @@ def brief(name: str, pick: dict, sender: str, attached: str = "", said: str = ""
         "business's digital office. Your words appear in the group as his reply while you write them.\n"
         "Write only the OPENING of your reply, in %s: one or two short, natural sentences — the answer itself when "
         "it is that short, else what you are about to do or check. No greeting line, no preamble, no promise of a time. "
+        "They stand by themselves, and he may see nothing under them for a while: whole sentences, never one that ends "
+        "in a colon, and never a verdict on what you have not checked yet. "
         "Then stop: right after these words you carry on in the same reply as the office's agent, with its tools, and "
         "do the work." % (pick["provider"], pick["model"], sender or "The sender", name, in_lang)
-        + (" A file came with his message: your words still answer HIM — never a report of what you will do with the "
-           "file, and never a line about what you see or do not see." if attached else ""))
+        + (" The picture he sent is in his message and you see it: answer HIM from what it shows — never that a picture "
+           "came, or that you will open, read or look at it." if attached else ""))
+
+
+#: the providers whose opening is given the picture itself («קלוד קוד»'s opening.mjs takes `image`). DeepSeek's sees none:
+#: a photo sent to it gets no opening, as before (the owner, msg 3479)
+SEES = ("claude",)
+PICTURE_MAX = 3 << 20            # bytes; a photo of Telegram's is under 0.5 MB
+PICTURE_S = 5.0                  # not here by then: no opening, and the session sees it as it always did
+
+
+def picture(chat, msg, token):
+    """His photo as the opening takes it ({type, data}), or None. `token()`: the bot's, the one already held. The session
+    is given the same bytes, never fetched twice (relay_group.recent_picture)."""
+    import relay_group
+    got = []
+
+    def read() -> None:
+        until = time.monotonic() + PICTURE_S
+        try:
+            while True:                  # the message is on the stream a moment before its file is kept (botsource)
+                pic = relay_group.recent_picture(str(chat), str(msg), lambda c, m: relay_group.fetch_picture(c, m, token()))
+                if pic or time.monotonic() > until:
+                    break
+                time.sleep(0.2)
+            got.append(pic)
+        except Exception as e:  # noqa: BLE001 — the session still gets it, or its command
+            log("msg %s: its picture did not come for its opening (%s)" % (msg, type(e).__name__))
+    try:
+        t = threading.Thread(target=read, daemon=True, name="opening-picture")
+        t.start()
+    except RuntimeError:                 # no thread to be had: the route goes on without an opening
+        return None
+    t.join(PICTURE_S)
+    if not got or not got[0] or len(got[0][0]) > PICTURE_MAX:
+        return None
+    return {"type": got[0][1], "data": base64.b64encode(got[0][0]).decode("ascii")}
 
 
 def door_of() -> tuple:
@@ -106,6 +148,14 @@ def door_of() -> tuple:
     url, service = relay_group.route_door()
     tp = os.environ.get("AGENT_TOKEN_FILE", "")
     return url, (lambda: relay_group.agent_token(tp, service)), (lambda: relay_group.forget_token(service))
+
+
+def saturated() -> bool:
+    """The machine is too loaded for an opening to come in time: the session opens itself, at once."""
+    try:
+        return 0 < MAX_LOAD < os.getloadavg()[0] / (os.cpu_count() or 1)
+    except (OSError, AttributeError):    # a system that does not say its load
+        return False
 
 
 class Pool:
@@ -264,12 +314,14 @@ class Quick:
         self.warming = threading.Thread(target=self.warm, daemon=False, name="quick-warm")
         self.warming.start()
 
-    def stream(self, pick: dict, system: str, text: str):
-        """The model's words as it writes them (each a piece of text), through the door. Raises on a refusal, on no word
+    def stream(self, pick: dict, system: str, text: str, image: dict = None):
+        """The model's words as it writes them (each a piece of text), through the door; `image` (picture()) is what it
+        sees beside the words. Raises on a refusal, on no word
         in FIRST_S, and on a pause of READ_S once it writes."""
         began = self.clock()
         conn, resp = self._ask("POST", OPENING, {"provider": pick["provider"], "model": pick["model"], "system": system,
-                                                 "text": text, "max_tokens": MAX_TOKENS}, accept="text/event-stream")
+                                                 "text": text, "max_tokens": MAX_TOKENS,
+                                                 **({"image": image} if image else {})}, accept="text/event-stream")
         ended, wrote = False, False
         try:
             if resp.status != 200:

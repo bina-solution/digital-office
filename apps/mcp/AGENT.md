@@ -8,7 +8,7 @@ reaches into a volume or a database.
 ## The one URL
 
 `<origin>/mcp` — on a laptop office that is `http://mcp.localhost:8080/mcp`, on a server office
-`https://mcp.<domain>/mcp`. The origin is the app's own (`MCP_BASE_URL`); `GET /manifest` answers
+`https://mcp.<domain>/mcp` (`console.<domain>/mcp` too, DGO-4825). The origin is the app's own (`MCP_BASE_URL`); `GET /manifest` answers
 the live contract and the tool list.
 
 An MCP client does not need a token typed into it. It gets `401` with

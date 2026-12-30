@@ -299,12 +299,30 @@ def wait_detached(office: dict, name: str, emit: Callable[[str], None], limit: i
 
 
 # ── the steps ───────────────────────────────────────────────────────────────────
-FACTS = r"""
+#: The free space a WSL distro names is a claim: its sparse virtual disk says «801 GB free» while the Windows drive that
+#: holds it has 4 (DGO-4813). `cap_room <df's unit>` reads lines «filesystem free» and gives them back, a line on the
+#: distro's own disk no larger than that drive's room; every other disk, and every other machine, as df said it. The
+#: drive is the one the office's own facts name (data/power/host.json `vhdx_path`), C: when they say none — the rule of
+#: scripts/lib.sh wsl_volume, which a machine reached over ssh may not have yet.
+CAP_ROOM = r"""
+cap_room() {
+  _c=""
+  if grep -qi microsoft /proc/version 2>/dev/null; then
+    _m=$(cat /home/*/*/data/power/host.json /root/*/data/power/host.json /opt/*/data/power/host.json 2>/dev/null |
+         sed -n 's/.*"vhdx_path": *"[\\?]*\([A-Za-z]\):.*/\1/p' | head -n 1 | tr 'A-Z' 'a-z') || true
+    _m=/mnt/${_m:-c}
+    _c=$(timeout 5 df "$1" "$_m" 2>/dev/null | awk -v m="$_m" 'NR==2 && $6==m{print $4}') || true
+  fi
+  awk -v c="$_c" -v own="$(df -P / 2>/dev/null | awk 'NR==2{print $1}')" \
+      '{print $1, ($1==own && c!="" && $2+0 > c+0) ? c : $2}'
+}
+"""
+FACTS = CAP_ROOM + r"""
 . /etc/os-release 2>/dev/null; echo "os=$ID"; echo "codename=$VERSION_CODENAME"
 echo "arch=$(uname -m)"; echo "cpus=$(nproc)"; echo "uid=$(id -u)"
 echo "mem_mb=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"
 echo "avail_mb=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)"
-echo "disk_free_gb=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)"
+echo "disk_free_gb=$(df -Pm / | awk 'NR==2{print $1, $4}' | cap_room -Pm | awk '{print int(($2 + 1023) / 1024)}')"
 echo "docker=$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"
 echo "git=$(command -v git >/dev/null && echo yes || echo no)"
 echo "python3=$(command -v python3 >/dev/null && echo yes || echo no)"
@@ -401,7 +419,7 @@ def _auth_header(office: dict) -> str:
     return f"-c http.extraHeader={q('Authorization: Basic ' + basic)}"
 
 
-BACKUP = r"""
+BACKUP = CAP_ROOM + r"""
 P=__PATH__
 
 # A minimum free space, checked BEFORE anything is written. A pre-upgrade backup is ~the size of the
@@ -427,7 +445,7 @@ data_mb=$(du -sm "$P/data/" 2>/dev/null | cut -f1)
 vol_mb=$(( vol_mb + ${data_mb:-0} ))
 need_mb=$(( vol_mb * 125 / 100 ))                 # the tar itself plus the copy it is written into
 min_mb=${DGO_BACKUP_MIN_FREE_MB:-3000}
-free_mb=$(df -Pm /root | awk 'NR==2{print $4}')
+free_mb=$(df -Pm /root | awk 'NR==2{print $1, $4}' | cap_room -Pm | cut -d' ' -f2)
 if [ "${free_mb:-0}" -lt $(( need_mb + min_mb )) ]; then
   echo "BACKUP_SKIPPED=1"
   echo "SKIP_REASON=אין מקום לגיבוי: ${free_mb}MB פנויים, צריך ~$(( need_mb + min_mb ))MB (${vol_mb}MB volumes ו-data/ + ${min_mb}MB מרווח). הגיבוי דולג — אשמור על הקיים."
@@ -975,10 +993,10 @@ def step_offsite(office: dict, ctx: dict, emit) -> dict:
         # what lands on it, and one disk holding both is asked for both
         # the store's directory must BE there and on its disk (its mark), never made here: on a disk that is not mounted
         # (after a reboot) a `mkdir -p` would put the copies on the system disk, and they would vanish under the mount
-        room = exec_on(home, (f"[ -f {q(f'{sdir}/{OFFSITE_STORE_MARK}')} ] || {{ echo NODIR; exit 0; }}; "
+        room = exec_on(home, CAP_ROOM + (f"[ -f {q(f'{sdir}/{OFFSITE_STORE_MARK}')} ] || {{ echo NODIR; exit 0; }}; "
                               if sdir else "") +
                        "df -PB1 \"$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)\" " +
-                       (f"{q(sdir)} " if sdir else "") + "| awk 'NR>1{print $1, $4}'", 60)
+                       (f"{q(sdir)} " if sdir else "") + "| awk 'NR>1{print $1, $4}' | cap_room -PB1", 60)
         if "NODIR" in (room.get("stdout") or ""):
             raise StepFailed("תיקיית הגיבויים במחסן לא נמצאה על הדיסק שלה — אולי הדיסק לא מחובר",
                              f"חבר את הדיסק. מחסן חדש: צור את התיקייה על הדיסק ובתוכה קובץ {OFFSITE_STORE_MARK}, והרץ שוב.",
@@ -994,8 +1012,8 @@ def step_offsite(office: dict, ctx: dict, emit) -> dict:
                     raise StepFailed("אין מקום במחסן הגיבויים לעותק הזה", "פנה מקום שם, או הגדר offsite_to למחשב אחר.",
                                      f"{home}: {fs[:60]} free {int(free_b) >> 20} MB, needs {want >> 20} MB")
     else:
-        room = exec_on(home, "df -PB1 \"$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)\" "
-                             "| awk 'NR==2{print $4}'", 60)
+        room = exec_on(home, CAP_ROOM + "df -PB1 \"$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo "
+                       "/var/lib/docker)\" | awk 'NR==2{print $1, $4}' | cap_room -PB1 | cut -d' ' -f2", 60)
         free = (room.get("stdout") or "").strip()
         if nbytes and re.fullmatch(r"[0-9]{1,15}", free) and int(free) < 2 * int(nbytes) + (1 << 30):
             raise StepFailed("אין מקום במחסן הגיבויים לעותק הזה", "פנה מקום שם, או הגדר offsite_to למחשב אחר.",
@@ -2803,11 +2821,14 @@ def with_give(doc: dict) -> dict:
     try:
         import give
         herd, decl = give.load_herd(), declarations()
+        serve = give.unnarrowed(doc.get("serve"), give.takes_all(herd, doc, decl))     # `takes: all` (DGO-4635)
+        if serve is not doc.get("serve"):
+            out = dict(doc, serve=serve, serve_written=doc.get("serve") or {})
         given = give.floor(herd, doc, decl)
         if given:
             registry = catalog.load_registry(os.environ.get("DGO_REGISTRY_DIR", "/registry"))
             out = dict(doc)
-            out["serve"] = give.merge(doc.get("serve"), given, registry)
+            out["serve"] = give.merge(serve, given, registry)
             # …and the map as home.json holds it, beside it: what is NAMED office-wide (an agent's token) is that one's
             out["serve_written"] = doc.get("serve") or {}
     except Exception as e:                              # noqa: BLE001 — see the docstring
@@ -2852,6 +2873,19 @@ def with_give(doc: dict) -> dict:
                 keep = {}
                 log.warning("a client's `give:` was not applied (%s: %s)", type(e).__name__, str(e)[:200])
             out["serve"] = clients.narrow(out.get("serve"), cut, keep)
+            # …and a door with no tile a client line gives (EXR-5, radar-monitor's paths): merged AFTER the cut, with
+            # the herd's own door merge (give.merge_doors, DGO-2125), so the cut client is added to that one door's
+            # `to` and to nothing else — only where this office's own map leaves room for it (clients.fit_doors)
+            try:
+                if any(isinstance(s, dict) and s.get("give") for s in (herd_doc.get(clients.KEY) or {}).values()):
+                    registry = catalog.load_registry(os.environ.get("DGO_REGISTRY_DIR", "/registry"))
+                    cdoors = clients.fit_doors(out["serve"], {
+                        a: {**d, "to": d["to"] & cut}
+                        for a, d in clients.given_doors(herd_doc, doc, records, registry).items() if d["to"] & cut})
+                    if cdoors:
+                        out["serve"] = give.merge_doors(out["serve"], cdoors)
+            except Exception as e:                      # noqa: BLE001 — never giving a client is never wrong
+                log.warning("a client's door was not given (%s: %s)", type(e).__name__, str(e)[:200])
             out.setdefault("serve_written", doc.get("serve") or {})
     except Exception as e:                              # noqa: BLE001 — the direction (`use`) still holds the line
         log.warning("the herd's clients were not withheld (%s: %s)", type(e).__name__, str(e)[:200])

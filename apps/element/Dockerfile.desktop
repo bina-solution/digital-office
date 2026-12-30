@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Element's OWN repository, exactly as element.io/download says (packages.element.io, suite `default`,
 # amd64 and arm64). Element publishes no fingerprint for its key: the one checked here is the key as
-# packages.element.io served it over HTTPS on 2026-11-10 (uid «riot.im packages <person37@example.com>»,
+# packages.element.io served it over HTTPS on 2026-11-10 (uid «riot.im packages <person97@example.com>»,
 # computed from the key file, sha256 c2cb0c6b…c1955). A changed key fails the build; a person checks it
 # with Element before this line changes. The Release file apt reads is signed with it.
 RUN curl -fsSLo /usr/share/keyrings/element-io-archive-keyring.gpg https://packages.element.io/debian/element-io-archive-keyring.gpg \
@@ -83,3 +83,8 @@ RUN echo longrun > /etc/s6-overlay/s6-rc.d/svc-element-gate/type \
  && touch /etc/s6-overlay/s6-rc.d/svc-element-gate/dependencies.d/init-services \
  && touch /etc/s6-overlay/s6-rc.d/user/contents.d/svc-element-gate \
  && chmod 755 /etc/s6-overlay/s6-rc.d/svc-element-gate/run
+
+# THE WAITING SCREEN'S WORDS in the office's language (DGO-4763, msg 4658): Selkies says «Waiting for stream...» in
+# English alone. The same file as bina-claude's, whose test_selkies_words.py holds the copies equal.
+COPY desktop/selkies-words.py /opt/selkies-words.py
+RUN python3 /opt/selkies-words.py /usr/share/selkies

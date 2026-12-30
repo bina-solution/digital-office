@@ -29,10 +29,15 @@ test("critical by memory: the HP at 283 MB, two", () => {
   assert.equal(liveCapOf(m, 8), 2);
 });
 
-test("critical by swap alone: more than 97% used, two", () => {
+test("critical by a full swap on a machine that is short: more than 97% used, two", () => {
   const m = memoryNow(meminfo(1500, 6144, 1));
   assert.equal(m.critical, true);
   assert.equal(liveCapOf(m, 8), 2);
+});
+
+test("a full swap beside plenty available is tight, never critical (the Dell, 12-30): four", () => {
+  const m = memoryNow(meminfo(8469, 8191, 114));
+  assert.deepEqual([m.tight, m.critical, liveCapOf(m, 8)], [true, false, 4]);
 });
 
 test("a lower configured cap is never raised", () => {

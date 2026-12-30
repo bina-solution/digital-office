@@ -3,6 +3,7 @@
 
     python3 scripts/refactor/cpu-budget-lint.py [--profile ci-small] [--verbose] [--render OUT]
     <id service lines> | python3 scripts/refactor/cpu-budget-lint.py --apply PLAN   (lib.sh, after `up`)
+    python3 scripts/refactor/cpu-budget-lint.py --follow PLAN PROJECT   (lib.sh, beside `up`: what starts, as it starts)
     python3 scripts/refactor/cpu-budget-lint.py --self-test    (the render's native and emulated branches)
 
 The CPU twin of G30. G30 exists because memory caps are decoration on one Docker host (the OOM
@@ -52,6 +53,8 @@ Exit 0 = within budget. Exit 1 = over budget, or the profile has no CPU envelope
 import os
 import pathlib
 import re
+import select
+import signal
 import subprocess
 import sys
 
@@ -381,6 +384,55 @@ def apply_weights(running, docker=("docker",), dry=False):
     return changed
 
 
+def builder_weight(pr):
+    """The CPU weight priority.yml gives the engine's image builder (a tier's name), or None."""
+    return (pr.get("weights") or {}).get(pr.get("builder"))
+
+
+#: both kernels' names for the weight: `cpu.shares` (cgroup v1), `cpu.weight` (v2: 2..262144 told as 1..10000)
+BUILDER_SH = ('n=0; for d in $(find /cg -maxdepth 4 -type d -path "*docker*" -name buildkit); do '
+              'if [ -f $d/cpu.shares ]; then echo $1 >$d/cpu.shares && n=1; '
+              'elif [ -f $d/cpu.weight ]; then echo $((1 + ($1 - 2) * 9999 / 262142)) >$d/cpu.weight && n=1; fi; done; '
+              '[ $n = 1 ]')
+
+
+def apply_builder(docker=("docker",), dry=False, stamp=None, boot=None):
+    """The builder's weight told to the kernel. `docker update` knows containers only, and a build runs in a cgroup of
+    the engine's own, so it is written there by a small container, from an image that already runs here. The cgroup
+    lives until the machine restarts: once a boot is enough. True when it was told now, False when refused, None when
+    there was nothing to do (told already, none declared, or no build ran yet)."""
+    pr = yaml.safe_load(PRIORITY.read_text(encoding="utf-8")) or {} if PRIORITY.exists() else {}
+    w = builder_weight(pr)
+    stamp = stamp or REPO / "data" / ".locks" / "builder-weight"
+    try:
+        boot = boot or pathlib.Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        if not w or (stamp.exists() and stamp.read_text().strip() == f"{boot} {w}"):
+            return None
+    except OSError:
+        return None                                      # not a Linux host of its own: the weights stay the engine's
+    if dry:
+        return True
+    try:
+        images = subprocess.run([*docker, "ps", "--format", "{{.Image}}"], capture_output=True, text=True,
+                                timeout=60).stdout.split()
+        r = None
+        for image in dict.fromkeys(i for i in images if "alpine" in i):
+            r = subprocess.run([*docker, "run", "--rm", "--pull", "never", "--network", "none", "--user", "0:0",
+                                "--cgroupns", "host", "-v", "/sys/fs/cgroup:/cg", "--entrypoint", "sh", image,
+                                "-c", BUILDER_SH, "sh", str(w)], capture_output=True, text=True, timeout=120)
+            if "No such image" not in r.stderr:          # a container outlives the name of its image
+                break
+        if r is None:
+            return None
+        if r.returncode:
+            return False if r.stderr.strip() else None   # silent: no build has run since the machine started
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(f"{boot} {w}\n")
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
 def self_test():
     """--self-test: the render's two branches, on rows made up here. The gates run where
     systemd-detect-virt is absent or names no emulator, so CI never takes the emulated branch itself."""
@@ -512,6 +564,34 @@ def self_test():
                    and meets["hear"] == alone["newsflow"]))
     unknown = sorted({t for t in (pr.get("tiers") or {}) if t not in (pr.get("weights") or {})})
     checks.append((f"priority: every tier has a weight{': not ' + ', '.join(unknown) if unknown else ''}", not unknown))
+    # the image builder's own weight (DGO-4772)
+    checks.append(("priority: the image builder is before an unnamed service, behind the answer a person waits for",
+                   pr["weights"]["user"] < (builder_weight(pr) or 0) < pr["weights"]["answer"]))
+    with tempfile.TemporaryDirectory() as d:
+        ran, code, err, shown = [], 0, "", "x/y:1\ngone:1-alpine\nredis:7-alpine\n"
+
+        def engine(cmd, **k):
+            ran.append(cmd)
+            if "gone:1-alpine" in cmd:
+                return subprocess.CompletedProcess(cmd, 125, stdout="", stderr="No such image: gone:1-alpine")
+            return subprocess.CompletedProcess(cmd, 0 if cmd[1] == "ps" else code, stdout=shown, stderr=err)
+        subprocess.run, stamp = engine, pathlib.Path(d) / "s"
+        try:
+            code = 1
+            none_yet = apply_builder(stamp=stamp, boot="b1")
+            err = "denied"
+            refused = apply_builder(stamp=stamp, boot="b1")
+            code, err = 0, ""
+            first = apply_builder(stamp=stamp, boot="b1")
+            told, again = len(ran), apply_builder(stamp=stamp, boot="b1")
+            asked, restarted = len(ran) - told, apply_builder(stamp=stamp, boot="b2")
+        finally:
+            subprocess.run = real
+        checks.append(("builder: told from an image that runs here, with its weight",
+                       first is True and "redis:7-alpine" in ran[-1] and ran[-1][-1] == str(builder_weight(pr))))
+        checks.append(("builder: once a boot, and again after a restart", again is None and not asked and restarted is True))
+        checks.append(("builder: no build yet is no failure, a refusal is one, and neither is remembered as told",
+                       none_yet is None and refused is False))
     for name, ok in checks:
         print(("  ok    " if ok else "  FAIL  ") + name)
     good = sum(1 for _, ok in checks if ok)
@@ -519,18 +599,57 @@ def self_test():
     return 0 if good == len(checks) else 1
 
 
+def tell(path, running, dry=False):
+    """The caps and the weights of these containers, each change said; False when the engine refused one."""
+    changed = apply(path, running, dry=dry)
+    for name, was, now, ok in changed:
+        print(f"cpu: {name} {was:g} -> {now:g}" + ("" if ok else " — REFUSED by the engine"), flush=True)
+    weighed = apply_weights(running, dry=dry)
+    for name, was, now, ok in weighed:
+        print(f"cpu weight: {name} {was} -> {now}" + ("" if ok else " — REFUSED by the engine"), flush=True)
+    return all(ok for *_, ok in changed + weighed)
+
+
+def follow(path, project, docker=("docker",)):
+    """--follow PLAN PROJECT, beside an `up` until it is ended (lib.sh cpu_caps_follow): each container of the project
+    is told its cap and its weight the moment it starts, not after the `up`. On 2026-12-29 at a load of 100 a recreated
+    bina-claude started on the engine's default weight, 1024 beside the others' 16384, got a tenth of a core and never
+    turned healthy — and `up --wait` waited for its health before the weights were told (DGO-3360)."""
+    parent = os.getppid()
+    events = subprocess.Popen([*docker, "events", "--filter", "type=container", "--filter", "event=start", "--filter",
+                               f"label=com.docker.compose.project={project}", "--format",
+                               '{{.Actor.ID}} {{index .Actor.Attributes "com.docker.compose.service"}}'],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        rest = b""
+        while os.getppid() == parent:             # an `up` that was killed leaves no follower behind
+            if not select.select([events.stdout], [], [], 5)[0]:
+                continue
+            got = os.read(events.stdout.fileno(), 65536)
+            if not got:
+                return 0                          # the engine ended the stream: the pass after the `up` tells the rest
+            *lines, rest = (rest + got).split(b"\n")
+            tell(path, [ln.decode("utf-8", "replace") for ln in lines])
+    finally:
+        events.kill()
+        events.wait()
+    return 0
+
+
 def main():
     if "--self-test" in sys.argv:
         return self_test()
+    if "--follow" in sys.argv:
+        at = sys.argv.index("--follow")
+        return follow(sys.argv[at + 1], sys.argv[at + 2])
     if "--apply" in sys.argv:
-        running = sys.stdin.read().splitlines()
-        changed = apply(sys.argv[sys.argv.index("--apply") + 1], running, dry="--dry-run" in sys.argv)
-        for name, was, now, ok in changed:
-            print(f"cpu: {name} {was:g} -> {now:g}" + ("" if ok else " — REFUSED by the engine"))
-        weighed = apply_weights(running, dry="--dry-run" in sys.argv)
-        for name, was, now, ok in weighed:
-            print(f"cpu weight: {name} {was} -> {now}" + ("" if ok else " — REFUSED by the engine"))
-        return 0 if all(ok for *_, ok in changed + weighed) else 1
+        dry = "--dry-run" in sys.argv
+        ok = tell(sys.argv[sys.argv.index("--apply") + 1], sys.stdin.read().splitlines(), dry=dry)
+        built = apply_builder(dry=dry)
+        if built is not None:
+            print("cpu weight: the image builder" + ("" if built else " — REFUSED by the engine"), flush=True)
+        return 0 if ok and built is not False else 1
     verbose = "--verbose" in sys.argv
     env = _g30.read_env()
     state = reconcile.load_state()

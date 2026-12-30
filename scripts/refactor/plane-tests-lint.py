@@ -292,6 +292,11 @@ def runner(test: pathlib.Path) -> tuple[list[str] | None, str]:
     return [sys.executable], ""
 
 
+#: The words of a missing package, Python's and a node test's own: `@scope/name` is a name too (seven of Azaria's tests
+#: said «No module named '@deepseek-ai/dsh-session'» and stood as failed for weeks, never run in the image that has it).
+NO_MODULE = r"No module named '?(@?[A-Za-z0-9_][A-Za-z0-9_./-]*)'?"
+
+
 def skipped_whole(returncode: int, out: str, whole: str) -> tuple[str, str] | None:
     """A pytest module that skipped ITSELF, whole (DGO-2511): (the missing package or "", what it said), else None.
 
@@ -306,7 +311,7 @@ def skipped_whole(returncode: int, out: str, whole: str) -> tuple[str, str] | No
         return None
     why = re.search(r"^SKIPPED \[\d+\] \S+?:\d+: (.+)$", out, re.M)
     said = why.group(1) if why else whole
-    missing = re.search(r"No module named '?([A-Za-z0-9_.]+)'?", said)
+    missing = re.search(NO_MODULE, said)
     return (missing.group(1).split(".")[0] if missing else ""), f"every case skipped itself: {said[:100]}"
 
 
@@ -456,7 +461,7 @@ def run(test: pathlib.Path, repo: pathlib.Path) -> tuple[str, str]:
     # Both spellings: an import inside the test ("ModuleNotFoundError: No module named 'fastapi'")
     # and the interpreter refusing `-m pytest` ("python3: No module named pytest"). Not on a skip's -rs line: there a
     # case said why IT skipped, and the file failed for another case's reason (DGO-2511's self-test).
-    absent = re.search(r"No module named '?([A-Za-z0-9_.]+)'?", re.sub(r"(?m)^SKIPPED \[\d+\] .*$", "", out))
+    absent = re.search(NO_MODULE, re.sub(r"(?m)^SKIPPED \[\d+\] .*$", "", out))
     if absent:
         return "NOT RUN", f"needs the package `{absent.group(1).split('.')[0]}` (its own image has it)"
     # A test that asks a live office's service BY NAME (the seder door asks bina-ds) cannot be run off
@@ -655,6 +660,30 @@ def with_reason(said: str, why: str) -> str:
     return why if said and said in why else f"{said} — {why}"
 
 
+def node_reason(lines: list[str], failed: re.Pattern = re.compile(r"^(?:not ok \d+ - |✖ )(.+?)(?: \([\d.]+ms\))?$")) -> str:
+    """«<test> — <its error>» of the first failing case of a `node --test` run, "" for any other run. Its last line is a
+    brace of the error's own dump («}», all the office kept of a failure for a day: DGO-3360). Both reporters: spec's
+    list at the end (the case, its error indented under it), and TAP (`not ok`, then `error:` in its block) — where a
+    parent whose cases failed says only how many, so the first case that has a reason of its own is the one named."""
+    at = next((i + 1 for i, ln in enumerate(lines) if ln.strip() == "✖ failing tests:"), 0)
+    if not at and not any(ln.startswith("TAP version ") for ln in lines):
+        return ""
+    for i in range(at, len(lines)):
+        m = failed.match(lines[i].strip())
+        if not m:
+            continue
+        under = lines[i + 1:i + 14]
+        if at:
+            why = under[0].strip() if under and under[0].startswith(" ") else ""
+        else:
+            k = next((j for j, ln in enumerate(under) if ln.strip().startswith("error: ")), None)
+            why = under[k].strip()[7:].strip("'") if k is not None else ""
+            why = under[k + 1].strip() if why in ("|-", ">-", "|", ">") and k + 1 < len(under) else why
+        if not re.fullmatch(r"(Error: )?\d+ subtests? failed", re.sub(r" \[ERR_\w+\]", "", why)):
+            return with_reason(m.group(1)[:PART_MAX], mask(why)[:PART_MAX])
+    return ""
+
+
 def said_failure(out: str, fallback: str) -> str:
     """A failing run's own reason, as one line of at most SAID_MAX characters, its reason masked.
 
@@ -686,6 +715,9 @@ def said_failure(out: str, fallback: str) -> str:
             nxt = lines[i + 1] if i + 1 < len(lines) else ""
             under = nxt.strip() if nxt and depth(nxt) > depth(ln) else ""
             return (part(s) + (" — " + part(under, 110) if under else ""))[:SAID_MAX]
+    node = node_reason(lines)
+    if node:
+        return node[:SAID_MAX]
     heads, quiet = [], 0                         # the test's own traceback headers; where the last foreign one ends
     for i, ln in enumerate(lines):
         if not ln.startswith(TRACEBACK):
@@ -775,7 +807,7 @@ def verdict_in_image(returncode: int, out: str, image: str) -> tuple[str, str]:
     if skipped:
         package, why = skipped
         return "NOT RUN", f"its image ({image}) has no `{package}` either" if package else f"in its image ({image}): {why}"
-    absent = re.search(r"No module named '?([A-Za-z0-9_.]+)'?", re.sub(r"(?m)^SKIPPED \[\d+\] .*$", "", out))
+    absent = re.search(NO_MODULE, re.sub(r"(?m)^SKIPPED \[\d+\] .*$", "", out))
     if absent:
         return "NOT RUN", f"its image ({image}) has no `{absent.group(1).split('.')[0]}` either"
     if re.search(r"Connection refused|Max retries exceeded|Failed to establish a new connection", out):
@@ -815,6 +847,8 @@ IN_IMAGE = (
     "pack.extractall('.', **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))\n"
     "sys.path.append('/zz-pytest')\n"
     "rel, how = sys.argv[1], sys.argv[2]\n"
+    "if how.startswith('run '):\n"
+    "    os.execvp(how[4:], [how[4:], rel])\n"
     "if how == 'pytest':\n"
     "    import pytest\n"
     "    sys.exit(pytest.main(['-q', '-rfEs', '-p', 'no:cacheprovider', rel]))\n"
@@ -841,6 +875,11 @@ def run_in_image(test: pathlib.Path, repo: pathlib.Path, built: dict[str, str], 
     work = seen.stdout.strip() or "/zz-work"
     src = test.read_text(encoding="utf-8", errors="replace")
     how = "pytest" if re.search(r"^(async )?def test_", src, re.M) and "__main__" not in src else "script"
+    if test.suffix != ".py":
+        cmd, missing = runner(test)
+        if cmd is None:
+            return "NOT RUN", f"needs {missing}"
+        how = "run " + os.path.basename(cmd[0])
     if how == "pytest" and kit is None:
         return "NOT RUN", "needs pytest, and this machine has none to lend its image"
     tars = {} if tars is None else tars
@@ -850,7 +889,7 @@ def run_in_image(test: pathlib.Path, repo: pathlib.Path, built: dict[str, str], 
         return "NOT RUN", "this machine could not pack its app's files (git and tar are needed)"
     lend = ["-v", f"{kit}:/zz-pytest:ro"] if kit is not None else []
     try:
-        r = subprocess.run(["docker", "run", "--rm", "-i", "--network", "none", "--user", "0:0", *lend, "-w", work,
+        r = subprocess.run(["docker", "run", "--rm", "--init", "-i", "--network", "none", "--user", "0:0", *lend, "-w", work,
                             "-e", f"PYTHONPATH={work}", "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "PYTHONIOENCODING=utf-8",
                             "-e", "COLUMNS=400",
                             "--entrypoint", "python3", image, "-c", IN_IMAGE,
@@ -1221,6 +1260,8 @@ def self_test() -> int:
         verdict_in_image(0, "17 passed in 0.4s", "console") == ("PASS", "in its image (console): 17 passed in 0.4s"),
         verdict_in_image(1, "E  assert 1 == 2\n1 failed", "console")[0] == "FAIL",
         verdict_in_image(1, "ModuleNotFoundError: No module named 'cv2'", "console")[0] == "NOT RUN",
+        verdict_in_image(1, "No module named '@deepseek-ai/dsh-session' — the harness is not installed here", "x")
+        == ("NOT RUN", "its image (x) has no `@deepseek-ai/dsh-session` either"),
         verdict_in_image(1, "requests.exceptions.ConnectionError: … Connection refused", "apitools")[0] == "NOT RUN",
         verdict_in_image(1, "gaierror: nodename nor servname provided, or not known", "bina-ds")[0] == "NOT RUN",
         verdict_in_image(1, "Error: getaddrinfo ENOTFOUND bina-ds", "n8n")[0] == "NOT RUN",   # node's words
@@ -1308,6 +1349,14 @@ def self_test() -> int:
         said_failure(listing + "FAILED t.py::test_f\n", "x") == "FAILED t.py::test_f — assert 5 == 4 | +  where 5 = door()",
         said_failure(listing + "FAILED t.py::test_other\n", "x") == "FAILED t.py::test_other",
         said_failure(long_why + "\n", "x") == long_why,
+        # node's own runner, both reporters: the case and its error, never the brace its dump ends with
+        said_failure("✖ outer (2ms)\n✔ good (1ms)\nℹ fail 1\n\n✖ failing tests:\n\ntest at a.mjs:2:5\n✖ inner one (1.6ms)\n"
+                     "  AssertionError [ERR_ASSERTION]: 1608 ms: git\n      at x (a.mjs:1:1) {\n    diff: 'simple'\n  }\n", "}")
+        == "inner one — AssertionError [ERR_ASSERTION]: 1608 ms: git",
+        said_failure("TAP version 13\n    not ok 1 - inner one\n      ---\n      error: 'one is not two'\n      ...\nnot ok 2 - outer\n"
+                     "  ---\n  error: '1 subtest failed'\n  ...\n# fail 1\n", "# fail 1") == "inner one — one is not two",
+        said_failure("TAP version 13\nnot ok 1 - second\n  ---\n  error: |-\n    boom\n    line two\n  ...\n", "x") == "second — boom",
+        said_failure("✖ a mark in a script's own words\n}\n", "}") == "}",
         # what a credential looks like, and what only looks long
         mask("redis-cli -a S3cr3tPassw0rd! ping") == "redis-cli -a «…» ping",
         mask("Command '['redis-cli', '-a', 'S3cr3t', 'ping']' returned 1") == "Command '['redis-cli', '-a', '«…»', 'ping']' returned 1",
@@ -1328,7 +1377,7 @@ def self_test() -> int:
         mask("Authorization: ApiKey abc123") == "Authorization: «…»",
         mask("POSTGRES_PASSWORD=Xy7&kLm9;Qw") == "POSTGRES_PASSWORD=«…»",
         mask("expected 94ffa5224e1c0d3b5a6f7e8d9c0b1a2f3e4d5c6b here") == "expected 94ffa5224… here",
-        mask("mail to person25@example.com, call 054-1234567") == "mail to «…», call «…»",
+        mask("mail to person85@example.com, call 054-1234567") == "mail to «…», call «…»",
         all(mask(s) == s for s in (name, "/home/runner/work/digital-office/digital-office/.env", "KeyError: 'x'",
                                    "FAILED apps/x/test_token.py::test_token_is_read - assert 1 == 2", "no such key: office_name",
                                    "keys=3", "basic authentication failed", rule, "apps/project-pln/plans/v040b.yaml",

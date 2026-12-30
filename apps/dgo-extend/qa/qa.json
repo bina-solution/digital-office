@@ -18,6 +18,8 @@
     {"run": "tests/test_door_wake.py", "he": "יישום ישן מתעורר גם כשפותחים אותו מלשכה אחרת"},
     {"run": "tests/test_give.py", "he": "מה שהוגדר למסור נמסר, ורק הוא"},
     {"run": "tests/test_hand_on.py", "he": "הטלפון מקבל את היישומים של כל הלשכות שלנו"},
+    {"run": "tests/test_published_mark.py", "he": "הצבע שבחרתם ללשכה מגיע ללשכות המקושרות"},
+    {"run": "tests/test_desc_en.py", "he": "בלשכה באנגלית, יישום מקושר מתואר באנגלית"},
     {"run": "tests/test_join_backoff.py", "he": "לשכה שמחכה לחיבור לא מעמיסה על הרשת"},
     {"run": "tests/test_link_repair.py", "he": "לשכה מחוברת שלא עונה מתוקנת לבד"},
     {"run": "tests/test_link_search.py", "he": "רואים אם לשכה כבויה או עברה כתובת"},

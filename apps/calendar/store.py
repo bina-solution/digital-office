@@ -23,6 +23,8 @@ import recur
 UTC = dt.timezone.utc
 COLOURS = ("accent", "olive", "sky", "lime", "violet")
 WHO = ("azaria", "claude", "run", "remind")
+#: a calendar whose entries come whole from elsewhere: an app's, or an account's (accounts.py)
+FED = ("app", "account")
 TZ = "Asia/Jerusalem"
 #: how long an entry may be: a trip, a semester — not a typing mistake of a century
 LONGEST = dt.timedelta(days=366)
@@ -124,6 +126,8 @@ class Store:
             raise Refused("the Shabbat's calendar is drawn from the clock: nothing is kept in it")
         with self.lock:
             old = self.db.execute("SELECT * FROM calendars WHERE id=?", (cid,)).fetchone()
+            if old and old["source"] == "account":
+                source = "account"                      # its name and its colour are the person's, whoever fills it
             if old and old["source"] != source:
                 raise Refused(f"«{cid}» is {'an app' if old['source'] == 'app' else 'the office'}’s own calendar")
             he = _text(b, "he", 60) or (old["he"] if old else "") or _text(b, "en", 60)
@@ -215,7 +219,7 @@ class Store:
     def add(self, b: dict, by: str, _feed: bool = False) -> dict:
         e = self._checked(b)
         cal = self.calendar(e["calendar"])
-        if cal["source"] == "clock" or (cal["source"] == "app") != _feed:
+        if cal["source"] == "clock" or (cal["source"] in FED) != _feed:
             raise Refused(f"«{cal['id']}» is not kept by hand" if cal["source"] != "office" else "only an app's calendar is fed")
         eid = "ev_" + secrets.token_hex(6)
         with self.lock:
@@ -230,7 +234,7 @@ class Store:
     def change(self, eid: str, b: dict, _feed: bool = False) -> dict:
         with self.lock:                                # read, checked and written as one: two changes at once are both kept
             old = self.event(eid)
-            if (self.calendar(old["calendar"])["source"] == "app") != _feed:
+            if (self.calendar(old["calendar"])["source"] in FED) != _feed:
                 raise Refused(f"«{old['title']}» belongs to the app that feeds «{old['calendar']}»: it changes there")
             if "key" in b and not _feed:
                 raise Refused("an entry kept by hand has no key")
@@ -253,7 +257,7 @@ class Store:
         the occurrence that starts on it."""
         with self.lock:
             e = self.event(eid)
-            if (self.calendar(e["calendar"])["source"] == "app") != _feed:
+            if (self.calendar(e["calendar"])["source"] in FED) != _feed:
                 raise Refused(f"«{e['title']}» belongs to the app that feeds «{e['calendar']}»: it goes there")
             if not occ:
                 self.db.execute("DELETE FROM events WHERE id=?", (eid,))
@@ -272,7 +276,7 @@ class Store:
             self.db.execute("UPDATE events SET skips=?, updated=? WHERE id=?", (json.dumps([*e["skips"], there[0]]), now(), eid))
             return self.event(eid)
 
-    def feed(self, cid: str, b: dict) -> dict:
+    def feed(self, cid: str, b: dict, source: str = "app") -> dict:
         """An app's own calendar, whole: what it sends is what there is. Matched by `key`, so an entry it sent before
         keeps its id and its wakes; one it no longer sends goes."""
         rows = b.get("events")
@@ -287,13 +291,15 @@ class Store:
         with self.lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
-                self.put_calendar(cid, b, source="app")
+                if source == "app" and cid in {c["id"] for c in self.calendars() if c["source"] == "account"}:
+                    raise Refused(f"«{cid}» is an account's own calendar")
+                self.put_calendar(cid, b, source=source)
                 had = {r["key"]: r["id"] for r in self.db.execute("SELECT id, key FROM events WHERE calendar=?", (cid,))}
                 for e in whole:
                     if e["key"] in had:
                         self.change(had.pop(e["key"]), e, _feed=True)
                     else:
-                        self.add(e, by=f"app:{cid}", _feed=True)
+                        self.add(e, by=f"{source}:{cid}", _feed=True)
                 for eid in had.values():
                     self.db.execute("DELETE FROM events WHERE id=?", (eid,))
                 self.db.execute("COMMIT")
@@ -304,9 +310,11 @@ class Store:
 
     def span(self, lo: dt.datetime, hi: dt.datetime, calendar: str = "") -> list[dict]:
         """What happens in [lo, hi), soonest first: an entry once per occurrence, and the Shabbats."""
-        with self.lock:
+        around = [(t.astimezone(UTC).date() + dt.timedelta(days=n)).isoformat() for t, n in ((lo, -2), (hi, 2))]
+        with self.lock:                                # one that happens once and is far from the question is not read
             rows = [self._event(r) for r in self.db.execute(
-                "SELECT * FROM events" + (" WHERE calendar=?" if calendar else ""), (calendar,) if calendar else ())]
+                """SELECT * FROM events WHERE (repeat<>'' OR ("end">=? AND start<=?))""" + (" AND calendar=?" if calendar else ""),
+                (*around, calendar) if calendar else around)]
         if calendar in ("", "shabbat"):
             friday = lo.astimezone(recur.zone(self.tz)).date()
             rows.append({"id": "shabbat", "calendar": "shabbat", "title": "", "start": f"{friday - dt.timedelta(days=7)}T00:00",

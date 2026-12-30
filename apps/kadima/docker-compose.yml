@@ -22,7 +22,7 @@ services:
       - ../../data/kadima/state:/data
     networks: [traefik-network]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9001/healthz',timeout=3).status==200 else 1)"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "3", "http://127.0.0.1:9001/healthz"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: 5s
       retries: 3

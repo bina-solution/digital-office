@@ -9,7 +9,7 @@ What it watches
                 which port — the outbound map, and inbound that never touches the edge (SSH, mail,
                 the link's UDP).
   names         the DNS answers the machine receives and the server name of every TLS connection it
-                opens — so an address on the map reads `api.github.com`, not `93.184.216.27`. A kernel
+                opens — so an address on the map reads `api.github.com`, not `93.184.216.31`. A kernel
                 filter (netparse.BPF_DNS_SNI) hands it those packets and nothing else.
   sign-ins      the machine's sshd, from its journal (accepted keys by fingerprint, failures).
   facts         interfaces, routes, the gateway, every listening socket, the router behind the
@@ -67,7 +67,20 @@ NFT_EVERY = 2
 #: attempt on a reused port is still counted — and an attacker who pins one source port does not get
 #: every later attempt forgiven (the second reader's point: a wide window IS a way to hide).
 SSH_CONN_WINDOW = 30
-TABLE = "inet dgo_security"
+
+
+def table_name(raw: str) -> str:
+    """The kernel table this sensor owns. It is the MACHINE's, not the container's: two offices on one server (examplen and
+    exampler, DGO-4735) would each flush the other's bans every time they write their own, so the second one names
+    its table (SECURITY_NFT_TABLE). A name nft would not read is refused aloud, never half used."""
+    raw = (raw or "").strip()
+    if raw and not re.fullmatch(r"[a-z][a-z0-9_]{0,40}", raw):
+        raise SystemExit(f"[sensor] SECURITY_NFT_TABLE={raw!r} is not a table name (a-z, 0-9, _)")
+    return raw or "dgo_security"
+
+
+TABLE_NAME = table_name(os.environ.get("SECURITY_NFT_TABLE", ""))
+TABLE = f"inet {TABLE_NAME}"
 STOP = threading.Event()
 
 
@@ -337,7 +350,7 @@ class Volume:
         readings = {}
         for name in VOL_SETS:
             try:
-                r = nft_run(["-j", "list", "set", "inet", "dgo_security", name], capture_output=True, timeout=10)
+                r = nft_run(["-j", "list", "set", "inet", TABLE_NAME, name], capture_output=True, timeout=10)
                 if r is None or r.returncode < 0:
                     return []                         # no reading at all: the last one stays, or every counter
                                                       # would come back as new growth after the back-off
@@ -408,7 +421,7 @@ class Nft:
     def counters(self) -> dict:
         out = {}
         try:
-            r = nft_run(["-j", "list", "table", "inet", "dgo_security"], capture_output=True, timeout=10)
+            r = nft_run(["-j", "list", "table", "inet", TABLE_NAME], capture_output=True, timeout=10)
             if r is None or r.returncode < 0:
                 return out
             doc = json.loads(r.stdout or b"{}")

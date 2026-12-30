@@ -154,11 +154,11 @@ services:
     networks:
       - traefik-network
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8983/healthz',timeout=8).status==200 else 1)"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8983 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 8 r <&3; [[ $$r == HTTP/1.?' 200 '* ]]"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
-      start_period: 15s
+      start_period: 90s   # asked every 5 s until ready, not every 30 (DGO-3804)
     # THE CPU FLOOR (gate G65, DGO-2818): scaled to 0.18 of a core on the HP, the kernel held it back in 46.2% of its
     # periods (278 s in 17 minutes; cpu.stat, 2026-12-03); held at its whole cap of 0.3, still in 36.9%. Half a
     # core. The floor is said per office (DGO_EXTEND_CPU_FLOOR in .env — the HP says 0.5; 0 = the scaled cap stands).
@@ -272,10 +272,13 @@ services:
       - traefik.http.routers.dgo-extend-link-door-former.service=dgo-extend-link-door
       - traefik.http.routers.dgo-extend-link-door-former.middlewares=hsts@file
       - traefik.http.services.dgo-extend-link-door.loadbalancer.server.port=51445
+    # HALF A CORE, AND THE BUDGET HOLDS IT (gate G65's `x-cpu-floor`): what one DGO asks another passes here. Planned at
+    # 0.21 on the HP, the kernel held it back in 58% of the periods it worked in (cpu.stat, 2026-12-29, DGO-3360)
+    x-cpu-floor: ${DGO_NET_CPU_FLOOR:-0.5}
     deploy:
       resources:
         limits:
-          cpus: '0.2'
+          cpus: '0.5'
           memory: 96M
         reservations:
           cpus: '0.02'
@@ -391,7 +394,7 @@ services:
       test: ["CMD", "/dgo-carry", "-health"]
       interval: 30s
       timeout: 5s
-      start_period: 10s
+      start_period: 90s   # asked every 5 s until ready, not every 30 (DGO-3804)
       retries: 3
     deploy:
       resources:

@@ -12,22 +12,19 @@ import path from "node:path";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { officeEnv, SLOW, until, up } from "./office.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(HERE, "..", "server.mjs");
 const REPO = path.resolve(HERE, "..", "..", "..", "..");
 const TOKEN = "t".repeat(40);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(cond, ms = 9000) {
-  const t = Date.now();
-  while (Date.now() - t < ms) { if (await cond()) return true; await sleep(50); }
-  return !!(await cond());
-}
 
 // every call logged, nothing pressed: no route of the ring may reach the app's container
 const FAKE_DOCKER = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
-fs.appendFileSync(path.join(process.env.FAKE_ROOT, "calls.jsonl"), JSON.stringify(process.argv.slice(2, 4)) + "\\n");
+// (the door's own round asks who lives, five seconds after it began: that is no press, and a busy machine meets it)
+if (process.argv.at(-1) !== "live") fs.appendFileSync(path.join(process.env.FAKE_ROOT, "calls.jsonl"), JSON.stringify(process.argv.at(-1).slice(0, 80)) + "\\n");
 process.stdout.write(JSON.stringify({ ok: false, code: "not-sent", error: "the fake presses nothing" }) + "\\n");
 process.exit(1);
 `;
@@ -74,16 +71,14 @@ async function adapter(sessions) {
   }
   const port = await freePort();
   const child = spawn(process.execPath, [SERVER], { stdio: ["ignore", "ignore", "pipe"], env: {
-    ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_ROOT: root, BBOX_REPO_HOST: REPO,
+    ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_ROOT: root, ...officeEnv(REPO),
     BINA_CLAUDE_STATE: state, AGENT_TOKEN_FILE: path.join(state, "api-token"), BINA_CLAUDE_DESKTOP_HOME: desk,
     BINA_CLAUDE_ADAPTER_PORT: String(port), BINA_CLAUDE_SIGNIN_WATCH: "off", BINA_CLAUDE_HOME_FOLDER: "off",
     BINA_CLAUDE_MAX_SESSIONS: "0", BINA_CLAUDE_DESKTOP_CONTAINER: "fake-desktop" } });
   let err = "";
   child.stderr.on("data", (d) => { err += d; });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {
-    try { await fetch(`${base}/v1/health`); break; } catch { await sleep(50); }
-  }
+  await up(base);
   const call = async (p) => {
     const r = await fetch(base + p, { headers: { authorization: `Bearer ${TOKEN}` } });
     return { status: r.status, json: await r.json().catch(() => null) };
@@ -98,7 +93,7 @@ async function adapter(sessions) {
     return () => ctl.abort();
   };
   const calls = () => { try { return fs.readFileSync(path.join(root, "calls.jsonl"), "utf8").trim().split("\n").filter(Boolean); } catch { return []; } };
-  return { call, listed, read, follow, calls, log: () => err, stop: () => child.kill("SIGKILL"),
+  return { call, listed, read, follow, calls, text: (id) => fs.readFileSync(transcript(id), "utf8"), log: () => err, stop: () => child.kill("SIGKILL"),
            append: (id, ...lines) => fs.appendFileSync(transcript(id), lines.map((l) => (typeof l === "string" ? l : JSON.stringify(l)) + "\n").join("")) };
 }
 
@@ -152,11 +147,13 @@ test("a 30 MB tool result between two answers: the later answer's usage, read in
                 message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "0123456789".repeat(3 << 20) }] } };
   const a = await adapter({ local_big: { model: "claude-opus-5-5", lines: [said("קרא"), answer(usage(1, 100, 0)), big, answer(usage(4, 654000, 317))] } });
   t.after(a.stop);
-  const t0 = Date.now();
+  const own = Date.now();
+  assert.equal(a.text("local_big").split("\n").length, 5);
+  const t0 = Date.now(), plain = t0 - own;      // what this machine takes now to read the same file, and no more
   const m = await a.read("local_big");
   const ms = Date.now() - t0;
   assert.deepEqual(m.context, { used: 654321, window: 1000000 }, a.log());
-  assert.ok(ms < 5000, `${ms} ms`);
+  assert.ok(ms < 5000 * SLOW + 20 * plain, `${ms} ms (a plain read: ${plain} ms)`);
 });
 
 test("a parser nobody refreshed for 10 s says nothing; one that is followed stays current and follows each new answer", async (t) => {

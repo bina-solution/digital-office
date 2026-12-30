@@ -17,8 +17,13 @@ import said  # noqa: E402
 
 FILES = [os.path.join(APP, f) for f in sorted(os.listdir(APP))
          if f.endswith(".py") and not f.startswith("test_") and f not in ("english.py", "said.py")]
-seen, missing = said.unknown(FILES, english.SAID, own=())
-fails = [f"no English for {m}" for m in missing] + said.broken(english.SAID, english.english)
+# station.py alone says its words twice, `he` with its `en` beside it: Sky City shows the one its reader reads. Its one word
+# without a twin is the name of the wall «כל המחשבים»: a floor's `name` has no place for English in world.v1 yet
+STATION = [f for f in FILES if f.endswith("/station.py")]
+seen, missing = said.unknown([f for f in FILES if f not in STATION], english.SAID)
+more, wrong = said.unknown(STATION, english.SAID, own=("world", "one", "says", "ask", "tanks_of"))
+seen, missing = seen + more, missing + wrong
+fails =[f"no English for {m}" for m in missing] + said.broken(english.SAID, english.english)
 if seen < 250:
     fails.append(f"only {seen} sentences found: the sources were not read")
 for given, want in (

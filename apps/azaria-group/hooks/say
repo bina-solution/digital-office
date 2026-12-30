@@ -108,4 +108,5 @@ if ! getent hosts connections >/dev/null 2>&1 || { [ "${SOURCE}" = "bot" ] && ! 
   esac
 fi
 REDIS_PASSWORD="${REDIS_PASSWORD:-$(read_env_value REDIS_PASSWORD)}" TELEGRAM_GROUP="${TELEGRAM_GROUP}" \
+  GROUP_OWNER_IDS="${GROUP_OWNER_IDS:-$(read_env_value GROUP_OWNER_IDS)}" \
   AZARIA_GROUP_CHAT_ID="${CHAT_ID}" exec python3 "$(npath "${SCRIPT_DIR}/../relay/say_group.py")" "$@"

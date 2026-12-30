@@ -27,9 +27,9 @@ taken from its public source and linked to it. Project KNST in Plane; the owner'
   /api/removals → `removals.jsonl`, one line per removal with the account's SOURCES as `keys` — never its id, which
   is built from the rank). The API hides it at once, the page is rebuilt without it within seconds, and it is never
   collected again. With it goes what IS it: an account all of whose sources are inside that removal, or of the same
-  name sharing a source (one outlet in two halls — כלכליסט, גלובס, TheMarker, חיות כיס, האינטרסנטים, הפודיום); an
-  account that merely shares a source (ינון מגל and בן כספית share a podcast) stays, without that source. Read both files; never answer a claim by yourself. To bring a removed profile back: delete its line, on its
-  owner's word only. A line that does not parse stops every collect and build (fails closed).
+  name sharing a source (one outlet in two halls); an account that merely shares a source (two people of one podcast)
+  stays, without that source. Read both files; never answer a claim by yourself. To bring a removed profile back:
+  delete its line, on its owner's word only. A line that does not parse stops every collect and build (fails closed).
 - Per account, in the store: `accounts/<id>/profile.json`, `posts.json`.
 
 ## Operating it
@@ -40,6 +40,8 @@ taken from its public source and linked to it. Project KNST in Plane; the owner'
   figures and public channels. A source that fails is reported per account in `data.json` (`errors`), never fatal.
 - YouTube profiles have no bio or subscriber count: those come only from the channel page (not read) or the YouTube
   Data API, which needs a key the office does not have.
+- Its floor in Sky City is `kc/floor.py`: the control room, and a room to a kind of content. It names halls and outlets
+  only, never a person, and an outlet that was removed is gone from it with the next ask.
 
 ## Search: one question, for people and agents (DGO-4471)
 - `./dgo knesset-cloud search <words> [-n 10] [--web] [--json]` — over the network's posts, «זרימת חדשות» and the music;

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+#: the tabs: id, address, title, and whether each is live or watched:  ./dgo dgo-browser tabs
+exec "$(dirname "${BASH_SOURCE[0]}")/_ask" tabs

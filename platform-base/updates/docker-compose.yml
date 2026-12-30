@@ -1,6 +1,7 @@
-# Updates' door (DGO-3844 step 3): the facts the host's `dgo updates check` writes, and the ONE choice, for the other
-# apps of this office (azaria-group's card «עדכונים» first). A stock image with this folder mounted read-only: no
-# build, no git, no network beyond the office's own — the host's check is the one reader of the public repository.
+# Updates' screen and door (DGO-3844, DGO-4559): the facts the host's `dgo updates check` writes, the ONE choice and the
+# settings — for people in the console (/a/updates/), and for Azaria in the group, who tells of a version from it. A
+# stock image with this folder mounted read-only: no build, no git, no network beyond the office's own — the host's
+# check is the one reader of the public repository.
 services:
   updates:
     image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
@@ -14,18 +15,22 @@ services:
     environment:
       - DGO_UPDATES_DATA=/data
       - UPDATES_PORT=8971
+      # the name of the console, whose writes are the office's own (peers.py, DGO-4722)
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
     # DIRECTORIES, never single files: a file bind keeps the inode it started with, and a merge writes a new one
     volumes:
       - .:/app:ro
       - ../../data/updates:/data
+      # the DGO's language, and whether it publishes the versions (locale.json, office.apps.json)
+      - ../../.generated/registry:/registry:ro
     networks:
       - traefik-network
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8971/healthz', timeout=5)"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "5", "http://127.0.0.1:8971/healthz"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
-      start_period: 10s
+      start_period: 90s   # asked every 5 s until ready, not every 30 (DGO-3804)
     deploy:
       resources:
         limits:

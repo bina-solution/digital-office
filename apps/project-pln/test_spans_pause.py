@@ -24,7 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def load():
     spec = importlib.util.spec_from_file_location("spans_under_test", os.path.join(HERE, "spans.py"))
     mod = importlib.util.module_from_spec(spec)
-    with mock.patch.dict(os.environ, {"PLANE_SPANS_CACHE": "30", "PLANE_SPANS_SPACING": "4"}):
+    with mock.patch.dict(os.environ, {"PLANE_SPANS_CACHE": "30", "PLANE_SPANS_SPACING": "4",
+                                      "PLANE_SPANS_TOLD": "/nonexistent/told.json"}):
         spec.loader.exec_module(mod)
     return mod
 
@@ -67,6 +68,16 @@ class SpansPause(unittest.TestCase):
     def test_no_rebuild_inside_the_pause(self):
         self.m.cached(None)
         self.clock.now += 4 * self.cost - 1     # one second short of 4 × 200 s
+        self.m.cached(None)
+        self.assertEqual(len(self.builds), 1)
+        self.clock.now += 1
+        self.m.cached(None)
+        self.assertEqual(len(self.builds), 2)
+
+    def test_pause_never_over_its_most(self):
+        self.cost = 1320.0                      # the HP, 2026-12-29: 22 minutes, and at spacing 8 three hours of nothing told
+        self.m.cached(None)
+        self.clock.now += self.m.PAUSE_MAX - 1
         self.m.cached(None)
         self.assertEqual(len(self.builds), 1)
         self.clock.now += 1

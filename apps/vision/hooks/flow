@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#: flow — what «ראייה» read, the last 10 and then live:  ./dgo vision flow [-n N] [--once] [--json]  (== dgo vision flow)
+# The app's stream on the office's event stream (flow.v1), `dgo:flow:vision`. Each reading is one bar
+# (read.started → .ended / .failed): kind, words and time, never a name or the text.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "${SCRIPT_DIR}/../../../platform-base/redis/hooks/flow" vision "$@"

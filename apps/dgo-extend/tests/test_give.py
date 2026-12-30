@@ -100,7 +100,7 @@ def setup(me: str, serve: dict, herd: str | None = HERD, my_key: str | None = No
     (reg / "office.apps.json").write_text(json.dumps(registry or REGISTRY), encoding="utf-8")
     os.environ["DGO_REGISTRY_DIR"] = str(reg)
     app.REGISTRY_DIR = str(reg)
-    idmod.public = lambda: {"office": me, "wg": key}
+    idmod.public = lambda *a, **k: {"office": me, "wg": key, "mark": idmod.mark_for(me)}
     app.DECL_DIR.mkdir(parents=True, exist_ok=True)
     for f in app.DECL_DIR.glob("*.yaml"):
         f.unlink()
@@ -373,6 +373,36 @@ def main() -> int:
     check({"bina", "bina-claude", "browser42", "plane"} <= set(given("vps1")),
           f"the apps' floor is the same beside a door: {given('vps1')}")
 
+    # ── an office that takes all (DGO-4635): the Dell's hand-written list for the HP held Sky City back ──────────
+    takes = HERD.replace("hp-laptop: {label: HP,", "hp-laptop: {label: HP, takes: all,").replace(
+        "hub: vps1", "hub: vps1\nadmin_by_name: [macbook, hp-laptop, vps1, dell]").split("give:")[0] + (
+        "give:\n  dell:\n    hp-laptop: [computers]\n")
+    listed = {"*": {}, "exclude": ["drive"], "only": {"hp-laptop": ["telegram", "calculator"], "vps1": ["telegram"]}}
+    recs = {"hp-laptop": KEY["hp-laptop"], "vps1": KEY["vps1"], "macbook": KEY["macbook"]}
+    plain = ["calculator", "computers", "dashboard", "newsflow", "plane", "telegram"]
+
+    def dell(herd: str = takes, serve: dict = listed, **kw):
+        setup("portable-ubuntu", serve, herd=herd, my_key=kw.pop("my_key", KEY["dell"]), records=kw.pop("records", recs), **kw)
+        return given("hp-laptop")
+
+    check(dell(herd=takes.replace(" takes: all,", "")) == ["calculator", "computers", "telegram"],
+          f"without the mark the list holds, as before: {given('hp-laptop')}")
+    check(dell() == plain, f"takes: all — every plain app, the admin app named, nothing excluded: {given('hp-laptop')}")
+    check(given("vps1") == ["telegram"], f"…and the list of another office holds: {given('vps1')}")
+    check(on_disk() == listed and cv.home_serve_written() == listed, "…and home.json keeps the list as written")
+    check({"telegram", "calculator"} <= app._named_agents(cv.home_office(), "hp-laptop"),
+          "…and a name the list held still names an agent for its token")
+    more = {"apps": REGISTRY["apps"] + [{"app": "skycity", "alias": "skycity", "name": "סקיי סיטי", "port": 8963}]}
+    check("skycity" in dell(registry=more) and "skycity" not in given("vps1"), "an app enabled later is there, unnamed")
+    narrow = ["calculator", "computers", "telegram"]
+    check(dell(herd=takes.replace("takes: all", "takes: most")) == narrow, "no value but `all` lifts a list")
+    check(dell(herd=takes.replace("vps1, dell]", "vps1]")) == sorted(narrow),
+          f"an office not in admin_by_name: the list may be all that holds the vault: {given('hp-laptop')}")
+    check(dell(records={**recs, "hp-laptop": OTHER}) == ["calculator", "telegram"], "a peer CALLED hp-laptop: the list holds")
+    check("newsflow" not in dell(my_key=OTHER), "this office's key is not the herd's: the list holds")
+    dell(herd=takes.replace("public: true,", "public: true, takes: all,"))
+    check(given("vps1") == ["telegram"], f"a public office's list holds whatever its mark says: {given('vps1')}")
+
     # ── THE REAL FILE ──────────────────────────────────────────────────────────────────────────────────────────
     real = (REPO / "apps" / "computers" / "herd.yaml").read_text(encoding="utf-8")
     setup("hp-laptop", INCIDENT, herd=real, registry=REGISTRY)
@@ -383,6 +413,11 @@ def main() -> int:
     v = doors_of("vps1")
     check(v.get("esign-public", {}).get("paths") == ["/s/"] and v["esign-public"].get("public") is True,
           f"apps/computers/herd.yaml gives vps1 the HP's signer door, narrowed and opened (DGO-2125): {v}")
+    hp = set(dell(herd=real))
+    check(set(plain) <= hp, f"apps/computers/herd.yaml: the HP takes all of the Dell's plain apps (DGO-4635): {sorted(hp)}")
+    check(not hp & {"claude-terminal", "browser42", "drive"}, f"…no admin app its line does not name, nothing excluded: {sorted(hp)}")
+    # `newsflow` left this set when vps1's line named it (herd.yaml): the list is what the line says, no more
+    check(not set(given("vps1")) & {"calculator", "plane"}, f"…and vps1's own list holds: {given('vps1')}")
     setup("macbook", {"*": {}}, herd=real)
     check(cv.home_office()["serve"] == {"*": {}}, "the real file gives nothing from the MacBook: no change there")
 

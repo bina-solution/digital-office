@@ -30,6 +30,11 @@ WORKDIR /app
 # from Docker's own apt repository, its signing key trusted only as the one primary key docs.docker.com publishes
 # (DGO-2540); gnupg, which checked it, is gone again in the same layer.
 #
+# buildx beside it: an app whose image is not on this machine yet is BUILT by that same `up`. Compose 2 carries a builder
+# of its own; compose 5 (the host's on hp-laptop) hands the build to buildx, and with none it falls to the classic builder,
+# which refuses `additional_contexts`: such an app could not be started from the apps screen (DGO-4573; gate G74 holds it
+# for every image that brings containers up). It is the CLI image's own, as in apps/azaria.
+#
 # curl and ca-certificates stay: the apps' own hooks run in this container (a verb from the apps screen), and several
 # call curl (git's prepare, dgo-extend's, project-pln's onboard). Verified at build time, so a silently CLI-less or
 # plugin-less image can never regress.
@@ -47,10 +52,11 @@ RUN apt-get update \
  && apt-get purge -y --auto-remove gnupg \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
-RUN docker --version && test "$(docker compose version --short)" = "${COMPOSE_VERSION}"
+COPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/libexec/docker/cli-plugins/docker-buildx
+RUN docker --version && docker buildx version && test "$(docker compose version --short)" = "${COMPOSE_VERSION}"
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py admission.py english.py said.py ./
+COPY app.py admission.py english.py said.py signed_act.py ./
 COPY static ./static
 EXPOSE 8080
 # ONE worker, many threads. This service holds state that must be the same for every request: the

@@ -20,7 +20,7 @@ services:
       - ./:/app:ro
       - ../../data/knesset-cloud/store:/data
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8989/healthz',timeout=3)"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "3", "http://127.0.0.1:8989/healthz"]
       interval: ${HEALTHCHECK_INTERVAL:-60s}
       timeout: 5s
       retries: 3

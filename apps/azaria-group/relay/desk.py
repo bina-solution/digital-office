@@ -753,6 +753,37 @@ def lanes_held(r) -> set:
     return out
 
 
+def mover(r, session: str) -> dict:
+    """Which session ran this verb, and the lane it is (the newest `session` of dgo:desk:lanes) when it is one: kept on
+    the history row, beside `by`, which the relay reads and stays «answerer». Without it nobody could count what the
+    lanes close by themselves (DGO-3837: 27 «done» in a day, every one «answerer»). {} when the caller names none."""
+    sid = re.sub(r"^(?:local_|session-)", "", str(session or "").strip())[:64]
+    if not sid:
+        return {}
+    out = {"session": sid}
+    try:
+        flat = r.cmd("HGETALL", "dgo:desk:lanes") or []
+    except Exception:                         # noqa: BLE001 — a move is never lost to who made it
+        return out
+    for name, raw in zip(flat[::2], flat[1::2]):
+        try:
+            v = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(v, dict) and re.sub(r"^(?:local_|session-)", "", str(v.get("session") or "")) == sid:
+            out["lane"] = str(name)
+    return out
+
+
+def sign(r, rec: dict, rows: int) -> None:
+    """The rows a verb added to the history (after its first `rows`) say who made them. The hook hands the calling
+    session's id (hooks/desk)."""
+    moved = (rec.get("history") or [])[rows:]
+    who = mover(r, os.environ.get("DESK_SESSION", "")) if moved else {}
+    for row in moved:
+        row.update(who)
+
+
 def by_lanes(records: list, held) -> set:
     """The requests the desk's lanes carry, as lane_key: each one a lane holds (`held`, lanes.Lanes.keys_held — read
     from dgo:desk:lanes) and the same item's other open requests (lanes.siblings): those its brief named, answered with
@@ -1205,7 +1236,7 @@ def main(argv) -> int:
                                              "several requests share goes once on the blocker's item (DGO-3835)")
     ap.add_argument("--answer", default="", help="drop: the bot's message that answered it, one of its answers — the "
                                                  "way a question taken under an item ends, its items left open (DGO-3357)")
-    a = ap.parse_args(argv[1:])
+    a = ap.parse_intermixed_args(argv[1:])      # python 3.11 refuses words that come after a flag otherwise
     # What the desk keeps from a session — a note (queued onto its items), a promise, a proof, a reason — is in the DGO's
     # language (the owner, msg 4834, DGO-3486), refused HERE, synchronously, before anything is stored or queued: the
     # outbox replays a note after the session is gone, and a refusal there would reach nobody. Only the verbs' own words:
@@ -1265,6 +1296,7 @@ def main(argv) -> int:
               % (a.msg, chat), file=sys.stderr)
         return 4
 
+    rows = len(rec.get("history") or [])
     try:
         if a.verb == "show":
             print(json.dumps(rec, ensure_ascii=False, indent=1))
@@ -1309,6 +1341,7 @@ def main(argv) -> int:
             return 0
         elif a.verb == "block":
             block(rec, " ".join(a.rest), a.proof)
+            sign(r, rec, rows)
             store(r, rec)
             print("msg %s: waits on the owner — out of every sweep and lane until it moves (reopen, done, drop)"
                   % a.msg)
@@ -1356,6 +1389,7 @@ def main(argv) -> int:
     except ValueError as e:
         print("desk %s: %s" % (a.verb, e), file=sys.stderr)
         return 2
+    sign(r, rec, rows)
     store(r, rec)
     print("msg %s → %s · %s" % (a.msg, rec["state"], _mark(rec, a.bot)))
     return 0

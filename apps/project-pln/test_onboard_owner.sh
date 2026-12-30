@@ -33,14 +33,17 @@ OK='{"created":[1],"workspace":{"slug":"bina"}}'
 one "a new office with the example's address gets its own" owner@dana.office.test owner@dana.office.test 0 0 "${OK}" "$D" "$B" "$H" N8N_OWNER_EMAIL=person2@example.com PLANE_OWNER_EMAIL=
 one "…and its next run is the same" owner@dana.office.test owner@dana.office.test 1 1 "${OK}" "$D" "$B" "$H" N8N_OWNER_EMAIL=person2@example.com PLANE_OWNER_EMAIL=owner@dana.office.test PLANE_OWNER_PASSWORD=x
 one "no address at all: the same" owner@dana.office.test owner@dana.office.test 0 0 "${OK}" "$D" "$B" "$H" PLANE_OWNER_EMAIL=
-one "a real inherited address stands, and is not copied" person62@example.com "" 0 0 "${OK}" "$D" "$B" "$H" N8N_OWNER_EMAIL=person62@example.com PLANE_OWNER_EMAIL=
-one "an example somebody wrote here is refused" - your-name@example.com 0 0 "${OK}" "$D" "$B" "$H" N8N_OWNER_EMAIL=person62@example.com PLANE_OWNER_EMAIL=your-name@example.com
+one "a real inherited address stands, and is not copied" person122@example.com "" 0 0 "${OK}" "$D" "$B" "$H" N8N_OWNER_EMAIL=person122@example.com PLANE_OWNER_EMAIL=
+one "an example somebody wrote here is refused" - your-name@example.com 0 0 "${OK}" "$D" "$B" "$H" N8N_OWNER_EMAIL=person122@example.com PLANE_OWNER_EMAIL=your-name@example.com
 one "a local office whose .env was generated with the example" owner@localhost owner@localhost 0 0 "${OK}" DEPLOYMENT_DOMAIN=localhost N8N_OWNER_EMAIL=person5@example.com PLANE_OWNER_EMAIL=person5@example.com
+one "an office of the public release, whose generator wrote the export's stand-in" owner@localhost owner@localhost 0 0 "${OK}" DEPLOYMENT_DOMAIN=localhost N8N_OWNER_EMAIL=person5@example.com PLANE_OWNER_EMAIL=person5@example.com
+one "…under any number" owner@dana.office.test owner@dana.office.test 0 0 "${OK}" "$D" "$B" "$H" N8N_OWNER_EMAIL=person2@example.com PLANE_OWNER_EMAIL=person17@example.com
+one "…and a like one that somebody wrote is still refused" - person5-dana@example.com 0 0 "${OK}" "$D" "$B" "$H" N8N_OWNER_EMAIL=person122@example.com PLANE_OWNER_EMAIL=person5-dana@example.com
 one "an instance with an administrator is left alone" - "" 0 1 "${OK}" "$D" "$B" "$H" N8N_OWNER_EMAIL=person2@example.com PLANE_OWNER_EMAIL=
 grep -q '^PLANE_OWNER_PASSWORD=' "${T}/.env" && { bad=1; echo "FAIL …a password was minted for it"; } || echo "ok   …and no password is minted for it"
 one "…also when the address is an ordinary user's" - "" 1 1 "${OK}" "$D" "$B" "$H" N8N_OWNER_EMAIL=person2@example.com PLANE_OWNER_EMAIL= PLANE_OWNER_TAKE_OVER=1
 one "a computer with no domain" owner@localhost owner@localhost 0 0 "${OK}" DEPLOYMENT_DOMAIN=localhost N8N_OWNER_EMAIL=person2@example.com PLANE_OWNER_EMAIL=
 one "…and its next run is not refused" owner@localhost owner@localhost 1 0 "${OK}" DEPLOYMENT_DOMAIN=localhost N8N_OWNER_EMAIL=person2@example.com PLANE_OWNER_EMAIL=owner@localhost PLANE_OWNER_PASSWORD=x
 one "a slug not filled yet makes no broken address" owner@localhost owner@localhost 0 0 "${OK}" COMPANY_SLUG= "$B" "$H" PLANE_OWNER_EMAIL=
-one "the owner the credential plane named is the one kept" owner@dana.office.test person62@example.com 0 0 '{"created":[1],"owner_email":"person62@example.com"}' "$D" "$B" "$H" PLANE_OWNER_EMAIL=
+one "the owner the credential plane named is the one kept" owner@dana.office.test person122@example.com 0 0 '{"created":[1],"owner_email":"person122@example.com"}' "$D" "$B" "$H" PLANE_OWNER_EMAIL=
 exit ${bad}

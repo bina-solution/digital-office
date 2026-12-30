@@ -332,6 +332,22 @@ def test_hard_use_pulls_the_provider_in_even_when_not_enabled():
     assert any("pulled in as provider" in m for lvl, m in diags if lvl == "info")
 
 
+def test_a_provider_used_from_a_linked_office_is_not_pulled_in():
+    """DGO-4754: an app that moved to another computer keeps the engine that stayed behind — only where the office says so,
+    and only while that provider does not run here."""
+    cat = catalog(app("db", caps=[cap("sql")]), app("web", use=[use("sql")]))
+    on = {"state": "enabled"}
+    order, diags = rc.resolve(cat, {"apps": {"web": on, "db": {"state": "disabled", "linked": "hp-laptop"}}})
+    assert errors(diags) == [] and order == ["web"]
+    assert ("info", "db: 'sql' for web is used from the linked office 'hp-laptop'") in diags
+    # off and nothing said: pulled in, as ever; on here and linked: it runs here
+    assert set(rc.resolve(cat, {"apps": {"web": on, "db": {"state": "disabled"}}})[0]) == {"db", "web"}
+    assert set(rc.resolve(cat, {"apps": {"web": on, "db": {**on, "linked": "hp-laptop"}}})[0]) == {"db", "web"}
+    # an `apps:` that is no mapping names no app: `services --for` answers, as the Go twin does (DGO-4545)
+    for shape in (["db"], "db", 5, None):
+        assert set(rc.resolve(cat, {"apps": shape}, roots=["web"])[0]) == {"db", "web"}, shape
+
+
 def test_an_app_that_runs_in_containers_pulls_in_the_container_runtime():
     """DGO-1723 (native-plan.md D2): «one app runs containers, and every app that needs one uses it as a
     dependency». No manifest says so — a `compose` is the saying — and the provider is pulled in and

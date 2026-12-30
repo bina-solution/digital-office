@@ -687,6 +687,21 @@ class Restarted(unittest.TestCase):
         self.assertIn(route.NO_SWITCH.strip(), line)
         self.assertNotIn(route.KEPT.strip(), line)
 
+    def test_a_stop_of_a_turn_whose_time_was_up_is_the_times_after_a_restart_too(self):
+        # the relay stopped it, its line did not go out, and the relay restarted: the log shows the same stop a person's
+        # is (DGO-3360) — «somebody stopped it» is said only of one that somebody did
+        for timed in (False, True):
+            self.log = [asked(3774, 10), {"type": "turn.end", "seq": 11, "reason": {"kind": "aborted", "reason": {"kind": "user"}}}]
+            data = self.opus(3774 + timed, "@opus תעבור על הכל")
+            if timed:
+                self.log[0] = asked(3775, 10)
+                route.flight_set(Ctx(self.r, self.door, self.bot), data, timed=True)
+            before = len(self.said())
+            self.adopt()
+            line = self.said()[before][1]
+            self.assertEqual("מישהו עצר" in line, not timed, line)
+            self.assertEqual("לא סיים תוך" in line, timed, line)
+
     def test_the_name_alone_is_no_work_to_keep(self):
         # run() gives desk_keeps the words after the name: the desk's record holds his whole message (the second reader)
         self.gone = True

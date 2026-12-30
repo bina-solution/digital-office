@@ -1,10 +1,9 @@
 # Operating «מכונה» (the `machine` app)
 
 The office machine's numbers: CPU, memory, disk, the containers and their use, what can be cleaned,
-and the power policy. Its screen lives inside «מחשבים» now (the computers app draws it), so it has no
-tile of its own. The `/a/machine/` door stays because the console's power card and
-`dgo computers herd` read it. It reads the host through a read-only mount of `/` and the docker
-socket.
+and the power policy. Its screen is inside «מחשבים», so it has no tile of its own. The `/a/machine/`
+door stays: the console's power card and `dgo computers herd` read it. It reads the host through a
+read-only mount of `/` and the docker socket.
 
 ## From inside the office network (`http://machine:8080`)
 
@@ -36,9 +35,12 @@ has `./dgo engine power status`.
 ## Rules
 
 - Reading is free, and it is how you check load and disk before a build.
-- **It tells the office's notices** when the disk fills (`machine-disk`, at 80% and 92%), and when free
-  memory stays under 5% for a minute (`machine-memory`, an error under 2%). Each is posted once, and a
-  recovery closes it; memory closes at 10%. Proof: `test_memory_alarm.py`, run in the machine image.
+- **It tells the office's notices**, once each, and a recovery ends each (proof: `test_*_alarm.py`,
+  `test_disk_fault.py`, in the machine image):
+  - `machine-disk`: the disk at 80%; said again under 20, 10, 5 and 2 GB.
+  - `machine-memory`: free memory under 5% for a minute, an error under 2%; closes at 10%.
+  - `machine-crash-<name>`: a container that restarted six times within 15 minutes; closes once it stood ten.
+  - `machine-fault-<mount>`: the kernel locked a disk to read-only, or counted an error on it (ext2/3/4).
 - **The declared cleanup is on by default on every office**: `./dgo machine prune` says what it would
   remove and what it keeps and why; `--apply` does it (`docker_prune_keep_rollback`, prune.py, DGO-2874).
   - It removes the stopped containers nobody starts again: a `docker run` left behind, or a

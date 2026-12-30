@@ -2,11 +2,13 @@
   "checks": [
     {"run": "test_agent_token_route.py", "he": "מפתח של עזריה לא יוצא מהכספת למי שלא צריך"},
     {"run": "test_broker.py", "he": "יישום מקבל רק את הסודות שהוגדרו לו"},
+    {"run": "test_catalog_read_once.py", "he": "השירות עונה גם כשהמחשב עמוס, והרשאה שהוסרה נעלמת מיד"},
     {"run": "test_custom_titles.py", "he": "לכל סוד יש שם בשתי השפות"},
     {"run": "test_instance_change_signal.py", "he": "רואים מתי כל סוד השתנה"},
     {"run": "test_instance_rename.py", "he": "אפשר לשנות שם של חיבור בלי לגעת בסוד"},
     {"run": "test_instance_secret_relay.py", "he": "סוד נקרא רק על ידי הלשכה שלו"},
     {"run": "test_link_identity.py", "he": "לשכה מקושרת מזוהה לפי החתימה שלה"},
+    {"run": "test_identity_slow_docker.py", "he": "כש־Docker איטי, מי שמחכים יחד מחכים פעם אחת"},
     {"run": "test_login_rows.py", "he": "כרטיס כניסה לא מגלה את הסיסמה"},
     {"run": "test_oauth_readonly.py", "he": "חיבור לקריאה בלבד נשאר לקריאה בלבד"},
     {"run": "test_oauth_relay.py", "he": "אישור של גוגל חוזר ללשכה שביקשה אותו"},

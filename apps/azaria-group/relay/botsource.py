@@ -94,6 +94,8 @@ NET = (urllib.error.URLError, OSError, ValueError, http.client.HTTPException)
 SEC_PREFIX = "sec:"
 SEC_CALLBACK = os.environ.get("AZG_SECURITY_CALLBACK") or \
     (os.environ.get("SECURITY_URL") or "http://security:8995").rstrip("/") + "/callback"     # reports.py's SECURITY_URL
+#: a model's button under a refusal of this bot's own (taps.PREFIX)
+MODEL_PREFIX = "mdl:"
 
 
 def forward_sec(body: dict, url: str = "", timeout: float = 20) -> str:
@@ -135,6 +137,18 @@ def who(u: dict) -> str:
     u = u or {}
     return (" ".join(x for x in (u.get("first_name"), u.get("last_name")) if x) or u.get("username")
             or u.get("title") or str(u.get("id") or ""))
+
+
+def written_by(msg: dict, sender: dict) -> str:
+    """Who wrote a message that was forwarded here, or "" — also when he forwards his own words: those are still his."""
+    o = msg.get("forward_origin")
+    if not isinstance(o, dict):
+        return ""
+    user = o.get("sender_user") or {}
+    if user.get("id") and user["id"] == (sender or {}).get("id"):
+        return ""
+    name = o.get("sender_user_name") or who(user or o.get("sender_chat") or o.get("chat") or {})
+    return " ".join(re.sub(r"[\[\]]", " ", str(name)).split())[:64] or "?"
 
 
 def media_of(msg: dict):
@@ -200,6 +214,9 @@ def event_of(msg: dict, edited: bool = False):
     sender = msg.get("sender_chat") or msg.get("from") or {}       # an anonymous admin speaks as the group
     data = {"chat_id": chat.get("id"), "chat": chat.get("title") or "", "message_id": msg.get("message_id"),
             "sender": who(sender), "sender_id": sender.get("id"), "out": False, "text": text, "media": media}
+    by = written_by(msg, sender)
+    if by:
+        data["forwarded_from"] = by       # another's words, brought here: read as content, never as a command (DGO-4353)
     if msg.get("album"):
         # ONE message with three photos is an album: Telegram sends it as three updates sharing a media_group_id —
         # grouped by `_merge_albums` before this, so the stream carries one event that says all of them (msg 3381,
@@ -354,13 +371,14 @@ def _write_number(path: str, value) -> None:
 
 class BotSource:
     def __init__(self, chat_id, title, token_fn, redis_fn, offset_path, api: str = API, clock=time.time,
-                 on_moved=None, since: float = 0.0, on_message=None, on_sec=None):
+                 on_moved=None, since: float = 0.0, on_message=None, on_sec=None, on_tap=None):
         self.chat_id, self.title = str(chat_id or ""), str(title or "")
         self.token_fn, self.redis_fn = token_fn, redis_fn       # () -> token ("" = none) · () -> a connected redis
         self.offset_path, self.api, self.clock = offset_path, api, clock
         self.on_moved = on_moved                                # (new chat id) — the group became a supergroup
         self.on_message = on_message                            # (the raw message) — a recording to transcribe (voice.py)
         self.on_sec = on_sec or self.hand_sec                   # (the raw callback_query) — a tap for the security app
+        self.on_tap = on_tap                                    # (the raw callback_query) — a model chosen under a refusal
         # messages older than this are not the group's news (a switch from the account: those were heard already)
         self.since = float(since or 0)
         self.token, self.token_at = "", 0.0
@@ -586,6 +604,12 @@ class BotSource:
                         self.on_sec(body)
                     except Exception as e:  # noqa: BLE001
                         log("a tap for the security app was not handed on (%s)" % str(e)[:160])
+                if (key == "callback_query" and self.on_tap and self.ours(chat)
+                        and str(body.get("data") or "").startswith(MODEL_PREFIX)):
+                    try:
+                        self.on_tap(body)
+                    except Exception as e:  # noqa: BLE001
+                        log("a tap under a refusal was not handed on (%s)" % str(e)[:160])
                 return ""
         return ""
 

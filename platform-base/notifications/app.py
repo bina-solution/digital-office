@@ -343,7 +343,7 @@ def _flow_title(source, title) -> str:
     with its URL and query, a DSN — which was on the sign-in-gated notice board only; on the stream every agent
     reads, it is named, not quoted (the second reader, DGO-1402). Any other title loses queries and long keys."""
     if str(source or "").startswith("glitchtip"):
-        return "תקלה במעקב השגיאות (GlitchTip)"
+        return "A fault in the error tracker (GlitchTip)" if push.office_lang() == "en" else "תקלה במעקב השגיאות (GlitchTip)"
     t = _FLOW_QUERY.sub(r"\1?…", " ".join(str(title or "").split()))   # flow.v1: the title is ONE line
     return _FLOW_LONG.sub("…", t)[:300]
 

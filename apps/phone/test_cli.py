@@ -278,11 +278,15 @@ class Say(unittest.TestCase):
             self.assertIn(name, lines[2])
         lines = cli.say("status", {"allowed": {"contacts": True, "location": True, "reminders": True}})
         self.assertEqual(lines[1], "מותר: אנשי קשר, מיקום, תזכורות")
+        # whether an app that needs a container can run on the phone itself (DGO-1723); an older app says nothing
+        self.assertFalse([x for x in lines if "מכולות" in x])
+        line = cli.say("status", {"containers": {"engine": "emulated", "why": "אין AVF", "installed": False, "free_gb": 41}})[-1]
+        self.assertEqual(line, "מכולות על הטלפון: בהדמיה, איטי · המכונה לא מותקנת · 41 GB פנויים · אין AVF")
 
     def test_a_contact_is_its_name_its_label_and_its_number(self):
         self.assertEqual(cli.say("contacts", {"contacts": [{"name": "אמא", "number": "0501234567", "label": "נייד"},
-                                                           {"name": "אמא של דני", "number": "030000027"}]}),
-                         ["אמא  נייד  0501234567", "אמא של דני  030000027"])
+                                                           {"name": "אמא של דני", "number": "030000018"}]}),
+                         ["אמא  נייד  0501234567", "אמא של דני  030000018"])
         self.assertEqual(cli.say("contacts", {"contacts": []}), ["אין בטלפון איש קשר בשם הזה"])
         self.assertIn("ויש עוד", cli.say("contacts", {"contacts": [{"name": "א", "number": "1"}], "more": True})[-1])
 

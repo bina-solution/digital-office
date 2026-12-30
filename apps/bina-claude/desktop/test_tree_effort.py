@@ -47,6 +47,39 @@ class App(base.App):
             super().press(node)
 
 
+class OneList(App):
+    """The app 20.10192, read on a client's DGO 2026-12-30: one menu named as its button — the models, the levels,
+    «Ultracode …», the older models — with no «Effort …» and no «More models»; what is past «High» is below the edge."""
+
+    def nodes(self):
+        keep, self.menu = self.menu, False
+        out = super().nodes()
+        self.menu = keep
+        if keep:
+            button = next(n for n in out if n.act == "button")
+            button.states.add(base.STATE.EXPANDED)
+            out.append(Node(self, ROLE.MENU, self.button_name(), None))
+            out += [n for n in self.items() if n.name in ("Opus 5.5", "Fable 5.2", "Low", "Medium Recommended", "High")]
+        return out
+
+    def items(self):
+        return ([Node(self, ROLE.RADIO_MENU_ITEM, n, ("pick", n)) for n in base.MAIN[:2]]
+                + [Node(self, ROLE.RADIO_MENU_ITEM, n, ("level", n)) for n in self.levels]
+                + [Node(self, ROLE.RADIO_MENU_ITEM, n, ("pick", n)) for n in base.MORE])
+
+    def press(self, node):
+        if isinstance(node.act, tuple) and node.act[0] == "pick":
+            return base.App.press(self, node)
+        super().press(node)
+
+
+def on_one_list(app):
+    t = base.tree_on(app)
+    t._until = base.tree_mod.time.time() + 24.0
+    t._drawn = lambda roles, root: [n for n in app.items() if n.role in roles] if root.role == ROLE.MENU else []
+    return t
+
+
 class SlowApp(App):
     """The app under load: the button says its menu is open at once, its items show `after` seconds later."""
 
@@ -302,6 +335,23 @@ class SetEffort(unittest.TestCase):
         a = t.set_effort("Extra", page="new")
         self.assertFalse(a["ok"], a)
         self.assertNotIn("no effort named", a["why"])
+
+    def test_a_level_below_the_edge_of_the_one_list_is_chosen(self):
+        app = OneList()
+        a = on_one_list(app).set_effort("Extra", page="new")
+        self.assertEqual([a["ok"], a.get("model"), app.menu], [True, "Model: Opus 5.5 Extra", False], a)
+        self.assertEqual(app.presses, ["Model: Opus 5.5 Medium", "Extra"])
+
+    def test_a_model_below_the_edge_of_the_one_list_is_chosen(self):
+        app = OneList()
+        a = on_one_list(app).set_model("Opus 5", page="new")
+        self.assertEqual([a["ok"], app.model, app.menu], [True, "Opus 5", False], a)
+
+    def test_what_the_one_list_has_not_is_said_and_leaves_no_menu(self):
+        app = OneList(levels=["Low", "Medium Recommended", "High"])
+        t = on_one_list(app)
+        a, b = t.set_effort("Extra", page="new"), t.set_model("Opus 9", page="new")
+        self.assertEqual([a["ok"], b["ok"], app.menu, app.effort, app.model], [False, False, False, "Medium", "Opus 5.5"])
 
     def test_asked_once_as_every_press(self):
         src = Path(base.tree_mod.__file__).read_text(encoding="utf-8")

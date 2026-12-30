@@ -25,7 +25,6 @@ RECIPES = [
 WAITING = [
     {"icon": "user", "title": "אותה דמות, סצנה אחרת", "text": "עזריה עם אותן פנים בכל פוסט"},
     {"icon": "film", "title": "סרטון קצר מתמונה", "text": "כמה שניות תנועה לרילס"},
-    {"icon": "note", "title": "מוזיקה לרילס", "text": "קטע מקורי לפי תיאור"},
 ]
 BY_ID = {r["id"]: r for r in RECIPES}
 

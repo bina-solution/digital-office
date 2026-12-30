@@ -51,9 +51,12 @@ services:
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
       start_period: 20s
+    # HALF A CORE, AND THE BUDGET HOLDS IT (gate G65's `x-cpu-floor`): planned at 0.21 on the HP, the kernel held it back
+    # in 44% of the periods it worked in (90 s of cpu.stat, 2026-12-29, DGO-3360), and a person waits for what it finds
+    x-cpu-floor: ${SEARCH_CPU_FLOOR:-0.5}
     deploy:
       resources:
-        limits: { cpus: "0.3", memory: 160M }
+        limits: { cpus: "0.5", memory: 160M }
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "3" }

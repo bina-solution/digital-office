@@ -178,6 +178,65 @@ jobs:
         with:
           python-version: '3.12'
 
+      # The key first (DGO-4570): it stood after everything else, and run 52276037437 worked three hours before the
+      # pin refused the key of a runner whose home had been made again. Java comes with it, for keytool.
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # One debug key across runs: a new runner makes a new one, and an APK signed by another key does
+      # not install over the last (INSTALL_FAILED_UPDATE_INCOMPATIBLE) — the phone would lose its offices
+      # and its sign-ins. The repository secret DGO_ANDROID_DEBUG_KEYSTORE (the keystore, base64) keeps
+      # it for good; without it the cache keeps it — but GitHub drops a cache unread for 7 days, and then
+      # a reinstall is the price. The store's build is signed by the owner's key (DGO-1073), never this one.
+      # Restored here; saved below when the key passed the pin and the cache did not hold it (the runner's own
+      # file): a key the cache lost comes back to it from the next run that has it. The secret's never goes into a
+      # cache. (Saved before only when this run MADE the key — which the pin refuses, so it never ran: the cache
+      # expired unread and run 50238227128 stopped on a new key, DGO-3520.)
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: cache
+        with:
+          path: ~/.android/debug.keystore
+          key: dgo-android-debug-key
+      # after the cache, so a cached key never replaces the secret's
+      - name: The debug key — the repository's secret, the cache's, or a new one kept from this run on
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.DGO_ANDROID_DEBUG_KEYSTORE }}
+          CACHED: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          ks=~/.android/debug.keystore
+          mkdir -p ~/.android
+          from=""
+          if [ -n "${KEYSTORE}" ]; then
+            printf '%s' "${KEYSTORE}" | base64 -d > "${ks}"
+            echo "debug key: the repository's secret"
+          elif [ -f "${ks}" ]; then
+            [ "${CACHED}" = "true" ] && echo "debug key: the cache's" || { from=file; echo "debug key: the runner's own file"; }
+          else
+            # made HERE, at the path the cache keeps and the build is told (keytool's own errors kept)
+            keytool -genkeypair -keystore "${ks}" -storepass android -keypass android -alias androiddebugkey \
+              -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000 >/dev/null
+            echo "made=1" >> "${GITHUB_OUTPUT}"
+            echo "debug key: a new one (the pin below refuses it unless it is the owner's)"
+          fi
+          # the certificate's fingerprint (public): the same line on two runs = an APK that installs over the other
+          # (awk reads to the end: a grep -m1 that left early would end keytool on SIGPIPE, and pipefail the step)
+          fp="$(keytool -list -v -keystore "${ks}" -storepass android -alias androiddebugkey | awk '/SHA256:/ && !p { print; p = 1 }')"
+          [ -n "${fp}" ] || { echo "::error::the debug key has no SHA256 fingerprint line"; exit 1; }
+          echo "debug key ${fp}"
+          # THE key the owner's phone has (every APK from 0.1.3 on, run 41686653737 and the Dell's own builds):
+          # an APK signed by any other does not install over his, and he would lose his office to reinstall it.
+          # A run on a ref whose cache holds no key (a dispatch from mac-dgo) and a runner without the file make
+          # a new one — stopped here, before anything is built or published with it.
+          pinned=96DBB719FC416A55AB7329DE67ABA0E4372A37C2EF57F3C2824680CB7C2609FD
+          have="$(printf '%s' "${fp##* }" | tr -d ':' | tr 'a-f' 'A-F')"
+          [ "${have}" = "${pinned}" ] || { echo "::error::the debug key here is ${have}, the owner's phone has ${pinned}: an APK signed by it would not install over his"; exit 1; }
+          # the owner's key from the runner's own file, the cache without it: kept in the cache after the build
+          if [ "${from}" = file ]; then echo "keep=1" >> "${GITHUB_OUTPUT}"; echo "debug key: kept in the cache after the build"; fi
+
       # THE PUBLIC COPY IS WHAT IS BUILT (DGO-1328): the export of this commit, its checks passed (fail closed),
       # in place of the checkout — a repository of its own, one commit, as office-root.sh archives HEAD. Its
       # tree's hash and a tarball of it go with the APK: what a phone runs is that tree, byte for byte, and its
@@ -498,11 +557,6 @@ jobs:
           [ "${want}" = "${got}" ] || { echo "::error::the machine from ${t} does not match its digest"; exit 1; }
           echo "from ${t}: $(ls "${lib}" | wc -l) libraries ($(du -sh "${lib}" | cut -f1)), the machine $(du -h "${guest}/dgo-guest-arm64.img.xz" | cut -f1), digest OK"
 
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
       # what the status screen says when the core did not start (DGO-1817), in plain Java: seconds, no Android
       - name: CoreFailure, the status screen's reason, tested
         run: |
@@ -600,58 +654,6 @@ jobs:
           cp "${src}/zstd-1.5.6/programs/zstd" "${lib}/libzstd-cli.so"
           rm -rf "${src}"
           ls -la "${lib}"
-
-      # One debug key across runs: a new runner makes a new one, and an APK signed by another key does
-      # not install over the last (INSTALL_FAILED_UPDATE_INCOMPATIBLE) — the phone would lose its offices
-      # and its sign-ins. The repository secret DGO_ANDROID_DEBUG_KEYSTORE (the keystore, base64) keeps
-      # it for good; without it the cache keeps it — but GitHub drops a cache unread for 7 days, and then
-      # a reinstall is the price. The store's build is signed by the owner's key (DGO-1073), never this one.
-      # Restored here; saved below when the key passed the pin and the cache did not hold it (the runner's own
-      # file): a key the cache lost comes back to it from the next run that has it. The secret's never goes into a
-      # cache. (Saved before only when this run MADE the key — which the pin refuses, so it never ran: the cache
-      # expired unread and run 50238227128 stopped on a new key, DGO-3520.)
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        id: cache
-        with:
-          path: ~/.android/debug.keystore
-          key: dgo-android-debug-key
-      # after the cache, so a cached key never replaces the secret's
-      - name: The debug key — the repository's secret, the cache's, or a new one kept from this run on
-        id: key
-        env:
-          KEYSTORE: ${{ secrets.DGO_ANDROID_DEBUG_KEYSTORE }}
-          CACHED: ${{ steps.cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          ks=~/.android/debug.keystore
-          mkdir -p ~/.android
-          from=""
-          if [ -n "${KEYSTORE}" ]; then
-            printf '%s' "${KEYSTORE}" | base64 -d > "${ks}"
-            echo "debug key: the repository's secret"
-          elif [ -f "${ks}" ]; then
-            [ "${CACHED}" = "true" ] && echo "debug key: the cache's" || { from=file; echo "debug key: the runner's own file"; }
-          else
-            # made HERE, at the path the cache keeps and the build is told (keytool's own errors kept)
-            keytool -genkeypair -keystore "${ks}" -storepass android -keypass android -alias androiddebugkey \
-              -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000 >/dev/null
-            echo "made=1" >> "${GITHUB_OUTPUT}"
-            echo "debug key: a new one (the pin below refuses it unless it is the owner's)"
-          fi
-          # the certificate's fingerprint (public): the same line on two runs = an APK that installs over the other
-          # (awk reads to the end: a grep -m1 that left early would end keytool on SIGPIPE, and pipefail the step)
-          fp="$(keytool -list -v -keystore "${ks}" -storepass android -alias androiddebugkey | awk '/SHA256:/ && !p { print; p = 1 }')"
-          [ -n "${fp}" ] || { echo "::error::the debug key has no SHA256 fingerprint line"; exit 1; }
-          echo "debug key ${fp}"
-          # THE key the owner's phone has (every APK from 0.1.3 on, run 41686653737 and the Dell's own builds):
-          # an APK signed by any other does not install over his, and he would lose his office to reinstall it.
-          # A run on a ref whose cache holds no key (a dispatch from mac-dgo) and a runner without the file make
-          # a new one — stopped here, before anything is built or published with it.
-          pinned=96DBB719FC416A55AB7329DE67ABA0E4372A37C2EF57F3C2824680CB7C2609FD
-          have="$(printf '%s' "${fp##* }" | tr -d ':' | tr 'a-f' 'A-F')"
-          [ "${have}" = "${pinned}" ] || { echo "::error::the debug key here is ${have}, the owner's phone has ${pinned}: an APK signed by it would not install over his"; exit 1; }
-          # the owner's key from the runner's own file, the cache without it: kept in the cache after the build
-          if [ "${from}" = file ]; then echo "keep=1" >> "${GITHUB_OUTPUT}"; echo "debug key: kept in the cache after the build"; fi
 
       # said here while the job can still write its log (a full disk kills the runner, log and all)
       - name: Room for the packaging

@@ -34,7 +34,7 @@ WIDTHS = (600, 1100, 1600)
 
 
 def _inherited(obj, key: str):
-    """A page attribute as a viewer reads it: on the page, else on the nearest /Pages node above it (PDF 93.184.216.10)."""
+    """A page attribute as a viewer reads it: on the page, else on the nearest /Pages node above it (PDF 93.184.216.12)."""
     seen = 0
     while obj is not None and seen < 32:
         if key in obj:
@@ -306,7 +306,7 @@ def detect(path: str, hints: Iterable[str] = ()) -> dict:
 
 
 #: what a printed date looks like: a year, a day and a month («19.11», «19/11/2026»), a day and a month's name — each
-#: a number of its own, never digits inside an ID or a phone number («ת.ז. 320134567», «050-0000023»; round 6)
+#: a number of its own, never digits inside an ID or a phone number («ת.ז. 320134567», «050-0000192»; round 6)
 DATE_SHAPE = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)|(?<!\d)\d{1,2}[./-]\d{1,2}(?!\d)|(?<!\d)\d{1,2}\s*ב?(?:ינואר|"
                         r"פברואר|מרץ|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר)")
 #: the answers that say WHO a side is or that it signed: a block that already asks one is the next side's when it is

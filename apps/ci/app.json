@@ -7,7 +7,7 @@
   "layer": 3,
   "kind": "service",
   "people": "admins",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "compose": "docker-compose.yml",
   "routing": [
     {
@@ -40,7 +40,7 @@
     "structural": "auto",
     "probe": { "http": "http://ci:8969/healthz", "interval": "30s" }
   },
-  "resources": { "cpus": "0.1", "memory": "64M" },
+  "resources": { "cpus": "0.5", "memory": "384M" },
   "summary": {
     "he": "כל מה שבודק ומעלה את קוד הלשכה, במקום אחד: כל שער, לינט, בדיקה ותהליך — איפה הוא רץ, מתי רץ, כמה זמן לקח, וכמה זמן בוזבז על כלום",
     "en": "Everything that checks and ships the DGO's code, in one place: every gate, lint, test and workflow — where it runs, when it ran, how long it took, and how much time was spent on nothing"
@@ -54,7 +54,7 @@
     "volumes": [],
     "paths": ["data/ci"],
     "on_uninstall": "keep",
-    "note": "data/ci/ holds what `ci pull` read from the git app (runs, jobs, gate lines): a cache of GitHub's history, rebuilt by another pull, and report.json, the one file the screen reads (mounted read-only). ui-map/screenshots/ are G4's reference shots (DGO-2692, apf-204), tracked."
+    "note": "data/ci/ holds what `ci pull` read from the git app (runs, jobs, gate lines): a cache of GitHub's history, rebuilt by another pull (the app pulls by itself every ten minutes), and report.json, the one file the screen draws the history from. ui-map/screenshots/ are G4's reference shots (DGO-2692, apf-204), tracked."
   },
   "agent": {
     "context": "AGENT.md",

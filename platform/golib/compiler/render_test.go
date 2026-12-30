@@ -368,7 +368,7 @@ func runRenderCases(t *testing.T, cases []renderCase) {
 			defer func() { <-oracleSlots }()
 			// the subtest's own line («--- PASS: … (N s)») counts its wait for a slot too: its work alone is said here
 			began := time.Now()
-			runRenderCase(t, py, c, string(realState))
+			runRenderCase(t, py, c, withoutPublish(string(realState)))
 			t.Logf("%.1f s of its own", time.Since(began).Seconds())
 		})
 	}
@@ -500,6 +500,21 @@ func withoutRemote(state string) string {
 		return state[:i+1]
 	}
 	return state
+}
+
+// withoutPublish is a state less its `publish:` block. The names an office publishes are held to its own domain, and
+// a case's .env is not that office's: on vps1, the one office that publishes, a render of the checkout's own state was
+// refused — red where a test needs the render, green with nothing compared where both compilers refuse (DGO-3632).
+func withoutPublish(state string) string {
+	i := strings.Index(state, "\npublish:\n")
+	if i < 0 {
+		return state
+	}
+	rest := state[i+len("\npublish:\n"):]
+	if end := regexp.MustCompile(`(?m)^[^\s#-]`).FindStringIndex(rest); end != nil {
+		return state[:i+1] + rest[end[0]:]
+	}
+	return state[:i+1]
 }
 
 // linkedTo is a state with each app off and its entry naming the office it is used through (`linked:`,
@@ -747,7 +762,7 @@ func TestRenderMatchesPython(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := string(real)
+	state := withoutPublish(string(real))
 	all := withApps(t, state, "enabled", everyApp(t)...)
 	render := []string{"render"}
 	// DGO-2542: a NEW office starts from the product default, which names the parts of n8n, supabase and apitools
@@ -995,6 +1010,12 @@ func TestRenderMatchesPython(t *testing.T) {
 			files: map[string]string{"apps/zz-tab/app.json": manifestJSON("zz-tab", `"routing":[`+
 				`{"host":"zt","port":80,"module":{"id":"zt","alias":"zt","name":"t","icon":"x","group":"עסק","tab":"center"}},`+
 				`{"host":"zu","port":81,"module":{"id":"zu","alias":"zu","name":"u","icon":"x","group":"עסק","external":true,"tab":"center"}}]`)}},
+		// the phone home's folder an app's tile stands in (DGO-4636): its name is carried on an embedded and a framed tile
+		{name: "tiles that stand in a folder of the phone's home: its name on an embedded and a framed one (DGO-4636)", argv: render,
+			state: withApps(t, state, "enabled", "zz-tab"),
+			files: map[string]string{"apps/zz-tab/app.json": manifestJSON("zz-tab", `"routing":[`+
+				`{"host":"zt","port":80,"module":{"id":"zt","alias":"zt","name":"t","icon":"x","group":"עסק","clipboard":"read","folder":"Our Apps","home":true}},`+
+				`{"host":"zu","port":81,"module":{"id":"zu","alias":"zu","name":"u","icon":"x","group":"עסק","external":true,"folder":"Our Apps","home":true}}]`)}},
 		// …and a LINKED office's tile of such an app (DGO-2122): its place read from THIS office's copy of the manifest
 		// (serve.module_tab), on the module the tile opens only — a true, a false, a module id the app does not
 		// declare, and a peer that names no module (the app's id then, which no module here is)
@@ -1382,8 +1403,8 @@ func TestAgentIndexNamesTheLinkedOffice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := agentIndexCase(t, string(real))
-	dir := generatorTree(t, c, string(real))
+	c := agentIndexCase(t, withoutPublish(string(real)))
+	dir := generatorTree(t, c, withoutPublish(string(real)))
 	var out, errb bytes.Buffer
 	if code := genCmds["render"](dir, nil, &out, &errb); code != 0 {
 		t.Fatalf("render: exit %d\n%s%s", code, out.String(), errb.String())
@@ -1489,7 +1510,7 @@ func TestRenderUnderOtherHashSeeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := withApps(t, withoutRemote(string(real)), "enabled", "drive", "mail", "indox", "project-pln", "my-docs", "apitools", "chat")
+	state := withApps(t, withoutRemote(withoutPublish(string(real))), "enabled", "drive", "mail", "indox", "project-pln", "my-docs", "apitools", "chat")
 	var cases []renderCase
 	for _, seed := range []string{"1", "7", "42"} {
 		cases = append(cases, renderCase{name: "apps pulled in by three consumers, seed " + seed, argv: []string{"render"}, state: state, seed: seed},

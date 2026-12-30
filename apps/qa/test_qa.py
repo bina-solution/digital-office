@@ -2,12 +2,15 @@
 """The engine and the door of «אבטחת איכות» (DGO-4197): a check is found beside its app, what changed is measured, and a
 check that could not run is never a pass. A throwaway checkout, no docker, no network."""
 import ast
+import contextlib
 import http.client
+import io
 import json
 import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -136,6 +139,23 @@ class Engine(unittest.TestCase):
                 self.assertEqual(r.one({"kind": "code", "file": "scripts/test_x.py"})[0], want)
         finally:
             os.getloadavg = load
+
+    def test_an_engine_that_did_not_list_the_images_is_said_and_asked_again(self):
+        r, asked = runner(), []
+        r.images = lambda: (asked.append(1), setattr(r, "built", {}), ({}, None))[-1]
+        r.g72.run = lambda *_: ("NOT RUN", "needs the package `x` (its own image has it)")
+        got = r.one({"kind": "code", "file": "scripts/test_x.py"})
+        self.assertEqual((got[0], got[1].split(";")[0]), ("none", "the engine did not list this DGO's images in time"))
+        self.assertIsNone(r.built, "the next check that needs an image asks again")
+        r.g72.run = lambda *_: ("NOT RUN", "it starts a browser")          # what no image would mend keeps its own words
+        self.assertEqual(r.one({"kind": "code", "file": "scripts/test_x.py"}), ("none", "it starts a browser"))
+
+    def test_a_check_that_says_it_did_not_run_is_not_a_pass(self):
+        r = runner()
+        for said, want in (("not run: no playwright here (the office's browser image has it)", "none"), ("OK", "ok"),
+                           ("ran 12, 1 not run", "ok")):
+            r.g72.run = lambda *_, said=said: ("PASS", said)
+            self.assertEqual(r.one({"kind": "code", "file": "scripts/test_x.py"})[0], want, said)
 
     def test_run_keeps_three_verdicts_and_what_changed(self):
         apps, results, said = list(self.apps.values()), {}, []
@@ -425,6 +445,137 @@ class Engine(unittest.TestCase):
     def test_a_question_about_nothing_is_refused(self):
         with self.assertRaises(SystemExit):
             qa.pick(list(self.apps.values()), "nothing", None, {}, {})
+
+    def test_a_question_is_left_only_for_a_runner_that_would_take_it(self):
+        """`qa ask`: a name `qa list` measured, a runner whose beat is fresh, and never the same question twice."""
+        asks, beat, report = qa.DATA / "ask", qa.DATA / "beat", qa.DATA / "report.json"
+        was = report.read_bytes() if report.exists() else None
+        waiting = lambda: sorted(json.loads(f.read_text())["name"] for f in asks.glob("*.json"))
+        qa.write(report, {"apps": [{"id": "clock", "checks": [{"id": "clock/wakes"}, {"id": "clock/open"}]}]})
+        def refused(*a):
+            raise PermissionError("a folder the runner made closed")
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as told, contextlib.redirect_stderr(io.StringIO()) as said:
+                beat.unlink(missing_ok=True)
+                self.assertEqual(qa.ask_runner(["clock"]), 3, "no runner here")
+                beat.touch()
+                self.assertEqual(qa.ask_runner(["clock", "nothing"]), 2)
+                self.assertEqual(waiting(), [], "a question that was refused left nothing")
+                self.assertEqual((qa.ask_runner(["clock", "clock"]), qa.ask_runner(["clock", "clock/wakes"])), (0, 0))
+                self.assertEqual(waiting(), ["clock", "clock/wakes"], "asked once, however often")
+                self.assertIn("asked for clock/wakes: the runner beside the screen takes them in its turn · "
+                              "already asked for clock", told.getvalue())
+                real, qa.write = qa.write, refused
+                try:
+                    self.assertEqual(qa.ask_runner(["clock/open"]), 3, "a question it could not write is a refusal it says")
+                finally:
+                    qa.write = real
+                for n in range(qa.WAITING - 2):
+                    qa.leave("", f"w{n}")
+                self.assertEqual((qa.ask_runner(["clock/open"]), qa.ask_runner(["clock"])), (3, 0),
+                                 "full, but that one waits already")
+                os.utime(beat, (1, 1))
+                self.assertEqual(qa.ask_runner(["clock"]), 3, "a runner that went silent takes nothing")
+            for word in ("«nothing»", "the question for clock/open could not be left: a folder the runner made closed",
+                         "too many questions already wait"):
+                self.assertIn(word, said.getvalue())
+        finally:
+            for f in (*asks.glob("*.json"), beat):
+                f.unlink(missing_ok=True)
+            report.write_bytes(was) if was is not None else report.unlink()
+
+    def test_the_folder_of_questions_is_open_to_the_three_users_that_meet_there(self):
+        """The runner starts with a closed umask, as a container does, and the CLI is another user: the folder it makes
+        for the questions takes a question from all of them."""
+        asks, was = qa.DATA / "ask", os.umask(0o022)
+        try:
+            shutil.rmtree(asks, ignore_errors=True)
+            self.assertEqual((qa.shared(), stat.S_IMODE(asks.stat().st_mode)), (asks, 0o777))
+        finally:
+            os.umask(was)
+
+    def test_what_qa_keeps_is_given_at_once_with_every_result_since(self):
+        """`qa list --kept` counts nothing: the last count, each check with the result that came after it. A count says
+        when its checks were looked for, and a look at an old one asks the runner for a new one, where the runner waits."""
+        report, results, running = files = [qa.DATA / n for n in ("report.json", "results.json", "run.json")]
+        was = {f: f.read_bytes() if f.exists() else None for f in files}
+        asks, real, counted = qa.DATA / "ask", (qa.catalog, qa.now), []
+        ticks = (f"2026-12-28T10:00:{n:02d}Z" for n in range(60))
+
+        def kept_list():
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(qa.main(["list", "--kept", "--json"]), 0)
+            return json.loads(said.getvalue())["data"]
+        try:
+            running.unlink(missing_ok=True)
+            shutil.rmtree(asks, ignore_errors=True)
+            qa.catalog, qa.now = (lambda: counted.append(next(ticks)) or list(self.apps.values())), lambda: next(ticks)
+            qa.write(results, {"clock/wakes": {"v": "ok", "s": 1, "at": "2026-12-27T08:00:00Z", "said": "", "h": "1"}})
+            first = qa.count()
+            self.assertEqual((first["seen"], first["at"]), ("2026-12-28T10:00:00Z", "2026-12-28T10:00:02Z"),
+                             "before it looked for the checks, and when it ended")
+            qa.write(results, {"clock/wakes": {"v": "bad", "s": 2, "at": "2026-12-28T11:00:00Z", "said": "no", "h": "10"}})
+            got = kept_list()
+            wakes = next(c for a in got["apps"] for c in a["checks"] if c["id"] == "clock/wakes")
+            self.assertEqual((wakes["v"], wakes["at"], got["total"]["bad"], got["last"], got["seen"]),
+                             ("bad", "2026-12-28T11:00:00Z", 1, "2026-12-28T11:00:00Z", first["seen"]))
+            self.assertEqual((qa.read(report, {})["total"]["bad"], len(counted)), (0, 1), "the count is as it was: nobody counted")
+            os.utime(report, (1, 1))                                  # an old count, and somebody looks at it
+            qa.kept()
+            self.assertFalse(asks.exists(), "the look made the folder of questions itself, closed to the others")
+            asks.mkdir()
+            qa.write(running, {"name": "x"})
+            qa.kept()
+            self.assertEqual(list(asks.iterdir()), [], "a run is going: it counts when it ends")
+            running.unlink()
+            qa.kept()
+            self.assertEqual([(f.name, qa.read(f, {})) for f in asks.iterdir()], [("measure.json", {"measure": True})])
+            (asks / "measure.json").unlink()
+            report.touch()
+            qa.kept()
+            self.assertEqual(list(asks.iterdir()), [], "a fresh count is not asked for again")
+            report.unlink()                                           # nothing was ever counted here: it says so,
+            with contextlib.redirect_stderr(io.StringIO()) as said:   # counts nothing, and the runner is asked to
+                self.assertEqual(qa.main(["list", "--kept", "--json"]), 1)
+            self.assertIn("nothing was counted here yet", said.getvalue())
+            self.assertEqual((len(counted), [f.name for f in asks.iterdir()]), (1, ["measure.json"]))
+        finally:
+            qa.catalog, qa.now = real
+            shutil.rmtree(asks, ignore_errors=True)
+            for f, b in was.items():
+                f.write_bytes(b) if b is not None else f.unlink(missing_ok=True)
+
+    def test_a_run_reports_the_checks_it_began_with_and_says_when_it_looked_for_them(self):
+        real, ticks = (qa.catalog, qa.run, qa.now), (f"2026-12-28T12:00:{n:02d}Z" for n in range(60))
+        report = qa.DATA / "report.json"
+        was = report.read_bytes() if report.exists() else None
+
+        def run(pairs, marks, results, say, name):
+            next(ticks)                                               # a long run: the clock moves while it goes
+            return {"ok": 0, "bad": 0, "none": 0}
+        try:
+            qa.catalog, qa.run, qa.now = (lambda: next(ticks) and list(self.apps.values())), run, lambda: next(ticks)
+            self.assertEqual(qa.ask("clock", None, say=lambda *_: None), 0)
+            kept = qa.read(report, {})
+            self.assertEqual((kept["seen"], kept["at"]), ("2026-12-28T12:00:00Z", "2026-12-28T12:00:03Z"),
+                             "before it looked for the checks, and after the run")
+        finally:
+            qa.catalog, qa.run, qa.now = real
+            report.write_bytes(was) if was is not None else report.unlink(missing_ok=True)
+
+    def test_the_runners_node_is_no_older_than_the_newest_an_app_is_built_from(self):
+        """An app's tests run on the runner's node: on Debian's 20 the driver's failed a call its own 24 has (DGO-4625)."""
+        apps = HERE.parent
+
+        def node(f):
+            return [int(n) for n in re.findall(r"(?mi)^FROM\s+(?:--\S+\s+)*node:(\d+)", f.read_text(encoding="utf-8"))]
+        built = {} if apps.name != "apps" else {                      # alone in an image, this folder has no app beside it
+            f.relative_to(apps).as_posix(): max(n) for deep in ("*", "*/*", "*/*/*") for f in apps.glob(deep + "/Dockerfile*")
+            if f.is_file() and f.parent != HERE and "node_modules" not in f.parts and (n := node(f))}
+        if not built:
+            self.skipTest("no app built from node sits beside this one")
+        self.assertGreaterEqual(max(node(HERE / "Dockerfile"), default=0), max(built.values()),
+                                f"the runner's node is older than an app's: {built}")
 
 
 if __name__ == "__main__":

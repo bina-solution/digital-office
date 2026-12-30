@@ -620,6 +620,15 @@ cpu=$(nproc 2>/dev/null)
 [ -z "$cpu" ] && cpu=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)
 mem=$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} /^MemFree:/{f=$2} END{if(t>0){u=t-a; if(a=="")a=f; printf "%d %d %d", int(t/1024), int(u/1024), int(a/1024)}}' /proc/meminfo 2>/dev/null)
 dsk=$(df -Pm / 2>/dev/null | awk 'NR==2{print $2" "$3" "$4" "$5}')
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  # WSL: / is a virtual disk that claims a size the drive under it does not have (DGO-4813), so the drive is the disk
+  # — the one the office's facts name (vhdx_path), C: when there are none (the rule of scripts/lib.sh wsl_volume)
+  at=/mnt/$(cat /home/*/*/data/power/host.json /root/*/data/power/host.json /opt/*/data/power/host.json 2>/dev/null |
+    sed -n 's/.*"vhdx_path": *"[\\?]*\([A-Za-z]\):.*/\1/p' | head -n 1 | tr 'A-Z' 'a-z')
+  [ "$at" = /mnt/ ] && at=/mnt/c
+  win=$(timeout 5 df -Pm / "$at" 2>/dev/null | awk -v m="$at" '$6=="/"{r=$4} $6==m && r!="" && $4<r{print $2" "$3" "$4" "$5}')
+  [ -n "$win" ] && dsk=$win
+fi
 printf '{"probe":"office.v1","hostname":"%s","os":"%s","kernel":"%s","arch":"%s","uptime":"%s","load":"%s","ncpu":"%s","memory":"%s","disk":"%s"}\n' \
   "$hn" "$osname" "$krn" "$arc" "$up" "$ld" "$cpu" "$mem" "$dsk"
 """
@@ -1300,11 +1309,13 @@ def api_callers():
 # office. Both are BASE services this app USES (app.json `use`), reached at their own addresses.
 from herd import ALLOW as HERD_ALLOW, Herd, phone_facts  # noqa: E402 — the routes below are the only users
 from phone_flow import PhoneFlow  # noqa: E402 — what was asked of a phone, on dgo:flow:phone
+import station  # noqa: E402 — the computers as one walks among them in Sky City
 
 MACHINE_URL = os.environ.get("MACHINE_URL", "http://machine:8080").rstrip("/")
 HERD = Herd(os.environ.get("COMPUTERS_REGISTRY", "/registry"),
             {"machine": MACHINE_URL, "security": os.environ.get("SECURITY_URL", "http://security:8995")},
-            office=os.environ.get("DGO_OFFICE_ID", ""))
+            office=os.environ.get("DGO_OFFICE_ID", ""), deployed=os.environ.get("DEPLOYMENT_NAME", ""))
+STATION = station.Station(HERD, phone_facts)
 _CLEANUP_ID = re.compile(r"^[a-z][a-z0-9_]{2,63}$")
 
 
@@ -1354,6 +1365,24 @@ def _lean_overview(ov: dict, brief: bool, res: bool = False) -> dict:
 def api_herd():
     """This office's computer and every linked office's, with which of the two services each gives."""
     return {"office": HERD.office, "computers": HERD.computers(), "reads": {k: list(v) for k, v in HERD_ALLOW.items()}}
+
+
+@app.get(station.WELL_KNOWN)
+def well_known_world():
+    """What this app gives Sky City (world.v1, station.py; DGO-4674): a cabinet for every computer, and the hall they stand in."""
+    return STATION.world()
+
+
+@app.get(station.TANKS)
+def api_tanks():
+    """What each of the herd's computers has and how much of it is taken, for the tanks on the bar of Sky City (msg 9469)."""
+    return PlainJSONResponse(STATION.tanks(), headers={"Cache-Control": "no-store"})
+
+
+@app.get(station.NOW)
+def api_station():
+    """How each computer stands now, for the light on its cabinet."""
+    return PlainJSONResponse(STATION.now(), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/hosts/{where}/{svc}/{path:path}")
@@ -2442,7 +2471,10 @@ echo "docker_socket_mounted=$(command -v docker >/dev/null 2>&1 && docker ps -q 
 echo "docker_privileged=$(command -v docker >/dev/null 2>&1 && docker ps -q 2>/dev/null | xargs -r docker inspect --format '{{.HostConfig.Privileged}}' 2>/dev/null | grep -c true || echo 0)"
 echo "docker_public_ports=$(command -v docker >/dev/null 2>&1 && docker ps --format '{{.Ports}}' 2>/dev/null | grep -c '0.0.0.0:' || echo 0)"
 echo "listening=$( (ss -H -tuln 2>/dev/null || netstat -tuln 2>/dev/null) | awk '{print $5}' | sed 's/.*://' | sort -un | tr '\n' ',' )"
-echo "disk_used_pct=$(df -P / 2>/dev/null | awk 'NR==2{gsub("%","",$5); print $5}')"
+# WSL: the drive under / (DGO-4813), as PROBE_SH finds it
+win_at=/mnt/$(cat /home/*/*/data/power/host.json /root/*/data/power/host.json /opt/*/data/power/host.json 2>/dev/null | sed -n 's/.*"vhdx_path": *"[\\?]*\([A-Za-z]\):.*/\1/p' | head -n 1 | tr 'A-Z' 'a-z'); [ "$win_at" = /mnt/ ] && win_at=/mnt/c
+disk_at=/; grep -qi microsoft /proc/version 2>/dev/null && [ "$(timeout 5 df -P "$win_at" 2>/dev/null | awk 'NR==2{print $6}')" = "$win_at" ] && disk_at=$win_at
+echo "disk_used_pct=$(timeout 5 df -P "$disk_at" 2>/dev/null | awk 'NR==2{gsub("%","",$5); print $5}')"
 echo "AUDIT_END"
 """
 

@@ -298,6 +298,13 @@ def attach(segments: list[dict[str, Any]], path: str, *, num_speakers: int | Non
     if len(work) < MIN_SEGMENTS:
         return {"segments": segments, "speakers": [],
                 "method": {"engine": "none", "reason": f"{len(work)} usable segments"}}
+    if num_speakers == 1:
+        # one person, and it was said: there is nobody to tell him from, so the recording is not read a second time
+        # (DGO-4575: six minutes of the Dell over a voice note of eighteen, to find the one voice it was sent as)
+        for seg in segments:
+            seg["speaker"] = f"{LABEL} 1"
+        return {"segments": segments, "speakers": group_segments(segments),
+                "method": {"engine": "told", "labels": 1, "segments": len(segments)}}
 
     encoder = _load_encoder(model_dir)
     audio = _Audio(path)

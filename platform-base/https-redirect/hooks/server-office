@@ -6,6 +6,7 @@
 # redirect, and port 80 goes on answering the applications in cleartext — the measurement DGO-1595
 # exists to close. Called generically by scripts/onboarding (gate G31: no app id in layer-0 tooling).
 set -uo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"   # its own: `dgo` shows this hook as a command too (DGO-4468)
 say() { printf '%s\n' "$*"; }
 say "declaring the port-80 answer (308 to https — DGO-1595)…"
 if ! bash "${REPO_ROOT}/dgo" apps enable https-redirect; then

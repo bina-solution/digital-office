@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+#: contract — the same suite of agent.v1 against every provider that is up here, reading only: ./dgo azaria contract [<app>…] [--json]
+# Exit 0: every provider that answered kept the whole contract. 1: one broke it (each broken line is named). 3: none is up.
+# The suite (apps/azaria/tools/contract.mjs) runs inside each provider's own container: its token never leaves it.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+JSON=0; APPS=()
+for a in "$@"; do
+  case "$a" in
+    -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --json) JSON=1 ;;
+    -*) echo "contract: unknown flag $a" >&2; exit 2 ;;
+    *) APPS+=("$a") ;;
+  esac
+done
+[ "${#APPS[@]}" -gt 0 ] || APPS=(azaria bina-claude claude-code)
+BAD=0; RAN=0
+for app in "${APPS[@]}"; do
+  case "${app}" in azaria) port=3081 ;; *) port=3091 ;; esac
+  dcx ps -q --status running "${app}" 2>/dev/null | grep -q . || { [ "${JSON}" = 1 ] || echo "${app}: is not running here"; continue; }
+  RAN=$((RAN + 1))
+  line="$(dcx exec -T "${app}" node --input-type=module - "${port}" < "$(npath "${REPO_ROOT}/apps/azaria/tools/contract.mjs")" | tail -1)"
+  case "${line}" in
+    '{"provider"'*'"failed":[],"unasked":'*) : ;;
+    *) BAD=$((BAD + 1)) ;;
+  esac
+  if [ "${JSON}" = 1 ]; then
+    case "${line}" in '{'*) printf '{"app":"%s",%s\n' "${app}" "${line#\{}" ;; *) printf '{"app":"%s","error":"the suite did not end"}\n' "${app}" ;; esac
+  else printf '%s: %s\n' "${app}" "${line:-the suite did not end}"; fi
+done
+[ "${RAN}" -gt 0 ] || { [ "${JSON}" = 1 ] || echo "contract: no provider is running here" >&2; exit 3; }
+[ "${BAD}" = 0 ]

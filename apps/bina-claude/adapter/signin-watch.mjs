@@ -68,6 +68,7 @@ export function desktopSignIn(home) {
 // read; these are the app's own log lines.
 const AUTHORIZE_REFUSED = /oauth failed: authorize returned 4\d\d <json error=[a-z_]+ code=([a-z_]+)/;
 const START_DIED = /Cannot start session \S+: OAuthError \(([a-z_]+) status=4\d\d/;
+const RUN = 16 * 1024 * 1024;   // a whole file of the app's log: it turns one over at 10 MB
 const TAIL = 2 * 1024 * 1024;   // the log's last 2 MB: thousands of token lines (1,169 «using cached» in Examplex's 6 MB)
 
 /** The app's own last word on the signed-in account's token, from its log's text → {state: true | false | null,
@@ -94,23 +95,36 @@ export function tokenState(log) {
 }
 
 // The app's main.log from byte `from` to its end (`from` past the end — a log that rotated — reads its tail), at most
-// its last TAIL bytes; "" when it cannot be read.
-function logFrom(home, from = -1) {
-  const f = path.join(home, ".config", "Claude", "logs", "main.log");
+// its last `most` bytes; "" when it cannot be read.
+function logFrom(home, from = -1, most = TAIL, name = "main.log") {
+  const f = path.join(home, ".config", "Claude", "logs", name);
   let fd;
   try {
     fd = fs.openSync(f, "r");
     const size = fs.fstatSync(fd).size;
-    const start = from >= 0 && from <= size ? from : Math.max(0, size - TAIL);
-    const buf = Buffer.alloc(Math.min(TAIL, size - start));
-    fs.readSync(fd, buf, 0, buf.length, Math.max(start, size - TAIL));
+    const start = from >= 0 && from <= size ? from : Math.max(0, size - most);
+    const buf = Buffer.alloc(Math.min(most, size - start));
+    fs.readSync(fd, buf, 0, buf.length, Math.max(start, size - most));
     return buf.toString("utf8");
   } catch { return ""; }
   finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
-/** The signed-in account's token as the app last said it (tokenState over its log's tail). */
-export function desktopToken(home) { return tokenState(logFrom(home)); }
+/** The signed-in account's token as the app last said it (tokenState over its log's tail). «Refused» is said of the
+ *  app's whole run, never of the tail alone: what serves the account (a conversation it began) may be older than 2 MB of
+ *  a noisy log. The HP, 2026-12-29: a start at 13:06, a tail that began at 20:10, and «no conversation can start» in the
+ *  door's health for every refusal in the background since. The run is read once for each refusal: the app keeps at
+ *  most 10 MB a file, and moves a full one to main1.log. */
+export function desktopToken(home) {
+  const near = tokenState(logFrom(home));
+  if (near.state !== false) return near;
+  if (whole.home !== home || whole.at !== near.at || whole.code !== near.code) {
+    whole = { home, at: near.at, code: near.code,
+              says: tokenState(logFrom(home, -1, RUN, "main1.log") + "\n" + logFrom(home, -1, RUN)) };
+  }
+  return whole.says;
+}
+let whole = {};
 
 /** Where the app's log ends now: a start's mark, for `startRefused` after it. */
 export function logMark(home) {

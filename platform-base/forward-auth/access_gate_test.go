@@ -272,8 +272,8 @@ func TestAskingForApprovalIsSaidOnceAndAListedAddressHasNothingToAsk(t *testing.
 		r.Header.Set("Sec-Fetch-Site", "cross-site")
 		foreign = serve(s, r)
 		// DGO-3653: a scanner following the card's link (GET), or POSTing with no browser's headers at all
-		followed = serve(s, from(httptest.NewRequest("GET", "/access/request", nil), "93.184.216.18"))
-		bare = serve(s, from(httptest.NewRequest("POST", "/access/request", nil), "93.184.216.19"))
+		followed = serve(s, from(httptest.NewRequest("GET", "/access/request", nil), "93.184.216.22"))
+		bare = serve(s, from(httptest.NewRequest("POST", "/access/request", nil), "93.184.216.23"))
 		// a browser that sends Origin and no Sec-Fetch-Site still asks
 		r = from(httptest.NewRequest("POST", "/access/request", nil), "198.51.100.9")
 		r.Header.Set("Origin", "http://auth.localhost")
@@ -298,7 +298,7 @@ func TestAskingForApprovalIsSaidOnceAndAListedAddressHasNothingToAsk(t *testing.
 			t.Errorf("%s: %d, want 403 and the card", name, w.Code)
 		}
 	}
-	if strings.Contains(out, "93.184.216.18") || strings.Contains(out, "93.184.216.19") {
+	if strings.Contains(out, "93.184.216.22") || strings.Contains(out, "93.184.216.23") {
 		t.Errorf("a followed link or a bare POST was written down as a request; log:\n%s", out)
 	}
 	if byOrigin.Code != http.StatusOK || !strings.Contains(out, `access request: ip="198.51.100.9"`) {
@@ -442,4 +442,31 @@ func TestAnApprovedDeviceAndTheDoorCode(t *testing.T) {
 	if len(live) != doorLive {
 		t.Errorf("%d live door codes, want at most %d", len(live), doorLive)
 	}
+}
+
+// A quiet DGO: nobody comes to the sign-in page, and the list renewed meanwhile is read all the same — and said, the
+// line the security app reads as the gate's heartbeat (DGO-2619; examplen's gate was silent for 140 minutes).
+func TestAccessListIsReadWithNobodyAsking(t *testing.T) {
+	s, path := gated(t, listDoc("observe", time.Now().Add(time.Hour), ""))
+	next := path + ".new"
+	if err := os.WriteFile(next, []byte(listDoc("enforce", time.Now().Add(2*time.Hour), "")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(next, path); err != nil {
+		t.Fatal(err)
+	}
+	mode := func() string { s.access.mu.Lock(); defer s.access.mu.Unlock(); return s.access.mode }
+	if got := mode(); got != "observe" {
+		t.Fatalf("before a look the old list stands, got %q", got)
+	}
+	stop, ended := make(chan struct{}), make(chan struct{})
+	go func() { s.access.keepReading(5*time.Millisecond, stop); close(ended) }()
+	for end := time.Now().Add(10 * time.Second); mode() != "enforce"; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the renewed list was never read with nobody asking")
+		}
+	}
+	close(stop)
+	<-ended
+	(*accessGate)(nil).keepReading(time.Millisecond, nil) // no gate set up: returns at once
 }

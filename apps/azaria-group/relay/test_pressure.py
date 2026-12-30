@@ -96,12 +96,56 @@ class PressureTests(unittest.TestCase):
         self.assertEqual(relay_group.tell_pressure(r, self.found, self.say, after, quiet=self.quiet), ["swap"])
         self.assertEqual(len(self.said), 1)
 
-    def test_a_weekday_is_as_before(self):
+    def test_said_once_while_it_holds_and_again_only_after_it_was_gone(self):
+        """DGO-4636 (msg 9222): Exampleu's group was told of the same disk every six hours."""
         r = Hash()
-        tuesday = at("2026-12-01", "10:00")
-        self.assertEqual(relay_group.tell_pressure(r, self.found, self.say, tuesday, quiet=self.quiet), ["swap"])
-        # and once per PRESSURE_EVERY_S, as before
-        self.assertEqual(relay_group.tell_pressure(r, self.found, self.say, tuesday + 60, quiet=self.quiet), [])
+        start = at("2026-12-01", "10:00")
+        tell = lambda t: relay_group.tell_pressure(r, self.found, self.say, t, quiet=self.quiet)   # noqa: E731
+        self.assertEqual(tell(start), ["swap"])
+        for hour in range(1, 49):                        # two weekdays of it, found every hour
+            self.assertEqual(tell(start + hour * 3600), [])
+        gone = start + 48 * 3600 + relay_group.PRESSURE_GONE_S
+        self.assertEqual(tell(gone), ["swap"], "it was gone and came back: that is news")
+        self.assertEqual(len(self.said), 2)
+
+    def test_said_before_shabbat_is_not_said_again_after_it(self):
+        r = Hash()
+        t, end = at("2026-11-27", "08:00"), at("2026-11-28", "17:00")
+        while t < end:                                   # Friday morning to Saturday night
+            relay_group.tell_pressure(r, self.found, self.say, t, quiet=self.quiet)
+            t += 3600
+        self.assertEqual(len(self.said), 1)
+
+    def test_a_line_that_did_not_go_out_is_tried_again(self):
+        r = Hash()
+        now = at("2026-12-01", "10:00")
+        self.assertEqual(relay_group.tell_pressure(r, self.found, lambda text: False, now), [])
+        self.assertEqual(relay_group.tell_pressure(r, self.found, self.say, now + 60), ["swap"])
+
+    def test_a_disk_with_nearly_nothing_left_is_its_own_line(self):
+        import types
+        from unittest import mock
+        disk = lambda free: mock.patch.object(relay_group.os, "statvfs", lambda p: types.SimpleNamespace(   # noqa: E731
+            f_bavail=free, f_blocks=100))
+        for free, kinds in ((50, set()), (7, {"disk"}), (2, {"disk-full"})):
+            with disk(free):
+                self.assertEqual(set(relay_group.pressure(meminfo="/nonexistent", code="he")), kinds)
+
+    def test_a_wsl_office_is_judged_by_the_windows_drive_under_it(self):
+        """DGO-4813: the office's sparse disk said 17% while the C: that holds it was at 99, and nobody was told."""
+        import types
+        from unittest import mock
+        with mock.patch.object(relay_group.os, "statvfs", lambda p: types.SimpleNamespace(f_bavail=83, f_blocks=100)):
+            for drive, kinds in ((None, set()), ((60, 510), set()), ((26, 510), {"disk"}), ((4, 510), {"disk-full"})):
+                self.assertEqual(set(relay_group.pressure(meminfo="/nonexistent", code="he", drive=drive)), kinds, drive)
+
+    def test_a_disk_that_eases_is_no_news(self):
+        r, t = Hash(), at("2026-12-01", "10:00")
+        tell = lambda kind, h: relay_group.tell_pressure(r, {kind: kind}, self.say, t + h * 3600)   # noqa: E731
+        self.assertEqual([tell("disk", 0), tell("disk-full", 1)], [["disk"], ["disk-full"]])
+        for hour in range(2, 12):
+            self.assertEqual(tell("disk-full", hour), [])
+        self.assertEqual(tell("disk", 12), [], "98% that came down to 95% is told to nobody")
 
     def test_no_clock_is_never_quiet(self):
         r = Hash()

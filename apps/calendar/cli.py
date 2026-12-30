@@ -21,6 +21,9 @@
   wakes [N]                      the last N wakes (20), of every entry
   calendars                      the calendars: the DGO's, Azaria's, and those the apps feed
   calendar <id> [--he …] [--en …] [--colour accent|olive|sky|lime|violet] [--drop]
+  connect [name…] < address      a calendar of an account elsewhere (Google's «Secret address in iCal format», Outlook's
+                                 or iCloud's published link), read every quarter of an hour; the address is read from
+                                 stdin and kept in the vault. `calendar <id> --drop` disconnects it
   feed <calendar> < file.json    an app's whole calendar: {he, en, colour, events: [{key, title, start, end, …}]}
   state                          the clock: when it last looked, what waits, what is running
 
@@ -235,12 +238,19 @@ def main(argv: list[str]) -> int:
         say = wakes(got["data"])
     elif verb == "calendars":
         got = call("GET", "/api/calendars")
-        say = "\n".join(f"  {c['id']:<14} {c['he']} · {c['en']}  {c['colour']}  ({c['source']})" for c in got["data"])
+        say = "\n".join(f"  {c['id']:<14} {c['he']} · {c['en']}  {c['colour']}  ({c['source']})"
+                        + (f"  {c['account']['host']}, read {c['account']['read'] or 'not yet'}"
+                           + (f" — {c['account']['trouble']}" if c["account"]["trouble"] else "")
+                           + "".join(f"; left out {n}: {w}" for w, n in c["account"]["left"].items()) if c.get("account") else "")
+                        for c in got["data"])
     elif verb == "calendar":
         cid = one("a calendar's id")
         got = call("DELETE", f"/api/calendars/{cid}") if o.get("drop") else call(
             "PUT", f"/api/calendars/{cid}", {k: o[k] for k in ("he", "en", "colour") if k in o})
         say = json.dumps(got["data"], ensure_ascii=False)
+    elif verb == "connect":
+        got = call("POST", "/api/accounts", {"url": sys.stdin.read().strip(), "name": o.get("he") or " ".join(args)})
+        say = f"{got['data']['he']} ({got['data']['id']}): {got['data']['events']} entries"
     elif verb == "feed":
         got = call("PUT", f"/api/feed/{one('a calendar’s id')}", json.loads(sys.stdin.read()))
         say = "{calendar}: {events} entries, {gone} gone".format(**got["data"])

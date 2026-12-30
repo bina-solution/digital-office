@@ -317,7 +317,8 @@ class Jobs:
     def save_upload(self, stream: BinaryIO, filename: str) -> dict[str, Any]:
         """Content-addressed so the same voice note twice costs one file."""
         digest = hashlib.sha256()
-        tmp = os.path.join(self.uploads_dir, f".incoming-{uuid.uuid4().hex}")
+        ext = os.path.splitext(filename or "")[1].lower()[:10]
+        tmp = os.path.join(self.uploads_dir, f".incoming-{uuid.uuid4().hex}{ext}")
         size = 0
         with open(tmp, "wb") as out:
             while True:
@@ -331,13 +332,13 @@ class Jobs:
                     raise ValueError(f"upload exceeds SPEECH_MAX_UPLOAD_BYTES ({self.max_upload_bytes} bytes)")
                 digest.update(chunk)
                 out.write(chunk)
-        ext = os.path.splitext(filename or "")[1].lower()[:10]
+        # its length is read before it takes the shared name: the same recording sent twice at once is two uploads here
+        duration = probe_duration(tmp)
+        if duration and duration > self.max_duration:
+            os.unlink(tmp)
+            raise TooLong(duration, self.max_duration)
         final = os.path.join(self.uploads_dir, f"{digest.hexdigest()[:32]}{ext}")
         os.replace(tmp, final)
-        duration = probe_duration(final)
-        if duration and duration > self.max_duration:
-            os.unlink(final)
-            raise TooLong(duration, self.max_duration)
         return {"path": final, "name": filename or os.path.basename(final), "bytes": size,
                 "duration": duration, "kind": "upload"}
 
@@ -542,6 +543,7 @@ class Jobs:
 
         with chosen.session() as engine:
             loaded_now = engine.loaded_just_now
+            computes: dict[str, None] = {}       # what heard it: the card, the CPU, or first one and then the other
             inference_started = time.time()
             for offset, audio in pieces:
                 # faster-whisper's word alignment can fail on a stretch it heard as no words (IndexError
@@ -604,6 +606,7 @@ class Jobs:
                             }
                             if len(out) % 5 == 0:
                                 self._persist(job)
+                        computes.update(dict.fromkeys(engine.compute.split(" + ")))
                         break
                     except IndexError:   # the alignment's, raised while the segments are made
                         if not aligned:
@@ -620,6 +623,7 @@ class Jobs:
         speakers: list[dict[str, Any]] = []
         diarize_seconds = 0.0
         diarize_error: str | None = None
+        told = False                    # the one voice was said by whoever sent it, and not looked for
         if (self.diarize and job.status == "processing" and len(out) >= diarize.MIN_SEGMENTS
                 and (not duration or duration >= self.diarize_min_audio)):
             job.progress = dict(job.progress, phase="diarization")
@@ -633,6 +637,7 @@ class Jobs:
                 )
                 out = got["segments"]
                 speakers = got["speakers"]
+                told = got["method"]["engine"] == "told"
                 LOG.info("job %s: %d voice(s) over %d segment(s) in %.1fs", job.id, len(speakers),
                          len(out), time.time() - t_di)
             except Exception as exc:      # a transcript is the deliverable; the labels are a bonus
@@ -650,12 +655,13 @@ class Jobs:
             "source": job.source,
             "language": getattr(info, "language", language),
             "language_probability": round(float(getattr(info, "language_probability", 0.0) or 0.0), 3),
-            "model": {"name": chosen.repo, "revision": chosen.revision, "compute": chosen.compute_type,
+            "model": {"name": chosen.repo, "revision": chosen.revision, "compute": " + ".join(computes) or chosen.compute_type,
                       "id": chosen.name},
             "duration": round(duration, 2),
             "text": " ".join(s["text"] for s in out if s["text"]).strip(),
             "segments": out,
             "speakers": speakers,
+            **({"speakers_told": True} if told else {}),
             "usage": {
                 "audio_seconds": round(duration, 2),
                 # inference only — the fetch and the load are costs of the FIRST job and are

@@ -74,6 +74,11 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request, back string) (
 		http.Redirect(w, r, "/login?rd="+url.QueryEscape(s.external+back), http.StatusSeeOther)
 		return nil, nil, false
 	}
+	if sess.User.as != nil { // a guest's hours are not a way to a sign-in that lasts (guest.go)
+		renderProblem(w, http.StatusForbidden, problem{Title: "הדף הזה לא נפתח לאורחים", Sub: "כניסה חד־פעמית",
+			Text: "חשבונות וסיסמאות מנהלים רק מחשבון קבוע בלשכה.", Action: s.consoleURL(), ActionText: "חזרה ללשכה"})
+		return nil, nil, false
+	}
 	return sess, users, true
 }
 

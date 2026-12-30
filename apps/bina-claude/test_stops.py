@@ -292,6 +292,33 @@ class Rounds(unittest.TestCase):
             self.round()
             self.assertEqual(len(self.comments), 2, "never twice")
 
+    def test_an_items_line_is_in_the_dgos_language_by_the_doors_own_rule(self):
+        """DGO-4835: an English DGO's Plane refused every one of them. Judged by project-pln's own kept_language."""
+        spec = importlib.util.spec_from_file_location("kept", str(HERE.parent / "project-pln" / "kept_language.py"))
+        kept = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(kept)
+        at = dt.datetime(2026, 12, 30, 11, 25, tzinfo=UTC)
+        base = {"session": "local_42d32a1b", "cli": "9deff16c-e253", "title": "בדיקה של הדלת אחרי השדרוג של היום",
+                "account": OLD, "at": at, "reset": at, "rate": None, "text": "You've hit your weekly limit"}
+        kinds = [dict(base, kind="limit", signed_in=True), dict(base, kind="limit", signed_in=True, rate="five_hour"),
+                 dict(base, kind="stopped", step="hung", signed_in=False),
+                 dict(base, kind="killed", step="after the answer of Bash", signed_in=False)]
+        for lang, other in (("en", "he"), ("he", "en")):
+            with patch.dict(os.environ, {"DGO_LANGUAGE": lang}):
+                for line in [S.item_line(s) for s in kinds] + [S.resumed_line(kinds[0], "local_new", q) for q in (0, 1)]:
+                    self.assertFalse(kept.foreign(line, lang), line)
+                    self.assertTrue(kept.foreign(line, other), "the rule does tell them apart: " + line)
+                    self.assertIn("local_42d32a1b", line)
+
+    def test_the_language_is_the_one_the_dgo_declares(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(S, "office", lambda: d), \
+                patch.dict(os.environ, {"DGO_LANGUAGE": ""}):
+            self.assertEqual(S.language(), "he", "nothing declared")
+            os.makedirs(os.path.join(d, ".generated", "registry"))
+            with open(os.path.join(d, ".generated", "registry", "locale.json"), "w") as fh:
+                json.dump({"active": "en"}, fh)
+            self.assertEqual(S.language(), "en")
+
     def test_a_line_its_item_refuses_is_tried_three_times(self):
         self.ok = False
         with patch.object(S, "where", lambda: self.w):

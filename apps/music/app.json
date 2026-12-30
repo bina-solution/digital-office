@@ -1,0 +1,138 @@
+{
+  "id": "music",
+  "title": {
+    "he": "מוזיקה",
+    "en": "Music"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "summary": {
+    "he": "המוזיקה של הלשכה: תיאור במילים הופך לקטע מקורי בלי שירה, לרילס או לסרטון, על המחשב הזה",
+    "en": "The DGO's music: a description becomes an original instrumental piece, for a reel or a film, on this computer"
+  },
+  "capabilities": [
+    {
+      "name": "music",
+      "type": "protocol",
+      "endpoint": "http://music:8080",
+      "link": true,
+      "required_ops": [
+        "make",
+        "jobs",
+        "health"
+      ],
+      "optional_ops": [
+        "cancel"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "kv",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "recreate": "when-idle",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 39
+  },
+  "routing": [
+    {
+      "host": "music",
+      "port": 8080,
+      "auth": "sso",
+      "emit_labels": true,
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "sparkles",
+        "embed": true,
+        "alias": "music",
+        "id": "music",
+        "name": "מוזיקה",
+        "desc": "קטע מקורי לרילס או לסרטון, מבחירה של אווירה וכלים",
+        "order": 35,
+        "url": "http://music:8080",
+        "url_env": "MUSIC_URL"
+      },
+      "sso": {
+        "slug": "music",
+        "display_name": "מוזיקה",
+        "default_host": "music.localhost",
+        "base_url_env": "MUSIC_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://music:8080/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/music"
+    ],
+    "on_uninstall": "prompt",
+    "note": "The finished pieces, the last forty. The models are in the image."
+  },
+  "resources": {
+    "cpus": "2.0",
+    "memory": "3g"
+  },
+  "ops": [
+    {
+      "id": "make",
+      "method": "POST",
+      "path": "/make",
+      "access": "write",
+      "verb": "make",
+      "summary": {
+        "he": "קטע מוזיקה מתיאור: נכנס לתור ומקבל מספר",
+        "en": "a piece from a description: it joins the line and gets a number"
+      }
+    },
+    {
+      "id": "jobs",
+      "method": "GET",
+      "path": "/jobs",
+      "access": "read",
+      "verb": "jobs",
+      "summary": {
+        "he": "הקטעים האחרונים: מה ממתין, מה נוצר עכשיו ומה מוכן",
+        "en": "the last pieces: what waits, what is being made and what is ready"
+      }
+    },
+    {
+      "id": "cancel",
+      "method": "POST",
+      "path": "/cancel",
+      "access": "write",
+      "verb": "cancel",
+      "summary": {
+        "he": "עצירת קטע שממתין או נוצר",
+        "en": "stop a piece that waits or is being made"
+      }
+    },
+    {
+      "id": "health",
+      "method": "GET",
+      "path": "/health",
+      "access": "read",
+      "verb": "health",
+      "summary": {
+        "he": "מצב המנוע: מה נוצר עכשיו וכמה ממתינים",
+        "en": "the engine's state: what is being made and how many wait"
+      }
+    }
+  ]
+}

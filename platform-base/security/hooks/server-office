@@ -5,6 +5,7 @@
 # layer-0 tooling (gate G31) — an app that a server office needs says so with a hook of this name, in
 # its own folder, and onboarding runs every `*/hooks/server-office` it finds.
 set -uo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"   # its own: `dgo` shows this hook as a command too (DGO-4468)
 say() { printf '%s\n' "$*"; }
 say "declaring the security app (who reaches this office, what it calls — the run after this brings it up)…"
 if ! bash "${REPO_ROOT}/dgo" apps enable security; then

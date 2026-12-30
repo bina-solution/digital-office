@@ -90,11 +90,13 @@ func consoleHost(cat *Catalog) (string, *yamlish.Map, error) {
 // ── the office's mark: apps/dgo-extend/identity.py's vocabulary ─────────────────────────────────────
 
 // The mark a linked office is drawn with — a palette family's NAME and a glyph's NAME — is dgo-extend's
-// (identity.py: OFFICE_HUES, OFFICE_ANIMALS, HUES_ALIAS, NAMED_MARKS, HANDLE_ALIASES); serve.py imports
+// (identity.py: DERIVED_HUES, OFFICE_HUES, OFFICE_ANIMALS, HUES_ALIAS, NAMED_MARKS, HANDLE_ALIASES); serve.py imports
 // it from the app, and a checkout without the app draws no mark. A compiled binary cannot import a
 // Python module, so this is its copy, held to the app's own file by TestMarksAreDgoExtends.
 var (
-	officeHueNames = []string{"grey", "lime", "sky", "olive", "plum", "blue", "violet"}
+	derivedHues    = []string{"grey", "lime", "sky", "olive", "plum", "blue", "violet"} // what a name with no choice is hashed over
+	officeHueNames = append(derivedHues[:len(derivedHues):len(derivedHues)], chosenHues...)
+	chosenHues     = []string{"teal", "sea", "forest", "sage", "sand", "honey", "terracotta", "clay", "coral", "rose", "lavender", "slate"} // DGO-1889: only by choice
 	officeAnimals  = []string{"elephant", "deer", "eagle", "owl", "fox", "horse", "raven", "hare", "lion", "swan"}
 	hueAliases     = map[string]string{"muted": "grey"}
 	namedMarks     = map[string][2]string{"hp": {"grey", "elephant"}, "macbook": {"lime", "deer"}, "vps": {"sky", "eagle"}}
@@ -124,7 +126,7 @@ func officeMark(repo string, value any, office string) *yamlish.Map {
 	}
 	if !named { // a hash of the name picks from what the owner's three offices do not wear
 		var free []string
-		for _, h := range officeHueNames {
+		for _, h := range derivedHues {
 			taken := false
 			for _, p := range namedMarks {
 				taken = taken || p[0] == h

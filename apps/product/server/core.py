@@ -290,6 +290,8 @@ class Catalog:
             products.append({"id": p["id"], "name": _name(p.get("name"), p["id"]), "short": str(p.get("short") or ""),
                              "line": str(p.get("line") or ""), "state": str(p.get("state") or "live"),
                              "mark": p.get("mark") if isinstance(p.get("mark"), dict) else {},
+                             # the apps it is made of, by their names in this DGO: what lies on its tables (showroom.py)
+                             "show": [a for a in p.get("show") or [] if isinstance(a, str)],
                              "added": bool(p.get("added")), "sections": secs})
         # a change that names what the declarations no longer have is kept (the declaration may come back) and counted,
         # never moved to something else: a state of a gone item, a person's item or section of a gone section or product

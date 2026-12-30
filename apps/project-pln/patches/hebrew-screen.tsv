@@ -1,0 +1,186 @@
+# hebrew-screen.tsv — English<TAB>Hebrew[<TAB>the code that BUILDS it], read by hebrew-screen.py.
+#
+# Copy Plane draws that neither its Hebrew catalogue nor hebrew-strings.tsv says in Hebrew, measured on the served
+# bundle and on the owner's screens 2026-11-29 (group msg 2242). Each English must be a whole literal of the app chunks
+# — or, when the app joins it from parts at run time (a notification's «updated» + « » + «state»), the third column
+# names the code that joins it, which must be in the chunks instead. Otherwise the build stops: the entry went stale.
+# Words as the catalogue says them: «פריט עבודה», «מחזור», «מודול», «קליטת פניות», «אחראי», «תווית», «אומדן».
+#
+# ── a work item's activity (activity-*, label-*): what someone did, after his name ──────────────────────────────
+accepted this work item from intake.	קיבל את פריט העבודה מקליטת הפניות.
+accepted work item	קיבל את פריט העבודה
+added	הוסיף
+added a new assignee	הוסיף אחראי חדש
+added a new label	הוסיף תווית חדשה
+added this	הוסיף את
+added this work item to the cycle	הוסיף את פריט העבודה למחזור
+added this work item to the module	הוסיף את פריט העבודה למודול
+archived	העביר לארכיון
+archived the work item	העביר את פריט העבודה לארכיון
+commented	הגיב
+converted	המיר
+created	יצר
+created the work item via	יצר את פריט העבודה דרך
+created the work item.	יצר את פריט העבודה.
+declined this work item from intake by marking a duplicate work item.	דחה את פריט העבודה מקליטת הפניות וסימן אותו ככפילות.
+declined this work item from intake.	דחה את פריט העבודה מקליטת הפניות.
+declined work item	דחה את פריט העבודה
+deleted	מחק
+deleted a work item.	מחק פריט עבודה.
+for	עבור
+from	מ־
+marked	סימן
+marked that	סימן ש
+marked that this work item relates to	סימן שפריט העבודה קשור ל־
+marked this work item as duplicate of	סימן את פריט העבודה ככפילות של
+marked this work item is being blocked by	סימן שפריט העבודה חסום על ידי
+marked this work item is blocking work item	סימן שפריט העבודה חוסם את פריט העבודה
+of	של
+removed	הסיר
+removed an attachment	הסיר קובץ מצורף
+removed the assignee	הסיר את האחראי
+removed the blocking work item	הסיר את פריט העבודה החוסם
+removed the due date	הסיר את תאריך היעד
+removed the estimate point	הסיר את האומדן
+removed the label	הסיר את התווית
+removed the parent	הסיר את פריט האב
+removed the relation from	הסיר את הקשר מ־
+removed the start date	הסיר את תאריך ההתחלה
+removed the work item from the cycle	הסיר את פריט העבודה מהמחזור
+removed the work item from the module	הסיר את פריט העבודה מהמודול
+removed this	הסיר את
+removed this work item as a duplicate of	ביטל את סימון פריט העבודה ככפילות של
+removed this work item being blocked by work item	הסיר את החסימה של פריט העבודה על ידי פריט העבודה
+restored	שחזר
+restored the work item	שחזר את פריט העבודה
+set the cycle to	קבע את המחזור ל־
+set the due date to	קבע את תאריך היעד ל־
+set the estimate point to	קבע את האומדן ל־
+set the module to	קבע את המודול ל־
+set the name to	קבע את השם ל־
+set the parent to	קבע את פריט האב ל־
+set the priority to	קבע את העדיפות ל־
+set the start date to	קבע את תאריך ההתחלה ל־
+set the state to	קבע את המצב ל־
+set the title to	קבע את הכותרת ל־
+snoozed this work item.	דחה את פריט העבודה למועד אחר.
+snoozed work item	דחה את פריט העבודה למועד אחר
+this work item	פריט העבודה הזה
+to	ל־
+to the cycle	למחזור
+updated intake work item status.	עדכן את הסטטוס של פריט העבודה בקליטת הפניות.
+updated the	עדכן את
+updated the description	עדכן את התיאור
+uploaded a new attachment	העלה קובץ מצורף חדש
+a work item	פריט עבודה
+#
+# ── the inbox's notifications (layout-*): «<name> <action> <value>» ──────────────────────────────────────────────
+added assignee	הוסיף את האחראי
+removed assignee	הסיר את האחראי
+added label	הוסיף את התווית
+removed label	הסיר את התווית
+added parent	הוסיף פריט אב
+removed parent	הסיר את פריט האב
+set due date	קבע תאריך יעד
+set start date	קבע תאריך התחלה
+marked that this work item is a duplicate of	סימן שפריט העבודה הוא כפילות של
+marked that this work item is not a duplicate	סימן שפריט העבודה אינו כפילות
+marked that this work item is related to	סימן שפריט העבודה קשור ל־
+the work item	פריט העבודה
+the work item and assigned it to you.	את פריט העבודה והקצה אותו אליך.
+# …and the ones it joins at run time: `${verb} ${field}`
+updated state	עדכן את המצב	[`comment`,`archived_at`].includes(
+updated name	עדכן את השם	[`comment`,`archived_at`].includes(
+updated priority	עדכן את העדיפות	[`comment`,`archived_at`].includes(
+updated description	עדכן את התיאור	[`comment`,`archived_at`].includes(
+updated estimate point	עדכן את האומדן	[`comment`,`archived_at`].includes(
+updated estimate time	עדכן את הזמן המוערך	[`comment`,`archived_at`].includes(
+updated cycles	עדכן את המחזור	[`comment`,`archived_at`].includes(
+updated modules	עדכן את המודולים	[`comment`,`archived_at`].includes(
+updated link	עדכן קישור	[`comment`,`archived_at`].includes(
+created link	הוסיף קישור	[`comment`,`archived_at`].includes(
+deleted link	מחק קישור	[`comment`,`archived_at`].includes(
+updated type	עדכן את הסוג	[`comment`,`archived_at`].includes(
+#
+# ── a state's group, as a project's states settings list it ──────────────────────────────────────────────────────
+backlog	מלאי
+unstarted	לביצוע
+started	בתהליך
+completed	בוצע
+cancelled	בוטל
+#
+# ── cycles, modules, states, pages: titles, confirmations, tooltips ─────────────────────────────────────────────
+Archive cycle	העברת המחזור לארכיון
+Archived at	הועבר לארכיון ב־
+Are you sure you want to archive the cycle? All your archives can be restored later.	להעביר את המחזור לארכיון? אפשר לשחזר מהארכיון בכל עת.
+Are you sure you want to archive the module? All your archives can be restored later.	להעביר את המודול לארכיון? אפשר לשחזר מהארכיון בכל עת.
+Are you sure you want to decline work item	לדחות את פריט העבודה
+Are you sure you want to delete attachment-	למחוק את הקובץ המצורף -
+Are you sure you want to delete page-	למחוק את הדף -
+Are you sure you want to delete state-	למחוק את המצב -
+Are you sure you want to join the project	להצטרף לפרויקט
+Only completed or cancelled modules can be archived	רק מודול שהושלם או בוטל אפשר להעביר לארכיון
+This state contains some work items within it, please move them to some other state to delete this state.	יש במצב הזה פריטי עבודה. כדי למחוק אותו, העבר אותם קודם למצב אחר.
+This filter condition is no longer valid. The property may have been deleted or your access to it may have changed.	תנאי הסינון הזה כבר לא תקף: ייתכן שהמאפיין נמחק או שהגישה אליו השתנתה.
+You already have a cycle on the given dates, if you want to create a draft cycle, remove the dates.	כבר יש מחזור בתאריכים האלה. כדי ליצור טיוטת מחזור, הסר את התאריכים.
+Deleting the estimate	מחיקת האומדן
+Till	עד
+Group work into sub-project-like set-ups with their own leads and assignees.	קבץ עבודה ליחידות דמויות תת-פרויקט, עם מובילים ואחראים משלהן.
+Timebox work as you see fit per project and change frequency from one period to the next.	תחום את העבודה בזמן כפי שמתאים לכל פרויקט, ושנה את התדירות מתקופה לתקופה.
+Investigate the state of any cycle that doesn’t conform to expectations in one click.	בדוק בלחיצה אחת את מצבו של כל מחזור שחורג מהצפוי.
+Monitor how each of your teams are performing with a peek into each cycle’s burndown report.	עקוב אחרי הביצועים של כל צוות דרך גרף הבעירה של כל מחזור.
+Spot challenges from one project to another and see inter-cycle dependencies that aren’t obvious from any other view.	זהה קשיים בין פרויקטים וראה תלויות בין מחזורים שלא נראות בשום תצוגה אחרת.
+#
+# ── a project's settings ─────────────────────────────────────────────────────────────────────────────────────────
+Archiving a project will unlist your project from your side navigation although you will still be able to access it from your projects page. You can restore the project or delete it whenever you want.	העברת פרויקט לארכיון מסירה אותו מסרגל הצד, והוא עדיין נגיש מדף הפרויקטים. אפשר לשחזר אותו או למחוק אותו בכל עת.
+When deleting a project, all of the data and resources within that project will be permanently removed and cannot be recovered.	מחיקת פרויקט מוחקת לצמיתות את כל הנתונים והמשאבים שבו, ואי אפשר לשחזר אותם.
+Projects act as the foundation for goal-driven work. They let you manage your teams, tasks, and everything you need to get things done.	פרויקטים הם הבסיס לעבודה ממוקדת מטרה: בהם מנהלים את הצוותים, המשימות וכל מה שצריך כדי להשלים את העבודה.
+#
+# ── the page editor's menus ──────────────────────────────────────────────────────────────────────────────────────
+Color	צבע
+Everything	הכול
+Favorite	מועדף
+Full width	רוחב מלא
+Sticky toolbar	סרגל כלים קבוע
+No images	בלי תמונות
+COMING SOON	בקרוב
+By using this feature, you consent to sharing the message with a 3rd party service.	השימוש בתכונה הזאת משתף את ההודעה עם שירות חיצוני.
+#
+# ── errors and empty screens ─────────────────────────────────────────────────────────────────────────────────────
+404 - Page Not Found	404 - הדף לא נמצא
+Sorry, the page you are looking for cannot be found. It may have been removed, had its name changed, or is temporarily unavailable.	הדף שחיפשת לא נמצא. ייתכן שהוא הוסר, ששמו השתנה או שהוא אינו זמין כרגע.
+🚧 Looks like something went wrong!	🚧 נראה שמשהו השתבש!
+We track these errors automatically and working on getting things back up and running. If the problem persists feel free to contact us. In the meantime, try refreshing.	אנחנו עוקבים אחרי שגיאות כאלה אוטומטית ועובדים על התיקון. אם הבעיה נמשכת, פנה אלינו. בינתיים, נסה לרענן.
+No workspace found with the URL. It may not exist or you lack authorization to view it.	לא נמצאה סביבת עבודה בכתובת הזאת. ייתכן שהיא לא קיימת או שאין לך הרשאה לצפות בה.
+#
+# ── the sidebar, for a screen reader ─────────────────────────────────────────────────────────────────────────────
+Main sidebar	סרגל הצד הראשי
+Resize sidebar	שינוי רוחב סרגל הצד
+Sidebar peek view	הצצה לסרגל הצד
+#
+# ── a work item saving its edit (the line under the title: `Saving...` is the catalogue's, `Saved` is not) ──────
+Saved	נשמר
+#
+# ── workspace settings: webhooks, and the plans page ─────────────────────────────────────────────────────────────
+Webhooks	וובהוקים
+a user per month	למשתמש לחודש
+billed monthly	בחיוב חודשי
+Yearly	שנתי
+Unlimited users	משתמשים ללא הגבלה
+Custom work items + Properties	פריטי עבודה ומאפיינים מותאמים
+Full Time Tracking	מעקב זמנים מלא
+Private + managed deployments	התקנות פרטיות ומנוהלות
+LDAP support	תמיכה ב-LDAP
+Compare all features	השוואת כל התכונות
+#
+# ── personal API keys: how long one lives ────────────────────────────────────────────────────────────────────────
+1 month	חודש
+3 months	3 חודשים
+1 year	שנה
+#
+# ── the sign-in page's header (auth-base: SIGN_IN / SIGN_UP header and subHeader), DGO-166 ──────────────────────────
+Work in all dimensions.	עבודה בכל הממדים.
+Welcome back to Plane.	ברוכים השבים ל-Plane.
+Create your Plane account.	יצירת חשבון Plane.
+No authentication methods available	אין דרכי התחברות זמינות
+Please contact your administrator to enable authentication for your instance.	יש לפנות למנהל כדי להפעיל התחברות במופע.

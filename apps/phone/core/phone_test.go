@@ -161,7 +161,7 @@ func TestWhatIsNotANumberOrAMessageNeverReachesTheApp(t *testing.T) {
 		}
 	}
 	// «**21*…#» is the network's command that forwards the owner's calls, not a number: it is never dialled
-	for _, body := range []string{`{"to": "tel:5"}`, `{}`, `{"to": "**21*0500000026#"}`, `{"to": "*100#"}`, `{"to": "#31#0500000026"}`} {
+	for _, body := range []string{`{"to": "tel:5"}`, `{}`, `{"to": "**21*0500000195#"}`, `{"to": "*100#"}`, `{"to": "#31#0500000195"}`} {
 		if w := call(h, "POST", "/api/call", body); w.Code != 400 {
 			t.Errorf("call %s: code %d", body, w.Code)
 		}

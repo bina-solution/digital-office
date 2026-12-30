@@ -7,7 +7,8 @@
 // sheet lists it as one that cannot be used now. It picks nothing: until 2026-12-27 a NEW conversation fell through to the
 // next provider, and he was moved to another office's small model without a word. The owner's rule is no automatic move
 // between models on a failure (msgs 3979, 4613), so the model he chose stands and the refusal is said on the screen. The
-// harness's own catalog, the CLI's and the group's answers are untouched.
+// harness's own catalog, the CLI's and the group's answers are untouched; GET /v1/models only names the refusing ones
+// beside it, so that the group's relay offers none of them under another's refusal (azaria-group/relay/taps.py, DGO-3360).
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { perMinuteCap } from "./model-pick.mjs";
 

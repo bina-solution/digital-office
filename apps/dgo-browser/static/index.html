@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-visual">
+<title data-en="DGO browser">דפדפן הלשכה</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="replay.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="bar">
+  <button id="back" class="ic" data-say="back" disabled><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button id="fwd" class="ic wide" data-say="fwd" disabled><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+  <button id="reload" class="ic" data-say="reload"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4"/></svg></button>
+  <form id="where"><input id="url" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" data-hint="url"></form>
+  <button id="mode" class="ic" data-say="picture" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M4 16l5-4 4 3 3-2 4 3"/></svg></button>
+  <button id="tabs" class="ic" data-say="tabs" aria-expanded="false"><b id="count">1</b></button>
+</header>
+<div id="work" hidden></div>
+<main id="stage"><div id="page"></div><canvas id="picture" hidden></canvas><textarea id="keys" aria-hidden="true" tabindex="-1" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><div id="card" hidden></div></main>
+<aside id="list" hidden></aside>
+<div id="shelf"></div>
+<input id="file" type="file" hidden>
+<script src="replay.js"></script>
+<script src="media.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

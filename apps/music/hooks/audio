@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#: audio <id> --out FILE.wav — a piece that is ready, into a file:  ./dgo music audio mu_… --out reel.wav
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh"
+[ $# -eq 3 ] && [ "$2" = --out ] || { sed -n "s/^#: /usage: .\/dgo music /p" "${BASH_SOURCE[0]}" >&2; exit 2; }
+out="$3"
+[ ! -d "${out}" ] || { echo "music: ${out} is a folder; --out takes a file" >&2; exit 2; }
+trap 'rm -f -- "${out}.part"' EXIT
+music_cli audio "$1" >"${out}.part" || exit
+mv -f -- "${out}.part" "${out}" && echo "${out}"

@@ -57,6 +57,12 @@ CASES = [
      "  odd:\n    door: http://link.odd.example.co\n  path:\n    door: https://link.p.example.co/x\n",
      {"offices": {"a": {"wg_public_key": K1, "aliases": [], "tier": "other"}}, "keys": [K1],
       "consoles": {"exw": "console.willi.example.co", "exw-vps": "console.willi.example.co"}}),
+    ("an office of the herd says its own console, by its id and its aliases; one that is no host is none (DGO-4754)",
+     f"offices:\n  a:\n    aliases: [a-1]\n    wg_public_key: '{K1}'\n    console: console.a.example.co\n"
+     f"  b:\n    wg_public_key: '{K2}'\n    console: https://console.b.example.co/\n",
+     {"offices": {"a": {"wg_public_key": K1, "aliases": ["a-1"], "tier": "other"},
+                  "b": {"wg_public_key": K2, "aliases": [], "tier": "other"}},
+      "keys": sorted([K1, K2]), "consoles": {"a": "console.a.example.co", "a-1": "console.a.example.co"}}),
     ("not YAML", "offices: [unclosed\n", {"offices": {}, "keys": [], "consoles": {}}),
     ("an empty file (safe_load gives None)", "", {"offices": {}, "keys": [], "consoles": {}}),
 ]
@@ -92,6 +98,11 @@ class HerdOffices(unittest.TestCase):
         self.assertEqual({k: o["tier"] for k, o in got["offices"].items()},
                          {"dell": "extra", "macbook": "other", "phone": "other", "vps1": "base", "white-laptop": "base"})
         self.assertEqual(got["consoles"].get("exw-vps"), "console.willi.digital-office.co.il")   # DGO-4559
+        # the herd's own offices with a console on the internet (DGO-4754): where a long press sends whoever moves an app
+        self.assertEqual({k: v for k, v in got["consoles"].items() if k in ("white-laptop", "hp-laptop", "vps1", "dell")},
+                         {"white-laptop": "console.bina-solutions.digital-office.co.il",
+                          "hp-laptop": "console.bina-solutions.digital-office.co.il",
+                          "vps1": "console.staging.digital-office.co.il"})
         self.assertNotIn("portable", json.dumps(got["keys"]))   # a name is never an identity
 
     def test_the_cases_both_compilers_hold(self):

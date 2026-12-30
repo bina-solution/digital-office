@@ -12,7 +12,9 @@ moves than TELL_MAX are one summary line; no publisher is nothing; a publisher t
 is after the build before began, so an item a partial build left out is not told when it comes back.
 """
 import importlib.util
+import json
 import os
+import tempfile
 import time
 import unittest
 from unittest import mock
@@ -23,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def load():
     spec = importlib.util.spec_from_file_location("spans_flow_under_test", os.path.join(HERE, "spans.py"))
     mod = importlib.util.module_from_spec(spec)
-    with mock.patch.dict(os.environ, {"PLANE_FLOW_TELL_MAX": "3"}):
+    with mock.patch.dict(os.environ, {"PLANE_FLOW_TELL_MAX": "3", "PLANE_SPANS_TOLD": "/nonexistent/told.json"}):
         spec.loader.exec_module(mod)
     return mod
 
@@ -86,6 +88,38 @@ class TellMoves(unittest.TestCase):
             self.m._refresh()                      # a failed build: nothing told, the ids kept
             self.m._refresh()
         self.assertEqual([(e[1], e[3]["ref"]) for e in pub.events], [("task.done", "DGO-1")])
+
+    def test_a_restart_loses_no_move(self):
+        # 2026-12-29 (msg 9428): the feed was started again four times in two days, each first build told nothing, and
+        # 48 of 61 finished items reached nobody
+        now = int(time.time() * 1000)
+        with tempfile.TemporaryDirectory() as d:
+            told = os.path.join(d, "told.json")
+
+            def run(*builds):
+                m, pub = load(), Pub()
+                m.flowpub, m.TOLD, left = pub, told, list(builds)
+                with mock.patch.object(m, "build", side_effect=lambda since: left.pop(0)):
+                    for _ in builds:
+                        m._refresh()
+                return [(e[1], e[3]["ref"]) for e in pub.events]
+
+            old = {**span(1, "completed", "הושלם"), "e": now - 3_600_000}
+            self.assertEqual(run([old]), [], "nothing kept yet: the baseline")
+            with open(told, encoding="utf-8") as f:
+                before = json.load(f)["at"]
+            meanwhile = {**span(2, "completed", "הושלם"), "e": before + 5_000}
+            # an item in work since long ago that was only commented on meanwhile has a new `s` (its updated_at)
+            work = {**span(3, "started", "בתהליך"), "s": now - 7_200_000}
+            self.assertEqual(run([old, work]), [])
+            work = {**work, "s": before + 6_000}
+            self.assertEqual(run([old, work, meanwhile], [old, work, meanwhile]), [("task.done", "DGO-2")],
+                             "told once; the old one and the one only commented on, never")
+            self.assertEqual(run([old, work, meanwhile]), [], "nor by the next run")
+            with open(told, "w", encoding="utf-8") as f:
+                f.write("{")
+            self.assertEqual(run([old, meanwhile]), [], "a broken file is no file")
+            self.assertEqual(run(None), [], "a build that failed keeps nothing")
 
     def test_an_item_a_partial_build_left_out_is_not_a_move(self):
         pub = Pub()

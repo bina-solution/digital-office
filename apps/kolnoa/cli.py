@@ -22,8 +22,8 @@
                                           a clone) -> voice/line-<id>.wav; --join also writes voice/NAME.wav + .mp3;
                                           «all» = every spoken line; voice/say.json fixes how a word is SAID
                                           ({"lexicon": {word: pointed}, "lines": {id: {say|niqqud|seed…}}})
-    hear <slug> <line-id> [<line-id>…] [--model FILE] [--json]
-                                          whisper.cpp (large-v3-turbo) listens to the voiced lines; the word error
+    hear <slug> <line-id> [<line-id>…] [--model M] [--json]
+                                          «שמע» listens to the voiced lines (./dgo hear, its Hebrew model or M); the word error
                                           against the script -> voice/hear.json
     music <slug> [--seconds 20] [--json]  a cue from the animatic's score: MIDI -> FluidSynth (FluidR3_GM)
                                           -> music/cue-<n>s.{mid,wav,mp3} at -16 LUFS
@@ -33,7 +33,7 @@
                                           and an `out` name
 
 The projects live under KOLNOA_HOME (default /data/kolnoa/projects). Nothing here downloads anything: a step whose
-tool is not on this machine is refused with the tool's name. The sound steps (voice, hear, music) run in the
+tool is not on this machine is refused with the tool's name. The sound steps (voice, music) run in the
 kolnoa-audio image, offline, and are refused while the machine lacks the memory they need (tools.AUDIO_MB).
 Exit status: 0 done, 1 refused or failed (the line says why), 2 usage.
 """
@@ -92,7 +92,7 @@ def status():
             "models": str(tools.MODELS), "memory_available_mb": tools.mem_available_mb(), "audio_caps_mb": tools.AUDIO_MB},
             "engines": {"hyperframes": "kolnoa-render image (HyperFrames 0.10.4, Debian chromium)",
                         "chatterbox": "kolnoa-audio image (Chatterbox Multilingual 0.1.7 + phonikud niqqud, built-in voice)",
-                        "fluidsynth": "kolnoa-audio image (FluidR3_GM)", "whisper": "kolnoa-audio image (whisper.cpp large-v3-turbo)",
+                        "fluidsynth": "kolnoa-audio image (FluidR3_GM)", "hear": "the hear app, «שמע» (./dgo hear transcribe)",
                         "html-vector": "ready (this app's own renderer)", "blender": "the blender app (render.v1)"}}
 
 

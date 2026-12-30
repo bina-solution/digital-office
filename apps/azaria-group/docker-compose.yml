@@ -29,6 +29,8 @@ services:
       # console, `/go/digital-assets.<office>/…` (server/look.py phone_link, DGO-3822). Empty: the plain tile, the hub's
       # own — right on the hub alone, as for the relay's release card and file links below
       DGO_OFFICE_ID: ${DGO_OFFICE_ID:-}
+      # the names of the edge and the console, whose writes are the office's own (server/peers.py, DGO-4354)
+      DEPLOYMENT_NAME: ${DEPLOYMENT_NAME:-bina-deployment}
       HOME: /tmp
       TZ: ${TZ:-Asia/Jerusalem}
     tmpfs:
@@ -49,13 +51,14 @@ services:
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
       start_period: 15s
-    # THE CPU FLOOR (gate G65, DGO-2818): the budget scaled this cap to 0.12 of a core on the HP and the kernel held
-    # the screen's server back in 25% of its periods (cpu.stat, 2026-12-03). Said per office, in its .env
-    # (AZARIA_GROUP_CPU_FLOOR — the HP says 0.2, its whole cap); 0 = the scaled cap stands. An `x-` field: re-creates nothing.
-    x-cpu-floor: ${AZARIA_GROUP_CPU_FLOOR:-0}
+    # ONE CORE (its cap), and THE CPU FLOOR (gate G65, DGO-2818). The cap was 0.2, and even whole it was too low: the
+    # kernel held the screen's server back in 31% of the periods it worked in (4,399 of 14,131 in 3 h, cpu.stat on the
+    # HP, 2026-12-29, DGO-3360). It sleeps between requests, so a core is what a request may use, not what it takes.
+    # The floor is said per office, in its .env; an `x-` field: re-creates nothing.
+    x-cpu-floor: ${AZARIA_GROUP_CPU_FLOOR:-0.5}
     deploy:
       resources:
-        limits: { cpus: "0.2", memory: 96M }
+        limits: { cpus: "1.0", memory: 96M }
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "3" }
@@ -105,8 +108,8 @@ services:
       # its people, else its own — a client's screens are not on the hub's console
       CONSOLE_PUBLIC_URL: ${CONSOLE_PUBLIC_URL:-}
       CONSOLE_BASE_URL: ${CONSOLE_BASE_URL:-}
-      # this office's name in the herd: a new release's message opens ITS card, `/go/azaria-group.<office>/reports`,
-      # on the hub's console and its own alike (relay/release_news.py, DGO-3510). Empty: the plain `azaria-group` tile
+      # this office's name in the herd: a new version's message opens ITS app «עדכונים», `/go/updates.<office>`,
+      # on the hub's console and its own alike (relay/release_news.py, DGO-3510). Empty: the plain `updates` tile
       DGO_OFFICE_ID: ${DGO_OFFICE_ID:-}
       # the host memory guard's own percent (scripts/ops/host-memory-guard.sh): a lane opens only with room for one
       # more session above it (relay/lanes.py guard_floor_mb, DGO-3587)
@@ -150,7 +153,7 @@ services:
     x-cpu-floor: ${AZARIA_GROUP_RELAY_CPU_FLOOR:-0}
     deploy:
       resources:
-        limits: { cpus: "1.0", memory: 64M }
+        limits: { cpus: "1.0", memory: 128M }
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "3" }

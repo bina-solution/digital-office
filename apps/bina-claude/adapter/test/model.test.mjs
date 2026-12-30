@@ -13,7 +13,7 @@ import net from "node:net";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { officeEnv } from "./office.mjs";
+import { officeEnv, until, up } from "./office.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(HERE, "..", "server.mjs");
@@ -46,6 +46,12 @@ const done = async () => {
     await wait(process.env.FAKE_KEYS_MS);
     process.stdout.write(JSON.stringify({ hand: "free" }) + "\\n");
     await wait(process.env.FAKE_ANSWER_MS);
+    // FAKE_ANSWER_NEWS: the answer comes once that many starts began (a minute at most), so two are beside each other
+    const news = () => fs.readFileSync(path.join(root, "calls.jsonl"), "utf8").split("\\n").filter((l) => l.includes('"new"')).length;
+    // …and the one that began last answers last: the door has the first's answer by then
+    const last = news() > 1;
+    for (let i = 0; i < 1200 && news() < Number(process.env.FAKE_ANSWER_NEWS || 0); i++) await wait(50);
+    if (last && process.env.FAKE_ANSWER_NEWS) for (let i = 0; i < 1200 && !fs.readFileSync(path.join(root, "calls.jsonl"), "utf8").includes('"restore"'); i++) await wait(50);
     if (process.env.FAKE_NEW_FAIL) {                // Return pressed, its session never seen in the call's time
       return process.stdout.write(JSON.stringify({ ok: false, code: process.env.FAKE_NEW_FAIL, error: "Return pressed, but no new session shows the text yet", ...(was ? { was } : {}) }) + "\\n");
     }
@@ -102,14 +108,13 @@ async function adapter(extra = {}) {
   let err = "";
   child.stderr.on("data", (d) => { err += d; });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) { try { await fetch(`${base}/v1/health`); break; } catch { await sleep(50); } }
+  await up(base);
   const call = async (p, body) => {
     const r = await fetch(base + p, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined,
       headers: { authorization: `Bearer ${TOKEN}`, ...(body ? { "content-type": "application/json" } : {}) } });
     return { status: r.status, json: await r.json().catch(() => null) };
   };
   const calls = () => { try { return fs.readFileSync(path.join(root, "calls.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
-  const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(100); } return false; };
   return { call, calls, until, desk, log: () => err, stop: () => child.kill("SIGKILL") };
 }
 
@@ -137,7 +142,7 @@ test("a start that changed the New page's model has it put back by a call of its
 
 test("two starts at once: the one that ran beside the other never names the page's model — both put back the first's", async (t) => {
   // A finds «Opus 5.5» and sets haiku; B, started while A waits for its session, finds A's «Haiku 5.5» there
-  const a = await adapter({ FAKE_WAS_LIST: "Opus 5.5,Haiku 5.5", FAKE_ANSWER_MS: "1500" });
+  const a = await adapter({ FAKE_WAS_LIST: "Opus 5.5,Haiku 5.5", FAKE_ANSWER_NEWS: "2" });
   t.after(a.stop);
   const first = a.call("/v1/sessions", { text: "היי הייקו", model: "claude-haiku-5-5" });
   assert.ok(await a.until(() => a.calls().some((c) => c.verb === "new")), a.log());

@@ -143,7 +143,9 @@ def notify_stalled(task: dict, failure: dict) -> bool:
                "and its tab was released. The office browser is at the link.")      # the English twin (DGO-3313)
     # a stall is no activity for a while, not a person's step: its title says what happened (handoff's default is
     # «נדרש אדם», which three stalls under load said on 12-14 while nothing waited for anyone)
-    return handoff.notify_human(slug, body, handoff.view_link(), url=NOTIFICATIONS_URL,
+    # ONE row for them all, the last one named (it comes back unread with its time): nothing waits for a person in any of
+    # them, and a row for each task was 123 of the HP's last 500 (DGO-4636). The tasks themselves are on the app's list
+    return handoff.notify_human("task-stalled", body, handoff.view_link(), url=NOTIFICATIONS_URL,
                                 title=f"דפדפן הלשכה — משימה נעצרה: {slug}", since=task.get("updated_at"),
                                 title_en=f"The office browser — a task stopped: {slug}", body_en=body_en)
 

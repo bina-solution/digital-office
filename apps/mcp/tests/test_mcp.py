@@ -27,6 +27,37 @@ import oauth        # noqa: E402
 import store        # noqa: E402
 
 
+class ConsentLanguageTest(unittest.TestCase):
+    """The approval page is in the DGO's language, whole (DGO-3868: EXW's English DGO asked its client in Hebrew)."""
+
+    def page(self, lang, client="Claude {x} <b>"):
+        before = os.environ.get("DGO_LANGUAGE")
+        os.environ["DGO_LANGUAGE"] = lang
+        try:
+            return oauth.consent_page("https://x/oauth/authorize", "rid1", client, "Dana", "https://claude.ai/cb")
+        finally:
+            os.environ.pop("DGO_LANGUAGE") if before is None else os.environ.update(DGO_LANGUAGE=before)
+
+    def test_an_english_dgo_shows_no_hebrew(self):
+        for client in ("Claude {x} <b>", ""):
+            page = self.page("en", client)
+            self.assertNotRegex(page, "[\u0590-\u05ff]")
+            self.assertIn('<html lang="en" dir="ltr">', page)
+
+    def test_a_hebrew_dgo_stays_hebrew(self):
+        page = self.page("he")
+        self.assertIn('<html lang="he" dir="rtl">', page)
+        self.assertRegex(page, "<h1>[\u0590-\u05ff]")
+
+    def test_the_apps_name_is_escaped_and_kept_and_the_form_is_whole(self):
+        for lang in ("he", "en"):
+            page = self.page(lang)
+            self.assertEqual(page.count("Claude {x} &lt;b&gt;"), 2)
+            for part in ('name="request_id" value="rid1"', 'name="decision" value="deny"', 'name="decision" value="allow"',
+                         'action="https://x/oauth/authorize"', "https://claude.ai/cb", "Dana"):
+                self.assertIn(part, page)
+
+
 class PkceTest(unittest.TestCase):
     #: the RFC 7636 appendix B pair — if this ever fails, the connector cannot connect to anything
     VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
@@ -69,6 +100,31 @@ class MetadataTest(unittest.TestCase):
         doc = oauth.protected_resource_metadata("http://mcp.localhost")
         self.assertEqual(doc["resource"], "http://mcp.localhost/mcp")
         self.assertEqual(doc["authorization_servers"], ["http://mcp.localhost"])
+
+    def test_the_consoles_address_names_itself_and_the_apps_own_sign_in(self):
+        doc = oauth.protected_resource_metadata("https://console.a.example", "https://mcp.a.example")
+        self.assertEqual(doc["resource"], "https://console.a.example/mcp")
+        self.assertEqual(doc["authorization_servers"], ["https://mcp.a.example"])
+
+    def test_the_screen_never_gives_the_consoles_address(self):
+        """DGO-4825: the screen inside the console gave `console.<domain>/mcp`, which answered a login page."""
+        public, local = oauth.home("", "a.example"), oauth.home("", "localhost")
+        self.assertEqual((public, local), ("https://mcp.a.example", "http://mcp.localhost:8080"))
+        for at, console, home, want in (
+                ("https://console.a.example", "console.a.example", public, "https://mcp.a.example"),
+                ("https://mcp.a.example", "console.a.example", public, "https://mcp.a.example"),
+                ("https://desk.a.example", "desk.a.example", public, "https://mcp.a.example"),
+                ("http://console.localhost:8080", "console.localhost:8080", local, "http://mcp.localhost:8080"),
+                ("http://console.localhost:8080", "console.a.example", public, "http://mcp.localhost:8080"),
+                ("https://console.other.example", "console.localhost", local, local)):   # a linked DGO's console
+            self.assertEqual(oauth.own_base(at, console, home), want, at)
+        # a laptop's console showing this DGO's screen through the link: this DGO's address, not the laptop's
+        self.assertEqual(oauth.own_base("http://console.localhost:8080", "console.a.example", public, linked=True), public)
+
+    def test_a_bare_host_in_env_gets_its_scheme(self):
+        self.assertEqual(oauth.home("mcp.b.example", "a.example"), "https://mcp.b.example")
+        self.assertEqual(oauth.home("mcp.localhost:8080", "localhost"), "http://mcp.localhost:8080")
+        self.assertEqual(oauth.home("https://mcp.b.example/", ""), "https://mcp.b.example")
 
     def test_authorization_server_advertises_s256(self):
         doc = oauth.authorization_server_metadata("https://mcp.example")
@@ -434,6 +490,29 @@ class SpoofTest(unittest.TestCase):
         status, body = self.ask("127.0.0.1", "/api/local/token", {}, b'{"label":"operator"}')
         self.assertEqual(status, 200)
         self.assertTrue(str(body.get("token") or "").startswith(store.TOKEN_PREFIX))
+
+
+class LinkedPlaneTest(unittest.TestCase):
+    """The work items of a linked office are read through the link's door, which signs the call in: no key is asked
+    for or sent. This office's own Plane, and one on a public address, still get the key."""
+
+    def headers_for(self, plane):
+        import subprocess
+        code = ("import office; seen = {}\n"
+                "office.plane_token = lambda: 'the-key'\n"
+                "office._request = lambda m, u, b=None, h=None, **k: seen.update(h or {})\n"
+                "office._plane('GET', '/projects/')\n"
+                "print(seen.get('X-API-Key', 'none'))")
+        env = dict(os.environ, PLANE_API_URL=plane)
+        return subprocess.run([sys.executable, "-c", code], cwd=os.path.dirname(_HERE), env=env, timeout=60,
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    def test_a_linked_plane_gets_no_key(self):
+        self.assertEqual(self.headers_for("http://plane.hp-laptop:9003"), "none")
+
+    def test_every_other_plane_gets_the_key(self):
+        for plane in ("", "http://project-pln:80", "https://plane.example.com"):
+            self.assertEqual(self.headers_for(plane), "the-key", plane)
 
 
 if __name__ == "__main__":

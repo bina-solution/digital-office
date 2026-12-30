@@ -85,10 +85,13 @@ type Config struct {
 	// Tiles draws a `remote:` block, as JSON, into the console's tiles (compiler.RemoteTiles). nil: this office only
 	// gives, and shows nothing of the offices it is linked to (use.go).
 	Tiles func(block []byte) (tiles []byte, refused []string, err error)
-	Dir   string // where the last catalog of each linked office is kept
-	Show  string // where the console reads linked offices' tiles and link.json (CONSOLE_PEERS_DIR)
-	Logf  func(string, ...any)
-	Now   func() time.Time
+	// Sign proves to a linked office that a change asked of its app-management comes from THIS office (use.go signed,
+	// DGO-4811; join.Joiner.SignAct). nil: nothing is signed, and such a change is refused there, as any linked one is.
+	Sign func(from, to, method, path string, body []byte) string
+	Dir  string // where the last catalog of each linked office is kept
+	Show string // where the console reads linked offices' tiles and link.json (CONSOLE_PEERS_DIR)
+	Logf func(string, ...any)
+	Now  func() time.Time
 }
 
 // Links are the office's pairs, up.

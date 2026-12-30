@@ -12,7 +12,7 @@ import http from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { BRIEF, createPool, isBrief, modeOf, setOf, targetOf, wordsOf } from "../pool.mjs";
-import { officeEnv } from "./office.mjs";
+import { SLOW, officeEnv, until, up } from "./office.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(HERE, "..", "server.mjs");
@@ -214,6 +214,7 @@ const done = () => {
       log({ verb: "send", sid, input, left: true });
       return process.stdout.write(JSON.stringify({ ok: false, code: process.env.FAKE_SEND_LEFT_CODE || "not-focused", id: sid, left: true, error: "the composer does not hold this message as it was typed; nothing was sent — try again" }) + "\\n");
     }
+    log({ verb: "sending", sid, input });
     return setTimeout(() => {
       turn(sid, text, "an answer to " + text);
       log({ verb: "send", sid, input });
@@ -259,14 +260,13 @@ async function adapter(mem, extra = {}, pre = null) {
   let err = "";
   child.stderr.on("data", (d) => { err += d; });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) { try { await fetch(`${base}/v1/health`); break; } catch { await sleep(50); } }
+  await up(base);
   const call = async (p, body) => {
     const r = await fetch(base + p, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined,
                                       headers: { authorization: `Bearer ${TOKEN}`, ...(body ? { "content-type": "application/json" } : {}) } });
     return { status: r.status, json: await r.json().catch(() => null) };
   };
   const calls = () => { try { return fs.readFileSync(path.join(root, "calls.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
-  const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(100); } return false; };
   return { call, calls, until, desk, log: () => err, stop: () => child.kill("SIGKILL") };
 }
 
@@ -442,11 +442,11 @@ test("a brief session no priming here waits for (the door restarted mid-priming)
 });
 
 test("a retry of a request being sent into a warm session is refused «locked» — never queued, never sent twice", async (t) => {
-  const a = await adapter(`${1200 * 1048576}\n${4096 * 1048576}`, { FAKE_SEND_MS: "1500" });
+  const a = await adapter(`${1200 * 1048576}\n${4096 * 1048576}`, { FAKE_SEND_MS: String(1500 * SLOW) });
   t.after(a.stop);
   assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1), a.log());
   const first = a.call("/v1/sessions", { text: "one" });
-  await sleep(400);
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "sending")), a.log());
   const retry = await a.call("/v1/sessions", { text: "one" });
   assert.equal(retry.status, 409, JSON.stringify(retry.json));
   assert.equal(retry.json.code, "locked");
@@ -458,11 +458,11 @@ test("a retry of a request being sent into a warm session is refused «locked» 
 
 test("a warm start that may have gone in is adopted when its transcript shows the words after the brief", async (t) => {
   const a = await adapter(`${1200 * 1048576}\n${4096 * 1048576}`,
-                          { BINA_CLAUDE_POOL: "2", FAKE_SEND_MS: "1500", FAKE_MAYBE: "maybe", BINA_CLAUDE_ADOPT_EVERY_MS: "200" });
+                          { BINA_CLAUDE_POOL: "2", FAKE_SEND_MS: String(1500 * SLOW), FAKE_MAYBE: "maybe", BINA_CLAUDE_ADOPT_EVERY_MS: "200" });
   t.after(a.stop);
   assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 2, 15000), a.log());
   const first = a.call("/v1/sessions", { text: "the first" });
-  await sleep(400);
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "sending")), a.log());
   const queued = await a.call("/v1/sessions", { text: "maybe words" });     // the hand is busy: a promise, in the line
   assert.equal(queued.status, 202, JSON.stringify(queued.json));
   assert.equal((await first).status, 201);
@@ -724,6 +724,8 @@ test("a priming the app recorded on another model than the office's it asked: sp
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   const a = await adapter(`${1200 * 1048576}\n${4096 * 1048576}`, {
     BINA_CLAUDE_OFFICE_MODEL_URL: `http://127.0.0.1:${srv.address().port}/api/settings`, FAKE_RECORDED: "claude-fable-5-2" }, (desk) => {
+    // the word an earlier run read: this is about the priming, not about a first read that ran out of time
+    fs.writeFileSync(path.join(desk, "..", "state", "office-model.json"), JSON.stringify({ word: "opus", effort: null }));
     const cat = path.join(desk, ".claude", "cache", "model-catalog");
     fs.mkdirSync(cat, { recursive: true });
     fs.writeFileSync(path.join(cat, "x-ccd.json"), JSON.stringify({ catalog: { config: { models: [

@@ -2,11 +2,11 @@
 
     voice(slug, ids, join)   script/script.md's lines -> voice/line-<id>.wav (Chatterbox, built-in voice) [+ join .wav/.mp3]
     music(slug, seconds)     the animatic's score spec -> music/cue-<n>s.{mid,wav,mp3} (FluidSynth, FluidR3_GM, -16 LUFS)
-    hear(slug, ids)          whisper.cpp large-v3-turbo on each voiced line, word error against the script -> voice/hear.json
+    hear(slug, ids)          «שמע» (apps/hear) on each voiced line, word error against the script -> voice/hear.json
     voiceover(slug)          master/<animatic>.mp4 + the voiced lines at voice/timing.json -> master/<animatic>-voice.mp4
                              (the video copied, the music ducked under the voice, -16 LUFS / -1.5 dBTP in two passes)
 
-Chatterbox, phonikud, FluidSynth and whisper.cpp run in the kolnoa-audio image (tools.python_in_audio: offline, capped,
+Chatterbox, phonikud and FluidSynth run in the kolnoa-audio image (tools.python_in_audio: offline, capped,
 admitted only when the memory is free); ffmpeg runs as in studio.py (tools.ffmpeg).
 """
 import json
@@ -14,6 +14,7 @@ import re
 import time
 from pathlib import Path
 
+from . import hear as ears
 from . import layout, tools
 from .studio import _last_json, loudness
 
@@ -142,24 +143,16 @@ def voice(slug, ids, join=None, as_narrator=True, redo=False):
 
 
 def hear(slug, ids, model=None):
-    p = layout.path(slug).resolve()   # docker sees the real path, never a symlink to it
+    p = layout.path(slug)
     items = []
     for x in pick(slug, ids):
         w = p / "voice" / f"line-{x['id']}.wav"
         if not w.exists():
             raise FileNotFoundError(f"{slug}: {w.name} is not voiced yet (./dgo kolnoa voice {slug} {x['id']})")
         items.append({"wav": str(w), "text": x["text"]})
-    job = {"items": items}
-    if model:
-        job["model"] = str(tools.MODELS / "whisper" / model)
-    jf = p / "voice" / "hear-job.json"
-    jf.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
     t0 = time.time()
-    out, mem = tools.python_in_audio(HERE / "hear.py", [jf], p, "hear")
-    doc = _last_json(out)
-    if not doc.get("ok"):
-        raise tools.Refused(f"{slug}: whisper did not run: {out[-400:]}")
-    doc.update(slug=slug, memory=mem, took_s=round(time.time() - t0, 1))
+    doc = ears.score(items, model)
+    doc.update(slug=slug, took_s=round(time.time() - t0, 1))
     (p / "voice" / "hear.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     return doc
 

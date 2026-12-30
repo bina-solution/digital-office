@@ -77,11 +77,11 @@ run() {   # run <name> <want exit> <want in output> <must not be in output|-> --
   out="$(cd "${T}" && env ${UNSET_SESSION[@]+"${UNSET_SESSION[@]}"} -u PLANE_API_URL -u PLN_OUTBOX_DIR \
          -u PLN_OUTBOX_REPLAY STUB_LOG="${LOG}" STUB_RUNNING="${RUNNING:-0}" \
          STUB_PROBE_RC="${PROBE_RC:-0}" STUB_DCX_RC="${DCX_RC:-0}" STUB_DGO_RC="${DGO_RC:-0}" \
-         STUB_DCX_SAY="${DCX_SAY:-}" STUB_ATTACH_RC="${ATTACH_RC:-}" STUB_MISSING_REF="${MISSING_REF:-}" \
+         STUB_DCX_SAY="${DCX_SAY:-}" ${PLN_OUTBOX_READ_WAIT_S:+PLN_OUTBOX_READ_WAIT_S="${PLN_OUTBOX_READ_WAIT_S}"} STUB_ATTACH_RC="${ATTACH_RC:-}" STUB_MISSING_REF="${MISSING_REF:-}" \
          STUB_FOREIGN_REF="${FOREIGN_REF:-}" \
          bash "${T}/apps/project-pln/hooks/tasks" "$@" 2>&1)"; rc=$?
-  if [ "${rc}" = "${want}" ] && { [ -z "${must}" ] || printf '%s' "${out}" | grep -qF -- "${must}"; } \
-     && { [ "${mustnot}" = "-" ] || ! printf '%s' "${out}" | grep -qF -- "${mustnot}"; }; then
+  if [ "${rc}" = "${want}" ] && { [ -z "${must}" ] || grep -qF -- "${must}" <<<"${out}"; } \
+     && { [ "${mustnot}" = "-" ] || ! grep -qF -- "${mustnot}" <<<"${out}"; }; then
     echo "PASS  ${name}"
   else
     echo "FAIL  ${name}: exit ${rc} (want ${want}), wanted «${must}»${mustnot:+ and not «${mustnot}»} in:"
@@ -234,7 +234,7 @@ RUNNING=1 run "a kept write that is no command is set aside, not sent" 0 "held/0
   || { echo "FAIL  a write that is no command: $(entries) waiting, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
 out="$(python3 "${T}/apps/project-pln/outbox.py" --dir "${T}/.state/outbox/project-pln" queue --verb comment \
        -- DGO-3086 --comment x 2>&1)"; rc=$?
-[ "${rc}" = 2 ] && printf '%s' "${out}" | grep -qF "verb first" && [ "$(entries)" = 0 ] \
+[ "${rc}" = 2 ] && grep -qF "verb first" <<<"${out}" && [ "$(entries)" = 0 ] \
   && echo "PASS  queue refuses a tasks write without its verb, and says why" \
   || { echo "FAIL  queue without the verb: exit ${rc}, $(entries) kept: ${out}"; FAILS=$((FAILS + 1)); }
 # …an entry this run could send but not take out of the queue (another user's: the HP's root in bina-ds shares it) is
@@ -270,7 +270,7 @@ fi
 clean
 out="$(cd "${T}" && env -u PLANE_API_URL -u PLN_OUTBOX_DIR -u PLN_OUTBOX_REPLAY STUB_LOG="${LOG}" \
       bash "${T}/apps/project-pln/hooks/plan" 'apps/project-pln/plans/x.yaml' --dry-run 2>&1)"; rc=$?
-if [ "${rc}" = 0 ] && printf '%s' "${out}" | grep -qF "בתור, 1 ממתין"; then
+if [ "${rc}" = 0 ] && grep -qF "בתור, 1 ממתין" <<<"${out}"; then
   entry="$(ls -d "${T}/.state/outbox/project-pln/pending/"*/ | head -1)"
   if [ -n "${entry}" ] && [ -f "${entry}files/0/x.yaml" ]; then
     echo "PASS  plan: kept with a copy of the plan file"
@@ -311,7 +311,7 @@ echo "  [project-pln] did $*"
 EOF
 setup="$(cd "${T}" && env -u PLANE_API_URL -u PLN_OUTBOX_DIR -u PLN_OUTBOX_REPLAY -u PLN_BBOX STUB_LOG="${LOG}" \
          bash "${T}/apps/project-pln/hooks/plan" 'apps/project-pln/plans/x.yaml' --dry-run 2>&1)"
-if ! printf '%s' "${setup}" | grep -qF "בתור, 1 ממתין"; then
+if ! grep -qF "בתור, 1 ממתין" <<<"${setup}"; then
   echo "FAIL  plan: the plan to replay was not queued:"; printf '%s\n' "${setup}" | sed 's/^/        /'
   FAILS=$((FAILS + 1))
 else
@@ -362,7 +362,7 @@ slow_dgo 30
 : > "${LOG}"; s=$(date +%s)
 out="$(flush_now PLN_OUTBOX_REPLAY_S=2)"; rc=$?; took=$(( $(date +%s) - s ))
 child="$(child_of_log)"
-if [ "${rc}" = 3 ] && [ "${took}" -lt 20 ] && printf '%s' "${out}" | grep -qF "הופסק; נשאר ראשון בתור" \
+if [ "${rc}" = 3 ] && [ "${took}" -lt 20 ] && grep -qF "הופסק; נשאר ראשון בתור" <<<"${out}" \
    && [ "$(entries)" = 1 ] && [ -n "${child}" ] && ! alive "${child}"; then
   echo "PASS  a replay past its limit: ended with its group after ${took} s, kept first in line, flush exits 3"
 else
@@ -372,7 +372,7 @@ else
 fi
 : > "${LOG}"
 out="$(flush_now)"; rc=$?
-if [ "${rc}" = 3 ] && printf '%s' "${out}" | grep -qF "נקטע בניסיון הקודם" && ! grep -q '^dgo ' "${LOG}"; then
+if [ "${rc}" = 3 ] && grep -qF "נקטע בניסיון הקודם" <<<"${out}" && ! grep -q '^dgo ' "${LOG}"; then
   echo "PASS  …the next flush does not pay its limit again before its retry time"
 else
   echo "FAIL  …the next flush, before the retry time: exit ${rc}, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»:"
@@ -401,7 +401,7 @@ chmod +x "${T}/dgo"
 first=$!                        # it ends by itself when its slow Plane answers: waited for below, never killed
 if seen_child "another run sending"; then
   s=$(date +%s); out="$(flush_now)"; rc=$?; took=$(( $(date +%s) - s ))
-  if [ "${rc}" = 5 ] && [ "${took}" -lt 15 ] && printf '%s' "${out}" | grep -qF "נשלח עכשיו בריצה אחרת"; then
+  if [ "${rc}" = 5 ] && [ "${took}" -lt 15 ] && grep -qF "נשלח עכשיו בריצה אחרת" <<<"${out}"; then
     echo "PASS  a flush while another sends: says so after ${took} s (BUSY), not when the other ends"
   else
     echo "FAIL  a flush while another sends: exit ${rc} after ${took} s:"; printf '%s\n' "${out}" | sed 's/^/        /'
@@ -426,7 +426,7 @@ run "offline: a second comment is kept" 0 "בתור, 2 ממתין" - -- comment 
 slow_dgo 2
 : > "${LOG}"
 out="$(flush_now PLN_OUTBOX_FLUSH_S=1)"; rc=$?
-if [ "${rc}" = 3 ] && printf '%s' "${out}" | grep -qF "נשלחו 1, 1 נשארו בתור" && [ "$(entries)" = 1 ] \
+if [ "${rc}" = 3 ] && grep -qF "נשלחו 1, 1 נשארו בתור" <<<"${out}" && [ "$(entries)" = 1 ] \
    && [ "$(grep -c '^dgo ' "${LOG}")" = 1 ] && grep -q '^dgo project-pln tasks comment DGO-1 one' "${LOG}"; then
   echo "PASS  a flush past its budget: the first went out, the second waits in its place, exit 3"
 else
@@ -467,7 +467,7 @@ if seen_child "a flush told to stop"; then
   fi
   # its write may still land (the applier in the container goes on): not sent again before its retry time
   : > "${LOG}"; out="$(flush_now)"; rc=$?
-  if [ "${rc}" = 3 ] && printf '%s' "${out}" | grep -qF "נקטע בניסיון הקודם" && ! grep -q '^dgo ' "${LOG}"; then
+  if [ "${rc}" = 3 ] && grep -qF "נקטע בניסיון הקודם" <<<"${out}" && ! grep -q '^dgo ' "${LOG}"; then
     echo "PASS  …and its write is not sent again before its retry time"
   else
     echo "FAIL  …after a flush told to stop: exit ${rc}, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»:"
@@ -485,8 +485,8 @@ if seen_child "a flush killed outright"; then
     || { echo "FAIL  the killed flush's replay did not outlive it — this case proves nothing"; FAILS=$((FAILS + 1)); }
   mv "${T}/dgo.stand-in" "${T}/dgo"
   out="$(flush_now)"; rc=$?
-  if [ "${rc}" = 3 ] && ! alive "${child}" && printf '%s' "${out}" | grep -qF "שליחה של ריצה שנקטעה עוד רצה" \
-     && printf '%s' "${out}" | grep -qF "נקטע בניסיון הקודם" && [ "$(entries)" = 1 ] \
+  if [ "${rc}" = 3 ] && ! alive "${child}" && grep -qF "שליחה של ריצה שנקטעה עוד רצה" <<<"${out}" \
+     && grep -qF "נקטע בניסיון הקודם" <<<"${out}" && [ "$(entries)" = 1 ] \
      && [ "$(grep -c '^dgo ' "${LOG}")" = 1 ]; then
     echo "PASS  …the next flush ends that orphan first, and does not send its write again before its retry time"
   else
@@ -503,7 +503,7 @@ clean
 run "offline: a comment is kept (behind another namespace's replay)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "ns"
 printf '999999 12345 pid:[1]\n' > "${OB}/replaying"
 : > "${LOG}"; out="$(flush_now)"; rc=$?
-if [ "${rc}" = 3 ] && printf '%s' "${out}" | grep -qF "אולי עוד רצה" && ! grep -q '^dgo ' "${LOG}" && [ -e "${OB}/replaying" ]; then
+if [ "${rc}" = 3 ] && grep -qF "אולי עוד רצה" <<<"${out}" && ! grep -q '^dgo ' "${LOG}" && [ -e "${OB}/replaying" ]; then
   echo "PASS  another namespace's replay, just begun: the queue waits for it, nothing sent"
 else
   echo "FAIL  another namespace's replay, just begun: exit ${rc}, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»:"
@@ -544,7 +544,7 @@ RUNNING=1 run "a short English word is no text: start with «done» goes on" 0 "
 : > "${LOG}"
 out="$(cd "${T}" && env ${UNSET_SESSION[@]+"${UNSET_SESSION[@]}"} -u PLANE_API_URL -u PLN_OUTBOX_DIR PLN_OUTBOX_REPLAY=1 \
        STUB_LOG="${LOG}" STUB_RUNNING=1 bash "${T}/apps/project-pln/hooks/tasks" comment DGO-1 "${EN}" 2>&1)"; rc=$?
-if [ "${rc}" = 0 ] && printf '%s' "${out}" | grep -qF "WARNING — kept before the rule" && grep -q 'python3 - ' "${LOG}"; then
+if [ "${rc}" = 0 ] && grep -qF "WARNING — kept before the rule" <<<"${out}" && grep -q 'python3 - ' "${LOG}"; then
   echo "PASS  replay: a write kept before the rule only warns, and is sent (the queue never jams on it)"
 else
   echo "FAIL  replay: exit ${rc}, sent: $(grep -c 'python3 - ' "${LOG}")"; printf '%s\n' "${out}" | sed 's/^/        /'
@@ -576,6 +576,152 @@ RUNNING=1 run "a replay whose own words are wrong (7) is set aside in held/, sai
   && [ -f "${T}/.state/outbox/project-pln/held/000001-done-DGO-9/entry.json" ] \
   && echo "PASS  a wrong flag does not hold the queue, and its write is kept in held/" \
   || { echo "FAIL  a wrong flag: $(entries) waiting, replayed «$(grep '^dgo' "${LOG}" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
+
+# 17. a caller that is cut does not cut the write that is going out (DGO-4716): every verb sends the queue
+#     first, and inside the caller a `timeout 40 … show` ended the send, put RETRY_S on the head and held the queue —
+#     and what had been cut HAD landed, so it was sent again: six items out of one `new` (the HP, 2026-12-29)
+sent_once() {   # sent_once <name>: within 20 s the one kept write is out, sent once, and nothing was postponed
+  for _ in $(seq 1 200); do [ "$(entries)" = 0 ] && break; sleep 0.1; done
+  if [ "$(entries)" = 0 ] && [ "$(grep -c '^dgo ' "${LOG}")" = 1 ] && [ ! -e "${OB}/replaying" ]; then
+    echo "PASS  $1: its write went out, once"
+  else
+    echo "FAIL  $1: $(entries) waiting, sent $(grep -c '^dgo ' "${LOG}") times," \
+         "$(grep -ho '"next_try"[^,}]*' "${OB}"/pending/*/entry.json 2>/dev/null || echo 'not postponed')"; FAILS=$((FAILS + 1))
+  fi
+}
+caller() {   # caller <verb…>: the real hook with a path to Plane, in the background, its pid in CPID
+  (cd "${T}" && exec env ${UNSET_SESSION[@]+"${UNSET_SESSION[@]}"} -u PLANE_API_URL -u PLN_OUTBOX_DIR -u PLN_OUTBOX_REPLAY \
+     -u PLN_BBOX STUB_LOG="${LOG}" STUB_RUNNING=1 bash "${T}/apps/project-pln/hooks/tasks" "$@" >"${T}/caller.out" 2>&1) &
+  CPID=$!
+}
+held_dgo() {   # held_dgo: a Plane that answers once the test lets it (`touch ${RELEASE}`), never by a clock
+  RELEASE="${T}/release"; rm -f "${RELEASE}"; cp "${T}/dgo" "${T}/dgo.stand-in"
+  cat > "${T}/dgo" <<EOF
+#!/usr/bin/env bash
+echo "dgo \$*" >> "\${STUB_LOG}"; echo "child \$\$" >> "\${STUB_LOG}"
+for _ in \$(seq 1 900); do [ -e "${RELEASE}" ] && break; sleep 0.1; done
+echo "  [project-pln] did \$*"
+EOF
+  chmod +x "${T}/dgo"
+}
+tree() { local c; for c in $(ps -eo pid=,ppid= | awk -v p="$1" '$2 == p {print $1}'); do tree "${c}"; done; echo "$1"; }
+for how in TERM KILL; do
+  clean
+  run "offline: a comment is kept (for a caller cut by ${how})" 0 "בתור, 1 ממתין" - -- comment DGO-1 "cut ${how}"
+  held_dgo
+  : > "${LOG}"; caller flush
+  if seen_child "a caller cut by ${how}"; then
+    # what an agent's tool does when its time is up: the caller and every process under it
+    # shellcheck disable=SC2046
+    kill "-${how}" $(tree "${CPID}") 2>/dev/null; wait "${CPID}" 2>/dev/null; touch "${RELEASE}"
+    sent_once "a caller cut by ${how}, with all that runs under it"
+  fi
+  mv "${T}/dgo.stand-in" "${T}/dgo"
+done
+clean
+run "offline: a comment is kept (for a caller with a time limit)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "limit"
+held_dgo
+: > "${LOG}"
+# `timeout` told to stop does to what it runs exactly what it does when its time is up (TERM to its whole group)
+(cd "${T}" && exec env ${UNSET_SESSION[@]+"${UNSET_SESSION[@]}"} -u PLANE_API_URL -u PLN_OUTBOX_DIR -u PLN_OUTBOX_REPLAY \
+   -u PLN_BBOX STUB_LOG="${LOG}" STUB_RUNNING=1 timeout 600 bash "${T}/apps/project-pln/hooks/tasks" comment DGO-1 "mine" \
+   >/dev/null 2>&1) &
+CPID=$!
+if seen_child "a caller with a time limit"; then kill -TERM "${CPID}"; wait "${CPID}" 2>/dev/null; fi
+touch "${RELEASE}"
+sent_once "a caller whose own \`timeout\` ran out"
+mv "${T}/dgo.stand-in" "${T}/dgo"
+# 18. a READ does not wait for the whole queue: it starts the sender, waits a few seconds, says so and answers
+clean
+run "offline: a comment is kept (for a read)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "for a read"
+held_dgo
+: > "${LOG}"; s=$(date +%s)
+PLN_OUTBOX_READ_WAIT_S=1 RUNNING=1 DCX_SAY="the title" run "a read while the queue goes out: says what waits, and answers" 0 "the title" - -- show DGO-1
+took=$(( $(date +%s) - s ))
+if grep -qF "1 כתיבות ממתינות ונשלחות עכשיו ברקע" <<<"${out}" && [ "$(entries)" = 1 ] && [ "$(grep -c '^dgo ' "${LOG}")" = 1 ]; then
+  echo "PASS  …after ${took} s, with the write still going out behind it"
+else
+  echo "FAIL  …after ${took} s: $(entries) waiting, sent $(grep -c '^dgo ' "${LOG}") times:"; printf '%s\n' "${out}" | sed 's/^/        /'
+  FAILS=$((FAILS + 1))
+fi
+touch "${RELEASE}"
+sent_once "the write a read started"
+mv "${T}/dgo.stand-in" "${T}/dgo"
+# …but `park`, `module`, `batch` write too, though none is ever kept: they wait for what was asked before them
+clean
+run "offline: a start is kept (before a park)" 0 "בתור, 1 ממתין" - -- start DGO-1
+held_dgo
+: > "${LOG}"
+(cd "${T}" && exec env ${UNSET_SESSION[@]+"${UNSET_SESSION[@]}"} -u PLANE_API_URL -u PLN_OUTBOX_DIR -u PLN_OUTBOX_REPLAY \
+   -u PLN_BBOX STUB_LOG="${LOG}" STUB_RUNNING=1 PLN_OUTBOX_READ_WAIT_S=1 \
+   bash "${T}/apps/project-pln/hooks/tasks" park DGO-1 --comment "later" >/dev/null 2>&1) &
+CPID=$!
+if seen_child "a park behind a kept start"; then
+  sleep 5; early="$(grep -c 'dcx .*python3 - park' "${LOG}")"; touch "${RELEASE}"; wait "${CPID}" 2>/dev/null
+  if [ "${early}" = 0 ] && [ "$(grep -c 'dcx .*python3 - park' "${LOG}")" = 1 ] && [ "$(entries)" = 0 ]; then
+    echo "PASS  a park waits for the start that was asked before it"
+  else
+    echo "FAIL  a park went out ${early} times before the start kept before it; $(entries) waiting"; FAILS=$((FAILS + 1))
+  fi
+fi
+mv "${T}/dgo.stand-in" "${T}/dgo"
+# …and on a machine at rest the write is out before the read answers, as it always was
+clean
+run "offline: a comment is kept (for a read at rest)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "at rest"
+: > "${LOG}"
+PLN_OUTBOX_READ_WAIT_S=30 RUNNING=1 DCX_SAY="the title" run "a read at rest: the kept write first, then the answer" 0 "did project-pln tasks comment DGO-1 at rest" "ברקע" -- show DGO-1
+[ "$(entries)" = 0 ] && grep -qF "the title" <<<"${out}" && echo "PASS  …and nothing waits" \
+  || { echo "FAIL  …$(entries) still waiting"; FAILS=$((FAILS + 1)); }
+# 19. the sender keeps nothing of the caller's open: a lock his shell holds on a descriptor is free the moment he is gone
+if command -v flock >/dev/null 2>&1; then
+  clean
+  run "offline: a comment is kept (for a caller that holds a lock)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "lock"
+  held_dgo
+  : > "${LOG}"; exec 9>"${T}/his.lock"; flock 9; caller flush; exec 9>&-
+  if seen_child "a caller that holds a lock"; then
+    # shellcheck disable=SC2046
+    kill -KILL $(tree "${CPID}") 2>/dev/null; wait "${CPID}" 2>/dev/null
+    if flock -n "${T}/his.lock" true; then echo "PASS  the caller's lock is free while the sender goes on"
+    else echo "FAIL  the sender holds the lock of a caller that is gone"; FAILS=$((FAILS + 1)); fi
+    touch "${RELEASE}"
+    sent_once "…and the sender did go on"
+  fi
+  mv "${T}/dgo.stand-in" "${T}/dgo"
+fi
+
+# 20. one write has one key for its whole life: the try that died on the network, the entry kept of it and every send of
+#     that entry carry the same — what landed unseen is answered by Plane, not made again (tasks.py, test_write_key.py)
+key_of() { sed -n 's/.*"key": *"\([0-9a-f]*\)".*/\1/p' "${OB}/pending/$1/entry.json" 2>/dev/null; }
+sends() { grep '^dgo ' "${LOG}" | sed -n 's/.* key=//p' | sort -u | tr '\n' ' '; }
+clean
+: > "${LOG}"
+RUNNING=1 DCX_RC=1 DCX_SAY='[project-pln] Plane is not answering (URLError: timed out)' \
+  run "a write that died on the network is kept" 0 "ממתין" - -- comment DGO-1 "one key"
+live="$(sed -n 's/^dcx .*PLN_WRITE_KEY=\([0-9a-f]*\).*/\1/p' "${LOG}" | head -1)"; kept="$(key_of 000001)"
+run "offline: another write is kept behind it" 0 "ממתין" - -- comment DGO-1 "another"
+other="$(key_of 000002)"
+cp "${T}/dgo" "${T}/dgo.stand-in"
+printf '#!/usr/bin/env bash\necho "dgo $* key=${PLN_WRITE_KEY:-none}" >> "${STUB_LOG}"\n[ -e "%s" ] || exit 1\n' "${T}/up" > "${T}/dgo"
+: > "${LOG}"; flush_now >/dev/null; flush_now >/dev/null; twice="$(grep -c '^dgo ' "${LOG}")"; first="$(sends)"
+touch "${T}/up"; : > "${LOG}"; flush_now >/dev/null; both="$(grep '^dgo ' "${LOG}" | sed -n 's/.* key=//p' | tr '\n' ' ')"
+if [ "${#live}" = 24 ] && [ "${live}" = "${kept}" ] && [ "${twice}" = 2 ] && [ "${first}" = "${live} " ] \
+   && [ -n "${other}" ] && [ "${other}" != "${live}" ] && [ "${both}" = "${live} ${other} " ]; then
+  echo "PASS  …and is sent again under the key of its first try; the write behind it has its own"
+else
+  echo "FAIL  …keys: live «${live}», kept «${kept}», sent ${twice} times under «${first}», then «${both}», the other «${other}»"
+  FAILS=$((FAILS + 1))
+fi
+# …an entry kept by the code before keys is given one at its first send, and keeps it
+clean
+run "offline: a comment is kept (without a key, as before)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "old"
+python3 -c 'import json,sys; p=sys.argv[1]; e=json.load(open(p)); e.pop("key"); json.dump(e, open(p,"w"))' "${OB}/pending/000001/entry.json"
+rm -f "${T}/up"; : > "${LOG}"; flush_now >/dev/null; flush_now >/dev/null
+if [ "$(grep -c '^dgo ' "${LOG}")" = 2 ] && [ "$(sends)" = "$(key_of 000001) " ] && [ "$(sends)" != "none " ]; then
+  echo "PASS  …an entry kept before keys is given one, and keeps it"
+else
+  echo "FAIL  …an entry kept before keys: sent under «$(sends)», the entry says «$(key_of 000001)»"; FAILS=$((FAILS + 1))
+fi
+mv "${T}/dgo.stand-in" "${T}/dgo"
 
 echo
 [ "${FAILS}" = 0 ] && { echo "outbox: all cases passed"; exit 0; }

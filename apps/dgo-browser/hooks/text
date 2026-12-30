@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#: the text a person would read on a page:  ./dgo dgo-browser text <address|id>
+[ $# -eq 1 ] || { echo "text <address|id>" >&2; exit 2; }
+exec "$(dirname "${BASH_SOURCE[0]}")/_ask" text "$1"

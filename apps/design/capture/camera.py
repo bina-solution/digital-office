@@ -164,11 +164,15 @@ def settle(page, frame, ms=1200):
     page.wait_for_timeout(ms)
 
 
+PATIENCE = 120000     # ms: a picture on a loaded machine takes longer than the browser's own 30 s (load 80 on 6 cores)
+
+
 class Camera:
     def __init__(self, browser, state, console, out):
         self.browser, self.state, self.console, self.out = browser, state, console, out
         self.host = console.split("/")[2] if console else ""
         plain = browser.new_context(device_scale_factor=1)
+        plain.set_default_timeout(PATIENCE)
         self.scale = plain.new_page()
 
     def context(self, name, spec, signed):
@@ -180,6 +184,7 @@ class Camera:
                                        device_scale_factor=p["dsf"], is_mobile=p["mobile"], has_touch=p["mobile"], user_agent=agent,
                                        ignore_https_errors=True, color_scheme=spec.get("theme") or "light",
                                        timezone_id=os.environ.get("TZ") or None)
+        ctx.set_default_timeout(PATIENCE)
         if signed:
             if not os.environ.get("WAKE"):
                 ctx.route(re.compile(rf"^https?://{re.escape(self.host)}/a/"), not_a_person)
@@ -306,6 +311,7 @@ class Camera:
         p = PROFILES[name]
         ctx = self.browser.new_context(viewport={"width": size[0], "height": size[1]}, device_scale_factor=p["dsf"], is_mobile=p["mobile"], has_touch=p["mobile"],
                                        java_script_enabled=True, color_scheme=s.get("theme") or "light", locale="he-IL")
+        ctx.set_default_timeout(PATIENCE)
         try:
             ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith(("file:", "data:")) else r.abort())
             again = ctx.new_page()
@@ -314,7 +320,7 @@ class Camera:
             flat.mkdir(exist_ok=True)
             look = flat / "live.html"
             look.write_text(html, encoding="utf-8")
-            again.goto(look.as_uri(), wait_until="load", timeout=30000)
+            again.goto(look.as_uri(), wait_until="load")
             again.evaluate("""() => { const all = (r) => { for (const n of r.querySelectorAll('*')) { if (n.shadowRoot) all(n.shadowRoot);
                 if (n.dataset && n.dataset.st) n.scrollTop = +n.dataset.st; if (n.dataset && n.dataset.sl) n.scrollLeft = +n.dataset.sl; } }; all(document);
                 const d = document.documentElement; if (d.dataset.st) document.scrollingElement.scrollTop = +d.dataset.st; }""")
@@ -413,7 +419,7 @@ def main() -> int:
     if edge and host:
         args.append(f"--host-resolver-rules=MAP *.{host.split('.', 1)[-1]} {edge}")
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("UI_CHROME_BIN") or "/usr/bin/chromium", args=args)
+        browser = p.chromium.launch(executable_path=os.environ.get("UI_CHROME_BIN") or "/usr/bin/chromium", args=args, timeout=600000)
         state = None
         if link != "-":
             first = browser.new_context(ignore_https_errors=True, locale="he-IL")

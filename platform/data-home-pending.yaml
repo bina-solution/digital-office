@@ -114,6 +114,13 @@ siach-demo:
     # subpath, read-only — DGO-3980). When either home moves to data/<app>/<store>, its mount here binds that folder.
     - "H1 azaria_home"
     - "H1 bina_claude_home"
+skycity:
+  waived:
+    # nothing here is lost with them (DGO-4577): the country's map is baked again from open maps (tools/bake_country.py)
+    # and only read; the Earth's tiles, up to SKYCITY_EARTH_GB, are fetched again when somebody looks. Named in data.paths
+    # both would be copied before every update that touches the app. What people built is data/skycity/built, and it is named.
+    - "H4 data/skycity/country"
+    - "H4 data/skycity/earth"
 slack:
   pending:
     - "H1 slack_home"

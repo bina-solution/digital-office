@@ -5,7 +5,7 @@ Before, each alarm was written in the office's language of the moment (`_t`) and
 Hebrew after the office went English (msg 4658): the load and «does not rest» notices among them. Now an alarm carries
 its own words in the office's language, as before, and its twin in the other (`title_<code>`, `body_<code>`, with
 `lang`), and the notifications board shows the one in the office's language whenever it is read. Pinned here: the
-four alarms, in a Hebrew office and in an English one, and the POST the watchers send.
+alarms, in a Hebrew office and in an English one, and the POST the watchers send.
 
     python3 platform-base/machine/test_alarm_languages.py      (inside the machine image: it imports the app)
 """
@@ -41,7 +41,10 @@ def office(lang):
 def alarms():
     return {"disk": app.disk_alarm(95, 3 << 30), "disk C:": app.disk_alarm(95, 3 << 30, drive="C:"),
             "memory": app.mem_alarm(0.5, 83 << 20, 3 << 30, 4 << 30), "load": app.load_alarm(30.0, 6),
-            "rest": app.idle_alarm("indox", [0.3] * 30, 0.02)}
+            "rest": app.idle_alarm("indox", [0.3] * 30, 0.02),
+            "locked": app.fault_alarm("/mnt/dgo-data", 6, True), "disk errors": app.fault_alarm("/", 1, False),
+            "disk mended": app.fault_over("/mnt/dgo-data"),
+            "crash": app.crash_alarm("indox", 12, 10, 1), "crash, memory": app.crash_alarm("indox", 12, 10, 137, True)}
 
 
 def hebrew(a, *keys):

@@ -35,8 +35,13 @@ note() { printf '%s\n' "$*" >> "$T/log"; }
 docker() {
   case "$1 ${2:-}" in
     "info --format") printf '%s\n' "$ENGINE" ;;
-    "image inspect") case " $MISSING " in *" ${!#} "*) return 1 ;; esac; echo "sha256:old-${!#}" ;;
-    "tag "*) case " $GONE " in *" $2 "*) return 1 ;; esac; note "tag $2 $3" ;;
+    "image inspect") case "${!#}" in *:rollback-turn-*) grep -qxF -- "${!#}" "$T/held" 2>/dev/null; return ;; esac
+                     case " $MISSING " in *" ${!#} "*) return 1 ;; esac; echo "sha256:old-${!#}" ;;
+    "tag "*) case "$3" in *:rollback-turn-*) echo "$3" >> "$T/held" ;; *) case " $GONE " in *" $2 "*) return 1 ;; esac ;; esac
+             note "tag $2 $3" ;;
+    "ps -aq") case " ${RUNS_ON:-} " in *" ${4#ancestor=} "*) echo c1 ;; esac ;;
+    "rmi "*) note "docker $*"; grep -vxF -- "$2" "$T/held" > "$T/held.n"; mv "$T/held.n" "$T/held" ;;
+    "image ls") cat "$T/held" 2>/dev/null; echo office/api:latest; echo office/api:rollback-turn-another; echo office/api:previous ;;
     *) note "docker $*" ;;
   esac
 }
@@ -109,6 +114,12 @@ class Turns(unittest.TestCase):
     def test_a_named_service_brings_what_it_depends_on(self):
         self.assertEqual([s[0] for s in self.specs("web")], ["api", "web"])
 
+    def test_a_caller_that_pulled_the_rest_builds_the_named_alone(self):
+        # follow.sh images_build (DGO-4655): `api` was pulled a moment ago, and a build of it would replace the pulled one
+        r, log = self.sh("export BUILD_TURN_NAMED=1; build_in_turn '2 cores' web")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([x for x in log if x.startswith("begin")], ["begin web"])
+
     def test_the_line_carries_what_the_image_is_built_from(self):
         mail = self.specs("mail")[0]
         self.assertEqual(mail[3:], ["/x/mail", "/x/mail/Dockerfile.box", "/x/shared"])
@@ -170,7 +181,118 @@ class Turns(unittest.TestCase):
         r, log = self.sh("build_in_turn '2 cores'", free=(9, 2, 7))
         self.assertEqual(r.returncode, 0)
         self.assertIn("end web", log)
-        self.assertFalse([x for x in log if x.startswith("tag")])
+        self.assertFalse([x for x in log if x.startswith("tag") and ":rollback-turn-" not in x])     # no name went back
+
+    def test_still_short_the_whole_cache_goes_and_the_run_goes_on(self):
+        # EXW, 2026-12-29: 2 GB of cache was kept while the run ended for want of room (DGO-4655)
+        r, log = self.sh("build_in_turn '2 cores'", free=(9, 2, 2, 2, 7))
+        self.assertEqual(r.returncode, 0)
+        self.assertLess(log.index("reclaim --cache keep=2"), log.index("docker builder prune -af"))
+        self.assertLess(log.index("docker builder prune -af"), log.index("begin mail"))
+        self.assertEqual(log.count("docker builder prune -af"), 1)
+        self.assertIn("end web", log)
+
+    def test_the_whole_cache_goes_only_when_part_of_it_was_not_enough(self):
+        for free in ((9,), (9, 2, 7)):
+            self.assertNotIn("docker builder prune -af", self.sh("build_in_turn '2 cores'", free=free)[1])
+
+    def test_a_full_windows_drive_never_takes_the_whole_cache(self):
+        r, log = self.sh("build_in_turn '2 cores'", free=(800,), drive=(20, 7, 7))
+        self.assertEqual(r.returncode, 28)
+        self.assertNotIn("docker builder prune -af", log)
+
+    def test_a_way_back_with_no_room_empties_the_cache_once(self):
+        r, log = self.sh("build_in_turn '2 cores'", free=(1,), DGO_ALLOW_ROLLBACK="1")
+        self.assertEqual((r.returncode, log.count("docker builder prune -af")), (0, 1))
+        self.assertIn("end web", log)
+
+    def test_no_room_even_then_ends_the_run_with_one_emptying(self):
+        r, log = self.sh("build_in_turn '2 cores'", free=(9, 2, 2))
+        self.assertEqual((r.returncode, log.count("docker builder prune -af")), (28, 1))
+
+    # ── a way back: the image a build replaces keeps a name until the office is judged on the new one (DGO-4655) ──
+    NAMED = 'office_project() { echo exw; }; REPO_ROOT="$T"; '
+    OPEN = 'mkdir -p "$T/data/follow"; echo "TAKING=aaa bbb" > "$T/data/follow/state"; '
+    SHUT = 'mkdir -p "$T/data/follow"; echo "TAKING=" > "$T/data/follow/state"; '
+
+    @staticmethod
+    def turned(log):
+        return [x for x in log if x.startswith("tag") and ":rollback-turn-" in x]
+
+    def test_every_image_is_kept_before_its_build(self):
+        _, log = self.sh(self.NAMED + "build_in_turn '2 cores'")
+        for svc, name, kept in (("api", "office/api:latest", "office/api"), ("mail", "office/mail:latest", "office/mail"),
+                                ("web", "office-web", "office-web")):
+            self.assertLess(log.index(f"tag sha256:old-{name} {kept}:rollback-turn-exw"), log.index(f"begin {svc}"))
+        self.assertFalse([x for x in log if x.startswith("docker rmi")])            # held until somebody judges
+
+    def test_a_name_with_a_registry_port_is_read_whole(self):
+        _, log = self.sh(self.NAMED + "build_turn_hold sha256:x reg:5000/a/b; build_turn_hold sha256:y reg:5000/a/c:1.2")
+        self.assertEqual(self.turned(log),
+                         ["tag sha256:x reg:5000/a/b:rollback-turn-exw", "tag sha256:y reg:5000/a/c:rollback-turn-exw"])
+
+    def test_inside_a_take_a_held_name_does_not_move_whoever_builds(self):
+        _, log = self.sh(self.NAMED + self.OPEN + "build_in_turn '2 cores'; echo again >> $T/log; build_in_turn '2 cores' api")
+        self.assertEqual(len(self.turned(log)), 3)
+        self.assertFalse(self.turned(log[log.index("again"):]))
+
+    def test_outside_one_it_moves_on_except_from_what_a_container_runs_on(self):
+        twice = self.NAMED + self.SHUT + "build_in_turn '2 cores'; echo again >> $T/log; build_in_turn '2 cores'"
+        _, log = self.sh(twice, RUNS_ON="office/mail:rollback-turn-exw")
+        self.assertEqual([x.split()[2] for x in self.turned(log[log.index("again"):])],
+                         ["office/api:rollback-turn-exw", "office-web:rollback-turn-exw"])
+
+    def test_a_name_moved_to_a_proven_image_keeps_the_one_it_was_on(self):
+        script = self.NAMED + """eval "$real_keep"; python3() { echo sha256:made; }; back=""
+build_turn_keep api office/api:latest aa $'/x/api'"""
+        _, log = self.sh(script)
+        self.assertLess(log.index("tag sha256:old-office/api:latest office/api:rollback-turn-exw"),
+                        log.index("tag sha256:made office/api:latest"))
+        self.assertFalse(self.turned(self.sh(script, DGO_ALLOW_ROLLBACK="1")[1]))
+
+    def test_going_back_and_an_image_that_is_not_here_keep_nothing(self):
+        _, log = self.sh(self.NAMED + "build_in_turn '2 cores'", DGO_ALLOW_ROLLBACK="1")
+        self.assertFalse(self.turned(log))
+        _, log = self.sh(self.NAMED + "build_in_turn '2 cores'", missing="office/mail:latest")
+        self.assertEqual(len(self.turned(log)), 2)
+
+    def test_the_kept_names_go_and_no_other_does(self):
+        _, log = self.sh(self.NAMED + "build_in_turn '2 cores'; build_turn_drop")
+        self.assertEqual([x for x in log if x.startswith("docker rmi")],
+                         [f"docker rmi {n}:rollback-turn-exw" for n in ("office/api", "office/mail", "office-web")])
+
+    def test_out_of_room_this_runs_names_go_once_every_name_is_back(self):
+        out = self.NAMED + "build_in_turn '2 cores'"
+        _, log = self.sh(out, free=(9, 2, 2))
+        self.assertLess(log.index("tag sha256:old-office/api:latest office/api:latest"),
+                        log.index("docker rmi office/api:rollback-turn-exw"))
+        _, log = self.sh(out, free=(9, 2, 2), gone="sha256:old-office/api:latest")
+        self.assertEqual(len(self.turned(log)), 1)                                    # it was held…
+        self.assertFalse([x for x in log if x.startswith("docker rmi")])              # …and is the only name left
+
+    def test_out_of_room_a_name_an_earlier_run_left_stays(self):
+        _, log = self.sh(self.NAMED + "echo office/api:rollback-turn-exw > $T/held; build_in_turn '2 cores'", free=(9, 2, 2),
+                         RUNS_ON="office/api:rollback-turn-exw")
+        self.assertIn("tag sha256:old-office/api:latest office/api:latest", log)
+        self.assertFalse([x for x in log if x.startswith("docker rmi")])
+
+    def test_a_run_drops_them_only_whole_healthy_and_outside_a_take(self):
+        line = re.search(r"^ *(\[ \$# -gt 0 \] .*build_turn_drop)$", (ROOT / "dgo").read_text(), re.M)[1]
+        run = (ROOT / "dgo").read_text()
+        self.assertLess(run.index("\n    run_verdict\n"), run.index(line))
+        held = self.NAMED + "echo office/api:rollback-turn-exw > $T/held; "
+        for state, words, fatal, drops in ((self.SHUT, "", "", 1), ("", "", "", 1), (self.OPEN, "", "", 0),
+                                           (self.SHUT, "api", "", 0), (self.SHUT, "", "1", 0)):
+            _, log = self.sh(held + state + f"DGO_RUN_FATAL={fatal}; set -- {words}; {line}")
+            self.assertEqual(len([x for x in log if x.startswith("docker rmi")]), drops, (state, words, fatal))
+
+    def test_the_follow_drops_them_when_a_take_is_verified_and_when_none_is_open(self):
+        follow = (ROOT / "scripts/follow.sh").read_text()
+        self.assertRegex(follow, r'\n  st_set VERIFIED "\$\{merged\}" AFTER_PENDING [^\n]+\n  build_turn_drop ')
+        top = follow[follow.index("\nrecover() {"):follow.index('  prev="${taking%% *}"; tgt="${taking#* }"; merged="$(st_get MERGED)"')]
+        for taking, said in (("", "DROP"), ("a b", "on")):
+            r, _ = self.sh(f'st_get() {{ echo "{taking}"; }}; build_turn_drop() {{ echo DROP; }};{top}  echo on; }}; recover')
+            self.assertEqual(r.stdout.strip(), said)
 
     def test_a_full_disk_brings_up_an_office_whose_images_are_proven_this_codes(self):
         r, log = self.sh("build_in_turn '2 cores'", free=(1,), made="api mail web")

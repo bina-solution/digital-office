@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#: flow — what «מוזיקה» made, the last 10 pieces and then live:  ./dgo music flow [-n N] [--once] [--json]
+# The app's stream on the office's event stream (flow.v1), `dgo:flow:music`: length and times, never the description.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "${SCRIPT_DIR}/../../../platform-base/redis/hooks/flow" music "$@"

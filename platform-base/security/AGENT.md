@@ -69,7 +69,7 @@ curl -s -X PUT $S/settings -H "$H" -d '{"mode":"enforce"}'
   «no rules». A new outbound need is a line in egress.yaml with why.
 
 ## Traps
-* The edge must keep `--accesslog=true` (stdout). Common-log and JSON both parse.
+* The edge must keep `--accesslog=true` (stdout), and the User-Agent (else `ua` is «-»).
 * On a laptop the office runs in a VM (Lima, WSL): the edge sees the VM's NAT, not the client, so inbound
   addresses there are the host's; vps1 sees real ones.
 * GeoIP: DB-IP lite fetched on first start into `/data/geo` (CC BY 4.0); `SECURITY_GEO=country|off`. The

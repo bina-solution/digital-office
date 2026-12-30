@@ -645,6 +645,45 @@ func TestResolvePullsThePort80AnswerInOnAServerOffice(t *testing.T) {
 	}
 }
 
+// TestResolveLeavesAProviderUsedFromALinkedOffice — the Python twin's rule (DGO-4754), with the cases and the sentence of
+// test_a_provider_used_from_a_linked_office_is_not_pulled_in.
+func TestResolveLeavesAProviderUsedFromALinkedOffice(t *testing.T) {
+	const said = "db: 'sql' for web is used from the linked office 'hp-laptop'"
+	for _, c := range []struct {
+		db    string
+		order int
+		says  bool
+	}{
+		{"{ state: disabled, linked: hp-laptop }", 1, true},
+		{"{ state: disabled }", 2, false},
+		{"{ state: enabled, linked: hp-laptop }", 2, false},
+	} {
+		repo := fixture(t, map[string]string{
+			"apps/db/app.json":  manifest("db", 3, `"capabilities":[{"name":"sql","type":"protocol"}]`),
+			"apps/web/app.json": manifest("web", 3, `"use":[{"capability":"sql"}]`),
+		}, stateHead+"  web: { state: enabled }\n  db: "+c.db+"\n")
+		cat, err := LoadCatalog(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := LoadState(repo, io.Discard, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		order, diags, err := Resolve(repo, cat, st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		heard := false
+		for _, d := range diags {
+			heard = heard || d.Level == "info" && d.Msg == said
+		}
+		if len(order) != c.order || heard != c.says {
+			t.Fatalf("db %s: got %v, said %v", c.db, order, heard)
+		}
+	}
+}
+
 // TestResolvePullsInAPartThatBecameAnApp — the Python twin's rule (DGO-3808), with the cases and sentences of
 // test_resolve_pulls_in_a_part_that_became_an_app_where_the_part_ran: hear runs where apitools' transcriber part
 // ran. Apitools pulled in by INDOX brings hear when the state names no hear; a hear line that is off stays on while

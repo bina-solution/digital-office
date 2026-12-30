@@ -815,6 +815,50 @@ class AnswererTests(unittest.TestCase):
         self.assertTrue(all("group=True" in ln for ln in answerer), "every message to the answerer is the group's")
         self.assertIn("send=lambda sid, text: tell_agent(sid, text, token_path),", src, "a lane's is a worker's")
 
+    def test_what_the_answering_app_says_of_itself_is_read_from_the_doors_health(self):
+        # DGO-4759: the door's health carries the Claude app's own code and words while it is not ok (azaria adapter
+        # engine.mjs turns); the relay's watch keeps them for the status (run.watch, dropped.say_app)
+        import io
+        said = {"id": "bina-claude", "ok": False, "code": "dialog",
+                "error": "a dialog stands over the app («Usage limit reached»)"}
+        health, asked, answers = {"max_turns": 4, "active": 1, "queued": 0, "app": said}, [], [200]
+
+        class Answer(io.BytesIO):
+            status = 200
+
+        def door(url, timeout=None):
+            asked.append(url)
+            body = json.dumps(health).encode("utf-8")
+            if not answers[0]:
+                raise relay_group.urllib.error.URLError("connection refused")
+            if answers[0] != 200:
+                raise relay_group.urllib.error.HTTPError(url, answers[0], "Bad Gateway", {}, io.BytesIO(body))
+            return Answer(body)
+
+        with mock.patch.object(relay_group.urllib.request, "urlopen", door), \
+                mock.patch.dict(os.environ, {"RELAY_ENGINE": "claude", "AGENT_URL": "http://door:1"}):
+            self.assertEqual((relay_group.door_app(), relay_group.door_room()), (said, 2),
+                             "its own code and words, and the room beside them as before")
+            self.assertEqual(asked[-1], "http://door:1/v1/health?engine=claude")
+            answers[0] = 502
+            self.assertEqual((relay_group.door_app(), relay_group.door_room()), (said, None),
+                             "Azaria's harness down (502): the app's word is still heard; the room, as before, is not said")
+            answers[0] = 0
+            self.assertEqual((relay_group.door_app(), relay_group.door_room()), (None, None),
+                             "a door that did not answer: the app was not heard, which is not «it is ok»")
+            answers[0] = 200
+            health["app"] = dict(said, ok=True)
+            self.assertEqual(relay_group.door_app(), {}, "only an app that says it is NOT ok")
+            del health["app"]
+            self.assertEqual((relay_group.door_app(), relay_group.door_room()), ({}, 2), "an app heard ok says nothing of itself")
+            cap = health.pop("max_turns")
+            self.assertIsNone(relay_group.door_app(), "the door answered and the app gave it no word (it took too long): not heard")
+            health["max_turns"] = cap
+            health["app"], before = said, len(asked)
+            os.environ["RELAY_ENGINE"] = "azaria"
+            self.assertEqual((relay_group.door_app(), len(asked)), ({}, before),
+                             "on Azaria's own harness no app answers the group: the door is never asked for one")
+
     def test_a_start_the_door_could_not_confirm_is_found_by_its_brief_and_kept(self):
         # measured 2026-11-25 09:02Z: «Return pressed, but no new session shows the text yet» — the session HAD started
         import time as _t
@@ -968,7 +1012,7 @@ class TextTests(unittest.TestCase):
             self.assertIn("local_3126", text)
             self.assertIn("msg 1601 refused for 15 min", text, "the reason on one line")
             self.assertNotIn("{", text.replace("{old}", "").replace("{why}", "").replace("{chat}", "").split("`")[0])
-            for need in ("DESK.md", "desk list", "say-group --for N", "DGO-2501"):
+            for need in ("DESK.md", "desk list", "say-group --for N", "DGO-2501", "API"):   # …and what it runs on (msg 8439)
                 self.assertIn(need, text)
             self.assertLess(len(text.encode("utf-8")), 4000, "a first message the door can carry")
 

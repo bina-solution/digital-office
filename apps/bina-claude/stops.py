@@ -85,6 +85,20 @@ def office():
     raise SystemExit("stops: the checkout is not found (BBOX_REPO_HOST)")
 
 
+def language():
+    """The DGO's language, as its compiler declared it (locale.json `active`) — «he» when nothing does, as project-pln's
+    kept_language, which refuses an item's line in another one: on a client's English DGO every stop was «NOT written»,
+    three times, and the item said nothing (DGO-4835)."""
+    said = (os.environ.get("DGO_LANGUAGE") or "").strip()
+    if said:
+        return said
+    try:
+        with open(os.path.join(office(), ".generated", "registry", "locale.json"), encoding="utf-8") as fh:
+            return str((json.load(fh) or {}).get("active") or "") or "he"
+    except (OSError, ValueError, AttributeError):
+        return "he"
+
+
 def _wake_cut():
     spec = importlib.util.spec_from_file_location("wake_cut", os.path.join(office(), "apps", "bina-claude", "wake-cut.py"))
     mod = importlib.util.module_from_spec(spec)
@@ -438,10 +452,27 @@ def resume_cmd(s):
 
 def item_line(s):
     """The line on its item, in the DGO's language."""
+    if language() != "he":
+        acct = "" if s["signed_in"] else " (on the Claude account before this one, %s)" % short(s["account"])
+        woke = "; wake-cut wakes it by itself after the reset" if wakes(s) else ""
+        return ("The session %s «%s»%s stopped at %s: %s%s.\nIts transcript: %s (~/.claude/projects/…/%s.jsonl), which "
+                "stays on the disk after a change of account too.\nTo go on in the account signed in now, from the "
+                "transcript: %s\n(stops.py, DGO-3646)"
+                % (s["session"], s["title"][:80], acct, ts(s["at"]), why_en(s), woke, s["cli"], s["cli"], resume_cmd(s)))
     acct = "" if s["signed_in"] else " (בחשבון Claude הקודם, %s)" % short(s["account"])
     return ("הסשן %s «%s»%s נעצר ב-%s: %s.\nהתמליל: %s (‎~/.claude/projects/…/%s.jsonl), והוא נשאר בדיסק גם אחרי החלפת "
             "חשבון.\nלהמשך בחשבון המחובר עכשיו, מתוך התמליל: %s\n(stops.py, ‏DGO-3646)"
             % (s["session"], s["title"][:80], acct, ts(s["at"]), why_he(s), s["cli"], s["cli"], resume_cmd(s)))
+
+
+def resumed_line(s, sid, queued):
+    """The line on its item once it was resumed, in the DGO's language."""
+    if language() != "he":
+        return ("The session %s, which stopped at %s, went on in the account signed in now as the session %s%s, from the "
+                "transcript %s. (stops.py, DGO-3646)"
+                % (s["session"], ts(s["at"]), sid, " (it waits in Claude's line)" if queued else "", s["cli"]))
+    return ("הסשן %s שנעצר ב-%s הומשך בחשבון המחובר עכשיו כסשן %s%s, מתוך התמליל %s. (stops.py, ‏DGO-3646)"
+            % (s["session"], ts(s["at"]), sid, " (ממתין בתור של Claude)" if queued else "", s["cli"]))
 
 
 def comment(item, text, timeout=90):
@@ -678,9 +709,7 @@ def resume_locked(a, w, out):
     sid = str((body or {}).get("id") or "")
     note(w, "resumed", s, new=sid, queued=bool((body or {}).get("queued")))
     if s.get("item"):
-        comment(s["item"], "הסשן %s שנעצר ב-%s הומשך בחשבון המחובר עכשיו כסשן %s%s, מתוך התמליל %s. (stops.py, ‏DGO-3646)"
-                % (s["session"], ts(s["at"]), sid, " (ממתין בתור של Claude)" if (body or {}).get("queued") else "",
-                   s["cli"]), timeout=WRITE_S)
+        comment(s["item"], resumed_line(s, sid, bool((body or {}).get("queued"))), timeout=WRITE_S)
     return out(0, ok=True, code="queued" if (body or {}).get("queued") else "started", session=sid, stop=s["id"],
                item=s.get("item"), said="stops: resumed %s as %s%s" % (short(s["cli"]), sid,
                                                                      " (waits in Claude's line)" if (body or {}).get("queued") else ""))

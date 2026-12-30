@@ -330,6 +330,20 @@ def chat_title(entity) -> str:
     return getattr(entity, "title", "") or str(getattr(entity, "id", ""))
 
 
+def forwarded_from(msg) -> dict:
+    """{"forwarded_from": who wrote it} of a message brought here from someone else, {} otherwise — also when its sender
+    forwards his own words. As the office's bot says it (azaria-group relay/botsource.py written_by, DGO-4353)."""
+    head = getattr(msg, "fwd_from", None)
+    if not head:
+        return {}
+    fwd = getattr(msg, "forward", None)
+    if getattr(fwd, "sender_id", None) and fwd.sender_id == msg.sender_id:
+        return {}
+    entity = getattr(fwd, "sender", None) or getattr(fwd, "chat", None)
+    name = getattr(head, "from_name", None) or (chat_title(entity) if entity is not None else "")
+    return {"forwarded_from": " ".join(re.sub(r"[\[\]]", " ", str(name)).split())[:64] or "?"}
+
+
 async def suggest_default_watch() -> None:
     """The first connection: listen to the group the owner named (TELEGRAM_WATCH_DEFAULT), if he is in it."""
     chats = []
@@ -367,7 +381,7 @@ async def on_message(event) -> None:
         # the history below says it — the entity's bare id made a chat look like a person, and azaria-group lets a
         # person it names by id command the group (DGO-2504, azg-401; the second reader)
         "sender_id": msg.sender_id, "out": bool(msg.out), "text": text[:TEXT_MAX],
-        "media": media,
+        "media": media, **forwarded_from(msg),
         "reply_to": getattr(msg.reply_to, "reply_to_msg_id", None) if msg.reply_to else None})
 
 

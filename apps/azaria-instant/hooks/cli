@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+#: azaria-instant — «עזריה ברגע»: one sentence understood on this machine, in milliseconds:  ./dgo azaria-instant <verb> …
+#:
+#:   ask <sentence…>           what it understood and what it would ask the phone or the DGO to do. It does nothing itself
+#:   know <question…>          the passages nearest it, from the operatives, Obsidian and the context
+#:   state                     what it holds, the models, and how fast it answered
+#:   model <id|none>           which model helps on the graphics card when the reader is not sure
+#:
+#: All take --json. Exit 0 done · 1 refused, or no answer · 2 a wrong call · 3 it does not run here.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+case "${1:-help}" in help|-h|--help) sed -n 's/^#: \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+if ! running "azaria-instant-${DN}"; then
+  echo "[azaria-instant] «עזריה ברגע» does not run on this DGO — \`./dgo app enable azaria-instant\`" >&2
+  exit 3
+fi
+dcx exec -T azaria-instant node /app/cli.mjs "$@"

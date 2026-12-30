@@ -13,9 +13,11 @@ Anthropic's Claude Code CLI, unmodified and pinned (2.1.355), as an **app provid
   `--resume` (0.12–0.15 s). The transcript is the CLI's (`$CLAUDE_CONFIG_DIR/projects/…/<uuid>.jsonl`).
 - **One process waits ready** (`hub.warm`, DGO-2907): the person's next new conversation takes it, so Claude Code's own
   start (20 s and more on a busy machine) is never on their clock. Their last conversation keeps its process an hour. A
-  session's commands run at nice 10, behind its words (`adapter/low.sh`); the app's CPU weight is `platform/profiles/priority.yml`'s.
+  session's commands run at nice 10, behind its words (`adapter/low.sh`), except one that takes the heavy-job slot, which everyone waits for (DGO-4590); the app's CPU weight is `platform/profiles/priority.yml`'s.
 - **Subagents** whose call and agent type name no model run on the newest Sonnet (`CLAUDE_CODE_SUBAGENT_MODEL` in the
   CLI's settings.json, written by entrypoint.sh, DGO-3663). A named model wins; Explore and a fork stay on the session's.
+- **Compaction** comes before 250K tokens, the owner's setting (msg 3698): `autoCompactWindow` 280000 in the same file,
+  written only where none is; the CLI compacts about 33K before its window, whose own default is 400K (DGO-3360).
 - **agent.v1** on :3091 (adapter/server.mjs), the same contract as every Claude app (context/dgo/agent-contract.md):
   Azaria's engine forwards to it by name — `engine: claude, app: claude-code` — and the relay reaches it through her.
   Health, limits and `/healthz` need no token; the rest needs `$AGENT_TOKEN_FILE`'s.
@@ -57,8 +59,10 @@ workers' turns at once (the owner's never wait). The app is recreated only when 
 
 ## Files
 
-`adapter/claude.mjs` sessions · `adapter/signin.mjs` + `pty-login.py` the sign-in · `adapter/server.mjs` the two doors ·
-`adapter/opening.mjs` a reply's first words from a process that already stands (`/v1/opening`, DGO-2907) ·
+`adapter/claude.mjs` sessions · `adapter/office-effort.mjs` the level a session with none named opens on: the
+group's `azaria.effort`, else `xhigh` (DGO-3976) · `adapter/signin.mjs` + `pty-login.py` the sign-in · `adapter/server.mjs` the two doors ·
+`adapter/opening.mjs` a reply's first words from a process that already stands (`/v1/opening`, DGO-2907), served by the
+part `claude-code-first` (`adapter/first.mjs`) at a processor weight of its own ·
 `adapter/cli.mjs` the CLI's verbs inside the container · `static/` the screen · `entrypoint.sh` the brief
 (`$CLAUDE_CONFIG_DIR/CLAUDE.md`), settings and trust · tests: `adapter/test/test_opening.mjs`, `adapter/test/test_claude_code.mjs` (a fake CLI that speaks
 the measured protocol).

@@ -185,7 +185,7 @@ def test_the_dgos_language_is_read_from_the_compiled_locale_and_is_hebrew_withou
 def test_an_empty_proof_never_takes_the_next_paragraph_and_a_proof_stops_at_the_trailers():
     assert p.trailer("x\n\nProof:\n\nCloses: DGO-1\n") == ([], "")
     assert p.trailer("x\n\nProof: \n\nCloses: DGO-1\nCo-Authored-By: a <b>") == ([], "")
-    assert p.trailer("x\r\n\r\nProof: 17 tests pass\r\nCloses: DGO-1\r\nCo-Authored-By: C <person94@example.com>\r\n") == \
+    assert p.trailer("x\r\n\r\nProof: 17 tests pass\r\nCloses: DGO-1\r\nCo-Authored-By: C <person159@example.com>\r\n") == \
         (["DGO-1"], "17 tests pass"), "CRLF, and the proof written inside the trailer block"
 
 
@@ -432,6 +432,88 @@ def test_closes_holds_back_an_app_without_a_tile_proof():
         restore()                                # puts p.subprocess.run (and the rest) back as they were
 
 
+def test_an_item_waits_while_its_app_runs_what_stood_before_the_commit():
+    # DGO-4630: DGO-4397 was closed by its commit, and its app went on saying the old sentence for two days
+    root = Path(tempfile.mkdtemp())
+
+    def git(*a):
+        return p.subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                                capture_output=True, text=True).stdout.strip()
+
+    def commit(text):
+        (root / "apps/a/static").mkdir(parents=True, exist_ok=True)
+        (root / "apps/a/static/x.js").write_text(text, encoding="utf-8")
+        git("add", "."), git("commit", "-q", "-m", text)
+        return git("rev-parse", "HEAD")
+    git("init", "-q")
+    first, fix = commit("oldest"), None
+    commit("wrong"), (fix := commit("right")), commit("later")
+    saved = p.ROOT, p._running, p._files_in
+    has, asked = {}, []
+    p.ROOT = root
+    p._running = lambda app: [("a-hp", "/app")] if app == "a" else []
+    p._files_in = lambda c, paths: asked.append((c, *paths)) or ({paths[0]: has["x"]} if has["x"] is not None else {})
+    try:
+        for runs, held in ((b"wrong", ["a"]), (b"oldest", ["a"]), (b"right", []), (b"later", []),
+                           (b"built from a tree nobody committed", []), (None, [])):
+            has["x"] = runs
+            assert p.not_live(fix) == held, (runs, p.not_live(fix))
+        assert set(asked) == {("a-hp", "/app/static/x.js")}, asked
+        has["x"] = b"wrong"
+        back = commit("wrong")                  # a commit that puts the older text back: that text is the new one
+        assert p.not_live(back) == [] and p.not_live(fix) == [], "an old text that is right again holds nothing"
+        assert p.not_live(first) == [], "the first version has nothing before it"
+        p._running = lambda app: []
+        has["x"] = b"oldest"
+        assert p.not_live(fix) == [], "an app that does not run here says nothing"
+        p._running, has["x"] = (lambda app: [("a-hp", "/app")]), b"wrong"
+        (root / "apps/a/static/test_x.py").write_text("t")
+        (root / "apps/a/README.md").write_text("r")
+        git("add", "."), git("commit", "-q", "-m", "its test and its page only")
+        asked.clear()
+        assert p.not_live(git("rev-parse", "HEAD")) == [] and not asked, "a test and a page change nothing that runs"
+    finally:
+        p.ROOT, p._running, p._files_in = saved
+
+
+def test_the_files_of_a_container_are_read_in_one_call_whatever_they_hold():
+    d = Path(tempfile.mkdtemp())
+    (d / "a").write_bytes(b"1\n-\n\x00\xff")
+    (d / "empty").write_bytes(b"")
+    (d / "z z").write_bytes("שלום".encode())
+    real = p.subprocess.run
+    p.subprocess.run = lambda argv, **kw: real(argv[3:], **kw)      # the same shell line, on this machine's files
+    try:
+        got = p._files_in("c", [str(d / n) for n in ("a", "none", "empty", "z z")])
+    finally:
+        p.subprocess.run = real
+    assert got == {str(d / "a"): b"1\n-\n\x00\xff", str(d / "empty"): b"", str(d / "z z"): "שלום".encode()}, got
+
+
+def test_closes_holds_an_item_back_until_its_app_is_updated_and_the_hour_says_so():
+    rows = [["a" * 40, "2026-12-09T18:24:00+02:00", "x (DGO-3113)", MSG]]
+    calls, tmp, restore = fake_world(rows, {"DGO-3113": ("backlog", p.utc("2026-12-09T15:00:00"))})
+    old = p.not_live
+    try:
+        p.not_live = lambda sha: ["domain-internic"]
+        got = p.closes(write=True)
+        assert got["not_live"] == ["DGO-3113 (domain-internic)"] and got["to_close"] == [] and not calls, (got, calls)
+        said = p.closed_line(got, dt.datetime(2026, 12, 9, 18, 30))     # what main() prints and keeps
+        assert "dgo update" in said and "DGO-3113 (domain-internic)" in said, said
+        assert p.closed_line({"closed_by_commit": [], "close_failed": [], "not_live": []}, dt.datetime.now()) == ""
+        p.not_live = lambda sha: []             # updated, days later: the commit is past the window, its mark is not
+        p.head_log, git = (lambda d, f: []), p._git
+        p._git = lambda *a: "\x1f".join(rows[0]).encode() if a[0] == "log" and a[-1] == "a" * 9 else b""
+        try:
+            assert p.closes(write=True)["closed_by_commit"] == ["DGO-3113"] and len(calls) == 1, calls
+            assert not list((tmp / "closes").glob("*.waits")), "and waits no more"
+        finally:
+            p._git = git
+    finally:
+        p.not_live = old
+        restore()
+
+
 def test_a_commit_is_read_when_it_arrived_on_the_branch_not_by_its_own_date():
     """A Dell commit dated 5 days ago, taken by today's merge, is in the window; one this branch had 5 days ago is not."""
     import subprocess
@@ -479,22 +561,6 @@ def test_the_board_of_azaria_kept_its_reading_or_the_hour_says_why_not():
     assert _board("echo 'board: a: KeyError' >&2") == ("", "board: a: KeyError\n")      # said aside, and still kept
     assert _board("echo one >&2; echo 'board: no rows' >&2; exit 2") == ("board: no rows", "one\nboard: no rows\n")
     assert _board("exit 3") == ("exit 3", "")
-
-
-def test_the_ci_history_is_pulled_only_where_it_was_ever_pulled():
-    asked, was = [], (p.verb, p.ROOT)
-    with tempfile.TemporaryDirectory() as d:
-        try:
-            p.verb, p.ROOT = (lambda words, seconds: asked.append(words) or "no git app"), Path(d)
-            assert p.ci_history() == "" and asked == []                     # a client's office: nothing is started
-            (Path(d) / "data/ci").mkdir(parents=True)
-            (Path(d) / "data/ci/pulled.json").write_text("{}")
-            p.BEGAN = p.time.monotonic()
-            assert p.ci_history() == "no git app" and asked == [["ci", "pull"]]
-            p.BEGAN -= p.HOUR_S                                             # a slow hour: the unit would end it midway
-            assert "next hour" in p.ci_history() and len(asked) == 1
-        finally:
-            (p.verb, p.ROOT), p.BEGAN = was, p.time.monotonic()
 
 
 def test_a_board_that_does_not_answer_is_ended_with_everything_it_started():

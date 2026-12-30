@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
@@ -143,6 +144,55 @@ class SourceTests(unittest.TestCase):
         self.assertIn("2 בקשות", one[0])
         self.assertEqual(one[2].count("—"), 1, "a record without its time says no age — never «20,000 days»")
         self.assertIn("בקשה פתוחה אחת", reports.desk_report(recs[:1], t, chat_id=G))
+
+    STANDS = {"at": 1, "days": 3.0, "started": 354, "standing": 225, "moved": 53, "done": 58, "owner": 4, "oldest": [
+        {"ref": "DGO-%d" % n, "name": "שם\n  ארוך " + "מ" * 90, "days": d} for n, d in ((1, 67), (2, 1), (3, 49), (4, 9))]}
+
+    def test_the_work_round_says_what_moved_what_stands_and_whether_the_pile_falls(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, t = os.path.join(d, "relay", "work.json"), at("2026-12-30", "09:00")
+            ask = []
+            rows = [{"running": True}, {"state": "running"}, {"state": "idle"}, {"running": True, "blank": True}]
+            say = lambda doc, now: reports.work_report(path, lambda url: ask.append(url) or doc, lambda: rows, now)     # noqa: E731
+            lines = say(self.STANDS, t).split("\n")
+            self.assertEqual(ask, ["http://project-pln:3006/timeline/standing"])
+            self.assertTrue(all(ln.startswith(reports.RLM) for ln in lines), "a key first never turns a line")
+            self.assertEqual([ln[1:] for ln in lines[:4]], ["🧭 סבב העבודה: 354 משימות בתהליך", "✅ ביממה האחרונה: 58 הסתיימו, 53 זזו",
+                                                             "⏸️ עומדות יותר מ־3 ימים: 225", "הדחופות שבהן:"], "the first round has none before it")
+            self.assertEqual(len(lines), 8, "three are named, never the whole pile")
+            self.assertIn("DGO-1, 67 ימים: שם ארוך ממ", lines[4])
+            self.assertTrue(lines[4].endswith("…") and len(lines[4]) < 100, lines[4])
+            self.assertIn("DGO-2, יום: ", lines[5])
+            self.assertEqual(lines[7][1:], "🤖 שיחות שעובדות עכשיו: 2")
+            self.assertNotIn("הקודמת", say(self.STANDS, t + 60), "a second round of the same day is not compared with itself")
+            self.assertIn("יותר מ־3 ימים: 200 (במדידה הקודמת: 225)", say(dict(self.STANDS, standing=200), t + 86400))
+            with open(path, encoding="utf-8") as fh:
+                self.assertEqual([(r["day"], r["standing"]) for r in json.load(fh)["rounds"]], [("2026-12-30", 225), ("2026-12-31", 200)])
+            none = say(dict(self.STANDS, standing=0, oldest=[], done=1, moved=1), t + 2 * 86400)
+            self.assertIn("אף משימה לא עומדת יותר מ־3 ימים", none)
+            self.assertIn("אחת הסתיימה, אחת זזה", none)
+
+    def test_a_work_round_without_its_figures_waits_and_one_without_the_agents_goes_out(self):
+        def down(*_a):
+            raise OSError("down")
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "work.json")
+            for fetch in (down, lambda url: {"error": "OperationalError"}, lambda url: None):
+                with self.assertRaisesRegex(reports.Waits, "מערכת הפרויקטים לא ענתה"):
+                    reports.work_report(path, fetch)
+            self.assertFalse(os.path.exists(path), "a round that was not made is not a round before the next")
+            for agents in (None, down, lambda: None):
+                self.assertNotIn("🤖", reports.work_report(path, lambda url: self.STANDS, agents, at("2026-12-30", "09:00")))
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("[]")
+            self.assertIn("225", reports.work_report(path, lambda url: self.STANDS))
+            with mock.patch.object(reports, "_get", return_value=self.STANDS) as get:
+                reports.work_report(path)
+            self.assertGreater(get.call_args[0][1], 120, "a busy machine's answer is waited for: 24 s was measured, and _get's own is 20")
+            tests_offline.speak(self, "en")
+            out = reports.work_report(path, lambda url: self.STANDS)
+            self.assertIn(reports.LRM + "✅ In the last day: 58 finished, 53 moved", out)
+            self.assertNotRegex(out.replace("שם", "").replace("ארוך", "").replace("מ", ""), "[א-ת]")
 
     def test_ages_read_as_hebrew_says_them(self):
         h = 3600

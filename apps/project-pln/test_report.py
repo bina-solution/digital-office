@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 import yaml
 
+os.environ["DGO_LANGUAGE"] = "he"   # the words the plan adds are in the DGO's language; English is asked below
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPEC = importlib.util.spec_from_file_location("report", os.path.join(HERE, "report.py"))
 report = importlib.util.module_from_spec(SPEC)
@@ -24,6 +25,18 @@ SPEC.loader.exec_module(report)
 
 NOW = datetime.datetime(2026, 10, 21, 18, 30, tzinfo=datetime.timezone.utc)
 SOURCE = "מקור: דיווח דרך הסוכן של הלשכה hp, 2026-10-21 18:30 UTC\n"
+
+
+class English(unittest.TestCase):
+    def test_an_english_dgo_reads_the_plans_own_words_in_english(self):
+        with patch.dict(os.environ, {"DGO_LANGUAGE": "en"}), tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "reports-exw.yaml")
+            report.add("exw", "The quote page is slow", "", "high", path, NOW)
+            with open(path, encoding="utf-8") as f:
+                module = yaml.safe_load(f)["modules"][0]
+        self.assertEqual(module["name"], "Reports · exw")
+        self.assertEqual(module["items"][0]["description"], "What was reported: The quote page is slow\n"
+                         "Source: a report through the agent of the DGO exw, 2026-10-21 18:30 UTC\n")
 
 
 class Report(unittest.TestCase):

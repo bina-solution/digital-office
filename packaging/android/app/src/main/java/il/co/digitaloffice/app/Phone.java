@@ -458,7 +458,36 @@ final class Phone implements Closeable {
             o.put("sim", tm.getSimState() == TelephonyManager.SIM_STATE_READY);
         }
         o.put("allowed", allowed(app));
+        o.put("containers", containers());
         return new Answer(o, null);
+    }
+
+    private static final long CONTAINERS_MS = 60_000;
+    private JSONObject containers;          // the last answer, and when: the screen asks the status every few seconds
+    private long containersAt;
+
+    /**
+     * Whether an app that needs a container can run on this very phone, in the phone's own words (DGO-1723): the
+     * engine («hardware» — AVF; «emulated» — QEMU, many times slower; «none»), the first of Virt's checks that is not
+     * green, whether the machine is here, and the free space it would need. Until now only the phone's own status
+     * screen said it, so no office could tell the owner why.
+     */
+    private synchronized JSONObject containers() throws JSONException {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (containers != null && now - containersAt < CONTAINERS_MS) return containers;
+        Virt.Choice v = Virt.choose(app);
+        JSONObject c = new JSONObject();
+        boolean qemu = EngineService.hasQemu(app);
+        File dev = new File("/dev/kvm");                               // EngineService's own test: QEMU at the hardware's speed
+        boolean kvm = !v.hardware && qemu && dev.canRead() && dev.canWrite();
+        c.put("engine", v.hardware || kvm ? "hardware" : qemu ? "emulated" : "none");
+        c.put("why", kvm ? "הטלפון פותח ליישום את ‎/dev/kvm" : v.why);
+        c.put("grant_missing", v.pairable());
+        c.put("installed", EngineService.guest(app).exists());
+        c.put("free_gb", app.getFilesDir().getUsableSpace() / 1_000_000_000L);
+        containers = c;
+        containersAt = now;
+        return c;
     }
 
     // ── messages ───────────────────────────────────────────────────────────────────────────────────

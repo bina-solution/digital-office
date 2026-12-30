@@ -170,6 +170,17 @@ check(/\n      this\.onMoved\?\.\(item\.sessionId\);/.test(server) && /\nlive\.o
   "a conversation whose projections moved has its last turn looked at (Live.apply → noteTurnEndSoon)");
 check(/faces: \(apps\) => \(faces = createFaces\([^\n]*\n?[^\n]*refusals,/.test(server), true, "the screen's door is given the record");
 {
+  // GET /v1/models, its own lines: the group's relay reads who refuses there, beside the harness's untouched list (DGO-3360)
+  const src = /if \(req\.method === "GET" && p === "\/v1\/models"\) \{\n([\s\S]*?)\n  \}\n/.exec(server)?.[1];
+  const AsyncFunction = (async () => {}).constructor;
+  const door = (list, models) => new AsyncFunction("rpc", "engines", "q", "withFacts", "refusals", src || "return [0, {}]")(
+    async () => ({ routableProviders: ["glm", "deepseek-official"], groups: [] }), { models: async () => models }, new URLSearchParams(), (d) => d, { list: () => list });
+  check(await door(["glm"], null), [200, { routableProviders: ["glm", "deepseek-official"], groups: [], refusingProviders: ["glm"] }],
+    "the door's catalog names the refusing provider, and its routable list stays the harness's");
+  check((await door([], [{ id: "opus" }]))[1], { routableProviders: ["glm", "deepseek-official"], groups: [], models: [{ id: "opus" }], refusingProviders: [] },
+    "…and none when none refuses, with the default engine's own models still beside it");
+}
+{
   const noted = [], asked = [];
   const rec = { note: (p, v, at) => { noted.push([p, v, at]); return true; } };
   let events = turn, moved = null;

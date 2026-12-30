@@ -1,21 +1,16 @@
-"""kolnoa/hear.py — listen back: whisper.cpp (large-v3-turbo) transcribes a voice file and the words are compared with
-the script. Runs INSIDE the kolnoa-audio image (whisper-cli, ffmpeg); the comparison itself is standard library.
-
-    python3 hear.py <job.json>      job = {"items": [{"wav": …, "text": <the script's words>}], "model": <ggml file>}
+"""kolnoa/hear.py — listen back: «שמע» (apps/hear) transcribes a voice file, wherever the DGO runs it, and the words are
+compared with the script. Standard library; the audio goes through `./dgo hear transcribe`, never to a transcriber of
+kolnoa's own (the owner, msg 6179; DGO-3808).
 
 Word error = (substitutions + deletions + insertions) / words in the script, on normalised words: niqqud, punctuation
-and quote marks removed, final letters kept. The last stdout line is a JSON report.
+and quote marks removed, final letters kept.
 """
 import json
-import os
 import re
 import subprocess
-import sys
-import tempfile
 import unicodedata
-from pathlib import Path
 
-MODELS = Path(os.environ.get("KOLNOA_MODELS", "/models"))
+from . import tools
 
 
 def words(text):
@@ -53,31 +48,31 @@ def wer(ref, hyp):
     return d[len(r)][len(h)], len(r), list(reversed(ops))
 
 
-def transcribe(wav, model, threads="2"):
-    with tempfile.TemporaryDirectory() as td:
-        w16 = Path(td) / "a.wav"
-        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(wav), "-ar", "16000", "-ac", "1",
-                        "-c:a", "pcm_s16le", str(w16)], check=True)
-        base = Path(td) / "out"
-        subprocess.run(["whisper-cli", "-m", str(model), "-l", "he", "-t", threads, "-nt", "-otxt", "-of", str(base),
-                        "-f", str(w16)], check=True, capture_output=True, text=True)
-        return (base.with_suffix(".txt")).read_text(encoding="utf-8").strip()
+def listen(wav, model=None):
+    """(the words «שמע» heard, the model that heard them)"""
+    cmd = ["bash", str(tools.REPO / "dgo"), "hear", "transcribe", str(wav), "--language", "he", "--speakers", "1",
+           "--format", "verbose_json", "--json", "--wait"] + (["--model", model] if model else [])
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=2000)
+    except subprocess.TimeoutExpired:
+        raise tools.Refused("hear: «שמע» did not answer in 2000 seconds") from None
+    try:
+        doc = json.loads(r.stdout) if r.returncode == 0 else None
+    except ValueError:
+        doc = None
+    if not isinstance(doc, dict) or "text" not in doc:
+        raise tools.Refused(f"hear: «שמע» did not transcribe (exit {r.returncode}): "
+                            + " | ".join((r.stderr or r.stdout).strip().splitlines()[-4:]))
+    return doc["text"].strip(), (doc.get("model") or {}).get("name")
 
 
-def main(argv):
-    job = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
-    model = Path(job.get("model") or MODELS / "whisper/ggml-large-v3-turbo.bin")
-    res, err_all, n_all = [], 0, 0
-    for it in job["items"]:
-        heard = transcribe(it["wav"], model, os.environ.get("OMP_NUM_THREADS", "2"))
+def score(items, model=None):
+    """the report of {"wav", "text": <the script's words>} items: what was heard, and the word error of each and of all"""
+    res, err_all, n_all, by = [], 0, 0, None
+    for it in items:
+        heard, by = listen(it["wav"], model)
         e, n, ops = wer(it["text"], heard)
         err_all, n_all = err_all + e, n_all + n
         res.append({"wav": it["wav"], "script": it["text"], "heard": heard, "errors": e, "words": n,
                     "wer_pct": round(100 * e / max(n, 1), 1), "diff": ops})
-    print(json.dumps({"ok": True, "model": model.name, "items": res,
-                      "wer_pct": round(100 * err_all / max(n_all, 1), 1)}, ensure_ascii=False))
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    return {"ok": True, "model": by, "items": res, "wer_pct": round(100 * err_all / max(n_all, 1), 1)}

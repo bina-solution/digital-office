@@ -55,6 +55,7 @@ _ALLOWED = (
 # its reason each, so the name rule holds every other file of that name. A header on such a file still lifts it.
 _OWN_NAME = {
     "apps/social-list/media.py": "sizes the owner's pictures for each platform; not the drive's media (DGO-3275)",
+    "apps/dgo-browser/gate.mjs": "a class its own server asks at every request; Bina Claude's is a proxy that runs alone (DGO-3042)",
 }
 
 

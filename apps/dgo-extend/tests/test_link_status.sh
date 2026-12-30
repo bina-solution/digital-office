@@ -35,7 +35,7 @@ cat > "${T}/bin/docker" <<EOF
 #!/bin/sh
 # ps → the app's container; exec → as ${T}/mode says: ok (the answer for the path asked), hang, error
 case "\$1" in
-  ps) echo dgo-extend-test ;;
+  ps) [ "\$2" = -aq ] || echo "test dgo-extend-test" ;;   # own-container.sh: «project name»; -aq: nothing else of this one
   exec)
     cat > /dev/null                                  # the program on stdin
     case "\$(cat "${T}/mode")" in

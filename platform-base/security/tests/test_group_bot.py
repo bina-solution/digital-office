@@ -257,6 +257,48 @@ app.BOT.refresh()
 h = app.telegram_get()
 check("a filled slot is the way again: this app's own bot, nothing lent", h["lent"] is False and h["from"] == "connections"
       and h["bot"] == "office_bot", h)
+
+# ── …but the GROUP's bot typed in the slot is still one bot: lent, never polled (DGO-4636) ──
+STATE["slot"] = "GROUPS"
+app.TG_LEASE["at"] = 0.0
+app.BOT.refresh()
+h, n0 = app.telegram_get(), len(CALLS)
+check("the slot holds the group's own bot: it is lent, into the group's own group", h["lent"] is True and h["ready"]
+      and h["bot"] == "bina_group_bot" and h["group"]["title"] == "Bina Solutions Main", h)
+check("…and it is never polled: the group's relay is its one reader",
+      app.BOT.poll(lambda *a: None) is False and not any("/getUpdates" in p for c, p, b in CALLS[n0:]), CALLS[n0:])
+STATE["settings"] = 503
+app.TG_LEASE["at"] = 0.0
+app.BOT.refresh()
+check("…while the group app restarts it stays lent, and is asked again within the minute",
+      app.BOT.lent and app.BOT.token == "GROUPS" and app.TG_LEASE["at"] == 0.0, app.BOT.health())
+
+
+def started():
+    """This app just started: no bot yet, and what it kept is in its store."""
+    app.BOT.token, app.BOT.me, app.BOT.lent = "", {}, {}
+    app.TG_LEASE["at"] = 0.0
+    app.BOT.refresh()
+
+
+n0 = len(CALLS)
+started()
+check("…and at a start before the group app answers, the group's bot is not taken for this app's own, nor polled",
+      not app.BOT.token and app.BOT.poll(lambda *a: None) is False and app.TG_LEASE["at"] == 0.0
+      and not any("/getUpdates" in p for c, p, b in CALLS[n0:]), (app.BOT.health(), CALLS[n0:]))
+STATE["settings"] = 200
+app.BOT.refresh()
+check("…and once it answers, it is lent", app.BOT.lent and app.BOT.token == "GROUPS", app.BOT.health())
+STATE["slot"] = "OWN"
+app.TG_LEASE["at"] = 0.0
+app.BOT.refresh()
+STATE["settings"] = 503
+started()
+check("a token already found to be this app's own works at a start with the group app down",
+      app.BOT.token == "OWN" and not app.BOT.lent, app.BOT.health())
+STATE["settings"], STATE["slot"] = 200, "OWN"
+app.TG_LEASE["at"] = 0.0
+app.BOT.refresh()
 STATE["slot"] = ""
 app.TG_LEASE["at"] = 0.0
 app.GROUP_APP_URL = "http://127.0.0.1:9"

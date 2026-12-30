@@ -218,5 +218,5 @@ What did not go as written, and why (the film's captions say the same):
 | 73 | go to New | words «New» | sidebar | `click` | appeared: «Auto» · «Choose environment» · «G This computer» · «New session» · «Opus 5.5 Extra» |
 | 74 | look: back where it began | — | — | `look` | read: new page «New session», 30 words, 24 icons, states new-page, update |
 
-The film: [claude-desktop-full-control-DGO-2869.mp4](https://console.bina-solutions.digital-office.co.il/go/drive.hp-laptop/file/d/1REDACTEDdrivexxxxxxxxxxx0002/view)
+The film: [claude-desktop-full-control-DGO-2869.mp4](https://console.bina-solutions.digital-office.co.il/go/drive.hp-laptop/file/d/1REDACTEDdrivexxxxxxxxxxx0007/view)
 (the office drive, `/בדיקות/DGO-2869/`, 5:46, 1024×768, captions in Hebrew; md5 f86c966cada6419d972f047724efd16c).

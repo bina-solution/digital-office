@@ -1,0 +1,22 @@
+{
+  "note": "The models that may help «עזריה ברגע» when its reader is not sure (DGO-4571): the four the owner named on 2026-12-28. `sha256` and `bytes` are the maker's file as published; `runs: false` has its reason in `why`. `note` is what was measured here, on the HP's Iris Xe unless it says another machine, never what the maker says.",
+  "models": [
+    { "id": "gemma-4-e2b", "name": "Gemma 4 E2B", "maker": "Google", "runs": true, "bytes": 2841481184,
+      "url": "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/2a8538c2e2d4687953a86c422c7c623cfd022880/gemma-4-E2B-it-Q4_0.gguf",
+      "sha256": "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
+      "note": { "he": "מבין עברית: 2 מ־3 נכון, 6 עד 9 שניות למשפט במחשב אחר. על הכרטיס עוד לא נמדד", "en": "Understands Hebrew: 2 of 3 right, 6 to 9 seconds a sentence on another machine. Not measured on the card yet" } },
+    { "id": "lfm3-1.7b", "name": "LFM3-1.7B", "maker": "Liquid AI", "runs": true, "bytes": 1049615680,
+      "url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LFM3-1.7B-QAD-Q4_0.gguf",
+      "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452",
+      "note": { "he": "כמעט לא מבין עברית: 1 מ־6 נכון, 7 שניות למשפט", "en": "Hardly any Hebrew: 1 of 6 right, 7 seconds a sentence" } },
+    { "id": "lfm2.5-1.2b", "name": "LFM2.5-1.2B-Instruct", "maker": "Liquid AI", "runs": true, "bytes": 600000152,
+      "url": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/8ed288026e23958ad9dfa92d53ed773a8eee7125/LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf",
+      "sha256": "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1",
+      "note": { "he": "כמעט לא מבין עברית: 3 מ־18 נכון, 3.6 שניות למשפט", "en": "Hardly any Hebrew: 3 of 18 right, 3.6 seconds a sentence" } },
+    { "id": "needle-3", "name": "Needle 3", "maker": "Cactus", "runs": false, "bytes": 35335380,
+      "url": "https://huggingface.co/Cactus-Compute/needle3",
+      "sha256": "c9d915eca282ed42d1a09b143b592adb4cc6744ffe2d294adf5cfc5548170c38",
+      "why": { "he": "צריך מנוע משלו, שעוד לא נמצא בלשכה", "en": "It needs an engine of its own, which the DGO does not have yet" },
+      "note": { "he": "הקטן מכולם, 35 מגה. עוד לא נמדד כאן", "en": "The smallest, 35 MB. Not measured here yet" } }
+  ]
+}

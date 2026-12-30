@@ -97,10 +97,10 @@ else
   # what was kept while there was no path, before this apply; BUSY (5): another run is sending it right now, and
   # this plan is kept behind it, in its place, with one flush more for a sender that just ended (DGO-2578). A dry
   # run writes nothing: it goes on, as a read does.
-  FLUSH_RC=0; obx flush --quiet >&2 || FLUSH_RC=$?
+  FLUSH_RC=0; obx send --quiet >&2 || FLUSH_RC=$?
   if [ "${FLUSH_RC}" = 5 ] && [ "${DRY}" != 1 ]; then
     obx queue --verb plan --copy "${FILE}" -- "${PLAN_ARGS[@]}" >/dev/null || exit 1
-    obx flush --quiet >&2 || true
+    obx send --quiet >&2 || true
     N="$(obx count)"
     if [ "${N}" = 0 ]; then
       say "${cy}[project-pln] התור נשלח בריצה אחרת — התוכנית נכנסה אחריו, והוחלה${c0}"

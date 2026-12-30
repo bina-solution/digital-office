@@ -60,6 +60,13 @@ import datamoves                                                        # noqa: 
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 DATA = REPO / "data"
+
+
+def read_yaml(text):
+    """`yaml.safe_load`, by the C reader where PyYAML has one. Every compose command reads the DGO's compose files here
+    (`waits`): 6.4 s of CPU a command with the Python reader, 74 s on a loaded HP (DGO-3360, 2026-12-30)."""
+    return yaml.load(text, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+
 LEDGER = DATA / ".moves"
 #: One compose file per app whose stores wait on their volumes. Not in .generated/, which is the compiler's; and one
 #: per app, so that compose_args reads it only while the app is compiled: a file naming a service that compose no
@@ -143,8 +150,12 @@ def attrs(p):
         raise
 if sys.argv[1] == "copy":
     for r in walk(sys.argv[2]):
-        for n, v in attrs(os.path.join(sys.argv[2], r)).items():
-            os.setxattr(os.path.join(sys.argv[3], r), n, v, follow_symlinks=False)
+        have, to = attrs(os.path.join(sys.argv[2], r)), os.path.join(sys.argv[3], r)
+        for n in attrs(to):                        # an ACL the copy only inherited, from a default one above it
+            if n.startswith("system.posix_acl_") and n not in have:
+                os.removexattr(to, n, follow_symlinks=False)
+        for n, v in have.items():
+            os.setxattr(to, n, v, follow_symlinks=False)
 else:
     for r in sorted(walk(sys.argv[2])):
         for n, v in sorted(attrs(os.path.join(sys.argv[2], r)).items()):
@@ -337,7 +348,7 @@ def compiled_copies() -> dict:
         st = f.stat()
         key = (str(f), st.st_mtime_ns, st.st_size)
         if key not in _COPIES:
-            incs = (yaml.safe_load(read_text(f)) or {}).get("include") or []
+            incs = (read_yaml(read_text(f)) or {}).get("include") or []
             _COPIES.clear()
             _COPIES[key] = {str((REPO / i["project_directory"]).resolve()): REPO / i["path"] for i in incs
                             if isinstance(i, dict) and isinstance(i.get("project_directory"), str)
@@ -356,7 +367,7 @@ def binds_of(m: dict) -> tuple[dict, list, dict]:
     src = compiled_copies().get(str(d.resolve())) or d / comp
     if not src.is_file():
         return {}, [], {}
-    doc = yaml.safe_load(read_text(src)) or {}
+    doc = read_yaml(read_text(src)) or {}
     binds, targets = [], {}                             # targets: every service's mounts, what a wait file may name
     for svc, spec in (doc.get("services") or {}).items():
         for v in (spec or {}).get("volumes") or []:
@@ -806,12 +817,13 @@ def move(st) -> dict:
     helper([(vol, "/src", True), (dst, "/dst", False)],
            "cd /src && tar -cf - . | tar -C /dst -xpf - && " + LINK_OWNERS +
            " && chown \"$(stat -c %u:%g /src)\" /dst && chmod \"$(stat -c %a /src)\" /dst", timeout=7200)
-    # …and its extended attributes, which the tar above drops: set on the copy where the source has any, and the two
-    # trees' compared always (a copy that gained some, from a default ACL above it, is as different as one that lost)
-    xa = xattrs_of(vol)
-    if xa.strip():
+    # …and its extended attributes, which the tar above drops: set on the copy where the source has any, the ACL it
+    # inherited from a default one above it taken off (a root checkout's data/ may carry one: 20 stores of one office
+    # waited for ever, DGO-4619), and the two trees' compared always
+    xa, xb = xattrs_of(vol), xattrs_of(dst)
+    if xa != xb:
         pyhelper([(vol, "/src", True), (dst, "/dst", False)], XATTRS, "copy", "/src", "/dst", timeout=7200)
-    xb = xattrs_of(dst)
+        xb = xattrs_of(dst)
     if xa != xb:
         diff = [x for x in set(xa.splitlines()) ^ set(xb.splitlines())][:5]
         raise RuntimeError(f"the extended attributes of the copy of {vol} differ from it: {diff}")
@@ -950,7 +962,7 @@ def write_override(waiting: list[dict], engine: bool = True) -> None:
         if not engine and p.is_file():
             # what a run wrote stays, but only for a service and a mount target the app's compose still has: one it
             # no longer has would be a service with no image, and every compose command of the office would fail
-            have = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            have = read_yaml(p.read_text(encoding="utf-8")) or {}
             now_targets = targets_of[app]
             for svc, spec in (have.get("services") or {}).items():
                 if svc not in now_targets:
@@ -974,7 +986,7 @@ def compiled_apps() -> tuple[dict, list[str]]:
     a traceback that named no app, and compose_args refused every app of the office instead of that one."""
     out, unread = {}, []
     try:
-        incs = (yaml.safe_load(read_text(REPO / ".generated" / "compose.yml")) or {}).get("include")
+        incs = (read_yaml(read_text(REPO / ".generated" / "compose.yml")) or {}).get("include")
     except (OSError, yaml.YAMLError):
         return out, unread
     for inc in incs or []:
@@ -1081,7 +1093,7 @@ def prune_wait_files(compiled: dict) -> None:
             continue                                              # not compiled: compose_args does not read it
         try:
             targets = binds_of(m)[2]
-            have = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            have = read_yaml(p.read_text(encoding="utf-8")) or {}
         except Exception:                                         # noqa: BLE001 — left as it is, said by waits
             continue
         services = {s: {"volumes": [v for v in (spec or {}).get("volumes") or [] if v.get("target") in targets[s]]}

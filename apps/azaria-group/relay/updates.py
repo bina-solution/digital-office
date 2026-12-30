@@ -47,10 +47,11 @@ KINDS = (("created", ("task.created",)),
          ("files", ("task.attached",)),
          ("edits", ("task.edited", "task.labelled", "task.linked")))
 KIND_IDS = tuple(k for k, _ in KINDS)
-#: as an office starts (server.py's DEFAULTS["updates"] is this): on, one message in 5 minutes at most (msg 4661), every
-#: kind but edits, labels and links (mostly noise, the plan's count), the pictures in the message
-DEFAULT = {"on": True, "window": 5, "photos": True,
-           "kinds": {"created": True, "status": True, "comment": True, "files": True, "edits": False}}
+#: as an office starts (server.py's DEFAULTS["updates"] is this): on, one message in an hour at most, on an item that
+#: moved. It was one in 5 minutes on every kind (msg 4661), and was most of what the group read from Azaria with nobody
+#: asking; the owner, msg 9222: «ישמור על מינימליות כשלא פונים אליו» (DGO-4636). The screen turns each kind back on
+DEFAULT = {"on": True, "window": 60, "photos": False,
+           "kinds": {"created": False, "status": True, "comment": False, "files": False, "edits": False}}
 MAX_WINDOW = 60
 STATE_TYPES, EDIT_TYPES = dict(KINDS)["status"], dict(KINDS)["edits"]
 MAX_LINES, MAX_ALBUM = 12, 10

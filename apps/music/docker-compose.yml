@@ -1,0 +1,55 @@
+# music — «מוזיקה», the DGO's music (DGO-3696, the owner's msg 5984): an instrumental piece from a description, for a
+# reel or a film. One small server; the engine runs for one piece and ends, so its memory is held only then.
+#
+# Its screen is a framed tile in «בינה מלאכותית»; the finished pieces are kept in data/music.
+services:
+  music:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: music-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: music
+    restart: unless-stopped
+    environment:
+    - LOG_LEVEL=${MUSIC_LOG_LEVEL:-INFO}
+    - MUSIC_MOST_SECONDS=${MUSIC_MOST_SECONDS:-60}
+    - MUSIC_STALL_SECONDS=${MUSIC_STALL_SECONDS:-3600}
+    - MUSIC_JOB_SECONDS=${MUSIC_JOB_SECONDS:-21600}
+    # the engine counts the machine's cores, not the container's: more threads than the cap only wait for each other
+    - OMP_NUM_THREADS=${MUSIC_THREADS:-2}
+    - OPENBLAS_NUM_THREADS=${MUSIC_THREADS:-2}
+    # every piece is one bar on the event stream (flow.v1): `dgo:flow:music`
+    - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    volumes:
+    - ../../data/music:/data
+    # the office's ONE flow.v1 publisher — the platform's file, never a copy of it here
+    - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    networks:
+    - traefik-network
+    security_opt:
+    - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 8 r <&3; [[ $$r == HTTP/1.?' 200 '* ]]"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 20s
+    # no swap: past the limit the engine alone is ended, and the piece says so
+    memswap_limit: ${MUSIC_MEM:-3g}
+    # the CPU floor (gate G65's `x-cpu-floor`): The budget's even share left it 0.21 of a core, and one step of a 20 s piece took 8-13 minutes (the HP, 2026-12-29).
+    # Idle it takes nothing, and under load its shares still say who goes first.
+    x-cpu-floor: ${MUSIC_CPU_FLOOR:-1}
+    deploy:
+      resources:
+        limits:
+          cpus: ${MUSIC_CPUS:-2.0}
+          memory: ${MUSIC_MEM:-3g}
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

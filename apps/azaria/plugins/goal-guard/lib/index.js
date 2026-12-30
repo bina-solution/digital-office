@@ -41,6 +41,10 @@
  * `{maxGoalRounds, noProgress: false}`.
  */
 
+import { askForAnswer } from './answer.js'
+import { fenceProposals } from './propose.js'
+import { fenceRepeats } from './repeat.js'
+
 export const name = '@bina/dsh-goal-guard'
 /** The three services this needs: live agents (to act as one), the goals registry, nothing else. */
 export const inject = ['agents', 'goals']
@@ -187,5 +191,15 @@ export function apply(ctx, config = {}) {
     })
   })
 
-  warn(ctx, `armed: ceiling ${maxGoalRounds} rounds, empty-round stop ${noProgress ? 'on' : 'off'}`)
+  // Rule 3, in every conversation, goal or none: the same call with the same answer is not run for ever (repeat.js).
+  const same = config.sameCall === false ? 0 : positive(config.sameCall, 8)
+  fenceRepeats(ctx, { same, warn: (message) => warn(ctx, message) })
+
+  // Rule 5: a person's message does not end with nothing written: asked once for the answer (answer.js).
+  askForAnswer(ctx, { warn: (message) => warn(ctx, message) })
+
+  // Rule 4: a conversation in plan mode, and Raphael's always, change nothing (propose.js). Both facts are the session's own.
+  ctx.inject?.(['sessionProjections'], (inner) => fenceProposals(inner, { warn: (message) => warn(ctx, message) }))
+
+  warn(ctx, `armed: ceiling ${maxGoalRounds} rounds, empty-round stop ${noProgress ? 'on' : 'off'}, same call ${same || 'off'}`)
 }

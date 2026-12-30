@@ -76,8 +76,8 @@ def agent_script(args: list, office: str, names: set = frozenset(), alone: bool 
     computer that runs ONE office, that one (it was found by its id, label or host) — unless the herd says the server
     is shared (`alone` false): the one that runs there may be the neighbour. Two offices and neither by that name: none.
     That office runs its own release: `dgo` from 0.4, and before it only the alias (until cli-108) — so the far side
-    runs whichever its checkout has, by the verb's former name, which every release knows; a newer one would say so on
-    this terminal, and is told not to (DGO-3965)."""
+    runs whichever its checkout has: `dgo azaria` where its `dgo` knows the word, else the verb's former name (told to
+    say nothing of it on this terminal, DGO-3965). The former name can go once no office calls it here (DGO-3233)."""
     words = shlex.join(args)
     called = " ".join(shlex.quote("console-" + n) for n in (office.lower(), *sorted(names - {office.lower()})))
     one = "[ \"$(printf '%s\\n' \"$L\" | grep -c .)\" != 1 ] || W=$(printf '%s\\n' \"$L\" | cut -f2); " if alone else "true; "
@@ -85,7 +85,7 @@ def agent_script(args: list, office: str, names: set = frozenset(), alone: bool 
             f"for N in {called}; do W=$(printf '%s\\n' \"$L\" | awk -F'\\t' -v n=\"$N\" '$1==n {{print $2}}'); [ -z \"$W\" ] || break; done; "
             f"[ -n \"$W\" ] || {one}"
             f"[ -n \"$W\" ] && {{ [ -x \"$W/dgo\" ] || [ -x \"$W/bbox\" ]; }} || {{ echo 'agent: no office checkout of that name runs on this computer' >&2; exit {NO_CHECKOUT}; }}; "  # until cli-108
-            f"cd \"$W\" && export DGO_AGENT_NOTICE=off && if [ -x ./dgo ]; then exec ./dgo agent {words}; fi; exec ./bbox agent {words}")  # until cli-108
+            f"cd \"$W\" && export DGO_AGENT_NOTICE=off && if grep -qsE '^ +([a-z]+[|])*azaria([|][a-z]+)*[)]' ./dgo; then exec ./dgo azaria {words}; fi; if [ -x ./dgo ]; then exec ./dgo agent {words}; fi; exec ./bbox agent {words}")  # until cli-108
 
 
 def parse_list(text: str) -> list:

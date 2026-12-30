@@ -31,6 +31,7 @@ services:
       # without rebuilding the image that holds upstream and its runtimes
       - ./montage/server.py:/opt/dgo/server.py:ro
       - ./montage/om.py:/opt/dgo/om.py:ro
+      - ./montage/floor.py:/opt/dgo/floor.py:ro
       - ./montage/capture.mjs:/opt/dgo/capture.mjs:ro
       - ./montage/providers.json:/opt/dgo/providers.json:ro
       - ./montage/static:/opt/dgo/static:ro
@@ -47,7 +48,7 @@ services:
           memory: 128M
     networks: [traefik-network]
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8770/healthz',timeout=5)"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8770 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 5 r <&3; [[ $$r =~ ^HTTP/1\\.[01]\\ [23][0-9][0-9] ]]"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: 10s
       retries: 3

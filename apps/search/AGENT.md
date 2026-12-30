@@ -16,6 +16,8 @@ reading each app on its own. Then open the record in its own app for the whole o
   app announces a change on its stream, so this is for «I just changed it and want it found now»).
 - `./dgo search flow` — what the index did, live.
 
+In «סקיי סיטי» its floor is a reading room (`server/world.py`, the app's `/.well-known/world.json`, DGO-4674).
+
 ## How it matches (Hebrew, as «מסמכים» does)
 Niqqud and ׳ ״ are ignored, final letters are their plain ones, and a word is found with or without ו/ה/ב/כ/ל/מ/ש in
 front: «בחשבונית» finds «חשבונית», «מעמ» finds «מע״מ». A query word matches the START of a word («חשבון» finds

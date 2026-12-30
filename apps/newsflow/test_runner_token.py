@@ -27,6 +27,7 @@ class Fake(http.server.ThreadingHTTPServer):
         self.vault_asks = []                 # the X-Conn-Container of each ask
         self.runner_wants = "tok-1"          # the token the runner accepts; None = it serves anyone
         self.runner_seen = []                # the Authorization of each call
+        self.key_of = "hp-laptop"            # the DGO the link's key says it is of
         super().__init__(("127.0.0.1", 0), Handler)
 
 
@@ -48,6 +49,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             tok = s.vault_tokens[min(len(s.vault_asks), len(s.vault_tokens)) - 1]
             return self.answer(200, {"service": "browser42-task-runner", "token": tok}) if tok else \
                 self.answer(403, {"error": "only this office's dgo-extend …", "decision": "refuse"})
+        if self.path == "/api/instances/dgo_link-serve-hp-laptop-browser42-agent/secret":
+            s.vault_asks.append(self.headers.get("X-Conn-Container"))
+            return self.answer(200, {"secret": {"office": s.key_of, "alias": "browser42", "token": "tok-1"}})
         self.answer(404, {})
 
     def do_POST(self):
@@ -72,6 +76,15 @@ class RunnerToken(unittest.TestCase):
     def tearDown(self):
         nf.VAULT, nf.BROWSER = self.saved
         self.srv.shutdown()
+
+    def test_a_linked_dgos_browser_is_met_with_the_key_that_dgo_handed_over(self):
+        """DGO-4754: the app on one computer, the browser on another. A key that names another DGO is never presented."""
+        self.addCleanup(setattr, nf, "BROWSER_OFFICE", nf.BROWSER_OFFICE)
+        nf.BROWSER_OFFICE = "hp-laptop"
+        self.assertEqual(nf.b42("list", timeout=5)["ok"], True)
+        self.assertEqual(self.srv.runner_seen, ["Bearer tok-1"])
+        self.srv.key_of = "hp-laptop-2"
+        self.assertEqual(nf.runner_token(fresh=True), "")
 
     def test_the_token_reaches_the_runner_and_the_vault_is_asked_once(self):
         self.assertEqual(nf.b42("list", timeout=5), {"ok": True, "argv": "x"})

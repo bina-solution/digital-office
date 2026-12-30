@@ -27,7 +27,8 @@ never asked anything, and nothing of it is pruned):
   * under WSL, the Windows drive that holds the distro's disk (wsl_volume, DGO-2318): on the HP the follow's container
     read ext4's 896 GB free while C: sat at 97 %. Read where it is mounted, else from data/power/host.json while that is
     at most 15 minutes old; under the floor a caller that declares DGO_DISK_WSL_ENFORCE=1 (the follow) is refused with
-    a line that names the drive and what frees it, every other one starts with that line said; not WSL: unchanged.
+    a line that names the drive and what frees it, every other one starts with that line said — unless the drive is
+    under the danger floor (DGO_DISK_WSL_DANGER_GB, 8), where nothing heavy starts (DGO-4814); not WSL: unchanged.
     Whether it is WSL is played by DGO_OSRELEASE_TEST — the machine running this may itself be WSL.
 """
 from __future__ import annotations
@@ -42,7 +43,7 @@ import tempfile
 import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-WSL = {"DGO_OSRELEASE_TEST": "93.184.216.49-microsoft-standard-WSL2"}
+WSL = {"DGO_OSRELEASE_TEST": "93.184.216.54-microsoft-standard-WSL2"}
 GIB = 1 << 30
 PRUNE_PY = (REPO / "platform-base" / "machine" / "prune.py").read_text()
 sys.path.insert(0, str(REPO / "platform-base" / "machine"))
@@ -262,6 +263,26 @@ out, calls = case(865, 865, env={**WSL, "DGO_DISK_ENFORCE": "1"}, host=hp())
 check("WSL, C: full, any other heavy job (stage one): the rebuildable given back first, then started with the drive said",
       "rc=0" in out and "starts while C: 15 GiB free (97 % used)" in out
       and prunes(calls) == ["image prune -f", "builder prune -f --keep-storage 10GB"], out + "\n".join(calls))
+out, calls = case(865, 865, env=WSL, host=hp(free=7 * GIB))
+check("WSL, C: under the danger floor (7 of 8 GiB): refused for every caller, once the rebuildable was given back (DGO-4814)",
+      "rc=1" in out and "is not started: only 7 GiB free on C:" in out and "danger floor of 8 GiB" in out
+      and prunes(calls) == ["image prune -f", "builder prune -f --keep-storage 10GB"], out + "\n".join(calls))
+out, _ = case(865, 865, env=WSL, host=hp(free=8 * GIB))
+check("…at 8 GiB: started, with the drive said", "rc=0" in out and "starts while C: 8 GiB free" in out, out)
+out, _ = case(865, 865, env=WSL, host=hp(free=11 * GIB), dotenv="DGO_DISK_WSL_DANGER_GB=12\n")
+check("…the danger floor from .env (12): 11 GiB refused", "rc=1" in out and "danger floor of 12 GiB" in out, out)
+out, _ = case(865, 865, env=WSL, host=hp(), drive_gb=3)
+check("…the drive read where it is mounted: 3 GiB refused", "rc=1" in out and "only 3 GiB free on C:" in out, out)
+out, _ = case(3, 865, env=WSL, host=hp(free=3 * GIB))
+check("…also where the drive is no emptier than what disk_free_gb read (/mnt/c mounted: both say 3)",
+      "rc=1" in out and "danger floor" in out, out)
+out, _ = case(865, 865, env={**WSL, "DGO_DISK_MIN_GB": "5"}, host=hp(free=6 * GIB))
+check("…and above an ordinary floor set lower (5): 6 GiB refused", "rc=1" in out and "danger floor" in out, out)
+out, _ = case(865, 865, env={**WSL, "DGO_ALLOW_ROLLBACK": "1"}, host=hp(free=3 * GIB))
+check("…going back on purpose is let through", "rc=0" in out and "danger floor" not in out, out)
+out, _ = case(865, 865, env={**WSL, "DGO_HEAVY": "off"}, host=hp(free=2 * GIB),
+              script='compose_admit build web; echo "rc=$?"; compose_admit up -d web; echo "recreate=$?"')
+check("…a build through compose is refused, a recreate never", "rc=1" in out and "recreate=0" in out, out)
 out, calls = case(865, 865, env={"DGO_DISK_ENFORCE": "1", "DGO_DISK_WSL_ENFORCE": "1"}, host=hp())
 check("not WSL: unchanged — admitted on its own disk, the drive never read", "rc=0" in out and "C:" not in out
       and not prunes(calls), out + "\n".join(calls))
@@ -389,9 +410,9 @@ out, calls = case(865, 865, env=FOLLOW, host=hp(), machine=True)
 check("the follow's take, C: still full after the cleanup: refused, once the cleanup ran",
       "rc=1" in out and "is not started: C: 15 GiB" in out and cleanups(calls)
       and out.find("the declared cleanup runs") < out.find("is not started"), out + "\n".join(calls))
-out, calls = case(3, 865, env=WSL, host=hp(free=2 * GIB), machine=True)
+out, calls = case(12, 865, env=WSL, host=hp(free=10 * GIB), machine=True)
 check("the disk and C: both short: one cleanup, not two — and both said", "rc=0" in out
-      and "starts with only 3 GiB" in out and "starts while C: 2 GiB free" in out
+      and "starts with only 12 GiB" in out and "starts while C: 10 GiB free" in out
       and len(execs(calls)) == 1 and calls.count("builder prune -f --keep-storage 10GB") == 1, out + "\n".join(calls))
 
 print()

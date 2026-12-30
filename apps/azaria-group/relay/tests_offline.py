@@ -21,6 +21,9 @@ for _name in ("CONNECTIONS_URL", "AGENT_URL", "DRIVE_URL"):
     os.environ[_name] = CLOSED
 
 
+os.environ["QUICK_MAX_LOAD"] = "0"        # a test never depends on how loaded its machine is (quick.saturated)
+
+
 def _only_here(host, *a, _real=socket.getaddrinfo, **k):
     """No name and no address but this machine's own is looked up, so nothing is connected to: the reader's warm-up opens
     a line to api.telegram.org from a thread, whatever a test faked, and a test that ended inside its TLS handshake died

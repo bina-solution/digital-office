@@ -49,3 +49,32 @@ test("keep names who runs; resume waits for the sign-in and tells each once; a s
     assert.equal(down.rc, 0, "no adapter listens: nothing to cut, and its repair is not refused"); assert.match(down.said, /is down/);
   } finally { srv.close(); }
 });
+
+// msg 9088, 2026-12-28: `keep` at 16:45, the cut at 17:19 — an image was built in between, and a session opened at 16:52
+// was cut and never told (DGO-4618)
+test("the list is taken again at the cut: one opened after `keep` is on it, one that ended is not; no recreate, no list", async () => {
+  const { createHub } = await import("../claude.mjs");
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "recreate-cut-")), dir = (n) => { fs.mkdirSync(path.join(d, n)); return path.join(d, n); };
+  const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.mjs"), state = dir("state");
+  fs.chmodSync(FAKE, 0o755);
+  const hub = createHub({ bin: FAKE, env: { ...process.env, FAKE_CLAUDE_DIR: dir("fake"), CLAUDE_CONFIG_DIR: dir("conf") }, office: dir("office"), configDir: path.join(d, "conf"),
+    stateDir: state, signin: { known: () => ({ known: true, logged_in: true }), markOut: () => {} }, ticks: false, maxTurns: 1 });
+  const list = path.join(state, "recreate", "at-work.json"), procs = [];
+  try {
+    const works = (await hub.create({ text: "slow work", lane: "worker" }))[1].id, waits = (await hub.create({ text: "the words that wait", lane: "worker" }))[1].id;
+    const all = hub.all(); procs.push(...all.map((s) => s.proc).filter(Boolean));
+    hub.shutdown();
+    assert.equal(fs.existsSync(list), false, "a plain stop leaves no list: nobody is told of a recreate that was not");
+    hub.stopped = false;
+    fs.mkdirSync(path.dirname(list)); fs.writeFileSync(list, JSON.stringify([{ id: "local_ended-since", lost: 0 }]));
+    const later = new Date(Date.now() + 1000); fs.utimesSync(list, later, later);     // the disk's clock may trail this one by a tick
+    hub.shutdown();
+    assert.deepEqual(JSON.parse(fs.readFileSync(list, "utf8")), [{ id: works, lost: 0 }, { id: waits, lost: 0, texts: ["the words that wait"] }]);
+    const taken = fs.readFileSync(list, "utf8");
+    hub.all().find((s) => s.id === works).running = false;
+    hub.shutdown();
+    assert.equal(fs.readFileSync(list, "utf8"), taken, "a second signal, its turns gone by then, takes nothing off it");
+    fs.utimesSync(list, 1, 1); hub.stopped = false; hub.shutdown();
+    assert.equal(fs.readFileSync(list, "utf8"), taken, "a list from before this process is owed to others: left as it is");
+  } finally { for (const p of procs) p.kill("SIGKILL"); fs.rmSync(d, { recursive: true, force: true }); }
+});

@@ -13,7 +13,7 @@ import net from "node:net";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { officeEnv } from "./office.mjs";
+import { SLOW, officeEnv, until, up } from "./office.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(HERE, "..", "server.mjs");
@@ -69,7 +69,7 @@ function freePort() {
 }
 
 // the group's settings, as azaria-group answers them: `g.azaria` is changed under the door
-async function door(t, azaria = {}, extra = {}, status = "idle") {
+async function door(t, azaria = {}, extra = {}, status = "idle", kept = null) {
   const g = { azaria };
   const srv = http.createServer((req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ on: true, azaria: { on: true, ...g.azaria } })); });
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
@@ -81,6 +81,8 @@ async function door(t, azaria = {}, extra = {}, status = "idle") {
   fs.writeFileSync(path.join(recs, GOING + ".json"), JSON.stringify({ sessionId: GOING, cliSessionId: "cli-going", title: "going", createdAt: Date.now() - 3600000, completedTurns: 2, model: extra.FAKE_GOING_MODEL || "claude-sonnet-5-5", effort: "medium" }));
   fs.writeFileSync(path.join(desk, ".claude", "sessions", GOING + ".json"), JSON.stringify({ hostSessionId: GOING, status, startedAt: Date.now() }));
   fs.writeFileSync(path.join(state, "api-token"), TOKEN);
+  const word = path.join(state, "office-model.json");
+  if (kept) fs.writeFileSync(word, JSON.stringify(kept));
   fs.writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
   const port = await freePort();
   const child = spawn(process.execPath, [SERVER], { stdio: ["ignore", "ignore", "pipe"], env: {
@@ -94,14 +96,13 @@ async function door(t, azaria = {}, extra = {}, status = "idle") {
   let err = "";
   child.stderr.on("data", (d) => { err += d; });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 400; i++) { try { await fetch(`${base}/v1/health`); break; } catch { await sleep(50); } }
+  await up(base);
   const call = async (p, body) => {
     const r = await fetch(base + p, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined,
       headers: { authorization: `Bearer ${TOKEN}`, ...(body ? { "content-type": "application/json" } : {}) } });
     return { status: r.status, json: await r.json().catch(() => null) };
   };
   const calls = (verb) => { try { return fs.readFileSync(path.join(root, "calls.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => !verb || c.verb === verb); } catch { return []; } };
-  const until = async (fn, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(100); } return false; };
   // a loaded machine: the start before may still hold the hand, and this one waits its turn in the line (202) — it starts
   // from there with the same settings
   const start = async (body) => {
@@ -110,7 +111,10 @@ async function door(t, azaria = {}, extra = {}, status = "idle") {
     assert.ok(await until(() => calls("new").length > n, 60000), "started: " + err);
     return r.json;
   };
-  return { g, call, calls, until, start, log: () => err };
+  // the group is here: the door has read its word before the first start (it reads when asked, and on a loaded machine
+  // one read may run out of time)
+  if (!extra.BINA_CLAUDE_OFFICE_MODEL_URL) assert.ok(await until(async () => { await call("/v1/models"); return fs.existsSync(word); }, 240000), "the group's word was read: " + err);
+  return { g, call, calls, until, start, word, desk, log: () => err };
 }
 const sets = (a) => a.calls("new").map((c) => c.set);
 
@@ -131,6 +135,15 @@ test("the group not here: no model is named, and the effort is still — what th
   await a.start({ model: "claude-opus-5-5" });
   await a.start({});                                          // …and now on Opus
   assert.deepEqual(sets(a), [{ effort: "high" }, { model: "claude-opus-5-5", effort: "xhigh" }, { effort: "xhigh" }]);
+});
+
+test("a door that restarts while the group does not answer opens on the word it last read, not on the app's own", async (t) => {
+  const was = await door(t, { model: "opus", effort: "max" });
+  const kept = JSON.parse(fs.readFileSync(was.word, "utf8"));
+  assert.deepEqual(kept, { word: "opus", effort: "max" });
+  const a = await door(t, {}, { BINA_CLAUDE_OFFICE_MODEL_URL: `http://127.0.0.1:${await freePort()}/api/settings` }, "idle", kept);
+  await a.start({});
+  assert.deepEqual(sets(a), [{ model: "claude-opus-5-5", effort: "max" }], a.log());
 });
 
 test("the group's `azaria.effort` is the default, read again when it changes; one named wins", async (t) => {
@@ -216,11 +229,11 @@ test("…one that opened on the level asked is left alone, and so are two with t
   const on = await door(t, {}, { FAKE_LATE: "1", BINA_CLAUDE_ADOPT_EVERY_MS: "100" });
   await on.call("/v1/sessions", { text: "כמו שביקשו" });
   assert.equal(on.calls("new").length, 1);
-  const two = await door(t, {}, { FAKE_GOT: "medium", FAKE_LATE: "1", BINA_CLAUDE_ADOPT_EVERY_MS: "1500" });
+  const two = await door(t, {}, { FAKE_GOT: "medium", FAKE_LATE: "1", BINA_CLAUDE_ADOPT_EVERY_MS: String(1500 * SLOW) });   // both are there before the door first looks
   await two.call("/v1/sessions", { text: "היי" });
   await two.call("/v1/sessions", { text: "היי" });
   assert.equal(two.calls("new").length, 2, two.log());
-  await sleep(4000);
+  await sleep(4000 * SLOW);
   assert.deepEqual([on.calls("model").length, two.calls("model").length], [0, 0], on.log() + two.log());
 });
 
@@ -233,4 +246,12 @@ test("a going session's effort is changed in a turn too, at the level its model 
   const mode = await a.call(`/v1/sessions/${GOING}/mode`, { mode: "plan" });
   assert.equal(mode.status, 409, JSON.stringify(mode.json));
   assert.equal(a.calls("mode").length, 0);
+});
+
+test("Claude's own settings file holds the DGO's level, for a session this door does not open; a change in Azaria reaches it with nobody starting one", async (t) => {
+  const a = await door(t), file = path.join(a.desk, ".claude", "settings.json"), held = () => { try { return JSON.parse(fs.readFileSync(file, "utf8")).modelSettings["claude-opus-5-5"].effortLevel; } catch { return null; } };
+  assert.ok(await until(() => held() === "xhigh"), "none chosen: xhigh — " + a.log());
+  a.g.azaria = { effort: "high" };
+  assert.ok(await until(() => held() === "high"), "chosen: that — " + a.log());
+  assert.equal(a.calls("new").length, 0);
 });

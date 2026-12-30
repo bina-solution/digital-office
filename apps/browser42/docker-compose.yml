@@ -441,6 +441,7 @@ services:
       # The card the screen answers with when the browser does not answer (DGO-437): the page, its stylesheet
       # and the logo wall (the Caddyfile's handle_errors and /bina-wall.svg).
     - ./viewer:/srv/browser42-viewer:ro
+    - ../../.generated/registry:/srv/browser42-registry:ro   # the office's language, for screen-down.html (DGO-4763)
     - browser42_caddy_data:/data
     - browser42_caddy_config:/config
     networks:

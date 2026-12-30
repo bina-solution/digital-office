@@ -106,6 +106,20 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/forward-auth-windows-am
 | `FORWARD_AUTH_LEGACY_SECRET` | no | — | authentik's `AUTHENTIK_SECRET_KEY`, during a migration only. The HMAC key is derived from it exactly as authentik does (`sha512(secret).hexdigest()`), so the value that moves is the one `.env` already names. **Both-or-neither with the next row.** |
 | `FORWARD_AUTH_LEGACY_SESSIONS` | no | — | path to the snapshot of authentik's live sessions: `<sid> <username> <expiry-unix>`, one per line. Read once, at boot; a session it does not name is refused, so a stale snapshot fails closed. |
 
+## One person, for some hours (`guest.go`, DGO-4591)
+
+```bash
+./dgo forward-auth guest-link --as akadmin אליעזר    # a link: once, and 6 hours from now everything it opened is closed
+./dgo forward-auth guest-link --list                  # who is a guest now
+./dgo forward-auth guest-link --revoke <id>           # end it now
+```
+
+The card names the person, the hour it ends and that it opens once; only its button spends the link. The apps are told
+the account the guest acts as (`--as`), so what they do there is written under that account; this service's log names the
+guest. Every request asks the guests file again, so the hour and a revocation hold on every host at once. `/account` and
+`/members` are closed to a guest. A terminal or another open websocket is asked about only when it opens: it lives until
+it is closed. Run it on the office whose address the person opens (the hub, never an office served at `.localhost`).
+
 ## Endpoints
 
 | path | what it answers |

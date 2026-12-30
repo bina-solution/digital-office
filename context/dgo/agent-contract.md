@@ -56,7 +56,7 @@ Read routes answer JSON; `GET …/events` and `GET /v1/watch` answer `text/event
 | `POST /v1/sessions/{id}/mode` | `{mode}` | `{id, model, effort, mode}` — the run mode (`default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`); the Claude door only (DGO-2575) |
 | `POST /v1/sessions/{id}/preset` | `{preset}` | — |
 | `GET /v1/sessions/{id}/subagents` | — | `{subagents}` |
-| `GET /v1/models` · `GET /v1/presets` · `GET /v1/permissions` | — | the catalogs |
+| `GET /v1/models` · `GET /v1/presets` · `GET /v1/permissions` | — | the catalogs; on Azaria's door the models' one also names `refusingProviders`, who answer every request with a refusal now (DGO-3360) |
 | `GET /v1/search?q=` | — | `{items, hasMore}` |
 | `GET /v1/watch` | — | **SSE**: `baseline {sessions, queues, jobs}`, then `update {id,key,value}`, `queue`, `jobs` |
 

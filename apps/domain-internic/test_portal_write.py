@@ -236,14 +236,14 @@ class InternicWriteTests(unittest.TestCase):
         # the second reader of EXX-29: after one approved update, «update» was the office's own, and any container
         # could re-point any domain's apex with no name and no `from`
         upd = lambda allow=True, **r: portal.run_write("internic", "update", {"domain": DOMAIN, "type": "A",
-                                                                             "value": "93.184.216.9", **r}, None, allow)
+                                                                             "value": "93.184.216.11", **r}, None, allow)
         portal.mark_verified("internic", "update", "owner@office", {"name": "@"})
         res = upd(allow=False, name="@", **{"from": "93.184.216.2"})
         self.assertEqual(res["state"], "needs_consent", res)
         self.assertEqual(upd(name="", **{"from": "93.184.216.2"})["state"], "invalid")
         self.assertEqual(upd(name="@")["state"], "invalid")                     # no `from`
         # a new value another record of that name and type already holds would make the read-back prove nothing
-        self.panel.saved.append({"name": "digital-office.co.il.", "type": "A", "content": "93.184.216.9", "ttl": "86400"})
+        self.panel.saved.append({"name": "digital-office.co.il.", "type": "A", "content": "93.184.216.11", "ttl": "86400"})
         res = upd(name="@", **{"from": "93.184.216.2"})
         self.assertEqual(res["state"], "conflict", res)
         self.assertEqual(self.panel.clicks, [])
@@ -855,7 +855,7 @@ class WatchedOnceTests(unittest.TestCase):
         self.assertTrue(state["enabled"], state)
         self.assertIn("מחיקת רשומה", state["missing"])
         res = portal.run_write("internic", "create", {"domain": DOMAIN, "type": "A", "name": "a2",
-                                                      "value": "93.184.216.9"})
+                                                      "value": "93.184.216.11"})
         self.assertTrue(res["ok"], res)
         kept = json.loads(portal.VERIFIED_FILE.read_text(encoding="utf-8"))["internic"]["create"]
         self.assertEqual(kept["by"], "owner@office")

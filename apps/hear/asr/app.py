@@ -31,6 +31,7 @@ from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 from . import catalog as CATALOG
 from .engine import ENGINE, ENGINES, LIVE_NAMES, engine_for
@@ -370,8 +371,6 @@ def speech_learn_forget(id: str = Query(...)) -> dict[str, Any]:
 
 
 async def _live(fn: Any, *args: Any) -> dict[str, Any]:
-    from starlette.concurrency import run_in_threadpool
-
     try:
         return await run_in_threadpool(fn, *args)
     except LiveRefused as exc:
@@ -383,8 +382,6 @@ async def live_start(language: str | None = Query(None), model: str | None = Que
     """Open a live stream in the language's live model (the streaming one chosen, e.g. ivrit.ai's zipformer). Then
     POST its sound to /v1/live/<id>/audio as raw 16 kHz mono int16 PCM, piece after piece; each answer is the lines
     heard so far and the partial one. /v1/live/<id>/end closes it with the whole draft."""
-    from starlette.concurrency import run_in_threadpool
-
     await run_in_threadpool(LEARN.step_aside, {"model": model or "live", "language": language or DEFAULT_LANGUAGE})
     return await _live(LIVE.start, language or DEFAULT_LANGUAGE, model)
 
@@ -443,9 +440,10 @@ async def _handle_transcribe(
     if speaker and speaker.strip():
         # who talks, when the caller knows it: what the learning keeps by (asr/learn.py)
         options["speaker"], options["speaker_name"] = speaker.strip()[:80], (speaker_name or "").strip()[:80]
+        options["num_speakers"] = options["num_speakers"] or 1      # a clip that is one person's has one voice (DGO-4575)
     if file is not None and file.filename:
         try:
-            source = JOBS.save_upload(file.file, file.filename)
+            source = await run_in_threadpool(JOBS.save_upload, file.file, file.filename)
         except TooLong as exc:
             raise HTTPException(413, f"audio is too long for this office: {exc}") from None
         except ValueError as exc:
@@ -462,7 +460,9 @@ async def _handle_transcribe(
     else:
         raise HTTPException(400, "send the audio as multipart 'file', or a 'path' inside the data dir")
 
-    job = _enqueue(source, options)
+    # nothing here waits ON the event loop: a short clip behind a long job held the whole server until its turn came —
+    # health, status, cancel and everybody else's request (the Dell, 2026-12-29: ten minutes and more; DGO-3843)
+    job = await run_in_threadpool(_enqueue, source, options)
     LOG.info("job %s accepted (%s, %.1fs)", job.id, source.get("name"), source.get("duration") or 0.0)
 
     duration = source.get("duration") or 0.0
@@ -479,7 +479,7 @@ async def _handle_transcribe(
             status_code=202,
         )
 
-    if not job.wait(SYNC_TIMEOUT_SECONDS):
+    if not await run_in_threadpool(job.wait, SYNC_TIMEOUT_SECONDS):
         raise HTTPException(504, f"still running after {SYNC_TIMEOUT_SECONDS:.0f}s — poll /v1/audio/transcriptions/{job.id}")
     if job.status == "error":
         raise HTTPException(500, f"{job.error['code']}: {job.error['message']}" if job.error else "job failed")
@@ -603,13 +603,14 @@ async def _voice_segment(sid: str, index: int, file: UploadFile | None, language
     if file is None or not file.filename:
         raise HTTPException(400, "send the segment as multipart 'file'")
     try:
-        upload = JOBS.save_upload(file.file, file.filename)
+        upload = await run_in_threadpool(JOBS.save_upload, file.file, file.filename)
     except TooLong as exc:
         raise HTTPException(413, f"segment is too long: {exc}") from None
     except ValueError as exc:
         raise HTTPException(413, str(exc)) from None
     try:
-        entry = SESSIONS.add_segment(sid, index, upload, _options(language, beam_size, vad, words))
+        entry = await run_in_threadpool(SESSIONS.add_segment, sid, index, upload,
+                                        _options(language, beam_size, vad, words))
     except KeyError:
         raise HTTPException(404, f"unknown live session '{sid}'") from None
     except ValueError as exc:

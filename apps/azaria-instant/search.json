@@ -1,0 +1,20 @@
+{
+  "search": "search-source.v1",
+  "app": "azaria-instant",
+  "title": { "he": "ידע הלשכה", "en": "What the DGO knows" },
+  "note": "What «עזריה ברגע» gives «חיפוש» (DGO-4571): what can be done here and how (the operatives), and Obsidian's compiled vault (the context docs and the apps' briefs), one row a note. The same notes it holds in memory for itself, so both find the same things. Handed to the search by app.json's contributes (the file, and its token); the contract is apps/search/server/core.py's docstring.",
+  "sources": [
+    {
+      "id": "knowledge",
+      "title": { "he": "ידע הלשכה", "en": "What the DGO knows" },
+      "url": "http://azaria-instant:8994/api/knowledge",
+      "items": "notes",
+      "fields": { "id": "{id}", "title": "{title}", "text": "{text}", "at": "{at}" },
+      "link": { "module": "obsidian", "route": "" },
+      "audience": "admins",
+      "auth": { "bearer": "SEARCH_TOKEN_AZARIA_INSTANT" },
+      "every": 3600,
+      "note": "admins: the vault says how this DGO is built and run. A result opens Obsidian; it has no address of one note yet."
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+#: guest-link — one person's one-time way in, for some hours, with everything one account may do:  ./dgo forward-auth guest-link --as <account> [--hours 6] <name>   (--list · --revoke <id>)
+# guest-link — platform-base/forward-auth/guest.go (DGO-4591).
+#
+#   dgo forward-auth guest-link --as akadmin אליעזר            the link, for 6 hours from now
+#   dgo forward-auth guest-link --as akadmin --hours 2 אליעזר  …for 2 (up to 72)
+#   dgo forward-auth guest-link --list                         who is a guest now: id, account, end (UTC), waiting|in, name
+#   dgo forward-auth guest-link --revoke <id>                  end it now: the link, and every session it made
+#
+# The apps are told the account the guest acts as, so what a guest does there is written under that account's name; the
+# sign-in's own log names the guest. Run it on the office whose address the person opens: a link of an office that is
+# served at `.localhost` opens nowhere else.
+set -euo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # read_env_value
+run() { "${REPO_ROOT}/platform-base/forward-auth/ask.sh" "$@"; }
+usage() { sed -n '5,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,3\}//' >&2; exit 2; }
+
+AS=""; HOURS=6; NAME=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --list) run -guests; exit $? ;;
+    --revoke) [ -n "${2:-}" ] || usage; run -guest-revoke "$2"; exit $? ;;
+    --as) AS="${2:-}"; shift 2 || usage ;;
+    --hours) HOURS="${2:-}"; shift 2 || usage ;;
+    -*) usage ;;
+    *) NAME+=("$1"); shift ;;
+  esac
+done
+[ -n "${AS}" ] && [ ${#NAME[@]} -gt 0 ] && [[ "${HOURS}" =~ ^[0-9]+$ ]] || usage
+# the hour on the card is the office's: the image has no time zones, so it is told how far from UTC the office is
+tz="$(read_env_value TZ)"; z="$(TZ="${tz:-Asia/Jerusalem}" date +%z)"
+off=$(( (10#${z:1:2} * 60 + 10#${z:3:2}) * 60 )); [ "${z:0:1}" = "-" ] && off=$(( -off ))
+out="$(run -guest-link "-guest-for=${NAME[*]}" "-guest-as=${AS}" "-guest-hours=${HOURS}" "-guest-offset=${off}" 2>&1 | tr -d '\r' | tail -n 1 || true)"
+case "${out}" in
+  http*"/guest?code="*)
+    echo "[forward-auth] ${out% *}"
+    echo "[forward-auth]   for ${NAME[*]}, once, ${HOURS} hours from now, as ${AS}; to end it before: dgo forward-auth guest-link --revoke ${out##* }" ;;
+  *) echo "[forward-auth] no guest link: ${out#*-guest-link: }" >&2; exit 1 ;;
+esac

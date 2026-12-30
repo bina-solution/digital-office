@@ -42,7 +42,7 @@
 /* the office: a name, an animal, a hue — and the mark they make together */
 .field{display:grid;gap:4px;margin:8px 0}
 .field label{font-size:12.5px;color:var(--muted);font-weight:600}
-.field input[type=text]{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;max-width:420px}
+.field input[type=text],.field input[type=email],.copyrow input{padding:8px 10px;box-sizing:border-box;width:100%;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;max-width:420px}
 .picks{display:flex;flex-wrap:wrap;gap:8px}
 .pick{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;font:inherit;color:var(--ink)}
 .pick[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);font-weight:700}
@@ -62,6 +62,15 @@
 .app .st.ok{color:var(--accent-d)}
 .app .st.bad{color:var(--danger,var(--plum))}
 .count{margin-top:10px;font-size:12.5px;color:var(--muted)}
+/* the accounts (DGO-3804): who is here, the invitation just made, and the form for the next one */
+.app.who{grid-template-columns:1fr auto;align-items:center}
+.app.who .name,.app.who .sum{min-width:0;overflow-wrap:anywhere}
+.made{margin-top:10px;padding:8px 12px 12px;border-radius:10px;background:var(--accent-soft)}
+.copyrow{display:flex;gap:8px;align-items:center}
+.copyrow input{flex:1 1 auto;min-width:0;text-overflow:ellipsis}
+.invite{display:grid;grid-template-columns:1fr 1fr auto;gap:0 10px;align-items:end;margin-top:8px}
+.invite .btn{margin-bottom:8px}
+@media (max-width:560px){.invite{grid-template-columns:1fr}.app.who{grid-template-columns:1fr;gap:2px}}
 @media (max-width:420px){.wiz{padding:10px;gap:8px}.wiz-view h2{font-size:16px}.wiz-steps li{font-size:11px;padding:2px 7px}}
 /* a finger, not a pointer: every target is 44px tall (the office's phone rule, DGO-54) */
 @media (pointer:coarse){

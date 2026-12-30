@@ -31,7 +31,7 @@ At 832 and at its own 1024 BiRefNet was killed at 3 GB. The fast model smooths f
 there. Time grows with the picture's area.
 
 **A new recipe** is an entry of `RECIPES` and a branch of `graph()` in `recipes.py`, its model a line of `models.txt` with its
-sha256, and its measured time and memory here. What needs a strong card (one character in many scenes, video, music) is
+sha256, and its measured time and memory here. What needs a strong card (one character in many scenes, video) is
 listed in `WAITING` by name, with no button: the herd's one card is the Dell's 4 GiB, and «ציור» draws on it.
 
 **Closed on purpose.** ComfyUI runs `--offline` (its page may reach no other site, and its paid nodes are off) and with no

@@ -78,6 +78,18 @@ jobs:
           uname -srm; nproc; free -m | head -2; df -h / | tail -1
           docker version --format 'docker {{.Server.Version}}' 2>/dev/null || echo "docker: no daemon answers"
           python3 --version; curl --version | head -1
+          echo "--- who listens already:"; sudo ss -H -ltnp | awk '{print $4, $6}'   # 443 was held once, and no line said by whom (DGO-4831)
+
+      # A plain Debian or Ubuntu has no PyYAML, and this runner does: until 2026-12-29 the installer never brought it, the
+      # first run stopped at «PyYAML required» on a client's bare server, and this check stayed green (DGO-3804). Taken
+      # out by dpkg alone: apt would take cloud-init and netplan, which are the runner's own, with it.
+      - name: Only what a bare server has
+        run: |
+          sudo dpkg -r --force-depends python3-yaml 2>&1 | tail -1 || true
+          sudo /usr/bin/python3 -m pip uninstall -y --break-system-packages pyyaml >/dev/null 2>&1 || true
+          if /usr/bin/python3 -c 'import yaml' 2>/dev/null; then
+            echo "::warning::python3 still reads YAML here: a bare server's first run is not what this measures"
+          fi
 
       # A person types the sudo password once; a runner cannot, so the person's sudo asks for none. Everything
       # else is as on a new VPS: a fresh home, no docker group, no keys, no checkout.
@@ -139,6 +151,7 @@ jobs:
             echo "relogin=0" >> "$GITHUB_OUTPUT"; echo "install.sh brought the office up itself: no second login"; exit 0
           fi
           echo "relogin=1" >> "$GITHUB_OUTPUT"
+          echo "::warning::one command did not reach the setup link: install.sh asked for a new login (DGO-3804)"
           echo "install.sh stopped for a new login (the docker group); the person's next login runs: cd ${DIR} && ./dgo run"
           sudo -iu "${PERSON}" bash -c "cd '${DIR}' && ./dgo run" 2>&1 | stamp | tee -a install.log | cut -d' ' -f2- | hide
           rc="${PIPESTATUS[0]}"
@@ -207,6 +220,22 @@ jobs:
           bad="$(grep -E '\(unhealthy\)|Restarting|health: starting' ps.txt || true)"
           [ -z "${bad}" ] || { echo "::error::not healthy:"; echo "${bad}"; exit 1; }
 
+      # The owner's msg 4823: every new account gets its accounts in every app by itself, never by hand. A fresh office is
+      # its core (lib.sh start_from_core, DGO-3804): neither mail nor projects is on, so both are added the way its owner
+      # adds them; then a person who was only INVITED opens each, and it must know them (scripts/ci/second_person.py).
+      # One list for both: an app that is asked about and was never switched on answers 404. After the health check: its
+      # time is not the install's; 60 min, for mail's first start (and n8n's, which it brings) is in it too, beside the 30
+      # that project-pln's onboard may wait for its migrations.
+      - name: A second person, by the invitation alone
+        timeout-minutes: 60
+        env:
+          APPS: mail project-pln
+        run: |
+          set -euo pipefail
+          sudo -iu "${PERSON}" bash -c "cd '${DIR}' && ./dgo apps enable ${APPS} && ./dgo run" 2>&1 \
+            | sed -u -E 's/(code=)[0-9A-Za-z_-]+/\1…/g'
+          sudo -iu "${PERSON}" bash -c "cd '${DIR}' && python3 scripts/ci/second_person.py --apps '${APPS// /,}'"
+
       - name: The three times
         if: always() && steps.install.outputs.t0 != ''
         env:
@@ -255,6 +284,7 @@ jobs:
           echo "--- where it was: the trace's last lines"
           tail -40 status.trace
           sudo docker ps -a --format '{{.Names}}\t{{.Status}}' | sort
+          echo "--- who holds the front door's ports:"; sudo ss -H -ltnp 'sport = :80 or sport = :443'
 
   # The file the site serves is the one in the tag (v04b-006): a person who runs `curl …/install.sh | bash` runs
   # what this tag proved. On a tag a difference is red; on anything else it is said.

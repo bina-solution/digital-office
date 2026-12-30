@@ -702,6 +702,128 @@ def x_kolnoa(_m) -> list[dict]:
                   source=f"{rel}:nav") for place, title in places]
 
 
+def x_updates(_m) -> list[dict]:
+    """updates (עדכונים) — the app's own tab bar, one view per place: status, changes, history, settings.
+
+    Framed in the rail with no view here, so G78 refused the map (DGO-4636). It is not one page: a tab is a
+    link (`#changes`), `route()` reads the place back from the hash, and a place it does not know is `status`.
+
+    Read OUT OF THE PAGE, never typed here: the places are the rows of `<nav class="tabs" id="tabs">`, and the
+    router's own `TABS` has to name the same ones — a tab the router does not know opens the first place.
+    """
+    rel = "platform-base/updates/static/index.html"
+    js = "platform-base/updates/static/app.js"
+    nav = re.search(r'<nav class="tabs" id="tabs"[^>]*>(.*?)</nav>', _read(rel), re.S)
+    if not nav:
+        raise DriftError(f'{rel}: no <nav class="tabs" id="tabs"> — the app\'s own view model changed')
+    tabs = re.findall(r'<a href="#([\w-]+)" data-tab="\1"[^>]*>([^<]+)</a>', nav.group(1))
+    if len(tabs) < 2:
+        raise DriftError(f"{rel}: the tab bar parsed {len(tabs)} tab(s) — expected >=2")
+    table = re.search(r"const TABS = \[([^\]]*)\]", _read(js))
+    known = re.findall(r'"([\w-]+)"', table.group(1)) if table else []
+    if [t for t, _ in tabs] != known:
+        raise DriftError(f"{js}: TABS {known} and the tab bar {[t for t, _ in tabs]} do not name the same places")
+    return [_view("updates", tab, f"עדכונים — {title.strip()}", kind="route", url=f"/#{tab}",
+                  source=f"{rel}:tabs") for tab, title in tabs]
+
+
+# ── seven apps the HP's rail frames and the map had no view of (DGO-4761) ────
+# Each reads its places out of the app's own source, so a place that is added, renamed or dropped moves the map with it,
+# and a router that is gone is drift, never a screen photographed twice under two names.
+
+def x_calendar(_m) -> list[dict]:
+    """calendar (יומן) — the month with its days' list, one day (`/day/<date>`), and one event over it (`/event/<id>`):
+    the page's own `here()` reads both addresses and `popstate` draws them again."""
+    rel = "apps/calendar/static/app.js"
+    src = _read(rel)
+    if r"/\/day\/(" not in src or r"/\/event\/(" not in src or "addEventListener('popstate', route)" not in src:
+        raise DriftError(f"{rel}: the day's or the event's own address is gone — the router shape changed")
+    return [_view("calendar", "month", "יומן — החודש והיום", kind="route", url="/", source=f"{rel}:here"),
+            _view("calendar", "day", "יומן — יום אחר", kind="route", url="/day/{day}", source=f"{rel}:here"),
+            _view("calendar", "event", "יומן — אירוע אחד", kind="route", url="/event/{event}", source=f"{rel}:here")]
+
+
+def x_ci(_m) -> list[dict]:
+    """ci (CI/CD) — its own TABS table, one view per tab: a tab writes `#<tab>` and the page opens on the one it reads."""
+    rel = "apps/ci/static/index.html"
+    src = _read(rel)
+    if 'history.replaceState(null, "", "#" + S.tab)' not in src or "location.hash.slice(1)" not in src:
+        raise DriftError(f"{rel}: a tab no longer writes or reads its own address (`#<tab>`)")
+    table = re.search(r"const TABS = \[(\[.*?\])\];", src)
+    tabs = re.findall(r'\["([\w-]+)", "([^"]+)"\]', table.group(1)) if table else []
+    if len(tabs) < 2:
+        raise DriftError(f"{rel}: TABS parsed {len(tabs)} tab(s) — expected >=2")
+    return [_view("ci", tab, f"CI/CD — {title}", kind="route", url=f"/#{tab}", source=f"{rel}:TABS")
+            for tab, title in tabs]
+
+
+def _pressed(app: str, name: str, rel: str, attr: str) -> list[dict]:
+    """An app of two places with no address of their own: each is reached by pressing the app's own button for it
+    (`<button data-<attr>="…">`), so the map presses that button and never invents an address."""
+    rows = re.findall(r'<button data-' + attr + r'="([\w-]+)">([^<]+)</button>', _read(rel))
+    if len(rows) < 2:
+        raise DriftError(f"{rel}: {len(rows)} `data-{attr}` button(s) — expected >=2: the app's own places changed")
+    return [_view(app, k, f"{name} — {title.strip()}", kind="route", url="/",
+                  steps=[{"js": f"document.querySelector('[data-{attr}=\"{k}\"]').click()"}],
+                  source=f"{rel}:data-{attr}") for k, title in rows]
+
+
+def x_comfyui(_m) -> list[dict]:
+    """comfyui — the recipe with its result, and ComfyUI's own graph."""
+    return _pressed("comfyui", "ComfyUI", "apps/comfyui/static/index.html", "view")
+
+
+def x_music(_m) -> list[dict]:
+    """music (מוזיקה) — a new piece, and the pieces made here (a phone shows one at a time, a wide screen both)."""
+    return _pressed("music", "מוזיקה", "apps/music/static/index.html", "tab")
+
+
+def x_design(_m) -> list[dict]:
+    """design (עיצוב) — the shelf of projects, one project's canvas (`/<project>`) and one screen on it
+    (`/<project>/<screen>/<profile>`), as its own `route()` reads them."""
+    rel = "apps/design/static/app.js"
+    src = _read(rel)
+    if 'pid: parts[0] || ""' not in src or 'parts[1] + "/" + parts[2]' not in src or 'addEventListener("popstate", show)' not in src:
+        raise DriftError(f"{rel}: the project's or the screen's own address is gone — the router shape changed")
+    return [_view("design", "shelf", "עיצוב — כל הפרויקטים", kind="route", url="/", source=f"{rel}:route"),
+            _view("design", "project", "עיצוב — פרויקט אחד", kind="route", url="/{project}", source=f"{rel}:route"),
+            _view("design", "screen", "עיצוב — מסך אחד", kind="route", url="/{project}/{frame}", source=f"{rel}:route")]
+
+
+def x_qa(_m) -> list[dict]:
+    """qa (אבטחת איכות) — its bar's three places, and one app, one check, one screen: what its own `here()` reads."""
+    rel = "apps/qa/static/app.js"
+    src = _read(rel)
+    if "['app', 'check', 'screen'].includes(k)" not in src or "addEventListener('popstate'" not in src:
+        raise DriftError(f"{rel}: the app's, the check's or the screen's own address is gone — the router shape changed")
+    places = re.findall(r"\['([\w-]+)', '([\w-]*)', L\('([^']+)', '[^']+'\), '[\w-]+'\]", src)
+    if len(places) < 2:
+        raise DriftError(f"{rel}: the bar parsed {len(places)} place(s) — expected >=2")
+    return [_view("qa", k, f"אבטחת איכות — {title}", kind="route", url=f"/{to}", source=f"{rel}:nav")
+            for k, to, title in places] + [
+        _view("qa", "app", "אבטחת איכות — יישום אחד", kind="route", url="/app/{app}", source=f"{rel}:here"),
+        _view("qa", "check", "אבטחת איכות — בדיקה אחת", kind="route", url="/check/{check}", source=f"{rel}:here"),
+        _view("qa", "screen", "אבטחת איכות — מסך אחד", kind="route", url="/screen/{screen}", source=f"{rel}:here")]
+
+
+def x_zooz(_m) -> "list[dict] | None":
+    """zooz (מטבע זוז) — its own TABS: the wallet at the bare address, the others at `/tab/<tab>`. «ניהול» is there only on
+    the DGO that keeps the coin and opens the wallet on every other, so it is not counted: it would be one screen twice.
+    None where the app is not in the checkout: the public copy holds it back (exclude.txt § 21b), as siach-demo's."""
+    if not (ROOT / "apps/zooz/app.json").exists():
+        return None
+    rel = "apps/zooz/static/app.js"
+    src = _read(rel)
+    if r"/\/tab\/([a-z]+)$/" not in src or "addEventListener('popstate'" not in src:
+        raise DriftError(f"{rel}: a tab's own address (`/tab/<tab>`) is gone — the router shape changed")
+    table = re.search(r"const TABS = \(\) => \[(\[.*?\])\]\n", src)
+    tabs = re.findall(r"\['([\w-]+)', L\('([^']+)', '[^']+'\)\]", table.group(1)) if table else []
+    if len(tabs) < 2 or tabs[0][0] != "wallet":
+        raise DriftError(f"{rel}: TABS parsed {[t for t, _ in tabs]} — expected the wallet first and one more at least")
+    return [_view("zooz", tab, f"מטבע זוז — {title}", kind="route", url="/" if tab == "wallet" else f"/tab/{tab}",
+                  source=f"{rel}:TABS") for tab, title in tabs]
+
+
 def x_single_view(man) -> list[dict]:
     out = []
     probes = {
@@ -728,6 +850,12 @@ def x_single_view(man) -> list[dict]:
         "android-emulator": "apps/android-emulator/server/screen/index.html",
         # [2026-12-18] «הטלפון» (DGO-3686): one page, no router — the device, its screen, a message, the log
         "phone": "apps/phone/static/app.js",
+        # [2026-12-29] «קול» (DGO-4636): one page — a text, a voice, the sound; `?voice=<id>` is data, never a screen
+        "voice": "apps/voice/static/app.js",
+        # [2026-12-29] «ראייה» and «קלוד קוד» (DGO-4761): one page each — a file with what was read in it; the account
+        # Claude Code is signed in to, its state and a try
+        "vision": "apps/vision/static/app.js",
+        "claude-code": "apps/claude-code/static/app.js",
         # [2026-11-14] Azaria's own screen (EXU-64): one list, one conversation (`?s=` is data).
         "bina": "apps/azaria/web/app.js",
         # [2026-12-12] the local models (DGO-3266): one page — the models held, which are loaded, the memory in use;
@@ -1461,6 +1589,16 @@ EXTRACTORS = [
     ("product", x_product),
     ("data-management", x_data_management),
     ("kolnoa", x_kolnoa),
+    # [2026-12-29] «עדכונים», framed with no view: G78 refused the map (DGO-4636)
+    ("updates", x_updates),
+    # [2026-12-29] framed on the HP with no view, all seven at once (DGO-4761)
+    ("calendar", x_calendar),
+    ("ci", x_ci),
+    ("comfyui", x_comfyui),
+    ("design", x_design),
+    ("music", x_music),
+    ("qa", x_qa),
+    ("zooz", x_zooz),
     ("single-view apps", x_single_view),
     ("notifications", x_notifications),
     ("accounts", x_accounts),

@@ -272,6 +272,22 @@ class Running(unittest.TestCase):
         self.assertEqual(tried, ["local_a", "local_b", "local_c", "local_a"])
         self.assertEqual(got, {"changed": ["title of local_c", "title of local_a"], "same": 0, "failed": ["title of local_b"]})
 
+    def test_a_switch_the_app_asks_about_keeps_the_model_and_not_the_level(self):
+        door, tried = Door(row("local_a", "medium", "claude-opus-4-8"), row("local_b", "xhigh", "claude-opus-4-8")), []
+
+        def asks(method, path, body=None):
+            if method == "POST":
+                tried.append((path.split("/")[3], body))
+                if "model" in body:
+                    raise type("Refused", (ConnectionError,), {"answer": {"code": "not-sent", "error": "nothing was changed: "
+                        "the model Opus 5.5 could not be set (the app asked «Switch model?» — cancelled by its own «Cancel»)"}})("502 {")
+            return door(method, path, body)
+        got = route.apply_running(asks, {"model": OPUS, "effort": "xhigh"})
+        both = {"model": OPUS, "effort": "xhigh"}
+        self.assertEqual(tried, [("local_a", both), ("local_b", both), ("local_a", {"effort": "xhigh"})])
+        self.assertEqual(got, {"changed": ["title of local_a"], "same": 0,
+                               "failed": ["title of local_a (claude-opus-4-8)", "title of local_b (claude-opus-4-8)"]})
+
     def test_a_list_that_did_not_come_is_never_said_as_none_running(self):
         with self.assertRaises(ConnectionError):
             route.apply_running(lambda *a: {"sessions": [{"id": "sess-1", "running": True}], "partial": True}, {"effort": "max"})

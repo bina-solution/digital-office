@@ -9,6 +9,7 @@
     GET   /api/projects/<p>/page?key=                   a screen's page AS TEXT: it is drawn in a frame that runs no script
     GET   /api/projects/<p>/find?key=&q=                parts of a page by words, .class or #id, each with its path
     GET   /f/<asset> · /f/thumb/<p>/<screen>/<profile>  the files the pages need; the pictures
+    GET   /.well-known/world.json                       its floor in Sky City, a museum of the screens (museum.py)
     POST  /api/projects/<p>/changes                     {key, sel, kind, prop, to, …}: one change
     POST  /api/projects/<p>/turn                        {ids, state: open|undone|done}
     POST  /api/projects/<p>/copy                        {of, name}: another version of a screen
@@ -31,6 +32,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import socket
 import sys
 import traceback
 import urllib.parse
@@ -38,6 +40,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import agent
 import core
+import museum
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for p in ("/opt/dgo", os.path.join(HERE, "..", "..", "..", "platform-base", "forward-auth"), os.path.join(HERE, "..", "..", "..", "platform-base", "connections")):
@@ -92,6 +95,18 @@ def viewer_of(h):
     lines = h.headers.get_all("Cookie") or []
     person = SIGNIN.person(lines) if SIGNIN.session_cookie(lines) else None
     return (Viewer(person[0], person[1]), "") if person else (None, "")
+
+
+def from_world(ip: str) -> bool:
+    """Is it Sky City of this very DGO? Known as the link's door is (signin.Link): by its container's own address, which nobody can
+    write in a header. From another DGO of the herd it comes through that door, signed. It is given the floor and its pictures, and
+    shows them to managers only, as here."""
+    name = os.environ.get("DEPLOYMENT_NAME")
+    try:
+        got = {str(i[4][0]) for i in socket.getaddrinfo(f"skycity-{name}", None, socket.AF_INET, proto=socket.IPPROTO_TCP)} if name else set()
+    except (OSError, ValueError):
+        return False
+    return got == {ip.removeprefix("::ffff:")}            # two addresses are two containers of one name: neither is it
 
 
 STORE: core.Store | None = None
@@ -170,15 +185,19 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/static/") and reads:
             return self._static(path[len("/static/"):])
         parts = [urllib.parse.unquote(x) for x in path.split("/")[1:]]
-        if parts[0] not in ("api", "f"):
+        if parts[0] not in ("api", "f") and path != museum.WELL_KNOWN:
             return self._static("index.html") if reads else self._json(405, {"ok": False, "detail": "method not allowed"})
         viewer, why = viewer_of(self)
+        if viewer is None and reads and (path == museum.WELL_KNOWN or parts[:2] == ["f", "thumb"]) and from_world(self.client_address[0]):
+            viewer = Viewer("סקיי סיטי", admin=True)       # this one request, which only reads
         if viewer is None:
             return self._json(401, {"ok": False, "detail": why or NO_SESSION["he"], "detail_en": NO_SESSION["en"]})
         if not viewer.admin:
             return self._json(403, {"ok": False, "detail": NOT_ADMIN["he"], "detail_en": NOT_ADMIN["en"]})
         if parts[0] == "f" and reads and len(parts) > 1:
             return self._file(parts)
+        if path == museum.WELL_KNOWN and reads:
+            return self._json(200, museum.world(STORE))
         if parts[:2] == ["api", "asked"] and reads and len(parts) == 3:
             return self._ok("asked", AZARIA.said(parts[2]))
         if parts[:2] != ["api", "projects"]:

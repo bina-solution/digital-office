@@ -32,7 +32,11 @@ WHAT IT CHECKS, statically:
     installs by it (or by that same literal), never unpinned — and the compose file beside it hands
     the build `${DGO_COMPOSE_VERSION:-<that version>}`;
   * a Dockerfile that COPIES the plugin out of an image stage names the exact docker CLI release
-    debian-install.sh installs (`docker:28-cli` is a moving tag).
+    debian-install.sh installs (`docker:28-cli` is a moving tag);
+  * an image that carries compose carries buildx too, unless `NO_BUILDER` names it with its reason: compose 2 carries a
+    builder of its own, compose 5 hands every build to buildx, and with none it falls to the classic builder, which
+    refuses `additional_contexts` — such an app could not be started from the apps screen (DGO-4573, hp-laptop, 5.3.1).
+    An image takes the host's compose, so which of the two it will carry is not known here.
 A running office is asked by `scripts/config-by-caller.sh`, which compares what every caller compiles.
 """
 import pathlib
@@ -51,6 +55,11 @@ INSTALLERS = (
 ENGINE = ("debian-install.sh", r"^DOCKER_VER=(?:[0-9]+:)?([0-9.]+)\s*$")
 SKIP = ("node_modules", "attic", "legacy", "digital-office", ".generated", "ci-artifacts")
 ARG = "COMPOSE_VERSION"
+#: images that carry compose and need no builder beside it
+NO_BUILDER = {"platform-base/data-management/Dockerfile": "asks `dc config` where the data is, for a backup",
+              "apps/qa/Dockerfile": "asks compose what it refuses, for the compiler's own test",
+              "apps/ci-runner/Dockerfile.agent": "carries Ubuntu 24.04's own compose 2, whichever the host runs (built "
+                                                 "without buildx on the Dell, 2026-12-29)"}
 
 
 def named(text, pattern):
@@ -86,6 +95,14 @@ def dockerfile(text, pin, engine):
     return installs, problems
 
 
+def builds(text):
+    """(carries compose?, carries buildx?) — an instruction's own words, never a comment's."""
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    code = re.sub(r"\\\r?\n", " ", code)
+    return (re.search(r"\bdocker-compose-(?:plugin|v2)\b|cli-plugins/docker-compose\b", code) is not None,
+            re.search(r"\bdocker-buildx(?:-plugin)?(?=[=\s\"']|$)|^COPY\s.*cli-plugins/docker-buildx\b", code, re.M) is not None)
+
+
 def hands_it(compose_text, pin):
     """Does this compose file hand its build the host's compose version (default: the pin)?"""
     return re.search(r"^\s*%s:\s*\$\{DGO_COMPOSE_VERSION:-%s\}\s*$" % (ARG, re.escape(pin)), compose_text, re.M) is not None
@@ -116,12 +133,19 @@ def check(repo=REPO):
     if not exports_it(lib.read_text(encoding="utf-8") if lib.is_file() else ""):
         problems.append("scripts/lib.sh: exports no DGO_COMPOSE_VERSION — the compose files hand their builds a name "
                         "nobody sets, so every image keeps the default")
-    built = 0
+    built, carriers = 0, set()
     for path in sorted(repo.rglob("Dockerfile*")):
         if any(part in SKIP for part in path.relative_to(repo).parts) or not path.is_file():
             continue
         rel = path.relative_to(repo).as_posix()
-        installs, found = dockerfile(path.read_text(encoding="utf-8", errors="replace"), pin, engine)
+        text = path.read_text(encoding="utf-8", errors="replace")
+        composes, buildx = builds(text)
+        if composes:
+            carriers.add(rel)
+            if not buildx and rel not in NO_BUILDER:
+                problems.append(f"{rel}: carries compose and no buildx — with compose 5 the classic builder refuses "
+                                f"`additional_contexts`, so an `up` from it fails on such an app; copy docker-buildx beside it, or name it in NO_BUILDER with its reason")
+        installs, found = dockerfile(text, pin, engine)
         problems += [f"{rel}: {p}" for p in found]
         if installs:
             built += 1
@@ -130,6 +154,8 @@ def check(repo=REPO):
                 problems.append(f"{rel}: the compose file beside it does not hand the build "
                                 f"`{ARG}: ${{DGO_COMPOSE_VERSION:-{pin}}}` — the image would keep the default "
                                 f"on a host that runs another compose")
+    for rel in sorted(r for r in set(NO_BUILDER) - carriers if (repo / r).is_file()):      # an exported tree may lack an app
+        problems.append(f"{rel}: named in NO_BUILDER and carries no compose — take the line out")
     return problems, pin, built
 
 
@@ -160,6 +186,17 @@ def selftest():
                        ("another default than the installers'", other), ("a moving CLI image", moving)):
         if not dockerfile(text, "2.40.3", "28.5.2")[1]:
             bad.append(f"{name} must be a finding, got {dockerfile(text, '2.40.3', '28.5.2')}")
+    both = "COPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/libexec/docker/cli-plugins/docker-buildx\n"
+    for name, text, want in (("compose with no builder", follows, (True, False)), ("the copied plugin alone", exact, (True, False)),
+                             ("both, copied", exact + both, (True, True)),
+                             ("both, from the packages", follows.replace('"docker-compose', 'docker-buildx-plugin "docker-compose'), (True, True)),
+                             ("a builder that is only spoken of", exact + "# docker-buildx-plugin is not here\n", (True, False)),
+                             ("Ubuntu's own packages", "RUN apt-get install -y docker.io docker-compose-v2 tini\n", (True, False)),
+                             ("Ubuntu's own packages, with the builder", "RUN apt-get install -y docker.io docker-compose-v2 docker-buildx tini\n", (True, True)),
+                             ("a copy on two lines", exact + both.replace(" /usr/libexec", " \\\n  /usr/libexec"), (True, True)),
+                             ("a comment that names compose", said, (False, False))):
+        if builds(text) != want:
+            bad.append(f"{name} must read as {want}, got {builds(text)}")
     if not hands_it("      args:\n        COMPOSE_VERSION: ${DGO_COMPOSE_VERSION:-2.40.3}\n", "2.40.3") \
             or hands_it("      args:\n        COMPOSE_VERSION: 2.40.3\n", "2.40.3"):
         bad.append("a compose file hands the build the HOST's version, with the pin as the default — a literal is not that")
@@ -186,7 +223,7 @@ def main():
             print("  " + p)
         return 1
     print(f"G74 PASS — the installers install one compose ({pin}), and the {built} image(s) that install it "
-          f"are built with the host's.")
+          f"are built with the host's; whoever brings an app up has the builder for it.")
     return 0
 
 

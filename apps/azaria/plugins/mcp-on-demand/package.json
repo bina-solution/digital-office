@@ -1,0 +1,16 @@
+{
+  "name": "@bina/dsh-mcp-on-demand",
+  "description": "MCP servers that run only while a conversation uses them, behind one tool whose words never change (DGO-4610). Loaded by its path in the image (cordis.patch.yml), not installed.",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "AGPL-3.0-or-later"
+}

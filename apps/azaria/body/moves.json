@@ -1,0 +1,33 @@
+{
+  "about": "Azaria's body language (DGO-4562): what each movement says, for the teacher that labels and for the screen that names it. `beat`: how many ms of the movement's own script are one heartbeat.",
+  "roles": {
+    "u": "what a person writes to him",
+    "w": "a step he is doing now, one short line of his work log",
+    "a": "what he himself says in his answer"
+  },
+  "moves": [
+    { "id": "clock", "he": "מסתכל בשעון", "en": "looks at his watch", "when": "the hour, the date, a calendar, a reminder, an alarm, how long something takes, a deadline, being late" },
+    { "id": "look", "he": "מחפש באופק", "en": "shades his eyes and looks", "when": "searching: where is, find me, look up on the web, search files or mail, a place, directions, the weather" },
+    { "id": "hello", "he": "שלום", "en": "waves hello", "when": "a greeting, a conversation opening, hi, what's up, introducing oneself" },
+    { "id": "thanks", "he": "תודה", "en": "bows", "when": "thanks, a compliment, appreciation; he says thank you or you're welcome" },
+    { "id": "sorry", "he": "סליחה", "en": "lowers his head", "when": "a complaint, something is broken or failed again, disappointment or anger at him; an error in a step; he admits a mistake" },
+    { "id": "onit", "he": "על זה", "en": "sets off", "when": "a clear order to do a thing: build, send, fix, write, open, change, call; he says he is on it" },
+    { "id": "think", "he": "חושב", "en": "hand on chin", "when": "a question that needs thought: why, how does it work, compare, what do you recommend, plan, calculate, analyse" },
+    { "id": "scratch", "he": "מגרד בראש", "en": "scratches his head", "when": "something confusing, strange, contradictory or unclear: I don't understand, that makes no sense, a riddle, gibberish" },
+    { "id": "show", "he": "מציג", "en": "presents", "when": "show me, display, send me the file or picture; he presents a result, a link, a list, a table" },
+    { "id": "done", "he": "בוצע", "en": "jumps, arms up", "when": "success: it works, finished, approved, sent, passed; good news" },
+    { "id": "ask", "he": "שואל", "en": "opens his palms", "when": "he needs one detail only the person knows: which one, to whom, how many; or the person asks him to choose or to guess" },
+    { "id": "wait", "he": "מחכה לך", "en": "hands on hips", "when": "the ball is with the person: waiting for approval, a sign-in, a code, a payment, an answer; or the person says wait, hold on, not now" },
+    { "id": "guard", "he": "עוצר", "en": "raises a hand: stop", "when": "danger: delete, wipe, format, restart production, a password or a secret, moving money, stop immediately, cancel everything" },
+    { "id": "tap", "he": "רגל מתופפת", "en": "taps his foot", "when": "impatience: come on, well?, still not?, how much longer, why is it so slow, hurry up" },
+    { "id": "pace", "he": "הלוך וחזור", "en": "paces to and fro", "when": "a long process that is running: building, installing, uploading, downloading, a test run, 40 percent; worry before a result" },
+    { "id": "listen", "he": "מקשיב", "en": "leans in, hand to ear", "when": "a person tells something personal, a story, sadness, a worry, wants to talk; a recording, a transcript, a voice message, a phone call" },
+    { "id": "rest", "he": "שבת", "en": "sits down", "when": "good night, Shabbat, a holiday, a break, goodbye, that's all for today" },
+    { "id": "meditate", "he": "מדיטציה", "en": "meditates", "when": "calm, breathing, stress, relax, patience, quiet" },
+    { "id": "yoga", "he": "עץ", "en": "stands on one leg", "when": "balance, health, body, food and diet, a doctor, sleep, a habit" },
+    { "id": "stretch", "he": "מתיחה", "en": "stretches", "when": "good morning, starting the day, coffee, tired, a long day of work, waking up, back to work" },
+    { "id": "jacks", "he": "קפיצות פישוק", "en": "jumping jacks", "when": "sport, a workout, energy, let's go, a celebration, a win, a birthday, excitement" },
+    { "id": "wave", "he": "גל בידיים", "en": "an arm wave", "when": "music, a song, dancing, a party, a joke, laughter, fun, play" },
+    { "id": "none", "he": "מחכה לאוטובוס", "en": "just stands", "when": "nothing to express: ok, yes, a bare name or number, a dry neutral remark" }
+  ]
+}

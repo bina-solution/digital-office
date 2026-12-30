@@ -132,3 +132,20 @@ def test_whitespace_in_a_name_is_one_space_and_blanks_are_not_values(office):
     assert (changed, errs) == (True, [])
     assert rc.office_block() == {"name": "הלשכה בחיפה", "terms_version": "1",
                                  "terms_accepted_at": "2026-10-09T18:00:00Z"}
+
+
+def test_the_chosen_colour_reaches_the_registry_at_once_and_nothing_else_does(office, monkeypatch):
+    """A colour chosen in Settings stayed in this office: the linked ones read the registry (DGO-3956)."""
+    import json
+    mark = office.parent / ".generated" / "registry" / "office.mark.json"
+    assert rc.set_office({"name": "הלשכה בחיפה", "hue": "lime", "animal": "deer"}) == (True, [])
+    assert json.loads(mark.read_text(encoding="utf-8")) == {"animal": "deer", "hue": "lime"}
+    assert rc.set_office({"hue": "olive"}) == (True, [])
+    assert json.loads(mark.read_text(encoding="utf-8")) == {"animal": "deer", "hue": "olive"}
+    assert rc.set_office({"hue": "#ff0000"})[0] is False
+    assert json.loads(mark.read_text(encoding="utf-8"))["hue"] == "olive"
+
+
+def test_an_office_that_chose_nothing_has_an_empty_mark(office):
+    rc.write_office_mark()
+    assert (office.parent / ".generated" / "registry" / "office.mark.json").read_text(encoding="utf-8") == "{}\n"

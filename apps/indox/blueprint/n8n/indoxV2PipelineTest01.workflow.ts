@@ -258,7 +258,7 @@ export class IndoxV2FullPipelineE2eTestWorkflow {
 const m={cov:"\\"ID\\" LIKE 'plc_%'",bare:"\\"ID\\" LIKE 'plb_%' OR \\"LINKED_BS\\" LIKE 'plb_%'",batch:"\\"ID\\" LIKE 'plx_%' OR \\"LINKED_BS\\" LIKE 'plx_%'"};
 return m[l] || "\\"ID\\" LIKE 'plb\\\\_%' OR \\"ID\\" LIKE 'plc\\\\_%' OR \\"ID\\" LIKE 'plx\\\\_%' OR \\"LINKED_BS\\" LIKE 'plx\\\\_%' OR \\"LINKED_BS\\" LIKE 'plb\\\\_%'"; })() }};
 {{ (() => { try { const l=($('Lane Webhook').first().json.body||{}).lane||'all'; if (l!=='all') return ''; } catch(e) {}
-return \`DELETE FROM indox_test.companies WHERE "instance" = 'incoming-documents-main' AND "שם חברה" LIKE 'PL Co %' AND "מזהה 1" NOT IN ('500000039','511234567','500000286','500000294');\`; })() }}`,
+return \`DELETE FROM indox_test.companies WHERE "instance" = 'incoming-documents-main' AND "שם חברה" LIKE 'PL Co %' AND "מזהה 1" NOT IN ('500000039','511234567','500000294','500000302');\`; })() }}`,
     };
 
     @node({

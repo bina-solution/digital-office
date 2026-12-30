@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import glob
 import json
 import os
 import platform
@@ -201,6 +202,23 @@ def _mem_info() -> dict[str, Any]:
     }
 
 
+def _gpu_info(sys_drm: str = "/sys/class/drm") -> dict[str, Any] | None:
+    """The graphics card that has a memory of its own: how much, and how much of it is taken (the kernel's own counters, amdgpu).
+    None where there is none, and where the kernel does not say: a processor's built-in graphics works in the computer's own
+    memory, which is counted already."""
+    best = None
+    for card in glob.glob(f"{sys_drm}/card[0-9]*/device/mem_info_vram_total"):
+        here = Path(card).parent
+        try:
+            total, used = int(_read_text(Path(card)) or 0), int(_read_text(here / "mem_info_vram_used") or 0)
+            busy = _read_text(here / "gpu_busy_percent").strip()
+        except ValueError:
+            continue
+        if total > 0 and (best is None or total > best["total"]):
+            best = {"total": total, "used": min(used, total), "percent": round(min(used, total) / total * 100, 1), "busy": float(busy) if busy.isdigit() else None}
+    return best
+
+
 # ── the disk, watched where it is MEASURED (DGO-70) ───────────────────────────────────────────────
 # This service already samples the machine's root every REFRESH_INTERVAL_S (10 s), so the "a filling
 # disk is said within a minute" half of the item costs one comparison here — and a watcher that reads
@@ -214,7 +232,20 @@ def _mem_info() -> dict[str, Any]:
 DISK_WARN_PCT = float(os.environ.get("MACHINE_DISK_WARN_PCT", "80"))
 DISK_ERROR_PCT = float(os.environ.get("MACHINE_DISK_ERROR_PCT", "92"))
 NOTIFY_URL = (os.environ.get("MACHINE_NOTIFY_URL") or "http://notifications:8977/api/notifications").rstrip("/")
-_disk_alarm_state: dict[str, Any] = {"over": False}
+# A DISK THAT KEEPS FILLING IS SAID AGAIN (DGO-4812). The HP's C: is over the 80 % at its best (51 GB free of 511 is
+# 90 %), so its notice opened once and nothing after that was a transition: on 2026-12-30 C: went to 0 and Windows took
+# the VM's disk away with no second word. While the notice is open it is said again each time the free space falls under
+# the next of these; a step is said again only after the free space was half again above it, so a disk that hovers
+# around one does not repeat itself.
+DISK_STEPS_GB = (20, 10, 5, 2)
+DISK_NOTICES = ("machine-disk", *(f"machine-disk-{n}" for n in range(1, len(DISK_STEPS_GB) + 1)))
+_disk_alarm_state: dict[str, Any] = {"over": False, "step": 0}
+
+
+def disk_step(free: float) -> int:
+    """How many of DISK_STEPS_GB this much free space is under."""
+    return sum(free < gb * (1 << 30) for gb in DISK_STEPS_GB)
+
 
 # ── a notice is written in both languages (DGO-3678) ───────────────────────────────────────────────────────────────
 # Each alarm was written in the office's language of the moment (`_t`) and in it alone. On EXW, a notice written while
@@ -328,7 +359,8 @@ def _notify(method: str, url: str, body: dict | None = None) -> bool:
 
 
 def disk_watch() -> None:
-    """One tick of the watch: say it when it starts, close it when it ends, nothing in between."""
+    """One tick of the watch: say it when it starts, again when it is under the next of DISK_STEPS_GB, close it when it
+    ends."""
     try:
         usage = _disk_usage(HOST_ROOT)
     except Exception:                       # noqa: BLE001 — an unreadable root is not a disk alarm
@@ -351,18 +383,149 @@ def disk_watch() -> None:
     elif held_c and alarm is None:
         return
     over = alarm is not None
-    if over and not _disk_alarm_state["over"]:
-        _notify("POST", NOTIFY_URL, _notice_of(alarm))
-    elif not over and _disk_alarm_state["over"]:
+    free = host["c_free"] if said_c else usage["free"]
+    was = _disk_alarm_state.get("step", 0) if _disk_alarm_state["over"] else 0
+    # C:'s notice held open with no fresh fact: the VM's own disk says nothing about how far C: is, so the step stays
+    step = was if held_c else disk_step(free) if over else 0
+    if over and (not _disk_alarm_state["over"] or step > was):
+        # a step under an open notice has an id of its own: the phones ring a notice they know only once in four hours
+        # (push.PUSH_REPEAT_MIN), and C: can fall from 20 GB to 0 in less. The new one ends the ones before it
+        said = f"machine-disk-{step}" if _disk_alarm_state["over"] else "machine-disk"
+        if not _notify("POST", NOTIFY_URL, {**_notice_of(alarm), "source_id": said,
+                                            "resolves": [i for i in DISK_NOTICES if i != said]}):
+            return                          # nobody was told: the next tick says it (as the memory watch does)
+    _disk_alarm_state["step"] = max(step, min(was, disk_step(free / 1.5))) if over and not held_c else step
+    if not over and _disk_alarm_state["over"]:
         # A RECOVERY CLOSES ITS OWN NOTICE, the way every watcher here does it: read the open ones
         # and mark this one — there is no "close by source" door, and inventing one for this call
         # would be a second way to do what the notice list already does.
         listing = _get_json(NOTIFY_URL + "?limit=60") or {}
         for row in (listing.get("notifications") or []):
-            if row.get("source_id") == "machine-disk" and not row.get("is_read"):
+            if row.get("source_id") in DISK_NOTICES and not row.get("is_read"):
                 _notify("POST", f"{NOTIFY_URL}/{row.get('id')}/read")
     _disk_alarm_state["over"] = over
     _disk_alarm_state["c"] = over and (said_c or held_c)
+
+
+# ── a disk the kernel gave up writing to (DGO-4824) ───────────────────────────────────────────────
+# On 2026-12-30 at 12:01 two writes to the Dell's second drive were never answered. The kernel locked its filesystem
+# to read-only, and nothing said so: it was found because a build failed. The kernel tells it to anybody who asks,
+# this container among them, but not in one way: in the filesystem's own options the word is `emergency_ro` (6.15 and
+# on) or `ro` (old kernels; a disk mounted read-only on purpose says it too, with no error counted), and the kernels
+# between them go on saying `rw`. What all of them keep is the count of errors in /sys/fs/ext4, with the time of the
+# last one. So a disk is said when it is locked, and also when an error was counted on it since the computer started.
+# Said once for each disk, and ended once the disk is written again. What mends it is a restart of the computer, which
+# this container does not outlive, so what was said is kept in a file; the end is a notice of its own
+# (`meta.state: resolved`), because an office with no board (apps/notify-relay) has no list to read. ext2/3/4 only:
+# xfs and btrfs keep no such count. A machine whose only disk is the locked one cannot keep a notice at all.
+FAULTS_FILE = "disk-faults.json"
+_fault_state: dict[str, Any] = {"said": None}       # {mount: {locked, boot}}, as in the file
+#: `ro` or `emergency_ro` among the filesystem's own options, the last word of its line (`errors=remount-ro` is neither).
+_RO = re.compile(r" - ext[234] \S+ (?:\S+,)?(emergency_)?ro(?:,\S+)?$")
+
+
+@_in_both
+def fault_alarm(mount: str, errors: int, locked: bool) -> dict[str, Any]:
+    """The sentence a faulty disk deserves. Pure, like disk_alarm."""
+    count = _t(f"נספרו בו {errors} שגיאות.", f"{errors} errors were counted on it.") if errors > 1 else \
+        _t("נספרה בו שגיאה.", "An error was counted on it.") if errors else ""
+    first = _t("קודם להעתיק ממנו את מה שאין לו עותק. אחר כך לבדוק את הכונן ולתקן את מערכת הקבצים (fsck).",
+               "First copy off it what has no copy. Then check the drive and repair the filesystem (fsck).")
+    if locked:
+        title = _t(f"הדיסק {mount} ננעל לקריאה בלבד", f"The disk {mount} locked itself to read-only")
+        what = _t("הקבצים שעליו עדיין נקראים, וכל כתיבה אליו נכשלת.", "Its files can still be read; every write to it fails.")
+    else:
+        title = _t(f"שגיאות בדיסק {mount}", f"Errors on the disk {mount}")
+        what = _t("ייתכן שהמערכת גם נעלה אותו לקריאה בלבד.", "The system may have locked it to read-only as well.")
+    return {"id": f"machine-fault-{mount}", "level": "error", "title": title,
+            "body": " ".join(part for part in (count, what, first) if part)}
+
+
+@_in_both
+def fault_over(mount: str) -> dict[str, Any]:
+    return {"id": f"machine-fault-{mount}", "level": "info",
+            "title": _t(f"הדיסק {mount} נכתב שוב", f"The disk {mount} is written again"),
+            "body": _t("אין בו שגיאות מאז שהמחשב הופעל.", "No error was counted on it since the computer started.")}
+
+
+def _ext_errors() -> dict[str, tuple[int, float]]:
+    """{block device: (errors counted since its last fsck, when the last one was)}, of those that have any."""
+    out: dict[str, tuple[int, float]] = {}
+    for path in glob.glob("/sys/fs/ext4/*/errors_count"):
+        try:
+            count = int(Path(path).read_text())
+            if count:
+                out[Path(path).parent.name] = (count, float(Path(path).with_name("last_error_time").read_text()))
+        except (OSError, ValueError):       # unmounted between the list and the read
+            continue
+    return out
+
+
+def _disk_faults(text: str | None = None, errs: dict[str, tuple[int, float]] | None = None,
+                 booted: float | None = None) -> dict[str, tuple[int, bool]]:
+    """{mount: (errors counted, locked for sure)} of the disks the kernel gave up on, or counted an error on since the
+    computer started."""
+    errs = _ext_errors() if errs is None else errs
+    text = Path("/proc/self/mountinfo").read_text(errors="replace") if text is None else text
+    ro = {line.split()[2]: m for line in text.splitlines() if (m := _RO.search(line))}
+    if not ro and not errs:                 # every tick of a sound machine ends here
+        return {}
+    booted = time.time() - float(Path("/proc/uptime").read_text().split()[0]) if booted is None else booted
+    out: dict[str, tuple[int, bool]] = {}
+    for d in storage_index.find_disks(storage_index.parse_mountinfo(text), str(HOST_ROOT))[0]:
+        if not d["fstype"].startswith("ext"):
+            continue
+        try:
+            name = os.path.basename(os.readlink(f"/sys/dev/block/{d['majmin']}"))    # /dev/mapper/x is dm-0 there
+        except OSError:                     # a drive that fell off its bus is no longer listed
+            name = os.path.basename(d["source"])
+        count, last = errs.get(name, (0, 0.0))
+        word = ro.get(d["majmin"])
+        locked = bool(word and (word.group(1) or count))
+        if locked or (count and last >= booted):
+            out[d["host_mount"]] = (count, locked)
+    return out
+
+
+def _mounted(mount: str) -> bool:
+    return os.path.ismount(f"{HOST_ROOT}{mount}")
+
+
+def _boot_id() -> str:
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def fault_watch(faults: dict[str, tuple[int, bool]] | None = None, mounted=_mounted) -> None:
+    """One tick: say each faulty disk once, and again if it only had errors and is locked now; end it once the disk is
+    written again. A disk that is not there at all (the restart could not repair it) is not mended: its notice stays.
+    So does one said for its errors alone, until the computer starts again: «since it started» is read off the wall
+    clock, and a clock that jumps forward would end it by itself."""
+    st = _fault_state
+    try:
+        faults = _disk_faults() if faults is None else faults
+        boot = _boot_id()
+    except (OSError, ValueError):           # nothing could be read: nothing is known, and nothing is ended
+        return
+    if st["said"] is None:
+        st["said"] = (_power_read(FAULTS_FILE) or {}).get("said") or {}
+    was, said = st["said"], dict(st["said"])
+    for mount, (count, locked) in faults.items():
+        before = was.get(mount)
+        if (before and (before["locked"] or not locked)) \
+                or _notify("POST", NOTIFY_URL, _notice_of(fault_alarm(mount, count, locked))):
+            said[mount] = {"locked": locked, "boot": boot}      # a post that failed is not said: the next tick tries
+    for mount, before in was.items():
+        if mount not in faults and (before["locked"] or before["boot"] != boot) and mounted(mount) \
+                and _notify("POST", NOTIFY_URL, {**_notice_of(fault_over(mount)), "meta": {"state": "resolved"}}):
+            said.pop(mount)
+    if said != was:
+        st["said"] = said
+        try:
+            tmp = POWER_DIR / f".{FAULTS_FILE}.tmp"
+            tmp.write_text(json.dumps({"said": said}, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(POWER_DIR / FAULTS_FILE)
+        except OSError as e:                # this container still knows; the next one says it again, or cannot end it
+            print(f"[machine] {FAULTS_FILE} was not written: {e}", flush=True)
 
 
 # ── memory, watched the same way (DGO-2111 root 25) ───────────────────────────────────────────────
@@ -637,6 +800,112 @@ def idle_watch(top: list | None, load15: float | None, cores: int | None, now: f
                 st["said_on"][name] = base.get(name, 0.0)
             else:
                 st["held"][name] = 0        # as mem_watch: a post that failed is not said; try again after the sustain
+
+
+# ── a container in a crash loop (DGO-3868): it starts, falls, and the engine starts it again, for hours ─────────────
+# EXW, 2026-10-15: authentik fell and rose 1,600 times and every sign-in answered 500. The office said nothing; a script
+# put by hand on that one server has watched it since, in Hebrew only. Here, for every office and in both languages:
+# every CRASH_EVERY_S one list call, and an inspect of only the containers the list shows restarting or up under ten
+# minutes (a container that has stood longer is in no loop, so an office at rest costs the one call). CRASH_RESTARTS
+# restarts inside CRASH_WINDOW_S, and more of them at each of the last two looks → one notice for that container. The
+# engine waits up to a minute between restarts, so a loop at its slowest makes 13 in the window; a service that waits
+# for its database as the office starts can make seven in its first seconds, and then stands: the second look finds no
+# more, and nothing is said (the second reader). The notice is closed once the container has stood ten minutes, was
+# stopped, or is gone.
+CRASH_EVERY_S = float(os.environ.get("MACHINE_CRASH_EVERY_S", "300"))
+CRASH_WINDOW_S = float(os.environ.get("MACHINE_CRASH_WINDOW_S", "900"))
+CRASH_RESTARTS = int(os.environ.get("MACHINE_CRASH_RESTARTS", "6"))
+#: The list's age text of a container up under ten minutes: «Up 5 seconds», «Up Less than a second», «Up About a minute».
+_YOUNG = re.compile(r"^Up (?:Less than a second|About a minute|\d+ seconds?|\d minutes?)\b")
+_crash_state: dict[str, Any] = {"at": None, "seen": {}, "over": set(), "synced": False}
+_crash_engine: docker.DockerClient | None = None
+
+
+@_in_both
+def crash_alarm(name: str, restarts: int, minutes: int, exit_code: int = 0, oom: bool = False) -> dict[str, Any] | None:
+    """The sentence a container's restarts in the last minutes deserve — None under CRASH_RESTARTS. Pure, like idle_alarm."""
+    if restarts < CRASH_RESTARTS:
+        return None
+    # the engine clears the exit code when it starts the container again, so 0 here is «not known», and is not said
+    why = (_t("הוא נהרג כי נגמר לו הזיכרון. ", "It was killed for running out of memory. ") if oom
+           else _t(f"קוד היציאה האחרון: {exit_code}. ", f"Its last exit code: {exit_code}. ") if exit_code else "")
+    return {"id": f"machine-crash-{name}", "level": "error",
+            "title": _t(f"{name} נופל וקם שוב ושוב — {restarts} פעמים ב-{minutes} דקות",
+                        f"{name} keeps falling and starting again — {restarts} times in {minutes} minutes"),
+            "body": _t(f"{why}מה שתלוי בו לא עובד בינתיים. הסיבה כתובה בסוף היומן שלו.",
+                       f"{why}What depends on it does not work meanwhile. The reason is at the end of its log.")}
+
+
+def _open_crash_notices() -> dict[str, list[Any]] | None:
+    """{name: [notice ids]} of this watch's unread notices; None while the notices service does not answer. Asked by
+    source and unread, not from the newest 60 of all: a loop lasts hours, and its one notice sinks below them."""
+    listing = _get_json(NOTIFY_URL + "?unread=1&source=machine&limit=500")
+    if listing is None:
+        return None
+    out: dict[str, list[Any]] = {}
+    for row in listing.get("notifications") or []:
+        sid = str(row.get("source_id") or "")
+        if sid.startswith("machine-crash-") and not row.get("is_read"):
+            out.setdefault(sid[len("machine-crash-"):], []).append(row.get("id"))
+    return out
+
+
+def _young_containers() -> dict[str, dict[str, Any]]:
+    """{name: {id, restarts, exit_code, oom}} of the containers restarting now or up under ten minutes."""
+    global _crash_engine
+    if _crash_engine is None:               # its own client: an engine that hangs holds the other watches 20 s, not 60
+        _crash_engine = docker.from_env(timeout=20)
+    api = _crash_engine.api
+    out: dict[str, dict[str, Any]] = {}
+    for line in api.containers():           # the running ones, the restarting among them
+        if line.get("State") != "restarting" and not _YOUNG.match(str(line.get("Status") or "")):
+            continue
+        try:
+            attrs = api.inspect_container(line["Id"])
+        except docker.errors.NotFound:      # gone between the list and the inspect
+            continue                        # (any other refusal drops this look: a container left out would read as standing)
+        state = attrs.get("State") or {}
+        out[_safe_container_name(str(attrs.get("Name") or "").lstrip("/"))] = {
+            "id": line["Id"], "restarts": int(attrs.get("RestartCount") or 0),
+            "exit_code": int(state.get("ExitCode") or 0), "oom": bool(state.get("OOMKilled"))}
+    return out
+
+
+def crash_watch(now: float | None = None, young: dict[str, dict[str, Any]] | None = None) -> None:
+    """Every CRASH_EVERY_S: count each young container's restarts inside the window, say a loop once, close it once over."""
+    st = _crash_state
+    now = time.monotonic() if now is None else now
+    if st["at"] is not None and now - st["at"] < CRASH_EVERY_S:
+        return
+    st["at"] = now
+    if young is None:
+        try:
+            young = _young_containers()
+        except Exception:                   # noqa: BLE001 — an engine that does not answer says nothing of its containers
+            return
+    if not st["synced"]:                    # the first look since a start: the notices still open are ours to close
+        known = _open_crash_notices()
+        if known is not None:
+            st["over"].update(known)
+            st["synced"] = True
+    for name, c in young.items():
+        # another container under the name, or a count that went back (a person's restart): counted from here
+        seen = [s for s in st["seen"].get(name, []) if s[1] == c["id"] and s[2] <= c["restarts"]
+                and now - s[0] <= CRASH_WINDOW_S + 60]       # a look lands a tick late, never on the second
+        seen.append((now, c["id"], c["restarts"]))
+        st["seen"][name] = seen
+        falling = len(seen) > 2 and seen[-3][2] < seen[-2][2] < seen[-1][2]
+        alarm = falling and crash_alarm(name, c["restarts"] - seen[0][2], round((now - seen[0][0]) / 60),
+                                        c["exit_code"], c["oom"])
+        if alarm and name not in st["over"] and _notify("POST", NOTIFY_URL, _notice_of(alarm)):
+            st["over"].add(name)            # a post that failed is not said: the next look tries again
+    for name in [n for n in st["seen"] if n not in young]:
+        st["seen"].pop(name)
+    over = [n for n in st["over"] if n not in young]
+    known = _open_crash_notices() if over else None
+    for name in over if known is not None else []:      # the service is away, or refused one: closed at the next look
+        if all([_notify("POST", f"{NOTIFY_URL}/{i}/read") for i in known.get(name, [])]):
+            st["over"].discard(name)
 
 
 def _disk_usage(path: Path) -> dict[str, Any]:
@@ -994,6 +1263,7 @@ async def _build_overview(measure_storage: bool = True) -> dict[str, Any]:
         },
         "cpu": _cpu_info(),
         "memory": _mem_info(),
+        "gpu": _gpu_info(),
         "storage": _storage_overview(measure_storage),
         "docker": {"containers_total": len(containers), "containers_running": running, "containers_unhealthy": unhealthy},
         "net": {"rx_total": net_rx, "tx_total": net_tx},
@@ -1205,8 +1475,10 @@ def _record_minute() -> None:
 
 def _watch_all() -> None:
     disk_watch()                    # DGO-70: a filling disk is SAID, not discovered
+    fault_watch()                   # DGO-4824: and a disk that takes no more writes
     mem_watch()                     # DGO-2111 root 25: and so is a machine out of memory
     load_watch()                    # DGO-2231: and a machine that cannot keep up
+    crash_watch()                   # DGO-3868: and a container that falls and starts again, every 5 minutes
 
 
 def _cheap_host() -> bool:
@@ -1466,6 +1738,7 @@ def run_cleanup(action_id: str, dry_run: bool = False) -> dict[str, Any]:
                                    path=prune.free_path(client.api, HOST_ROOT))
             except prune.Busy as e:
                 raise HTTPException(status_code=409, detail=f"{e} — nothing was removed") from None
+            report["host_c_free"] = prune.host_c_free(POWER_DIR)
             if dry_run:
                 return {"action": action_id, "result": report, "generated_at": _iso_now()}
             result = report

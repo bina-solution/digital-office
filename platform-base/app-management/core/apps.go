@@ -40,6 +40,9 @@ func (s *server) apps(w http.ResponseWriter, r *http.Request) bool {
 	if err != nil {
 		return s.unvouched(r, err)
 	}
+	if s.signs { // its screen offers the linked offices' apps to be installed and moved; each office decides by the herd's file
+		doc.Set("manages", true)
+	}
 	reply(w, http.StatusOK, doc)
 	return true
 }

@@ -640,6 +640,26 @@ class DoneIsClosed(unittest.TestCase):
                                     group="completed")
         self.assertEqual((rc, desk.load(r, GROUP, 3793)["state"]), (0, "done"), err)
 
+    def test_a_done_says_which_session_and_lane_made_it(self):
+        # DGO-3837: every «done» read «answerer», so what the lanes close by themselves could not be counted
+        r = FakeRedis()
+        r.h["dgo:desk:lanes"] = {"lane-3": "not json", "lane-1": json.dumps({"session": "local_46e6efd7-6622", "key": "x"}),
+                                 "lane-2": json.dumps({"session": "local_b41d3af3-47f6"})}
+        for msg, sid, want in ((3801, "46e6efd7-6622", ("46e6efd7-6622", "lane-1")),
+                               (3802, "695a338d-5212", ("695a338d-5212", None)), (3803, "", (None, None))):
+            desk.create(r, desk.take(desk.new_record(owner_msg(msg, "…"), T0), ["DGO-3116"], at=T0))
+            with mock.patch.dict(os.environ, {"DESK_SESSION": sid}):
+                rc, out, err = self.run_cli(r, "done", str(msg), "--proof", "https://x.example/y", group="completed")
+            self.assertEqual(rc, 0, err)
+            hist = desk.load(r, GROUP, msg)["history"]
+            self.assertEqual((hist[-1].get("session"), hist[-1].get("lane")), want)
+            self.assertEqual((hist[-1]["state"], hist[-1]["by"]), ("done", "answerer"), "the relay reads `by`")
+            self.assertNotIn("session", hist[0], "only the row this verb made")
+        desk.create(r, desk.take(desk.new_record(owner_msg(3804, "…"), T0), ["DGO-3116"], at=T0))
+        with mock.patch.dict(os.environ, {"DESK_SESSION": "b41d3af3-47f6"}):
+            rc, out, err = self.run_cli(r, "block", "3804", "the owner enters a key", "--proof", "https://x.example/y")
+        self.assertEqual((rc, desk.load(r, GROUP, 3804)["history"][-1].get("lane")), (0, "lane-2"), err)
+
     def test_an_item_plane_says_does_not_exist_never_locks_the_request(self):
         # the second reader: a typo'd or deleted item (404 «missing») refused for good — no verb removes an item
         import urllib.error

@@ -8,6 +8,21 @@
 # No ffmpeg on purpose: PyAV (faster-whisper's decoder) ships the FFmpeg libraries and already
 # resamples to the 16 kHz mono that Whisper's mel front end is defined on. The main apitools image
 # dropped ffmpeg for the same reason.
+# …and whisper.cpp's own Vulkan build, for a machine with a graphics card (asr/card.py): two programs and their libraries
+# are taken from it, nothing is compiled here. Pinned 2026-12-29 (tag main-vulkan).
+FROM ghcr.io/ggml-org/whisper.cpp@sha256:7d563ca11c0ac8f87b0bd04873feb039b8dc9a996ebc693f79bf816b9344eeb2 AS card
+
+# …and TinyASR, the engine of Telegram's own app (asr/tiny.py): a Rust library with no dependencies, published as source
+# only, so it is compiled here — from a pinned commit, whose id is the check of its bytes. Only its source is fetched: the
+# repository also carries every language's model (1.3 GB), and hear takes the ones it is asked for from Hugging Face.
+FROM rust:1-slim-bookworm@sha256:caa025454039d15b7ee1b7b546feda744fd691614fb9a9299c92b33459e0d7de AS tinyasr
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+RUN git init -q && git remote add origin https://github.com/dkaraush/tinyasr.git \
+ && git fetch -q --depth 1 --filter=blob:none origin c2e03f26442ab2e4b9e14c3919a85eede2f86d84 \
+ && git checkout -q FETCH_HEAD -- Cargo.toml src \
+ && cargo rustc --release --lib --features c-api --crate-type cdylib
+
 FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 
 ENV PYTHONUNBUFFERED=1 \
@@ -51,7 +66,19 @@ RUN pip install --no-cache-dir "onnx==1.19.1" sentencepiece soundfile
 COPY asr/fetch_icefall.py /tmp/fetch_icefall.py
 RUN python /tmp/fetch_icefall.py /opt/icefall && rm /tmp/fetch_icefall.py
 
+# The card's: Mesa's Vulkan driver (RADV for AMD, ANV for Intel) and the loader, then whisper.cpp's server and the tool that
+# makes its model smaller. After the heavy layers, so an office that built hear before downloads no torch again. The
+# last line is the proof that the two find their libraries in this image too.
+RUN apt-get update && apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=card /usr/local/bin/whisper-server /usr/local/bin/whisper-quantize /usr/local/bin/
+COPY --from=card /usr/local/lib/libwhisper.so* /usr/local/lib/libggml*.so* /usr/local/lib/
+RUN ldconfig && ! ldd /usr/local/bin/whisper-server /usr/local/bin/whisper-quantize | grep "not found"
+
+COPY --from=tinyasr /src/target/release/libtinyasr.so /usr/local/lib/
 COPY asr ./asr
+# …and the library is the one the code was written against (its API's version), or the image is not built
+RUN python -c "from asr.tiny import library; library()"
 # the tile «שמע»: three files the service serves itself (asr/app.py, «the screen»)
 COPY static ./static
 

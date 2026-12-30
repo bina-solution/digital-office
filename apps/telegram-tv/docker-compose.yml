@@ -53,7 +53,7 @@ services:
       - TV_CACHE_DIR=/data/cache
       - TV_ARTWORK_DIR=/data/artwork
       - TV_CACHE_BYTES=${TV_CACHE_BYTES:-3221225472}
-      - TV_CACHE_MAX_FILE=${TV_CACHE_MAX_FILE:-400000337}
+      - TV_CACHE_MAX_FILE=${TV_CACHE_MAX_FILE:-400000345}
       - TV_MAX_SESSIONS=${TV_MAX_SESSIONS:-3}
       - TV_SESSION_IDLE_SECONDS=${TV_SESSION_IDLE_SECONDS:-45}
       # how the app reaches itself for the ffmpeg path (it reads its own range endpoint)
@@ -74,7 +74,7 @@ services:
     healthcheck:
       # python, never curl: python:3.12-slim has no curl (gate G18). /healthz answers on the PROCESS,
       # so an expired Telegram session never puts this container into a restart loop.
-      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8982/healthz',timeout=8).status==200 else 1)"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8982 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 8 r <&3; [[ $$r == HTTP/1.?' 200 '* ]]"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3

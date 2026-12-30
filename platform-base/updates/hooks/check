@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: check — ask the public repository now, with git alone, and keep its answer; fetches the newest release into refs/dgo-updates/ (nothing else moves):  ./dgo updates check [--json]
+#: check — ask the public repository now, with git alone, and keep its answer; holds the newest release in refs/dgo-updates/, fetched only when it is not here yet (nothing else moves):  ./dgo updates check [--json]
 # The engine is platform-base/updates/updates.py (DGO-3844). Exit 2 when the repository did not answer.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

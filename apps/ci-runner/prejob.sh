@@ -21,9 +21,13 @@
 # A VERSION'S PROOF (gates-hosted on dgo-stable) stands first in the line for the slot (heavy-queue.sh, DGO-4016).
 # So does a version's APK ASKED FOR by hand (android-app dispatched on dgo-stable; a push's does not): refused at 45
 # minutes it lost its place at every retry, behind a line two hours long, with v0.4.6 already public (DGO-4538).
-# EVERY OTHER JOB stands CI_QUEUE_AHEAD_S (30 min) ahead of its arrival (DGO-3654): while it waits here it holds the
+# EVERY OTHER JOB stands CI_QUEUE_AHEAD_S ahead of its arrival (DGO-3654): while it waits here it holds the
 # machine's only runner, and every run of every branch waits behind it; an agent's job in the same line holds nothing.
 # 2026-12-20…27: about 9½ h of the runner went on waiting at this door, and three runs ended red with no test run.
+# 73 min: a recreate stands two hours ahead (lib.sh heavy_admit), so one that comes at any minute of this wait, 45 at
+# the most, still goes before it: a recreate is minutes, an agent's job up to
+# hours. It was 30 min, and the slot came free 1–10 min into a wait that then lasted 13–45: an older waiter took it.
+# Replayed on the door's own record with the runner next in line: 329 min → 119 on 12-27, 116 → 46 on 12-28 (DGO-4545).
 # The runner runs this hook as `bash -e {0}` (actions/runner's ScriptHandler): every exit status is caught here.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -33,13 +37,13 @@ HOLD="${CI_RUNNER_HOLD:-/opt/dgo/heavy-hold.sh}"
 READY="${CI_RUNNER_READY:-/opt/dgo/heavy-ready.sh}"
 # The slot's paths are set HERE, never in the agent's environment: every job step inherits that one, and a test a
 # job runs (G72 runs this app's own) found the office's real slot through it and gave the running job's slot away
-# (the second reader, measured). The holder lasts at most 2.5 h — under dgo's own 3-h wait — whatever else happens: the
-# longest job here, gates-hosted's `go`, may run 150 min (its steps + the 45 this hook may hold it; `gates` and `slow`
+# (the second reader, measured). The holder lasts at most 160 min — under dgo's own 3-h wait — whatever else happens: the
+# longest job here, gates-hosted's `go`, may run 160 min (its steps + the 45 this hook may hold it; `gates` and `slow`
 # 135), and a holder that ended first would free the slot under a running job. The holder's clock starts when it gets
 # the slot, after the job's own began, so it never ends before the job's limit (DGO-3520's second readers, 2026-12-17).
 export HEAVY_LOCKS="${CI_RUNNER_LOCKS:-/data/locks}" \
        HEAVY_HOLD_PIDFILE="${CI_RUNNER_HOLD_PIDFILE:-${CI_RUNNER_STATE:-/state}/heavy.hold.pid}" \
-       HEAVY_DESK="${CI_RUNNER_DESK:-/data/power/desk.json}" HEAVY_HOLD_MAX_S="${CI_RUNNER_HOLD_MAX_S:-9000}"
+       HEAVY_DESK="${CI_RUNNER_DESK:-/data/power/desk.json}" HEAVY_HOLD_MAX_S="${CI_RUNNER_HOLD_MAX_S:-9600}"
 # shellcheck source=/dev/null
 [ -r "${THRESHOLDS}" ] && . "${THRESHOLDS}"
 TIMEOUT_S="${CI_WAITFREE_TIMEOUT:-2700}"
@@ -49,14 +53,14 @@ MIN_UPTIME_S="${CI_MIN_UPTIME_S:-600}"
 WF="${GITHUB_WORKFLOW:-}"
 
 class() {
-  awk -v wf="${WF}" -F': *' '
+  awk -v wf="${WF}" -v job="${WF}/${GITHUB_JOB:-}" -F': *' '
     /^[[:space:]]*#/ || NF < 2 { next }
-    $1 == wf { found = $2 } $1 == "default" { dflt = $2 }
-    END { v = (found != "" ? found : dflt); print (v == "" ? "stack" : v) }' "${CLASSES}" 2>/dev/null || echo stack
+    $1 == job { own = $2 } $1 == wf { found = $2 } $1 == "default" { dflt = $2 }
+    END { v = (own != "" ? own : found != "" ? found : dflt); print (v == "" ? "stack" : v) }' "${CLASSES}" 2>/dev/null || echo stack
 }
 CLASS="$(class)"
 case "${CLASS}" in
-  light) NEED_GB="$(( (${ADMISSION_MIN_AVAIL_MIB:-1536} + 1023) / 1024 ))" ;;
+  light | short) NEED_GB="$(( (${ADMISSION_MIN_AVAIL_MIB:-1536} + 1023) / 1024 ))" ;;
   *)     NEED_GB="${ADMISSION_STACK_MIN_AVAIL_GB:-6}" ;;
 esac
 NEED_GB="${CI_WAITFREE_GB:-${NEED_GB}}"
@@ -127,6 +131,13 @@ waited=0
 held=""
 if [ -r "${HOLD}" ] && ! is_hook; then
   echo "prejob: not started by the runner as a job's hook — the office's heavy-job slot is not touched"
+elif [ -r "${HOLD}" ] && [ "${CLASS}" = short ]; then
+  # A SHORT JOB is seconds of git and API calls, no build and no test (classes.yaml names each one): it is not the
+  # heavy job the slot is for, and it stood in that line for up to 45 min with the only runner in its hand (DGO-4545)
+  bash "${HOLD}" stop >/dev/null 2>&1 || true            # a holder the last job left: that job is over
+  wpid="$(worker_pid)" || wpid=""                        # its run's cancel is still seen while it waits for memory
+  [ -z "${wpid}" ] || wlog="$(worker_log "${wpid}")" || wlog=""
+  echo "prejob: a short job — it runs beside whatever holds the office's heavy-job slot"
 elif [ -r "${HOLD}" ]; then
   bash "${HOLD}" stop >/dev/null 2>&1 || true            # a holder the last job left: that job is over
   busy="$(slot)"
@@ -144,7 +155,7 @@ elif [ -r "${HOLD}" ]; then
   esac
   rc=0
   # beside this hook, not under it: a start that is killed while it waits leaves nothing (heavy-hold.sh's own rule)
-  HEAVY_QUEUE_FIRST="${first}" HEAVY_QUEUE_AHEAD_S="${CI_QUEUE_AHEAD_S:-1800}" HEAVY_HOLD_WHILE="${wpid}" \
+  HEAVY_QUEUE_FIRST="${first}" HEAVY_QUEUE_AHEAD_S="${CI_QUEUE_AHEAD_S:-4400}" HEAVY_HOLD_WHILE="${wpid}" \
     bash "${HOLD}" start "ci ${WF:-job} · ${sha:0:9} · run ${GITHUB_RUN_ID:-?}" "${TIMEOUT_S}" &
   asked=$!
   while kill -0 "${asked}" 2>/dev/null; do

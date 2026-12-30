@@ -107,6 +107,23 @@ install_git() {
   echo "Git installed successfully."
 }
 
+# --- Step 2b: Python and its YAML reader ---
+# `dgo run` compiles the office on this machine with python3 and PyYAML. A cloud image and GitHub's runners have both, a
+# plain Debian or Ubuntu does not: there the first run stopped at «PyYAML required», after Docker and before any link
+# (DGO-3804, a bare Ubuntu 24.04 on the Dell, 2026-12-29).
+install_python() {
+  log "Checking for Python and PyYAML"
+  if python3 -c 'import yaml' &> /dev/null; then
+    echo "Python and PyYAML are already installed."
+    return
+  fi
+  log "Installing Python and PyYAML"
+  $SUDO apt-get install -y python3 python3-yaml
+  # a python3 of someone's own, before the system's on the PATH, does not see the package: said now, not at the first run
+  python3 -c 'import yaml' &> /dev/null \
+    || echo "Warning: $(command -v python3) does not read YAML; the DGO needs it: $(command -v python3) -m pip install pyyaml" >&2
+}
+
 # --- Step 3: Install Docker and Docker Compose ---
 # Docker CE 28.5.2 + compose 2.40.3, PINNED and held — the same engine as packaging/macos/engine.yaml,
 # the Windows distro and the production VPS. Docker 29 raised the daemon's hard API floor to 1.40,
@@ -429,6 +446,7 @@ main() {
   update_system
   ensure_swap
   install_git
+  install_python
   install_docker
   add_user_to_docker_group
   # The Gemini CLI is a personal operator tool, not part of the platform — opt in. A remote office

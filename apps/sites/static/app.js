@@ -661,7 +661,7 @@ async function tabScans(s) {
   const runs = (r.ok && r.body.runs) || [];
   const groups = {};
   findings.forEach((f) => { (groups[f.check] = groups[f.check] || []).push(f); });
-  const names = { security: L('אבטחת האתר', 'Site security'), seo: 'SEO', beauty: L('ציון יופי', 'Beauty score') };
+  const names = { security: L('אבטחת האתר', 'Site security'), seo: 'SEO', google: L('התוצאה בגוגל', 'The result in Google'), beauty: L('ציון יופי', 'Beauty score') };
   const beautyRun = runs.find((x) => x.check === 'beauty' && x.state !== 'error');
   const shots = (beautyRun && beautyRun.summary && beautyRun.summary.views) || [];
 

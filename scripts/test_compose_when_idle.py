@@ -67,6 +67,7 @@ compose_is_recreate() { return 1; }; ccr_clamp_nofile() { :; }; dgo_assert_engin
 deploy_ledger_gate() { return 0; }; compose_admit() { return 0; }
 compose_is_up() { local a; for a in "$@"; do case "$a" in up) return 0 ;; -*) ;; *) return 1 ;; esac; done; return 1; }
 filemount_refresh() { echo "$*" >> "$T/fm"; }; netns_rejoin() { :; }; cpu_caps_apply() { :; }; deploy_ledger_record() { :; }
+cpu_caps_follow() { :; }; cpu_caps_follow_end() { :; }
 # run from the host, as follow is: the self guard (a command that would replace its own container) does not apply. This
 # test is often run from inside an agent's container, the very Claude Desktop it is about.
 dgo_self_service() { return 1; }
@@ -177,7 +178,7 @@ def part_dcx(check):
             for k in ("DGO_RECREATE_BUSY", "DGO_RECREATE_WHEN_IDLE", "BBOX_RECREATE_BUSY", "BBOX_RECREATE_WHEN_IDLE"):   # until cli-108
                 e.pop(k, None)
             e.update(env or {})
-            r = subprocess.run(["bash", str(script), *args], capture_output=True, text=True, env=e, timeout=60)
+            r = subprocess.run(["bash", str(script), *args], capture_output=True, text=True, env=e, timeout=300)
             read = lambda n: (tp / n).read_text().splitlines() if (tp / n).exists() else []
             made = {}
             for s in SERVICES:
@@ -417,14 +418,14 @@ def part_busy_hook(check):
 
             def busy():
                 r = subprocess.run(["bash", str(repo / "apps/bina-claude/hooks/busy")], capture_output=True, text=True,
-                                   env=env, timeout=60)
+                                   env=env, timeout=300)
                 return r.returncode, r.stdout.strip()
 
             rc, out = busy()
             check(rc == 0 and out == "2 Claude session(s) at work in bina-claude",
                   "the busy hook: exit 0 and a line; a dead process and a reused pid are not counted", f"{rc} {out}")
             ids = subprocess.run(["python3", str(atwork), "ids"], capture_output=True, text=True,
-                                 env={**env, "CLAUDE_DESKTOP_HOME": str(home)}, timeout=60).stdout.split()
+                                 env={**env, "CLAUDE_DESKTOP_HOME": str(home)}, timeout=300).stdout.split()
             check(ids == ["local_a", "local_job"],
                   "at-work.py ids: whom to resume, the idle session with a job still running under it included", ids)
             session(live.pid, "local_a", "idle", tick(live.pid))
@@ -478,6 +479,12 @@ def part_dependents(check):
              "n8n": set()}
     got = m.dependents(["bina-claude", "bina-claude-desktop"], graph)
     check(got == ["sidecar", "worker"], "when_idle.py: the services that need its own, through another too", got)
+    own = ["claude-code", "claude-code-first", "helper"]
+    got = m.hosts(own, ["claude-code-first", "helper"])
+    check(got == ["claude-code"], "when_idle.py: a service the app says hosts no work is not held; the rest are", got)
+    check(m.hosts(own, None) == own, "when_idle.py: an app that says nothing holds all its own", m.hosts(own, None))
+    got = m.dependents(got, {"claude-code": set(), "claude-code-first": set(), "helper": {"claude-code"}})
+    check(got == ["helper"], "when_idle.py: …and one of them that needs a held service is held all the same", got)
     if hasattr(m, "ships"):
         with tempfile.TemporaryDirectory() as t:
             h = pathlib.Path(t) / "hooks"

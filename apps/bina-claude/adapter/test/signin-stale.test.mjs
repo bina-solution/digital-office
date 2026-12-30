@@ -121,9 +121,9 @@ test("the account is recorded, its move to another account is flagged until post
   o = accountStep(o.next, { uuid: PREV, email: null }, false, 3);
   assert.equal(o.next.uuid, DEV, "signed out: a config naming another account moves nothing");
   assert.equal(o.action, null);
-  o = accountStep(o.next, { uuid: PREV, email: "person17@example.com" }, true, 4);
+  o = accountStep(o.next, { uuid: PREV, email: "person77@example.com" }, true, 4);
   assert.deepEqual(o.action, { face: "account", do: "changed", at: 4, from: { uuid: DEV, email: "person13@example.com" },
-                               to: { uuid: PREV, email: "person17@example.com" } });
+                               to: { uuid: PREV, email: "person77@example.com" } });
   const again = accountStep(o.next, { uuid: PREV, email: null }, null, 5);
   assert.equal(again.action.do, "changed", "a flag whose post failed is tried again");
   again.next.changed.notice = 12;
@@ -153,10 +153,10 @@ test("the account's address comes from the Claude Code record only when it names
   const h = fs.mkdtempSync(path.join(os.tmpdir(), "acct-"));
   fs.mkdirSync(path.join(h, ".config", "Claude"), { recursive: true });
   fs.writeFileSync(path.join(h, ".config", "Claude", "config.json"), JSON.stringify({ lastKnownAccountUuid: DEV }));
-  fs.writeFileSync(path.join(h, ".claude.json"), JSON.stringify({ oauthAccount: { accountUuid: PREV, emailAddress: "person17@example.com" } }));
+  fs.writeFileSync(path.join(h, ".claude.json"), JSON.stringify({ oauthAccount: { accountUuid: PREV, emailAddress: "person77@example.com" } }));
   assert.equal(currentAccount(h), DEV);
   assert.equal(accountEmail(h, DEV), null, "another account's address is never this one's");
-  assert.equal(accountEmail(h, PREV), "person17@example.com");
+  assert.equal(accountEmail(h, PREV), "person77@example.com");
 });
 
 test("the watch: a latched sign-in posts at once and names the recorded account; a move to another account is a notice", async (t) => {

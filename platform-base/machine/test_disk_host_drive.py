@@ -97,6 +97,36 @@ check(len(sent) == 1 and sent[0][2]["title"].startswith("הדיסק של המנ�
       "the VM's own disk the emptier: the engine's notice, as before")
 app._disk_alarm_state["over"] = False
 
+# DGO-4812: C: is over the 80 % at its best, so its notice was open for good and 2026-12-30's fall to 0 was never said
+G = 1 << 30
+app._disk_alarm_state.update(over=False, c=False, step=0)
+check(len(tick(host(48 * G))) == 1, "C: with 48 GB of 476 free (90 %): its notice opens")
+check(tick(host(24 * G)) == [], "…24 GB: over no step, nothing said again")
+sent = tick(host(19 * G))
+check(len(sent) == 1 and sent[0][2]["level"] == "error" and "19.0 GB" in sent[0][2]["body"]
+      and sent[0][2]["source_id"] == "machine-disk-1" and "machine-disk" in sent[0][2]["resolves"]
+      and "machine-disk-1" not in sent[0][2]["resolves"],
+      f"…19 GB: said again with the new figure, under an id the phones have not rung, ending the one before (got {sent})")
+check(tick(host(18 * G)) == [] and tick(host(21 * G)) == [] and tick(host(19 * G)) == [],
+      "…hovering around 20 GB does not repeat it")
+check(len(tick(host(9 * G))) == 1 and len(tick(host(4 * G))) == 1 and len(tick(host(1 * G))) == 1,
+      "…and again under 10, under 5 and under 2 GB")
+check(tick(host(1 * G, age=1200), vm_percent=95.0) == [] and tick(host(1 * G)) == [],
+      "…a stale fact in between, with the VM's own disk full: C:'s step is kept, nothing repeats")
+check(tick(host(31 * G)) == [] and len(tick(host(19 * G))) == 1,
+      "…cleaned to 31 GB and full again: under 20 GB is said again, with no recovery in between")
+check(len(tick(host(1 * G))) == 1, "…a fall through several steps in one tick is said once")
+tick(host(31 * G))
+refused = []
+app._notify = lambda method, url, body=None: refused.append(body) and False
+app.disk_watch.__globals__["_power_read"] = lambda name: host(9 * G) if name == "host.json" else None
+app.disk_watch()
+check(len(refused) == 1 and len(tick(host(9 * G))) == 1 and tick(host(9 * G)) == [],
+      "…a notice the notices service refused is said at the next tick, once")
+sent = tick(host(238 * G), open_rows=[{"id": 9, "source_id": "machine-disk-2", "is_read": False}])
+check(sent == [("POST", f"{app.NOTIFY_URL}/9/read", None)] and app._disk_alarm_state["step"] == 0,
+      f"…C: at 50 % closes it and forgets the steps (got {sent})")
+
 check(app.disk_alarm(93, 5 << 30)["title"] == "הדיסק של המנוע כמעט מלא — 93%",
       "disk_alarm with no drive (/api/disk/probe) words it as before")
 check(app.disk_alarm(85, 30 << 30)["body"] == "נשארו 30.0 GB פנויים (הסף 80%). מה שמתפנה לבד: images שאינן בשימוש "

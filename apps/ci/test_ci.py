@@ -21,7 +21,10 @@ history beside it in the shape the git app's listRuns / listRunJobs / jobLog giv
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import datetime as dt
+import io
 import json
 import os
 import pathlib
@@ -238,6 +241,46 @@ class Engine(unittest.TestCase):
         self.ci.pull_gate_logs("x", "acc", "repo", runs, jobs)
         self.assertEqual(len(asked), 4, "a gone log is never asked again")
 
+    def test_a_pull_that_read_no_workflow_says_so_and_stamps_nothing(self):
+        # DGO-4322: every listRuns refused → «N runs kept», a fresh pulled.json and rc 0, the old history shown as new
+        a = self.ago
+        self.history([(1, self.A, "success", a(100), a(100), 1, [job("gates", a(90), a(60))])])
+        (self.data / "pulled.json").write_text(json.dumps({"at": "2026-12-01T00:00:00+00:00", "runs": 1}))
+        before = {p.name: p.read_bytes() for p in self.data.iterdir()}
+        self.ci.git_app = lambda: ("http://door", "acc", "own/repo")
+        self.ci.workflows = lambda: [{"file": "gates-hosted.yml"}, {"file": "apk.yml"}]
+
+        def refused(api, op, body, timeout=90):
+            raise self.ci.GitAppError(f"{op}: HTTP 502", 502, False)
+        self.ci.call = refused
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = self.ci.pull(5)
+        self.assertEqual(rc, 2)
+        self.assertNotIn("runs kept", out.getvalue())
+        self.assertIn("no workflow's runs were read through http://door", err.getvalue())
+        self.assertIn("the pull of 2026-12-01T00:00:00+00:00", err.getvalue())
+        self.assertEqual({p.name: p.read_bytes() for p in self.data.iterdir()}, before, "nothing in data/ci is touched")
+
+    def test_a_pull_that_read_some_workflows_names_the_rest(self):
+        self.ci.git_app = lambda: ("http://door", "acc", "own/repo")
+        self.ci.workflows = lambda: [{"file": "gates-hosted.yml"}, {"file": "apk.yml"}]
+        self.ci.pull_gate_logs = lambda *a: 0
+
+        def half(api, op, body, timeout=90):
+            if op == "listRuns" and body["workflow"] == "apk.yml":
+                raise self.ci.GitAppError("listRuns: HTTP 502", 502, False)
+            return {"runs": []} if op == "listRuns" else {"jobs": []}
+        self.ci.call = half
+        self.ci.write_report = lambda: None                  # the screen's file is read from whole workflows, not these stubs
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = self.ci.pull(5)
+        self.assertEqual(rc, 0)
+        self.assertIn("runs kept", out.getvalue())
+        self.assertIn("1 of 2 workflows NOT read now: apk.yml", out.getvalue())
+        self.assertEqual(json.loads((self.data / "pulled.json").read_text())["unread"], ["apk.yml"],
+                         "a fresh `at` says which workflows it is not the age of")
+
     def test_a_tree_passed_on_another_branch_proves_nothing_here(self):
         a = self.ago
         self.history([(1, self.A, "success", a(300), a(300), 1, [job("gates", a(299), a(280))]),
@@ -322,6 +365,81 @@ class Engine(unittest.TestCase):
         self.assertEqual(asked, [])
         self.assertFalse((self.data / "report.json").exists())
         self.assertEqual(self.ci.main(["report"]), 2)
+
+    def test_the_hours_pull_asks_the_whole_repository_once(self):
+        """Every workflow by itself was 80 s of the hour's 150, and the pull was cut before the report (DGO-3855)."""
+        now, asked = self.ci.now(), []
+
+        def at(hours):
+            return (now - dt.timedelta(hours=hours)).isoformat(timespec="seconds")
+
+        def run(i, hours, status="completed"):
+            return {"id": i, "status": status, "conclusion": "skipped", "created_at": at(hours), "attempt": 1}
+        page = {None: [run(3, 1), run(2, 5)], "a.yml": [run(2, 5), run(1, 90)], "b.yml": []}
+
+        def call(api, op, body, timeout=90):
+            asked.append(body.get("workflow"))
+            got = page[body.get("workflow")]
+            if isinstance(got, Exception):
+                raise got
+            return {"runs": got}
+        self.ci.call, self.ci.git_app = call, lambda: ("http://x", "a", "r")
+        self.ci.workflows = lambda: [{"file": "a.yml"}, {"file": "b.yml"}]
+        self.ci.write_report = lambda: None
+
+        def pull(**kw):
+            asked.clear()
+            self.assertEqual(self.ci.pull(100, **kw), 0)
+            return list(asked)
+
+        def pulled(**kw):
+            p = self.data / "pulled.json"
+            p.write_text(json.dumps({**json.loads(p.read_text()), **kw}))
+        self.assertEqual(pull(), ["a.yml", "b.yml"])                # the first one reads every workflow
+        self.assertEqual(pull(whole=True), ["a.yml", "b.yml"])
+        pulled(at=at(3))
+        self.assertEqual(pull(), [None])                            # the page reaches past the last pull: one question
+        self.assertEqual(set(json.loads((self.data / "runs.json").read_text())), {"1", "2", "3"})
+        pulled(at=at(9))
+        self.assertEqual(pull(), [None, "a.yml", "b.yml"])          # a gap: the page ends after the last pull
+        pulled(at=at(3), whole_at=at(30))
+        self.assertEqual(pull(), ["a.yml", "b.yml"])                # once a day, for an old run asked again
+        kept = json.loads((self.data / "runs.json").read_text())
+        (self.data / "runs.json").write_text(json.dumps({**kept, "9": run(9, 12, "in_progress")}))
+        pulled(at=at(3))
+        self.assertEqual(pull(), [None, "a.yml", "b.yml"])          # it was running, and is not on the page
+        (self.data / "runs.json").write_text(json.dumps(kept))
+        page["b.yml"] = OSError("no answer")
+        self.assertEqual(pull(whole=True), ["a.yml", "b.yml"])
+        self.assertIsNone(json.loads((self.data / "pulled.json").read_text())["whole_at"])
+        self.assertEqual(pull(), ["a.yml", "b.yml"])                # one not read: all are owed
+        # GitHub does not know a file that is only here (release-bundle.yml, 29.12): an answer, and nothing is owed
+        page["b.yml"] = self.ci.GitAppError("listRuns: HTTP 404", 404, True)
+        pull(whole=True)
+        pulled(at=at(3))
+        self.assertEqual(pull(), [None])
+        page["a.yml"] = page["b.yml"]                               # …but a 404 for every one is no access: nothing
+        before = (self.data / "pulled.json").read_text()            # was read, so nothing is stamped (DGO-4322)
+        self.assertEqual(self.ci.pull(100, whole=True), 2)
+        self.assertEqual((self.data / "pulled.json").read_text(), before)
+        page["a.yml"], page["b.yml"] = [run(1, 90)], []
+        pull(whole=True)
+        # an old run asked again: made four days ago, started an hour ago, not on the page
+        (self.data / "runs.json").write_text(json.dumps({**kept, "9": {**run(9, 96, "in_progress"), "started_at": at(1)}}))
+        pulled(at=at(3))
+        self.assertEqual(pull(), [None, "a.yml", "b.yml"])
+
+    def test_a_pull_cut_after_the_list_does_not_read_every_workflow_again(self):
+        self.ci.git_app = lambda: ("http://x", "a", "r")
+        self.ci.workflows = lambda: [{"file": "a.yml"}]
+        self.ci.call = lambda *a, **k: {"runs": []}
+
+        def cut(*a):
+            raise KeyboardInterrupt
+        self.ci.pull_gate_logs = cut
+        with self.assertRaises(KeyboardInterrupt):
+            self.ci.pull(100)
+        self.assertTrue(json.loads((self.data / "pulled.json").read_text())["whole_at"])
 
     def test_a_pull_that_cannot_write_asks_github_nothing(self):
         self.data.mkdir(parents=True)
@@ -414,6 +532,83 @@ class ReadsWhereItIsHeld(unittest.TestCase):
         inert = ci.inert_folders()
         self.assertIsNotNone(inert, "apps/ci/core/affected.go's Inert could not be read")
         self.assertIn("issues/", inert)
+
+
+class FindsTheGitDoor(unittest.TestCase):
+    """DGO-4320: on the Dell, whose origin is GitHub itself, `dgo ci pull` refused in 0 s while follow.sh fetched
+    «via: the git app of hp-laptop, macbook». git_app() now takes that same door when no remote goes through one."""
+
+    KEYS = ("DGO_FOLLOW_VIA", "DGO_FOLLOW_VIA_PATH", "DGO_GIT_APP")
+
+    def setUp(self):
+        self.saved = {k: os.environ.pop(k) for k in self.KEYS if k in os.environ}
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = pathlib.Path(self.tmp.name) / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        git(self.repo, "remote", "add", "origin", "https://github.com/bina-solution/digital-office")
+        self.env('DGO_FOLLOW_VIA="hp-laptop:/git/gh/acct-1/own/repo.git macbook"  # the HP first, then the Mac\n'
+                 "DGO_FOLLOW_VIA_PATH=/git/gh/acct-2/own/repo.git\n")
+        self.ci = load(self.repo, pathlib.Path(self.tmp.name) / "data")
+        self.ports = {"hp-laptop": 9004, "macbook": 9010}
+        self.ci.link_port = lambda office: self.ports.get(office)
+        self.down, self.asked = set(), []          # the doors that do not answer; every door probed, in order
+
+        def answers(url):
+            self.asked.append(url)
+            return "HTTP 502" if any(f"git-accounts.{o}:" in url for o in self.down) else ""
+        self.ci.door_answers = answers
+
+    def tearDown(self):
+        self.tmp.cleanup()
+        os.environ.update(self.saved)
+
+    def env(self, text):
+        (self.repo / ".env").write_text("DEPLOYMENT_NAME=portable\n" + text, encoding="utf-8")
+
+    def test_the_env_value_is_read_as_the_shell_reads_it(self):
+        self.assertEqual(self.ci._env("DGO_FOLLOW_VIA"), "hp-laptop:/git/gh/acct-1/own/repo.git macbook")
+        self.assertEqual(self.ci._env("DEPLOYMENT_NAME"), "portable")
+
+    def test_a_plain_github_origin_reads_through_the_office_it_follows(self):
+        self.assertEqual(self.ci.git_app(), ("http://git-accounts.hp-laptop:9004", "acct-1", "own/repo"))
+
+    def test_an_office_the_link_does_not_publish_is_passed_over_and_the_shared_path_taken(self):
+        del self.ports["hp-laptop"]
+        self.assertEqual(self.ci.git_app(), ("http://git-accounts.macbook:9010", "acct-2", "own/repo"))
+
+    def test_the_door_probed_is_the_repositorys_own_proxy_path(self):
+        self.ci.git_app()
+        self.assertEqual(self.asked, ["http://git-accounts.hp-laptop:9004/git/gh/acct-1/own/repo.git"])
+
+    def test_a_published_door_that_does_not_answer_is_passed_over_as_follow_passes_it(self):
+        self.down.add("hp-laptop")
+        self.assertEqual(self.ci.git_app(), ("http://git-accounts.macbook:9010", "acct-2", "own/repo"))
+
+    def test_a_list_split_by_commas_is_read_as_follow_reads_it(self):
+        # follow.sh: ${VIA//,/ }; .env.ex documents `macbook,vps1`
+        self.env("DGO_FOLLOW_VIA=hp-laptop,macbook\nDGO_FOLLOW_VIA_PATH=/git/gh/acct-2/own/repo.git\n")
+        self.assertEqual(self.ci.git_app(), ("http://git-accounts.hp-laptop:9004", "acct-2", "own/repo"))
+        self.down.add("hp-laptop")
+        self.assertEqual(self.ci.git_app(), ("http://git-accounts.macbook:9010", "acct-2", "own/repo"))
+
+    def test_when_no_published_door_answers_the_refusal_says_what_each_said(self):
+        self.down.update({"hp-laptop", "macbook"})
+        with self.assertRaises(SystemExit) as e:
+            self.ci.git_app()
+        self.assertIn("hp-laptop: HTTP 502", str(e.exception))
+        self.assertIn("macbook: HTTP 502", str(e.exception))
+
+    def test_a_remote_in_the_git_apps_form_still_comes_first(self):
+        git(self.repo, "remote", "set-url", "origin", "https://gitapp.example/git/gh/acct-0/own/repo.git")
+        self.assertEqual(self.ci.git_app(), ("https://gitapp.example", "acct-0", "own/repo"))
+
+    def test_with_no_door_the_refusal_names_both_ways(self):
+        self.env("")
+        with self.assertRaises(SystemExit) as e:
+            self.ci.git_app()
+        self.assertIn("github or origin", str(e.exception))
+        self.assertIn("DGO_FOLLOW_VIA", str(e.exception))
 
 
 if __name__ == "__main__":

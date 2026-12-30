@@ -106,10 +106,14 @@ func put(t *testing.T, dir, rel, body string) {
 	}
 }
 
+// stateOf is what a verb left: the state file, and the office's mark in the registry when it wrote one (DGO-3956).
 func stateOf(dir string) []byte {
 	raw, err := os.ReadFile(filepath.Join(dir, stateName))
 	if err != nil {
 		return nil
+	}
+	if mark, err := os.ReadFile(filepath.Join(dir, ".generated", "registry", "office.mark.json")); err == nil {
+		raw = append(append(raw, "\n# office.mark.json: "...), mark...)
 	}
 	return raw
 }

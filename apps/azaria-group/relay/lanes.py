@@ -23,7 +23,7 @@ afternoon, the work around the one step stopped with it. The owner never asked f
 carry the request like any other.
 
 A lane is freed when its request is finished, when its worker's turn ends (finished or not), or
-after LANE_S whatever happens — the worker may go on, but the lane is the next request's. There is no load or capacity
+after LANE_S — unless its worker is at work on it: then up to LANE_MAX_S. There is no load or capacity
 wait. A lane only never starts while the machine has less than MIN_MB of memory available, where a new session would be
 killed — or, on an office in a VM, while the host under it has less than HOST_MIN_MB free or is not known (DGO-3169):
 said in the status with the number, and the idle sessions that filled the HP (42 of them, 2.9 GB, the same
@@ -64,7 +64,12 @@ REST = "dgo:desk:lanes:rest"
 #: this replaced ("opus", "sonnet", …) silently DROPPED any other provider's lane — there was no way to ask for one.
 DEFAULT = 4                # how many lanes when nothing is chosen; "" or «0» still means none
 MAX_LANES = 6
-LANE_S = 3 * 3600          # a lane is the next request's after this, whatever its worker is doing
+LANE_S = 3 * 3600          # a lane is the next request's after this — unless its worker is still on it:
+#: …then the request stays with it up to this long. Measured on the HP, 2026-12-28/29: nine times in 24 hours a lane was
+#: freed at three hours in the middle of its worker's turn, and none on a request that was closed. The request rested,
+#: another worker began it again from the start hours later (msgs 4823, 5523), and the lane waited for the same session
+#: anyway, or opened one more beside it on a machine already full (DGO-3837)
+LANE_MAX_S = 9 * 3600
 COOL_S = 6 * 3600          # a request a worker left unfinished waits this long before another lane takes it
 REFUSED_HOLD_S = 1800      # a lane its provider refused waits at most this long, then tries once on a new session
 GRACE_S = 180              # a session younger than this is not «idle»: the door may not have shown its turn yet
@@ -246,6 +251,22 @@ def host_free_mb(machine: str = MACHINE, urlopen=None, apps_file: str = "", proc
     if under:
         return None, "machine has no fresh fact of the host under this %s VM" % under
     return -1, ""
+
+
+def host_drive(machine: str = MACHINE, urlopen=None):
+    """The Windows drive under a WSL office, (free, total) in bytes, from the same fact; None where there is none (no VM,
+    no machine app, no fresh fact). The office's own disk there is a sparse file on that drive which claims up to 1 TB:
+    it said «801 GB free» on the day C: reached zero and the office fell (DGO-4813)."""
+    try:
+        with (urlopen or urllib.request.urlopen)(machine.rstrip("/") + "/api/power", timeout=8) as r:
+            d = json.loads(r.read().decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        return None
+    host = d.get("host") if isinstance(d, dict) and d.get("engine_vm") == "wsl" else None
+    free, total = (host.get("c_free"), host.get("c_total")) if isinstance(host, dict) else (None, None)
+    if not all(isinstance(n, (int, float)) for n in (free, total)) or total <= 0:
+        return None
+    return int(free), int(total)
 
 
 def rest_seconds(tries_done: int, cool_s: float, tries: int = 3, cap: float = REST_MAX_S) -> float:
@@ -522,7 +543,7 @@ class Lanes:
     the lanes — the stall again, by another road. Four kept sessions are four processes, whatever the desk holds."""
 
     def __init__(self, spec, start, busy, adopt, catalog, send=None, mem=available_mb, room=None, mode="",
-                 clock=time.time, min_mb=MIN_MB, lane_s=LANE_S, cool_s=COOL_S, ttl=TTL_S, log=print,
+                 clock=time.time, min_mb=MIN_MB, lane_s=LANE_S, lane_max_s=LANE_MAX_S, cool_s=COOL_S, ttl=TTL_S, log=print,
                  waiting=None, cancel=None, wait_s=WAIT_S, max_left=MAX_LEFT, host=None, host_min_mb=HOST_MIN_MB,
                  refused=None, down=None, group=None, cost=None, floor=None, unset=None, tell=None,
                  full=None, ended_well=None, go_ons=GO_ONS, record=None):
@@ -568,6 +589,8 @@ class Lanes:
         # · how many sessions the door refused to cancel may be left at their prompts
         self.waiting, self.cancel, self.wait_s, self.max_left = waiting, cancel, wait_s, max_left
         self.mode, self.clock, self.min_mb, self.lane_s, self.cool_s, self.ttl = mode, clock, min_mb, lane_s, cool_s, ttl
+        self.lane_max_s = max(lane_s, lane_max_s)
+        self.kept = {}                        # lane -> (request, hour) of the last «still at it» said
         self.log = log
         self.last = {"lanes": len(self.plan), "busy": 0, "waiting": "", "at": ""}
 
@@ -646,6 +669,18 @@ class Lanes:
         self.log("lane %s: its worker ended its turn with msg %s still open — told to go on, %d of %d"
                  % (name, rec.get("message_id"), nth, self.go_ons))
         return True
+
+    def _time_is_up(self, name: str, ln: dict, sid: str, on: float) -> bool:
+        """The lane's time on its request is over: at lane_max_s whatever happens, and at lane_s only for one that never
+        started. Between the two a worker is followed as before lane_s — in its turn it keeps the request, its turn
+        ended it is told to go on, refused or full as ever; at a prompt nobody cancels, see tick."""
+        if on < self.lane_s or on >= self.lane_max_s or sid.startswith("pending-") or not sid:
+            return on >= self.lane_s
+        if self.kept.get(name) != (ln.get("key"), int(on // 3600)):      # once an hour, not every pass
+            self.kept[name] = (ln.get("key"), int(on // 3600))
+            self.log("lane %s: %s on msg %s and its worker is not done — it keeps the lane, up to %s" %
+                     (name, age(on), str(ln.get("key")).split(":")[-1], age(self.lane_max_s)))
+        return False
 
     def _refused_told(self, pid: str, key: str, sid: str) -> None:
         """The board hears a worker's refused turn once per provider (notify upserts by source_id, DGO-3919). A board
@@ -793,7 +828,7 @@ class Lanes:
                 self._release(r, name, ln, "msg %s is %s" % (msg, (rec or {}).get("state") or "gone"), False)
                 said.append("%s: msg %s %s" % (name, msg, (rec or {}).get("state") or "gone"))
                 continue
-            if t - float(ln.get("at") or 0) >= self.lane_s:
+            if self._time_is_up(name, ln, sid, t - float(ln.get("at") or 0)):
                 self._release(r, name, ln, "%s on msg %s, the lane's time is up" % (age(t - float(ln.get("at") or 0)),
                                                                                     msg), True)
                 continue
@@ -830,6 +865,10 @@ class Lanes:
                                   (age(t - since), asks, done, ", the second time: it rests" if again else ""), again)
                     said.append("%s: msg %s stopped at a %s, %s" % (name, msg, asks, "cancelled" if stuck == "cancelled"
                                                                      else "moved to a new session"))
+                elif t - since >= self.wait_s and t - float(ln.get("at") or 0) >= self.lane_s:
+                    # nobody could cancel it, and the lane's time is up: the lane is the next request's
+                    self._release(r, name, ln, "%s on msg %s at a %s nobody answered, the lane's time is up" %
+                                  (age(t - float(ln.get("at") or 0)), msg, asks), True)
                 continue
             if ln.pop("asks", None) is not None:
                 self._put(r, name, ln)

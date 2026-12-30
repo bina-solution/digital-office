@@ -55,6 +55,10 @@
      palette's own hue — no fourth value is invented, and because the ground re-points the hue, the
      office mark follows the ground by itself. Each office's animal (elephant, deer, eagle) is a
      glyph of bina-icons.js. */
+  /* TWELVE MORE, FOR A DGO TO CHOOSE (the owner, 2026-12-20, dgo101; DGO-1889): identities only, never a state, so no
+     part of a screen names them for anything but a DGO's mark. The deep ones are lifted on the dark ground below. */
+  --teal:#3e8a85; --sea:#2f6f8f; --forest:#2f5d3a; --sage:#8fa58a; --sand:#c8a96a; --honey:#d3a334;
+  --terracotta:#b5653d; --clay:#9c6b4f; --coral:#d97a5f; --rose:#b0607a; --lavender:#8a7fb5; --slate:#4f5d6b;
   --office-hp:var(--muted);   /* hp · elephant — grey: the heavy laptop at home, in the palette's own grey */
   --office-mac:var(--lime);   /* macbook · deer — yellow: the palette has one yellow and it is lime. A FILL, so what is written ON it is --lime-ink, never this */
   --office-vps:var(--sky-d);  /* vps · eagle — deep sky blue, «the eagle in the clouds». THE OWNER'S OWN CHOICE (2026-10-09, in writing: vps = נשר + כחול-שמיים) — this line is the colour he picked, not a default kept for him */
@@ -63,7 +67,7 @@
 /* ── A LINKED OFFICE'S MARK, BY NAME (flt-004) ───────────────────────────────────────────────
    The link carries a NAME — mark: {color, animal} in the catalog, from the office's own identity
    — and never a value: the office that DRAWS a linked tile owns the pixels, so it paints the name
-   with its own palette. These seven rules are that translation, one per family above; a screen sets
+   with its own palette. These rules are that translation, one per name; a screen sets
    data-office-hue="lime" and paints var(--office-hue).
    A name this file does not know paints nothing, which is why the vocabulary in
    apps/dgo-extend/identity.py may only name families that exist here — and why --red and --ok
@@ -75,6 +79,18 @@
 [data-office-hue="plum"]   { --office-hue:var(--plum); }
 [data-office-hue="blue"]   { --office-hue:var(--blue); }
 [data-office-hue="violet"] { --office-hue:var(--violet); }
+[data-office-hue="teal"]     { --office-hue:var(--teal); }
+[data-office-hue="sea"]      { --office-hue:var(--sea); }
+[data-office-hue="forest"]   { --office-hue:var(--forest); }
+[data-office-hue="sage"]     { --office-hue:var(--sage); }
+[data-office-hue="sand"]     { --office-hue:var(--sand); }
+[data-office-hue="honey"]    { --office-hue:var(--honey); }
+[data-office-hue="terracotta"] { --office-hue:var(--terracotta); }
+[data-office-hue="clay"]     { --office-hue:var(--clay); }
+[data-office-hue="coral"]    { --office-hue:var(--coral); }
+[data-office-hue="rose"]     { --office-hue:var(--rose); }
+[data-office-hue="lavender"] { --office-hue:var(--lavender); }
+[data-office-hue="slate"]    { --office-hue:var(--slate); }
 /* the dark ground is the same four hues on the logo's deep green, and the SAME legend. Olive on that
    ground is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.49
    on a card, 4.82 on its own tint) — and «it is well» takes that step; the brand and the main action
@@ -90,6 +106,8 @@
          --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
          --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
          --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
+         --teal:#56a39d; --sea:#5f9fc0; --forest:#5f9a6c; --terracotta:#cf8058;
+         --clay:#b98a6d; --rose:#cc839b; --lavender:#a89ece; --slate:#8595a6;
          --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
          --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
          --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
@@ -103,6 +121,8 @@
   --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
   --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
   --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
+  --teal:#56a39d; --sea:#5f9fc0; --forest:#5f9a6c; --terracotta:#cf8058;
+  --clay:#b98a6d; --rose:#cc839b; --lavender:#a89ece; --slate:#8595a6;
   --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
   --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
   --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
@@ -471,9 +491,25 @@ details.rest[open]>summary{ margin-bottom:8px; }
   border-radius:var(--r-sm); overflow:hidden; }
 .fact{ background:var(--surface); padding:7px 12px; min-width:0; }
 .fact.w{ grid-column:1 / -1; }
-.fact span{ display:block; font-size:11px; line-height:16px; color:var(--muted); }
+.fact>span{ display:block; font-size:11px; line-height:16px; color:var(--muted); }
 .fact b{ display:block; font-size:13px; font-weight:500; overflow-wrap:anywhere; }
 .bs-foot .end{ margin-inline-start:auto; }
+
+/* «יומנים»: every calendar on a row of its own, then the way to add one */
+.c-list{ border:1px solid var(--line); border-radius:var(--r-sm); }
+.c-row{ display:flex; align-items:center; gap:10px; min-height:44px; padding:6px 12px; }
+.c-row+.c-row{ border-top:1px solid var(--line); }
+.c-row i{ width:10px; height:10px; border-radius:50%; background:var(--cf); flex:none; }
+.c-row div{ min-width:0; flex:1; }
+.c-row b{ display:block; font-size:13.5px; line-height:20px; font-weight:600; overflow-wrap:anywhere; }
+.c-row span{ display:block; color:var(--muted); font-size:12px; line-height:17px; }
+.c-row .bad{ color:var(--danger); }
+.c-add{ margin-top:16px; }
+.c-add h3{ grid-column:1 / -1; margin:0; font-size:14px; line-height:20px; }
+.c-how{ grid-column:1 / -1; display:grid; gap:6px; }
+.c-how details{ border:1px solid var(--line); border-radius:var(--r-sm); padding:0 12px; background:var(--surface-2); }
+.c-how summary{ min-height:44px; display:flex; align-items:center; cursor:pointer; font-size:13px; font-weight:600; }
+.c-how ol{ margin:0 0 12px; padding-inline-start:18px; color:var(--ink); font-size:13px; line-height:21px; }
 .bad{ color:var(--danger); }
 
 @media (pointer:coarse){ .bs-foot .btn{ height:44px; } }
@@ -483,7 +519,7 @@ details.rest[open]>summary{ margin-bottom:8px; }
   .cal .pg-head{ flex-direction:column; align-items:stretch; gap:10px; margin-bottom:12px; }
   .cal .pg-head h1{ font-size:22px; line-height:28px; }
   .cal .pg-actions{ width:100%; flex-wrap:nowrap; margin-inline-start:0; gap:6px; }
-  .cal #new{ margin-inline-end:auto; }
+  .cal #cals{ margin-inline-end:auto; }
   .cal .pg-actions .btn{ min-height:44px; }
   .cal-two{ grid-template-columns:minmax(0,1fr); gap:10px; }
   .cal-month{ padding:8px 6px; border-radius:16px; }
@@ -498,4 +534,4 @@ details.rest[open]>summary{ margin-bottom:8px; }
   .dots{ display:flex; }
   .cal-legend{ display:none; }
 }
-@media (max-width:360px){ .cal .pg-actions .btn{ padding:0 9px; } .cal .pg-actions .btn.icon{ width:34px; } }
+@media (max-width:360px){ .cal #cals span{ display:none; } .cal .pg-actions .btn{ padding:0 9px; } .cal .pg-actions .btn.icon{ width:34px; } }

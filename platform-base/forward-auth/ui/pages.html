@@ -15,8 +15,8 @@
      message's whole width */}}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="הלשכה הדיגיטלית">
-<meta property="og:title" content="הלשכה הדיגיטלית">
-<meta property="og:description" content="כל היישומים של העסק במקום אחד, עם סוכן AI שמפעיל אותם">
+<meta property="og:title" content="{{if .Share}}{{.Share}}{{else}}הלשכה הדיגיטלית{{end}}">
+<meta property="og:description" content="{{if .Says}}{{.Says}}{{else}}כל היישומים של העסק במקום אחד, עם סוכן AI שמפעיל אותם{{end}}">
 <meta property="og:image" content="{{site}}/ui/{{card}}">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
@@ -223,6 +223,25 @@
 <p>קישור ההזמנה הזה כבר נוצל, פג תוקפו, או שלא הועתק במלואו. בקשו מבעלי הלשכה קישור חדש.</p>
 {{end}}
 {{template "bottom"}}{{end}}
+
+{{/* one person's way in for some hours (guest.go, DGO-4591): what the link is, until when, and the one press that uses
+     it. With no code: the link was used, or its hour passed */}}
+{{define "guest"}}{{if .Code}}{{template "top" (shared "כניסה חד־פעמית ללשכה" (printf "הקישור אישי, נפתח פעם אחת ותקף עד %s בשעה %s" .Date .Hour))}}
+<span class="xn-ic"><svg class="ic-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg></span>
+<h1>שלום {{.Name}}, זו הכניסה שלך ללשכה</h1>
+<div class="xn-sub">כניסה חד־פעמית, {{if eq .Hours 1}}לשעה אחת{{else}}ל־{{.Hours}} שעות{{end}}</div>
+<p>הכפתור מכניס את המכשיר הזה ללשכה הדיגיטלית, בלי סיסמה, עם גישה מלאה לכל היישומים.</p>
+<ul class="xn-list">
+<li><span>תוקף הכניסה</span><b>עד {{.Date}} בשעה <bdi>{{.Hour}}</bdi></b></li>
+<li><span>מספר כניסות</span><b>אחת, במכשיר אחד</b></li>
+</ul>
+<form class="xn-form" method="post" action="/guest"><input type="hidden" name="code" value="{{.Code}}"><button class="btn" type="submit">כניסה ללשכה</button></form>
+<p class="xn-mut">כדאי ללחוץ במכשיר שבו עובדים: אחרי הלחיצה הקישור נסגר. בשעת הסיום הכניסה נסגרת לבד.</p>
+{{else}}{{template "top" (head "כניסה חד־פעמית ללשכה" "")}}
+<h1>הקישור הזה כבר לא פעיל</h1>
+<div class="xn-sub">כניסה חד־פעמית ללשכה</div>
+<p>הקישור נפתח פעם אחת בלבד, ורק עד השעה שנקבעה לו. לכניסה נוספת צריך לבקש קישור חדש ממי ששלח אותו.</p>
+{{end}}{{template "bottom"}}{{end}}
 
 {{/* a failure a person can meet here: what it is, in one line, and what to do (problem in ui.go) */}}
 {{define "problem"}}{{template "top" (head .Title .Base)}}<span class="xn-ic"><svg class="ic-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>

@@ -216,6 +216,32 @@ def test_go_sends_a_client_offices_link_to_its_own_console(tmp_path):
     assert app.app.test_client().get("/go/azaria-group.exw-vps/reports").status_code == 404
 
 
+def test_go_never_sends_an_offices_own_name_back_to_its_own_console(tmp_path):
+    """DGO-4754: the herd's file names this office's console too, under every name it has — sent there, a link to an app
+    this office does not have would answer a redirect to itself, for ever."""
+    import json
+    app = _console(office="hp-laptop")
+    herd = {"offices": {"white-laptop": {"aliases": ["hp-laptop"]}, "vps1": {"aliases": []}}, "keys": [],
+            "consoles": {"white-laptop": "console.hp.example", "hp-laptop": "console.hp.example", "vps1": "console.v.example"}}
+    (tmp_path / "herd.offices.json").write_text(json.dumps(herd), encoding="utf-8")
+    app.GENERATED = str(tmp_path)
+    c = app.app.test_client()
+    assert c.get("/go/no-such-app.white-laptop", headers={"Accept": "text/html"}).status_code == 404
+    r = c.get("/go/no-such-app.vps1", headers={"Accept": "text/html"})
+    assert r.status_code == 302 and r.headers["Location"] == "https://console.v.example/go/no-such-app.vps1"
+
+
+def test_start_is_the_way_in_wherever_the_world_runs():
+    """DGO-4671: `/start` opens the world at its flight; an office with no world has its console, never a card."""
+    far = {"id": "skycity.portable-ubuntu", "alias": "skycity.portable-ubuntu", "office": "portable-ubuntu",
+           "remote": {"module_id": "skycity", "alias": "skycity"}}
+    for tiles, to in ((VPS1 + [far], "/#/m/skycity.portable-ubuntu/start"),
+                      ([{"id": "skycity", "alias": "skycity"}, far], "/#/m/skycity/start"),
+                      (VPS1, "/")):
+        r = _console(tiles).app.test_client().get("/start")
+        assert (r.status_code, r.headers["Location"], r.headers.get("Cache-Control")) == (302, to, "no-store")
+
+
 def test_the_consoles_own_office_comes_from_its_environment():
     on_hp = [{"id": "bina-claude", "alias": "bina-claude"}]
     app = _console(on_hp, "hp-laptop")

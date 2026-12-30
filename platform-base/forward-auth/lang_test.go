@@ -78,6 +78,9 @@ func everyPage() map[string][]byte {
 	put("members-none", "members", membersPage{CanInvite: true})
 	put("invite", "invite", inviteForm{Code: "c", User: "dan", Display: "Dan", Error: "הסיסמה צריכה להיות לפחות 12 תווים."})
 	put("invite-dead", "invite", inviteForm{})
+	put("guest", "guest", cardOf("c", guest{Name: "Dan", Hours: 6, Until: time.Now().Unix()}))
+	put("guest-hour", "guest", cardOf("c", guest{Name: "Dan", Hours: 1, Until: time.Now().Unix()}))
+	put("guest-over", "guest", guestCard{})
 	put("problem", "problem", problem{Title: "הדף הזה לא קיים", Sub: "כניסה ללשכה",
 		Text: "בכתובת הזאת אין דף של הלשכה. הכניסה נמצאת בדף הכניסה.", Action: "/login", ActionText: "לדף הכניסה"})
 	put("second-enrol", "second", secondForm{Enrol: true, KeySpace: "ABCD EFGH", Error: "הקוד לא מתאים. הקלידו את 6 הספרות שמוצגות עכשיו ביישום."})

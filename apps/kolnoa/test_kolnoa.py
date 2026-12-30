@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -381,10 +382,6 @@ class SoundTest(Base):
                 f.write_bytes(b"RIFF")
                 return json.dumps({"ok": True, "id": ln["id"], "speaker": ln["speaker"], "text": ln["text"], "wav": str(f),
                                    "seconds": 3.0, "cgroup_peak_mb": 1500}, ensure_ascii=False), {"need_mb": 1, "available_mb": 2}
-            if Path(script).name == "hear.py":
-                job = json.loads(Path(a[0]).read_text(encoding="utf-8"))
-                return json.dumps({"ok": True, "model": "m", "wer_pct": 0.0, "items": [
-                    {"wav": i["wav"], "script": i["text"], "heard": i["text"], "wer_pct": 0.0} for i in job["items"]]}), {}
             raw = Path(a[1]) / f"{a[3]}-raw.wav"
             raw.write_bytes(b"RIFF")
             return json.dumps({"ok": True, "mid": str(Path(a[1]) / f"{a[3]}.mid"), "raw": str(raw), "bpm": 84}), {}
@@ -432,8 +429,22 @@ class SoundTest(Base):
         with self.assertRaises(FileNotFoundError):
             sound.hear("t-film", ["1"])
         (self.p / "voice/line-1.wav").write_bytes(b"RIFF")
-        d = sound.hear("t-film", ["1"])
-        self.assertEqual(d["wer_pct"], 0.0)
+        said = "אחת עשרה וארבעים בלילה. כל העיר ישנה חוץ מחלון אחת."      # one word of ten is not the script's
+        with mock.patch.object(hear.subprocess, "run", return_value=mock.Mock(
+                returncode=0, stdout=json.dumps({"text": said, "model": {"name": "ivrit", "revision": "r"}}), stderr="")) as asked:
+            d = sound.hear("t-film", ["1"])
+        cmd = asked.call_args[0][0]
+        self.assertEqual(cmd[2:5], ["hear", "transcribe", str(self.p / "voice/line-1.wav")])     # the DGO's own ears
+        self.assertEqual((d["wer_pct"], d["model"], d["items"][0]["diff"]), (10.0, "ivrit", ["אחד→אחת"]))
+        self.assertEqual(json.loads((self.p / "voice/hear.json").read_text(encoding="utf-8"))["wer_pct"], 10.0)
+
+    def test_hear_says_why_when_it_was_not_heard(self):
+        (self.p / "voice/line-1.wav").write_bytes(b"RIFF")
+        with mock.patch.object(hear.subprocess, "run", return_value=mock.Mock(
+                returncode=3, stdout="", stderr="hear: «שמע» does not run on this office")):
+            with self.assertRaisesRegex(tools.Refused, "does not run on this office"):
+                sound.hear("t-film", ["1"])
+        self.assertFalse((self.p / "voice/hear.json").exists())
 
     def test_music_is_a_cue_at_minus_16(self):
         (self.p / "music/animatic-T.json").write_text(json.dumps({"bpm": 84, "sections": [{"bar": 0, "chords": ["Bm"]}]}),
@@ -544,6 +555,92 @@ class AudioPartsTest(unittest.TestCase):
         src = (HERE / "kolnoa/synth.py").read_text(encoding="utf-8")
         for name, (pv, root, tones) in midi.CH.items():
             self.assertIn(f'"{name}": ({pv}, {root}, {tones})', src)
+
+
+class FloorTest(unittest.TestCase):
+    """its floor in Sky City (montage/floor.py) and the frames of its films, ffmpeg faked"""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        sys.path.insert(0, str(HERE / "montage"))
+        self.addCleanup(sys.path.remove, str(HERE / "montage"))
+        import floor
+        import om
+        self.floor, self.om = floor, om
+        for mod, k, v in ((om, "RENDERS", Path(self.tmp.name)), (floor, "POSTERS", Path(self.tmp.name, "posters")), (floor, "BARE", {}), (om, "MEASURED", {})):
+            p = mock.patch.object(mod, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def film(self, name, at, **record):
+        f = self.om.RENDERS / f"{name}.mp4"
+        f.write_bytes(b"film")
+        if record:
+            f.with_suffix(".json").write_text(json.dumps(record), encoding="utf-8")
+        os.utime(f, (at, at))
+
+    def test_the_finished_films_stand_on_it_the_newest_on_the_screen(self):
+        self.film("a", 100, kind="master", ref="r1", title="הראשון")
+        self.film("b-1", 200, kind="master", ref="r2", title="השני")
+        self.film("b-2", 300, kind="master", ref="r2", title="השני")
+        self.film("part", 400, title="חלק")                # not finished, and one with no record: neither is a film
+        self.film("loose", 500)
+        d = self.floor.world()
+        by = {r["i"]: r for r in d["floor"]}
+        self.assertEqual((by["screen"]["path"], by["screen"]["name"], by["screen"]["pics"]), ("/film/b-2", "השני", ["/posters/b-2.webp", "/posters/b-1.webp"]))
+        self.assertEqual([r["path"] for i, r in by.items() if i.startswith("film-")], ["/film/a"])
+        self.assertEqual(len(by), len(d["floor"]), "two things of one name")
+        own = {s["id"] for s in d["shapes"]}
+        self.assertTrue(all(i.startswith("kolnoa-") for i in own))
+        self.assertLessEqual({r["p"] for r in d["floor"] if r["p"].startswith("kolnoa-")} | {p["on"] for p in d["pieces"] if p["on"].startswith("kolnoa-")}, own)
+        for r in d["floor"]:
+            self.assertTrue(abs(r["x"]) <= 17 and abs(r["z"]) <= 11.6, r)
+
+    def test_a_studio_with_no_film_yet_has_its_sets(self):
+        by = {r["i"]: r for r in self.floor.world()["floor"]}
+        self.assertIn("text", by["screen"])
+        self.assertIn("green", by)
+
+    def test_a_frame_is_taken_once_and_only_of_a_film(self):
+        self.film("a", 100, kind="master", ref="r1", title="הראשון")
+        ran = []
+
+        def ffmpeg(cmd, **_):
+            ran.append(cmd[cmd.index("-ss") + 1])
+            if ran[-1] != "12":                            # this film is shorter than that: nothing is written
+                Path(cmd[-1]).write_bytes(b"RIFF")
+            return mock.Mock(returncode=0)
+        with mock.patch.object(self.floor.subprocess, "run", ffmpeg):
+            self.assertEqual(self.floor.poster("a"), self.floor.POSTERS / "a.webp")
+            self.floor.poster("a")
+            self.assertEqual(ran, ["12", "4"])
+            for bad in ("nobody", "../a", "/etc/passwd", ""):
+                self.assertIsNone(self.floor.poster(bad))
+            with self.floor.ONE:                           # another film's frame is being taken: what is there comes at once
+                self.assertEqual(self.floor.poster("a"), self.floor.POSTERS / "a.webp")
+
+    def test_half_a_frame_is_never_a_frame_and_a_film_without_one_is_tried_once(self):
+        self.film("a", 100, kind="master", title="הראשון")
+        self.floor.POSTERS.mkdir()
+        (self.floor.POSTERS / ".a.part.webp").write_bytes(b"cut off")
+        with mock.patch.object(self.floor.subprocess, "run", return_value=mock.Mock(returncode=0)) as ran:
+            self.assertEqual([self.floor.poster("a"), self.floor.poster("a")], [None, None])
+            self.assertEqual(ran.call_count, 3)
+            os.utime(self.om.RENDERS / "a.mp4", (200, 200))      # it was rendered again
+            self.floor.poster("a")
+            self.assertEqual(ran.call_count, 6)
+        self.assertEqual(list(self.floor.POSTERS.iterdir()), [])
+
+    def test_a_film_is_measured_once(self):
+        self.film("a", 100, kind="master", title="הראשון")
+        with mock.patch.object(self.om, "probe", side_effect=[{"error": "busy"}, {"seconds": 3}]) as probe:
+            self.assertEqual([self.om.renders()[0]["measures"] for _ in range(3)], [{"error": "busy"}, {"seconds": 3}, {"seconds": 3}])
+            self.assertEqual(probe.call_count, 2)
+
+    def test_the_container_has_every_file_the_server_reads(self):
+        compose = (HERE / "docker-compose.yml").read_text(encoding="utf-8")
+        for name in ("server.py", "om.py", "floor.py"):
+            self.assertIn(f"./montage/{name}:/opt/dgo/{name}:ro", compose)
 
 
 if __name__ == "__main__":

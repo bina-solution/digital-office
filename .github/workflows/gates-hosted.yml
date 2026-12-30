@@ -254,7 +254,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22'
+          node-version: '24'   # Azaria's image's: two of its tests ask for it (DGO-4636)
 
       - name: What the gates read with
         run: |
@@ -511,7 +511,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22'
+          node-version: '24'   # Azaria's image's: two of its tests ask for it (DGO-4636)
 
       - name: What the gates read with
         run: |
@@ -657,7 +657,7 @@ jobs:
     permissions:
       contents: read
       actions: write   # scripts/ci/step-aside --clear, its last step alone
-    timeout-minutes: 150   # its steps' limits (105) + up to 45 that apps/ci-runner/prejob.sh may hold it
+    timeout-minutes: 160   # its steps' limits (114) + up to 45 that apps/ci-runner/prejob.sh may hold it (its HEAVY_HOLD_MAX_S is this)
     steps:
       # in a directory of its own: the runner keeps one workspace for every job, and a sparse checkout there would
       # write a blob-less filter into its git config that every later job's fetch inherits (the second reader), as
@@ -719,13 +719,15 @@ jobs:
       - name: vet, gofmt and the tests of platform-base/forward-auth
         if: needs.gates.outputs.forward_auth == 'true' && steps.cached.outputs.hit != 'true'
         working-directory: .go/platform-base/forward-auth
-        timeout-minutes: 15
+        timeout-minutes: 25   # the tests' own limit (scripts/ci/go-test-limit: 20) + vet and gofmt
         run: |
           set -euo pipefail
           go vet ./...
           unformatted="$(gofmt -l .)"
           if [ -n "${unformatted}" ]; then echo "::error::not gofmt-formatted: ${unformatted}"; exit 1; fi
-          go test -count=1 -timeout 10m ./...
+          # the one limit for a Go module's tests; ten minutes written here ended a version's proof on a loaded Dell (DGO-4646)
+          t="$(bash ../../scripts/ci/go-test-limit platform-base/forward-auth)" || exit 1
+          go test -count=1 -timeout "${t}" ./...
 
       - name: vet, gofmt and the tests of the native core (platform-base/updates/core/trust, installer, relsign, dgo)
         if: needs.gates.outputs.native == 'true' && steps.cached.outputs.hit != 'true'

@@ -226,7 +226,7 @@ PERFORMANCE_PROFILE=
 #   BROWSER42_MEMORY=3g     the office browser's memory ceiling (default 3g). Changing it re-creates the browser.
 #   The same floor for nine more services (default 0 = the budget's scaled cap stands; DGO-2818). Set on the HP,
 #   where scaled to 0.10–0.88 of a core the kernel held them back in 15–72% of their periods (cpu.stat, 2026-12-03):
-#     APP_MANAGEMENT_CPU_FLOOR=1   AZARIA_GROUP_CPU_FLOOR=0.2   AZARIA_GROUP_RELAY_CPU_FLOOR=1
+#     APP_MANAGEMENT_CPU_FLOOR=1   AZARIA_GROUP_CPU_FLOOR=0.5   AZARIA_GROUP_RELAY_CPU_FLOOR=1
 #     BINA_CLAUDE_CPU_FLOOR=1      COMPUTERS_CPU_FLOOR=1        CONNECTIONS_CPU_FLOOR=1
 #     DGO_EXTEND_CPU_FLOOR=0.5     MACHINE_CPU_FLOOR=0.5        PROJECT_PLN_CPU_FLOOR=1
 #   …and SECURITY_CPU_FLOOR=0.5 (DGO-2886): at 0.25 an answer of the host overview from memory met its background
@@ -938,6 +938,13 @@ BROWSER42_IDLE_SLEEP_S=120
 # only by default — `dgo agent` reaches it on 127.0.0.1 from Linux, WSL and the macOS engine alike.
 AZARIA_AGENT_BIND=127.0.0.1
 AZARIA_AGENT_PORT=3081
+# Whose Azaria the people of «סקיי סיטי» are (apps/skycity): empty, this DGO's; a linked DGO's id, that one's — the world then
+# runs here and shows the conversations there, with the key that DGO handed over the link (DGO-4560).
+SKYCITY_AGENT_OFFICE=
+# The name on the board over its entrance («… DGO»); empty, BUSINESS_NAME.
+SKYCITY_NAME=
+# the hour on its wall, when the machine it runs on keeps another one (a laptop on UTC): Asia/Jerusalem; empty, the DGO's own zone
+SKYCITY_ZONE=
 # noVNC password — OPTIONAL extra factor. Leave EMPTY (default) to disable VNC auth:
 # access is already gated by Authentik at the edge. Set a strong value to require it.
 BROWSER42_VNC_PASSWORD=
@@ -956,6 +963,13 @@ ASSETS_API_TOKEN=
 # needs none (loopback inside its container). Empty = only the CLI answers.
 # minted per office by scripts/env-secrets.py: 64 random hex characters
 LOANS_API_TOKEN=
+# azaria-instant («עזריה ברגע»): the bearer token Azaria's server asks it with, and «חיפוש» reads what it knows with.
+# minted per office by scripts/env-secrets.py: 64 random hex characters
+AZARIA_INSTANT_TOKEN=
+# Its models' graphics card (the part azaria-instant-engine): under Windows' WSL both lines as written, on a Linux machine
+# the first alone, as /dev/dri/renderD128. Empty = a quarter of the processor.
+# AZARIA_INSTANT_GPU_DEVICE=/dev/dxg
+# AZARIA_INSTANT_GPU_LIBS=/usr/lib/wsl
 # calendar («יומן»): the bearer token an app that feeds a calendar of its own (PUT /api/feed/<calendar>) writes with;
 # its own CLI needs none (loopback inside its container). Empty = only the CLI and an admin's screen write.
 # minted per office by scripts/env-secrets.py: 64 random hex characters

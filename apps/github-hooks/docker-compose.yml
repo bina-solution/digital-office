@@ -37,7 +37,7 @@ services:
       - traefik-network
     healthcheck:
       # both doors: GitHub's answers, and git's still listens (a dead internal thread would leave the queue undrained)
-      test: ["CMD", "python3", "-c", "import socket, urllib.request; urllib.request.urlopen('http://127.0.0.1:8979/healthz', timeout=5); socket.create_connection(('127.0.0.1', 8980), 5).close()"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null -T 5 http://127.0.0.1:8979/healthz && nc -z -w 5 127.0.0.1 8980"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3

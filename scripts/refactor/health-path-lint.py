@@ -23,6 +23,10 @@ import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 URL = re.compile(r"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::(?:\d+|\$\{[^}]+\}|\$\w+))?(/[A-Za-z0-9_./-]*)?")
+#: A /dev/tcp healthcheck asks its path in the request line, not in a URL: `printf 'GET /healthz HTTP/1.0...'`.
+#: Read from there too, or the bash probe that replaced the python one would be a probe whose path nobody sees
+#: (G134 read the URL of the python probe, and the new shape silently dropped out of its count — DGO-4137).
+GETLINE = re.compile(r"GET (/[A-Za-z0-9_./-]*) HTTP/")
 
 #: (compose file, service, path) — measured 2026-12-14 on hp-dgo: 15 in 90 compose files. Shrink only. Some wrap a
 #: server that is not ours to rename (the desktops' web desktop answers /, browser42's Chrome /json/version); they stay
@@ -38,7 +42,6 @@ BASELINE = {
     ("apps/element/docker-compose.yml", "element-desktop", "/"),
     ("apps/indox/docker-compose.yml", "incoming-documents", "/health"),
     ("apps/llc-office/docker-compose.yml", "llc-office", "/health"),
-    ("apps/mail/docker-compose.yml", "mailapi", "/"),
     ("apps/meet-zoom/docker-compose.yml", "meet-zoom-desktop", "/"),
     ("apps/project-pln/docker-compose.yml", "project-pln", "/api/instances"),
     ("apps/slack/docker-compose.yml", "slack", "/v1/health"),
@@ -58,10 +61,18 @@ def findings(rel, text):
             continue
         test = (svc.get("healthcheck") or {}).get("test") if isinstance(svc.get("healthcheck"), dict) else None
         words = " ".join(test) if isinstance(test, list) else str(test or "")
-        for m in URL.finditer(words):
-            path = (m.group(1) or "/").rstrip("/") or "/"
-            if path != "/healthz":
-                out.add((rel, name, path))
+        paths = [(m.group(1) or "/").rstrip("/") or "/" for m in URL.finditer(words)]
+        # The request line is read only from the /dev/tcp probe the office writes now: a probe that speaks the
+        # Engine API through a socket (`GET /_ping`) was never G134's subject, and reading it here would widen
+        # the gate beyond the place it was asked to cover (DGO-4137).
+        if "/dev/tcp" in words:
+            paths += [m.group(1).rstrip("/") or "/" for m in GETLINE.finditer(words)]
+        for path in paths:
+            if path == "/healthz":
+                continue
+            if path == "/readyz" and "/healthz" in paths:
+                continue                     # readiness beside liveness is the other question, not a second name for it
+            out.add((rel, name, path))
     return out
 
 
@@ -111,6 +122,18 @@ def self_test():
         (findings("e", d.replace("localhost:3000", "localhost:${PORT}")), set(), "a port written as a variable"),
         (findings("f", "services:\n  web:\n    build: .\n    healthcheck:\n      test:\n        - CMD\n        - curl\n"
                            "        - 'http://[::1]:8080/health'\n"), {("f", "web", "/health")}, "[::1] is localhost too"),
+        (findings("g", "services:\n  web:\n    build: .\n    healthcheck:\n      test: [CMD, bash, -c, "
+                           "\"exec 3<>/dev/tcp/127.0.0.1/8080 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3\"]"),
+         set(), "a /dev/tcp probe on /healthz passes"),
+        (findings("h", "services:\n  web:\n    build: .\n    healthcheck:\n      test: [CMD, bash, -c, "
+                           "\"exec 3<>/dev/tcp/127.0.0.1:8080 || exit 1; printf 'GET /v1/health HTTP/1.0\\r\\n\\r\\n' >&3\"]"),
+         {("h", "web", "/v1/health")}, "a /dev/tcp probe off /healthz is found"),
+        (findings("i", "services:\n  web:\n    build: .\n    healthcheck:\n      test: [CMD, bash, -c, "
+                           "\"printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n'; printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n'; exec 3<>/dev/tcp/127.0.0.1/8080\"]"),
+         set(), "/readyz beside /healthz in one probe is readiness, not a finding"),
+        (findings("j", "services:\n  web:\n    build: .\n    healthcheck:\n      test: [CMD-SHELL, "
+                           "\"python -c \\\"s.sendall(b'GET /_ping HTTP/1.0')\\\"\"]"),
+         set(), "a socket probe speaking the Engine API is not G134's subject"),
         (judge({("a", "web", "/health")}, {("a", "web", "/health")}), [], "the baseline holds"),
         (len(judge({("a", "web", "/health")}, set())), 1, "a new one fails"),
         (len(judge(set(), {("a", "web", "/health")})), 1, "a fixed one not taken out fails"),

@@ -92,8 +92,7 @@ class Sessions:
         except (OSError, ValueError):
             return None
         with self._lock:
-            self._cache[sid] = rec
-        return rec
+            return self._cache.setdefault(sid, rec)   # two segments that read it together write into one record
 
     # ── api ──────────────────────────────────────────────────────────────────────────────
     def create(self, *, language: str, source: str = "mic") -> dict[str, Any]:

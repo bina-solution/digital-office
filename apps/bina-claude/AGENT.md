@@ -17,15 +17,13 @@ timeline's lane `bina_claude` (flow). Its sessions are office data on one volume
   Computers app while there is none).
 - Is it signed in, and if not why: `./dgo bina-claude signed-in` (exit 3 = signed out, 1 = unknown).
   `./dgo bina-claude status` is the adapter's view. A lost sign-in rings a notice by itself (adapter/signin-watch.mjs).
-- Signing in happens once, in the desktop tile only: «Continue with Google» (Google's page opens on the same
-  screen, computer or phone) or «Continue with email» (the link opened on the phone shows a code to type in the
-  app). The password, the code and the consent are not typed by an agent: Claude itself does not (the model's own
-  limit, not an office rule), and any agent's typed secret lands on a command line and in a journal (browser42
-  AGENT.md, «Never type a secret»). That one step is recorded on the item with its link, and the rest goes on.
+- Signing in happens once, in the desktop tile only: «Continue with Google» (on the same screen, computer or phone) or
+  «Continue with email» (the link opened on the phone shows a code to type in the app). The password, the code and the
+  consent are not typed by an agent: a typed secret lands on a command line and in a journal (browser42 AGENT.md,
+  «Never type a secret»). That one step is recorded on the item with its link, and the rest goes on.
 - **More Claude accounts = more copies** (DGO-1920): `./dgo apps instance add bina-claude [--key work]` adds
   `bina-claude-2` (or `-work`) — its own desktop, volume, tile «קלוד דסקטופ 2» and sign-in. Every verb above takes
-  the copy's id in place of `bina-claude` (`./dgo bina-claude-2 signed-in`, `--app bina-claude-2`).
-  `./dgo apps instance list|remove`; context/private/docs/app-instances.md.
+  the copy's id in place of `bina-claude`. `./dgo apps instance list|remove`; context/private/docs/app-instances.md.
 - **At most 4 WORKERS' turns at once** (`BINA_CLAUDE_MAX_TURNS` in the office's .env; 0 = no cap; DGO-2126 — the HP
   starved on ten). A worker's turn asked for beyond it waits in the adapter's line (adapter/turn-queue.mjs): the
   answer is 202 `queued` with its place and `qid`, and it goes by itself when a turn ends. `show` counts what waits;
@@ -35,12 +33,15 @@ timeline's lane `bina_claude` (flow). Its sessions are office data on one volume
   turn waits, and once his has started one worker's turn yields (cancelled, a resume waits in the line). A busy turn
   with no step for `BINA_CLAUDE_HUNG_MIN` (20) is hung — in `/v1/health` `hung[]` and `agent list` with its last tool
   call, not counted — and gets Esc at `BINA_CLAUDE_HUNG_CANCEL_MIN` (60), the session kept.
-- **Nothing waits on the app's screen** (DGO-3597, the owner never opens it): the seeded settings deny `AskUserQuestion`
-  and set `switchModelsOnFlag` (no «Model switch» question). A question asked anyway (`waiting_for: input needed`) is
+- **Nothing waits on the app's screen** (DGO-3597): the seeded settings deny `AskUserQuestion` and set
+  `switchModelsOnFlag`. A question asked anyway (`waiting_for: input needed`) is
   read off its page and shown in the console with its options, answered there (`POST /v1/sessions/<id>/answer
   {option}`, `GET …/question`); at `BINA_CLAUDE_WAIT_MIN` (10) the adapter answers its first option, or cancels it when
   it has none. An approval (any other `waiting_for`) is never pressed, answered or Esc'd by a script: past 10 min it is
   a warning notice on the board. `dgo azaria list` says `waiting <how long>  for: <what>`.
+- **A dialog that stands over the app is said** (adapter/dialog.mjs, DGO-4341): one the tree knows is closed by its own
+  «Close», any other is never pressed. Until a call finds it gone `/v1/health` is `ok: false`, `code: "dialog"`, and one
+  that stands a quarter of an hour is ONE error notice on the board. The whole rule: README.md, «A dialog over the app».
 - **A session the account's usage limit cut goes on by itself** (DGO-2887): every 5 minutes the adapter runs
   `wake-cut.py`, which sends each cut («You've hit your session limit · resets …») one message a minute after its
   reset, once, at most 3 in 10 minutes — never a stopped, archived or scheduled-task session, never a cut left over
@@ -54,7 +55,6 @@ timeline's lane `bina_claude` (flow). Its sessions are office data on one volume
   (`/data/bina-claude/stops.log`); a stopped session says `stopped` in its summary, so the desk ends a promise its maker
   can no longer keep and the request reads «נעצר», not «בעבודה». API: `GET /v1/stopped`, `POST /v1/stopped/<id>/resume`.
   `BINA_CLAUDE_STOPS=off` stops the round.
-- The app's sessions run with full access to the checkout and the engine, like Azaria, and reach Azaria with
-  `./dgo azaria …`.
+- The app's sessions run with full access to the checkout and the engine, and reach Azaria with `./dgo azaria …`.
 - Never restart bina-claude-desktop from a session it is running, and back up its `/config` (the volume's
   `desktop` folder) before any recreate.

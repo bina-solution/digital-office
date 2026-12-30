@@ -66,6 +66,18 @@
       "token_readers": [
         "azaria-group"
       ]
+    },
+    {
+      "name": "office-cli",
+      "type": "protocol",
+      "interface": "office-cli.v1",
+      "endpoint": "http://bina-claude:3091",
+      "required_ops": [
+        "exec"
+      ],
+      "token_readers": [
+        "azaria-group"
+      ]
     }
   ],
   "use": [

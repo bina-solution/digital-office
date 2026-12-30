@@ -1,0 +1,79 @@
+{
+  "id": "dgo-browser",
+  "title": {
+    "he": "דפדפן DGO",
+    "en": "DGO Browser"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "browser",
+  "version": "0.1.0",
+  "summary": {
+    "he": "הדפדפן של הלשכה שמגיע אליך כדף אמיתי ולא כתמונת מסך: הטקסט חד, נגלל ומועתק כמו בכל אתר, מסודר לרוחב הטלפון, ונרדם כשאף אחד לא צופה",
+    "en": "The DGO's browser, reaching you as a real page and not as a picture of a screen: text that is sharp, scrolls and copies like any site, laid out for your phone, and asleep when nobody looks"
+  },
+  "compose": "docker-compose.yml",
+  "capabilities": [],
+  "use": [],
+  "connections": [],
+  "routing": [
+    {
+      "host": "dgo-browser",
+      "port": 8790,
+      "auth": "sso",
+      "module": {
+        "group": "עבודה וקבצים",
+        "icon": "globe",
+        "embed": true,
+        "alias": "dgo-browser",
+        "id": "dgo-browser",
+        "name": "דפדפן DGO",
+        "desc": "גולשים מהלשכה, הדף עצמו ולא תמונה שלו",
+        "order": 259,
+        "service": "dgo-browser",
+        "url_env": "DGO_BROWSER_URL",
+        "url": "http://dgo-browser:8790",
+        "clipboard": "read",
+        "passthrough": [
+          {
+            "path": "/ws",
+            "transport": "websocket",
+            "strip_mount_prefix": true
+          }
+        ]
+      },
+      "sso": {
+        "slug": "dgo-browser",
+        "display_name": "DGO Browser",
+        "default_host": "dgo-browser.localhost",
+        "base_url_env": "DGO_BROWSER_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://dgo-browser:8790/healthz",
+      "interval": "30s"
+    }
+  },
+  "resources": {
+    "cpus": "2",
+    "memory": "1536M"
+  },
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/dgo-browser/profile",
+      "data/dgo-browser/state"
+    ],
+    "on_uninstall": "keep",
+    "note": "`profile` is Chromium's own: its sign-ins and cookies. `state` is the list of open tabs. Pages fetched before, and a page's downloads and uploads (kept an hour), are inside the container and are not kept."
+  },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 51
+  }
+}

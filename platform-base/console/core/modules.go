@@ -419,7 +419,8 @@ func (s *Server) judge(tiles []*yamlish.Map) bool {
 			if !isMap {
 				return false // `.get` on a measurement that is not an object raises
 			}
-			if measured := get(vm, "ok"); measured != nil {
+			// hop `office`: her tunnel is alive and only her catalog came late — unmeasured, so her apps open (DGO-4695)
+			if measured := get(vm, "ok"); measured != nil && (compiler.Truthy(measured) || get(vm, "hop") != "office") {
 				judged = copyMap(r)
 				judged.Set("ok", compiler.Truthy(measured))
 				if !compiler.Truthy(measured) {

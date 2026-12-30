@@ -175,6 +175,7 @@ type server struct {
 	// engineless: this office has no container engine at all (NewNative, the phone's core) — the one
 	// office whose catalog is the state file and the manifests alone (apps.go)
 	engineless bool
+	signs      bool                                   // Signs: a change it asks of a linked office's apps leaves signed
 	here       func(*compiler.App) bool               // the apps this core runs itself, or nil (NewNative)
 	answers    func(id string) (is bool, fell string) // whether an app is this process itself, and why one it runs fell; or nil
 	project    string                                 // app.py's PROJECT: COMPOSE_PROJECT, as it was at the start
@@ -797,6 +798,14 @@ func NewNative(repo, container string, logger *log.Logger, machine Machine, doma
 	s.toMachineClient = &http.Client{Transport: t, Timeout: 40 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return s, nil
+}
+
+// Signs says of a server NewNative made that this core signs what its screen asks of a linked office's apps
+// (apps/dgo-extend/core/link Acts, DGO-4811), so the screen offers to install and move them there.
+func Signs(h http.Handler) {
+	if s, ok := h.(*server); ok {
+		s.signs = true
+	}
 }
 
 // Main runs the control plane until it fails: `dgo be-child control [--listen 127.0.0.1:<port>]

@@ -20,6 +20,7 @@
  */
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
+import { L } from './lang.js'
 
 export const APP = process.env.DGO_APP_ID || 'azaria'   // the app's own id (compose sets it: azaria, DGO-3933)
 const KIND = 'turn'
@@ -30,7 +31,7 @@ const isTurn = (r) => r && typeof r.id === 'string' && /:turn:/.test(r.id)
 export function createFlow ({ flowpub = process.env.FLOWPUB || '/opt/dgo/flowpub.py', run = execFile, exists = fs.existsSync } = {}) {
   const open = new Map() // turn row id → { pending, end }
   const turnOf = (r) => (r.meta && Number.isFinite(Number(r.meta.turn)) ? Number(r.meta.turn) : null)
-  const title = (r) => `סבב ${turnOf(r) ?? '?'} · ${String(r.svc || '').slice(0, 40)}`
+  const title = (r) => `${L('סבב', 'Turn')} ${turnOf(r) ?? '?'} · ${String(r.svc || '').slice(0, 40)}`
   const data = (r) => JSON.stringify({ session: String(r.svcid || '').slice(0, 8), turn: turnOf(r) })
   const call = (args, then) => {
     try {

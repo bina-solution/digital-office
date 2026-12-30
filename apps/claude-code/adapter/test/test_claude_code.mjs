@@ -112,7 +112,12 @@ test("sign-in: a check the CLI did not answer is not «signed out» — the last
 test("sign-in: the held answer survives SEVERAL silent checks in a row (the picker flickered for about a minute), then ends after holdMs as «not known» (DGO-4453)", async () => {
   const r = room();
   fs.writeFileSync(path.join(r.fake, "logged"), "1");
-  const s = createSignin({ bin: FAKE, env: r.env, configDir: r.conf, stateDir: r.state, statusMs: 0, holdMs: 400 });
+  // how long it holds is measured in this machine's own checks: at load 60 one took longer than a hold of 400 ms, and three
+  // silent ones never fitted in it
+  const quick = createSignin({ bin: FAKE, env: r.env, configDir: r.conf, stateDir: r.state, statusMs: 0 }), t0 = Date.now();
+  await quick.status(true); quick.stop();
+  const holdMs = Math.max(400, (Date.now() - t0) * 10);
+  const s = createSignin({ bin: FAKE, env: r.env, configDir: r.conf, stateDir: r.state, statusMs: 0, holdMs });
   assert.equal((await s.status(true)).logged_in, true);
   const answeredAt = s.known().checked_at;
   fs.writeFileSync(path.join(r.fake, "silent"), "1");
@@ -121,7 +126,7 @@ test("sign-in: the held answer survives SEVERAL silent checks in a row (the pick
     assert.equal(x.logged_in, true, `silent check ${i + 1}: still the last known answer`);
     assert.equal(x.checked_at, answeredAt, "…which keeps the time it was GIVEN, not the time of the silence");
   }
-  await new Promise((r2) => setTimeout(r2, 450));
+  await new Promise((r2) => setTimeout(r2, holdMs + 50));
   const gone = await s.status(true);
   assert.equal(gone.known, false, "past holdMs a silence is «not known», never a signed-in it cannot vouch for");
   assert.equal(gone.logged_in, false);
@@ -240,6 +245,57 @@ test("a steer joins the running turn's queue (priority next); a stop ends the tu
   await until(() => !s.running, 4000, "the stop");
   assert.equal(s.events.filter((e) => e.type === "turn.end").at(-1).reason, "cancelled");
   hub.shutdown();
+});
+
+test("what waits is in the row; «now» puts it into the running turn, once, and is said there; «remove» takes it back (DGO-4616)", async () => {
+  const r = room(), { hub } = hubIn(r);
+  fs.writeFileSync(path.join(r.fake, "logged"), "1");
+  const [, b] = hub.create({ text: "slow one" }), s = hub.get(b.id);
+  await until(() => s.running);
+  for (const text of ["first", "second"]) hub.message(s, { text });
+  const items = s.summary().queue_items;
+  assert.deepEqual(items.map((q) => [q.text, q.placement]), [["first", "queued"], ["second", "queued"]]);
+  await until(() => s.events.some((e) => e.type === "turn.start"));
+  assert.equal((await s.requeue(items[0].id, "remove")).removed, true);
+  await assert.rejects(s.requeue(items[0].id, "remove"), (e) => e.status === 409);
+  const both = await Promise.allSettled([s.requeue(items[1].id, "steer"), s.requeue(items[1].id, "steer")]);   // two taps
+  assert.deepEqual(both.map((x) => x.status).sort(), ["fulfilled", "rejected"]);
+  assert.deepEqual(s.summary().queue_items.map((q) => [q.text, q.placement]), [["second", "steering"]]);
+  await until(() => !s.busy, 8000, "the turn's end");
+  assert.deepEqual(s.events.filter((e) => e.type === "user").map((e) => e.text), ["slow one", "second"], "said once; the one taken back is nowhere");
+  assert.equal(s.events.filter((e) => e.type === "turn.end").length, 1, "inside the turn that ran");
+  assert.equal(s.summary().queue_items.length, 0);
+  await assert.rejects(s.requeue(items[1].id, "steer"), (e) => e.status === 409);
+  hub.shutdown();
+});
+
+test("a stop, or the end of the process, keeps what a screen sent and was never read: it waits, across a restart, and goes in order (DGO-4616)", async () => {
+  const r = room(), { hub } = hubIn(r), rid = (n) => `rid-0123456789-${n}`, waits = (s) => s.summary().queue_items.map((q) => [q.text, !!q.held]), said = (s) => s.events.filter((e) => e.type === "user").map((e) => e.text);
+  fs.writeFileSync(path.join(r.fake, "logged"), "1");
+  const [, b] = hub.create({ text: "slow one" }), s = hub.get(b.id);
+  await until(() => said(s).length === 1);
+  hub.message(s, { text: "one", rid: rid(1) }); hub.message(s, { text: "two", rid: rid(2) }); hub.message(s, { text: "an app's", source: "relay" });
+  await s.interrupt();
+  await until(() => !s.busy, 4000, "the stop");
+  assert.deepEqual(waits(s), [["one", true], ["two", true]], "his two wait; the app's is dropped by the stop, as before");
+  assert.deepEqual(said(s), ["slow one"]);
+  await new Promise((x) => setTimeout(x, 400));
+  hub.shutdown();
+  const { hub: h2 } = hubIn(r), t = h2.get(b.id);
+  assert.deepEqual(waits(t), [["one", true], ["two", true]], "kept across a restart");
+  assert.equal((await t.requeue(t.summary().queue_items[0].id, "go")).sent, 2);
+  await until(() => !t.busy && t.events.filter((e) => e.type === "turn.end").length >= 2, 8000, "both turns");
+  assert.deepEqual(t.events.filter((e) => e.type === "user" && e.rid).map((e) => [e.text, e.rid]), [["one", rid(1)], ["two", rid(2)]]);
+  assert.equal(t.summary().queue_items.length, 0);
+  // a crash keeps them too, and his next message goes in after them
+  h2.message(t, { text: "slow crash", rid: rid(3) }); h2.message(t, { text: "three", rid: rid(4) });
+  t.proc.kill("SIGKILL");
+  await until(() => !t.busy, 4000, "the crash");
+  assert.deepEqual(waits(t), [["three", true]]);
+  h2.message(t, { text: "four", rid: rid(5) });
+  await until(() => !t.busy && t.summary().queue_items.length === 0 && t.events.filter((e) => e.type === "user" && e.rid).length === 5, 8000, "the two");
+  assert.deepEqual(t.events.filter((e) => e.type === "user" && e.rid).map((e) => e.text).slice(-2), ["three", "four"]);
+  h2.shutdown();
 });
 
 test("a person's message says source «user»; two that wait each get a turn of their own, and no turn is left open", async () => {
@@ -431,6 +487,8 @@ test("server.mjs: health without a token, everything else with it, the screen's 
     const out = await say({ system: "s", text: "Night run" });
     assert.equal(out.status, 502, "signed out: refused, in the CLI's own words");
     assert.deepEqual((await get(`http://127.0.0.1:${port}/v1/sessions`, auth)).body, { sessions: [] });
+    const shown = `http://127.0.0.1:${port}/v1/sessions/local_00000000-0000-4000-8000-000000000000/media/toolu_1`;      // what a step opened (media.mjs)
+    assert.deepEqual([(await get(shown)).status, (await get(shown, auth)).status], [401, 404], "not without the token, and not of a conversation that is not here");
     const m = (await get(`http://127.0.0.1:${port}/v1/models`, auth)).body;
     assert.ok(m.models.length >= 3 && m.models.every((x) => x.id && x.name && Array.isArray(x.efforts)));
     assert.equal((await get(`http://127.0.0.1:${port}/v1/limits`)).body.headless, true);
@@ -456,6 +514,10 @@ test("server.mjs: health without a token, everything else with it, the screen's 
     const made = await fetch(`http://127.0.0.1:${port}/v1/sessions`, { method: "POST", headers: auth, body: JSON.stringify({ text: "the opening" }) }).then((x) => x.json());
     const msgs = (q) => get(`http://127.0.0.1:${port}/v1/sessions/${made.id}/messages?${q}`, auth).then((x) => x.body);
     await until(async () => (await msgs("limit=50")).events.some((e) => e.type === "turn.end"), 8000, "its turn");
+    // into the archive and out of it again (DGO-4668): out of the list, in the long one with its mark, and back as it was
+    const ids = (q = "") => get(`http://127.0.0.1:${port}/v1/sessions${q}`, auth).then((x) => x.body.sessions.map((s) => [s.id, !!s.archived])), shelve = (v) => fetch(`http://127.0.0.1:${port}/v1/sessions/${made.id}/${v}`, { method: "POST", headers: auth, body: "{}" }).then((x) => x.json());
+    assert.deepEqual([await shelve("archive"), await ids(), await ids("?all=1")], [{ id: made.id, archived: true }, [], [[made.id, true]]]);
+    assert.deepEqual([await shelve("unarchive"), await ids()], [{ id: made.id, archived: false }, [[made.id, false]]]);
     const top = await msgs("limit=3&first=1"), end = await msgs("limit=1");
     assert.ok(top.first && top.has_more && top.events.some((e) => e.type === "user" && e.text === "the opening"), "first=1: from its opening");
     assert.ok(!end.first && end.events[0].type !== "user", "without it: its end");

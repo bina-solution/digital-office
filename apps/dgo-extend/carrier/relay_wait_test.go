@@ -45,31 +45,35 @@ func TestAWaitAtTheHubIsPingedAndEndsAsAnOrdinaryEnd(t *testing.T) {
 	hp, mac := newOffice(t), newOffice(t)
 	tag := relayTag(hp, mac)
 	hub, relay := hubDoor(t, tag)
-	ask := relay + "?tag=" + tag + "&side=dial&park=2" // twice the test's parkFor
+	ask := relay + "?tag=" + tag + "&side=dial&park="
 
-	first, err := wire.DialWS(context.Background(), ask, relayDialTimeout)
+	// The first asks for a long wait: with the second's 2 s, a machine busy building let it go before the second had
+	// dialed, and there was nobody to replace (seen in an image's build, 2026-12-30).
+	first, err := wire.DialWS(context.Background(), ask+"30", relayDialTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	second, err := wire.DialWS(context.Background(), ask, relayDialTimeout)
+	// …and it waits there already: a dial returns before the hub has the side, so the two could come in the other order.
+	waitFor(t, "the first side to wait at the hub", func() bool { return hub.state(t).Relay.Waiting == 1 })
+	began := time.Now()                                                         // before the dial: the door's wait cannot begin earlier
+	second, err := wire.DialWS(context.Background(), ask+"2", relayDialTimeout) // twice the test's parkFor
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer second.Close()
-	began := time.Now()
-	_ = first.SetReadDeadline(time.Now().Add(3 * time.Second))
+	_ = first.SetReadDeadline(time.Now().Add(10 * time.Second))
 	if _, code, why := frames(t, first.(*wire.Conn)); code != closeReplaced {
 		t.Fatalf("the side a newer one replaced is told so (%d), not left to guess: %d %q", closeReplaced, code, why)
 	}
 
-	_ = second.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = second.SetReadDeadline(time.Now().Add(10 * time.Second))
 	pings, code, why := frames(t, second.(*wire.Conn))
 	waited := time.Since(began)
 	if code != closeNobodyCame || why != errNobodyCame.Error() {
 		t.Fatalf("a wait nobody joined ends with the ordinary close (1000, %q): %d %q", errNobodyCame, code, why)
 	}
-	if waited < 2*parkFor-300*time.Millisecond || waited > 2*parkFor+time.Second {
+	if waited < 2*parkFor || waited > 2*parkFor+3*time.Second {
 		t.Fatalf("the door holds the wait the side asked for (2 s): %s", waited)
 	}
 	if pings < 5 {

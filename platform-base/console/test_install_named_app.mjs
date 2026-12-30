@@ -50,4 +50,11 @@ if (src.includes("async function start(")) {
   ok("the last screen's own way out stays its own", (await page({ done: true }, "#/m/dgo-extend")).went === "");
   ok("a plain load draws the wizard", (await page({ installing: true }, "")).drawn === 1);
 } else ok("the page starts in start()", false);
+// the last button: an office that installed the world opens by it (DGO-4671), and any other on its apps, as ever
+const last = src.slice(src.indexOf('$("#next").onclick = () => {'), src.indexOf('$("#back").onclick')), button = {}, press = (results) => {
+  const went = [], location = { hash: "", replace: (to) => went.push(to), reload() { went.push("reload " + this.hash); } };
+  new Function("$", "st", "location", "S_TERMS", "S_APPS", "S_INSTALL", "S_PEOPLE", last)(() => button, { step: 9, done: true, results }, location, 1, 2, 9, 3); button.onclick(); return went.join();
+};
+ok("a new office with the world opens at the way in", press({ skycity: { st: "ok" } }) === "/start");
+ok("one without it, or where it was not installed, opens on its apps", press({}) === "reload #/m/apps" && press({ skycity: { st: "bad" } }) === "reload #/m/apps");
 process.exit(bad ? 1 : 0);

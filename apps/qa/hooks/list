@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: list — every check of this DGO, by its core and by app, with its last result:  ./dgo qa list [<app>] [--json]
+#: list — every check of this DGO, by its core and by app, with its last result; --kept: as last counted, with every result since, at once:  ./dgo qa list [--kept] [<app>] [--json]
 # The engine is apps/qa/qa.py (DGO-4197).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

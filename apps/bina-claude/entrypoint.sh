@@ -106,6 +106,8 @@ s.permissions.deny = [...new Set([...deny, "AskUserQuestion"])];
 s.switchModelsOnFlag = true;
 s.language = speaks.toLowerCase();                                  // the product's own setting; the brief says the same, for a long turn drifts
 s.env = { ...(s.env && typeof s.env === "object" ? s.env : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" };
+// compacted before 250K tokens, the owner's setting for every model (msg 3698): 33K before this window; a value here stays
+s.autoCompactWindow ??= 280000;
 // Past three commands with no word to the person, the next step is reminded to speak (DGO-4537: Sonnet 5.5 ran 165 on end
 // here). Ours is one entry, renewed by its name; every other hook in this file stays as it was. A file that does not parse
 // is skipped (the driver-inbox-hook's own rule), never run into an error.

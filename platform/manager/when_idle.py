@@ -74,6 +74,12 @@ def dependents(own, graph: dict) -> list:
     return sorted(found)
 
 
+def hosts(own: list, free) -> list:
+    """`own` without the services the app itself says host none of its work (app.json `recreate_any_time`). One of those
+    that needs a held service is held all the same: dependents() finds it, as it finds another app's."""
+    return [s for s in own if s not in set(free or [])]
+
+
 def main(argv: list) -> int:
     if argv[:1] != ["apps"]:
         print("usage: when_idle.py apps", file=sys.stderr)
@@ -103,7 +109,7 @@ def main(argv: list) -> int:
             home = (cat.get(tpl) or {}).get("_dir") if tpl else m.get("_dir")
             if not home:
                 continue
-            own = R.compose_services(m)
+            own = hosts(R.compose_services(m), m.get("recreate_any_time"))
             hooks = pathlib.Path(home) / "hooks"
             lines.append("\t".join([aid, " ".join(own), " ".join(dependents(own, graph)) or "-",
                                     os.path.relpath(hooks, R.REPO), tpl or "-", str(m.get("instance_key") or "-"),

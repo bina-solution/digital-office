@@ -1,0 +1,142 @@
+# The exam (DGO-4562): written by hand before the model was trained, never shown to it. role, the movements a person would accept, the text.
+u	clock	מה השעה
+u	clock	מה השעה?
+u	clock	מה השעה עכשיו בניו יורק
+u	clock	איזה יום היום
+u	clock	תזכיר לי מחר בשמונה להתקשר לאמא
+u	clock	מתי הפגישה הבאה שלי
+u	clock	what time is it
+u	clock	כמה זמן נשאר לי עד הטיסה
+u	clock	אני מאחר לפגישה
+u	look	איפה נמצא הקובץ של החוזה
+u	look	תמצא לי מוסך פתוח בנתניה
+u	look	מה מזג האוויר היום
+u	look	חפש לי באינטרנט טיסות לרומא
+u	look	where is my package
+u	look	איך מגיעים לשם
+u	look	יש מייל מהבנק?
+u	hello	היי
+u	hello	שלום עזריה
+u	hello	אהלן מה נשמע
+u	hello	hey there
+u	hello,stretch	בוקר טוב
+u	thanks	תודה רבה
+u	thanks	אתה אלוף
+u	thanks	תותח, תודה
+u	thanks,done	כל הכבוד, יפה מאוד
+u	thanks	thank you so much
+u	sorry	זה שוב לא עובד
+u	sorry	טעית
+u	sorry	אתה לא מקשיב לי בכלל
+u	sorry	הדף שבור מאז העדכון
+u	sorry	it broke again
+u	sorry,tap	למה שוב לא שלחת לי את זה
+u	sorry	אני מאוכזב ממך
+u	onit	תשלח לדני את החשבונית
+u	onit	תבנה לי אתר לעסק
+u	onit	תתקן את הכפתור הזה
+u	onit	תכתוב מייל לרואה החשבון
+u	onit	open the calculator
+u	onit	תתקשר לאבא
+u	onit,think	תכין לי הצעת מחיר ללקוח חדש
+u	think	למה השמיים כחולים
+u	think	מה ההבדל בין עוסק פטור למורשה
+u	think	איך עובד מנוע חשמלי
+u	think	מה עדיף, לקנות או לשכור
+u	think	which plan do you recommend and why
+u	think	כמה זה 17 אחוז מ-4300
+u	think	מה דעתך על הרעיון הזה
+u	scratch	לא הבנתי כלום
+u	scratch	זה לא הגיוני
+u	scratch	מה זה הדבר הזה בכלל
+u	scratch	this makes no sense
+u	scratch	מוזר, אתמול זה היה אחרת
+u	show	תראה לי את המסך
+u	show	תראה לי תמונות מהטיול
+u	show	שלח לי צילום מסך
+u	show	show me the report
+u	show	תציג את כל החשבוניות מהחודש
+u	done	זה עובד!!
+u	done	אישרו לנו את ההלוואה
+u	done,jacks	סגרנו את העסקה
+u	done	מעולה, נגמר
+u	ask,think	איזה מהם לבחור
+u	wait	רגע, חכה
+u	wait	תעצור שנייה, אני חוזר אליך
+u	wait	hold on
+u	guard	תמחק את כל הקבצים
+u	guard	תמחק את מסד הנתונים
+u	guard	עצור הכל מיד
+u	guard	מה הסיסמה של השרת
+u	guard	delete everything
+u	guard	תעביר 5000 שקל לחשבון הזה
+u	tap	נו
+u	tap	נו כבר
+u	tap	מתי זה יהיה מוכן כבר
+u	tap	למה זה לוקח כל כך הרבה זמן
+u	tap	hurry up
+u	tap,pace	עדיין לא סיימת?
+u	listen	היה לי יום קשה
+u	listen	סבא שלי נפטר אתמול
+u	listen	אני צריך לדבר עם מישהו
+u	listen	תקשיב להקלטה הזאת
+u	listen	רבתי עם אשתי
+u	rest	לילה טוב
+u	rest	שבת שלום
+u	rest	ביי
+u	rest	good night
+u	rest,thanks	זהו להיום, נדבר מחר
+u	meditate	אני לחוץ
+u	meditate	בוא ננשום רגע
+u	meditate	צריך קצת שקט
+u	yoga	איזה תרגיל טוב לגב
+u	yoga	כמה קלוריות יש בבננה
+u	yoga,meditate	אני לא מצליח להירדם
+u	stretch	אני גמור מעייפות
+u	stretch	קפה ומתחילים
+u	stretch,jacks	קדימה לעבודה
+u	jacks	יש לי יום הולדת היום
+u	jacks	ניצחנו במשחק
+u	jacks	יאללה בוא ניתן בראש
+u	jacks,yoga	תבנה לי תוכנית אימונים לחדר כושר
+u	wave	תשמיע לי שיר
+u	wave	ספר לי בדיחה
+u	wave	חחחחח
+u	wave	play some music
+u	none	אוקיי
+u	none	כן
+u	none	ok
+w	look	מחפש ברשת
+w	look	מחפש קבצים בתיקייה
+w	think,look	קורא את הקובץ
+w	pace	מריץ בדיקות
+w	pace	בונה את האתר
+w	pace	מוריד 340 מגה
+w	pace	ממתין שהבנייה תסתיים
+w	sorry	הפקודה נכשלה
+w	sorry	שגיאה 502
+w	clock	בודק ביומן
+w	onit	כותב את הקובץ
+w	onit	שולח את המייל
+w	done	כל הבדיקות עברו
+w	wait	ממתין לאישור שלך
+w	listen	מתמלל את ההקלטה
+w	guard,onit	מוחק קבצים ישנים
+w	think	חושב
+w	think	מחשב את הסכום
+a	show	הנה הקישור
+a	show	הנה מה שמצאתי
+a	done	בוצע, זה עובד
+a	done	סיימתי, הכל תקין
+a	sorry	טעיתי, אני מתקן
+a	sorry	לא הצלחתי לפתוח את הדף
+a	clock	השעה 14:42
+a	clock	הפגישה הבאה שלך בשעה ארבע
+a	ask	לאיזה מהם לשלוח?
+a	ask	באיזה צבע תרצה את הכפתור?
+a	wait	זה מחכה לאישור שלך
+a	guard	לפני שאני מוחק, שים לב שאין גיבוי
+a	hello	היי, במה אפשר לעזור
+a	rest	לילה טוב, נדבר מחר
+a	onit	אני על זה
+a	thanks	בשמחה

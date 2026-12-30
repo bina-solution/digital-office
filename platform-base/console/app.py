@@ -6,11 +6,13 @@ apps, validation, and the settings/connections + install screen. It reuses the e
 SSO (reads X-authentik-* like my-docs) and proxies the connections credential plane so the install
 wizard + connections view work inside the shell.
 """
+import contextlib
 import functools
 import hashlib
 import json
 import os
 import re
+import tempfile
 import threading
 import time
 from urllib.parse import urljoin, urlparse, urlunparse
@@ -428,8 +430,9 @@ def _herd_ids():
 
 
 def _herd_consoles():
-    """{a client office's id or alias: its own console's host} (herd.offices.json `consoles`, from herd.yaml's
-    `clients:`) — only on an office of the herd that file names; {} anywhere else, or when it cannot be read."""
+    """{another office's id or alias: its own console's host} (herd.offices.json `consoles`, from herd.yaml's
+    `offices:` and `clients:`) — only on an office of the herd that file names; {} anywhere else, or when it cannot be
+    read. This office's own console is not in it, under any of its names: a link sent there would come back here."""
     if not _herd_ids():
         return {}
     try:
@@ -437,7 +440,10 @@ def _herd_consoles():
             hosts = json.load(f).get("consoles")
     except (OSError, ValueError, AttributeError):
         return {}
-    return {k: v for k, v in hosts.items() if isinstance(v, str) and v} if isinstance(hosts, dict) else {}
+    if not isinstance(hosts, dict):
+        return {}
+    mine = hosts.get(_own_office())
+    return {k: v for k, v in hosts.items() if isinstance(v, str) and v and v != mine}
 
 
 def _judged(tiles):
@@ -448,16 +454,22 @@ def _judged(tiles):
     office is one of this business's own machines (`_herd_ids`)."""
     seen = _link_verdicts()
     herd = _herd_ids()
+    consoles = _herd_consoles() if herd else {}
     for m in tiles:
         r = m.get("remote")
         if not isinstance(r, dict):
             continue
         office = str(r.get("office") or "")
         v = seen.get(office)
-        if v and v.get("ok") is not None:
+        # hop `office`: the tunnel was measured alive and only her catalog came late — a busy machine, not a fallen
+        # link, and nobody asked this app. Unmeasured, so it opens; its own card speaks when it does not (DGO-4695).
+        if v and v.get("ok") is not None and (v["ok"] or v.get("hop") != "office"):
             r = {**r, "ok": bool(v["ok"]), **({} if v["ok"] else {"why": str(v.get("why") or "")})}
         if office.strip().lower() in herd:
-            r = {**r, "herd": True}
+            # …and its own console on the internet, when it has one: an app is moved from the office it runs on, never
+            # over a link, so a long press on its tile sends the person there (DGO-4754, static/tile-menu.js)
+            host = consoles.get(office.strip().lower())
+            r = {**r, "herd": True, **({"console": host} if host else {})}
         m["remote"] = r
     return tiles
 
@@ -559,6 +571,75 @@ def version():
 @app.get("/api/modules")
 def modules():
     return jsonify(modules=_tiles())
+
+
+# ── the phone's home, as the person arranged it (msg 9475) ──────────────────────────────────────
+# What stands on it and in which folder: one small file a person, so it is the same on every device they sign in
+# from. The shape and every rule of it are static/home-layout.js's; here it is only checked and kept. Nobody signed
+# in: nothing is kept here, and the browser holds its own.
+HOME_DIR = os.getenv("HOME_LAYOUT_DIR", "/app/home")
+HOME_MAX = 500                  # names in one arrangement: ten times the largest office's kinds
+
+
+def _home_file():
+    who = str(_identity().get("username") or "").strip()
+    return os.path.join(HOME_DIR, hashlib.sha256(who.encode("utf-8", "replace")).hexdigest()[:40] + ".json") if who else None
+
+
+def _home_sane(doc):
+    """`doc` with the fields an arrangement has and nothing else, or None when it is not one."""
+    def word(s):
+        return isinstance(s, str) and 0 < len(s) <= 120
+
+    if not isinstance(doc, dict) or doc.get("v") != 1 or not isinstance(doc.get("home"), list) or not isinstance(doc.get("gone", []), list):
+        return None
+    home, names = [], list(doc.get("gone", []))
+    for n in doc["home"]:
+        if isinstance(n, dict):
+            if not isinstance(n.get("a"), list) or not word(n.get("f")) or not word(n.get("n", "-")):
+                return None
+            names += n["a"]
+            home.append({k: n[k] for k in ("f", "n", "a") if k in n})
+        else:
+            names.append(n)
+            home.append(n)
+    if len(names) + len(home) > HOME_MAX or not all(word(x) for x in names):
+        return None
+    return {"v": 1, "home": home, "gone": doc.get("gone", [])}
+
+
+@app.get("/api/home")
+def home_layout():
+    path, doc = _home_file(), None
+    try:
+        if path:
+            with open(path, encoding="utf-8") as f:
+                doc = _home_sane(json.load(f))
+    except (OSError, ValueError):
+        doc = None              # never arranged, or a file that is not one: the default
+    return jsonify(layout=doc, signed_in=bool(path))
+
+
+@app.put("/api/home")
+def home_layout_keep():
+    path, body = _home_file(), request.get_json(silent=True)
+    if not path:
+        return jsonify(ok=False, error="not_signed_in"), 401
+    if not isinstance(body, dict) or "layout" not in body:
+        return jsonify(ok=False, error="bad_layout"), 400
+    if body["layout"] is None:                      # back to the default
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(path)
+        return jsonify(ok=True)
+    doc = _home_sane(body["layout"])
+    if doc is None:
+        return jsonify(ok=False, error="bad_layout"), 400
+    os.makedirs(HOME_DIR, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=HOME_DIR, suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False)
+    os.replace(tmp, path)
+    return jsonify(ok=True)
 
 
 # ── a person needed in another app's screen (DGO-1336) ──────────────────────────────────────────
@@ -1252,6 +1333,39 @@ def language_set():
         return jsonify(ok=False, error="control_plane_unreachable", message=str(e)[:200]), 502
     return Response(r.content, status=r.status_code,
                     content_type=r.headers.get("Content-Type", "application/json"))
+
+
+# ── the setup's accounts (msg 6127, DGO-3804) ────────────────────────────────────────────────────
+# The install wizard asks who else works here. The people are the sign-in app's to write (people_api.go), so this door
+# holds no list and no rule of its own: it hands on the browser's own session cookie and answers what that app answered.
+# That app refuses whatever crossed the edge, so THIS is the door a browser meets: a person of a linked DGO is not this
+# one's to manage, and an invitation is taken only as JSON sent by a page of this origin (never a form of another site).
+SIGNIN_URL = os.getenv("SIGNIN_URL", "http://forward-auth:9078").rstrip("/")
+
+
+@app.route("/api/setup/people", methods=["GET", "POST"])
+def setup_people():
+    if request.headers.get("X-DGO-Office"):
+        return jsonify(error=_say("את האנשים של הלשכה מנהלים מתוך הלשכה עצמה.", "A DGO's people are managed from the DGO itself.")), 403
+    payload = None
+    if request.method == "POST":
+        if not _first_run():       # the setup's own door: from then on people are invited on the sign-in app's page
+            return jsonify(error=_say("ההקמה הסתיימה. מזמינים אנשים ממסך החשבונות.", "The setup is finished. People are invited from the accounts screen.")), 403
+        body = request.get_json(silent=True)
+        if urlparse(request.headers.get("Origin") or "").netloc != request.host or not isinstance(body, dict):
+            return jsonify(error=_say("הבקשה לא נשלחה מהמסך הזה. רענן את הדף ונסה שוב.", "The request was not sent from this screen. Refresh the page and try again.")), 403
+        payload = {k: str(body.get(k) or "")[:300] for k in ("user", "email", "display")}
+    try:
+        r = requests.request(request.method, f"{SIGNIN_URL}/api/people", json=payload, timeout=30,
+                             headers={"Cookie": request.headers.get("Cookie") or ""}, allow_redirects=False)
+        doc = r.json() if "json" in (r.headers.get("Content-Type") or "") else None
+    except (requests.RequestException, ValueError):
+        r, doc = None, None
+    if not isinstance(doc, dict):          # a sign-in app from before this door, or none (another identity service)
+        return jsonify(error=_say("רשימת האנשים אינה זמינה כרגע.", "The list of people is not available right now.")), 502
+    resp = jsonify(doc)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp, r.status_code
 
 
 # ── a REMOTE app through this console's own origin ───────────────────────────────────────────────
@@ -2025,6 +2139,19 @@ def go_resolve(ref, query=""):
     """`links.resolve` against this console's tiles — the one resolution `/go/` and `/api/links` share."""
     import links
     return links.resolve(ref, query, _tiles(), _own_office(), PLANE_WORKSPACE, _herd_consoles())
+
+
+@app.get("/start")
+def way_in():
+    """The one address a person is given for the whole DGO (DGO-4671): out of the sky, to his own desk, and on into this
+    console. It is the world's own `/start`, on whichever office of ours runs the world; where none does, it is the console."""
+    from flask import redirect
+    import links
+    tile, far, _ = links.one_of(_tiles(), ("skycity",))
+    world = tile or (far[0] if far else None)
+    resp = redirect(f"/#/m/{world['id']}/start" if world else "/", 302)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.get("/go/", defaults={"ref": ""}, strict_slashes=False)

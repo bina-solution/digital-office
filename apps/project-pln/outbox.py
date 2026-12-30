@@ -19,10 +19,11 @@ queue replays in the order it was written and two runs never claim the same numb
 its command answered success, so nothing is lost; a command that failed stops the queue (order is
 the contract), and the entry stays for the next attempt. The one exception is an `attach` that Plane
 answered and refused part of FOR GOOD (exit ANSWERED_REFUSED: a file type it takes not): the rest
-landed, a replay cannot change the answer, so it is said and leaves the queue. The one window that is not closed: a
-request that Plane accepted and whose answer died on the way back still looks unsent here, and a
-`comment` would be written twice. State changes (`start`, `done`, `take`) and `plan` are upserts and
-say the same thing twice harmlessly.
+landed, a replay cannot change the answer, so it is said and leaves the queue. A
+request that Plane accepted and whose answer died on the way back still looks unsent here, and is sent again: an item
+or a comment goes out under the entry's own `key`, and Plane answers the second with the first (tasks.py WRITE_KEY).
+Not closed for a write that goes through the herd's hub (`dgo via`): the key does not travel, the hub gives its own.
+State changes (`start`, `done`, `take`) and `plan` are upserts and say the same thing twice harmlessly.
 
 NOTHING WAITS ON THE QUEUE WITHOUT END (DGO-2578; issues/…one-slow-attach-in-the-plane-outbox…). Every verb flushes
 before its own work, and one replayed attach that never ended held every Plane write of the HP from 18:04 to 18:36 on
@@ -41,6 +42,13 @@ before its own work, and one replayed attach that never ended held every Plane w
   each would pay the limit again, and the cut replay's `docker exec` may still be finishing inside the container,
   so an early retry could race it (a comment written twice is the window above).
 - one flush starts no entry after FLUSH_S; what is left waits in line.
+- the flush a VERB starts does not live inside that verb (`send`, DGO-4716): it is a process of its own, no child of
+  the caller's and in no group or session of his. Inside it, a caller's own limit (`timeout 40 dgo … show`, an agent's
+  tool call that ran out) cut the write that was going out, and the cut wrote RETRY_S on it with the whole queue behind. On a loaded
+  machine one write takes minutes, so every short caller did it again: on 2026-12-29 the HP's queue stood for more than
+  an hour at 12-14 writes, and what had been cut HAD landed and was sent again — one `new` made six items. The caller
+  shows what the sender says and waits for it as before; a READ waits READ_WAIT_S at most, then answers. (A systemd unit
+  that ends still takes its sender with it, as it took the flush: the head is then postponed.)
 What is NOT closed: while the head waits for its retry, or after a send that failed, a run's own write goes out live
 ahead of it (the hooks' `flush || true`, as before for a failure) — a queued `start` may land after a live `done`. A
 send that fails for another reason, one that may pass (exit 1), still stops the queue at its head. A write Plane
@@ -57,10 +65,12 @@ import fcntl
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -96,6 +106,8 @@ REPLAY_S = _seconds("PLN_OUTBOX_REPLAY_S", 600)
 FLUSH_S = _seconds("PLN_OUTBOX_FLUSH_S", 900)
 RETRY_S = _seconds("PLN_OUTBOX_RETRY_S", 600)
 ORPHAN_S = _seconds("PLN_OUTBOX_ORPHAN_S", 1200)
+#: how long a READ waits for the queue it started: on a machine at rest one write is out within it, and the read shows it
+READ_WAIT_S = _seconds("PLN_OUTBOX_READ_WAIT_S", 5)
 
 
 def log(msg: str) -> None:
@@ -144,7 +156,7 @@ def count(d: str) -> int:
     return len(pending(d))
 
 
-def queue(d: str, verb: str, args: list, copies: list) -> int:
+def queue(d: str, verb: str, args: list, copies: list, key: str = "") -> int:
     """Keep one write: its verb, its arguments, and a copy of every file it carried (the plan file of
     `plan`, the documents of `attach`). Returns the number waiting — what the reply says."""
     if not well_formed(verb, args):
@@ -181,8 +193,9 @@ def queue(d: str, verb: str, args: list, copies: list) -> int:
                     else "@" + mapped[a[1:]] if a.startswith("@") and a[1:] in mapped else a
                     for a in args]
         with open(os.path.join(work, "entry.json"), "w", encoding="utf-8") as fh:
-            json.dump({"seq": seq, "created": now(), "verb": verb, "args": new_args, "files": files},
-                      fh, ensure_ascii=False)
+            # its key goes with it: a write that died on the way may have landed, and is sent again under the same one
+            json.dump({"seq": seq, "created": now(), "verb": verb, "args": new_args, "files": files,
+                       "key": key or os.urandom(12).hex()}, fh, ensure_ascii=False)
         os.makedirs(p, exist_ok=True)
         # root's write is the owner's to send and take out too — and so is what root kept here before this line
         _own(os.path.join(d, "building"), d)
@@ -505,6 +518,13 @@ def flush(d: str, quiet: bool = False) -> int:
             log("בתור — נשלח עכשיו: %s" % " ".join(cmd[1:]))
             env = dict(os.environ)
             env["PLN_OUTBOX_REPLAY"] = "1"          # never queue again from inside a replay
+            if not e.get("key"):                    # kept by the code before keys: one is given now, for every send
+                e["key"] = os.urandom(12).hex()
+                with contextlib.suppress(OSError):
+                    _rewrite(entry, e)
+            env["PLN_WRITE_KEY"] = e["key"]
+            if verb == "plan":                      # an upsert has no use for one, and must not hand it to what it runs
+                del env["PLN_WRITE_KEY"]
             try:
                 rc = replay(d, cmd, env)
             except OSError as err:
@@ -547,6 +567,70 @@ def flush(d: str, quiet: bool = False) -> int:
         return 0
 
 
+def _sender(d: str, quiet: bool, out: int, tell: int) -> None:
+    """The process that sends, after the forks: its own session, its words to `out`, its exit to `tell`. Never returns."""
+    rc = 3
+    try:
+        nul = os.open(os.devnull, os.O_RDONLY)
+        for fd, to in ((nul, 0), (out, 1), (out, 2)):
+            os.dup2(fd, to)
+        # nothing else of the caller's stays open here: a lock his shell holds on a descriptor would be held on by us
+        os.closerange(3, tell)
+        os.closerange(tell + 1, 65536)
+        rc = flush(d, quiet)
+    except SystemExit as err:                        # told to stop mid-send: flush has postponed the entry
+        rc = err.code if isinstance(err.code, int) else 3
+    except BaseException as err:  # noqa: BLE001 — said to whoever waits; there is no one above to raise to
+        log("השליחה נעצרה באמצע, ומה שלא נשלח נשאר בתור: %s" % err)
+    finally:
+        with contextlib.suppress(OSError, ValueError):
+            sys.stdout.flush()
+            sys.stderr.flush()
+        with contextlib.suppress(OSError):           # the caller may be gone by now
+            os.write(tell, b"%d" % rc)
+        os._exit(rc & 255)
+
+
+def send(d: str, quiet: bool = False, read: bool = False) -> int:
+    """`flush` in a process that outlives the caller (the module's note): its words are shown as they come and its exit
+    is ours. A caller that is stopped leaves it sending. With `read`, waited for READ_WAIT_S at most, then BUSY."""
+    if os.environ.get("PLN_OUTBOX_REPLAY") or not pending(d):
+        return flush(d, quiet)                       # nothing to send: no process for it
+    sys.stdout.flush()
+    with tempfile.TemporaryFile() as out:
+        hear, tell = os.pipe()
+        first = os.fork()
+        if first == 0:
+            try:
+                os.setsid()
+                if os.fork():                        # the sender is nobody's child: a tool that ends its caller by
+                    os._exit(0)                      # walking the process tree does not find it
+            except BaseException:  # noqa: BLE001
+                os._exit(3)                          # `tell` closes unsaid: the caller reads an end with no exit
+            _sender(d, quiet, out.fileno(), tell)
+        os.close(tell)
+        os.waitpid(first, 0)
+        shown, end = 0, time.monotonic() + READ_WAIT_S
+        try:
+            while True:
+                done = bool(select.select([hear], [], [], 0.2)[0])
+                said = os.pread(out.fileno(), 1 << 20, shown)
+                shown += len(said)
+                with contextlib.suppress(OSError):   # `… | head -3`: nobody reads us any more, the sender goes on
+                    sys.stdout.buffer.write(said)
+                    sys.stdout.buffer.flush()
+                if done and not said:
+                    code = os.read(hear, 8)
+                    if not code:                     # the sender itself was killed; the next run ends what it left
+                        log("השליחה נעצרה באמצע; %d ממתין" % count(d))
+                    return int(code) if code else 3
+                if read and not done and time.monotonic() > end:
+                    log("%d כתיבות ממתינות ונשלחות עכשיו ברקע — הקריאה לא מחכה להן" % count(d))
+                    return BUSY
+        finally:
+            os.close(hear)
+
+
 def seen(d: str) -> int:
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, "last-seen"), "w", encoding="utf-8") as fh:
@@ -572,11 +656,15 @@ def main(argv: list) -> int:
         return 0
     verb, rest = argv[0], argv[1:]
     if verb == "queue":
-        want, copies, args, i = "", [], [], 0
+        want, copies, args, key, i = "", [], [], "", 0
         while i < len(rest):
             a = rest[i]
             if a == "--verb":
                 want = rest[i + 1]
+                i += 2
+                continue
+            if a == "--key":                         # said, never read from the environment: one caller may keep many
+                key = rest[i + 1]
                 i += 2
                 continue
             if a == "--copy":
@@ -588,16 +676,18 @@ def main(argv: list) -> int:
                 break
             i += 1
         if not want or want not in WRITE_VERBS or not args:
-            sys.stderr.write("usage: outbox.py queue --verb <verb> [--copy FILE]… -- <args…>\n")
+            sys.stderr.write("usage: outbox.py queue --verb <verb> [--key KEY] [--copy FILE]… -- <args…>\n")
             return 2
         try:
-            print(queue(d, want, args, copies))
+            print(queue(d, want, args, copies, key))
         except ValueError as err:
             sys.stderr.write("outbox.py queue: %s\n" % err)
             return 2
         return 0
     if verb == "flush":
         return flush(d, quiet="--quiet" in rest)
+    if verb == "send":
+        return send(d, quiet="--quiet" in rest, read="--read" in rest)
     if verb == "count":
         print(count(d))
         return 0

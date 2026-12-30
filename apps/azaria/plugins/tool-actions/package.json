@@ -1,0 +1,16 @@
+{
+  "name": "@bina/dsh-tool-actions",
+  "description": "Declared actions before and after a tool, each with its own time limit (DGO-4613). Loaded by its path in the image (cordis.patch.yml), not installed.",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "AGPL-3.0-or-later"
+}

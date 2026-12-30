@@ -313,7 +313,8 @@
       () => {
         const card = w.el.querySelector(".dk-ask"), was = card && card.innerHTML;
         if (card) card.innerHTML = "";
-        if (was || w.frame.getAttribute("src") !== extSrc(w)) aimFrame(w.frame, extSrc(w));
+        const src = wayIn(m, extSrc(w));   // its own host, or this console's path while that host cannot be reached
+        if (was || w.frame.getAttribute("src") !== src) aimFrame(w.frame, src);
       },
       () => {                            // the opening card; the «if the window stays empty» hint would contradict it
         const hint = w.el.querySelector(".dk-exthint"); if (hint) hint.remove();

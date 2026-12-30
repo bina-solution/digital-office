@@ -1,0 +1,341 @@
+/* app.css — what stands over the world: a few chips, a card, the bar. The world itself is drawn by world/*.js. */
+/* @bina-theme-tokens:start */
+/* OLIVE GROVE — the one palette of the office (the owner, 2026-10-07 · DGO-450). Four hues, sampled
+   from his mock-up, and the ground they stand on. A screen never writes a colour: it names one of
+   these. Each hue is the colour itself (a FILL — a button, a bar, a dot), «-d» for text and thin
+   lines on the ground (4.5:1 or more), «-soft» and «-line» for a tint and its hairline, and «-ink»
+   for what is written ON the fill. The role names every screen already uses point at them:
+   (no backtick in this block: one of its copies lives inside a script's template string)
+     olive  the brand and the main action · what is well, what is done
+     sky    what is in motion, what only informs · a link
+     lime   look here — a warning, something waiting
+     plum   a person must act — a failure, a removal, the one final action
+   THE BRAND IS THE LOGO'S GREEN, AND OLIVE IS ONE HUE AMONG THE FOUR (the owner, 2026-11-12, group msg 918:
+   «תציע צביעה מחדש לפי הצבעים של הלשכה ולא רק ירוק חייב שזה יהיה בכל מקום»; DGO-1593). The proposal he was sent
+   on 11-17 (msgs 1174-1177) led with «חורש עמוק»: the accent, the side bar and the brand's pattern in the logo's
+   own colours (its tile on the light ground, its mint on the dark one), the dark ground the logo's deep green
+   instead of olive's, and every app in a hue of its own. That is what the accent tokens below say; olive keeps
+   «what is well» and its place among the hues, and every screen that names the accent follows by itself.
+   Contrast, measured (WCAG): ink on the ground 13.7 · muted 4.65 · light text on olive 5.51 and on
+   plum 9.54 · ink on lime 6.88 · its ink on sky 6.32 · sky-d 4.61 · lime-d 4.70 · violet 5.32 ·
+   the logo's glyph on its tile (the accent's ink) 7.44 · the accent's text step, the tile a shade deeper so a
+   hover or a press still moves: on the ground 8.88, on a card 9.71, on its own tint 7.90 · on the side bar its
+   ink 7.00, its muted 6.15 ·
+   on the desk: its ink 6.32 (dark: 13.96), and 11.2 where the sky pales (dark: 5.12). */
+:root,:root[data-theme="light"]{
+  color-scheme:light;
+  accent-color:var(--accent);   /* the browser's OWN controls - a checkbox, a radio, a range, a progress bar - on both grounds: said once, here (it was said for eight single controls, and every other one was the browser's blue) */
+  --bg:#f3f5f7; --surface:#fff; --surface-2:#f9fafb; --ink:#1f2a17; --muted:#6a7068; --line:#dcdfde;
+  /* THE OFFICE'S LOGO HAS THESE THREE COLOURS AND NO OTHER, on every ground and in every theme (the owner, 2026-11-15,
+     group msgs 1103-1104: «From now on this is the only colors you use in logo replace evrywhere and never use diffrent
+     colors» - the logo of digital-office.co.il; DGO-1908). The dark blocks below do not redefine them on purpose. */
+  --mark-tile:#1b5e4a; --mark-glyph:#fbfcfc; --mark-accent:#7ecfad;
+  --olive:#56693f; --olive-d:#475734; --olive-soft:#e7eae4; --olive-line:#bfc6b6; --olive-ink:#f3f5f7;
+  --sky:#7baae3; --sky-d:#2a6fc4; --sky-soft:#edf3fb; --sky-line:#cddff4; --sky-ink:#13263f;
+  --lime:#a9b84c; --lime-d:#69732e; --lime-soft:#f3f5e6; --lime-line:#dee4bb; --lime-ink:#1f2a17;
+  --plum:#5b3349; --plum-d:#4a303b; --plum-soft:#e8e2e6; --plum-line:#c1b1ba; --plum-ink:#f3f5f7;
+  --accent:var(--mark-tile); --accent-d:#164d3d; --accent-soft:#d3eee2; --accent-line:#c4e9d8; --accent-ink:var(--mark-glyph);
+  --blue:var(--sky-d); --amber:var(--lime-d); --red:var(--plum);
+  --violet:#7c5c6d;   /* plum, lifted a fifth toward white: someone has to look — nothing has failed */
+  --ok:var(--olive); --warn:var(--lime-d); --danger:var(--plum); --info:var(--sky-d);
+  --ok-soft:var(--olive-soft); --warn-soft:var(--lime-soft); --danger-soft:var(--plum-soft); --info-soft:var(--sky-soft);
+  --red-soft:var(--plum-soft); --amber-soft:var(--lime-soft); --blue-soft:var(--sky-soft); --violet-soft:var(--plum-soft);
+  --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
+  --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
+  --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
+  --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
+  --shadow-lg:0 20px 60px rgba(31,42,23,.28);
+  /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
+     a person reads WHICH office a thing belongs to without opening it, so each office gets a hue of
+     its own. The hue is an IDENTITY and never a health state: an office that stopped answering keeps
+     its colour, and the quiet mark is the one that says "not answering". Each is an ALIAS of the
+     palette's own hue — no fourth value is invented, and because the ground re-points the hue, the
+     office mark follows the ground by itself. Each office's animal (elephant, deer, eagle) is a
+     glyph of bina-icons.js. */
+  /* TWELVE MORE, FOR A DGO TO CHOOSE (the owner, 2026-12-20, dgo101; DGO-1889): identities only, never a state, so no
+     part of a screen names them for anything but a DGO's mark. The deep ones are lifted on the dark ground below. */
+  --teal:#3e8a85; --sea:#2f6f8f; --forest:#2f5d3a; --sage:#8fa58a; --sand:#c8a96a; --honey:#d3a334;
+  --terracotta:#b5653d; --clay:#9c6b4f; --coral:#d97a5f; --rose:#b0607a; --lavender:#8a7fb5; --slate:#4f5d6b;
+  --office-hp:var(--muted);   /* hp · elephant — grey: the heavy laptop at home, in the palette's own grey */
+  --office-mac:var(--lime);   /* macbook · deer — yellow: the palette has one yellow and it is lime. A FILL, so what is written ON it is --lime-ink, never this */
+  --office-vps:var(--sky-d);  /* vps · eagle — deep sky blue, «the eagle in the clouds». THE OWNER'S OWN CHOICE (2026-10-09, in writing: vps = נשר + כחול-שמיים) — this line is the colour he picked, not a default kept for him */
+}
+
+/* ── A LINKED OFFICE'S MARK, BY NAME (flt-004) ───────────────────────────────────────────────
+   The link carries a NAME — mark: {color, animal} in the catalog, from the office's own identity
+   — and never a value: the office that DRAWS a linked tile owns the pixels, so it paints the name
+   with its own palette. These rules are that translation, one per name; a screen sets
+   data-office-hue="lime" and paints var(--office-hue).
+   A name this file does not know paints nothing, which is why the vocabulary in
+   apps/dgo-extend/identity.py may only name families that exist here — and why --red and --ok
+   are not among them: they mean «danger» and «it is well» on every screen in the office. */
+[data-office-hue="grey"]   { --office-hue:var(--muted); }
+[data-office-hue="lime"]   { --office-hue:var(--lime); }
+[data-office-hue="sky"]    { --office-hue:var(--sky-d); }
+[data-office-hue="olive"]  { --office-hue:var(--olive-d); }
+[data-office-hue="plum"]   { --office-hue:var(--plum); }
+[data-office-hue="blue"]   { --office-hue:var(--blue); }
+[data-office-hue="violet"] { --office-hue:var(--violet); }
+[data-office-hue="teal"]     { --office-hue:var(--teal); }
+[data-office-hue="sea"]      { --office-hue:var(--sea); }
+[data-office-hue="forest"]   { --office-hue:var(--forest); }
+[data-office-hue="sage"]     { --office-hue:var(--sage); }
+[data-office-hue="sand"]     { --office-hue:var(--sand); }
+[data-office-hue="honey"]    { --office-hue:var(--honey); }
+[data-office-hue="terracotta"] { --office-hue:var(--terracotta); }
+[data-office-hue="clay"]     { --office-hue:var(--clay); }
+[data-office-hue="coral"]    { --office-hue:var(--coral); }
+[data-office-hue="rose"]     { --office-hue:var(--rose); }
+[data-office-hue="lavender"] { --office-hue:var(--lavender); }
+[data-office-hue="slate"]    { --office-hue:var(--slate); }
+/* the dark ground is the same four hues on the logo's deep green, and the SAME legend. Olive on that
+   ground is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.49
+   on a card, 4.82 on its own tint) — and «it is well» takes that step; the brand and the main action
+   take the logo's mint (8.55 on a card, 5.89 on its own tint, the card on it 8.55). The ground itself,
+   measured: ink 16.42 on it and 14.40 on a card · muted 8.54 and 7.49.
+   Lime stays «look here» and the sky «in motion», as on the light ground: were lime the accent here
+   (it was, for a day), a warning, a selection and «it is well» were one colour. Each «-d» on its
+   own «-soft» there, measured: olive 4.82 · sky 4.62 · lime 4.63 · plum 4.71. */
+@media (prefers-color-scheme:dark){
+  :root{ color-scheme:dark;
+         --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
+         --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
+         --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
+         --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
+         --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
+         --teal:#56a39d; --sea:#5f9fc0; --forest:#5f9a6c; --terracotta:#cf8058;
+         --clay:#b98a6d; --rose:#cc839b; --lavender:#a89ece; --slate:#8595a6;
+         --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
+         --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
+         --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
+         --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
+         --shadow-lg:0 20px 60px rgba(0,0,0,.55); }
+}
+:root[data-theme="midnight"]{
+  color-scheme:dark;
+  --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
+  --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
+  --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
+  --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
+  --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
+  --teal:#56a39d; --sea:#5f9fc0; --forest:#5f9a6c; --terracotta:#cf8058;
+  --clay:#b98a6d; --rose:#cc839b; --lavender:#a89ece; --slate:#8595a6;
+  --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
+  --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
+  --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
+  --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
+  --shadow-lg:0 20px 60px rgba(0,0,0,.55);
+}
+/* THE KEYBOARD'S RING - what the browser draws around the stop the keyboard is on, in the palette, wherever
+   a part draws none of its own. It has no specificity at all (:where), so any rule of a part wins. Two
+   screens said this for themselves; on the others nearly every stop wore the browser's ring (DGO-455).
+   A field keeps the offset it has - fourteen rules draw a field's own outline and say no offset. An area
+   (a scroll box, a table) takes the ring inside, where nothing clips it; a control takes it outside,
+   where a filled button does not hide it. */
+:where(:focus-visible){outline:2px solid var(--accent)}
+:where(:focus-visible:not(a,button,summary,[role=button],input,select,textarea)){outline-offset:-2px}
+:where(a,button,summary,[role=button]):focus-visible{outline-offset:2px}
+/* HEBREW AT A HEAVY WEIGHT - on Windows, where the first family of --font is installed. "Segoe UI" has its
+   Hebrew in Light, Regular, Semibold and Bold. Asked for 800 or 900 the browser takes the family's Black
+   face, which has none, and so has every family after it - so the Hebrew of every title at 800 was drawn in
+   the system's last-resort serif, thin, beside Latin in Black: «חשבונות ומראות» at 20px is 150px wide at 700
+   and 120px at 800 (Chrome 154; the screens ask for 800 in 167 places, the question's title among them).
+   These faces give the family's HEBREW RANGE the faces that have it. A family a sheet names is no longer the
+   system's for those characters, so every weight and both styles are named, each as the system resolves it:
+   measured, only upright 800 and 900 change. Any other character is not theirs and goes on to the next
+   family the screen names - system-ui in --font, on Windows the same faces, Black included - which is why
+   G27 asks that system-ui follows wherever a screen names this family itself. Where the family is not
+   installed nothing here resolves and nothing changes. */
+@font-face{font-family:"Segoe UI";src:local("Segoe UI Light");font-weight:100 300;unicode-range:U+0590-05FF,U+FB1D-FB4F}
+@font-face{font-family:"Segoe UI";src:local("Segoe UI");font-weight:400;unicode-range:U+0590-05FF,U+FB1D-FB4F}
+@font-face{font-family:"Segoe UI";src:local("Segoe UI Semibold");font-weight:500 600;unicode-range:U+0590-05FF,U+FB1D-FB4F}
+@font-face{font-family:"Segoe UI";src:local("Segoe UI Bold");font-weight:700 900;unicode-range:U+0590-05FF,U+FB1D-FB4F}
+@font-face{font-family:"Segoe UI";src:local("Segoe UI Light Italic");font-weight:100 300;font-style:italic;unicode-range:U+0590-05FF,U+FB1D-FB4F}
+@font-face{font-family:"Segoe UI";src:local("Segoe UI Italic");font-weight:400;font-style:italic;unicode-range:U+0590-05FF,U+FB1D-FB4F}
+@font-face{font-family:"Segoe UI";src:local("Segoe UI Semibold Italic");font-weight:500 600;font-style:italic;unicode-range:U+0590-05FF,U+FB1D-FB4F}
+@font-face{font-family:"Segoe UI";src:local("Segoe UI Bold Italic");font-weight:700 900;font-style:italic;unicode-range:U+0590-05FF,U+FB1D-FB4F}
+/* @bina-theme-tokens:end */
+*{ box-sizing:border-box; }
+html,body{ margin:0; height:100%; overflow:hidden; background:var(--media); color:var(--ink); font-family:Heebo,Assistant,system-ui,sans-serif; font-size:15px; line-height:1.45; overscroll-behavior:none; -webkit-user-select:none; user-select:none; }
+[hidden]{ display:none !important; }
+#world{ position:fixed; inset:0; width:100%; height:100%; touch-action:none; outline:none; display:block; }
+#words{ position:fixed; inset:0; pointer-events:none; overflow:hidden; }
+.say{ position:absolute; top:0; left:0; max-width:min(250px,70vw); padding:7px 12px; border-radius:14px; background:var(--surface); color:var(--ink); font-size:13.5px; line-height:1.35; box-shadow:var(--shadow-lg); overflow-wrap:anywhere; }
+.chip{ display:inline-flex; align-items:center; gap:8px; min-height:34px; padding:4px 14px; border-radius:17px; background:var(--media-veil); color:var(--media-ink); font-size:14px; }
+.chip.bad{ background:var(--plum); color:var(--plum-ink); }
+/* the console's desk (post.js): the page lies behind the picture, seen through the screen; at the desk it lies above it */
+#post{ position:fixed; top:0; left:0; border:0; transform-origin:0 0; background:var(--surface); backface-visibility:hidden; }
+#post.held{ z-index:1; }
+.at-post #top,.at-post #bar,.at-post #sound,.at-post #trouble,.at-post #places,.at-post #card{ z-index:2; }
+.at-post #words,.at-post #hint,.at-post #self,.at-post #sit{ visibility:hidden; }
+.at-post #bar > .btn:not(#rise){ display:none; }
+/* his own desk (start.js): the page is all there is, and of the world a small bubble is left, where a phone's home has no app; it can be put away once the page is there */
+.in-page #post.held{ z-index:3; }
+.in-page #top,.in-page #bar,.in-page #sound,.in-page #places,.in-page #card,.in-page #hint,.in-page #self,.in-page #make,.in-page #mini,.in-page #way,.in-page #goal{ visibility:hidden; }
+.flies #top,.flies #bar,.flies #sound,.flies #self,.flies #make,.flies #sit,.flies #words,.flies #hint,.flies #mini,.flies #way,.flies #goal{ visibility:hidden; }      /* on the way there is only the way */
+body:not(.all-page) #out-x{ display:none; }
+#out{ position:fixed; z-index:4; inset-block-start:17%; inset-inline-end:calc(8px + env(safe-area-inset-left)); display:none; flex-direction:column; align-items:center; border-radius:23px; background:var(--accent); box-shadow:var(--shadow-lg); }
+.in-page #out:not(.gone){ display:flex; }
+#out button{ display:grid; place-items:center; width:46px; height:46px; padding:0; border:0; border-radius:23px; background:none; color:var(--accent-ink); font:inherit; cursor:pointer; }
+#out #out-x{ height:44px; font-size:20px; opacity:.8; }
+#out button:focus-visible{ outline:3px solid var(--lime); outline-offset:-3px; }
+#top{ position:fixed; inset-block-start:calc(10px + env(safe-area-inset-top)); inset-inline:12px; display:flex; justify-content:space-between; gap:8px; pointer-events:none; }      /* one row at every width: what is under it stands at a fixed height. Where there is no room the address gives way, and the counts never do */
+#top .chip{ white-space:nowrap; } #top .chip:first-child{ min-width:0; } #where{ min-width:0; overflow:hidden; text-overflow:ellipsis; } #top .counts{ flex:none; }
+@media (max-width:400px){ #top .chip{ padding-inline:11px; gap:5px; font-size:13.5px; } }
+#where:not(:empty)::before{ content:"· "; }
+.counts b{ font-variant-numeric:tabular-nums; }
+.counts .dot{ width:8px; height:8px; border-radius:50%; background:var(--lime); }
+#trouble,#hint{ position:fixed; inset-inline:0; margin-inline:auto; width:fit-content; max-width:calc(100vw - 24px); pointer-events:none; text-align:center; }
+#trouble{ inset-block-start:calc(54px + env(safe-area-inset-top)); }
+#hint{ inset-block-end:calc(92px + env(safe-area-inset-bottom)); }
+#credit{ position:fixed; inset-block-end:calc(66px + env(safe-area-inset-bottom)); inset-inline:0; text-align:center; font-size:12px; color:var(--media-ink); text-shadow:0 0 4px var(--media), 0 0 2px var(--media); pointer-events:none; }
+#stick{ position:fixed; top:0; left:0; pointer-events:none; }
+#stick::before{ content:""; position:absolute; width:116px; height:116px; margin:-58px; border-radius:50%; background:var(--media-veil); opacity:.55; }
+#knob{ position:absolute; width:50px; height:50px; margin:-25px; border-radius:50%; background:var(--media-ink); opacity:.85; }
+.btn{ display:inline-flex; align-items:center; justify-content:center; min-height:46px; padding:0 18px; border-radius:23px; border:1px solid var(--line); background:var(--surface); color:var(--ink); font:inherit; font-weight:600; text-decoration:none; white-space:nowrap; cursor:pointer; }
+.btn:hover{ background:var(--surface-2); }
+.btn.primary,.btn[aria-pressed="true"]{ background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+.btn:focus-visible,#card-x:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+#bar{ flex-wrap:wrap; position:fixed; inset-block-end:calc(14px + env(safe-area-inset-bottom)); inset-inline:12px; display:flex; justify-content:center; gap:8px; pointer-events:none; }
+#bar .btn{ pointer-events:auto; box-shadow:var(--shadow-lg); }
+#places{ position:fixed; inset-block-end:calc(70px + env(safe-area-inset-bottom)); inset-inline:12px; margin-inline:auto; max-width:440px; display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:12px; border-radius:20px; background:var(--media-veil); }
+#lift{ position:fixed; inset-block-end:calc(70px + env(safe-area-inset-bottom)); inset-inline:12px; margin-inline:auto; max-width:440px; display:grid; grid-template-columns:auto 1fr; align-items:center; gap:8px 12px; padding:12px; border-radius:20px; background:var(--media-veil); color:var(--media-ink); }
+#lift[hidden]{ display:none; }
+#lift label{ font-weight:700; padding-inline-start:4px; }
+#lift input{ min-width:0; height:44px; border:0; border-radius:999px; padding:0 16px; background:var(--surface); color:var(--ink); font:inherit; font-size:16px; }
+#floors{ grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; max-height:38vh; overflow:auto; overscroll-behavior:contain; border-radius:14px; }
+#floors .btn{ white-space:normal; line-height:1.2; padding:6px 12px; font-size:15px; overflow-wrap:anywhere; justify-content:flex-start; text-align:start; gap:10px; }
+#floors .btn b{ min-width:1.6em; font-variant-numeric:tabular-nums; }
+#floors .btn.live::after{ content:""; flex:none; width:9px; height:9px; margin-inline-start:auto; border-radius:50%; background:var(--lime); }      /* somebody is at that app now */
+#floors .btn[aria-current]{ outline:2px solid var(--lime); }
+#places .btn{ white-space:normal; line-height:1.2; padding-block:6px; }
+#card{ position:fixed; inset-block-end:calc(74px + env(safe-area-inset-bottom)); inset-inline:12px; margin-inline:auto; max-width:440px; padding:16px 18px; border-radius:20px; background:var(--surface); box-shadow:var(--shadow-lg); -webkit-user-select:text; user-select:text; }
+#card h2{ margin:6px 0 4px; font-size:17px; line-height:1.3; overflow-wrap:anywhere; }
+#card p{ margin:4px 0; overflow-wrap:anywhere; }
+#card p:empty{ display:none; }
+#card-said{ color:var(--muted); }
+#card-facts{ color:var(--muted); font-size:13px; }
+#talk{ display:flex; gap:8px; margin:10px 0 0; }
+#talk[hidden]{ display:none; }
+#talk-in{ flex:1; min-width:0; min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:22px; background:var(--surface-2); color:inherit; font:inherit; font-size:16px; }
+#talk-in:focus-visible{ outline:2px solid var(--accent); outline-offset:1px; }
+#talk-go:disabled{ opacity:.55; }
+#card-now{ max-height:34vh; overflow:auto; }
+#card-apps{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; max-height:28vh; overflow:auto; }
+#card-apps > *{ display:inline-flex; align-items:center; min-height:44px; padding:0 14px; border-radius:22px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-size:14px; text-decoration:none; }
+#card-apps > span{ color:var(--muted); }
+#card-apps[hidden]{ display:none; }
+#card-state{ display:inline-block; padding:2px 10px; border-radius:10px; font-size:13px; font-weight:600; background:var(--olive-soft); color:var(--olive-d); }
+#card-state[data-act="read"]{ background:var(--sky-soft); color:var(--sky-d); }
+#card-state[data-act="think"]{ background:var(--violet-soft); color:var(--violet); }
+#card-state[data-act="rest"]{ background:var(--surface-2); color:var(--muted); }
+#card-x{ position:absolute; inset-block-start:6px; inset-inline-end:6px; width:44px; height:44px; border:0; border-radius:22px; background:none; color:var(--muted); font-size:24px; cursor:pointer; }
+.acts{ display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+#ar{ position:fixed; inset-inline:12px; inset-block-end:calc(18px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; align-items:center; gap:10px; }
+#ar .acts{ margin:0; }
+#ar .btn:disabled{ opacity:.5; }
+.in-room #top,.in-room #bar,.in-room #words,.in-room #hint,.in-room #credit{ visibility:hidden; }
+#sit{ position:fixed; inset-block-end:calc(74px + env(safe-area-inset-bottom)); inset-inline:0; margin-inline:auto; width:max-content; box-shadow:var(--shadow-lg); }
+#self{ position:fixed; inset-block-start:calc(104px + env(safe-area-inset-top)); inset-inline-end:12px; width:44px; height:44px; display:grid; place-items:center; border:0; border-radius:22px; background:var(--media-veil); color:var(--media-ink); cursor:pointer; }
+#self:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+#self[aria-pressed="true"]{ background:var(--accent); color:var(--accent-ink); }
+#sound{ position:fixed; inset-block-start:calc(52px + env(safe-area-inset-top)); inset-inline-end:12px; width:44px; height:44px; display:grid; place-items:center; border:0; border-radius:22px; background:var(--media-veil); color:var(--media-ink); cursor:pointer; }
+#sound:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+#sound[aria-pressed="false"] .yes,#sound[aria-pressed="true"] .no{ display:none; }
+.in-room #sound{ visibility:hidden; }
+/* building (world/workshop.js): the button, and the catalogue at the foot of the screen; nothing else is there meanwhile */
+#make{ position:fixed; inset-block-start:calc(156px + env(safe-area-inset-top)); inset-inline-end:12px; width:44px; height:44px; display:grid; place-items:center; border:0; border-radius:22px; background:var(--media-veil); color:var(--media-ink); cursor:pointer; }
+#make:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+#make[aria-pressed="true"]{ background:var(--accent); color:var(--accent-ink); }
+.in-room #make,.at-post #make{ visibility:hidden; }
+.building #bar,.building #sit,.building #hint,.building #places,.building #lift,.building #card,.building #words{ display:none; }
+#build{ position:fixed; inset-block-end:calc(10px + env(safe-area-inset-bottom)); inset-inline:10px; margin-inline:auto; max-width:760px; display:flex; flex-direction:column; gap:8px; padding:12px; border-radius:20px; background:var(--media-veil); color:var(--media-ink); }
+#build[hidden],#build [hidden]{ display:none; }
+#build-top{ display:flex; align-items:center; gap:8px; }
+#build-top b{ flex:1; min-width:0; min-height:2.5em; display:flex; align-items:center; line-height:1.25; font-size:15px; overflow-wrap:anywhere; }
+#build .btn{ min-height:44px; padding-inline:14px; }
+#build .btn:disabled{ opacity:.45; }
+#build-kinds,#build-row{ display:flex; gap:8px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; }
+#build-kinds::-webkit-scrollbar,#build-row::-webkit-scrollbar{ display:none; }
+#build-kinds .btn{ flex:none; }
+#build-row > .btn{ flex:none; align-self:center; }
+#build-find{ min-width:0; height:44px; border:0; border-radius:999px; padding:0 16px; background:var(--surface); color:var(--ink); font:inherit; font-size:16px; }
+.piece{ flex:none; width:104px; display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 6px 8px; border:0; border-radius:14px; background:var(--media); color:var(--media-ink); font:inherit; font-size:13px; line-height:1.2; text-align:center; cursor:pointer; }
+.piece:focus-visible{ outline:2px solid var(--accent); outline-offset:-2px; }
+.piece i{ width:88px; height:88px; display:grid; place-items:center; }
+.piece canvas{ width:88px; height:88px; }
+.piece span{ overflow-wrap:anywhere; }
+.piece small{ opacity:.8; font-size:12px; }
+#build-held{ display:flex; flex-direction:column; gap:8px; }
+#build-held .acts{ display:flex; flex-wrap:wrap; gap:8px; }
+#build-held .turn{ width:52px; padding:0; font-size:22px; }
+#build-here{ flex:1; min-width:84px; }
+#build-text{ width:100%; border:0; border-radius:14px; padding:10px 14px; background:var(--surface); color:var(--ink); font:inherit; font-size:16px; resize:none; }
+/* the map (world/map.js): the small one under the city's name, what is under it while he has a goal, the sign over the goal, and the whole one */
+#nav{ position:fixed; inset-block-start:calc(48px + env(safe-area-inset-top)); inset-inline-start:4px; width:144px; display:flex; flex-direction:column; align-items:center; gap:8px; pointer-events:none; } #nav > *{ pointer-events:auto; }
+#mini{ width:144px; padding:0; border:0; background:none; display:flex; flex-direction:column; align-items:center; cursor:pointer; color:var(--media-ink); font:inherit; touch-action:manipulation; opacity:0; transform:scale(.9); transition:opacity .35s, transform .35s; } #mini.seen{ opacity:1; transform:none; }      /* it comes whole: nobody sees it empty */
+#mini canvas{ width:132px; height:132px; border-radius:50%; }
+#mini-at{ max-width:144px; margin-block-start:-3px; padding:3px 11px; border-radius:13px; background:var(--media-veil); color:var(--media-ink); font-size:12.5px; font-weight:600; line-height:1.3; text-align:center; text-wrap:balance; overflow-wrap:anywhere; }      /* a long name takes two lines, and is never cut */
+#mini:focus-visible{ outline:none; } #mini:focus-visible canvas{ outline:3px solid var(--accent); outline-offset:-8px; }
+#way{ display:flex; justify-content:center; gap:8px; }
+#way button,#map-side button,#map-x{ width:46px; height:46px; flex:none; display:grid; place-items:center; padding:0; border:0; border-radius:23px; background:var(--media-veil); color:var(--media-ink); cursor:pointer; }
+#way #way-go{ background:var(--lime); color:var(--lime-ink); } #way #way-go[data-on="true"]{ background:var(--accent); color:var(--accent-ink); }
+#way button:focus-visible,#map-side button:focus-visible,#map-x:focus-visible,#map-levels :focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+#goal{ position:fixed; top:0; left:0; display:flex; align-items:center; gap:7px; max-width:min(240px,64vw); padding:5px 12px; border-radius:16px; background:var(--lime); color:var(--lime-ink); font-size:13.5px; line-height:1.3; pointer-events:none; box-shadow:var(--shadow-lg); }
+#goal b{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #goal span{ white-space:nowrap; font-variant-numeric:tabular-nums; } #goal span:empty{ display:none; }
+#goal i{ position:absolute; bottom:-6px; left:calc(50% - 7px); width:14px; height:14px; border-radius:2px; background:var(--lime); clip-path:polygon(0 40%,100% 40%,50% 100%); }
+#goal.off i{ position:static; flex:none; clip-path:polygon(50% 100%,8% 12%,50% 34%,92% 12%); background:var(--lime-ink); }
+#map{ position:fixed; inset:0; z-index:3; background:var(--media); color:var(--media-ink); }
+#map-view{ position:absolute; inset:0; width:100%; height:100%; touch-action:none; outline:0; cursor:grab; }
+#map-top{ position:absolute; inset-block-start:calc(10px + env(safe-area-inset-top)); inset-inline:12px; display:flex; justify-content:space-between; gap:8px; pointer-events:none; }
+#map-top > *{ pointer-events:auto; } #map-levels{ display:flex; gap:8px; min-width:0; }
+#map-levels .btn{ min-height:46px; padding-inline:15px; box-shadow:var(--shadow-lg); }
+#map-floor{ min-width:0; flex:0 1 158px; height:46px; padding:0 14px; border:1px solid var(--line); border-radius:23px; background:var(--surface); color:var(--ink); font:inherit; font-size:16px; font-weight:600; text-overflow:ellipsis; box-shadow:var(--shadow-lg); }
+#map-floor.on{ background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+#map-side{ position:absolute; inset-inline-end:12px; inset-block-start:calc(72px + env(safe-area-inset-top)); display:flex; flex-direction:column; gap:8px; }
+#map-card{ position:absolute; inset-block-end:calc(14px + env(safe-area-inset-bottom)); inset-inline:12px; margin-inline:auto; max-width:440px; padding:14px 18px; border-radius:20px; background:var(--surface); color:var(--ink); box-shadow:var(--shadow-lg); }
+#map-card h2{ margin:0; font-size:17px; line-height:1.3; overflow-wrap:anywhere; } #map-card p{ margin:3px 0 0; color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums; } #map-card .btn{ padding-inline:15px; }
+.walked #sit,.in-room #mini,.in-room #way,.in-room #goal,.at-post #mini,.at-post #way,.at-post #goal,.building #mini,.building #way,.building #goal{ visibility:hidden; }
+@media (max-height:430px){ #nav{ width:112px; } #mini{ width:112px; } #mini canvas{ width:104px; } #mini canvas{ height:104px; } #mini-at{ max-width:112px; } }
+#load{ position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:24px; text-align:center; background:var(--media); color:var(--media-ink); transition:opacity .6s; }
+#load b{ font-size:34px; }
+#load span{ color:var(--media-mut); max-width:30ch; line-height:1.5; }
+#load-bar{ width:min(240px,60vw); height:4px; margin-block:8px 2px; border-radius:2px; overflow:hidden; background:color-mix(in srgb, var(--media-ink) 18%, transparent); }
+#load-bar i{ display:block; width:2%; height:100%; border-radius:2px; background:var(--media-ink); transition:width .3s; }
+#load.bad #load-bar{ visibility:hidden; }
+#land{ position:fixed; inset:0; z-index:4; pointer-events:none; }
+#land[hidden],#land [hidden]{ display:none; }
+#land-view{ position:absolute; inset:0; pointer-events:auto; touch-action:none; outline:0; }
+#land-names span{ position:absolute; left:0; top:0; padding:1px 7px; border-radius:9px; font-size:12px; font-weight:600; white-space:nowrap; color:var(--ink); background:color-mix(in srgb, var(--surface) 78%, transparent); }
+#land-names .town{ font-size:14px; }
+#land-names .sky,#land-names .mine{ background:var(--accent); color:var(--accent-ink); }
+#land-find{ position:absolute; inset-block-start:calc(12px + env(safe-area-inset-top)); inset-inline:12px; margin-inline:auto; max-width:520px; display:flex; gap:8px; pointer-events:auto; }
+#land-q{ flex:1; min-width:0; min-height:46px; padding:0 16px; border-radius:23px; border:1px solid var(--line); background:var(--surface); color:var(--ink); font:inherit; font-size:16px; box-shadow:var(--shadow-lg); }
+#land-hits{ position:absolute; inset-block-start:calc(66px + env(safe-area-inset-top)); inset-inline:12px; margin:0 auto; max-width:520px; padding:6px; list-style:none; border-radius:18px; background:var(--surface); box-shadow:var(--shadow-lg); pointer-events:auto; max-height:46vh; overflow:auto; }
+#land-hits button{ width:100%; min-height:44px; padding:8px 12px; border:0; border-radius:12px; background:none; color:var(--ink); font:inherit; text-align:start; cursor:pointer; }
+#land-hits button:hover,#land-hits button:focus-visible{ background:var(--surface-2); }
+#land-say{ position:absolute; inset-block-start:calc(68px + env(safe-area-inset-top)); inset-inline:12px; margin:0 auto; width:fit-content; max-width:440px; text-align:center; }
+#land-card{ position:absolute; inset-block-end:calc(94px + env(safe-area-inset-bottom)); inset-inline:12px; margin-inline:auto; max-width:440px; padding:16px 18px; border-radius:20px; background:var(--surface); color:var(--ink); box-shadow:var(--shadow-lg); pointer-events:auto; }
+#land-card h2{ margin:0 0 4px; padding-inline-end:36px; font-size:17px; line-height:1.3; overflow-wrap:anywhere; }
+#land-card p{ margin:4px 0; color:var(--muted); }
+#land-x{ position:absolute; inset-block-start:6px; inset-inline-end:6px; width:44px; height:44px; border:0; border-radius:22px; background:none; color:var(--muted); font-size:24px; cursor:pointer; }
+#land-floor{ display:flex; align-items:center; gap:14px; margin-top:8px; }
+#land-floor .btn{ width:46px; padding:0; font-size:22px; }
+#land-floor b{ min-width:92px; text-align:center; }
+#land .btn:disabled{ opacity:.45; }
+#land-bar{ position:absolute; inset-block-end:calc(34px + env(safe-area-inset-bottom)); inset-inline:8px; display:flex; justify-content:center; gap:8px; }
+#land-bar .btn{ flex:0 1 auto; min-width:0; padding-inline:14px; white-space:nowrap; pointer-events:auto; box-shadow:var(--shadow-lg); }
+#land-credit{ position:absolute; inset-block-end:calc(6px + env(safe-area-inset-bottom)); inset-inline:8px; text-align:center; font-size:10px; color:var(--ink); opacity:.75; }
+#land.earth #land-credit{ color:var(--media-ink); opacity:.85; }
+#land .ghost{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+#land-names .globe{ padding:0 4px; background:none; color:var(--media-ink); text-shadow:0 0 2px var(--media-veil), 0 0 4px var(--media-veil), 0 1px 7px var(--media-veil); }
+#land-names .globe.land{ font-size:14px; letter-spacing:.02em; }
+#land-names .globe.town{ font-size:12px; }
+.in-land > :not(#land):not(#world):not(#load):not(script){ display:none !important; }
+#load .btn{ margin-top:10px; }
+#load.gone{ opacity:0; pointer-events:none; }
+@media (max-width:430px){ #bar .btn{ padding:0 14px; } }
+@media (max-height:430px){ #hint{ inset-block-end:70px; } #card{ inset-block-end:66px; max-height:calc(100vh - 120px); overflow:auto; } }
+@media (prefers-reduced-motion:reduce){ #load,#load-bar i,#mini{ transition:none; } }

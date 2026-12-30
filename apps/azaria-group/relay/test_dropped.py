@@ -96,6 +96,39 @@ class Record(Fresh):
         self.assertEqual(dropped.down(), {}, "and nothing landed in the tests' own record either")
         self.assertEqual(dropped.where("/data"), os.path.join("/data", "relay", "dropped.json"))
 
+    def test_what_the_answering_app_says_while_it_is_not_ok_is_kept_for_the_status(self):
+        # DGO-4759: a dialog over the Claude app was known to its driver, and the group's status never heard of it
+        clock = Clock(1000.0)
+        said = {"id": "bina-claude", "ok": False, "code": "dialog",
+                "error": "a dialog stands over the app («Usage limit reached»)"}
+        self.addCleanup(dropped.say_app)
+        self.assertEqual(dropped.app_now(clock), {}, "an app that said nothing has no record")
+        dropped.say_app(said, clock)
+        self.assertEqual(dropped.app_now(clock), {"id": "bina-claude", "code": "dialog", "error": said["error"],
+                                                  "since": 1000.0, "at": 1000.0}, "its own code and words, as it said them")
+        clock.at = 1060.0
+        dropped.say_app(said, clock)
+        self.assertEqual((dropped.app_now(clock)["since"], dropped.app_now(clock)["at"]), (1000.0, 1060.0),
+                         "the same code heard again: since when it began, and when it was last heard")
+        dropped.say_app(dict(said, code="signin-stale", error="the sign-in is too old"), clock)
+        self.assertEqual((dropped.app_now(clock)["code"], dropped.app_now(clock)["since"]), ("signin-stale", 1060.0),
+                         "another code is another fault: it began now")
+        clock.at = 1060.0 + dropped.APP_STALE_S + 1
+        self.assertEqual(dropped.app_now(clock), {}, "a word nobody said again is nobody's: the relay that kept it runs no more")
+        dropped.say_app(dict(said, code="signin-stale"), clock)
+        self.assertEqual(dropped.app_now(clock)["since"], clock.at, "…and the same code after such a silence began again")
+        clock.at -= 10
+        self.assertEqual(dropped.app_now(clock), {}, "a word dated ahead of the clock is never read as fresh")
+        clock.at += 10
+        dropped.say_app({}, clock)
+        self.assertEqual((dropped.app_now(clock), os.path.exists(dropped.app_path())), ({}, False),
+                         "an app that is ok again: no record, and no file left")
+        dropped.say_app({}, clock)                          # …and saying so twice breaks nothing
+        with mock.patch.dict(os.environ, {"DROPPED_FILE": ""}):
+            dropped.say_app(said, clock)
+            self.assertEqual(dropped.app_now(clock), {}, "no record is kept where no process keeps one")
+        self.assertEqual(dropped.app_now(clock), {}, "…and nothing landed in the tests' own record either")
+
     def test_a_402_or_a_401_drops_a_provider_once_and_keeps_when_it_began(self):
         said = []
         self.assertTrue(dropped.drop(DS, 402, "Insufficient Balance", "deepseek-flash", clock=lambda: 100.0,
@@ -261,6 +294,20 @@ class Check(Fresh):
             self.assertNotIn("credit", said, shape)
         other = '400 {"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: too large"}}'
         self.assertFalse(dropped.refusal(dropped.turn_status({"message": other})), "a request it cannot read is no refusal")
+
+    def test_a_provider_the_office_has_no_key_for_is_dropped(self):
+        # Exampleu, 2026-12-22 to 12-29: the group's session stood on DeepSeek with no key in the vault. Every turn ended
+        # like this one, with no status: 1,073 turns, no answer, and no word of it on any screen
+        err = {"message": 'llm-deepseek: no API key for provider route "deepseek-official"; store DEEPSEEK_API_KEY through '
+                          "the credentials service (the web Models page writes it), or export DEEPSEEK_API_KEY in the "
+                          "launching environment", "code": "MISSING_CREDENTIAL"}
+        turn = SPENT_TURN[:2] + [dict(SPENT_TURN[2], reason={"kind": "error", "error": err})]
+        self.assertEqual(dropped.from_turn(ROW, turn, clock=lambda: 1000.0), DS)
+        self.assertEqual(dropped.down()[DS]["status"], 401)
+        self.assertTrue(dropped.lines()[1], "the screen says it")
+        said = route.error_line({"provider": DS, "model": "deepseek-flash"}, route.inner(dict(err)))
+        self.assertFalse([w for w in ("DEEPSEEK_API_KEY", "credentials", "environment") if w in said], said)
+        self.assertIsNone(dropped.turn_status({"code": "OTHER"}) or None, "another code with no status is no refusal")
 
     def test_a_dropped_provider_is_asked_every_few_minutes_and_comes_back_on_a_200(self):
         t = Clock(0.0)
@@ -732,6 +779,70 @@ class Door_(Fresh):
         self.assertEqual(dropped.door_now()["service"], "bina-claude")
         dropped.say_door("ds", "ds")
         self.assertEqual(dropped.door_now(), {})
+
+    def test_the_watch_keeps_what_the_answering_app_says_of_itself_and_forgets_it_once_it_is_ok(self):
+        # DGO-4759: every pass asks the door what the app that answers the group says of itself (relay_group.door_app)
+        said = {"id": "bina-claude", "ok": False, "code": "dialog",
+                "error": "a dialog stands over the app («Usage limit reached»)"}
+        answers, kept, logged = [said, None, RuntimeError("the door broke off mid-answer"), {}], [], []
+        self.addCleanup(dropped.say_app)
+
+        def door_app():
+            got = answers.pop(0)
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+        def wait(seconds):
+            kept.append(dropped.app_now().get("code"))      # what the status would read before this pass
+            return not answers or len(kept) > 5             # stopped once every answer was given — or never asked for
+
+        with mock.patch.object(self.service, "choices", lambda: self.C), \
+                mock.patch.object(self.service, "door_provider", lambda door, model="": ("", "")), \
+                mock.patch.object(self.service, "line", lambda: None), \
+                mock.patch.object(self.service, "check_balance", lambda: None), \
+                mock.patch.object(self.service, "log", logged.append), \
+                mock.patch.object(dropped, "tick", lambda q, **kw: []), \
+                mock.patch.object(self.service.relay_group, "door_app", door_app), \
+                mock.patch.object(self.service.relay_group.STOP, "wait", wait):
+            self.service.watch(self.C, "ds")
+        self.assertEqual(kept, [None, "dialog", "dialog", "dialog", None],
+                         "kept once said; a pass that did not hear the app, or broke off, moves nothing; forgotten once it is ok")
+        self.assertEqual(logged, ["the answering app's word was not read (the door broke off mid-answer)"],
+                         "a door that broke off is said, and the watch goes on")
+
+    def test_a_relay_whose_first_session_did_not_open_keeps_what_the_app_says_too(self):
+        # DGO-4759 (the second reader): no watch runs before the first session, and the status said only that the
+        # group's session was not opened yet — never the app's own word, which is why
+        said = {"id": "bina-claude", "ok": False, "code": "dialog", "error": "a dialog stands over the app"}
+        q, c = Asker((200, "")), dict(self.C, azaria=dict(self.C["azaria"], on=True))
+        self.addCleanup(dropped.say_app)
+
+        def sleep(s):
+            raise SystemExit("one idle pass")
+
+        with mock.patch.object(self.service, "choices", lambda: c), \
+                mock.patch.object(self.service, "why_idle", lambda c: ""), \
+                mock.patch.object(self.service, "another_relay", lambda: ""), \
+                mock.patch.object(self.service, "door_provider", lambda door, clock=None: (DS, "deepseek-flash")), \
+                mock.patch.object(self.service, "first_session", lambda c: ""), \
+                mock.patch.object(self.service, "take_kept", lambda c: ""), \
+                mock.patch.object(self.service.relay_group, "GROUP_SETTINGS", None), \
+                mock.patch.object(self.service, "start_reports", lambda: None), \
+                mock.patch.object(self.service, "start_updates", lambda: None), \
+                mock.patch.object(self.service, "start_menu", lambda: None), \
+                mock.patch.object(self.service, "start_apply", lambda: None), \
+                mock.patch.object(self.service, "tell_idle", lambda *a: None), \
+                mock.patch.object(self.service, "say_idle", lambda *a: None), \
+                mock.patch.object(self.service, "look_at_bot", lambda *a: None), \
+                mock.patch.object(self.service.relay_group, "beat", lambda *a: None), \
+                mock.patch.object(self.service.relay_group, "_resolves", lambda host: True), \
+                mock.patch.object(self.service.relay_group, "door_app", lambda: said), \
+                mock.patch.object(self.service.quick, "shared", lambda: q), \
+                mock.patch.object(self.service.time, "sleep", sleep), \
+                mock.patch.dict(os.environ, {}):
+            self.assertRaises(SystemExit, self.service.main)    # a call, not a `with`: Python compiles 20 nested at most
+        self.assertEqual(dropped.app_now().get("code"), "dialog", "kept by the idle loop: the status can say why")
 
 
 if __name__ == "__main__":

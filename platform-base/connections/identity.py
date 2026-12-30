@@ -58,6 +58,9 @@ API_VERSION = os.environ.get("DOCKER_API_VERSION", "v1.41")
 CACHE_TTL = float(os.environ.get("CONN_IDENTITY_CACHE_TTL", "2"))
 _SERVICE_LABEL = "com.docker.compose.service"
 _PROJECT_LABEL = "com.docker.compose.project"
+#: on a container compose itself made, and on no other. The service and project labels are stamped on the IMAGE too when
+#: compose builds it, so anything `docker run` starts from that image carries them
+_NUMBER_LABEL = "com.docker.compose.container-number"
 _APP_LABEL = "io.bina.app"          # optional, future: an explicit app id on the container
 
 
@@ -188,16 +191,18 @@ def agent_token(service):
 
     Read with GETs: the container's own `AGENT_TOKEN_FILE` from its config, then that one file from
     its archive. Only a container of THIS office's compose project, so a second office on the same
-    docker host is never read, and every container carrying the label is asked, because a self-update
-    helper carries the same service label with no token file. A vault that cannot tell its own
-    project reads nothing: "any office's agent" is not a fallback."""
+    docker host is never read, and only one compose made (_NUMBER_LABEL): a throwaway of the same image, a
+    test bench, carries both labels and mints a token of its own. On 2026-12-28 the group was handed the
+    bench's token each time one ran, the agent's door answered 401, and four of the owner's messages got
+    no answer (DGO-4636). A vault that cannot tell its own project reads nothing: "any office's agent" is
+    not a fallback."""
     project = own_project()
     if not project:
         return "", "this vault cannot tell its own compose project, so no agent of it is read"
     filters = urllib.parse.quote(json.dumps({"label": [f"{_SERVICE_LABEL}={service}"]}))
     for c in _docker_get(f"/containers/json?filters={filters}") or []:
         labels = c.get("Labels") or {}
-        if labels.get(_PROJECT_LABEL) != project:
+        if labels.get(_PROJECT_LABEL) != project or not labels.get(_NUMBER_LABEL):
             continue
         info = _docker_get(f"/containers/{c.get('Id', '')}/json") or {}
         env = ((info.get("Config") or {}).get("Env")) or []
@@ -250,15 +255,24 @@ def _snapshot():
     return {"by_ip": by_ip, "by_id": by_id}
 
 
-def _fresh(force=False):
+def _fresh():
+    """The container table, asked of Docker when the one held is too old.
+
+    A try that ended while this caller waited for the lock is this caller's answer too, a failed one as well: each
+    waiter used to try twice more in its turn, so a slow Docker held every request of the vault, /healthz among them, for
+    two timeouts per caller (DGO-4719). A caller who comes after a failed try still asks again. The clock is the
+    monotonic one: a wall clock set back would keep old rows in use until it caught up."""
+    asked = time.monotonic()
     with _lock:
-        if not force and (time.time() - _cache["at"]) < CACHE_TTL and _cache["available"]:
+        if _cache["at"] > asked:
             return _cache
-        snap = _snapshot()
+        if (time.monotonic() - _cache["at"]) < CACHE_TTL and _cache["available"]:
+            return _cache
+        snap = _snapshot() or _snapshot()  # one more: the daemon may be restarting, or busy for a moment
         if snap is None:
-            _cache.update({"at": time.time(), "available": False})
+            _cache.update({"at": time.monotonic(), "available": False})
             return _cache
-        _cache.update({"at": time.time(), "available": True, **snap})
+        _cache.update({"at": time.monotonic(), "available": True, **snap})
         return _cache
 
 
@@ -298,9 +312,6 @@ def identify(remote_addr, claimed_container_id=None):
     base = {"ok": False, "method": "none", "service": "", "app": "", "container_id": "",
             "container_name": "", "ip": remote_addr or "", "reason": ""}
     cache = _fresh()
-    if not cache.get("available"):
-        # try once more with a forced refresh: the daemon may have been restarting
-        cache = _fresh(force=True)
     if not cache.get("available"):
         return {**base, "reason": f"docker socket unavailable at {DOCKER_SOCK}"}
 

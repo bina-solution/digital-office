@@ -115,7 +115,7 @@ def setup(serve: dict, herd: str = HANDING, me: str = "vps1", my_key: str | None
     (reg / "office.apps.json").write_text(json.dumps(REGISTRY), encoding="utf-8")
     os.environ["DGO_REGISTRY_DIR"] = str(reg)
     app.REGISTRY_DIR = str(reg)
-    idmod.public = lambda: {"office": me, "wg": key}
+    idmod.public = lambda *a, **k: {"office": me, "wg": key, "mark": idmod.mark_for(me)}
     app.DECL_DIR.mkdir(parents=True, exist_ok=True)
     for f in app.DECL_DIR.glob("*.yaml"):
         f.unlink()

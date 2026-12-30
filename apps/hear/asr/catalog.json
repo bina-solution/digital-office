@@ -1,5 +1,5 @@
 {
-  "about": "The catalogue of «שמע» (DGO-4034, the owner's msg 7404): every open speech-to-text model for Hebrew and English researched on 2026-12-23, the ones this engine runs downloadable from the screen. Each `runtime` the engine can run (faster-whisper, sherpa-offline, sherpa-online) is pinned (repo + revision); an entry without one is research, shown with why it does not run here. WER is % (lower is better), each with its set and source. `speed.x_realtime` is how many seconds of audio one second of the office's one core hears (above 1 = faster than real time), measured where `speed.where` says.",
+  "about": "The catalogue of «שמע» (DGO-4034, the owner's msg 7404): every open speech-to-text model for Hebrew and English researched on 2026-12-23, the ones this engine runs downloadable from the screen. Each `runtime` the engine can run (faster-whisper, sherpa-offline, sherpa-online, tinyasr) is pinned (repo + revision); an entry without one is research, shown with why it does not run here. WER is % (lower is better), each with its set and source. `speed.x_realtime` is how many seconds of audio one second of the office's one core hears (above 1 = faster than real time), measured where `speed.where` says.",
   "updated": "2026-12-23",
   "sources": {
     "ivrit": "https://huggingface.co/spaces/ivrit-ai/hebrew-transcription-leaderboard",
@@ -7,7 +7,8 @@
     "whisper_paper": "https://arxiv.org/abs/2212.04356",
     "tinyasr": "https://github.com/dkaraush/tinyasr",
     "dgo_3807": "ci-artifacts/dgo-3807 (the Dell, one core, 16 FLEURS clips per language)",
-    "dgo_4034": "ci-artifacts/dgo-4034 (the Dell, one core, 16 FLEURS clips through «שמע» itself: POST /transcribe, 2026-12-23)"
+    "dgo_4034": "ci-artifacts/dgo-4034 (the Dell, one core, 16 FLEURS clips through «שמע» itself: POST /transcribe, 2026-12-23)",
+    "dgo_4757": "ci-artifacts/dgo-4757 (the Dell, one core, load 30-55, the same 16 FLEURS clips, 2026-12-29)"
   },
   "sets": {
     "d1": "פודקאסט (ivrit eval-d1, 85 דקות)",
@@ -92,12 +93,10 @@
     },
     "telegram-tinyasr-he": {
       "name": "Telegram TinyASR — Hebrew",
-      "verdict": "What Telegram downloads to the phone: 36 MB for Hebrew, streaming, followed by a second, more accurate pass.",
-      "not_here": "Runs only in Telegram's own engine (a Rust library, a .tzf file, GPL licence); there is no version of it for our engine."
+      "verdict": "Telegram's Hebrew in 40 MB. On read sentences 19.3% errors, fewer than the Zipformer (24.2). On 85 of our own voice notes it is the other way round: 11% against 6.6% (the text they were measured against leans to the Zipformer). Live it costs 4 times the processor."
     },
     "telegram-tinyasr-en": {
-      "verdict": "31.9 MB, English, Russian and Ukrainian in one model — last of the 91 on the English leaderboard.",
-      "not_here": "Runs only in Telegram's own engine (Rust, .tzf, GPL)."
+      "verdict": "Telegram's English in 35 MB: 6.1% errors here on read sentences, against 16.4% for Kroko in the same role. Weaker on free speech — last of the 91 on the English leaderboard. Parakeet stays the accurate one."
     },
     "gemma-asr-he-en": {
       "name": "EmbeddingGemma ASR Hebrew + English — streaming",
@@ -566,14 +565,16 @@
       "by": "Telegram",
       "family": "Zipformer transducer, INT4",
       "repo": "TelegramMessenger/TinyASR",
+      "revision": "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239",
       "languages": ["he"],
-      "size_mb": 36,
+      "size_mb": 40,
       "streaming": true,
-      "licence": "GPL-3.0",
-      "runtime": null,
-      "wer": [{"lang": "he", "set": "fleurs", "value": 20.3, "src": "tinyasr"}],
-      "not_here": "רץ רק במנוע של טלגרם עצמה (ספריית Rust, קובץ ‎.tzf, רישיון GPL); אין לו גרסה למנוע שלנו.",
-      "verdict": "מה שטלגרם מורידה לטלפון: 36MB לעברית, זורם, ואחריו מעבר שני מדויק יותר."
+      "licence": "Apache-2.0",
+      "runtime": {"kind": "tinyasr", "pack": "he", "allow_patterns": ["models/he.tzf.gz", "models/silero_vad.onnx.gz"], "files": {"model": "models/he.tzf.gz", "vad": "models/silero_vad.onnx.gz"}},
+      "wer": [{"lang": "he", "set": "fleurs", "value": 20.3, "src": "tinyasr"}, {"lang": "he", "set": "dell16", "value": 19.3, "src": "dgo_4757"}],
+      "speed": {"x_realtime": 0.9, "cpu_s_per_audio_s": 0.384, "live_cpu_s_per_audio_s": 0.641, "peak_mb": 120, "where": "dell16"},
+      "tags": ["small", "live"],
+      "verdict": "העברית של טלגרם ב־40MB. על משפטים קרואים 19.3% שגיאות, פחות מה־Zipformer‏ (24.2). על 85 הודעות קוליות שלנו המצב הפוך: 11% מול 6.6% (הנוסח שמולו נמדדו נוטה ל־Zipformer). בשידור חי הוא עולה פי 4 מעבד."
     },
     {
       "id": "telegram-tinyasr-en",
@@ -581,14 +582,16 @@
       "by": "Telegram",
       "family": "Zipformer transducer, INT4",
       "repo": "TelegramMessenger/TinyASR",
+      "revision": "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239",
       "languages": ["en"],
-      "size_mb": 32,
+      "size_mb": 35,
       "streaming": true,
-      "licence": "GPL-3.0",
-      "runtime": null,
-      "wer": [{"lang": "en", "set": "lb", "value": 15.07, "src": "open_asr"}, {"lang": "en", "set": "fleurs", "value": 7.8, "src": "tinyasr"}],
-      "not_here": "רץ רק במנוע של טלגרם עצמה (Rust, ‎.tzf, GPL).",
-      "verdict": "31.9MB, אנגלית+רוסית+אוקראינית במודל אחד — האחרון מתוך 91 בטבלת האנגלית."
+      "licence": "Apache-2.0",
+      "runtime": {"kind": "tinyasr", "pack": "en-ru-uk", "allow_patterns": ["models/en-ru-uk.tzf.gz", "models/silero_vad.onnx.gz"], "files": {"model": "models/en-ru-uk.tzf.gz", "vad": "models/silero_vad.onnx.gz"}},
+      "wer": [{"lang": "en", "set": "lb", "value": 15.07, "src": "open_asr"}, {"lang": "en", "set": "fleurs", "value": 7.8, "src": "tinyasr"}, {"lang": "en", "set": "dell16", "value": 6.1, "src": "dgo_4757"}],
+      "speed": {"x_realtime": 1.16, "cpu_s_per_audio_s": 0.129, "live_cpu_s_per_audio_s": 0.391, "peak_mb": 116, "where": "dell16"},
+      "tags": ["small", "live"],
+      "verdict": "האנגלית של טלגרם ב־35MB: אצלנו 6.1% שגיאות על משפטים קרואים, מול 16.4% של Kroko באותו תפקיד. בדיבור חופשי חלש יותר — אחרון מ־91 בטבלת האנגלית. Parakeet נשאר המדויק."
     },
     {
       "id": "gemma-asr-he-en",

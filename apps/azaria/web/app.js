@@ -529,6 +529,11 @@
     const local = c && typeof c.text === "string" ? c.text : "";
     return local ? `${usd} · ${local}` : usd;
   };
+  // …and how much of it its helpers spent (DGO-4608): said on the tooltip, the figure itself is the whole
+  const costWhy = (c, all) => {
+    const h = c && c.helpers;
+    return h && h.count ? `${all}. ${h.count === 1 ? L(`מזה ${h.text} של עוזר שהיא פתחה`, `${h.text} of it by a helper it opened`) : L(`מזה ${h.text} של ${h.count} עוזרים שהיא פתחה`, `${h.text} of it by ${h.count} helpers it opened`)}` : all;
+  };
   // ── the pictures and files a message carried (DGO-3651, msg 5797 «הוא לא מציג לי בכלל תמונות») ──────────────────────
   // The adapter gives each one as `files` (kind, id: the sha256 the harness stored it by, name, type, w, h, marker) and
   // keeps «[image <name>]» in `text` for a terminal; here the words lose their markers and each picture is drawn above
@@ -682,7 +687,7 @@
     get(k, d) { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* a private window */ } },
   };
-  // the conversations of «עזריה לייב»'s run (DGO-4128, the simulation's «הסשנים של לייב»): the one the run works in now and
+  // the conversations of «עזריה בשוטף»'s run (DGO-4128, the simulation's «הסשנים של עזריה בשוטף»): the one the run works in now and
   // the ones that wrote in its slots before it — id → the last slot each wrote in ("": none yet). The status' own ids,
   // nothing guessed from a title. Read again after every read of the status; true when they changed (the list is drawn)
   let liveIds = new Map(), liveIdsWas = "";
@@ -708,14 +713,15 @@
     if (d.toDateString() === y.toDateString()) return "yesterday";
     return (Date.now() - d.getTime()) < 7 * 86400000 ? "week" : "older";
   }
-  const GROUPS = { live: L("הסשנים של לייב", "Live's sessions"), pinned: L("מוצמדות", "Pinned"), now: L("פעילות עכשיו", "Active now"), today: L("היום", "Today"), yesterday: L("אתמול", "Yesterday"),
+  const GROUPS = { live: L("הסשנים של עזריה בשוטף", "Live's sessions"), pinned: L("מוצמדות", "Pinned"), now: L("פעילות עכשיו", "Active now"), today: L("היום", "Today"), yesterday: L("אתמול", "Yesterday"),
                    week: L("השבוע", "This week"), older: L("קודם", "Earlier") };
   // finished since the person last looked at it (the Claude apps' unread dot)
   const unread = (s) => !!(st.seen && s.updated_at && !s.running && !s.waiting && s.id !== st.cur && Date.parse(s.updated_at) > (st.seen[s.id] || 0));
-  function markSeen(id) {
+  // `now`: he is looking at it this moment — what the stream showed him since the last list is seen too (DGO-4604)
+  function markSeen(id, now) {
     const s = sessionOf(id);
     if (!st.seen || !s) return;
-    const t = Date.parse(s.updated_at || "") || Date.now();
+    const t = Math.max(Date.parse(s.updated_at || "") || 0, now ? Date.now() : 0) || Date.now();
     if ((st.seen[id] || 0) >= t) return;
     st.seen[id] = t;
     store.set("azaria.seen", st.seen);
@@ -907,6 +913,11 @@
     if (!err) return null;
     return [err.code, err.message].filter(Boolean).join(": ") || L("שגיאה", "Error");
   }
+  // why the DGO itself stopped a turn (plugins/goal-guard: the same action over and over, DGO-3360); "" for a person's stop
+  function stopWhy(e) {
+    const by = e.reason && typeof e.reason === "object" ? e.reason.reason : null;
+    return by && by.kind === "hook" && typeof by.reason === "string" ? by.reason : "";
+  }
   // A turn the app itself injects (Claude Code's <task-notification>, <system-reminder>, a slash command's
   // <command-name>…) is one tagged block from start to end; the Claude apps do not show it as yours.
   const CONTINUED = /^\s*This session is being continued from a previous conversation/;
@@ -933,7 +944,7 @@
     // command or an image-only message also leaves no message of the person's, and they are not this (second reader).
     let hooked = false;
     // files he handed over stand under the answer they belong to, not in the middle of the work: at the turn's end
-    let given = [];
+    let given = [], unanswered = false;                            // a person's message nobody has answered yet (DGO-3360, r06)
     const giveNow = () => { out.push(...given); given = []; };
     const goesOn = (seq) => { if (hooked) { hooked = false; work = null; out.push({ k: "cont", key: `c${seq}` }); } };
     // one event of Azaria's can carry the thinking, the words and the call: a row that opens with the thinking and the one
@@ -953,13 +964,13 @@
       if (e.type === "user") {
         if (e.source && e.source !== "user") continue;
         if (!e.text || SYSTEM_MSG.test(e.text)) continue;
-        giveNow(); work = null; hooked = false; failed = null; turn += 1;
+        giveNow(); work = null; hooked = false; failed = null; turn += 1; unanswered = true;
         // a conversation carried over from one that ran out of room opens with its summary: a note, not a bubble
         const from = CARRIED.exec(e.text), text = from ? e.text.replace(CARRIED, "").trim() : e.text;
         if (from && !HOST) out.push({ k: "sum", key: `f${seq}`, from: from[1], text: from[2] });
         out.push(CONTINUED.test(text) ? { k: "sum", key: `s${seq}`, text } : { k: "u", key: `u${seq}`, seq: Number(seq), text: wordsOf(text, e.files), files: e.files || null });
       } else if (e.type === "assistant") {
-        if (e.text && e.text.trim()) { goesOn(seq); work = null; out.push({ k: "a", key: `a${seq}`, text: e.text }); }
+        if (e.text && e.text.trim()) { unanswered = false; goesOn(seq); work = null; out.push({ k: "a", key: `a${seq}`, text: e.text }); }
       } else if (e.type === "reasoning") {
         if (e.text && e.text.trim()) workAt(seq, at, "r").steps.push({ kind: "think", seq, text: e.text });
       } else if (e.type === "tool.call") {
@@ -979,14 +990,16 @@
           if (work && work.steps.includes(t)) work.to = at;
         }
       } else if (e.type === "given") {
-        given.push({ k: "g", key: `g${seq}`, seq: Number(seq), files: e.files || [] });
+        unanswered = false; given.push({ k: "g", key: `g${seq}`, seq: Number(seq), files: e.files || [] });
       } else if (e.type === "turn.end") {
         giveNow(); work = null;
         const msg = errOf(e);
         const kind = typeof e.reason === "string" ? e.reason : e.reason && e.reason.kind;
         if (msg) out.push(failed = { k: "err", key: `n${seq}`, text: msg, at });
         else if (kind === "max-tokens") out.push({ k: "warn", key: `n${seq}`, text: L("התשובה נקטעה: המודל הגיע למגבלת האורך שלו.", "The answer was cut off: the model reached its length limit.") });
-        else if (/cancel|interrupt|abort/i.test(kind || "")) out.push({ k: "warn", key: `n${seq}`, text: L("נעצר.", "Stopped.") });
+        else if (/cancel|interrupt|abort/i.test(kind || "")) out.push({ k: "warn", key: `n${seq}`, text: stopWhy(e) || L("נעצר.", "Stopped.") });
+        else if (unanswered) out.push({ k: "warn", key: `n${seq}`, text: L("התור הסתיים בלי תשובה כתובה.", "The turn ended with no written answer.") });
+        unanswered = false;
       }
     }
     if (ended) giveNow();                                           // a turn that stopped with no word of its end
@@ -1034,7 +1047,7 @@
   // sent a link to the app and still had to find the button, on a phone. `?pop=providers` opens it on load — in the
   // settings now (askedCfg, below). The word is a WHITELIST, never a pass-through: a value out of a URL must not name
   // any sheet it likes.
-  // «עזריה לייב» keeps the address it had as a sheet, `?pop=live`, and is a screen of the app now (DGO-4128): `st.screen`
+  // «עזריה בשוטף» keeps the address it had as a sheet, `?pop=live`, and is a screen of the app now (DGO-4128): `st.screen`
   const ASKED_SHEET = { account: "account" };
   // AZARIA'S SETTINGS HAVE AN ADDRESS OF THEIR OWN (DGO-4344): `?settings=<page>` — "" its first page, else one of the
   // pages cfgPages() builds. The providers sheet became the settings' «ספקים ומפתחות», and `?pop=providers` (links that
@@ -1176,7 +1189,9 @@
     if (m && Array.isArray(m.claudes) && m.claudes.length) return m.claudes;
     return m && m.claude ? [{ id: "bina-claude", key: "", title: null, ...m.claude }] : [];
   };
-  const claudeApp = (id) => { const all = claudes(); return id ? all.find((c) => c.id === id) || null : all[0] || null; };
+  // …and a conversation that works in the Azaria of another computer (`far-…`, DGO-4753) has the first's models and state:
+  // it opened there because that computer offers the same model
+  const claudeApp = (id) => { const all = claudes(); return id && !String(id).startsWith("far-") ? all.find((c) => c.id === id) || null : all[0] || null; };
   // The Claude Desktops of the LINKED offices — «כל הקלוד דסקטופ שיש לנו גישה אליהם» (the owner, msg 3367), the Dell's
   // among them. They are seen and opened from here, never run from this office's door: their sign-in and their token
   // are that office's. Their own screen is the console's tile of the app, by the one link form the console resolves.
@@ -1249,7 +1264,7 @@
   app.innerHTML = `
     <aside class="side" id="side" aria-label="${L("השיחות", "Conversations")}">
       <div class="brand"><span class="mark mk-az" aria-hidden="true"><svg viewBox="215 215 570 570" aria-hidden="true" focusable="false"><rect class="t" x="215" y="215" width="570" height="570"/><rect class="m" x="464.38" y="286.25" width="71.25" height="427.5" rx="19.24"/></svg></span><b>${L("עזריה", "Azaria")}</b>
-        <button type="button" class="icbtn" data-cfg="open" title="${L("הגדרות עזריה: המודל, הספקים והמפתחות, לייב והמכשיר הזה", "Azaria's settings: the model, the providers and keys, Live and this device")}" aria-label="${L("הגדרות עזריה", "Azaria's settings")}">${ic("gear")}</button>
+        <button type="button" class="icbtn" data-cfg="open" title="${L("הגדרות עזריה: המודל, הספקים והמפתחות, עזריה בשוטף והמכשיר הזה", "Azaria's settings: the model, the providers and keys, Live and this device")}" aria-label="${L("הגדרות עזריה", "Azaria's settings")}">${ic("gear")}</button>
         <button type="button" class="icbtn only-phone" data-act="drawer-close" title="${L("סגירת הרשימה", "Close the list")}" aria-label="${L("סגירת הרשימה", "Close the list")}">${ic("x")}</button></div>
       <div id="liverow"></div>
       <button type="button" class="newbtn" data-act="new" title="${L("שיחה חדשה", "New conversation")}">${ic("new", "sm")}${L("שיחה חדשה", "New conversation")}</button>
@@ -1286,6 +1301,7 @@
       <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
       <symbol id="i-new" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.8 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.8-1.7"/></symbol>
       <symbol id="i-ext" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></symbol>
       <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
       <symbol id="i-zap" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol>
@@ -1302,7 +1318,7 @@
       <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
       <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></symbol>
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
-      <!-- עזריה לייב (DGO-4099, the owner's msg 7598): Azaria's mark, the one standing line, and then an 8 standing up,
+      <!-- עזריה בשוטף (DGO-4099, the owner's msg 7598): Azaria's mark, the one standing line, and then an 8 standing up,
            drawn as an infinity's one stroke — read together, «18» -->
       <symbol id="i-live" viewBox="0 0 24 24"><line x1="18" y1="4" x2="18" y2="20"/><path d="M8.5 12C5.5 9.2 4.4 7.6 4.4 6.3C4.4 4.9 6.2 4 8.5 4C10.8 4 12.6 4.9 12.6 6.3C12.6 7.6 11.5 9.2 8.5 12C5.5 14.8 4.4 16.4 4.4 17.7C4.4 19.1 6.2 20 8.5 20C10.8 20 12.6 19.1 12.6 17.7C12.6 16.4 11.5 14.8 8.5 12Z"/></symbol>
       <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
@@ -1324,7 +1340,7 @@
       return d ? placeName({ engine: "azaria", provider: d.provider, model: d.model }) : "";
     }
     // one of the office's Claude apps beyond the first says which («פייבל 5.2 · קלוד 2»): each is an account of its own
-    if (s.engine === "claude") return `${saidIn(s.model.he, "") || shortModel(s.app, s.model.model)}${s.app_key ? ` · ${claudeName(s.app)}` : ""}`;
+    if (s.engine === "claude") return `${saidIn(s.model.he, "") || shortModel(s.app, s.model.model)}${s.app_key ? ` · ${claudeName(s.app)}` : ""}${s.computer ? ` · ${titleIn(s.computer)}` : ""}`;
     // a local model says which computer of the office it runs on («Qwen 3.5 · 4B · Dell»), a model with more than one
     // way in its provider (placeName, DGO-3871)
     return placeName({ engine: "azaria", provider: s.model.provider, model: s.model.model, he: s.model.he }) || s.model.model || "";
@@ -1343,7 +1359,7 @@
     const g = s.goal;
     if (!g || !g.objective) return "";
     const from = g.rounds ? `${g.rounds}${g.max_rounds ? `/${g.max_rounds}` : ""} ` : "";
-    const ph = g.phase === "paused" ? L("מושהה", "paused") : g.phase === "blocked" ? L("חסום", "blocked") : g.phase === "completed" ? L("הושלם", "done") : L("גול", "goal");
+    const ph = g.phase === "paused" ? L("מושהה", "paused") : g.phase === "blocked" ? L("חסום", "blocked") : g.phase === "complete" ? L("הושלם", "done") : L("גול", "goal");
     return `<span class="goal-in" title="${esc(`${L("מה מפעיל את השיחה:", "What drives this conversation:")} ${g.objective}`)}">${ic("zap", "sm")}${esc(ph)} ${esc(from)}</span>`;
   }
   // (the same number the queue dock counts: the harness's queue and its inbox, DGO-3920)
@@ -1351,14 +1367,29 @@
     const n = Number(s.queue) || 0;
     return n ? `<span class="queue-in" title="${esc(L("הודעות שמחכות בתור של השיחה", "Messages waiting in this conversation's queue"))}">${ic("send", "sm")}${esc(L(`${n} בתור`, `${n} queued`))}</span>` : "";
   }
+  // What a conversation's row says of it, the truth and one thing (DGO-4604): not sent · waits for him · works · runs and
+  // nothing moved in it (a step of twenty minutes looks the same as one that hangs, so it says what is known: how long) ·
+  // its last turn failed · ended since he looked.
+  const whenBack = (at) => { const d = new Date(at), far = at - Date.now() > 20 * 3600000; return d.toLocaleString(LOC, { ...(far ? { day: "numeric", month: "numeric" } : {}), hour: "2-digit", minute: "2-digit" }); };
+  const STILL_MIN = 20;
+  const stillFor = (s) => { const m = s.running && s.moved_at ? Math.floor((Date.now() - Date.parse(s.moved_at)) / 60000) : 0; return m >= STILL_MIN ? m : 0; };
+  function stateHTML(s, fresh) {
+    if (s.failed) return `<span class="dot bad"></span><span class="unsent">${s.maybe ? L("לא ידוע אם נשלח", "Not known whether sent") : L("לא נשלח", "Not sent")}</span>`;
+    if (s.waiting) return `<span class="dot wait"></span><span class="wait">${L("ממתין לך", "Waiting for you")}</span>`;
+    const m = stillFor(s);
+    if (m) return `<span class="dot still"></span><span class="still-for" title="${L("התור רץ ולא קרה בו דבר מאז. אפשר לפתוח ולראות, או לעצור", "The turn runs and nothing has happened in it since. Open it to see, or stop it")}">${m < 120 ? L(`${m} דק׳ בלי תזוזה`, `${m} min, nothing moved`) : L(`${Math.floor(m / 60)} שעות בלי תזוזה`, `${Math.floor(m / 60)} h, nothing moved`)}</span>`;
+    if (s.running) return `<span class="dot run" title="${L("עובד עכשיו", "Working now")}"></span>`;
+    // the subscription's limit cut it, and it goes on by itself when that resets (DGO-4609)
+    const back = s.stopped && s.stopped.why === "usage-limit" ? Date.parse(s.stopped.resets_at) : NaN;
+    if (back > Date.now()) return `<span class="dot wait"></span><span class="wait">${L(`נעצר במגבלת המנוי, ימשיך ב־${whenBack(back)}`, `Stopped at the plan's limit, goes on at ${whenBack(back)}`)}</span>`;
+    if (s.can_retry || s.turn_failed) return `<span class="dot bad"></span><span class="unsent">${s.can_retry ? L("נכשלה, אפשר להמשיך", "Failed, can go on") : L("נכשלה", "Failed")}</span>`;
+    return fresh ? `<span class="dot new" title="${L("הסתיים מאז שהסתכלת", "Finished since you last looked")}"></span>` : "";
+  }
   function rowHTML(s) {
-    const fresh = unread(s);
-    const state = s.failed ? `<span class="dot bad"></span><span class="unsent">${s.maybe ? L("לא ידוע אם נשלח", "Not known whether sent") : L("לא נשלח", "Not sent")}</span>`
-      : s.waiting ? `<span class="dot wait"></span><span class="wait">${L("ממתין לך", "Waiting for you")}</span>` : s.running ? `<span class="dot run" title="${L("עובד עכשיו", "Working now")}"></span>`
-      : fresh ? `<span class="dot new" title="${L("הסתיים מאז שהסתכלת", "Finished since you last looked")}"></span>` : "";
+    const fresh = unread(s), state = stateHTML(s, fresh);
     return `<div class="rowwrap"><button type="button" class="row${fresh ? " unread" : ""}" data-s="${esc(s.id)}" aria-current="${st.cur === s.id}" title="${esc(s.title || "")}">
       <span class="t" dir="${dirOf(s.title)}">${st.pins.has(s.id) ? ic("pin", "sm pinmark") : ""}${esc(s.title || L("שיחה ללא שם", "Untitled conversation"))}</span><span class="w">${esc(ago(s.updated_at))}</span>
-      <span class="m">${state}${liveIn(s)}${goalIn(s)}${queueIn(s)}${costText(s.cost) ? `<span class="cost" title="${esc(L("מה השיחה הזאת עלתה", "What this conversation has cost"))}">${esc(costText(s.cost))}</span>` : ""}<span><bdi>${esc(modelOf(s))}</bdi></span></span></button>
+      <span class="m">${state}${liveIn(s)}${goalIn(s)}${queueIn(s)}${costText(s.cost) ? `<span class="cost" title="${esc(costWhy(s.cost, L("מה השיחה הזאת עלתה", "What this conversation has cost")))}">${esc(costText(s.cost))}</span>` : ""}<span><bdi>${esc(modelOf(s))}</bdi></span></span></button>
       <button type="button" class="icbtn rmenu" data-act="rowmenu" data-id="${esc(s.id)}" title="${L("פעולות על השיחה", "Conversation actions")}" aria-label="${L("פעולות על השיחה", "Conversation actions")}">${ic("more", "sm")}</button></div>`;
   }
   // The list is drawn when it can be seen. On a phone it lives in the drawer (app.css: the app 760 px wide or less),
@@ -1401,7 +1432,7 @@
     // whose conversations did not come: Azaria's, and each Claude app that runs (one that is not running is no news)
     const eng = st.engines || {}, down = [];
     if (eng.azaria && !eng.azaria.ok) down.push(L("עזריה", "Azaria"));
-    if (eng.claudes) { for (const [id, v] of Object.entries(eng.claudes)) if (v && !v.ok && (claudeApp(id) || {}).installed !== false) down.push(claudeName(id)); }
+    if (eng.claudes) { for (const [id, v] of Object.entries(eng.claudes)) if (v && !v.ok && (claudeApp(id) || {}).installed !== false) down.push(v.name ? L(`עזריה על ${titleIn(v.name)}`, `Azaria on ${titleIn(v.name)}`) : claudeName(id)); }
     else if (eng.claude && !eng.claude.ok) down.push(CLAUDE_IS);
     if (down.length) h.push(["down", `<div class="empty">${esc(down.join(L(" ו-", " and ")))}: ${L("השיחות לא נטענו כרגע", "the conversations did not load right now")}</div>`]);
     if (!h.length) h.push(["none", `<div class="empty">${st.q ? L("אין שיחה שמתאימה לחיפוש", "No conversation matches the search") : L("עדיין אין שיחות. התחילו שיחה חדשה.", "No conversations yet. Start a new one.")}</div>`]);
@@ -1460,7 +1491,7 @@
     el.foot.innerHTML = "";
     renderLiveRow();   // Live's row stands at the head of the list (liveRow), no longer here at its foot
   }
-  // ── עזריה לייב (DGO-4099) ─────────────────────────────────────────────────────────────────────────────
+  // ── עזריה בשוטף (DGO-4099) ─────────────────────────────────────────────────────────────────────────────
   // The owner, msg 7598: the Shabbat protocol as a standing feature — on, the day is a 24-hour cycle from 18:00 cut ten
   // by ten, and a guard keeps the set session working on the slot of the moment, its whole time. The screen shows the
   // switch, the slot now, the session and what the guard last did, and the hundred slots; the office does the rest.
@@ -1533,7 +1564,7 @@
   function liveBody() {
     const v = st.live;
     if (!v) return `<div class="typing" role="status"><span class="dot run"></span>${L("בודק…", "Checking…")}</div>`;
-    if (v.failed) return `<p class="why">${L("לא ידוע כרגע: עזריה לייב לא ענה. אפשר לפתוח שוב בעוד רגע.", "Not known right now: Azaria Live did not answer. You can open it again in a moment.")}</p>`;
+    if (v.failed) return `<p class="why">${L("לא ידוע כרגע: עזריה בשוטף לא ענה. אפשר לפתוח שוב בעוד רגע.", "Not known right now: Azaria Live did not answer. You can open it again in a moment.")}</p>`;
     let h = `<div class="live-part"><button type="button" class="live-switch" role="switch" aria-checked="${!!v.live}" data-act="live-toggle"${st.liveBusy ? " disabled" : ""}>
         <span class="live-mark" aria-hidden="true">${ic("live")}</span>
         <span class="who"><b>${v.live ? L("דלוק", "On") : L("כבוי", "Off")}</b><small>${L(`מחזור של 24 שעות מ-${esc(v.at || "18:00")} · 10 × 10 משבצות · שומר על כל משבצת`, `A 24-hour cycle from ${esc(v.at || "18:00")} · 10 × 10 slots · a guard on every slot`)}</small></span>
@@ -1570,7 +1601,7 @@
     return h;
   }
   const liveKey = (p) => ["", "idea", "owner-will", "context", "action-plan", "repair", "consolidation", "finality", "glim", "basic", "kinghood"][p] || "";
-  // a slot is feminine in Hebrew («משבצת … נתקעה»), Live itself masculine («עזריה לייב … נתקע»)
+  // a slot is feminine in Hebrew («משבצת … נתקעה»), Live itself masculine («עזריה בשוטף … נתקע»)
   const LIVE_SLOT = { worked: L("עבדה", "Worked"), thin: L("חלקית", "Thin"), empty: L("ריקה", "Empty"), now: L("רצה עכשיו", "Running now"), future: L("עוד לא הגיעה", "Not reached yet") };
   // the slot of the moment says what the ONE reading says — its square, its tooltip and its opened card never «running
   // now» beside a bar that says stalled
@@ -1645,8 +1676,8 @@
   const liveChip = (x) => x.s === "unknown" ? "" : `<span class="live-st ${x.s === "armed" ? "worked" : x.s}">${x.s === "run" ? `<span class="dot run"></span>` : ""}${x.s === "armed" ? L("דלוק", "On") : LIVE_STATE[x.s]}</span>`;
   function liveRow() {
     const x = liveState(st.live);
-    return `<button type="button" class="live-row" data-act="live" data-live="${x.s === "unknown" ? "off" : x.s}" aria-current="${st.screen === "live" && liveShown()}" title="${L("עזריה לייב — פרוטוקול השבת, כל יום", "Azaria Live — the Shabbat protocol, every day")}">
-        ${ic("live")}<b>${L("עזריה לייב", "Azaria Live")}</b><small>${liveLine()}</small></button>`;
+    return `<button type="button" class="live-row" data-act="live" data-live="${x.s === "unknown" ? "off" : x.s}" aria-current="${st.screen === "live" && liveShown()}" title="${L("עזריה בשוטף — פרוטוקול השבת, כל יום", "Azaria Live — the Shabbat protocol, every day")}">
+        ${ic("live")}<b>${L("עזריה בשוטף", "Azaria Live")}</b><small>${liveLine()}</small></button>`;
   }
   function renderLiveRow() { if (el.liverow) { const h = liveRow(); if (h !== liveRowWas) el.liverow.innerHTML = liveRowWas = h; } }
   let liveRowWas = "", liveHomeWas = "";
@@ -1663,11 +1694,11 @@
       h += `<button type="button" class="live-home morn" data-act="live-morning" title="${L("חשבון הבוקר: מה נעשה מאז שהמחזור התחיל", "The morning's account: what was done since the cycle began")}"><span class="body"><span class="hd">${ic("live")}<b>${L("חשבון הבוקר", "The morning's account")}</b></span>
         <span class="sub">${L(`${c.worked || 0} מ-${past} משבצות עבדו מאז ${esc(v.at || "18:00")}`, `${c.worked || 0} of ${past} slots worked since ${esc(v.at || "18:00")}`)}</span></span>${ic("left", "go")}</button>`;
     if (!liveOn(x))
-      h += `<button type="button" class="live-home" data-act="live" data-live="${x.s}" title="${L("עזריה לייב", "Azaria Live")}"><span class="body"><span class="hd">${ic("live")}<b>${L("עזריה לייב", "Azaria Live")}</b>${liveChip(x)}</span>
+      h += `<button type="button" class="live-home" data-act="live" data-live="${x.s}" title="${L("עזריה בשוטף", "Azaria Live")}"><span class="body"><span class="hd">${ic("live")}<b>${L("עזריה בשוטף", "Azaria Live")}</b>${liveChip(x)}</span>
         <span class="sub">${x.s === "off" ? L(`24 שעות של עבודה עצמאית מ-${esc((v && v.at) || "18:00")}, משבצת אחרי משבצת`, `24 hours of work on its own from ${esc((v && v.at) || "18:00")}, slot after slot`) : L(`המחזור מתחיל ב-${esc(v.at || "18:00")}`, `The cycle starts at ${esc(v.at || "18:00")}`)}</span></span>${ic("left", "go")}</button>`;
     else {
       const n = v.now, g = x.s === "stall" && n.silent_since ? `<span class="q warn">${liveGuardSay(n)}</span>` : "";
-      h += `<button type="button" class="live-home" data-act="live" data-live="${x.s}" title="${esc(L(`עזריה לייב: משבצת ${x.n}`, `Azaria Live: slot ${x.n}`))}"><span class="body"><span class="hd">${ic("live")}<b>${L("משבצת", "Slot")} ${esc(x.n)}</b>${liveChip(x)}</span>
+      h += `<button type="button" class="live-home" data-act="live" data-live="${x.s}" title="${esc(L(`עזריה בשוטף: משבצת ${x.n}`, `Azaria Live: slot ${x.n}`))}"><span class="body"><span class="hd">${ic("live")}<b>${L("משבצת", "Slot")} ${esc(x.n)}</b>${liveChip(x)}</span>
         ${g || (n.question ? `<span class="q" dir="auto">${esc(n.question)}</span>` : "")}${liveBar(x.frac)}
         <span class="sub">${L(`נשארו ${liveLeft(n)} דק׳ · עבדו ${c.worked || 0} מ-${past}`, `${liveLeft(n)} min left · ${c.worked || 0} of ${past} worked`)}</span></span>
         <span class="live-mini" aria-hidden="true">${(v.cells || []).map((s) => `<i class="s-${esc(liveWord(s).s === "stall" ? "stall" : s.state)}"></i>`).join("")}</span></button>`;
@@ -1696,7 +1727,7 @@
   function liveStrip(id) {
     const v = st.live, x = liveState(v);
     if (!liveOn(x) || !v.session || v.session.id !== id) return "";
-    return `<button type="button" class="live-strip" data-act="live" data-live="${x.s}" title="${L("למסך של עזריה לייב", "To Azaria Live's screen")}">${ic("live", "sm")}<b>${L("משבצת", "Slot")} ${esc(x.n)}</b>${liveChip(x)}<span>${L(`נשארו ${liveLeft(v.now)} דק׳`, `${liveLeft(v.now)} min left`)}</span></button>`;
+    return `<button type="button" class="live-strip" data-act="live" data-live="${x.s}" title="${L("למסך של עזריה בשוטף", "To Azaria Live's screen")}">${ic("live", "sm")}<b>${L("משבצת", "Slot")} ${esc(x.n)}</b>${liveChip(x)}<span>${L(`נשארו ${liveLeft(v.now)} דק׳`, `${liveLeft(v.now)} min left`)}</span></button>`;
   }
   // Live's screens are drawn again after every read of the status (30 s while one is open) and at every press of a
   // slot — only when what they say changed, and then the scroll stays and the focus goes back to the same control
@@ -1732,7 +1763,7 @@
   // after a read of the status: the row, and whichever of Live's places the body shows — never a conversation's own blocks but its strip
   function liveDrawn() {
     renderLiveRow();
-    if (typeof st.cfg === "string") renderCfg();                     // open settings: their «עזריה לייב» says it too (drawn only if it changed)
+    if (typeof st.cfg === "string") renderCfg();                     // open settings: their «עזריה בשוטף» says it too (drawn only if it changed)
     if (st.liveBusy) return;
     if (liveShown()) return render(["body"]);
     if (st.cur === "new" || !st.cur) { const was = liveHomeWas; if (liveHome() !== was) render(["body"]); return; }
@@ -1749,7 +1780,7 @@
   async function toggleLive() {
     if (!st.live || st.liveBusy) return;
     st.liveBusy = true; render(["body"]);
-    try { st.live = await api("live", { method: "POST", body: JSON.stringify({ on: !st.live.live }) }); toast(st.live.live ? L("עזריה לייב דלוק", "Azaria Live is on") : L("עזריה לייב כבוי", "Azaria Live is off")); }
+    try { st.live = await api("live", { method: "POST", body: JSON.stringify({ on: !st.live.live }) }); toast(st.live.live ? L("עזריה בשוטף דלוק", "Azaria Live is on") : L("עזריה בשוטף כבוי", "Azaria Live is off")); }
     catch (e) { toast(e.message); }
     st.liveBusy = false;
     if (liveListed(st.live)) render(["list"]);
@@ -1949,9 +1980,9 @@
     else if (!s) { ttl = L("טוען…", "Loading…"); sub = ""; }
     else {
       ttl = titleOf(s);
-      sub = `<bdi>${esc(modelOf(s))}</bdi>${s.engine === "azaria" && costText(s.cost) ? `<span class="cost" dir="ltr" title="${esc(L("מה השיחה הזאת עלתה עד עכשיו", "What this conversation has cost so far"))}">${esc(costText(s.cost))}</span>` : ""}`;
+      sub = `<bdi>${esc(modelOf(s))}</bdi>${s.engine === "azaria" && costText(s.cost) ? `<span class="cost" dir="ltr" title="${esc(costWhy(s.cost, L("מה השיחה הזאת עלתה עד עכשיו", "What this conversation has cost so far")))}">${esc(costText(s.cost))}</span>` : ""}`;
     }
-    if (liveShown()) { ttl = st.screen === "morning" ? L("חשבון הבוקר", "The morning's account") : L("עזריה לייב", "Azaria Live"); sub = ""; }   // one of Live's screens stands where the home stands: its name, and nothing it runs on
+    if (liveShown()) { ttl = st.screen === "morning" ? L("חשבון הבוקר", "The morning's account") : L("עזריה בשוטף", "Azaria Live"); sub = ""; }   // one of Live's screens stands where the home stands: its name, and nothing it runs on
     const running = working(s);
     // ONE line: the title, then what it runs on (the owner, DGO-2575: two narrow lines were one too many). Opening
     // the conversation elsewhere is in its menu (☰ → the row's actions), not an icon here.
@@ -1964,15 +1995,22 @@
   }
   // the message on its way: the person's bubble, and what is happening to it
   // the per-conversation actions each engine allows beyond pinning: Azaria's harness renames and archives
-  // (it has no delete — an archived conversation waits in «ארכיון» and comes back from there); a Claude
-  // conversation is renamed and archived in the official app itself
+  // (an archived conversation waits in «ארכיון»: it comes back from there, or is deleted for good, DGO-4614); a Claude
+  // conversation is renamed and archived in the official app itself. A working conversation of either engine is stopped
+  // from here (DGO-3934)
+  const goalHeld = (g) => g.phase === "paused" || g.phase === "blocked";   // a goal that waits: the next act is to resume it
+  const stopOpt = (s) => (s.running ? `<button type="button" class="opt" data-act="stop-row" data-id="${esc(s.id)}">${ic("stop")}<span class="nm">${L("עצירה עכשיו", "Stop now")}</span><span class="ds">${L("התור הנוכחי של השיחה נעצר", "This conversation's current turn stops")}</span></button>` : "");
+  const changesOpt = (s) => `<button type="button" class="opt" data-act="changes" data-id="${esc(s.id)}">${ic("file")}<span class="nm">${L("שינויים בקבצים", "File changes")}</span><span class="ds">${s.engine === "azaria" ? L("מה עזריה שינה בכל תור, ואפשר לבטל", "What Azaria changed in each turn, with an undo") : L("מה קלוד שינה בכל תור, ואפשר לבטל", "What Claude changed in each turn, with an undo")}</span></button>`;
   const ROW_ACTIONS = (s) => s.engine === "azaria"
     ? `<a class="opt" href="${esc(fullUi(s.id))}" target="${outTarget}" rel="noopener">${ic("ext")}<span class="nm">${L("פתיחה בממשק המלא", "Open in the full interface")}</span><span class="ds">${L("השיחה הזאת בממשק המלא של עזריה", "This conversation in Azaria's full interface")}</span></a>
        <button type="button" class="opt" data-act="rename" data-id="${esc(s.id)}">${ic("edit")}<span class="nm">${L("שינוי שם", "Rename")}</span><span class="ds">${L("השם שמופיע ברשימה ובראש השיחה", "The name shown in the list and at the top of the conversation")}</span></button>
-       <button type="button" class="opt" data-act="${s.archived ? "unarchive" : "archive"}" data-id="${esc(s.id)}">${ic("trash")}<span class="nm">${s.archived ? L("החזרה מהארכיון", "Restore from the archive") : L("העברה לארכיון", "Move to the archive")}</span><span class="ds">${s.archived ? L("השיחה תחזור לרשימה", "The conversation returns to the list") : L("השיחה יוצאת מהרשימה ונשמרת בארכיון; אפשר להחזיר אותה בכל רגע", "The conversation leaves the list and is kept in the archive; it can come back at any time")}</span></button>
-       ${s.running ? `<button type="button" class="opt" data-act="stop-row" data-id="${esc(s.id)}">${ic("stop")}<span class="nm">${L("עצירה עכשיו", "Stop now")}</span><span class="ds">${L("התור הנוכחי של השיחה נעצר", "This conversation's current turn stops")}</span></button>` : ""}
-       ${s.goal && s.goal.objective ? `<button type="button" class="opt" data-act="goal-pause" data-id="${esc(s.id)}">${ic("pause")}<span class="nm">${s.goal.phase === "paused" ? L("המשך הגול", "Resume the goal") : L("השההיה את הגול", "Pause the goal")}</span><span class="ds">${s.goal.phase === "paused" ? L("השיחה תמשיך במשימה של הגול", "The conversation goes on with the goal's task") : L("השיחה ממשיכה במשימה של הגול עד שתסיים — השההיה עוצרת את זה", "The conversation keeps going after the goal's task until it is done — pause stops that")}</span></button>` : ""}`
-    : `<a class="opt" href="${esc(officialClaude(s.app))}" target="${outTarget}" rel="noopener">${ic("ext")}<span class="nm">${L("פתיחה ביישום הרשמי", "Open in the official app")}</span><span class="ds">${L("שינוי שם, ארכיון והרשאות של שיחת קלוד נעשים שם", "A Claude conversation is renamed, archived and given permissions there")}</span></a>`;
+       <button type="button" class="opt" data-act="${s.archived ? "unarchive" : "archive"}" data-id="${esc(s.id)}">${ic(s.archived ? "pin" : "trash")}<span class="nm">${s.archived ? L("החזרה מהארכיון", "Restore from the archive") : L("העברה לארכיון", "Move to the archive")}</span><span class="ds">${s.archived ? L("השיחה תחזור לרשימה", "The conversation returns to the list") : L("השיחה יוצאת מהרשימה ונשמרת בארכיון; אפשר להחזיר אותה בכל רגע", "The conversation leaves the list and is kept in the archive; it can come back at any time")}</span></button>
+       ${s.archived ? `<button type="button" class="opt warn" data-act="erase" data-id="${esc(s.id)}">${ic("trash")}<span class="nm">${L("מחיקה לצמיתות", "Delete for good")}</span><span class="ds">${L("השיחה נמחקת מהמחשב, ואי אפשר להחזיר אותה", "The conversation is deleted from the computer and cannot come back")}</span></button>`
+         : changesOpt(s)}
+       ${stopOpt(s)}
+       ${s.goal && s.goal.objective && s.goal.phase !== "complete" ? `<button type="button" class="opt" data-act="goal-pause" data-id="${esc(s.id)}">${ic("pause")}<span class="nm">${goalHeld(s.goal) ? L("המשך הגול", "Resume the goal") : L("השהיית הגול", "Pause the goal")}</span><span class="ds">${goalHeld(s.goal) ? L("השיחה תמשיך במשימה של הגול", "The conversation goes on with the goal's task") : L("השיחה ממשיכה במשימה של הגול עד שתסיים. ההשהיה עוצרת את זה", "The conversation keeps going after the goal's task until it is done. Pause stops that")}</span></button>` : ""}`
+    : s.computer ? `${stopOpt(s)}<a class="opt" href="${esc(`${sibling("console")}/go/bina.${String(s.app).slice(4)}`)}" target="${outTarget}" rel="noopener">${ic("ext")}<span class="nm">${L(`פתיחה בעזריה של ${esc(titleIn(s.computer))}`, `Open in ${esc(titleIn(s.computer))}'s Azaria`)}</span><span class="ds">${L("השיחה עובדת במחשב הזה, עם הקבצים שלו", "The conversation works on that computer, with its files")}</span></a>`
+    : `${s.app === "claude-code" ? changesOpt(s) : ""}${stopOpt(s)}<a class="opt" href="${esc(officialClaude(s.app))}" target="${outTarget}" rel="noopener">${ic("ext")}<span class="nm">${L("פתיחה ביישום הרשמי", "Open in the official app")}</span><span class="ds">${L("שינוי שם, ארכיון והרשאות של שיחת קלוד נעשים שם", "A Claude conversation is renamed, archived and given permissions there")}</span></a>`;
   // A RECORDING IN THE CONVERSATION (DGO-3816). Its message is the words that were heard, opened by a mark — 🎤 for a
   // voice, 🎥 for a video (adapter/hear.mjs) — and a mark is drawn as the app's own glyph. While this page still holds
   // the sound itself (it was recorded here), the message is the recording: its waves or its picture, played in place,
@@ -2010,6 +2048,44 @@
     for (const n of ["play", "pause", "timeupdate"]) sound.el.addEventListener(n, paintSound);
     sound.el.addEventListener("ended", () => { sound.el = null; paintSound(); });
     sound.el.play().catch(() => { sound.el = null; paintSound(); });
+  }
+  // AT A PRESS HE ANSWERS ALOUD (DGO-4822, msg 9593 «גם יקשיב … וגם ידבר»; speaker.js): the bar of the phone's assistant opens
+  // this page with `press=1`, and what was said to him there is answered in his voice while it is written. What was typed is
+  // answered in writing alone. `of`: the recording whose answer is being said; the next press, «עצור», another conversation or a
+  // screen he left is silence, and `still` counts them: a recording from before one is not said over it.
+  const aloud = HOST && window.AzariaSpeaker && new URLSearchParams(location.search).get("press") === "1" ? {
+    of: null, still: 0,
+    voice: AzariaSpeaker.create({
+      ask: (b, signal) => fetch(new URL("ui/speak", BASE), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b), signal, credentials: "same-origin" }),
+      context: () => new (window.AudioContext || window.webkitAudioContext)(),
+      log: (e) => console.warn("aloud:", e && e.message),
+    }),
+  } : null;
+  const hush = () => { if (aloud) { aloud.of = null; aloud.still += 1; aloud.voice.stop(); } };
+  window.addEventListener("bina:rest", (e) => { if (e.detail.on) hush(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) hush(); });
+  function sayOn() {
+    const a = aloud && aloud.of;
+    if (!a || !a.text) return;                                      // still being heard
+    const id = st.adopted.get(a.id) || a.id;
+    if (st.cur !== id && st.cur !== a.id) return hush();
+    if (st.loadedFor !== st.cur) return;
+    // its message: by the name it was sent under; Claude's events carry none, and there it is the same words, said since
+    const his = (e) => e.type === "user" && (!e.source || e.source === "user") && !SYSTEM_MSG.test(e.text || "");
+    const mine = st.events.findLastIndex((e) => his(e) && (e.rid ? e.rid === a.rid
+      : Number(e.seq) > a.after && !(Date.parse(e.at) < a.at - 60000) && bare(String(e.text || "").replace(CARRIED, "")) === bare(a.text)));
+    if (mine < 0) return;
+    // the answer to it is what he wrote until his turn ended or he was written to again, and nothing of what comes after
+    const said = []; let over = false;
+    for (const e of st.events.slice(mine + 1)) {
+      if (his(e) || (e.type === "turn.end" && said.length)) { over = true; break; }
+      if (e.type === "assistant" && typeof e.text === "string" && e.text.trim()) said.push(e.text);
+    }
+    // the piece being written now becomes the last of the written ones, word for word: for a moment it is in both
+    const live = !over && st.stream.id === st.cur ? st.stream.text : "", two = live && said.length && said.at(-1).trim().startsWith(live.trim());
+    if (live && !two) said.push(live);
+    if (said.length) aloud.voice.feed(said.join("\n\n"), !live || !!two);
+    if (over) aloud.of = null;                                      // all of it was handed over; it is heard to its end
   }
   // the recording that is on its way in, and what is happening to it: sent, heard, or not — then it waits here to go again
   function takeHTML(t) {
@@ -2077,11 +2153,14 @@
   // their words alone: one Azaria on the screen, never two (DGO-4441, msg 8714).
   const work = () => (HOST ? "" : linemanOn ? `<span class="lm" aria-hidden="true"></span>` : `<span class="dot run"></span>`);
   let lineman = null;
+  // «עזריה בגוף» (DGO-4562): what is said moves him. All of it is body-ui.js; a page that did not load it has his ten loops
+  const bodyUi = window.AzariaBodyUi ? window.AzariaBodyUi({ L, esc, ic, api, HOST, tellHost, toast: (m) => toast(m), argOf: (e) => argOf(e), redraw: () => { if (st.cfg !== null) renderCfg(); }, reseat: () => { if (lineman) { lineman.stop(); lineman = null; seatLineman(); } },
+    ask: (words) => { closeCfg(); open("new"); st.draft = words; render(["composer"]); } }) : null;
   const linemanRound = {};   // his ten loops are one round for the page: a figure that follows another goes on where it stopped
   function seatLineman() {
     const seat = el.body.querySelector(".lm");
     if (!seat) { if (lineman) { lineman.stop(); lineman = null; } return; }
-    if (!lineman) lineman = window.Lineman.mount(document.createElement("span"), { round: linemanRound });
+    if (!lineman) lineman = (bodyUi && bodyUi.figure(document.createElement("span"))) || window.Lineman.mount(document.createElement("span"), { round: linemanRound });
     if (lineman.el.parentNode !== seat) seat.replaceChildren(lineman.el);
   }
   if (linemanOn) new MutationObserver(seatLineman).observe(el.body, { childList: true, subtree: true });
@@ -2419,6 +2498,11 @@
     if (!blocks.length && !st.pending && !live && !st.outbox && !unsent && !taking) out.push(info("empty", `<div class="empty">${L("אין עדיין הודעות בשיחה הזאת.", "No messages in this conversation yet.")}</div>`));
     return out;
   }
+  // the wait before the next attempt, while it lasts (DGO-3360); one of a moment is not worth a word
+  function retryIn(e, now = Date.now()) {
+    const left = e && e.type === "retry" && Number(e.wait_ms) > 0 ? Math.ceil((Date.parse(e.at || "") + Number(e.wait_ms) - now) / 1000) : 0;
+    return left >= 2 ? L(` בעוד ${secsHe(left * 1000)}`, ` in ${secsHe(left * 1000)}`) : "";
+  }
   // What Azaria is doing right now, in words, from the newest event of the open turn, with the seconds since the
   // message went — the owner saw «עזריה עובד…» for 24 s and could not tell a slow start from a stuck one, and a
   // provider failing five times in a row said nothing at all (DGO-2758)
@@ -2434,7 +2518,7 @@
       const why = [...st.events.slice(i)].reverse().find((e) => e.type === "retry");
       const n = Number(last.attempt) || Number(why && why.attempt) || 0;
       const of = n && why && why.of ? L(` מתוך ${why.of + 1}`, ` of ${why.of + 1}`) : "";
-      text = `${L("הניסיון לא הצליח", "The attempt failed")}${why && why.reason ? ` (${reasonHe(why.reason).replace(/\.$/, "")})` : ""} — ${L("מנסה שוב", "trying again")}${n ? `, ${L(`ניסיון ${n + 1}`, `attempt ${n + 1}`)}${of}` : ""}`;
+      text = `${L("הניסיון לא הצליח", "The attempt failed")}${why && why.reason ? ` (${reasonHe(why.reason).replace(/\.$/, "")})` : ""} — ${L("מנסה שוב", "trying again")}${retryIn(last)}${n ? `, ${L(`ניסיון ${n + 1}`, `attempt ${n + 1}`)}${of}` : ""}`;
     } else if (started) text = last && last.type !== "turn.start" ? L("עזריה חושב", "Azaria is thinking") : L("עזריה מכין את ההקשר", "Azaria is preparing the context");
     const took = secsHe(Date.now() - since);
     return `${text}…${took ? ` · ${took}` : ""}`;
@@ -2557,7 +2641,7 @@
         e.preventDefault();
         const s = cur();
         // Ctrl/Cmd+Enter while Azaria works: straight into the running turn (DGO-3502); plain Enter goes to the queue
-        if ((e.ctrlKey || e.metaKey) && working(s) && s && s.engine === "azaria") return send(undefined, "steer");
+        if ((e.ctrlKey || e.metaKey) && working(s) && s && (s.engine === "azaria" || s.can_queue)) return send(undefined, "steer");
         if (!working(s) || (s && (s.engine === "azaria" || s.engine === "claude"))) send();   // either takes it into its queue
       }
     });
@@ -2725,6 +2809,23 @@
       focusIn(el.pop.querySelector(".opt"));
       return;
     }
+    if (st.pop === "erase") {
+      const s = sessionOf(st.popId);
+      if (!s) { st.pop = null; binaSheet.close(el.pop); return; }
+      const name = esc(s.title || L("שיחה ללא שם", "Untitled conversation"));
+      showSheet(`${sheetOpen("erase", L("מחיקה לצמיתות", "Delete for good"), "", L("למחוק את השיחה לצמיתות?", "Delete the conversation for good?"), { small: true })}
+        <p class="why" style="font-size:14px">${L(`«<bdi>${name}</bdi>» תימחק מהמחשב ומהחיפוש, יחד עם שיחות העזר שלה. אי אפשר להחזיר אותה. קבצים שצורפו אליה נשארים.`, `“<bdi>${name}</bdi>” is deleted from the computer and from search, with the helper conversations it opened. It cannot come back. Files attached to it stay.`)}</p>
+      ${sheetShut(`<button type="button" class="btn danger" data-act="erase-yes" data-id="${esc(s.id)}">${L("מחיקה לצמיתות", "Delete for good")}</button><button type="button" class="btn ghost" data-act="close">${L("ביטול", "Cancel")}</button>`)}`);
+      return;
+    }
+    if (st.pop === "changes") {
+      const s = sessionOf(st.popId), c = st.changes;
+      if (!s || !c) { st.pop = null; binaSheet.close(el.pop); return; }
+      showSheet(`${sheetOpen("changes", L("שינויים בקבצים", "File changes"), "file", L("שינויים בקבצים", "File changes"), {})}
+        ${changesHTML(c)}
+      ${sheetShut()}`);
+      return;
+    }
     if (st.pop === "models") {
       const face = st.popFace, conv = !face && st.popId ? sessionOf(st.popId) : null, ch = full(sheetChoice());
       // ONE FOLD A CONNECTED PROVIDER, ITS MODELS ONE LINE EACH (DGO-3871, msg 6480: «הכל יהיה מאורגן כל הספקים המחוברים
@@ -2845,16 +2946,16 @@
   // every value is read where this screen already reads it (the models and providers answers, Live's status), every write
   // goes through a door that is already there (the models of Azaria's faces, a provider's key, Live's switch), and what
   // another app owns is a row that opens it.
-  const CFG_ORDER = [["model", "providers"], ["live"]];
+  const CFG_ORDER = [["model", "providers", "tools", "scale"], ["body", "live"], ["check"]].map((grp) => grp.filter((id) => id !== "body" || (bodyUi && bodyUi.ready)));
   // THE FACES OF AZARIA (the owner, 2026-12-27: «לקבוע בכל רגע נתון בהגדרות על איזה מודל כל אחד מהפנים של עזריה»): one row
   // each, one press from its model. `when`: from when a choice counts there, said in the sheet that makes it.
   const FACES = {
     default: { name: L("ברירת המחדל", "The default"), glyph: "zap", hue: "olive", when: L("לכל מקום שלא נבחר לו מודל משלו.", "For every place with no model of its own.") },
     chat: { name: L("שיחה ביישום", "A conversation in the app"), glyph: "msg", when: L("לשיחות חדשות. שיחה פתוחה מחליפים בתוכה.", "For new conversations. An open one is changed inside it.") },
-    widget: { name: L("הווידגט במסך הבית", "The home screen's widget"), glyph: "live", when: L("מההודעה הבאה.", "From the next message.") },
+    widget: { name: L("עזריה בקונסולה", "Azaria in the console"), glyph: "live", when: L("מההודעה הבאה.", "From the next message.") },
     press: { name: L("בלחיצה על כפתור העוזר", "On the assistant button"), glyph: "mic", when: L("מההודעה הבאה.", "From the next message.") },
     group: { name: L("בקבוצה", "In the group"), glyph: "users", when: L("מההודעה הבאה.", "From the next message.") },
-    live: { name: L("עזריה לייב", "Azaria Live"), glyph: "clock", when: L("עד 5 דקות אחרי הבחירה, גם באמצע ריצה.", "Up to 5 minutes after the choice, also mid-run.") },
+    live: { name: L("עזריה בשוטף", "Azaria Live"), glyph: "clock", when: L("עד 5 דקות אחרי הבחירה, גם באמצע ריצה.", "Up to 5 minutes after the choice, also mid-run.") },
   };
   // app.css's @container (max-width:760px), from here — by the exact width, as the query measures it (clientWidth rounds)
   const cfgDesk = () => app.getBoundingClientRect().width > 760;
@@ -2918,6 +3019,15 @@
     // one page a cloud provider: its key — added, replaced, or taken from the secrets. Every provider takes a new key here,
     // from a phone through the hub too (msg 2577, DGO-2753): it goes from the field straight into the DGO's secrets (saveKey)
     for (const c of cloud) {
+      const accs = c.accounts || [], asked = st.acctNew === c.id, busy = st.acctBusy ? " disabled" : "", b = (act, a, t, cls = " ghost") => `<button type="button" class="btn sm${cls}" data-cfg="acct:${act}:${esc(c.id)}${a ? `:${esc(a)}` : ""}"${busy}>${t}</button>`;
+      const more = !c.accounts || !ok(c) ? [] : [asked ? { k: "html", html: `<div class="keyrow"><label class="why" for="acct-title">${L("השם של החשבון", "The account's name")}</label><input id="acct-title" class="field" type="text" dir="auto" maxlength="60" autocomplete="off">
+          <label class="why" for="acct-key">${L("המפתח שלו", "Its key")}</label><input id="acct-key" class="field" type="password" dir="ltr" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <div class="btns">${b("save", "", st.acctBusy ? L("שומר…", "Saving…") : L("שמירה בסודות", "Save in the secrets"), "")}${b("cancel", "", L("ביטול", "Cancel"))}</div></div>` }
+        : { k: "act", t: L("הוספת חשבון", "Add an account"), s: L("שם ומפתח. המפתח נשמר בסודות של הלשכה.", "A name and a key. The key is kept in the DGO's secrets."), glyph: "plus", btn: b("new", "", L("הוספה", "Add"), accs.length ? " ghost" : " ghost") }];
+      const accounts = [{ head: accs.length ? L("החשבונות", "The accounts") : L("עוד חשבון", "Another account"),
+        note: accs.length ? L("עזריה עובד עם חשבון אחד, ועובר לאחר רק כשבוחרים כאן. המעבר תופס מהבקשה הבאה.", "Azaria works with one account, and goes over to another only when it is chosen here. It counts from the next request.") : "",
+        rows: [...accs.map((a) => ({ k: "act", t: a.name, s: a.used ? L("בשימוש עכשיו", "In use now") : L("מוכן, לא בשימוש", "Ready, not in use"), glyph: "key", hue: a.used ? "olive" : "soft",
+          btn: a.used ? "" : `${b("remove", a.id, st.acctSure === a.id ? L("להסיר?", "Remove?") : L("הסרה", "Remove"))}${b("use", a.id, L("מעבר אליו", "Use it"), "")}` })), ...more] }].filter((g) => g.rows.length);
       const field = `<div class="keyrow"><input id="key-box" class="field" type="password" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="512" aria-label="${L(`המפתח החדש של ${esc(c.name)}`, `The new key for ${esc(c.name)}`)}" placeholder="${L(`מדביקים כאן את המפתח של ${esc(c.name)}`, `Paste the key for ${esc(c.name)} here`)}">
         <div class="btns"><button type="button" class="btn sm" data-act="key-save" data-id="${esc(c.id)}" ${st.savingKey ? "disabled" : ""}>${st.savingKey ? L("שומר…", "Saving…") : L("שמירה בסודות", "Save in the secrets")}</button><button type="button" class="btn sm ghost" data-act="key-cancel">${L("ביטול", "Cancel")}</button></div>
         <p class="why">${L(`המפתח נשמר ישר בסודות של הלשכה, ו-${esc(c.name)} עובד איתו מעכשיו. הוא לא מוצג שוב.`, `The key goes straight into the DGO's secrets, and ${esc(c.name)} works with it from now on. It is not shown again.`)}</p></div>`;
@@ -2934,26 +3044,166 @@
           // a provider with no key whose secrets may already hold one; never offered over a working key (the pointer would replace it)
           ...(fresh && !c.vault ? [{ k: "act", t: L("חיבור מהסודות", "Connect from the secrets"), s: L("כשהמפתח כבר שמור בסודות של הלשכה", "When the key is already kept in the DGO's secrets"), glyph: "shield",
             btn: `<button type="button" class="btn sm ghost" data-act="bind-key" data-id="${esc(c.id)}" ${st.binding === c.id ? "disabled" : ""} title="${L("הספק יקרא את המפתח מהסודות של הלשכה", "The provider will read its key from the DGO's secrets")}">${st.binding === c.id ? L("מחבר…", "Connecting…") : L("חיבור", "Connect")}</button>` }] : []),
-        ] }].concat(c.routable && c.models ? [{ rows: [{ k: "value", t: L("מודלים", "Models"), v: String(c.models), s: L("בוחרים ביניהם בכפתור המודל שבשורת הכתיבה", "Chosen among with the model button by the composer"), glyph: "zap" }] }] : []),
+        ] }, ...accounts].concat(c.routable && c.models ? [{ rows: [{ k: "value", t: L("מודלים", "Models"), v: String(c.models), s: L("בוחרים ביניהם בכפתור המודל שבשורת הכתיבה", "Chosen among with the model button by the composer"), glyph: "zap" }] }] : []),
       };
     }
     // ── Azaria Live: its one switch (the same as on Live's screen), and the screen itself
     const v = st.live, at = (v && v.at) || "18:00";
     P.live = {
-      title: L("עזריה לייב", "Azaria Live"), glyph: "live", hue: "mark",
+      title: L("עזריה בשוטף", "Azaria Live"), glyph: "live", hue: "mark",
       sub: !v ? "" : v.failed ? L("לא ידוע כרגע", "Not known right now") : v.live ? L(`דלוק · המחזור מתחיל ב-${at}`, `On · the cycle starts at ${at}`) : L("כבוי", "Off"),
       lead: L(`24 שעות של עבודה עצמאית מ-${at}, משבצת אחרי משבצת, ושומר על כל משבצת.`, `24 hours of work on its own from ${at}, slot after slot, and a guard on every slot.`),
-      groups: !v ? loading(L("קורא את עזריה לייב…", "Reading Azaria Live…")) : v.failed ? [{ rows: [{ k: "value", t: L("עזריה לייב לא ענה כרגע", "Azaria Live did not answer right now") }] }] : [{ rows: [
-        { k: "switch", t: L("עזריה לייב", "Azaria Live"), s: L("אותו מתג שבמסך של לייב", "The same switch as on Live's screen"), on: !!v.live, cfg: "live", busy: st.liveBusy, glyph: "live",
-          tip: v.live ? L("כיבוי עזריה לייב", "Turn Azaria Live off") : L("הדלקת עזריה לייב", "Turn Azaria Live on") },
+      groups: !v ? loading(L("קורא את עזריה בשוטף…", "Reading Azaria Live…")) : v.failed ? [{ rows: [{ k: "value", t: L("עזריה בשוטף לא ענה כרגע", "Azaria Live did not answer right now") }] }] : [{ rows: [
+        { k: "switch", t: L("עזריה בשוטף", "Azaria Live"), s: L("אותו מתג שבמסך של עזריה בשוטף", "The same switch as on Live's screen"), on: !!v.live, cfg: "live", busy: st.liveBusy, glyph: "live",
+          tip: v.live ? L("כיבוי עזריה בשוטף", "Turn Azaria Live off") : L("הדלקת עזריה בשוטף", "Turn Azaria Live on") },
         { k: "value", t: L("המחזור מתחיל ב", "The cycle starts at"), v: at, ltr: true, glyph: "clock" },
-        { k: "act", t: L("המסך של לייב", "Live's screen"), s: L("המשבצות, השיחה שעובדת עכשיו ומה השומר עשה", "The slots, the conversation working now and what the guard did"), glyph: "live",
-          btn: `<button type="button" class="btn sm ghost" data-cfg="live-screen" title="${L("פתיחת המסך של עזריה לייב", "Open Azaria Live's screen")}">${L("פתיחה", "Open")}</button>` },
-        ...(fs ? [{ ...faceRow("live"), t: L("המודל של לייב", "Live's model"), glyph: "zap" }] : []),
+        { k: "act", t: L("המסך של עזריה בשוטף", "Live's screen"), s: L("המשבצות, השיחה שעובדת עכשיו ומה השומר עשה", "The slots, the conversation working now and what the guard did"), glyph: "live",
+          btn: `<button type="button" class="btn sm ghost" data-cfg="live-screen" title="${L("פתיחת המסך של עזריה בשוטף", "Open Azaria Live's screen")}">${L("פתיחה", "Open")}</button>` },
+        ...(fs ? [{ ...faceRow("live"), t: L("המודל של עזריה בשוטף", "Live's model"), glyph: "zap" }] : []),
       ] }],
     };
+    P.scale = scalePage(loading);
+    toolPages(P, loading);
+    P.check = checkPage(loading);
+    if (bodyUi) bodyUi.pages(P);
     for (const [id, pg] of Object.entries(P)) pg.id = id;
     return P;
+  }
+  // ── «עזריה בסקייל» (DGO-4753; the owner, msg 9377): how many conversations work here at once, how much memory stays free,
+  // and which computers of the herd take the new ones over that. The numbers are the door's (adapter/scale.mjs)
+  const SCALE_SAYS = {
+    ready: (o) => `${L("מוכן", "Ready")} · ${cfgCount(o.running, L("שיחה אחת עובדת שם", "one conversation working there"), L("שיחות עובדות שם", "conversations working there"))}${o.cap ? ` ${L(`מתוך ${o.cap}`, `of ${o.cap}`)}` : ""}`,
+    slow: () => L("עמוס עכשיו ועונה לאט, לא יקבל שיחות עד שיתפנה", "Busy now and slow to answer; it gets no conversations until it is free"),
+    down: () => L("לא עונה כרגע", "Not answering right now"),
+    "no-key": () => L("מחובר, אבל עוד לא מסר ללשכה את המפתח של עזריה", "Linked, but it has not handed this DGO its Azaria's key yet"),
+    none: () => L("מחובר לעדר, בלי עזריה שאפשר להפעיל מכאן", "In the herd, with no Azaria that can be used from here"),
+  };
+  const gb = (mb) => `${(Math.round(mb / 102.4) / 10).toFixed(1)} GB`;
+  function scalePage(loading) {
+    const z = st.scale, page = { title: L("עזריה בסקייל", "Azaria at scale"), glyph: "cpu", hue: "sky",
+      lead: L("כמה שיחות עובדות יחד במחשב הזה, ולאיזה מחשב עוברת שיחה חדשה כשאין כאן מקום.", "How many conversations work at once on this computer, and which computer takes a new one when there is no room here.") };
+    if (!z) return { ...page, sub: "", groups: loading(L("בודק את המחשבים…", "Checking the computers…")) };
+    if (z.failed) return { ...page, sub: L("לא ידוע כרגע", "Not known right now"), groups: loading(L("עזריה לא ענה על המחשבים כרגע", "Azaria did not answer about the computers right now")) };
+    const on = z.offices.filter((o) => o.on);
+    const step = (k, by, v, lo, hi, say) => ({ step: k, by, v, lo, hi, say });
+    return { ...page,
+      sub: [z.running === null ? "" : L(`${z.running} מתוך ${z.here} כאן`, `${z.running} of ${z.here} here`), on.length ? L(`עוד ${on.reduce((n, o) => n + o.max, 0)} על ${on.length === 1 ? titleIn(on[0].name) : "מחשבים אחרים"}`, `${on.reduce((n, o) => n + o.max, 0)} more on ${on.length === 1 ? titleIn(on[0].name) : "other computers"}`) : ""].filter(Boolean).join(" · "),
+      groups: [
+        { head: L("המחשב הזה", "This computer"), rows: [
+          { k: "step", t: L("שיחות במקביל", "Conversations at once"), glyph: "msg", hue: "olive", s: z.running === null ? "" : L(`עובדות עכשיו: ${z.running}`, `Working now: ${z.running}`), ...step("here", 1, z.here, 1, 50, String(z.here)) },
+          { k: "step", t: L("זיכרון שנשאר פנוי", "Memory kept free"), glyph: "cpu", hue: "olive", s: z.free_mb === null ? "" : L(`פנוי עכשיו: ${gb(z.free_mb)}`, `Free now: ${gb(z.free_mb)}`), ...step("min_free_mb", 500, z.min_free_mb, 0, 8000, gb(z.min_free_mb)) },
+        ] },
+        { head: L("מחשבים נוספים בעדר", "More computers of the herd"),
+          note: L("כשהמחשב הזה מלא, שיחה חדשה שנפתחת כאן במסך עוברת למחשב הפנוי ביותר, באותו מודל, ועובדת בקלוד ועם הקבצים של אותו מחשב. שיחות מהקבוצה נשארות כאן.", "When this computer is full, a new conversation opened on this screen goes to the freest one, on the same model, and works in that computer's Claude, with its files. The group's conversations stay here."),
+          rows: z.offices.length ? z.offices.flatMap((o) => {
+            const says = (SCALE_SAYS[o.state] || SCALE_SAYS.down)(o), name = titleIn(o.name);
+            if (o.state === "none") return [{ k: "value", t: name, s: says, glyph: "cpu" }];
+            return [{ k: "switch", t: name, s: says, on: o.on, cfg: `scale:on:${o.office}`, glyph: "cpu", hue: o.on ? "olive" : "soft", tip: o.on ? L(`הפסקת העברת שיחות אל ${name}`, `Stop sending conversations to ${name}`) : L(`העברת שיחות אל ${name}`, `Send conversations to ${name}`) },
+              ...(o.on ? [{ k: "step", t: L(`עד כמה שיחות על ${name}`, `Up to how many on ${name}`), glyph: "msg", s: o.cap && o.cap < o.max ? L(`${name} מריץ עד ${o.cap} יחד, גם אם נבחר כאן יותר`, `${name} runs ${o.cap} at once, even when more is chosen here`) : "", ...step(`max:${o.office}`, 1, o.max, 1, 50, String(o.max)) }] : [])];
+          }) : [{ k: "value", t: L("עוד אין מחשב נוסף בעדר שמחובר ללשכה הזאת", "No other computer of the herd is linked to this DGO yet"), glyph: "cpu" }] },
+      ] };
+  }
+  // ── «חיבורי כלים» (MCP, DGO-4610): the servers whose tools his conversations may use, each with a page of its own; one is
+  // added by its address, and asks for a key or a sign-in where the server does (adapter/mcp.mjs)
+  function toolPages(P, loading) {
+    const z = st.tools, page = { title: L("חיבורי כלים", "Tool connections"), glyph: "link", hue: "sky",
+      lead: L("שירותים שעזריה יכול לעבוד איתם בשיחה, דרך שרת MCP. שרת נפתח רק כששיחה צריכה אותו.", "Services Azaria can work with in a conversation, through an MCP server. A server is opened only when a conversation needs it.") };
+    const says = (s) => (!s.on ? L("כבוי", "Off") : s.ready ? L("מחובר", "Connected") : s.access === "signin" ? L("צריך כניסה", "Needs a sign-in") : L("צריך מפתח", "Needs a key"));
+    const f = (id, label, more) => `<label class="why" for="${id}">${label}</label><input id="${id}" class="field" autocomplete="off" autocapitalize="off" spellcheck="false" ${more}>`;
+    const form = `<div class="keyrow">${f("mcp-url", L("הכתובת של השרת", "The server's address"), 'type="url" dir="ltr" inputmode="url" maxlength="500" placeholder="https://"')}
+      ${f("mcp-title", L("השם שיופיע כאן", "The name shown here"), 'type="text" dir="auto" maxlength="60"')}
+      ${f("mcp-key", L("מפתח, אם השירות נותן אחד", "A key, if the service gives one"), 'type="password" dir="ltr" maxlength="4096"')}
+      <div class="btns"><button type="button" class="btn sm" data-cfg="mcp:save"${st.toolBusy ? " disabled" : ""}>${st.toolBusy ? L("מתחבר…", "Connecting…") : L("חיבור", "Connect")}</button><button type="button" class="btn sm ghost" data-cfg="mcp:cancel">${L("ביטול", "Cancel")}</button></div>
+      <p class="why">${L("שירות שמבקש כניסה יציע אותה אחרי החיבור. המפתח נשמר אצל עזריה במחשב הזה, ולא מוצג שוב.", "A service that asks for a sign-in offers it after connecting. The key is kept with Azaria on this computer, and is not shown again.")}</p></div>`;
+    P.tools = { ...page, sub: !z || z.failed ? "" : z.servers.length ? cfgCount(z.servers.filter((s) => s.on && s.ready).length, L("אחד מחובר", "one connected"), L("מחוברים", "connected")) : "",
+      groups: !z ? loading(L("קורא את החיבורים…", "Reading the connections…")) : z.failed ? loading(z.failed) : [
+        ...(z.servers.length ? [{ rows: z.servers.map((s) => ({ k: "nav", t: s.title, s: s.host || L("פועל במחשב הזה", "Runs on this computer"), to: `tool-${s.name}`, glyph: "link", hue: s.on && s.ready ? "olive" : "soft", chip: says(s), chipCls: !s.on ? "" : s.ready ? "ok" : "warn" })) }] : []),
+        { rows: [st.toolNew ? { k: "html", html: form } : { k: "act", t: L("חיבור שירות", "Connect a service"), s: z.servers.length ? "" : L("עוד אין שירות מחובר", "No service is connected yet"), glyph: "plus", btn: `<button type="button" class="btn sm" data-cfg="mcp:new">${L("הוספה", "Add")}</button>` }] },
+      ] };
+    for (const s of (z && z.servers) || []) P[`tool-${s.name}`] = { parent: "tools", title: s.title, glyph: "link", hue: "sky", lead: [s.host, says(s)].filter(Boolean).join(" · "), groups: [{ rows: [
+      ...(s.access === "signin" ? [{ k: "act", t: s.ready ? L("כניסה מחדש", "Sign in again") : L("כניסה לשירות", "Sign in to the service"), s: L("נפתחת בדף של השירות עצמו", "Opens on the service's own page"), glyph: "key",
+        btn: st.toolGo && st.toolGo.name === s.name ? `<a class="btn sm" href="${esc(st.toolGo.url)}" target="_blank" rel="noopener" data-cfg="mcp:went:${esc(s.name)}">${ic("ext", "sm")}${L("לדף הכניסה", "To the sign-in page")}</a>`
+          : `<button type="button" class="btn sm${s.ready ? " ghost" : ""}" data-cfg="mcp:signin:${esc(s.name)}"${st.toolBusy ? " disabled" : ""}>${L("כניסה", "Sign in")}</button>` }] : []),
+      { k: "switch", t: L("זמין לשיחות", "Available to conversations"), on: s.on, cfg: `mcp:turn:${s.name}`, busy: !!st.toolBusy, glyph: "zap" },
+      { k: "act", t: L("הסרת החיבור", "Remove the connection"), s: L("גם המפתח או הכניסה שלו נמחקים", "Its key or sign-in is deleted too"), glyph: "trash", btn: `<button type="button" class="btn sm ghost" data-cfg="mcp:remove:${esc(s.name)}"${st.toolBusy ? " disabled" : ""}>${st.toolSure === s.name ? L("להסיר?", "Remove?") : L("הסרה", "Remove")}</button>` },
+    ] }] };
+  }
+  async function loadTools() {
+    try { st.tools = await api("mcp"); } catch (e) { st.tools = st.tools && !st.tools.failed ? st.tools : { servers: [], failed: e.message }; }
+    render([]);
+  }
+  async function toolAct(v) {
+    const [, act, name] = v.split(":"), s = ((st.tools && st.tools.servers) || []).find((x) => x.name === name), post = (p, b) => api(p, { method: "POST", body: JSON.stringify(b || {}) });
+    if (act !== "remove") st.toolSure = null;
+    if (act === "new" || act === "cancel") { st.toolNew = act === "new"; render([]); if (st.toolNew) focusIn(document.getElementById("mcp-url")); return; }
+    if (act === "went") { setTimeout(() => { st.toolGo = null; render([]); }, 800); return; }      // a sign-in's address is good once
+    if (st.toolBusy) return;
+    if (act === "remove" && st.toolSure !== name) { st.toolSure = name; return render([]); }
+    // a page may open a tab only while the press is fresh; where it may not (the phone's app), the way there is drawn as a link
+    const tab = act === "signin" ? window.open("about:blank", "_blank") : null, val = (id) => (document.getElementById(id) || {}).value || "";
+    const b = act === "save" ? { url: val("mcp-url"), title: val("mcp-title"), key: val("mcp-key") } : null;
+    st.toolBusy = true; render([]);
+    try {
+      if (act === "save") {
+        const r = await post("mcp", b); st.toolNew = false; st.cfg = `tool-${r.name}`; setUrl();
+        toast(r.ready ? (r.tools === 1 ? L("מחובר, עם כלי אחד", "Connected, with one tool") : L(`מחובר, עם ${r.tools} כלים`, `Connected, with ${r.tools} tools`)) : L("נוסף. עכשיו צריך להיכנס לשירות", "Added. Now sign in to the service"));
+      } else if (act === "turn" && s) st.tools = await post(`mcp/${name}/turn`, { on: !s.on });
+      else if (act === "remove") { st.tools = await post(`mcp/${name}/remove`); st.cfg = "tools"; setUrl(); toast(L("החיבור הוסר", "The connection is removed")); }
+      else if (act === "signin") {
+        const { url } = await post(`mcp/${name}/signin`, { back: new URL("ui/mcp/back", BASE).href });
+        if (tab) { tab.opener = null; tab.location = url; } else st.toolGo = { name, url };
+      }
+    } catch (e) { if (tab) tab.close(); toast(e.message); }
+    st.toolBusy = false; st.toolSure = null;
+    await loadTools();
+  }
+  // ── «בדיקת ההגדרות» (DGO-4613): what is in force, and a setting that fits nothing. The engine itself is asked, so it takes a while
+  function checkPage(loading) {
+    const z = st.check, page = { title: L("בדיקת ההגדרות", "The settings' check"), glyph: "shield", hue: "soft", lead: L("מה פועל אצל עזריה עכשיו, ואם יש הגדרה שלא תופסת.", "What is in force in Azaria now, and whether a setting has no effect.") };
+    if (!z || z.busy) return { ...page, groups: loading(L("שואל את המנוע, זה לוקח עד דקה…", "Asking the engine, up to a minute…")) };
+    if (z.failed) return { ...page, groups: loading(L("המנוע לא ענה עכשיו. אפשר לפתוח את הדף שוב בעוד רגע.", "The engine did not answer now. Open the page again in a moment.")) };
+    const on = z.entries.filter((e) => !e.off), set = z.entries.filter((e) => e.by.includes("saved")), many = (n) => cfgCount(n, L("רכיב אחד", "one part"), L("רכיבים", "parts"));
+    return { ...page, sub: "", groups: [
+      z.wrong.length ? { head: L("הגדרות שלא תופסות", "Settings with no effect"), note: L("הן לא מתאימות לשום רכיב, ולכן לא עושות דבר.", "They fit no part, so they do nothing."), rows: z.wrong.map((t) => ({ k: "value", t, glyph: "shield" })) }
+        : { rows: [{ k: "value", t: L("כל הגדרה תופסת", "Every setting is in force"), glyph: "check", hue: "olive" }] },
+      { head: L("מה פועל", "What is in force"), rows: [
+        { k: "value", t: L("פועלים", "On"), v: many(on.length) }, { k: "value", t: L("כבויים", "Off"), v: many(z.entries.length - on.length) },
+        { k: "value", t: L("הלשכה קבעה או שינתה", "Set or changed by the DGO"), v: many(z.entries.filter((e) => e.by.includes("office")).length) } ] },
+      ...(set.length ? [{ head: L("נקבע מהמסכים", "Set from the screens"), rows: set.map((e) => ({ k: "value", t: e.id, v: e.off ? L("כבוי", "Off") : L("פועל", "On") })) }] : []),
+    ] };
+  }
+  async function loadCheck() {
+    if (st.check && st.check.busy) return;
+    st.check = { busy: true }; render([]);
+    try { const z = await api("settings"); st.check = Array.isArray(z.entries) ? z : { failed: true }; } catch { st.check = { failed: true }; }
+    render([]);
+  }
+  async function loadScale() {
+    if (scaleBusy) return;                                           // a press on its way: its own answer comes
+    const n = scaleN;
+    let z = null;
+    try { z = await api("scale"); } catch { /* said on the page */ }
+    if (n !== scaleN) return;                                        // a press made meanwhile says it better
+    st.scale = z || st.scale || { failed: true };
+    render([]);
+  }
+  // one press: drawn at once, and the last press's answer is the one that stands
+  let scaleN = 0, scaleBusy = 0;
+  async function setScale(v) {
+    const z = st.scale, [, k, id, by] = v.split(":");
+    if (!z || z.failed) return;
+    const o = z.offices.find((x) => x.office === id), was = JSON.stringify(z);
+    let b;
+    if (k === "on" && o) { o.on = !o.on; b = { office: id, on: o.on }; }
+    else if (k === "max" && o) { o.max = Math.max(1, Math.min(50, o.max + Number(by))); b = { office: id, max: o.max }; }
+    else if (k === "here") { z.here = Math.max(1, Math.min(50, z.here + Number(id))); b = { here: z.here }; }
+    else if (k === "min_free_mb") { z.min_free_mb = Math.max(0, Math.min(8000, z.min_free_mb + Number(id))); b = { min_free_mb: z.min_free_mb }; }
+    else return;
+    const n = ++scaleN;
+    render([]); scaleBusy += 1;
+    try { const got = await api("scale", { method: "POST", body: JSON.stringify(b) }); if (n === scaleN) { st.scale = got; render([]); } }
+    catch (e) { if (n === scaleN) { st.scale = JSON.parse(was); render([]); } toast(e.message); }
+    finally { scaleBusy -= 1; }
   }
   // a row: a value, a page further in, an action, a switch, another app's screen, or a field (`html`, already written)
   function cfgRow(r) {
@@ -2965,6 +3215,8 @@
     if (r.k === "nav") return `<button type="button" class="cr" data-cfg="${esc(r.cfg || `go:${r.to}`)}" title="${title}">${lead}${tx}<span class="ce">${chip}${ic("left", "sm fwd")}</span></button>`;
     if (r.k === "open") return `<a class="cr" href="${esc(r.href)}" target="${outTarget}" rel="noopener" title="${title}">${lead}${tx}<span class="ce">${chip}${ic("ext", "sm")}</span></a>`;
     if (r.k === "switch") return `<button type="button" class="cr" role="switch" aria-checked="${!!r.on}" data-cfg="${esc(r.cfg)}"${r.busy ? " disabled" : ""} title="${title}">${lead}${tx}<span class="ce"><span class="knob"></span></span></button>`;
+    if (r.k === "step") { const b = (d, sign, say) => `<button type="button" class="btn sm ghost" data-cfg="scale:${esc(r.step)}:${d}"${sign < 0 ? (r.v <= r.lo ? " disabled" : "") : r.v >= r.hi ? " disabled" : ""} aria-label="${esc(`${say}: ${r.t}`)}" title="${esc(say)}">${sign < 0 ? "−" : "+"}</button>`;
+      return `<div class="cr cr-step">${lead}${tx}<span class="ce"><span class="cstep">${b(-r.by, -1, L("פחות", "Less"))}<b class="cn" dir="ltr" aria-live="polite">${esc(r.say)}</b>${b(r.by, 1, L("יותר", "More"))}</span></span></div>`; }
     if (r.k === "act") return `<div class="cr cr-act">${lead}${tx}<span class="ce">${chip}${r.btn}</span></div>`;
     return `<div class="cr">${lead}${tx}<span class="ce">${chip}${r.v ? `<span class="cv"${r.ltr ? ' dir="ltr"' : ""}>${esc(r.v)}</span>` : ""}</span></div>`;
   }
@@ -2974,7 +3226,7 @@
   function renderCfg() {
     if (!el.cfg) return;
     if (st.cfg === null || HOST) {
-      if (!el.cfg.hidden) { el.cfg.hidden = true; el.cfg.innerHTML = ""; cfgWas = ""; cfgKeep = cfgFocus = null; }
+      if (!el.cfg.hidden) { el.cfg.hidden = true; el.cfg.innerHTML = ""; cfgWas = ""; cfgKeep = cfgFocus = null; if (bodyUi) bodyUi.drawn(null); }
       return;
     }
     const P = cfgPages(), desk = cfgDesk();
@@ -2997,19 +3249,24 @@
         <div class="cfg-in">${pg.lead ? `<p class="clead">${esc(pg.lead)}</p>` : ""}${cfgGroups(pg)}</div>` : ""}</section>
     </div></div>`;
     if (html === cfgWas && !el.cfg.hidden) return;
+    if (bodyUi && bodyUi.held() && !el.cfg.hidden && el.cfg.dataset.page === id) return;   // a slider is in his hand: drawn when he lets go
     // drawn again only when something it says changed — and then what he is doing stays: the scroll of the same page,
     // the key he is typing (never in the page's words: it is read from the field and put back into the new one), the focus
     const opening = el.cfg.hidden, samePage = el.cfg.dataset.page === (id || "home");
     const scr = [...el.cfg.querySelectorAll(".cfg-nav,.cfg-in")].map((n) => n.scrollTop);
     const kb = document.getElementById("key-box"), typed = kb ? kb.value : "", kbFocus = !!kb && document.activeElement === kb;
-    const key = (n) => n.getAttribute("data-cfg") || n.getAttribute("data-act");
+    const form = ["mcp-url", "mcp-title", "mcp-key", "acct-title", "acct-key"].map((i) => [i, (document.getElementById(i) || {}).value]).filter(([, x]) => x), at = (document.activeElement || {}).id;
+    const key = (n) => n.getAttribute("data-cfg") || n.getAttribute("data-act") || n.getAttribute("data-body");
     const act = document.activeElement, inside = !!act && el.cfg.contains(act);
     // the control to give the focus back to: the one a step named (cfgAct «up»), the one that had it, or the one a redraw
     // could not give it back to yet (Live's switch, disabled while it works — the focus fell to the page meanwhile)
     const was = cfgFocus || (inside ? key(act) : !act || act === document.body ? cfgKeep : null);
     cfgFocus = null;
     el.cfg.hidden = false; el.cfg.innerHTML = html; cfgWas = html; el.cfg.dataset.page = id || "home";
+    if (bodyUi) bodyUi.drawn(el.cfg, id);
     if (samePage && !opening) el.cfg.querySelectorAll(".cfg-nav,.cfg-in").forEach((n, i) => { n.scrollTop = scr[i] || 0; });
+    for (const [i, x] of form) { const n = document.getElementById(i); if (n) n.value = x; }
+    if (/^(mcp|acct)-/.test(at || "") && document.getElementById(at)) focusIn(document.getElementById(at));
     const nkb = document.getElementById("key-box");
     const shown = (n) => n.getClientRects().length > 0;
     if (nkb) {
@@ -3018,7 +3275,7 @@
       nkb.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); saveKey(st.keying); } });
     } else if (was) {
       // the one shown (a phone has the models' rows in its list, a desk in the pane), and enabled
-      const there = [...el.cfg.querySelectorAll("[data-cfg],[data-act]")].filter((n) => key(n) === was && shown(n));
+      const there = [...el.cfg.querySelectorAll("[data-cfg],[data-act],[data-body]")].filter((n) => key(n) === was && shown(n));
       const to = there.find((n) => !n.disabled);
       if (to) { cfgKeep = null; focusIn(to); }
       else if (there.length) cfgKeep = was;                           // there, but busy: it gets the focus back once it is free
@@ -3033,7 +3290,8 @@
   function openCfg(page = "") {
     st.cfg = page; st.drawer = false; st.pop = null; st.keying = null;
     setUrl(); render(["pop"]);
-    loadProviders(); loadLive();
+    loadProviders(); loadLive(); loadScale(); loadTools();
+    if (page === "check") loadCheck();
   }
   function closeCfg() {
     st.cfg = null; st.keying = null;
@@ -3045,7 +3303,11 @@
     if (v === "close") return closeCfg();
     // back: the focus lands on the row of the page it came from (in the list on a phone, among the providers for a key)
     if (v === "up") { const pg = cfgPages()[st.cfg]; st.keying = null; cfgFocus = `go:${st.cfg}`; st.cfg = pg && pg.parent ? pg.parent : ""; setUrl(); return render([]); }
-    if (v.startsWith("go:")) { st.keying = null; st.cfg = v.slice(3); setUrl(); render([]); if (st.cfg === "providers" || st.cfg.startsWith("key-")) loadProviders(); return; }
+    if (v.startsWith("go:")) { st.keying = null; st.cfg = v.slice(3); setUrl(); render([]); if (st.cfg === "providers" || st.cfg.startsWith("key-")) loadProviders(); if (st.cfg === "scale") loadScale(); if (st.cfg === "tools") loadTools(); if (st.cfg === "check") loadCheck(); return; }
+    if (bodyUi && bodyUi.act(v)) return;
+    if (v.startsWith("scale:")) return setScale(v);
+    if (v.startsWith("mcp:")) return toolAct(v);
+    if (v.startsWith("acct:")) return acctAct(v);
     if (v === "live") return toggleLive();
     if (v.startsWith("face:")) { st.pop = "models"; st.popId = null; st.popFace = v.slice(5); return render(["pop"]); }
     if (v === "live-screen") { closeCfg(); return openScreen("live"); }
@@ -3070,9 +3332,10 @@
   // What the bubble needs to know, each time it changed: which conversation this is, whether he is at work, how high its
   // words stand (the bubble is as high as they are), and the last thing he said — the bar shows it while it is closed.
   // a conversation with no name of its own yet carries its first message's words: they stand right under the bar's title
-  const firstWords = () => { const u = st.events.find((e) => e.type === "user"); return u ? String(u.text || "").trim().slice(0, 60) : st.pending ? String(st.pending.text || "").slice(0, 60) : ""; };
+  const firstWords = () => { const u = st.events.find((e) => e.type === "user" && (!e.source || e.source === "user")); return u ? String(u.text || "").trim().slice(0, 60) : st.pending ? String(st.pending.text || "").slice(0, 60) : ""; };
   let toldState = "";
   function tellState() {
+    sayOn();
     const s = cur(), open = el.body.className === "thread" && el.body.firstElementChild;
     const extra = open && el.cwrap.firstElementChild ? el.cwrap.offsetHeight : 0;
     const last = open && s && !working(s) && st.loadedFor === st.cur ? toBlocks(st.events).filter((b) => b.k === "a").at(-1) : null;
@@ -3131,6 +3394,7 @@
   }
   function open(id) {
     if (st.asked && id !== st.asked) st.asked = st.stub = null;       // he chose another one: the link's is no more what the list opens
+    if (st.cur && st.cur !== "new" && st.loadedFor === st.cur && !document.hidden) markSeen(st.cur, true);   // what he leaves, he saw to its last word
     keepThread(st.cur); leave();
     if (closeImage) closeImage();                      // a picture opened whole belongs to the conversation it came from
     // each conversation keeps its own unsent text
@@ -3284,6 +3548,23 @@
     } catch (e) { toast(e.message); }
     st.savingKey = false;
     await Promise.all([loadProviders(), loadModels()]);
+  }
+  async function acctAct(v) {
+    const [, act, id, acc] = v.split(":"), val = (i) => (document.getElementById(i) || {}).value || "";
+    if (act !== "remove") st.acctSure = null;
+    if (act === "new" || act === "cancel") { st.acctNew = act === "new" ? id : null; render([]); if (st.acctNew) focusIn(document.getElementById("acct-title")); return; }
+    if (st.acctBusy) return;
+    if (act === "remove" && st.acctSure !== acc) { st.acctSure = acc; return render([]); }
+    const body = act === "save" ? { title: val("acct-title"), key: val("acct-key") } : {};
+    st.acctBusy = true; render([]);
+    try {
+      await api(`providers/${encodeURIComponent(id)}/accounts${act === "save" ? "" : `/${encodeURIComponent(acc)}/${act}`}`, { method: "POST", body: JSON.stringify(body) });
+      if (act === "save") st.acctNew = null;
+      toast(act === "save" ? L("החשבון נשמר בסודות של הלשכה", "The account is saved in the DGO's secrets") : act === "use" ? L("עזריה עובד עכשיו עם החשבון הזה", "Azaria works with this account now") : L("החשבון הוסר", "The account is removed"));
+    } catch (e) { toast(e.message); }
+    st.acctBusy = false; st.acctSure = null;
+    await Promise.all([loadProviders(), loadModels()]);
+    render([]);
   }
   async function bindKey(id) {
     st.binding = id; render([]);
@@ -3488,6 +3769,7 @@
       if (!mine() || !e) return;
       if (e.seq === undefined && ev.lastEventId) e.seq = Number(ev.lastEventId);
       if (!take([e])) return;
+      if (bodyUi) bodyUi.event(e);
       // the durable text replaces the streamed one; a turn's edges move the list (running, unread)
       if (e.type === "assistant") st.stream.text = "";
       if (e.type === "reasoning") st.stream.think = "";
@@ -3499,7 +3781,7 @@
       const d = parse(ev);
       if (!mine() || !d) return;
       if (st.stream.id !== id) st.stream = { id, text: "", think: "", since: Date.now() };
-      if (d.kind === "text") st.stream.text += d.text || "";
+      if (d.kind === "text") { st.stream.text += d.text || ""; if (bodyUi) bodyUi.stream(st.stream.text); }
       else if (d.kind === "reasoning") st.stream.think += d.text || "";
       paint();
     });
@@ -3582,6 +3864,59 @@
         : L("השיחה חזרה לרשימה", "The conversation is back in the list"));
     } catch (e) { toast(e.message); }
   }
+  async function erase(id) {
+    if (st.erasing) return;
+    st.erasing = true;
+    try {
+      await api(`sessions/${encodeURIComponent(id)}/delete`, { method: "POST", body: "{}" });
+      st.sessions = st.sessions.filter((s) => s.id !== id); st.pop = null;
+      if (st.cur === id) open("new"); else render(["list", "pop"]);
+      toast(L("השיחה נמחקה לצמיתות", "The conversation is deleted for good"));
+    } catch (e) { toast(e.message); }
+    finally { st.erasing = false; }
+  }
+  // WHAT EACH TURN CHANGED IN FILES, AND ITS UNDO (DGO-4612): the newest turn first; a file opens on its difference
+  function changesHTML(c) {
+    if (c.error) return `<p class="why">${esc(c.error)}</p>`;
+    if (!c.turns) return `<p class="why">${L("טוען…", "Loading…")}</p>`;
+    const WHAT = { added: L("נוסף", "added"), deleted: L("נמחק", "deleted"), changed: L("השתנה", "changed") };
+    const STATE = { undone: L("בוטל", "undone"), mixed: L("נכתב גם ממקום אחר, לכן אין ביטול", "also written from elsewhere, so no undo"), "too-big": L("גדול מדי, לכן אין ביטול", "too large, so no undo") };
+    const note = `<p class="why">${L("כאן מופיע מה שנכתב בכלי הקבצים. שינוי שנעשה בפקודה לא נרשם.", "This is what was written with the file tools. A change made by a command is not recorded.")}</p>`;
+    if (!c.turns.length) return `<p>${L("לא נרשמו שינויים בקבצים בשיחה הזאת.", "No file changes are recorded for this conversation.")}</p>${note}`;
+    return `${c.turns.map((t) => {
+      const undone = t.files.every((f) => f.state === "undone"), can = undone || (t.files.some((f) => f.state === "done") && t.files.every((f) => f.state === "done" || f.state === "undone"));   // all of a turn's files go back, or none
+      return `<div class="chg"><div class="chg-h"><span>${esc(ago(t.at))}</span>${can ? `<button type="button" class="btn sm ghost" data-act="undo" data-turn="${t.turn}"${undone ? ' data-redo="1"' : ""}${c.busy ? " disabled" : ""}>${undone ? L("החזרת השינויים", "Bring back") : L("ביטול השינויים", "Undo")}</button>` : ""}</div>
+        ${t.files.map((f) => `<details class="chg-f" data-turn="${t.turn}" data-file="${esc(f.file)}"><summary title="${esc(f.file)}"><bdi dir="ltr">${esc(f.file.split("/").pop())}</bdi><span>${WHAT[f.change] || ""}${STATE[f.state] ? ` · ${STATE[f.state]}` : ""}</span></summary><pre>${L("טוען…", "Loading…")}</pre></details>`).join("")}</div>`;
+    }).join("")}${note}`;
+  }
+  async function loadChanges(id) {
+    const mine = st.changes = { id, turns: null, error: "" };
+    st.pop = "changes"; st.popId = id; render(["pop"]);
+    try { mine.turns = (await api(`sessions/${encodeURIComponent(id)}/changes`)).turns || []; } catch (e) { mine.error = e.message; }
+    if (st.changes === mine && st.pop === "changes") render(["pop"]);
+  }
+  async function undoTurn(turn, redo) {
+    const c = st.changes;
+    if (!c || c.busy) return;
+    c.busy = true; render(["pop"]);
+    try {
+      const r = await api(`sessions/${encodeURIComponent(c.id)}/undo`, { method: "POST", body: JSON.stringify({ turn, redo }) }), n = (r.files || []).length;
+      toast(redo ? L("השינויים חזרו", "The changes are back") : n === 1 ? L("הקובץ חזר למה שהיה לפני התור", "The file is as it was before the turn") : L(`${n} קבצים חזרו למה שהיו לפני התור`, `${n} files are as they were before the turn`));
+      if (st.changes === c) c.turns = (await api(`sessions/${encodeURIComponent(c.id)}/changes`)).turns || [];
+    } catch (e) { toast(e.message); }
+    c.busy = false;
+    if (st.changes === c && st.pop === "changes") render(["pop"]);
+  }
+  el.pop.addEventListener("toggle", async (e) => {
+    const d = e.target, c = st.changes;
+    if (!d.open || !d.matches || !d.matches(".chg-f") || d.dataset.read || !c) return;
+    d.dataset.read = "1";
+    const pre = d.querySelector("pre");
+    try {
+      const r = await api(`sessions/${encodeURIComponent(c.id)}/changes?turn=${encodeURIComponent(d.dataset.turn)}&file=${encodeURIComponent(d.dataset.file)}`);
+      pre.textContent = r.tooBig ? L("הקובץ גדול מכדי לשמור ממנו עותק", "The file is too large to keep a copy of") : r.diff || L("אין הבדל בתוכן", "The content is the same");
+    } catch (x) { pre.textContent = x.message; }
+  }, true);
   async function loadOlder() {
     const id = st.cur;
     if (!id || id === "new" || st.loadingOld || st.full.has(id)) return;
@@ -3613,6 +3948,7 @@
     const files = st.editing ? [] : st.files.slice();               // (an edit sends words alone: files stay in the box)
     if ((!text && !files.length) || st.sending) return;
     if (composerBlocked()) return toast(L("קלוד לא זמין לשיחה הזאת כרגע — הסיבה, ומה עושים, מעל שורת הכתיבה", "Claude is not available for this conversation right now — why, and what to do, is above the composer"));
+    if (bodyUi && !HOST) bodyUi.heard("u", text);                    // his body answers now, before anything is asked of anybody
     // the conversation this message belongs to, fixed now: the person may open another one while it goes
     const id = st.cur && st.cur !== "new" ? st.cur : "new";
     const seq = id !== "new" && st.loadedFor === id ? lastSeq(st.events) : -1;
@@ -3701,11 +4037,11 @@
         // into a working Azaria conversation the words wait in its queue (DGO-3502): the queue dock shows them with
         // «עכשיו» and «הסרה», not the conversation as if they were already read. A steer enters the running turn.
         const azaria = !!(s && s.engine === "azaria"), waits = wasLive && azaria;
-        if (azaria && files.length) st.qfiles.set(rid, files);      // taken back, they are there to go again
+        if ((azaria || (s && s.can_queue)) && files.length) st.qfiles.set(rid, files);      // taken back, they are there to go again
         if (waits) {
           // (read already, before its own answer came: it stands in the conversation, and nowhere else)
           if (!qGone(id, { rid })) { s.queue_items = [...(s.queue_items || []), { id: `local-${rid}`, rid, at: Date.now(), placement: steerNow ? "steering" : "queued", text, files: receipts.length }]; qTouched(id); }
-        } else st.pending = { id, text, files, seq, at: Date.now(), ...(azaria ? { rid } : {}), ...(st.kept === id ? { over: true } : {}) };
+        } else st.pending = { id, text, files, seq, at: Date.now(), ...(azaria || (s && s.can_queue) ? { rid } : {}), ...(st.kept === id ? { over: true } : {}) };
         if (s) { s.running = true; s.failed = false; }
         // Claude's door took it at once; the app gets it in the background (and a conversation opened here may
         // have started meanwhile: the answer names the id it goes on under)
@@ -3737,7 +4073,7 @@
   // locked meanwhile loses nothing. This page shows the recording at once and follows it until its words are in.
   // m: { voice, video, shots, secs, peaks } — the sound alone; the video, with a few pictures of it (what a model sees
   // of a video); its length; the heights of its waves.
-  async function takeIn(m) {
+  async function takeIn(m, still) {
     if (st.take) return false;                                      // one at a time; one that did not go in waits here for his word
     const isBlob = (b) => b instanceof Blob && b.size > 0;
     if (!isBlob(m.voice)) return false;
@@ -3747,6 +4083,7 @@
                 secs: Math.max(0, Number(m.secs) || 0), url: URL.createObjectURL(video || m.voice),
                 peaks: (Array.isArray(m.peaks) ? m.peaks : []).slice(0, 48).map((v) => Math.max(0, Math.min(1, Number(v) || 0))) };
     st.scrollDown = true;
+    if (aloud && !video && still === aloud.still) { aloud.voice.begin(); aloud.of = { rid: st.take.rid, id: st.take.id, at: Date.now(), after: -1, text: "" }; }
     await takeOn(st.take);
     return true;
   }
@@ -3800,6 +4137,7 @@
       }
       if (!r || r.state !== "sent") throw new Error((r && r.error) || L("התמלול לא הסתיים. ההקלטה שמורה כאן.", "It was not heard to the end. The recording is kept here."));
       const text = String(r.message || "").trim(), s = sessionOf(t.id), claude = !!(s && s.engine === "claude");
+      if (aloud && aloud.of && aloud.of.rid === t.rid) Object.assign(aloud.of, { id: t.id, after: before, text });
       st.takes.push({ ...t, text }); while (st.takes.length > 12) URL.revokeObjectURL(st.takes.shift().url);
       if (st.take === t) st.take = null;
       if (claude) { st.handing.add(t.id); st.landed.delete(t.id); delete st.unsent[t.id]; st.sentSeq[t.id] = lastSeq(st.events); }
@@ -3810,6 +4148,7 @@
       setTimeout(loadList, 600);
     } catch (e) {
       t.state = "failed"; t.error = e.message; show();
+      if (aloud && aloud.of && aloud.of.rid === t.rid) hush();
       const s = sessionOf(t.id); if (s) s.running = false;
     }
   }
@@ -3882,7 +4221,8 @@
       }
       if (st.tried && st.tried.id === s.id && named(st.tried.rid) >= 0) triedIn();
       // sent into a rest, it shows in the conversation as sent; behind others that waited there, it waits with them
-      if (st.pending && st.pending.id === s.id && st.pending.rid && named(st.pending.rid) > 0) st.pending = null;
+      // (Claude's app says itself that it took it into its queue: there it waits, first or not — DGO-4616)
+      if (st.pending && st.pending.id === s.id && st.pending.rid && named(st.pending.rid) >= (s.can_queue ? 0 : 1)) st.pending = null;
     }
   }
   // Messages that were read: they stand in the conversation, and leave the strip in the same moment — the list that would
@@ -3910,7 +4250,7 @@
   }
   // One message waiting in Azaria's queue (DGO-3502, DGO-3521): into the running turn now, on its way when nothing runs,
   // or back to the box
-  const queueAsk = (id, itemId, action) => api(`sessions/${encodeURIComponent(id)}/queue`, { method: "POST", body: JSON.stringify({ item_id: itemId, action }) });
+  const queueAsk = (id, itemId, action) => api(`sessions/${encodeURIComponent(id)}/queue`, { method: "POST", body: JSON.stringify({ item_id: itemId, action, ...appOfRow(id) }) });
   const queued = (id, itemId) => (sessionOf(id)?.queue_items || []).find((x) => x.id === itemId);
   async function queueNow(itemId, action = "steer") {
     const id = st.cur;
@@ -3978,7 +4318,7 @@
     const s = sessionOf(id);
     const g = s && s.goal;
     if (!g || !g.objective) { st.pop = null; return render(["pop"]); }
-    const act = g.phase === "paused" ? "resume" : "pause";
+    const act = goalHeld(g) ? "resume" : "pause";
     try {
       const r = await api(`sessions/${encodeURIComponent(id)}/goal/${act}`, { method: "POST", body: JSON.stringify(appOfRow(id)) });
       const next = (r && r.goal) || null;
@@ -4135,6 +4475,10 @@
     if (a === "rename") { st.pop = "rename"; st.popId = b.dataset.id; return render(["pop"]); }
     if (a === "rename-save") return renameSave();
     if (a === "archive" || a === "unarchive") return shelve(b.dataset.id, a === "archive");
+    if (a === "erase") { st.pop = "erase"; st.popId = b.dataset.id; return render(["pop"]); }
+    if (a === "erase-yes") return erase(b.dataset.id);
+    if (a === "changes") return loadChanges(b.dataset.id);
+    if (a === "undo") return undoTurn(Number(b.dataset.turn), !!b.dataset.redo);
     if (a === "stop-row") return stopRow(b.dataset.id);
     if (a === "goal-pause") return goalToggle(b.dataset.id);
     if (a === "cmode") { st.pop = a; st.popId = st.cur && st.cur !== "new" ? st.cur : null; return render(["pop"]); }
@@ -4197,6 +4541,8 @@
     if (s && (st.handing.has(s.id) || st.landed.has(s.id) || (!streaming && (working(s) || s.running)))) loadThread(s.id);
     else if (s && tick % (streaming ? 24 : 8) === 0) loadThread(s.id);
     if (tick % 24 === 0) loadModels();
+    if (tick % 2 === 0 && /^tool-/.test(st.cfg || "") && !st.toolBusy) loadTools();      // a sign-in on another tab ends while this page is open
+    if (tick % 6 === 0 && st.cfg === "scale") loadScale();            // the page of the computers, open: every 15 s
     if (tick % (st.screen ? 12 : 48) === 0) loadLive();               // its screen: every 30 s; the row and the card: 2 min
     else if (tick % 12 === 0 && st.live && st.live.now && Date.now() >= Date.parse(st.live.now.ends)) loadLive();   // a slot that ended is read again, not kept
   }, 2500);
@@ -4218,6 +4564,10 @@
     window.addEventListener("message", (e) => {
       if (e.source !== window.parent || e.origin !== HOST || !e.data || e.data.type !== "azaria:bubble") return;
       const m = e.data;
+      // what is being written there, and what was sent, reach his body at once: the bar is told how he moves
+      if (m.op === "typing") { if (bodyUi && bodyUi.cfg().typing) bodyUi.heard("u", String(m.text || "").slice(0, 600)); return; }
+      if (m.op === "send" && bodyUi) bodyUi.heard("u", String(m.text || ""));
+      if (["warm", "send", "stop", "new", "open"].includes(m.op)) hush();      // he speaks, or went on: Azaria is silent
       if (m.op === "send") {
         line = line.then(async () => {
           await settled();
@@ -4226,9 +4576,10 @@
           tellHost({ op: "sent", n: m.n, ok: !!ok });
         });
       } else if (m.op === "take") {
+        const still = aloud && aloud.still;
         line = line.then(async () => {
           await settled();
-          takeIn(m).then((ok) => tellHost({ op: "took", ok }), () => tellHost({ op: "took", ok: false }));
+          takeIn(m, still).then((ok) => tellHost({ op: "took", ok }), () => tellHost({ op: "took", ok: false }));
           // what he says next goes into the conversation this recording opens; it does not wait for the hearing
           while (st.take && st.take.id === "new" && st.take.state === "sending") await new Promise((r) => setTimeout(r, 60));
         });
@@ -4236,12 +4587,14 @@
       // is this one plain thing for the phone to do? The bar does it there (DGO-4438); no answer is «no»
       else if (m.op === "act") {
         const sound = m.voice instanceof Blob && m.voice.size > 0;
-        api(sound ? `hear/act?${new URLSearchParams({ type: (m.voice.type || "audio/webm").split(";")[0] })}` : "hear/act",
+        // over a world (DGO-4648) only what was heard is asked for: whether it is an order there is the world's to say
+        const words = m.words === true && sound, answer = (r) => tellHost({ op: "act", n: m.n, act: (!words && r && r.act) || null, ...(words ? { heard: String((r && r.text) || "").slice(0, 200) } : {}) });
+        api(sound ? `hear/act?${new URLSearchParams({ type: (m.voice.type || "audio/webm").split(";")[0], ...(words ? { words: "1" } : {}) })}` : "hear/act",
           { method: "POST", ...(sound ? { body: m.voice, headers: { "content-type": "application/octet-stream" } } : { body: JSON.stringify({ text: String(m.text || "") }) }) })
-          .then((r) => tellHost({ op: "act", n: m.n, act: (r && r.act) || null }), () => tellHost({ op: "act", n: m.n, act: null }));
+          .then(answer, () => answer(null));
         return;                                                     // it is no message: nothing of this page changed
       }
-      else if (m.op === "warm") api("hear/warm", { method: "POST" }).catch(() => {});
+      else if (m.op === "warm") api(aloud ? "hear/warm?aloud=1" : "hear/warm", { method: "POST" }).catch(() => {});
       else if (m.op === "stop") stop();
       else if (m.op === "new") open("new");
       else if (m.op === "open" && typeof m.id === "string" && /^[\w-]{4,80}$/.test(m.id)) open(m.id);
@@ -4251,7 +4604,8 @@
     });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") tellHost({ op: "close" }); });
     setInterval(tellState, 700);                                    // words that wrapped, a picture that arrived, a row pressed open
-    tellHost({ op: "ready", v: 2 });                                // 2: it answers `act`
+    tellHost({ op: "ready", v: 3 });                                // 2: it answers `act`; 3: …and `words`, what it heard
+    if (bodyUi) bodyUi.tellCfg();
   }
   // `?pop=live` opened Live's screen (st.screen). The word leaves the address once read: kept, every reload — and every
   // conversation opened after it — would show Live's screen first
@@ -4270,6 +4624,10 @@
   loadList();
   loadModels();
   loadLive();
+  if (st.cfg !== null) loadTools();
+  if (st.cfg === "check") loadCheck();
+  if (st.cfg !== null) loadScale();                                   // a link straight to the settings
+  if (bodyUi) bodyUi.read();
   // …and what this device kept stands in their place until they answer (`onDevice`, DGO-4534)
   (async () => {
     const [list, models, live] = await Promise.all(["sessions", "models", "live"].map((k) => onDevice.get(k)));

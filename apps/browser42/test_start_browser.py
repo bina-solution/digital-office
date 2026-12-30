@@ -69,6 +69,38 @@ class NoProfileCopy(unittest.TestCase):
         self.assertIn("# 4h. (RETIRED 2026-11-24, DGO-2188", text)
 
 
+class WindowLoop(unittest.TestCase):
+    """§2b runs every 2 s for as long as the container lives, and most of that time Chrome sleeps (DGO-3837)."""
+
+    def passes(self, windows: str) -> str:
+        """One pass of the loop with the window list given: what it asked the desktop for."""
+        text = SCRIPT.read_text(encoding="utf-8")
+        body = text[text.index("chromium_window_ids() {"):text.index("# 4a. WHERE THIS CONTAINER LISTENS")]
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "asked"
+            stubs = f"""
+            wmctrl() {{ echo "wmctrl $*" >> "{log}"; case "$1" in -lx) printf '%s' "{windows}" ;; esac; }}
+            xprop() {{ echo "xprop $*" >> "{log}"; case "$1" in -root) echo "_NET_WORKAREA = 0, 0, 800, 600" ;; esac; }}
+            xdotool() {{ echo "xdotool $*" >> "{log}"; }}
+            pgrep() {{ return 1; }}
+            sleep() {{ exit 0; }}
+            PRESENTATION_MODE=standard
+            """
+            subprocess.run([shutil.which("bash"), "-c", stubs + body.replace("/tmp/.b42-standard", d + "/mark") + "\nwait"],
+                           check=True, capture_output=True, text=True, timeout=60)
+            return log.read_text(encoding="utf-8")
+
+    @unittest.skipIf(os.name == "nt" or not shutil.which("bash"), "needs a Linux bash")
+    def test_with_no_window_it_only_looks_for_one(self):
+        self.assertEqual(self.passes("").splitlines(), ["wmctrl -lx"])
+
+    @unittest.skipIf(os.name == "nt" or not shutil.which("bash"), "needs a Linux bash")
+    def test_a_window_is_still_fitted_to_the_work_area(self):
+        asked = self.passes("0x1 0 chromium.Chromium host x")
+        self.assertIn("xdotool windowsize 0x1 800 600", asked)
+        self.assertIn("wmctrl -i -r 0x1 -b add,maximized_vert,maximized_horz", asked)
+
+
 class PhoneKeyboard(unittest.TestCase):
     """The keyboard module §4b injects, run in node against a phone keyboard's replayed edits (test_keyboard.mjs)."""
 

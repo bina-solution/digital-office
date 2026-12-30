@@ -24,13 +24,13 @@ WHAT IT KNOWS, AND FROM WHERE (nothing here is a second copy of another app's st
   look.py beside this file, run by look_loop() every look.EVERY seconds and at once when the group or the bot changes.
 
 Endpoints: GET /healthz · GET /api/status · GET|POST /api/settings · GET /api/feed?n=40 · GET /api/desk ·
-GET /api/release · POST /api/release/choice ({"version", "choice": all|chosen|later, "apps"}) (release.py, DGO-3510) ·
 POST /api/bot-token ({"token"}) · POST /api/test (the connection, checked; one message to the group) · POST /api/look
 (the look, checked and set now) · POST /api/apply (the running Claude sessions asked to take the model and the effort set
 here, DGO-3976: the relay does it, GET /api/status `apply` says what became of it) · GET /ops · POST /status|/settings|/feed|/desk|/flow ({"ok":true,"op":…,"data":…}) ·
 GET / and /<tab> = the screen.
 """
 import http.client
+import datetime
 import json
 import os
 import re
@@ -67,11 +67,15 @@ APP = "azaria-group"
 TABS = ("feed", "azaria", "access", "reports", "setup")
 OPS = ["status", "settings", "feed", "desk", "flow"]
 MAX_BODY = 65536
+#: the paths that change something of the group («/settings» only when it carries a change)
+WRITES = ("/api/bot-token", "/api/test", "/api/apply", "/api/look", "/api/settings")
 
 sys.path.insert(0, HERE)
 import grade  # noqa: E402  (the channel's one grader)
 import look  # noqa: E402  (the bot's name and picture, the group's picture)
-import release  # noqa: E402  (a new public version, and the office's choice about it: «עדכונים», DGO-3510)
+import peers  # noqa: E402  (who writes to this service: DGO-4354)
+STRANGER = {"ok": False, "detail": "שינוי בקבוצה נעשה מהמסך של היישום, מעזריה או משורת הפקודה של הלשכה"}
+import release  # noqa: E402  (the office's language, and what the Updates app offers: DGO-4559)
 
 sys.path.insert(0, "/opt/dgo")
 try:
@@ -112,6 +116,7 @@ DEFAULTS = {
         {"id": "board-news", "on": False, "at": "20:00", "every": 1},
         {"id": "herd", "on": False, "at": "09:30", "every": 1},
         {"id": "desk", "on": False, "at": "18:00", "every": 1},
+        {"id": "work", "on": False, "at": "09:00", "every": 1},
         {"id": "search", "on": False, "at": "07:00", "every": 1},
         # the end-of-Shabbat report (DGO-2960): its hour is the Shabbat's own end — «at» is only the earliest hour it
         # may go out at, so 00:00 means «the moment havdalah is over» (relay/reports.py, due). Once a week by its own
@@ -126,9 +131,6 @@ DEFAULTS = {
     "search": {"phrases": [], "sites": []},
     # look: the bot's name, the DGO mark as its picture, the office's logo as the group's — kept so (look.py, DGO-2823)
     "look": dict(look.DEFAULT),
-    # release: «לעדכן בלי לשאול» — a new public version (0.4 → 0.5) is taken as a patch is, with no choice on the card
-    # «גרסה חדשה». Its reader is scripts/follow.sh (release_gate, DGO-3510 step 5b), never this app
-    "release": {"auto": False},
 }
 REPORT_IDS = tuple(r["id"] for r in DEFAULTS["reports"])
 #: the providers a relay exists for (relay/run.py why_idle, azg-204): only these can be chosen — any other stops the relay
@@ -164,10 +166,9 @@ LEAVES = {
     "updates": {"on": bool, "window": "window", "photos": bool, "kinds": "kinds"},
     "search": {"phrases": "phrases", "sites": "sites"},
     "look": {"on": bool, "name": "botname", "bot_photo": bool, "group_photo": bool},
-    "release": {"auto": bool},
 }
 SAID = {"group": "הקבוצה", "azaria": "עזריה בקבוצה", "access": "ניהול הגישה", "rules": "ההתראות",
-        "updates": "עדכוני משימות", "search": "מעקב חיפוש", "look": "מראה הקבוצה", "release": "עדכוני גרסה"}
+        "updates": "עדכוני משימות", "search": "מעקב חיפוש", "look": "מראה הקבוצה"}
 #: a site the search report looks for: a domain as Google shows it — «digital-office.co.il», never an address
 DOMAIN = re.compile(r"(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 SUFFIXES = ("co", "com", "org", "net", "ac", "gov", "muni", "k12", "idf", "edu")
@@ -475,6 +476,42 @@ def check(change) -> dict:
     return out
 
 
+def _unmoved() -> dict:
+    """What this file still holds for the Updates app (DGO-4559): `release`, the old «לעדכן בלי לשאול», until handover()
+    gave it over — a save of anything else in the meantime keeps it."""
+    old = (_json(_read(SETTINGS), {}) or {})
+    return {"release": old["release"]} if isinstance(old, dict) and isinstance(old.get("release"), dict) else {}
+
+
+def handover() -> bool:
+    """`release` out of this file, its one value given to Updates first. → nothing is left to give; False: Updates did
+    not answer, so it stays here and is given again."""
+    with _lock:
+        old = _unmoved().get("release")
+    if old is None:
+        return True
+    if not release.handover(old.get("auto")):
+        return False
+    with _lock:
+        doc = _json(_read(SETTINGS), {})
+        doc.pop("release", None)
+        tmp = SETTINGS + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, SETTINGS)
+    return True
+
+
+def handover_loop():
+    while True:
+        try:
+            if handover():
+                return
+        except Exception as e:  # noqa: BLE001 — a disk that refused: said, and tried again
+            print("[azaria-group] the update settings were not handed over: %s" % e, flush=True)
+        time.sleep(60)
+
+
 def save_settings(change) -> dict:
     change = check(change)
     with _lock:
@@ -511,7 +548,7 @@ def save_settings(change) -> dict:
         os.makedirs(DATA, exist_ok=True)
         tmp = SETTINGS + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(cur, fh, ensure_ascii=False, indent=1)
+            json.dump(dict(cur, **_unmoved()), fh, ensure_ascii=False, indent=1)
         os.replace(tmp, SETTINGS)
     if flowpub:
         flowpub.emit(APP, "settings.changed", "הגדרות הקבוצה השתנו: " + ", ".join(sorted(change)),
@@ -1102,11 +1139,18 @@ def desk_open(r=None) -> list:
     relay, _ = relay_status(r)
     chat = group_of(load_settings(), relay)["chat_id"]
     try:
-        rows, lanes = r.cmds(("HGETALL", REQUESTS), ("HGETALL", "dgo:desk:lanes"))
+        rows, lanes, rests = r.cmds(("HGETALL", REQUESTS), ("HGETALL", "dgo:desk:lanes"), ("HGETALL", "dgo:desk:lanes:rest"))
     except (OSError, ConnectionError, ValueError):
         return []
-    held = {str(v.get("key")) for v in (_json(x, {}) for x in _pairs(lanes).values()) if isinstance(v, dict) and v.get("key")}
     t = time.time()
+    # request key -> since when: a lane works on it (`now`), or it was handed to a session (lanes.hold) whose time is not
+    # up — handed, which is not yet worked on. Every other open row waits, whatever its state says (msg 6302, DGO-3837).
+    held = {str(v["key"]): _num(v.get("at")) for v in (_json(x, {}) for x in _pairs(lanes).values())
+            if isinstance(v, dict) and v.get("key")}
+    now = dict(held)
+    for k, v in ((k, _json(x, {})) for k, x in _pairs(rests).items()):
+        if isinstance(v, dict) and v.get("hold") and _num(v.get("until")) > t:
+            now.setdefault(str(k), _num(v.get("last")))
     out = []
     for _, raw in _pairs(rows).items():
         rec = _json(raw, {})
@@ -1116,18 +1160,49 @@ def desk_open(r=None) -> list:
             continue                              # another group's request
         proms = rec.get("promises") if isinstance(rec.get("promises"), list) else []
         try:
-            stopped = desk.nobody_carries(rec, t, held) if desk is not None else ""
+            stopped = desk.nobody_carries(rec, t, set(held)) if desk is not None else ""
+            his = bool(desk is not None and desk.waits_on_him(rec, t))
         except Exception:                         # noqa: BLE001 — one odd record never empties the panel
-            stopped = ""
+            stopped, his = "", False
+        key = "%s:%s" % (rec.get("chat_id"), rec.get("message_id"))
         out.append({"msg": rec.get("message_id"), "state": rec.get("state"), "at": str(rec.get("at") or ""),
                     "items": [str(x) for x in (rec.get("items") or []) if x][:6],
                     "text": str(rec.get("text") or "")[:160],
                     "promise": str((proms[-1] if proms and isinstance(proms[-1], dict) else {}).get("what") or "")[:120],
                     # its carrier died (the session gone, stopped mid-work, never started) and nothing carries it: the
                     # screen says «נעצר» with why, never «בעבודה» (DGO-3646)
-                    "stopped": str(stopped or "")[:200]})
+                    "stopped": str(stopped or "")[:200],
+                    "now": key in held, "handed": key in now and key not in held, "since": int(now.get(key) or 0), "his": his})
     out.sort(key=lambda x: x["at"])
     return out
+
+
+def _num(v) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def desk_day(r=None) -> dict:
+    """The last 24 hours of this group's desk: how many requests came, and how many were finished (msg 6302: work, not
+    words, so a promise or an answer counts for nothing here)."""
+    r = r or Redis()
+    chat = group_of(load_settings(), relay_status(r)[0])["chat_id"]
+    try:
+        rows, = r.cmds(("HGETALL", REQUESTS))
+    except (OSError, ConnectionError, ValueError):
+        return {}
+    cut = datetime.datetime.fromtimestamp(time.time() - 86400, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    came = done = 0
+    for raw in _pairs(rows).values():
+        rec = _json(raw, {})
+        if not isinstance(rec, dict) or (chat and chat_of(rec.get("chat_id")) not in ("", chat)):
+            continue
+        came += str(rec.get("at") or "") >= cut
+        done += rec.get("state") in ("done", "closed") and any(
+            isinstance(h, dict) and h.get("state") == "done" and str(h.get("at") or "") >= cut for h in rec.get("history") or [])
+    return {"came": came, "done": done}
 
 
 def flow(n=20, r=None) -> list:
@@ -1225,9 +1300,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/feed":
             return self._send(200, {"messages": feed(count(q.get("n"), 40, 200))})
         if p == "/api/desk":
-            return self._send(200, {"open": desk_open()})
-        if p == "/api/release":
-            return self._send(200, release.state())
+            return self._send(200, {"open": desk_open(), "day": desk_day()})
         seg = p.strip("/")
         if seg == "" or seg in TABS:                 # the screen: each tab is an address of its own (G83)
             with open(os.path.join(STATIC, "index.html"), "rb") as fh:
@@ -1239,6 +1312,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post(self):
         p = urlparse(self.path).path.rstrip("/")
+        if p in WRITES and peers.note(self.client_address[0], p):
+            return self._send(403, STRANGER)
         if p == "/api/bot-token":
             # JSON only: a form of another site cannot send it without asking first (CORS), so no page but this one
             # puts a bot into the office's vault
@@ -1263,18 +1338,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(415, {"ok": False, "detail": "המראה מוחל מהמסך או מה-CLI של היישום (JSON)"})
             self._body()
             return self._send(200, look_now())
-        if p == "/api/release/choice":
-            # the office's word about a new version: JSON only, like the test's door; who said it, as the door names him
-            if (self.headers.get("content-type") or "").split(";")[0].strip().lower() != "application/json":
-                return self._send(415, {"ok": False, "detail": release.said("הבחירה נשלחת מהמסך של היישום (JSON)",
-                                                                            "The choice is sent from the app's screen (JSON)")})
-            by = (self.headers.get("X-authentik-username") or "").strip()[:80]
-            return self._send(200, {"ok": True, "choice": release.choose(self._body(), by)})
         body = self._body()
         if p == "/api/settings":
             return self._send(200, save_settings(body))
         if p == "/settings":
             change = body.get("change")
+            if change is not None and peers.note(self.client_address[0], p):
+                return self._send(403, STRANGER)
             data = save_settings(change) if change is not None else load_settings()
             return self._send(200, {"ok": True, "op": "settings", "data": data})
         ops = {"/status": status, "/feed": lambda: feed(count(body.get("n"), 40, 200)), "/desk": desk_open,
@@ -1290,6 +1360,7 @@ def main():
         os.environ.setdefault("DROPPED_FILE", dropped.where(DATA))
     print("[azaria-group] serving on :%d (settings %s)" % (port, SETTINGS), flush=True)
     threading.Thread(target=look_loop, name="look", daemon=True).start()
+    threading.Thread(target=handover_loop, name="handover", daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 
 

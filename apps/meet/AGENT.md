@@ -24,8 +24,7 @@ is off: all media goes through this bridge. Names and chat but no video = the me
 ## Recording, safeguards, live captions
 - `meet-jibri` (Chrome + ffmpeg, 1280×720) writes `recordings/<session>/<room>_<time>.mp4`;
   `jibri/finalize.sh` adds the `.ogg`. `mod_meet_auto_record.lua` starts it once per room when the
-  first host is in (`MEET_AUTO_RECORD`, default 1). ONE recording at a time: a second meeting at the
-  same time is not recorded.
+  first host is in (`MEET_AUTO_RECORD`, default 1). ONE recording at a time: a second meeting is not recorded.
 - The watchdog measures ffmpeg's pace, its lag and the cgroup's throttling every 5 s while recording:
   three bad ticks → «⚠️ ההקלטה מאבדת קול/תמונה» in the room and a warning notification;
   `<room>_<time>.capture.json` beside each video. `mod_meet_silent_mic.lua` and the page's red banner:
@@ -39,8 +38,8 @@ is off: all media goes through this bridge. Names and chat but no video = the me
 
 ## Transcripts → Plane (DGO-834)
 `blueprint/n8n/meetRecordings01`, run one at a time by meet-start (`MEET_WORKFLOW_HOOK`): audio →
-`speech` in the office's passes (README: Settings, `MEET_TRANSCRIPTION`), untranslated (DGO-955) → one
-MEET item per recording, first pass first.
+`speech` in the office's passes (README, `MEET_TRANSCRIPTION`), untranslated (DGO-955) → one
+MEET item per recording.
 
 ## «קדימה» after a meeting
 The meeting's page stays «עיבוד ראשון» until `tools/flow/` writes its flow folder; tasks live only in
@@ -52,15 +51,16 @@ meeting decided is built in the same run to its `apps/<app>/product.json`; this 
 ## Doors
 - `./dgo meet new` — a room, the host's link (a signed-in opener is the host) and the guests' link;
   any office, via the link to the herd home; give both. `./dgo meet recordings [N]`, `./dgo meet meetings [N]` — the
-  newest recordings and meet-flow meetings, read from the volume.
+  newest recordings and meet-flow meetings.
 - `./dgo meet import <file> --room <name> --when <YYYY-MM-DDTHH:MM> [--source zoom --source-id <id>]` — a
   recording made elsewhere becomes a meeting here; the same one twice is «already»; never beside a live
   recording. A `meet-<service>` provider app (Zoom) is pulled by the recorder by itself (README).
 - `./dgo meet verify` — health, the recorder's CPU cap and weight, its watchdog, jicofo's recorder,
   the bridge's address, conferences now.
-- `docker logs meet-jibri-<name> | grep meet-watch` — the watchdog's trail.
-- `GET http://notifications:8977/api/notifications?source=meet-recorder` — what it had to say.
-- `docker exec meet-jvb-<name> curl -s localhost:8080/colibri/stats` — the bridge's own counters.
+- `GET /.well-known/world.json`, `world-now.json` (`start/world.py`): how many meet now, for «סקיי סיטי»; never which room.
+- `docker logs meet-jibri-<name> | grep meet-watch`.
+- `GET http://notifications:8977/api/notifications?source=meet-recorder`.
+- `docker exec meet-jvb-<name> curl -s localhost:8080/colibri/stats` — the bridge.
 
 ## Traps
 - Empty `MEET_JWT_SECRET`: prosody refuses to start. Empty `MEET_RECORDER_WATCH_SECRET`: nobody is
@@ -74,4 +74,4 @@ meeting decided is built in the same run to its `apps/<app>/product.json`; this 
   `./dgo meet verify` (issues/meet-jicofo-loses-the-recorder-after-prosody-and-jibri-restart-in-a-row.yaml).
 - Changing `MEET_JWT_SECRET` invalidates the tokens already handed out (4 h at most).
 - Host-door room names: what Jitsi accepts (Hebrew too), ≤200 characters, none of `/?&:"'%#`.
-- This file is injected into every agent session: the render refuses it over 6000 bytes.
+- This file is injected into every agent session, and cut at 6000 bytes.

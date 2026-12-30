@@ -113,7 +113,7 @@ services:
       test: ["CMD", "/forward-auth", "-health", "http://127.0.0.1:9078/healthz"]
       interval: 30s
       timeout: 5s
-      start_period: 5s
+      start_period: 90s   # asked every 5 s until ready, not every 30 (DGO-3804)
       retries: 3
     # ITS CAP, MEASURED — not guessed (2026-11-05, container `forward-auth-staging`): cgroup
     # memory.peak 19.6 MiB and 13.4 MiB current over two days of service, with memory.max = max, so

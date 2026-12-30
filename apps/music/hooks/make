@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#: make "<description>" [--seconds 10–60] [--bpm 40–200] [--seed N] [--out FILE.wav] [--json] — an instrumental piece:  ./dgo music make "warm upbeat, clean guitar, soft drums" --out reel.wav
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh"
+# Without --out the piece joins the line and its number is printed; with it, this waits (minutes) and writes the file.
+out="" args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) [ $# -ge 2 ] || { echo "music: --out needs a file" >&2; exit 2; }; out="$2"; shift ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+[ "${#args[@]}" -gt 0 ] || { sed -n "s/^#: /usage: .\/dgo music /p" "${BASH_SOURCE[0]}" >&2; exit 2; }
+[ -n "${out}" ] || { music_cli make "${args[@]}"; exit; }
+[ ! -d "${out}" ] || { echo "music: ${out} is a folder; --out takes a file" >&2; exit 2; }
+# into a file beside it, moved when whole: a failed piece never replaces a good file
+trap 'rm -f -- "${out}.part"' EXIT
+music_cli make "${args[@]}" --wait >"${out}.part" || exit
+mv -f -- "${out}.part" "${out}" && echo "${out}"

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# _ask <verb> [tab id | address] [query] — one question to the app's own door, from inside its container
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # cn, say, colors
+C="$(cn dgo-browser)"
+[ -n "${C}" ] || { say "${cy}dgo-browser is not running here — ./dgo apps enable dgo-browser && ./dgo run dgo-browser${c0}"; exit 1; }
+docker exec -i "${C}" node --input-type=module - "$@" <<'JS'
+const [verb, what = "", more = ""] = process.argv.slice(2);
+const q = new URLSearchParams(more);
+const id = /^[0-9a-f]{4,10}$/.test(what) ? what : "";
+if (what && !id) q.set("url", what);
+const { request } = await import("node:http");
+const r = await new Promise((yes, no) => request({ socketPath: process.env.DGO_BROWSER_SOCKET || "/tmp/dgo-browser.sock", path: `/v1/${verb}${id ? "/" + id : ""}?${q}`, method: verb === "status" || verb === "tabs" ? "GET" : "POST" }, yes).on("error", no).end());
+const parts = [];
+for await (const c of r) parts.push(c);
+const b = Buffer.concat(parts);
+if (r.statusCode !== 200) { console.error(b.toString()); process.exit(1); }
+process.stdout.write(b);
+if (verb !== "shot") process.stdout.write("\n");
+JS

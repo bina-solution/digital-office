@@ -159,6 +159,22 @@ def _registry_blocks() -> list[dict]:
     return list(offices.values())
 
 
+def _ps_own(service: str) -> str:
+    """Shell that prints the running containers of THIS office's `service`: of its compose project, and — only where the
+    engine knows no container of that project at all (this checkout goes by another name here) — of any, as before. Two
+    offices may share one server: without the project, Exampler's CLI was given Examplen's token, and would have read his
+    vault (2026-12-29, DGO-4735); with its own vault down, it is told so, never handed the neighbour's."""
+    label = f"label=com.docker.compose.service={service}"
+    project = os.environ.get("COMPOSE_PROJECT_NAME") or _env_line("COMPOSE_PROJECT_NAME") \
+        or re.sub(r"^[^a-z0-9]+", "", re.sub(r"[^a-z0-9_-]", "", REPO.name.lower()))      # as lib.sh's office_project
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project):                                 # read back through a shell: inert
+        return f"docker ps -q --filter {label}"
+    return (f"{{ o=$(docker ps -q --filter {label} --filter label=com.docker.compose.project={project}); "
+            f"if [ -n \"$o\" ]; then echo \"$o\"; "
+            f"elif [ -z \"$(docker ps -aq --filter label=com.docker.compose.project={project})\" ]; then "
+            f"docker ps -q --filter {label}; fi; }}")
+
+
 def _vault_instances() -> list[dict]:
     """Every `dgo_link` instance this office's vault holds, secrets included.
 
@@ -172,7 +188,7 @@ def _vault_instances() -> list[dict]:
              ".get('instances') or []))")
     b64 = base64.b64encode(inner.encode()).decode()
     script = (
-        "c=$(docker ps -q --filter label=com.docker.compose.service=connections | head -1); "
+        f"c=$({_ps_own('connections')} | head -1); "
         "[ -n \"$c\" ] || { echo '[]'; exit 0; }; "
         f"docker exec \"$c\" python3 -c \"import base64;exec(base64.b64decode('{b64}').decode())\""
     )
@@ -202,7 +218,7 @@ def _vault_secret(instance: str) -> dict:
              ").get('secret') or {})))")
     b64 = base64.b64encode(inner.encode()).decode()
     script = (
-        "c=$(docker ps -q --filter label=com.docker.compose.service=connections | head -1); "
+        f"c=$({_ps_own('connections')} | head -1); "
         "[ -n \"$c\" ] || { echo '{}'; exit 0; }; "
         f"docker exec \"$c\" python3 -c \"import base64;exec(base64.b64decode('{b64}').decode())\" "
         f"{instance}"
@@ -609,16 +625,33 @@ def _app_provider(app_id: str) -> Optional[dict]:
     return None
 
 
+def _env_line(name: str) -> str:
+    """`name` as this office's .env says it (its last line), or ""."""
+    said = ""
+    try:
+        for line in (REPO / ".env").read_text(encoding="utf-8").splitlines():
+            if line.startswith(name + "="):
+                said = line.split("=", 1)[1].strip().strip("'\"")
+    except OSError:
+        pass
+    return said
+
+
+def _other_offices_url(url: Optional[str]) -> bool:
+    """A cached address that is this host's loopback at another port than the one this office publishes its agent on:
+    the other office of the same server. Exampler's office (13081) had cached Examplen's 3081, and `dgo azaria list`
+    there listed Examplen's sessions (2026-12-29, DGO-4735)."""
+    if socket.gethostname() == "azaria":
+        return False                                # inside the agent itself the loopback is its own, at the container's port
+    own = _env_line("AZARIA_AGENT_PORT")
+    m = re.match(r"https?://(?:127\.0\.0\.1|localhost):(\d+)", url or "")
+    return bool(m and own.isdigit() and m.group(1) != own)
+
+
 def _published_port(service: str, port: int) -> Optional[int]:
     """The host port the engine published `service`'s container port on (an instance's, DGO-1920), or None —
     asked of THIS office's container (`<service>-<DEPLOYMENT_NAME>`), never of another project on the engine."""
-    office = ""
-    try:
-        for line in (REPO / ".env").read_text(encoding="utf-8").splitlines():
-            if line.startswith("DEPLOYMENT_NAME="):
-                office = line.split("=", 1)[1].strip().strip("'\"")
-    except OSError:
-        pass
+    office = _env_line("DEPLOYMENT_NAME")
     try:
         out = subprocess.run(["docker", "port", f"{service}-{office or 'bina-deployment'}", f"{port}/tcp"],
                              capture_output=True, text=True, timeout=15).stdout
@@ -661,6 +694,14 @@ def provider(office: str = "", app: str = "") -> dict:
         host = _peer_host(local["service"])
         if host != "127.0.0.1":
             local["url"] = f"http://{host}:{local['port']}"
+        elif socket.gethostname() != local["service"]:
+            # the HOST's loopback: the port this office published, not the container's — 3081 there is the first
+            # office's of a server that holds two (DGO-4735). The engine cannot say (the agent is down): the port this
+            # office's .env gives it — with 3081 a `send` made while it restarted would land in the other office.
+            said = _env_line("AZARIA_AGENT_PORT") if local["service"] == "azaria" else ""
+            hport = _published_port(local["service"], local["port"]) or (int(said) if said.isdigit() else None)
+            if hport:
+                local["url"] = f"http://127.0.0.1:{hport}"
         return local
     served = _served_provider()
     if served:
@@ -727,7 +768,7 @@ def obtain_token(prov: dict) -> str:
     # `AGENT_TOKEN_FILE`, so `docker ps -q … | head -1` reads the wrong container and the CLI reports
     # "the provider returned no action token" while the agent is running (measured 2026-10-01).
     script = (
-        f"for c in $(docker ps -q --filter label=com.docker.compose.service={svc}); do "
+        f"for c in $({_ps_own(svc)}); do "
         f"f=$(docker exec \"$c\" printenv AGENT_TOKEN_FILE 2>/dev/null || true); "
         f"if [ -n \"$f\" ]; then docker exec \"$c\" cat \"$f\" && exit 0; fi; done; "
         f"echo 'no running container of {svc} exposes AGENT_TOKEN_FILE' >&2; exit 1"
@@ -767,7 +808,7 @@ def _vault_token(instances, served_by: str = "") -> str:
         if not INSTANCE_RE.match(name):
             continue
         script = (
-            "c=$(docker ps -q --filter label=com.docker.compose.service=connections | head -1); "
+            f"c=$({_ps_own('connections')} | head -1); "
             "[ -n \"$c\" ] || { echo 'the vault container is not running' >&2; exit 1; }; "
             f"docker exec \"$c\" python3 -c \"import base64;exec(base64.b64decode('{b64}').decode())\" "
             f"{name} {who}"
@@ -1287,6 +1328,8 @@ class Client:
         self.cfg_key = f"{repo_key()}::{self.office}" if self.office \
             else (f"{repo_key()}::app:{self.app}" if self.app else repo_key())
         entry = self.cfg_all.get(self.cfg_key) or {}
+        if not (self.office or self.app) and _other_offices_url(entry.get("url")):
+            entry = {}                              # neither its address nor its token: asked of this office again
         # an agent's shell or a container made before cli-105e may hand the former names, and no lib.sh moved them here
         env_url = os.environ.get("DGO_AGENT_URL") or os.environ.get("BBOX_AGENT_URL")   # until cli-108
         env_token = os.environ.get("DGO_AGENT_TOKEN") or os.environ.get("BBOX_AGENT_TOKEN")   # until cli-108

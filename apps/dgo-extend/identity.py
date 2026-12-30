@@ -53,11 +53,15 @@ FILE = "identity.json"
 #:
 #: EVERY NAME HERE IS A PALETTE FAMILY, and that is the only reason the list is this short: the rule
 #: that turns a name into a value lives in theme-tokens.css (`[data-office-hue="<name>"]`), so a name
-#: with no family — "sand", "rose", "teal" in an earlier draft of this line — would resolve to an
-#: undefined variable and draw nothing. Seven hues × ten animals is seventy distinguishable marks,
-#: which is what "ten or twenty offices" needs; `--red` and `--ok` are deliberately NOT among them
+#: with no family would resolve to an undefined variable and draw nothing. Seven derived hues × ten
+#: animals is seventy distinguishable marks, which is what "ten or twenty offices" needs; `--red` and `--ok` are deliberately NOT among them
 #: (they mean "danger" and "well" on every screen, and an office must not).
-OFFICE_HUES = ("grey", "lime", "sky", "olive", "plum", "blue", "violet")
+OFFICE_HUES = ("grey", "lime", "sky", "olive", "plum", "blue", "violet",
+               "teal", "sea", "forest", "sage", "sand", "honey",
+               "terracotta", "clay", "coral", "rose", "lavender", "slate")
+#: What a DGO with no choice may be handed: the first seven alone, so a colour added to choose from moves no DGO's
+#: derived one (DGO-1889).
+DERIVED_HUES = OFFICE_HUES[:7]
 OFFICE_ANIMALS = ("elephant", "deer", "eagle", "owl", "fox", "horse", "raven", "hare", "lion", "swan")
 #: ONE HUE, ONE NAME — and the other name for it is accepted, not stored. The compiler's `office:`
 #: block (the wizard's own record, written through the control plane) names the palette's VARIABLE
@@ -97,7 +101,7 @@ def mark_for(office: str) -> dict:
         # failing at its only job — and it happened: this office's name is its HOST name, not `hp`, so it
         # missed its own row above and a hash handed it `lime`, the MacBook's. Measured 2026-10-11 in the
         # console's own registry: `bina.macbook` and this office, one colour, two machines.
-        free = [h for h in OFFICE_HUES if h not in {c for c, _ in NAMED_MARKS.values()}]
+        free = [h for h in DERIVED_HUES if h not in {c for c, _ in NAMED_MARKS.values()}]
         digest = int(hashlib.sha256(name.encode()).hexdigest()[:8], 16)
         color = free[digest % len(free)]
         animal = OFFICE_ANIMALS[(digest // len(free)) % len(OFFICE_ANIMALS)]
@@ -205,6 +209,25 @@ def public(doc: dict | None = None, where: str | os.PathLike | None = None) -> d
             "mark": clean_mark(doc.get("mark")) or mark_for(str(doc.get("office") or "")),
             "ed25519": doc.get("ed25519", {}).get("public"),
             "wg": doc.get("wg", {}).get("public")}
+
+
+def published_mark(registry: str | os.PathLike | None = None, where: str | os.PathLike | None = None) -> dict:
+    """The mark the linked offices are told: what was chosen in Settings, else what the identity holds (DGO-3956).
+
+    Settings writes the colour into the office's own record (`office:`), and the compiler puts it in the registry
+    (`office.mark.json`, reconcile.py `write_office_mark`). The identity's mark was all that travelled before, so a
+    linked office went on drawing the old colour. Each half is taken on its own: an animal this vocabulary does not
+    have, or a hue it does not, leaves the identity's in its place."""
+    own = public(where=where)["mark"]
+    try:
+        doc = json.loads((Path(registry or os.environ.get("DGO_REGISTRY_DIR") or "/registry")
+                          / "office.mark.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return own
+    if not isinstance(doc, dict):
+        return own
+    return (clean_mark({"color": doc.get("hue"), "animal": own["animal"]}) or own) | (
+        {"animal": m["animal"]} if (m := clean_mark({"color": own["color"], "animal": doc.get("animal")})) else {})
 
 
 def set_mark(mark: dict, where: str | os.PathLike | None = None) -> dict:

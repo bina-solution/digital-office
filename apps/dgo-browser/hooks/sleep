@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+#: put Chromium to sleep now (it wakes by itself when someone opens the screen):  ./dgo dgo-browser sleep
+exec "$(dirname "${BASH_SOURCE[0]}")/_ask" sleep

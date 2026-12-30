@@ -103,7 +103,9 @@ class Window(unittest.TestCase):
         self.r, self.plane = Redis(), Plane()
         self.t = [T0]
         self.posts, self.failures, self.at, self.echoed = [], [], [], []
-        self.settings = {}
+        # every kind, every 5 minutes: what these cases are about. An office starts quieter (DGO-4636; its own case below)
+        self.full = {"window": 5, "photos": True, "kinds": {"created": True, "comment": True, "files": True}}
+        self.settings = self.full
         self.quiet = False
         self.r.add(T0 - 600, "task.commented", "DGO-1")             # the past: never posted
         self.up = self.make()
@@ -233,7 +235,7 @@ class Window(unittest.TestCase):
         self.assertIn("DGO-2", self.text(1))
 
     def test_a_kind_switched_off_is_left_out_and_edits_are_off_as_an_office_starts(self):
-        self.settings = {"kinds": {"comment": False}}
+        self.settings = {**self.full, "kinds": {**self.full["kinds"], "comment": False}}
         self.r.add(T0 + 10, "task.commented", "DGO-1")
         self.r.add(T0 + 20, "task.edited", "DGO-2")
         self.r.add(T0 + 30, "task.cancelled", "DGO-3")
@@ -444,10 +446,10 @@ class Window(unittest.TestCase):
         self.assertIn("DGO-2", self.text())
 
     def test_switched_off_nothing_goes_and_switched_on_the_past_never_does(self):
-        self.settings = {"on": False}
+        self.settings = {**self.full, "on": False}
         self.r.add(T0 + 10, "task.done", "DGO-1")
         self.run_to(T0 + 600)
-        self.settings = {"on": True}
+        self.settings = {**self.full, "on": True}
         self.r.add(T0 + 700, "task.done", "DGO-2")
         self.run_to(T0 + 1100)
         self.assertEqual(len(self.posts), 1)
@@ -564,8 +566,10 @@ class Words(unittest.TestCase):
     def test_the_settings_are_the_defaults_under_what_the_office_chose(self):
         st = updates.settings_of({"updates": {"window": 10, "kinds": {"comment": False, "nope": True}, "on": "yes"}})
         self.assertEqual((st["window"], st["on"], st["kinds"]["comment"], st["kinds"]["created"], st["kinds"]["edits"]),
-                         (10, True, False, True, False))
+                         (10, True, False, False, False))
         self.assertNotIn("nope", st["kinds"])
+        st = updates.settings_of({})                                # the owner, msg 9222: the group hears little unasked
+        self.assertEqual((st["on"], st["window"], st["photos"], [k for k, v in st["kinds"].items() if v]), (True, 60, False, ["status"]))
 
 
 if __name__ == "__main__":

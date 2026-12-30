@@ -1,0 +1,56 @@
+# skycity — «סקיי סיטי» (DGO-4560); see app.py's docstring. It hands out files and one small reading of Azaria's door: the
+# world is drawn on the visitor's own phone, so a server with no graphics card serves it as well as any.
+services:
+  skycity:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # the office's ONE door for a Python app, built into the image from the platform — never a copy of it here
+      additional_contexts:
+        dgo: ../../platform-base/forward-auth
+        dgolink: ../../platform-base/connections
+    container_name: skycity-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: skycity
+    restart: unless-stopped
+    environment:
+      # the door knows the link's door by its container name, `dgo-net-<deployment>` (signin.Link)
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      # whose Azaria the people of the world are: empty, this DGO's; a linked DGO's id, that one's (app.py, Door)
+      - SKYCITY_AGENT_OFFICE=${SKYCITY_AGENT_OFFICE:-}
+      # the name over its door (the business name, unless this one says another), and the hour of the clock in its hall
+      - SKYCITY_NAME=${SKYCITY_NAME:-${BUSINESS_NAME:-}}
+      # the network this organisation's house is published to, when an admin says so (street_net.py): beside it, or a public address
+      - SKYCITY_NET_URL=${SKYCITY_NET_URL:-http://skycity-net:8962}
+      - TZ=${SKYCITY_ZONE:-${GENERIC_TIMEZONE:-Asia/Jerusalem}}
+    volumes:
+      # the herd's doors: the public sites live on another DGO of ours, and who reads them is asked there (guests.py)
+      - ../../.generated/registry:/registry:ro
+      # the country's own file, made by tools/bake_country.py (country.py); with none the world has no country under it
+      - ../../data/skycity/country:/country:ro
+      # the Earth beyond it: the tiles somebody looked at, kept up to SKYCITY_EARTH_GB, and the towns of tools/bake_earth.py (earth.py)
+      - ../../data/skycity/earth:/earth
+      # what people built in the world: a file for each floor and one for the city, with the versions before (built.py)
+      - ../../data/skycity/built:/built
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8963 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 8 r <&3; [[ $$r == HTTP/1.?' 200 '* ]]"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          # files, and one question to Azaria's door every few seconds while somebody looks
+          cpus: '0.5'
+          memory: 160M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

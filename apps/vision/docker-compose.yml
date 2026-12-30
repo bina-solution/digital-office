@@ -1,0 +1,51 @@
+# vision — «ראייה», the DGO's eyes (DGO-3810, the owner's msg 6179): everything that reads a document or a picture reads it
+# here, as everything that hears goes through «שמע» (apps/hear) and everything that speaks through «קול» (apps/voice).
+#
+# It holds nothing on disk: a file goes to the document engine, and its text stays in memory for an hour.
+services:
+  vision:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vision-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: vision
+    restart: unless-stopped
+    environment:
+    - LOG_LEVEL=${VISION_LOG_LEVEL:-INFO}
+    # the engine behind it: apitools' capability `ocr`
+    - VISION_ENGINE_URL=${VISION_ENGINE_URL:-http://apitools:8080}
+    # a scanned page took minutes on the HP under load (2026-12-29): a reading is a job, and this is its longest
+    - VISION_TIMEOUT_SECONDS=${VISION_TIMEOUT_SECONDS:-900}
+    - VISION_MAX_ACTIVE=${VISION_MAX_ACTIVE:-3}
+    # every reading is one bar on the event stream (flow.v1): `dgo:flow:vision`
+    - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    volumes:
+    # the office's ONE flow.v1 publisher — the platform's file, never a copy of it here
+    - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    # the screen, read per request: an edit to it is live at once, with no rebuild (the image carries the same files)
+    - ./static:/app/static:ro
+    networks:
+    - traefik-network
+    security_opt:
+    - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 8 r <&3; [[ $$r == HTTP/1.?' 200 '* ]]"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: ${VISION_CPUS:-0.5}
+          # at most 151 MB of files at once, each held once (VISION_MAX_HELD_BYTES), beside the answers and the texts
+          memory: ${VISION_MEM:-448M}
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

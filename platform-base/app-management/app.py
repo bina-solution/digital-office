@@ -38,6 +38,7 @@ from flask.json.provider import DefaultJSONProvider
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # its own modules, however it is loaded
 import admission  # noqa: E402
 import english  # noqa: E402
+import signed_act  # noqa: E402
 
 try:
     import docker as docker_sdk
@@ -1040,15 +1041,29 @@ def _install(aid):
     return ([], [failed]) if failed else (want, [])
 
 
+def _compose_up_limit():
+    """(the work, the wait before it), in seconds. `scripts/dc up` stands in the heavy-job line first, and for the host's
+    memory under WSL (lib.sh heavy_admit), each by its own limit. That wait is not the work's: «קול» stood 28 minutes
+    behind another app's build on 2026-12-29, was given the slot, and was ended 3 minutes into its own (DGO-3809)."""
+    def seconds(name, default):
+        v = os.environ.get(name, "")
+        return int(v) if v.isdigit() else default
+    return 1800, seconds("DGO_HEAVY_WAIT", 10800) + seconds("DGO_HEAVY_HOST_WAIT", 1800)
+
+
 def _compose_up(services):
     """`scripts/dc up -d <services>` — the one compose invocation. None, or what went wrong.
 
     Compose creates what is missing and recreates what was compiled differently since it started,
     and leaves the rest alone — so the same call installs an app and brings a running one in line."""
-    r = subprocess.run(["bash", "scripts/dc", "up", "-d", *services],
-                       cwd=REPO, capture_output=True, text=True, timeout=1800,
-                       encoding="utf-8", errors="replace",
-                       env={**os.environ, "COMPOSE_PROJECT_NAME": PROJECT})
+    limit = sum(_compose_up_limit())
+    try:
+        r = subprocess.run(["bash", "scripts/dc", "up", "-d", *services],
+                           cwd=REPO, capture_output=True, text=True, timeout=limit,
+                           encoding="utf-8", errors="replace",
+                           env={**os.environ, "COMPOSE_PROJECT_NAME": PROJECT})
+    except subprocess.TimeoutExpired:
+        return f"compose up of {', '.join(services)} did not finish within {limit}s, the wait in line included"
     if r.returncode == 0:
         return None
     if r.returncode == HELD_EXIT:
@@ -1447,6 +1462,32 @@ _OFFICE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _ARCHIVE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$")
 
 
+def _manages():
+    """Did an office the herd lets manage apps (`manages_apps:` in apps/computers/herd.yaml — the owner's phone,
+    DGO-4811) sign THIS request? What a linked office may never do here it may, for the apps' own verbs alone: the
+    link's header names whoever handed the request on, so the signature is what is believed (signed_act.py)."""
+    if request.headers.get(signed_act.HEADER) is None:
+        return False
+    try:
+        with open(os.path.join(REPO, "apps", "computers", "herd.yaml"), encoding="utf-8") as f:
+            doc = yaml.safe_load(f) or {}
+    except (OSError, yaml.YAMLError):
+        doc = {}
+    herd = _env_value("DGO_HERD")
+    if not isinstance(doc, dict) or (herd and herd.lower() != str(doc.get("herd") or "").strip().lower()):
+        return False
+    if request.query_string or request.mimetype != "application/json":
+        # neither is signed: a query could add to the act, and a body of another type is read here as an empty one
+        who, why = "", "it came with a query, or its body is not JSON"
+    else:
+        who, why = signed_act.check(
+            request.headers.get(signed_act.HEADER), request.method, request.path, request.get_data(cache=True), doc,
+            _env_value("DGO_OFFICE_ID"), os.path.join(REPO, "data", "app-management", "acts.json"))
+    app.logger.warning("%s %s asked by %s over the link with %s: %s", request.method, request.path, who or "?",
+                       request.headers.get(OFFICE_HEADER), "done, signed" if who else why)
+    return bool(who)
+
+
 def _call(method, url, body=None, timeout=60):
     """One JSON call to another plane. (status, payload); status 0 means nobody answered."""
     data = json.dumps(body).encode() if body is not None else None
@@ -1750,6 +1791,43 @@ def _was_enabled(aid):
         return _disposition(_load_state().get(aid)) == "enabled"
     except Exception:                                    # noqa: BLE001
         return True
+
+
+def _core_waits(aid):
+    """Whether this part of a new office was left for the setup wizard and never decided here (DGO-3804): a new office starts
+    from platform.state.core.yaml, whose rows are `{ enabled: false }`, and the product's own default has it on. A row a
+    person or the office wrote carries `state` or `by`, and stays what it says. False when it cannot be told."""
+    try:
+        entry = _load_state().get(aid)
+        if not isinstance(entry, dict) or entry.get("enabled") is not False or "state" in entry or "by" in entry:
+            return False
+        return _disposition(_product_default().get(aid)) == "enabled"
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+def _product_default():
+    """The rows a new office is given by the product: platform.state.default.yaml's apps."""
+    with open(os.path.join(REPO, "platform.state.default.yaml"), encoding="utf-8") as f:
+        return (yaml.load(f, Loader=_LOADER) or {}).get("apps") or {}
+
+
+def _setup_asked():
+    """What the setup wizard opens with already ticked (DGO-3804): what was asked for this office when it was installed
+    (DGO_SETUP_APPS in .env — app ids, or a business template's), and, where the office started from the core
+    (`first_setup: default`, lib.sh start_from_core), the rest of the base; with nothing asked, the rest of what the
+    product gives a new office. A phone starts from the core without that word: what it leaves out stays out."""
+    asked = [w for w in re.split(r"[\s,]+", _env_value("DGO_SETUP_APPS").lower())
+             if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", w)]
+    waits = []
+    if os.path.exists(STATE):
+        with open(STATE, encoding="utf-8") as f:
+            if (yaml.load(f, Loader=_LOADER) or {}).get("first_setup") == "default":
+                waits = [aid for aid in _product_default() if _core_waits(aid)]  # any app's row, not only the base's
+    if asked:
+        base = {m.get("id") for m in _load_manifests() if m.get("_root") == "platform-base"}
+        waits = [aid for aid in waits if aid in base]
+    return list(dict.fromkeys(waits + asked))
 
 
 def _was_named(aid):
@@ -2419,9 +2497,10 @@ def _lifecycle(aid, enable, restore=None):
         # the control plane itself). The catalog marks these `core`; the UI hides the controls, and
         # the API refuses them as defence in depth. One thing is a repair and no change: a part of the core this
         # office declares on and that has nothing running is brought up. The staging office had `machine` on and no
-        # container of it, so nobody watched its disk, and the one verb for it was refused (DGO-4253).
-        if not (enable and restore is None and _was_enabled(aid)
-                and _app_runtime(_services_of(m), _container_index(), True)["state"] == "stopped"):
+        # container of it, so nobody watched its disk, and the one verb for it was refused (DGO-4253). The other is a
+        # part this office has never been given yet: the setup wizard brings it (DGO-3804).
+        if not (enable and restore is None and (_core_waits(aid) or (_was_enabled(aid)
+                and _app_runtime(_services_of(m), _container_index(), True)["state"] == "stopped"))):
             return jsonify(error="core platform app — protected from lifecycle changes", id=aid), 403
     if docker_sdk is None:
         return jsonify(error="docker socket unavailable"), 503
@@ -2524,11 +2603,26 @@ def _machine_here():
                     mem[key] = int(rest.split()[0]) * 1024
         load = os.getloadavg()[0]
         free = shutil.disk_usage("/").free      # this container's root is on the engine's own disk
+        below = _drive_below_free()
+        free = free if below is None else min(free, below)
     except (OSError, ValueError, IndexError):
         return {}
     return {"ncpu": os.cpu_count() or 0, "load": load,
             "memory": {"total": mem.get("MemTotal", 0), "available": mem.get("MemAvailable", 0)},
             "disk": {"available": free}, "host": _host_here()}
+
+
+def _drive_below_free():
+    """Free bytes on the Windows drive that holds this office's virtual disk, or None where there is none or the report
+    is older than fifteen minutes. The virtual disk claims room its drive does not have: 801 GB free while C: had 4.8
+    (DGO-4813), and an app was admitted by the first number."""
+    try:
+        doc = json.load(open(os.path.join(REPO, "data", "power", "host.json"), encoding="utf-8"))
+        if time.time() - float(doc["updated_at"]) > 900 or not str(doc["vhdx_path"]).lower().startswith("c:"):
+            return None
+        return int(doc["c_free"]) if int(doc["c_total"]) > 0 else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _host_here():
@@ -2658,7 +2752,7 @@ def api_archive(aid):
     box disk is the scarce resource — "uninstall it to free space" is the wrong trade because it
     throws away the data. Unarchive re-pulls and starts again.
     """
-    if request.headers.get(OFFICE_HEADER):
+    if request.headers.get(OFFICE_HEADER) and not _manages():
         # §9: a request that crossed a link cannot write this office's own state — and what to take
         # off this office's disk is this office's decision. `enable` WITH `restore` is the one
         # lifecycle verb a peer has business in (it is how a move places an app here).
@@ -2711,7 +2805,7 @@ def api_archive(aid):
 @app.post("/api/apps/<aid>/unarchive")
 def api_unarchive(aid):
     """Bring an archived app back: re-create from its compose and start it. Data was never gone."""
-    if request.headers.get(OFFICE_HEADER):
+    if request.headers.get(OFFICE_HEADER) and not _manages():
         return jsonify(error="a linked office does not bring this office's apps back"), 403
     asked, bad = _json_object()
     if bad:
@@ -2754,7 +2848,7 @@ def api_enable(aid):
     if bad:
         return bad
     restore = asked.get("restore")
-    if request.headers.get(OFFICE_HEADER) and not isinstance(restore, dict):
+    if request.headers.get(OFFICE_HEADER) and not isinstance(restore, dict) and not _manages():
         # A linked office reaches this route for ONE thing: a move placing an app HERE with its data
         # (`_move` on the other side POSTs `{"restore": {archive, …}}`). Everything else this route
         # does is a plain switch-on of this office's own app — writing this office's own state, which
@@ -2808,7 +2902,7 @@ def api_apply(aid):
     For an app whose compiled shape changes while it runs without its disposition changing — the
     link plane's sidecar gains a network alias for every app a linked office starts to give. That
     used to be a shell line the app ran on "the machine" over SSH."""
-    if request.headers.get(OFFICE_HEADER):
+    if request.headers.get(OFFICE_HEADER) and not _manages():
         # A request that crossed a link cannot write this office's own state: applying recompiles
         # and lets compose RECREATE containers here — the route §9 names beside `PUT /api/remote`,
         # which refuses the same caller. Measured 2026-10-09 by the §9 tests
@@ -3270,7 +3364,7 @@ def api_move(aid):
     for an app that is switched off here (it is switched on for the read), and `"force": true` to
     move although the destination says it has no room. A job, followed at
     `<app>/job` like a bring-up. See `_move` for what it does and what it never does."""
-    if request.headers.get(OFFICE_HEADER):
+    if request.headers.get(OFFICE_HEADER) and not _manages():
         # §9's own sentence: "a move is never handed on from a request that itself arrived over a
         # link" — a move ends by switching this office's copy OFF (that is state), and it asks a peer
         # to act; a linked office naming what this one owns is a second office moving another's app.
@@ -3334,7 +3428,7 @@ def api_move(aid):
 def api_disable(aid):
     """Switch the app off here. Refused for a request that crossed a link: what runs on this office
     is this office's own state (§9), and a peer that wants it gone says so over its own link plane."""
-    if request.headers.get(OFFICE_HEADER):
+    if request.headers.get(OFFICE_HEADER) and not _manages():
         return jsonify(error="a linked office does not switch this office's apps off"), 403
     return _lifecycle(aid, False)
 
@@ -3359,7 +3453,7 @@ def _remove_volumes(vols):
 
 @app.post("/api/apps/<aid>/uninstall")
 def api_uninstall(aid):
-    if request.headers.get(OFFICE_HEADER):
+    if request.headers.get(OFFICE_HEADER) and not _manages():
         # The heaviest verb here: containers AND — with `purge` — the app's volumes. §9 refuses a
         # request that crossed a link this office's own state, and data is the part of it nobody
         # can bring back.
@@ -3492,7 +3586,7 @@ def _measure_copyable():
 def api_add_instance(aid):
     """Add a copy of `aid` and bring it up. Body (all optional): {key, title_he, title_en}. The key defaults
     to the next free number (bina-claude-2, -3…). 201 with the new id and the bring-up's own answer."""
-    if request.headers.get(OFFICE_HEADER):
+    if request.headers.get(OFFICE_HEADER) and not _manages():
         return jsonify(error="a linked office does not add apps to this office"), 403
     m = _manifest(aid)
     if not m:
@@ -4016,12 +4110,20 @@ def _office_installed(rec):
 
 @app.get("/api/office")
 def api_office_get():
-    """`{office: {…}, installed: bool}` — see `_office_installed` for what "installed" means."""
+    """`{office: {…}, installed: bool}` — see `_office_installed` for what "installed" means; until it is, `asked` too."""
     try:
         rec = _office_get()
     except Exception as e:
         return jsonify(error=str(e)), 500
-    return jsonify(office=rec, installed=_installed_kept(rec))
+    installed = _installed_kept(rec)
+    if installed:
+        return jsonify(office=rec, installed=installed)
+    try:
+        asked = _setup_asked()
+    except Exception:                                    # noqa: BLE001 — the wizard opens without its ticks, never not at all
+        app.logger.exception("setup: what was asked for this office could not be read")
+        asked = []
+    return jsonify(office=rec, installed=installed, **({"asked": asked} if asked else {}))
 
 
 @app.put("/api/office")
@@ -4476,7 +4578,7 @@ def api_wake(aid):
     why and until when) · missing · unhealthy · failed; 409 for an app switched off here. Body: `by`, who
     asks (for the log); `release: true` — a person's start of what a person stopped — ends the hold first.
     Refused for a request that crossed a link (the door asks from this office, for what it gives)."""
-    if request.headers.get(OFFICE_HEADER):
+    if request.headers.get(OFFICE_HEADER) and not _manages():
         return jsonify(error="a linked office does not start this office's apps"), 403
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}
@@ -4506,7 +4608,7 @@ def api_stop(aid):
     be held too (data-management for a restore, security for maintenance — each has a tile that would start
     it again); not this one, which is what ends a hold. Refused for a request that crossed a link. It takes
     the waker's lock, so a start under way and this stop never cross."""
-    if request.headers.get(OFFICE_HEADER):
+    if request.headers.get(OFFICE_HEADER) and not _manages():
         return jsonify(error="a linked office does not stop this office's apps"), 403
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}

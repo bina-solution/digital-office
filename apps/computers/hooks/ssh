@@ -6,7 +6,8 @@
 # timeout. Ids: ./dgo computers ssh list
 set -uo pipefail
 export PYTHONIOENCODING=utf-8
-CONTAINER="$(docker ps --filter 'name=^computers-' --format '{{.Names}}' 2>/dev/null | head -1)"
+. "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/own-container.sh"
+CONTAINER="$(own_container computers)"   # this office's, where two share the server (DGO-4735)
 [ -n "${CONTAINER}" ] || { echo "computers is not running here (./dgo apps enable computers && ./dgo run)" >&2; exit 1; }
 CID="${1:-list}"; shift || true
 if [ "${CID}" = list ]; then

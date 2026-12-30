@@ -39,6 +39,8 @@ import argparse
 import json
 import os
 import re
+import signal
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -49,6 +51,7 @@ import yaml
 from playwright.sync_api import Error as PWError, sync_playwright
 
 HERE = Path(__file__).resolve().parent
+SCREEN_S = float(os.getenv("DGO_LANG_CRAWL_SCREEN_S") or 180)      # one screen's time, its two tries at opening included
 SCRIPT = {"en": r"[֐-׿]", "he": r"[A-Za-z]"}
 # it prints the other script's letters: UTF-8 out, whatever the console's own code page (G10)
 sys.stdout.reconfigure(encoding="utf-8")
@@ -187,6 +190,66 @@ def frame_shown(frame):
         return False
 
 
+def note(out, **said):
+    """One line of what this crawl has done so far (done.jsonl): a crawl that is started again goes on from it."""
+    with (out / "done.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps(said, ensure_ascii=False) + "\n")
+
+
+def noted(out):
+    path = out / "done.jsonl"
+    return [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+def supervise(argv, out):
+    """Run the crawl as a child, and end it when one screen takes longer than SCREEN_S: a page that holds its thread
+    (Sky City drawn in software on the Dell, 476 s and 2,417 s, 2026-12-29) answers no timeout of Playwright's. The
+    child goes, not the browser's own processes (AppArmor refuses that on the Dell): a browser whose driver is gone
+    ends by itself. The next child is signed in by the saved state and goes on from done.jsonl."""
+    (out / "done.jsonl").unlink(missing_ok=True)
+    while True:
+        child = subprocess.Popen([sys.executable, __file__, *argv, "--child"], start_new_session=True)
+        try:
+            began, on = time.time(), None
+            while child.poll() is None:
+                time.sleep(1)
+                last = (noted(out) or [{}])[-1]
+                if last.get("now") != on:
+                    on, began = last.get("now"), time.time()
+                if on and time.time() - began > SCREEN_S:
+                    break
+        finally:
+            if child.poll() is None:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+        if child.returncode != -signal.SIGKILL or not on:
+            return child.returncode
+        why = f"over its {SCREEN_S:.0f} s"
+        note(out, line={"screen": on, "app": on, "frames": [], "url": "", "seconds": round(time.time() - began, 1), "unread": why}, rows=[])
+        print(f"[lang-crawl] {on:<18} NOT READ: {why}", flush=True)
+        if (out / "state.json").exists() and "--enter" in argv:       # the link was good once
+            k = argv.index("--enter")
+            argv = argv[:k] + argv[k + 2:] + ["--state", str(out / "state.json")]
+
+
+def unread(frames, app, card):
+    """Why an app's screen was NOT read, or "": 37 of 86 screens of a Hebrew office stood behind the console's «not
+    connected» card on 2026-12-29 and were counted as clean (DGO-4766)."""
+    if card:
+        return "the console's card stands in its place: " + card
+    own = [f for f in frames if f.get("app") == app]
+    if own:
+        return "" if any(f.get("chars") for f in own) else "its frame stayed empty"
+    if not any(f.get("chars", 0) >= 60 for f in frames):      # a screen of the console's own (settings) has its words there
+        return "no frame of it, and nothing written in its place"
+    return ""
+
+
+CARD_JS = """() => { const c = [...document.querySelectorAll('.xn .xn-card')].find(e => e.checkVisibility
+  ? e.checkVisibility() : e.offsetParent); const s = c && (c.querySelector('.xn-sub') || c);
+  return s ? s.innerText.trim().replace(/\\s+/g, ' ').slice(0, 120) || 'a card' : ''; }"""
+
+
 def read_screen(page, screen, app, rx, allow, shots):
     rows, frames = [], []
     for f in page.frames:
@@ -223,10 +286,13 @@ def main():
     ap.add_argument("--lang", help="the office's language (default: its own /api/language)")
     ap.add_argument("--only", help="comma-separated tile ids")
     ap.add_argument("--no-shots", action="store_true")
+    ap.add_argument("--child", action="store_true", help=argparse.SUPPRESS)      # supervise()'s own
     a = ap.parse_args()
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    if not a.child:
+        return supervise(sys.argv[1:], out)
     shots = None if a.no_shots else out / "shots"
     if shots:
         shots.mkdir(exist_ok=True)
@@ -297,9 +363,23 @@ def main():
         only = set((a.only or "").split(",")) - {""}
         screens = [("home", "console", "/")] + [
             (m["id"], m["id"], "/#/m/" + m["id"]) for m in mods if not only or m["id"] in only]
-        for screen, app, path in screens:
+
+        def visit(screen, app, path):
+            """One screen → (rows, the report's line of it)."""
+            t0, rows, frames, card = time.time(), [], [], ""
             page = ctx.new_page()
-            t0 = time.time()
+            try:
+                rows, frames, card = look(page, screen, app, path)
+            except PWError as e:
+                print(f"[lang-crawl] {screen}: {str(e).splitlines()[0][:160]}", file=sys.stderr)
+            line = {"screen": screen, "app": app, "frames": frames, "url": page.url, "seconds": round(time.time() - t0, 1)}
+            why = unread(frames, app, card) if app != "console" else ""
+            if why:
+                line["unread"] = why
+            page.close()
+            return rows, line
+
+        def look(page, screen, app, path):
             # a slow moment of the server is not a clean screen: one more try, longer, before reading what is there
             for wait in (30000, 60000):
                 try:
@@ -308,14 +388,37 @@ def main():
                 except PWError as e:
                     print(f"[lang-crawl] {screen}: {str(e).splitlines()[0]}", file=sys.stderr)
             settle(page)
+            try:
+                card = page.evaluate(CARD_JS) or ""
+            except PWError:
+                card = ""
             rows, frames = read_screen(page, screen, app, rx, allow, shots)
-            report["screens"].append({"screen": screen, "app": app, "frames": frames, "url": page.url,
-                                      "seconds": round(time.time() - t0, 1)})
-            report["rows"] += rows
-            vis = sum(1 for r in rows if r["how"] != "hidden")
-            print(f"[lang-crawl] {screen:<18} {vis:>4} shown · {len(rows) - vis:>4} hidden · "
-                  f"{len(frames)} frame(s) · {time.time() - t0:.0f}s", flush=True)
-            page.close()
+            return rows, frames, card
+
+        # a screen that did not open is asked once more, after all the others: a linked office is often back by then
+        past = noted(out)
+        done, once = {n["line"]["screen"] for n in past if "line" in n}, {n["once"] for n in past if "once" in n}
+        for n in past:
+            if "line" in n:
+                report["screens"].append(n["line"])
+                report["rows"] += n["rows"]
+        again = [one for one in screens if one[0] in once - done]
+        for turn, todo in ((1, [one for one in screens if one[0] not in done | once]), (2, again)):
+            for one in todo:
+                note(out, now=one[0])
+                rows, line = visit(*one)
+                if turn == 1 and "unread" in line:
+                    again.append(one)
+                    note(out, once=one[0])
+                    print(f"[lang-crawl] {one[0]:<18} not read yet ({line['unread']}) · asked again at the end", flush=True)
+                    continue
+                report["screens"].append(line)
+                report["rows"] += rows
+                note(out, line=line, rows=rows)
+                vis = sum(1 for r in rows if r["how"] != "hidden")
+                print(f"[lang-crawl] {one[0]:<18} {vis:>4} shown · {len(rows) - vis:>4} hidden · {len(line['frames'])} frame(s)"
+                      f" · {line['seconds']:.0f}s" + (f" · NOT READ: {line['unread']}" if "unread" in line else ""), flush=True)
+        note(out, now=None)
         ctx.close()
         browser.close()
 
@@ -339,9 +442,10 @@ def main():
     print(f"\n[lang-crawl] {'app':<18} {'shown':>6} {'letters':>8} {'hidden':>7}  screens")
     for k, v in report["apps"].items():
         print(f"[lang-crawl] {k:<18} {v['shown']:>6} {v['letters']:>8} {v['hidden']:>7}  {','.join(v['screens'])}")
-    print(f"[lang-crawl] {len(report['screens'])} screens · {shown_total} distinct strings of the other script shown"
-          f" · report {out / 'report.json'}")
-    return 1 if shown_total else 0
+    lost = [s["screen"] for s in report["screens"] if "unread" in s]
+    print(f"[lang-crawl] {len(report['screens']) - len(lost)} screens read · {shown_total} distinct strings of the other"
+          f" script shown · {len(lost)} NOT read{': ' + ', '.join(lost) if lost else ''} · report {out / 'report.json'}")
+    return 1 if shown_total else 3 if lost else 0      # 3: nothing found, and not everything was read — not clean
 
 
 if __name__ == "__main__":

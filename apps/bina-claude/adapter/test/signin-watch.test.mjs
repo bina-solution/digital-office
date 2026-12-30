@@ -215,3 +215,24 @@ test("the token from the app's log on disk, and a start's refusal read only past
   fs.writeFileSync(path.join(logs, "main.log"), "2026-12-17 11:00:00 [info] a new log\n");
   assert.equal(startRefused(h, mark), null, "a log that rotated under the mark is read from its start, and says nothing");
 });
+
+test("a refusal in the background is not «no conversation can start» when the conversation it began left the log's tail", () => {
+  const h = tmp(), logs = path.join(h, ".config", "Claude", "logs"), at = (f) => path.join(logs, f);
+  fs.mkdirSync(logs, { recursive: true });
+  const began = "2026-12-28 13:06:41 [info] Starting local session local_24a6 in /office\n";
+  const noise = "2026-12-28 20:10:47 [error] [GitStatusService] Failed to check git status: git ls-files timed out\n".repeat(25000);
+  const no = (hour) => `2026-12-29 ${hour}:02:19 [info] oauth failed: authorize returned 400 <json error=invalid_request_error code=missing_client_attestation len=203>\n`;
+  assert.ok(noise.length > 2 * 1024 * 1024, "the noise fills the tail");
+  fs.writeFileSync(at("main.log"), began + noise + no("04"));
+  assert.deepEqual(desktopToken(h), { state: true, at: "2026-12-28 13:06:41" });
+  // …the log turned over since: the start is in the file before it
+  fs.renameSync(at("main.log"), at("main1.log"));
+  fs.writeFileSync(at("main.log"), no("05"));
+  assert.equal(desktopToken(h).state, true);
+  // a start that Anthropic refused is a refusal, however far back the last good one
+  fs.appendFileSync(at("main.log"), "2026-12-29 06:00:00 [error] Cannot start session local_x: OAuthError (missing_client_attestation status=400 detail=<json len=203>)\n");
+  assert.equal(desktopToken(h).state, false);
+  // …and an app that opened again, and was refused before any conversation, is judged by its own run alone
+  fs.writeFileSync(at("main.log"), "2026-12-29 07:00:00 [info] [startup-sign-in] state: {\n" + noise + no("08"));
+  assert.equal(desktopToken(h).state, false);
+});

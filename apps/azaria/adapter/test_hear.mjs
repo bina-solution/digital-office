@@ -70,6 +70,7 @@ eq(/name="model"\r\n\r\nfast/.test(asked[0].body), true, "its fast model is aske
   answer = { code: 200, body: { text: "תנגן את השיר הנני של זושא" } };
   const a = await hear.act(sound, "audio/webm");
   eq([a.text, a.act.app, a.act.act, a.act.q], ["תנגן את השיר הנני של זושא", "music", "play", "הנני של זושא"], "a song asked for is heard as an act");
+  eq(await hear.act(sound, "audio/webm", true), { text: "תנגן את השיר הנני של זושא", act: null }, "over a world only the words are wanted: nobody here says what they mean (DGO-4648)");
   answer = { code: 200, body: { text: "מה יש לי מחר" } };
   eq(await hear.act(sound, "audio/webm"), { text: "מה יש לי מחר", act: null }, "anything else is not");
   answer = { code: 503, body: { error: "busy" } };

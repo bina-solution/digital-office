@@ -102,6 +102,10 @@ ALLOWED = [
      "the office's mark as image files (the site's logo, the favicon): a file cannot name a token, "
      "and its three values ARE the palette's — olive, lime, the ground"),
     (r".", r"<link\b[^>]*\brel=[\"']icon[\"']", "the mark as an inline image: a data URI cannot name a token"),
+    (r"(^|/)body\.js$", r"^\s*function maskOf\(.*<mask id=", "the holes of Azaria's body (DGO-4562): in an SVG mask white "
+     "and black are «seen» and «not seen», no colour of the screen"),
+    (r"^apps/azaria/body/move\.mjs$", r"tokens = \"body\{margin:0;background:#fff", "a drawing sheet the movements' tool "
+     "writes for whoever works on them (DGO-4562): a file outside the DGO's screens, with no palette to name"),
     (r".", r"\.(qrwrap|cx-qr|qr-box)\b[^{}]*\{[^}]*background:#fff", "a QR code is read black on white, in every theme"),
     (r"^apps/telegram-tv/static/style\.css$", r"--film:#000;", "a film is shown on black, in a light office and in a dark one"),
     (r"^apps/dgo-extend/static/connect\.js$", r"(fillStyle|style\.background) = \"#(fff|000)\"", "a QR code is drawn black on white, in every theme"),
@@ -229,6 +233,8 @@ def strings_only(source: str) -> str:
 
 def literals(rel: str, text: str):
     """-> [(line number, the literal)] — every colour literal `rel` writes itself."""
+    if not (HEX.search(text) or FUNC.search(text) or ENCODED.search(text)):
+        return []                                       # nineteen files in twenty: no colour in it, nothing to take apart
     # a copy of a block is its source's: blank it, keeping the line numbers
     text = BLOCK.sub(lambda m: m.group(0) if own_block(rel, m.group(1)) else "\n" * m.group(0).count("\n"), text)
     whole = [why for path, line, why in ALLOWED if line is None and re.search(path, rel)]

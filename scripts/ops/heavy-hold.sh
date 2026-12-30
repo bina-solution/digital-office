@@ -130,6 +130,21 @@ hold() {
     done' _ "$(int "${HEAVY_HOLD_WHILE:-}" "")" "$(int "${POLL_S}" 5)" "$(int "${MAX_S}" 21600)"
 }
 
+# THE SLOT IS NOT ROOM ON THE DISK (DGO-4838). `dgo` asks twice, heavy_admit and then disk_admit (scripts/lib.sh); a
+# caller who takes the slot here passed the first alone, and was told nothing: a trial install ran on the Dell with 12
+# GiB free where the office declares 30 and refuses under it. Said, not refused: a CI job's gates take the slot this way
+# too, and need no such room. Only a floor the office DECLARES (DGO_DISK_MIN_GB, the environment or .env); its defaults
+# are lib.sh's. Silent where there is no .env to read (a container that mounts this file alone).
+room_word() {
+  local floor="${DGO_DISK_MIN_GB:-}" free
+  [ -n "${floor}" ] || floor="$(sed -n "s/^DGO_DISK_MIN_GB=[\"']\{0,1\}\([0-9]\{1,\}\)[\"']\{0,1\}[[:space:]]*\(#.*\)\{0,1\}\$/\1/p" "${LOCKS}/../../.env" 2>/dev/null)"
+  floor="$(int "${floor##*$'\n'}" 0)"
+  [ "${floor}" -gt 0 ] || return 0
+  free="$(int "$(df -Pk "${LOCKS}" 2>/dev/null | awk 'NR == 2 {print int($4 / 1048576)}')" "")"
+  [ -n "${free}" ] && [ "${free}" -lt "${floor}" ] || return 0
+  say "only ${free} GiB free, under the ${floor} this office declares (DGO_DISK_MIN_GB): the slot is not leave to fill the disk — a build or an install does not start here"
+}
+
 start() {
   local label="${1:-heavy job}" wait_s fw ready pid waited=0 said=0 old line
   wait_s="$(int "${2:-}" 10800)"
@@ -181,6 +196,7 @@ start() {
     ( umask 000; printf '%s | pid %s on %s | since %s\n' "${label}" "${pid}" "$(hostname 2>/dev/null)" "$(date -u '+%F %T UTC')" > "${NOTE}" ) 2>/dev/null
   fi || true
   say "holding the heavy-job slot for '${label}' (pid ${pid}, after ${waited} s)"
+  room_word
   return 0
 }
 

@@ -1,12 +1,12 @@
 # Operating `domain-internic`
 
-The InterNIC provider of the generic `domains` app: an **external** provider app (it bridges a service that
-runs elsewhere; context/dgo/provider-apps.md). Everything that is InterNIC's lives here and nowhere else
+The InterNIC provider of the generic `domains` app: an **external** provider app
+(context/dgo/provider-apps.md). Everything that is InterNIC's lives here and nowhere else
 (`portal.py` the zone writer, `browser_ops.py` the editor, `browser_session.py`, `login.py`); `domains` finds this app
 by its name and calls its domain-provider.v1 ops, and holds no InterNIC code.
 
-It runs where the office browser signed in to InterNIC runs (`apps/computers/herd.yaml`: the HP), and the HP gives
-it to vps1 and the MacBook (`give:`), so `./dgo domain-internic …` works from any of them.
+It runs on the HP (`apps/computers/herd.yaml`), beside the browser signed in to InterNIC; the HP gives it to vps1 and the
+MacBook (`give:`), so `./dgo domain-internic …` works from any of them.
 
 ## The four channels
 
@@ -29,18 +29,17 @@ it to vps1 and the MacBook (`give:`), so `./dgo domain-internic …` works from 
 
 ## The registry beside the panel (DGO-4364)
 
-The panel shows InterNIC's own database, not what the world resolves (the registrar held knesset.cloud ~42 hours
-unseen, 2026-12-25). `rdap.py` reads each panel domain's RDAP record at every `domains` and daily, and flags a hold,
+The panel shows InterNIC's own database, not what the world resolves. `rdap.py` reads each panel domain's RDAP record at every `domains` and daily, and flags a hold,
 a nameserver set that is not the panel's, and a gTLD 12+ days old with no verification evidence
-(`registry.suspended|ns_mismatch|verify_due`, then `cleared`). `.il` has no RDAP: said, never flagged. Nothing here
-writes to the registrar: a registrant's contact changes only with the owner's yes.
-The story, the evidence rules and the tests: `apps/domain-internic/REGISTRY.md`.
+(`registry.suspended|ns_mismatch|verify_due`, then `cleared`). `.il` has no RDAP: said, never flagged. It also asks
+each domain's own nameservers whether they hold it, a `.il` too: `registry.no_zone`, said once, when all of them say
+no: nothing on it opens (DGO-4746). Nothing here writes to the registrar: a registrant's contact changes only with the
+owner's yes. The story and the evidence rules: `apps/domain-internic/REGISTRY.md`.
 
 ## How it reaches InterNIC — the access ladder, measured
 
-Evidence in `provider.json` (`ladder`): **1. official API** — none (DGO-1478); **2. the portal's own routes** — not
-yet observed (DGO-1477); **3. the browser** — what runs today, every write read back. A rung is added beside the one
-below it, never instead of it, until proven on the live account.
+`provider.json` (`ladder`): there is no official API (DGO-1478); the portal's own routes are not observed yet
+(DGO-1477); the browser is what runs, every write read back. A new rung goes beside the old one until proven live.
 
 ## Signing in by itself
 
@@ -51,8 +50,11 @@ below it, never instead of it, until proven on the live account.
   is dropped. The first create here asks for one consent again.
 - When the portal asks for an e-mailed code, `login.py` reads it through the office's mail (mail.v1) from the
   mailbox named by `DOMAIN_INTERNIC_MAIL_CONNECTION`.
-- ONE attempt per call. A captcha, an unknown form, a refused password or a missing code stops with its own
-  state and the live view (`/a/browser42/`). Never loop a login: the registrar locks the account.
+- ONE attempt per call. A captcha, an unknown form, a refused password or a missing code stops with its state and
+  the live view (`/a/browser42/`). Never loop a login: the registrar locks the account.
+- A kept `create` (the browser was away: DGO-3209) that meets a signed-out portal signs in by itself, and the form is
+  sent at most once per kept write: marked on disk before it goes. A sign-in that is refused ends every write kept
+  behind it, each said in the flow (DGO-4746).
 
 ## Writes and the consent
 
@@ -66,16 +68,14 @@ below it, never instead of it, until proven on the live account.
   with everything under it stops answering (DGO-2614). `create` refuses such a record and names what it would lose;
   `create_set` writes it together with `b.p` and `*.b.p`.
 - `internic_create` re-reads the zone before the save (no read, no save) and after it, and refuses a create that
-  would clash with a record already there.
+  clashes with a record there.
 
 ## Traps
 
-- The portal is behind Imperva: a non-JS client gets 200 and a challenge page. Only a real browser.
+- The portal is behind Imperva: only a real browser gets past its challenge page.
 - The panel's paths: the domain list is `/dashboard/main` (`/domains` 404s); a zone is `/zone/<id>`, reached by
   ticking the row and clicking `zone-edit` (hidden). The click may open a NEW TAB: count tabs first, close only yours.
 - A zone row is identified by its FIELD NAMES, never its position: `select[name=rectype_<n>]` AND
-  `input[name=specs_<n>]` (`<n>` the TYPE's index). Every other row with a type select is a TEMPLATE (read
-  positionally they invented an apex A no resolver answers), and the page's hidden template blocks are skipped
-  or the save dialog's count refuses (the details: `apps/domain-internic/PORTAL.md`).
-- Its tests: `test_write_record.py`, `test_portal_write.py`, `test_rdap.py` (app-level cases need the app's image)
-  and `test_portal_js.py` (needs Playwright; skipped without) — all under `apps/domain-internic/`.
+  `input[name=specs_<n>]` (`<n>` the TYPE's index). Every other row with a type select is a TEMPLATE, and the page's
+  hidden template blocks are skipped or the save dialog's count refuses (`apps/domain-internic/PORTAL.md`).
+- Its tests are the `test_*.py` beside it; some need the app's image, `test_portal_js.py` Playwright.

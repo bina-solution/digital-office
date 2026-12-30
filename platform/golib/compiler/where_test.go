@@ -25,7 +25,7 @@ func TestAgentContextSaysWhereItRuns(t *testing.T) {
 	}
 	c := renderCase{name: "where", argv: []string{"render"}, files: map[string]string{
 		".env": "BUSINESS_NAME=Bina\nDGO_OFFICE_ID= HP-Laptop \n", "apps/computers/herd.yaml": whereHerd}}
-	dir := generatorTree(t, c, string(real))
+	dir := generatorTree(t, c, withoutPublish(string(real)))
 	var out, errb bytes.Buffer
 	if code := genCmds["render"](dir, nil, &out, &errb); code != 0 {
 		t.Fatalf("render: exit %d\n%s%s", code, out.String(), errb.String())

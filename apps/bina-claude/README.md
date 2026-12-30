@@ -434,3 +434,22 @@ name would have moved every plain `dgo azaria` call from Azaria to Claude. It is
   the door is the service, `http://bina-claude:3091`).
 - Claude → Azaria: `./dgo azaria list|new|send …` from a desktop session — it has the checkout and the
   engine's socket, like azaria.
+
+## A dialog over the app
+
+A dialog that stands over the app is said (adapter/dialog.mjs, DGO-4341: «Need more usage?» stood 37 hours while
+health said ok). The drive notes the call that met one; while its note holds a time, a call that acts asks the tree
+first, when it has the time: one the tree knows (desktop/tree `KNOWN_DIALOGS`) is closed by the dialog's own «Close»,
+any other is never pressed. Until a call finds it gone, or a conversation starts, `/v1/health` is `ok: false`,
+`code: "dialog"`, with `dialog {names, since, seen}`.
+
+When a call is refused under one a call before it met, or once it still stands a quarter of an hour after it was first
+met, ONE error notice goes to the board — the phones ring, the owner's group says it; a board that did not answer is
+asked again, a minute or more later, until the dialog is over — and is read there once the dialog stayed gone a quarter
+of an hour: one the app raises again before that is the same dialog, told once, and one that stands after it is a notice
+of its own. What is said is kept in the state folder (`dialog.json`), as the sign-in watch keeps its own: an adapter
+that starts again tells nothing twice and forgets no row it has to read.
+
+Only a call's look empties the drive's note, so a dialog a person closed, or one that went with the app when it started
+again, is said, and told once its quarter of an hour is over, until a look finds it gone or a conversation starts
+(DGO-4723).

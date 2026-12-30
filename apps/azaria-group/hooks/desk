@@ -26,8 +26,10 @@ if [ "${DGO_SHABBAT_SAY:-}" != "1" ]; then
     HELD="Shabbat until ${END}: nothing reaches his phone, a reaction neither" ;;
   esac
 fi
+# who moves the record: the calling session's own id, so a lane's «done» is told from the answerer's (DGO-3837)
+export DESK_SESSION="${DESK_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}"
 if getent hosts redis >/dev/null 2>&1; then
   REDIS_PASSWORD="${REDIS_PASSWORD:-$(read_env_value REDIS_PASSWORD)}" DESK_MARK_HELD="${HELD}" \
     exec python3 "$(npath "${SCRIPT_DIR}/../relay/desk.py")" "$@"
 fi
-dcx exec -T -e DESK_MARK_HELD="${HELD}" azaria-group python /app/relay/desk.py "$@"
+dcx exec -T -e DESK_MARK_HELD="${HELD}" -e DESK_SESSION="${DESK_SESSION}" azaria-group python /app/relay/desk.py "$@"

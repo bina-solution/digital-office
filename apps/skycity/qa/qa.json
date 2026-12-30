@@ -1,0 +1,187 @@
+{
+  "also": [
+    "platform-base/forward-auth/signin.py"
+  ],
+  "checks": [
+    {
+      "id": "world",
+      "run": "tests/test_world.py",
+      "he": "ליד כל עזריה כתוב מה הוא עושה באמת, ואף פעם לא פקודה או הוראות פנימיות",
+      "en": "Beside every Azaria stands what he really does, and never a command or inner instructions"
+    },
+    {
+      "id": "guests",
+      "run": "tests/test_guests.py",
+      "he": "אצל האורחים יושב רק מי שפתח עכשיו דף באתרים או ביישומים שלנו, כאדם או כרובוט, ובלי הכתובת שלו",
+      "en": "With the guests sits only whoever opened a page of our sites or apps now, as a person or a robot, and never with his address"
+    },
+    {
+      "id": "terrace",
+      "run": "tests/test_terrace.mjs",
+      "he": "כל אורח יושב בחוץ עם מה שהוא גולש ממנו (טלפון, טאבלט או מחשב) ועם שלט של האתר, ומאתיים אורחים יחד מצוירים בכמה ציורים בודדים",
+      "en": "Every guest sits outside with what he looks with (a phone, a tablet or a computer) and the sign of the site, and two hundred together are a few draws"
+    },
+    {
+      "id": "neighbours",
+      "run": "tests/test_neighbours.py",
+      "he": "כל הלשכות של ארגון אחד הן בניין אחד, מספר 1 בשדרות ענן, ולשכה של לקוח לא מופיעה בתוכו",
+      "en": "All the DGOs of one organisation are one building, number 1 on Cloud Boulevard, and a client's DGO is never shown inside it"
+    },
+    {
+      "id": "street",
+      "run": "tests/test_street.mjs",
+      "he": "בית של לשכה שכנה נבנה עם כל היישומים שלה על החזית, אי אפשר ללכת דרך הקירות שלו, וכשהיא עוזבת לא נשאר ממנו דבר",
+      "en": "A neighbour DGO's house is built with all its apps on the front, nobody walks through its walls, and nothing stays when it leaves"
+    },
+    {
+      "id": "talk",
+      "run": "tests/test_talk.py",
+      "he": "מה ששואלים את עזריה בקבלה מגיע אליו, התשובה שלו חוזרת, ואי אפשר לכתוב מכאן לשיחה של מישהו אחר",
+      "en": "What is asked of Azaria at the reception reaches him, his answer comes back, and nobody else's conversation can be written to from here"
+    },
+    {
+      "id": "shelf",
+      "run": "tests/test_shelf.py",
+      "he": "הדף הראשון אומר מה הוא מביא ובלי לחכות לשום קובץ, ועדכון באמצע טעינה פותח את הגרסה החדשה",
+      "en": "The first page says what it brings and waits for no file, and an update while loading opens the new version"
+    },
+    {
+      "id": "light",
+      "run": "tests/test_light.py",
+      "he": "האור שחושב מראש שייך לבניין כפי שהוא עומד היום, והוא קל מספיק לטלפון",
+      "en": "The light computed in advance belongs to the building as it stands today, and is light enough for a phone"
+    },
+    {
+      "id": "country",
+      "run": "tests/test_country.py",
+      "he": "כתובת בישראל נמצאת כמו שאדם כותב אותה, בקובץ שלנו ובלי לשלוח אותה לאיש, וכשהבית המדויק לא ידוע זה נאמר",
+      "en": "An address in Israel is found the way a person writes it, in our own file and sent to nobody, and when the exact house is not known that is said"
+    },
+    {
+      "id": "land",
+      "run": "tests/test_land.mjs",
+      "he": "המפה של הארץ מביאה רק את מה שרואים, ואפשר לבחור בניין, קומה וחדר ללשכה",
+      "en": "The map of the country brings only what is seen, and a building, a floor and a room can be chosen for the DGO"
+    },
+    {
+      "id": "mien",
+      "run": "tests/test_mien.mjs",
+      "he": "הגוף של עזריה בקבלה זז לפי מה שאומרים לו ומה שהוא עונה, כמו בצ׳אט, וגם במכשיר איטי הוא לא מפגר אחרי המילים",
+      "en": "Azaria's body at the reception moves by what he is told and what he answers, as in the chat, and keeps up with the words on a slow device too"
+    },
+    {
+      "id": "pause",
+      "run": "tests/test_pause.mjs",
+      "he": "מי שסיים לעבוד נח בספות ליד השולחנות וחוזר לשולחן כשהשיחה שלו ממשיכה; בדרך ובישיבה יש לו טלפון ביד עם השורות האחרונות של השיחה שלו",
+      "en": "Whoever has finished rests on the sofas by the desks and is back at a desk when his conversation goes on; on the way and as he sits he holds a telephone with the last lines of it"
+    },
+    {
+      "id": "bubble",
+      "run": "tests/test_bubble.mjs",
+      "he": "מי שניגש לעזריה בעיר מדבר איתו באותה בועה של הקונסולה, ו«צא החוצה» הוא פקודה שהוא מבצע ברגליים; מה שהם אומרים זה לזה לא מגיע לעיר",
+      "en": "Whoever goes up to Azaria in the city talks to him in the console's own bubble, and «go outside» is an order he does on foot; what they say to each other never reaches the city"
+    },
+    {
+      "id": "errand",
+      "run": "tests/test_errand.mjs",
+      "he": "כשאומרים לעזריה «צא החוצה» או «בוא אליי» הוא הולך ברגליים עד לשם, עוקף שולחנות וקירות, ולא עובר דרך מי ששלח אותו",
+      "en": "Told «go outside» or «come here» Azaria walks all the way there, round desks and walls, and never through whoever sent him"
+    },
+    {
+      "id": "crew",
+      "run": "tests/test_crew.mjs",
+      "he": "כשמדברים עם עזריה הוא קופץ מעל הדלפק ונעמד מולך, ולא עובר דרך הדלפק או דרך מנורה",
+      "en": "Spoken to, Azaria hops over the counter and stands before you, and goes through neither the counter nor a lamp"
+    },
+    {
+      "id": "scan",
+      "run": "tests/test_scan.mjs",
+      "he": "חדר שנסרק בטלפון יוצא במידות ובצבעים שלו, הלשכה חוזרת לאותו מדף גם בפעם הבאה, והסריקה לא יוצאת מהמכשיר",
+      "en": "A room scanned by a phone comes out in its own measures and colours, the DGO is back on the same shelf next time, and the scan never leaves the device"
+    },
+    {
+      "id": "earth",
+      "run": "tests/test_earth.py",
+      "he": "כל מקום בעולם נמצא בחיפוש, תמונות כדור הארץ מגיעות דרכנו ונשמרות אצלנו, ומה שמחפשים לא נשלח לאיש",
+      "en": "Every place in the world is found by the search, the pictures of the Earth come through us and are kept here, and what is looked for is sent to nobody"
+    },
+    {
+      "id": "globe",
+      "run": "tests/test_earth.mjs",
+      "he": "השמש והירח עומדים מעל כדור הארץ איפה שהם עומדים עכשיו באמת, וכל מה שהכדור צריך נמצא אצלנו",
+      "en": "The Sun and the Moon stand over the Earth where they really are now, and all that the globe needs is here"
+    },
+    {
+      "id": "self",
+      "run": "tests/test_self.mjs",
+      "he": "רואים את עצמנו הולכים בצעדים שלא מחליקים ומצביעים, יושבים על כל כיסא בעולם וקמים ממנו, וכיסא או כדור שנדחפו זזים לפי המשקל שלהם",
+      "en": "One sees oneself walk with steps that do not slide, and point; sits on every chair of the world and gets up from it; and a chair or a ball that is pushed moves by its weight"
+    },
+    {
+      "id": "post",
+      "run": "tests/test_post.mjs",
+      "he": "על השולחן שבכניסה הקונסולה יושבת בדיוק בתוך המסך, מי שעומד מולה רואה את כולה, ואף אחד לא הולך דרך השולחן",
+      "en": "On the desk by the entrance the console lies exactly in the screen, whoever stands before it sees all of it, and nobody walks through the desk"
+    },
+    {
+      "id": "there",
+      "run": "tests/test_there.mjs",
+      "he": "בכל מקום בעולם יורדים עד הרחוב: הבניינים בגובה שלהם, הכבישים, המים והשמות נקראים נכון מהמפה, ובניין שגובהו לא נרשם מסומן כהערכה",
+      "en": "Anywhere on the Earth one comes down to the street: the houses at their height, the roads, the waters and the names are read right from the map, and a house whose height nobody wrote is marked as an estimate"
+    },
+    {
+      "id": "apps",
+      "run": "tests/test_apps.mjs",
+      "he": "לכל יישום של העדר יש שולחן משלו עם השם שלו והמחשב שמריץ אותו, אפשר להגיע אליו ברגל, והיישום עצמו נפתח על המסך שלו",
+      "en": "Every app of the herd has a desk of its own with its name and the computer that runs it, one reaches it on foot, and the app itself opens on its screen"
+    },
+    {
+      "id": "build",
+      "run": "tests/test_build.mjs",
+      "he": "כל חפץ בקטלוג עומד איפה שמניחים אותו, מה שמונח על שולחן זז איתו, מסך של יישום נפתח על הקיר, ומי שבונה בו־זמנית עם אחר לא דורס אותו",
+      "en": "Every thing in the catalogue stands where it is put, what lies on a table goes with it, an app's page opens on the wall, and whoever builds at the same time as another does not write over him"
+    },
+    {
+      "id": "built",
+      "run": "tests/test_built.py",
+      "he": "מה שבונים בעולם נשמר ונשאר אחרי הפעלה מחדש, עשר הגרסאות הקודמות נשמרות, ויישום נותן חפצים משלו רק אם הם באמת חפצים",
+      "en": "What is built in the world is kept and stays after a restart, the ten versions before it are kept, and an app gives things of its own only when they are things"
+    },
+    {
+      "id": "tower",
+      "run": "tests/test_tower.mjs",
+      "he": "לכל יישום יש קומה מתחת לעיר, המעלית עוצרת בה בדיוק, יוצאים ממנה לשולחן ולחלון, והקומה האחרונה תמיד מעל הקרקע",
+      "en": "Every app has a floor under the city, the lift stops exactly at it, one walks out to its desk and its window, and the last floor is always above the ground"
+    },
+    {
+      "id": "desk",
+      "run": "tests/test_desk.mjs",
+      "he": "יושבים מול כל שולחן פנוי והקונסולה על המסך שלו, בגודל שקוראים בו בטלפון ובמחשב, נוגעים בה, נשענים אחורה וקמים, ויש דף אחד בלבד בעולם",
+      "en": "One sits at any free desk and the console is on its screen, of a size that is read on a phone and on a computer; one touches it, leans back and gets up; and there is one page in the whole world"
+    },
+    {
+      "id": "leave",
+      "run": "tests/test_leave.mjs",
+      "he": "מי שנמחק יוצא בדלת אל הקרש שמעבר לקצה ונופל, מי שבארכיון נכנס לחדר ויש לו קופסה, ואף אחד לא עובר דרך קיר",
+      "en": "Whoever is deleted goes out of the door to the plank over the edge and falls, whoever is archived goes into the room and has a box, and nobody walks through a wall"
+    },
+    {
+      "id": "lies",
+      "run": "tests/test_lies.mjs",
+      "he": "על השולחן של מי שעובד: השיחה שלו מתגלגלת על המסך, הצעדים על המסך הקטן, דף לכל משימה וקוביית עץ לכל תמונה, סרטון והקלטה, ועליה התמונה עצמה; כל דבר עומד על השולחן, ונגיעה פותחת את מה שנגעו בו",
+      "en": "On the desk of whoever works: his talk goes by on the screen, his steps on the small one, a sheet for each task and a wooden cube for each picture, film and recording, with the picture itself on it; each stands on the desk, and a touch opens what was touched"
+    },
+    {
+      "id": "map",
+      "run": "tests/test_map.mjs",
+      "he": "המפה מצוירת כולה מהרגע הראשון, בצבע לכל חלק ובסמל לכל מקום; היא אומרת איפה הוא עומד בשם המקום, מוצאת דרך ברגל לכל מקום בעיר בלי לעבור בקיר, ומוליכה אותו לשם, במדרגות לגלריה ובמעלית לקומת יישום; מכשול שמופיע בדרך נעקף, ומי שנוגע במקל ההליכה הולך מיד בעצמו",
+      "en": "The map is drawn whole from its first moment, a colour for each part and a mark for every place; it says where he stands by the place's name, finds the way on foot to any place of the city and through no wall, and walks him there, by the stairs to the gallery and by the lift to an app's floor; what is put in the way is gone round, and whoever touches the stick walks by himself at once"
+    },
+    {
+      "id": "desks",
+      "run": "tests/test_desks.py",
+      "he": "מה שעל השולחן נקרא מהשיחה עצמה: המשימות שהוא עובד עליהן ולא כל מה שהוזכר, הפקודה עצמה לא נאמרת לעולם, ודף מקבל רק את השולחנות שהשתנו",
+      "en": "What is on the desk is read off the conversation itself: the tasks he is at and not all that were mentioned, never the command itself, and a page is sent only the desks that changed"
+    }
+  ]
+}

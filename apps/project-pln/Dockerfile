@@ -47,6 +47,8 @@ RUN mkdir -p /app/data /app/logs/access /app/logs/error
 # an image that claims to be silent and is not.
 COPY patches /app/patches
 COPY spans.py /app/spans.py
+# …and where it runs from, beside the books (book.py): the checkout is mounted over this folder
+COPY spans.py book.py book.html /app/proxy/
 COPY dbstats.py /app/dbstats.py
 RUN python3 /app/patches/no-phone-home.py
 # The timezone half of "Hebrew defaults": every timezone field in the models defaults to UTC.

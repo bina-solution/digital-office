@@ -1,24 +1,26 @@
+{{- /* the office's language, from the compiled registry (msg 4658: no Hebrew for an American client); Hebrew without it */ -}}
+{{- $en := false}}{{if fileExists "/browser42-registry/locale.json"}}{{$en = eq (toString (index (include "/browser42-registry/locale.json" | fromJson) "active")) "en"}}{{end -}}
 <!doctype html>
-<html lang="he" dir="rtl" data-card>
+<html lang="{{if $en}}en{{else}}he{{end}}" dir="{{if $en}}ltr{{else}}rtl{{end}}" data-card>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>דפדפן הלשכה</title>
+<title>{{if $en}}The DGO's browser{{else}}דפדפן הלשכה{{end}}</title>
 <!-- DGO-437. What /view/ answers when the office's browser does not answer at all (its container is stopped,
      restarting or recreated): Caddy's `handle_errors` serves this page, with the error's own status, in place of
      an empty 502. The card is THE card (card.css, included below by Caddy's templates), and the page asks for the
      screen again by itself: the moment the screen answers, it reloads into it. Behind the console it stands in the
      tile's frame (the console passes a page through as it is); at the app's own address it is the whole window. -->
-<style>{{include "/card.css"}}</style>
+<style>{{if fileExists "/card.css"}}{{include "/card.css"}}{{else}}{{include "/browser42-viewer/card.css"}}{{end}}</style>
 </head>
 <body class="b42">
 <div class="xn"><div class="xn-card">
   <span class="xn-ic"><svg class="ic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
-  <h2>המסך של דפדפן הלשכה לא מתחבר</h2>
-  <div class="xn-sub" id="b42-sub">מנסה שוב בעוד רגע</div>
-  <p>הדפדפן של הלשכה לא עונה כרגע. ייתכן שהוא עולה מחדש. המסך יחזור לבד ברגע שהוא יענה.</p>
-  <div class="xn-acts"><button class="btn" id="b42-now" type="button" title="מבקש את המסך מהדפדפן עכשיו, בלי לחכות לניסיון הבא">נסה עכשיו</button></div>
-  <details><summary>מה ענה המסך</summary><pre>{{placeholder "http.error.status_code"}} {{placeholder "http.error.status_text"}} · browser42: the browser's screen (noVNC) did not answer</pre></details>
+  <h2>{{if $en}}The screen of the DGO's browser does not connect{{else}}המסך של דפדפן הלשכה לא מתחבר{{end}}</h2>
+  <div class="xn-sub" id="b42-sub">{{if $en}}Trying again in a moment{{else}}מנסה שוב בעוד רגע{{end}}</div>
+  <p>{{if $en}}The DGO's browser is not answering right now. It may be restarting. The screen comes back by itself as soon as it answers.{{else}}הדפדפן של הלשכה לא עונה כרגע. ייתכן שהוא עולה מחדש. המסך יחזור לבד ברגע שהוא יענה.{{end}}</p>
+  <div class="xn-acts"><button class="btn" id="b42-now" type="button" title="{{if $en}}Asks the browser for its screen now, without waiting for the next attempt{{else}}מבקש את המסך מהדפדפן עכשיו, בלי לחכות לניסיון הבא{{end}}">{{if $en}}Try now{{else}}נסה עכשיו{{end}}</button></div>
+  <details><summary>{{if $en}}What the screen answered{{else}}מה ענה המסך{{end}}</summary><pre>{{placeholder "http.error.status_code"}} {{placeholder "http.error.status_text"}} · browser42: the browser's screen (noVNC) did not answer</pre></details>
 </div></div>
 <script>
 // Ask for the screen again — after 5, 10, 20, then every 30 seconds — and reload into it only when the answer is no
@@ -29,11 +31,13 @@
 (() => {
   const sub = document.getElementById("b42-sub"), now = document.getElementById("b42-now");
   const wait = (n) => 1000 * Math.min(30, 5 * 2 ** Math.min(n - 1, 3));
+  const L = (he, en) => (document.documentElement.lang === "en" ? en : he);
   let tries = 1, next = Date.now() + wait(tries), busy = false;
   const say = () => {
     const left = Math.max(1, Math.ceil((next - Date.now()) / 1000));
-    sub.textContent = busy ? `מנסה עכשיו · ניסיון ${tries}`
-      : `מנסה שוב ${left === 1 ? "בעוד שנייה" : `בעוד ${left} שניות`} · ניסיון ${tries}`;
+    sub.textContent = busy ? L(`מנסה עכשיו · ניסיון ${tries}`, `Trying now · attempt ${tries}`)
+      : L(`מנסה שוב ${left === 1 ? "בעוד שנייה" : `בעוד ${left} שניות`} · ניסיון ${tries}`,
+          `Trying again in ${left === 1 ? "a second" : `${left} seconds`} · attempt ${tries}`);
     if (busy) sub.insertAdjacentHTML("afterbegin", '<span class="b42-spin" aria-hidden="true"></span>');
     now.disabled = busy;
   };

@@ -17,7 +17,8 @@ set -uo pipefail
 # Hebrew sentences come back from the app: a Windows shell needs the io encoding said (G10).
 export PYTHONIOENCODING=utf-8
 VERB="${1:-list}"
-CONTAINER="$(docker ps --filter 'name=^dgo-extend-' --format '{{.Names}}' 2>/dev/null | head -1)"
+. "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/own-container.sh"
+CONTAINER="$(own_container dgo-extend)"   # this office's, where two share the server (DGO-4735)
 
 api() {                    # api <method> <path> [json-body] — the same three ways in as hooks/link
   local method="$1" path="$2" body="${3:-}"

@@ -390,7 +390,7 @@ class Rules(Case):
         self.refused("the payments come to", type="INVOICE_RECEIPT", payments=[{"by": "transfer", "amount": 200}])
         self.refused("cheque needs", type="INVOICE_RECEIPT", payments=[{"by": "cheque", "amount": 236}])
         self.refused("names the invoice", type="CREDIT_NOTE")
-        self.refused("e-mail", send_to=["person7@example.com, person31@example.com"])
+        self.refused("e-mail", send_to=["person7@example.com, person91@example.com"])
         for k, v in (("links", "abc-1"), ("rows", 3), ("send_to", 5), ("payments", {"by": "cash"})):
             self.refused(f"{k} is a list", **{k: v})
 
@@ -407,8 +407,8 @@ class Rules(Case):
 
     def test_who_will_be_mailed_is_said(self):
         self.fake.clients = [{"id": "c-1", "name": "לקוח קבוע", "taxId": "5", "emails": ["person7@example.com"], "send": True}]
-        r = self.svc.prepare(ask(client={"id": "c-1"}, send_to=["person32@example.com"]))["document"]
-        self.assertEqual((r["will_mail"], len(r["warnings"])), (["person32@example.com", "person7@example.com"], 1))
+        r = self.svc.prepare(ask(client={"id": "c-1"}, send_to=["person92@example.com"]))["document"]
+        self.assertEqual((r["will_mail"], len(r["warnings"])), (["person92@example.com", "person7@example.com"], 1))
         self.assertEqual(self.svc.prepare(ask())["document"]["will_mail"], [])
 
     def test_a_cancellation_is_the_whole_invoice(self):

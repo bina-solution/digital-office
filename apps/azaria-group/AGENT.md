@@ -30,7 +30,7 @@ curl -s http://azaria-group:8080/api/status  # the same, for a service on the of
 
 Settings: `provider` (telegram|whatsapp) · `group` {title, chat_id, source account|bot} · `azaria` {on, mode all|addressed, door
 claude|ds, desk, renew} · `access` {door_requests, only_approved, people} · `reports` [{id door-daily|board-news|herd|
-desk|search|shabbat, on, at HH:MM, every days 1–365 (not shabbat's)}] · `rules` {errors, links, warnings} · `look` {on, name, bot_photo, group_photo}. A wrong value is
+desk|work|search|shabbat, on, at HH:MM, every days 1–365 (not shabbat's)}] · `rules` {errors, links, warnings} · `look` {on, name, bot_photo, group_photo}. A wrong value is
 refused in Hebrew, never half-saved.
 
 The look (server/look.py, DGO-2823): the bot named «Azaria», Azaria's mark as its picture, the office's logo from

@@ -53,7 +53,7 @@ class Text(unittest.TestCase):
         self.assertEqual(said("השתמש ב-``` כדי לסמן. ועוד."), ["השתמש ב- כדי לסמן.", "ועוד."])
         self.assertEqual(said("אם a<b וגם c>d אז", "en"), ["אם a b וגם c d אז"])
         self.assertEqual(said("<b>שלום</b><br/>דנה <a href=\"x\">כאן</a>"), ["שלום דנה כאן"])
-        self.assertEqual(said("ל-<person63@example.com> היום"), ["ל- person63@example.com היום"])
+        self.assertEqual(said("ל-<person125@example.com> היום"), ["ל- person125@example.com היום"])
         self.assertEqual(said("ראה https://x.co/a. ואז נמשיך."), ["ראה קישור.", "ואז נמשיך."])
         self.assertEqual(said("[כאן](http://a.com/b_(c)) הכול."), ["כאן הכול."])
         self.assertEqual(said("5*3=15, ~5 דקות"), ["5 כפול 3=15, בערך 5 דקות"])
@@ -80,7 +80,7 @@ class Text(unittest.TestCase):
         self.assertEqual(said("פתחתי את Zoom ושלחתי."), ["פתחתי את <en>Zoom</en> ושלחתי."])
         self.assertEqual(said("ה-API של Claude Code עובד."), ["ה-<en>A P I</en> של <en>Claude Code</en> עובד."])
         self.assertEqual(said("המשימה DGO-3809 ב-vps1."), ["המשימה DGO-3809 ב-vps1."])
-        self.assertEqual(said("כתוב ל-person64@example.com היום."), ["כתוב ל-person64@example.com היום."])
+        self.assertEqual(said("כתוב ל-person126@example.com היום."), ["כתוב ל-person126@example.com היום."])
         self.assertEqual(said("Open Zoom now.", "en"), ["Open Zoom now."])
 
 

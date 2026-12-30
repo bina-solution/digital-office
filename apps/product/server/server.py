@@ -9,6 +9,7 @@
     POST  /api/products/<id>/sections/<kind>/items  {t, k, s, ref | u}           op "item-add"
     PATCH /api/products/<id>/sections/<kind>/items/<item>  {s}                   op "item-state"
     GET   /api/items                                      every item, flat: what «חיפוש» reads (search.json)
+    GET   /.well-known/world.json                         its floor in Sky City, a shop of the products (showroom.py)
 
 WHO ASKS. In the platform door's order (platform-base/forward-auth/signin.py, the ONE copy, built into the image):
 the app's own CLI on loopback is the office's operator; the app's token (`Authorization: Bearer $PRODUCT_API_TOKEN`,
@@ -23,12 +24,14 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import socket
 import sys
 import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import core
+import showroom
 
 for p in ("/opt/dgo", os.path.join(os.path.dirname(__file__), "..", "..", "..", "platform-base", "forward-auth"),
           os.path.join(os.path.dirname(__file__), "..", "..", "..", "platform-base", "connections")):
@@ -99,6 +102,17 @@ def viewer_of(h: BaseHTTPRequestHandler):
     return None, ""
 
 
+def from_world(ip: str) -> bool:
+    """Is it Sky City of this very DGO? Known as the link's door is (signin.Link): by its container's own address, which nobody can
+    write in a header. From another DGO of the herd it comes through that door, signed. It is given the floor, and nothing else."""
+    name = os.environ.get("DEPLOYMENT_NAME")
+    try:
+        got = {str(i[4][0]) for i in socket.getaddrinfo(f"skycity-{name}", None, socket.AF_INET, proto=socket.IPPROTO_TCP)} if name else set()
+    except (OSError, ValueError):
+        return False
+    return got == {ip.removeprefix("::ffff:")}            # two addresses are two containers of one name: neither is it
+
+
 CATALOG: core.Catalog | None = None
 
 
@@ -159,6 +173,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/static/") and self.command in ("GET", "HEAD"):
             return self._static(path[len("/static/"):])   # the screen's own files hold no record: it says «sign in»
         viewer, why = viewer_of(self)
+        if viewer is None and path == showroom.WELL_KNOWN and self.command in ("GET", "HEAD") and from_world(self.client_address[0]):
+            viewer = Viewer(service=True)
         if viewer is None:
             if not path.startswith("/api/"):
                 return self._static("index.html")          # the screen says it itself, from /api/products' 401
@@ -171,6 +187,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._ok("show", {**CATALOG.product(parts[2]), "viewer": viewer.json()})
             if parts == ["api", "items"]:
                 return self._ok("items", {"items": CATALOG.items()})
+            if path == showroom.WELL_KNOWN:
+                return self._json(200, showroom.world(CATALOG.build()["products"]))
             if path.startswith("/api/"):
                 return self._json(404, {"ok": False, "detail": "not found"})
             return self._static("index.html")             # every screen's address is the one page (<product>/<section>)

@@ -49,6 +49,7 @@ import (
 
 const (
 	accessReload = 2 * time.Second  // how often the file is looked at
+	accessBeat   = time.Minute      // … and with nobody asking: the heartbeat of a quiet DGO (keepReading)
 	accessSay    = 10 * time.Minute // one log line per address in this long (a refusal, a would-refuse, a request)
 	accessKeep   = 20000            // addresses remembered for accessSay before the memory is emptied
 )
@@ -87,6 +88,27 @@ func newAccessGate(path string) *accessGate {
 	a.reloadLocked(time.Now())
 	a.mu.Unlock()
 	return a
+}
+
+// keepReading looks at the file with nobody asking, until stop closes. The list was read only when somebody came to the
+// sign-in page, so a quiet DGO's gate said nothing for hours while its list was renewed every 10 minutes (examplen's,
+// 2026-12-29: 140 minutes) — and the security app, which reads a load as the gate's heartbeat, called it not heard from.
+func (a *accessGate) keepReading(every time.Duration, stop <-chan struct{}) {
+	if a == nil {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case now := <-t.C:
+			a.mu.Lock()
+			a.reloadLocked(now)
+			a.mu.Unlock()
+		}
+	}
 }
 
 var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}

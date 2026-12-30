@@ -1,0 +1,160 @@
+/* azaria-bubble.css — «עזריה בבועה»: everything the live bubble looks like, in one file beside what it does
+   (azaria-bubble.js). «עזריה בקונסולה» — the home's bar, and the assistant's sheet — is the shell USING it (app.js
+   homeBar, mountHomeBar). Moved whole out of style.css, not one rule changed (DGO-4648, msg 9240). It is loaded right
+   after style.css, whose tokens it stands on. */
+
+/* THE HOME'S BAR (msg 2062, DGO-1883; app.js homeBar): where Pixel's home keeps Google's search pill — at the very foot,
+   below the dock, over the gesture area (context/private/docs/pixel10-system-ui.md §2) — the office's mark, a line to its agent,
+   a mic and a camera. The phone's home only: it stands on the page itself, so a home drawn anew keeps the conversation
+   that runs inside it (DGO-3816, azaria-bubble.js), and `home-bar` is the home's alone (route() takes it off), so an
+   app, an office's page or the desk never has it. It takes the BOTTOM BAR'S PLACE
+   there and never stands on it: the bottom bar slides away on the home, its raised centre with it, and comes back as it
+   is the moment anything else opens. Nothing it gave the home is lost: «בית» is where you are, the recorder is
+   its own tile on the home, and «פתוחים» is a swipe up on this bar (app.js renderHome). A keyboard
+   that tabs into the bottom bar finds it up, as the tucked bar does. The home's content leaves the bar its room, so the
+   last tile scrolls clear of it, and the foot under and around the pill is the page's own ground, so a tile scrolling
+   by never shows through the gap below it. Full screen (`bare`) shows neither. */
+.hbar,.hb-scrim{display:none}
+@media (max-width:1023.98px){
+  html{--hbar-at:calc(12px + env(safe-area-inset-bottom,0px))}
+  html.home-bar:not(.bare) .hbar{display:block;position:fixed;inset-inline:0;inset-block-end:var(--kb,0px);z-index:58;
+    padding:14px 12px var(--hbar-at);background:linear-gradient(to bottom,transparent,var(--bg) 14px)}
+  html.home-bar:not(.bare) .content{padding-bottom:calc(var(--hbar-at) + 58px + 16px)}
+  html.home-bar:not(.bare) .bottomnav:not(:focus-within){transform:translateY(100%);pointer-events:none}
+  html.home-bar:not(.bare) .bottomnav:not(:focus-within) .bn-center .bn-ic{visibility:hidden}
+  /* THE BAR, OPEN (DGO-3816; azaria-bubble.js): over the home, which stays in sight behind a veil. It stands on the
+     keyboard (`--kb`, what the keyboard covers of the page) and grows upward: only the window onto the conversation
+     moves (.hb-stage's height), the conversation inside it keeps its size, so its words never reflow as it opens. */
+  html.bubble-on.home-bar:not(.bare) .hbar{z-index:74;background:none}
+  html.bubble-on.home-bar .hb-scrim{display:block;position:fixed;inset:0;z-index:73;background:var(--scrim);opacity:0;transition:opacity var(--dur-slow) var(--ease-standard)}
+  html.bubble-on.home-bar .hb-scrim.on{opacity:.42}
+}
+/* the pill is the bar's own shape wherever the bar stands: the phone's home above, the assistant's sheet below */
+.hb-pill{display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;
+  border-radius:29px;background:color-mix(in srgb,var(--surface) 80%,transparent);box-shadow:var(--shadow);
+  -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);transition:box-shadow var(--dur-slow) var(--ease-standard)}
+html.bubble-on .hb-pill{background:var(--surface);box-shadow:var(--elev-4)}
+/* AZARIA AT A PRESS (DGO-4357, msg 8426; app.js ASSIST): the phone's assistant sheet holds this page, and of this page
+   only the bar — the same bar, on a clear ground, over whatever was on the phone's screen. Nothing else of the shell is
+   drawn, on a screen of any width; the veil behind the bar is the sheet's own (Android dims what is under it), so the
+   bar's is clear and only takes the press beside it that puts the bar away. */
+html.assist,html.assist body{background:transparent!important}
+html.assist body>:not(.hbar):not(.hb-scrim){display:none!important}
+html.assist.home-bar:not(.bare) .hbar{display:block;position:fixed;inset-inline:0;inset-block-end:var(--kb,0px);z-index:74;box-sizing:border-box;
+  max-width:560px;margin-inline:auto;padding:14px 12px calc(12px + env(safe-area-inset-bottom,0px));background:none}
+html.assist.bubble-on.home-bar .hb-scrim,html.assist.bubble-on.home-bar .hb-scrim.on{display:block;position:fixed;inset:0;z-index:73;background:transparent;opacity:1}
+/* …and it is a card that floats there (DGO-4506, msg 8855: «יותר פרימיום»): a hairline that holds its edge on any screen
+   under it, light or dark, a deep soft shadow, and it rises into its place once. While he is heard: his figure with a
+   hand at the ear, «אני מקשיב», and the voice as one living line between the bin and the send; no clock and no red dot —
+   it goes by itself when he stops speaking. A light in the mark's mint at the foot of the screen breathes with the voice. */
+html.assist .hb-pill,html.assist.bubble-on .hb-pill{border-radius:32px;border:1px solid color-mix(in srgb,var(--ink) 10%,transparent);
+  box-shadow:0 2px 8px color-mix(in srgb,var(--mark-tile) 14%,transparent),var(--shadow-lg);animation:hb-rise .36s cubic-bezier(.2,.9,.25,1) backwards}
+@keyframes hb-rise{from{opacity:0;transform:translateY(28px) scale(.97)}}
+.hb-hear{display:none;align-items:center;gap:12px;padding:16px 20px 0;flex:none}
+.hb-hear b{font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
+.hb-ear{flex:none;width:52px;height:52px;margin-block:-6px;color:var(--accent)}
+.hb-ear svg{display:block;width:100%;height:100%;overflow:visible}
+html.assist .hb-pill.recording:not(.filming) .hb-hear{display:flex}
+html.assist .hb-pill.held .hb-hear b{color:var(--muted)}
+html.assist .hb-pill.recording:not(.filming) .hb-recbar{height:68px;padding:0 10px 4px}
+html.assist .hb-pill.recording:not(.filming) :is(.hb-dot,.hb-time){display:none}
+html.assist .hb-pill.recording:not(.filming) .hb-wave{height:44px}
+.hb-glow{display:none}
+html.assist .hb-pill.recording:not(.filming)~.hb-glow{display:block;position:fixed;inset-inline:0;inset-block-end:0;height:44vh;z-index:-1;pointer-events:none;
+  background:radial-gradient(110% 100% at 50% 112%,color-mix(in srgb,var(--mark-accent) 70%,transparent),color-mix(in srgb,var(--mark-tile) 46%,transparent) 42%,transparent 72%);
+  opacity:calc(.42 + var(--lvl,0)*.58);animation:hb-dawn .5s ease-out backwards}
+@keyframes hb-dawn{from{opacity:0}}
+html.assist .hb-note{padding:16px 20px 10px;font-size:16px;line-height:1.45;color:var(--ink)}
+html.assist .hb-note .hb-go{min-height:44px;padding:0 18px;font-weight:600}
+@media (prefers-reduced-motion:reduce){html.assist .hb-pill,.hb-glow{animation:none!important}}
+/* OVER A WORLD (DGO-4648, msg 9240; azaria-bubble.js `over`): whoever meets Azaria inside «סקיי סיטי» talks to him in the
+   same bubble, at the foot of the frame the world is in: the phone's whole screen, or a window of the desk (`--ow-*`,
+   measured by lay()). It is above the desk (style.css .dk, 100) and under the shell's own sheets, on a screen of any
+   width. No veil: he and the world stay in sight, and round the pill the touch is the world's. */
+html.over-world .hbar{display:block;position:fixed;inset:auto;left:var(--ow-l,0px);width:var(--ow-w,100%);bottom:var(--ow-b,0px);z-index:110;box-sizing:border-box;
+  padding:0 12px calc(12px + var(--ow-s,0px));background:none;pointer-events:none}
+html.over-world .hbar .hb-pill{pointer-events:auto;max-width:536px;margin-inline:auto;border:1px solid color-mix(in srgb,var(--ink) 10%,transparent);
+  box-shadow:0 2px 8px color-mix(in srgb,var(--mark-tile) 14%,transparent),var(--shadow-lg);animation:hb-rise .36s cubic-bezier(.2,.9,.25,1) backwards}
+html.over-world .hb-scrim{display:none}
+@media (prefers-reduced-motion:reduce){html.over-world .hbar .hb-pill{animation:none}}
+.hb-row{display:flex;min-height:58px;align-items:flex-end;gap:4px;padding:0 6px;box-sizing:border-box;flex:none}
+/* his mark is the one way out of the bar: it opens the conversation in his app */
+.hb-ask{flex:none;width:44px;height:44px;margin-block:7px;display:grid;place-items:center;border-radius:50%;
+  color:var(--olive-d);text-decoration:none;-webkit-tap-highlight-color:transparent}
+/* the mark in the bar is one of its icons (DGO-2994, msgs 3889, 3957 «זה קצת מגושם»): no ground, the size of the
+   bar's 24px icons (the glyph is 75% of its box), in their ink, the mint kept — a square block at the bar's rounded
+   end weighed more than everything else on the screen */
+.hb-mark{width:32px;height:32px;flex:none;color:var(--olive-d)}
+.hb-mark .t{fill:none}.hb-mark .m{fill:currentColor}
+/* …and while he works it is him (lineman.js): his box is 7.5 of the mark's widths, the mark 80% of it, so at 34px the
+   line he starts and ends as is the mark's own size, in its own place */
+.hb-man{display:block;width:34px;height:34px;margin:-1px}
+.hb-man svg{display:block;width:100%;height:100%;overflow:visible}
+/* the box is his own words' and has no frame: a press anywhere on the line opens the keyboard. The hint lies under it. */
+.hb-field{position:relative;flex:1;min-width:0;display:flex;align-items:center;align-self:stretch;cursor:text}
+.hb-hint{position:absolute;inset-inline:2px 4px;inset-block:0;display:block;height:58px;line-height:58px;margin-block-start:auto;
+  color:var(--muted);font-size:16px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.hb-pill.has-words .hb-hint{visibility:hidden}
+.hb-pill.news .hb-hint{color:var(--ink);font-weight:500}
+.hb-box{width:100%;box-sizing:border-box;height:24px;max-height:132px;margin:17px 0;padding:0 2px;border:0;outline:0;resize:none;background:none;
+  font:inherit;font-size:16px;line-height:24px;color:var(--ink);overflow-y:auto;overscroll-behavior:contain}
+.hb-act,.hb-send{width:44px;height:44px;margin-block:7px;flex:none;display:grid;place-items:center;border:0;padding:0;border-radius:50%;color:var(--olive-d);
+  background:transparent;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform var(--dur-fast) var(--ease-standard)}
+.hb-act .ic-svg,.hb-send .ic-svg{width:24px;height:24px}
+.hb-act.hb-vid{background:var(--olive-soft)}   /* the demo's camera sits on its own soft round */
+/* send is the camera's brother (DGO-4441; the owner chose it of four, msg 8772): the same soft round in the same place, so
+   no patch of colour jumps in when he begins to write. The arrow (azaria-bubble.js HB_SEND) opens its arms from the standing line
+   as the button comes, and closes them and flies off as it goes (`.go`, azaria-bubble.js fly: FLY_MS is these two). */
+.hb-send{background:var(--olive-soft);color:var(--accent);overflow:hidden}
+.hb-send .ic-svg{width:28px;height:28px;overflow:visible}
+.hb-send .arm-r,.hb-send .arm-l{transform-box:view-box;transform-origin:12px 4.4px;animation:hb-arms .34s .05s cubic-bezier(.3,1.5,.5,1) backwards}
+.hb-send .arm-r{transform:rotate(-45deg)}
+.hb-send .arm-l{transform:rotate(45deg)}
+.hb-send.go .arm-r{animation:hb-arm-r .12s ease-in forwards}
+.hb-send.go .arm-l{animation:hb-arm-l .12s ease-in forwards}
+.hb-send.go .ic-svg{animation:hb-fly .26s .07s cubic-bezier(.5,-.2,.8,.5) forwards}
+@keyframes hb-arms{from{transform:rotate(0)}}
+@keyframes hb-arm-r{to{transform:rotate(-7deg)}}
+@keyframes hb-arm-l{to{transform:rotate(7deg)}}
+@keyframes hb-fly{to{transform:translateY(-40px)}}
+.hb-send[hidden],.hb-pill.can-send .hb-act{display:none}
+.hb-act:active,.hb-send:active{transform:scale(.94)}
+.hb-ask:active,.hb-ic:active{background:var(--surface-2)}
+.hb-ask:focus-visible,.hb-act:focus-visible,.hb-send:focus-visible,.hb-ic:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+/* the conversation, rolling */
+.hb-head{display:none;align-items:center;gap:2px;height:44px;padding-inline:18px 8px;flex:none}
+.hb-pill.grown .hb-head{display:flex}
+.hb-ttl{flex:1;min-width:0;font-size:13.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:match-parent}
+.hb-ic{width:40px;height:40px;flex:none;display:grid;place-items:center;border:0;padding:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.hb-ic[hidden]{display:none}
+.hb-ic .ic-svg{width:20px;height:20px}
+.hb-sq{width:12px;height:12px;border-radius:3px;background:currentColor}
+.hb-stage{position:relative;height:0;flex:none;overflow:hidden;transition:height var(--dur-slow) var(--ease-standard)}
+.hb-page{position:absolute;inset-inline:0;inset-block-start:0;width:100%;border:0;display:block;visibility:hidden}
+.hb-page.ready{visibility:visible}   /* an app that has not said it knows the bubble is never shown in part */
+/* the message he has just sent, until the conversation itself has drawn it: the same bubble, in the same place */
+.hb-first{position:absolute;inset-block-start:0;inset-inline-start:0;z-index:1;box-sizing:border-box;width:100%;padding:12px 16px 10px;background:var(--surface);white-space:pre-wrap;overflow-wrap:anywhere;
+  color:var(--ink);font-size:15px;line-height:1.6}
+.hb-first[hidden]{display:none}
+.hb-note{padding:4px 18px 8px;font-size:13.5px;line-height:1.5;color:var(--muted);flex:none}
+.hb-note[hidden]{display:none}
+/* done on the phone at a press: the one line he looks for, so it is said in ink, with a tick that draws itself */
+.hb-note.done{display:flex;align-items:center;gap:10px;padding:16px 20px 8px;font-size:17px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.hb-note.done[hidden]{display:none}
+.hb-note.done::before{content:"";flex:none;width:7px;height:13px;margin:0 5px 4px;border:solid var(--accent);border-width:0 2.5px 2.5px 0;transform:rotate(45deg);animation:hb-tick .28s ease-out}
+@keyframes hb-tick{from{opacity:0;transform:rotate(45deg) scale(.4)}}
+@media (prefers-reduced-motion:reduce){.hb-note.done::before{animation:none}}
+.hb-go{margin-inline-start:8px;min-height:36px;padding:0 14px;border:0;border-radius:var(--radius-pill);background:var(--accent);color:var(--accent-ink);font:inherit;cursor:pointer}
+/* the recorder: the bar's own row while he speaks; a video shows what the camera sees above it */
+.hb-recbar{display:none;align-items:center;gap:10px;height:58px;padding:0 6px;box-sizing:border-box;flex:none}
+.hb-pill.recording .hb-recbar{display:flex}
+.hb-pill.recording .hb-row{display:none}
+.hb-pill.filming .hb-head,.hb-pill.filming .hb-page,.hb-pill.filming .hb-first{display:none}
+.hb-dot{width:10px;height:10px;flex:none;border-radius:50%;background:var(--red);animation:hb-beat 1.4s ease-in-out infinite}
+.hb-pill.held .hb-dot{animation:none;opacity:.35}
+@keyframes hb-beat{50%{opacity:.25}}
+.hb-time{flex:none;min-width:34px;font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}
+.hb-wave{flex:1;min-width:0;height:30px;color:var(--accent)}
+.hb-cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--media);touch-action:none}
+.hb-cam.selfie{transform:scaleX(-1)}   /* a mirror only for the selfie camera; a swipe across switches (DGO-4359) */
+@media (prefers-reduced-motion:reduce){ .hb-act,.hb-send,.hb-stage,.hb-pill,.hb-scrim{transition:none!important} .hb-act:active,.hb-send:active{transform:none} .hb-dot,.hb-send *{animation:none!important} }

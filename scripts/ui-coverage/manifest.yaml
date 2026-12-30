@@ -90,6 +90,8 @@ hosts:
   search:             {env: SEARCH_BASE_URL,           local: search.localhost,            auth: authentik, tier: first_party}
   product:            {env: PRODUCT_BASE_URL,          local: product.localhost,           auth: authentik, tier: first_party}
   design:             {env: DESIGN_BASE_URL,           local: design.localhost,            auth: authentik, tier: first_party}
+  dgo-browser:        {env: DGO_BROWSER_BASE_URL,      local: dgo-browser.localhost,       auth: authentik, tier: first_party}
+  skycity:            {env: SKYCITY_BASE_URL,          local: skycity.localhost,           auth: authentik, tier: first_party}
   docs-morning:       {env: DOCS_MORNING_BASE_URL,     local: docs-morning.localhost,      auth: authentik, tier: first_party}
   social-list:        {env: SOCIAL_LIST_BASE_URL,      local: social-list.localhost,       auth: authentik, tier: first_party}
   dgo-extend:            {env: DGO_EXTEND_BASE_URL,          local: dgo-extend.localhost,           auth: authentik, tier: first_party}
@@ -167,6 +169,13 @@ hosts:
   draw:               {env: DRAW_BASE_URL,             local: draw.localhost,              auth: authentik, tier: first_party}
   # [2026-12-28] ComfyUI, picture recipes and its node editor (DGO-3696): a framed tile in «בינה מלאכותית»
   comfyui:            {env: COMFYUI_BASE_URL,          local: comfyui.localhost,           auth: authentik, tier: first_party}
+  # [2026-12-29] «מוזיקה», instrumental pieces from a few presses (DGO-3696): a framed tile in «בינה מלאכותית»
+  music:              {env: MUSIC_BASE_URL,            local: music.localhost,             auth: authentik, tier: first_party}
+  # [2026-12-29] «קול» (DGO-3809) and «ראייה» (DGO-3810): framed tiles in «בינה מלאכותית», behind the sign-in
+  voice:              {env: VOICE_BASE_URL,            local: voice.localhost,             auth: authentik, tier: first_party}
+  vision:             {env: VISION_BASE_URL,           local: vision.localhost,            auth: authentik, tier: first_party}
+  # [2026-12-29] «עדכונים», the version that runs here and what updates (DGO-4559): a framed tile in «ניהול הלשכה»
+  updates:            {env: UPDATES_BASE_URL,          local: updates.localhost,           auth: authentik, tier: first_party}
   # [2026-12-21] «שיח» (DGO-3939): conversations in Siach's language, a framed tile in «עבודה וקבצים», behind the sign-in
   siach-demo:         {env: SIACH_DEMO_BASE_URL,       local: siach-demo.localhost,        auth: authentik, tier: first_party}
   # [2026-11-25] «עזריה בקבוצה», the office's group and Azaria in it (DGO-2504): a framed tile in «תקשורת», behind the sign-in
@@ -220,6 +229,7 @@ single_view:
   # per window (`#/m/concurrency/w/<hours>`), so its extractor in inventory.py counts the timeline AND
   # the window instead of declaring one screen.
   browser42:          {path: "/view/", title: "Browser42 — תצוגת דפדפן חי"}
+  dgo-browser:        {path: "/", title: "דפדפן DGO — הדף עצמו, לא תמונה שלו"}
   hello-bina:         {path: "/", title: "שלום לשכה — יישום דוגמה"}
   # [2026-10-22] Obsidian's own app (Ignis): one screen, the vault — its notes are the owner's, not views
   obsidian:           {path: "/", title: "אובסידיאן — הכספת"}
@@ -235,6 +245,12 @@ single_view:
   # [2026-12-18] «הטלפון» (DGO-3686): one page — the device, its screen, a message or a call, the log; no router
   # (its probe in inventory.py keeps it so)
   phone:              {path: "/", title: "הטלפון — הודעות, שיחות, יישומים והמסך"}
+  # [2026-12-29] «קול» (DGO-4636): one page — a text, a voice and the sound; the chosen voice is data (`?voice=<id>`).
+  # Probed in inventory.py
+  voice:              {path: "/", title: "קול — טקסט הופך לדיבור"}
+  # [2026-12-29] «ראייה» and «קלוד קוד» (DGO-4761): one page each, probed in inventory.py
+  vision:             {path: "/", title: "ראייה — הטקסט שבתוך מסמכים ותמונות"}
+  claude-code:        {path: "/", title: "קלוד קוד — חשבון Claude של הלשכה"}
   # [2026-11-11] the InterNIC provider (b5e30566a): framed in the rail with a hosts row and NO view, so G78
   # refused on every office that runs it (masked on the MacBook behind android-emulator's missing row).
   # One page, no router: the smell probe over its own index.html is empty, and its probe in inventory.py

@@ -139,7 +139,9 @@ kinds:
 # Why a part was not measured — each shown with its bytes.
 unmeasured:
   permission: {he: "אין הרשאה לקרוא", en: "Not readable (permission)"}
-  deleted-open: {he: "קבצים שנמחקו ועדיין פתוחים, ומה שלא נראה בסריקה", en: "Deleted files still open, and what the walk could not see"}
+  deleted-open: {he: "קבצים שנמחקו ועדיין פתוחים", en: "Deleted files still open"}
+  walk-rest: {he: "מה שהסריקה לא מצאה (קבצים שנמחקו ופתוחים אצל תהליך שלא נקרא), ומה שהדיסק איבד או קיבל בזמן הסריקה", en: "What the walk did not find (deleted files held open by a process it could not read), and what the disk lost or gained while it ran"}
+  changed: {he: "הסריקה ספרה יותר מהדיסק: מה שנכתב בזמן הסריקה", en: "The walk counted more than the disk: what was written while it ran"}
   survey-age: {he: "השתנה מאז הסקר של Windows (בן יותר מיום), ומה שהוא לא קורא", en: "Changed since Windows' survey (over a day old), and what it cannot read"}
   survey-rest: {he: "מה שהסקר של Windows לא קורא (מערכת, עותקי צל), ומה שהשתנה ב-C: בזמן הסקר ואחריו", en: "What Windows' survey cannot read (system, shadow copies), and what changed on C: while it ran and since"}
   survey-unread: {he: "קבצים שהסקר של Windows לא קורא (מערכת, עותקי צל)", en: "Files Windows' survey cannot read (system, shadow copies)"}

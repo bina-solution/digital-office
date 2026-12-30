@@ -81,8 +81,8 @@ def allowed(svc: str, path: str) -> str:
 
 
 class Herd:
-    def __init__(self, registry_dir: str, local: dict, office: str = ""):
-        self.dir = registry_dir
+    def __init__(self, registry_dir: str, local: dict, office: str = "", deployed: str = ""):
+        self.dir, self.deployed = registry_dir, deployed
         self.local = {k: (v or "").rstrip("/") for k, v in (local or {}).items()}
         self.office = office or "local"
         self.cache: dict = {}
@@ -131,6 +131,21 @@ class Herd:
         except (OSError, ValueError, AttributeError, TypeError):
             return {}
         return out if self.office in out else {}
+
+    def named(self) -> dict:
+        """{every name of an office of the herd: the herd's own id for it}, and this office's own among them; {} on an office that
+        is none of the herd's. One that declares no id (the Dell, msg 9469) goes by its deployment's name — only where an office
+        of the herd hands it its `machine`, which no client's DGO is given: a name alone makes nobody ours."""
+        try:
+            with open(os.path.join(self.dir, "herd.offices.json"), encoding="utf-8") as fh:
+                offices = json.load(fh).get("offices") or {}
+            names = {name: oid for oid, o in offices.items() for name in (oid, *((o or {}).get("aliases") or []))}
+        except (OSError, ValueError, AttributeError, TypeError):
+            return {}
+        me = names.get(self.office)
+        if not me and self.office == "local" and any(n in names and "machine" in o["apps"] for n, o in self.offices().items()):
+            me = names.get(self.deployed)
+        return {**names, self.office: me} if me else {}
 
     def computers(self) -> list:
         """This office's computer first, then one per linked office, each with what it gives and how critical it is."""

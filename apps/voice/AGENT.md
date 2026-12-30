@@ -54,6 +54,11 @@ sets it. `docker run` of the image by hand gets both from the image, not from th
 **Private.** The flow (`dgo:flow:voice`), `jobs` and the log carry lengths, voices and times — never the words. Nothing is
 stored: the audio goes to who asked for it.
 
-**Not here yet:** a screen and Azaria's own talking (through «עיצוב» first), ElevenLabs as an outside provider (paid: the
+**The screen** (`static/`, the tile «קול», group «בינה מלאכותית»): write, choose who speaks, hear it from the first
+sentence, take the file. It asks `/say` with `format: events`, plays through Web Audio two pieces ahead, and holds the
+audio in the page alone: the file and «השמע שוב» are made there, so nothing is asked for twice and nothing is kept here.
+Writing warms the model. The files are mounted and read per request: an edit is live with no rebuild.
+
+**Not here yet:** Azaria's own talking (through «עיצוב» first), ElevenLabs as an outside provider (paid: the
 owner's word first), kolnoa's batch voice (`apps/kolnoa/kolnoa/voice.py`). Its place in the herd is the Dell
 (`apps/computers/herd.yaml`); an office that does not run it names one that does in `VOICE_URL`.

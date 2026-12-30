@@ -1,0 +1,9 @@
+{
+  "about": "«לקוח ענן הכנסת»: an app of its own, not a part of «חיפוש» and not «רשת ענן הכנסת» (the owner, msgs 9092 and 9102; DGO-4568). Not built yet, so it has its simulation only.",
+  "id": "knesset-client", "kind": "app", "order": 90, "icon": "landmark",
+  "name": { "he": "לקוח ענן הכנסת", "en": "Knesset Cloud client" },
+  "group": { "he": "העסק ברשת", "en": "Online business" },
+  "sections": [{ "id": "mocks", "name": { "he": "הדמיות", "en": "Simulations" } }],
+  "screens": [],
+  "files": [{ "id": "m-1", "section": "mocks", "name": "ענן הכנסת בלשכה, כאורח או עם חשבון", "path": "ci-artifacts/knesset-network-mock/client.html" }]
+}

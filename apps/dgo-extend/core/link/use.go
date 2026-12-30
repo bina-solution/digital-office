@@ -520,7 +520,16 @@ func (l *Links) judge() {
 type targetKey struct{}
 
 // App answers the app a tile opens — `<alias>.<office>`, the tile's id — or nil when no linked office gives it.
-func (l *Links) App(id string) http.Handler {
+//
+// Nothing asked here is signed: the page of such an app is the other office's own, handed on by whoever stands between,
+// so what it asks is their word and never this office's (Acts).
+func (l *Links) App(id string) http.Handler { return l.opened(id, false) }
+
+// Acts is App for a request this office's OWN screen made — the console's door /a/<alias>.<office>/api/, which answers
+// no other page (platform-base/console/core/plane.go): a change of the linked office's apps leaves signed (signed).
+func (l *Links) Acts(id string) http.Handler { return l.opened(id, true) }
+
+func (l *Links) opened(id string, ours bool) http.Handler {
 	l.mu.Lock()
 	t, ok := l.open[strings.ToLower(id)]
 	l.mu.Unlock()
@@ -528,8 +537,55 @@ func (l *Links) App(id string) http.Handler {
 		return nil
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		l.reach.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), targetKey{}, t)))
+		r = r.WithContext(context.WithValue(r.Context(), targetKey{}, t))
+		if !ours {
+			l.reach.ServeHTTP(w, r)
+			return
+		}
+		proof, ok := l.signed(t, r)
+		if !ok {
+			http.Error(w, "the request is too large for the control plane", http.StatusRequestEntityTooLarge)
+			return
+		}
+		l.reach.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), actKey{}, proof)))
 	})
+}
+
+// ActHeader carries the proof that this office asked for a change (Config.Sign). Not an `x-dgo-` name: those are what
+// a door says of the link, and every hop removes them; this one is the asking office's own word to the office asked,
+// carried unread by whoever stands between, and believed only by its signature.
+const ActHeader = "X-Herd-Act"
+
+// ControlPlane is the one app whose changes are signed: another office's app-management.
+const ControlPlane = "app-management"
+
+// maxAct bounds the body of a signed change: the control plane's own are a few fields of JSON.
+const maxAct = 1 << 20
+
+type actKey struct{}
+
+// signed is the proof for a change asked of a linked office's app-management — "" for a read, for any other app, and
+// where this office signs nothing. The body is read whole to be signed and put back; false: it is too large to be one.
+func (l *Links) signed(t target, r *http.Request) (string, bool) {
+	alias, to, _ := strings.Cut(t.id, ".")
+	if alias != ControlPlane || to == "" || l.c.Sign == nil || l.c.Office == nil ||
+		r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+		return "", true
+	}
+	var body []byte
+	if r.Body != nil {
+		var err error
+		body, err = io.ReadAll(io.LimitReader(r.Body, maxAct+1))
+		r.Body.Close()
+		if err != nil || len(body) > maxAct {
+			return "", false
+		}
+		r.Body, r.ContentLength, r.TransferEncoding = io.NopCloser(bytes.NewReader(body)), int64(len(body)), nil
+	}
+	if r.URL.RawQuery != "" { // the control plane's changes take no query: one with it is not vouched for
+		return "", true
+	}
+	return l.c.Sign(l.c.Office(t.via), to, r.Method, r.URL.Path, body), true
 }
 
 // ours are the cookies of THIS office's sign-in: a linked office never sees them, and never sets them.
@@ -561,6 +617,10 @@ func (l *Links) proxy() http.Handler {
 			pr.Out.Host = t.host
 			// who is asking is the pair's to say there; here it is said only where that office named the user
 			strip(pr.Out.Header)
+			pr.Out.Header.Del(ActHeader) // never a page's own claim
+			if proof, _ := pr.In.Context().Value(actKey{}).(string); proof != "" {
+				pr.Out.Header.Set(ActHeader, proof)
+			}
 			pr.SetXForwarded()
 			if t.user != "" {
 				pr.Out.Header.Set("X-authentik-username", t.user)

@@ -10,7 +10,7 @@ import path from "node:path";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { officeEnv } from "./office.mjs";
+import { officeEnv, until, up } from "./office.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(HERE, "..", "server.mjs");
@@ -85,14 +85,13 @@ async function adapter(mem, extra = {}, pre = null) {
   let err = "";
   child.stderr.on("data", (d) => { err += d; });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) { try { await fetch(`${base}/v1/health`); break; } catch { await sleep(50); } }
+  await up(base);
   const call = async (p, body) => {
     const r = await fetch(base + p, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined,
       headers: { authorization: `Bearer ${TOKEN}`, ...(body ? { "content-type": "application/json" } : {}) } });
     return { status: r.status, json: await r.json().catch(() => null) };
   };
   const calls = () => { try { return fs.readFileSync(path.join(root, "calls.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
-  const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(100); } return false; };
   return { call, calls, until, desk, log: () => err, stop: () => child.kill("SIGKILL") };
 }
 
@@ -138,7 +137,7 @@ test("once its while is over, a session left be for a restored window is asked a
   t.after(a.stop);
   await a.call(`/v1/sessions/local_w1/messages`, { text: "one" });
   await a.call(`/v1/sessions/local_w1/messages`, { text: "two" });
-  assert.ok(await a.until(() => a.calls().filter((c) => c.verb === "popout").length >= 2, 6000), a.log());
+  assert.ok(await a.until(() => a.calls().filter((c) => c.verb === "popout").length >= 2), a.log());
   const [p1, p2] = a.calls().filter((c) => c.verb === "popout");
   assert.ok(p2.t - p1.t >= 900, `not before its while: ${p2.t - p1.t} ms`);
 });
@@ -158,7 +157,7 @@ test("a window whose session has been idle its while is closed by its own «Clos
   await a.call(`/v1/sessions/local_w1/messages`, { text: "one" });
   await a.call(`/v1/sessions/local_w1/messages`, { text: "two" });
   assert.ok(await a.until(() => a.calls().some((c) => c.verb === "popout")), a.log());
-  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "unpop" && c.sid === "local_w1"), 6000), a.log());
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "unpop" && c.sid === "local_w1")), a.log());
   assert.equal((await a.call("/v1/health")).json.windows.open, 0);
 });
 

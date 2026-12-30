@@ -3,7 +3,7 @@
 The one place the DGO's CI is seen and, step by step, kept (DGO-3855; the owner's msg 6380: CI's scripts, lints and
 gates living outside an app is an escape from the rule that nothing lives outside one). Step 1 READS: what CI exists,
 where each piece runs, what each run cost, and how much of that time was spent on nothing. It runs no gate and asks
-GitHub for nothing. The plan, its research and the simulation: `ci-artifacts/dgo-3855/`; the CI plan it carries on is
+GitHub only to read. The plan, its research and the simulation: `ci-artifacts/dgo-3855/`; the CI plan it carries on is
 `apps/project-pln/plans/ci-wheel.yaml` (DGO-2582) — never a second plan.
 
 ## Verbs (the engine is `ci.py`; every verb takes `--json`)
@@ -12,8 +12,8 @@ GitHub for nothing. The plan, its research and the simulation: `ci-artifacts/dgo
   tools in scripts/ci, and the lines of CI outside an app against inside. ~25 s on a loaded HP.
 - `./dgo ci pull [--limit N]` — reads the Actions runs of every workflow, their jobs and steps, and every gates job's
   per-gate lines (`PASS <gate> (N s)`, `held:`) through the git app's listRuns / listRunJobs / jobLog into
-  `data/ci/`. The only writer there. Minutes the first time (one call per run), seconds after (finished runs and
-  their logs are read once).
+  `data/ci/`. The only writer there. Minutes the first time (one call per run), then under a minute: one page of
+  the whole repository when it reaches back to the last pull, each workflow by itself once a day or with `--whole`.
 - `./dgo ci runs [--days 7]` — per workflow: runs, verdicts (ok/red/cancelled/skipped), the runner's minutes, the
   wait in the queue p50/p90.
 - `./dgo ci gates [--days 7]` — per gate: ran/held/red, median and most seconds, all minutes, when it ran last, and
@@ -29,14 +29,19 @@ GitHub for nothing. The plan, its research and the simulation: `ci-artifacts/dgo
   runs it by itself when a heavy job is under its disk floor (lib.sh `disk_prune`).
 - `./dgo ci report` — writes `data/ci/report.json`, every answer above in one object, re-measured without asking
   GitHub (pull writes it too, at its end).
-  The hour's progress run (`scripts/progress.py --record`, :02) pulls it, where it was ever pulled by hand.
+- The app pulls BY ITSELF every ten minutes (`CI_PULL_S`), in its own container, on whatever computer of the herd it is
+  on (`feed.py`); a pull by hand writes the same files. No other clock pulls it.
 - In `waste`, `door` is our runner taken and standing until the machine is free (GitHub's step «Set up runner» =
   `apps/ci-runner/prejob.sh`), apart from set-up; `by_day` shows whether a fix of the line moved it.
 
 ## The screen (`/a/ci/`, admins)
-`server.py` + `static/index.html` in the stock python image, no build: it serves `report.json` (mounted read-only)
-and the page, and nothing else — no git, no checkout, no token. A number on the screen is only ever the engine's.
-No report yet = the screen says so (`./dgo ci pull` first). Off by default on a client office.
+`server.py` + `static/index.html`; the code is mounted, so a change of it needs a restart and no build (the image is
+Python with git and PyYAML). `/api/report` is the engine's `report.json`; `/api/now` asks GitHub which runs are
+unfinished, their jobs and the step each stands on, when somebody looks (one question in `CI_NOW_S`, 45 s). A number on
+the screen is only ever the engine's. Off by default on a client office; one with no git door asks once an hour.
+Of the checkout the container gets `.git` alone, read-only: `feed.tree()` writes HEAD's files under `/work/tree`, and the
+commits of runs this checkout never saw are fetched through the git app into `/work/objects`. Nothing untracked is there,
+and no key: where this office's git app holds no GitHub account, the linked office of `DGO_FOLLOW_VIA` asks.
 
 ## Read, never decided here
 Every list is read where it is held, never written a second time: gates from `scripts/refactor/run-gates.py`

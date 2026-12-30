@@ -14,7 +14,9 @@ if (process.env.DIES) process.exit(1);
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 const say = (text) => out({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
 require("readline").createInterface({ input: process.stdin }).on("line", (l) => {
-  const t = JSON.parse(l).message.content;
+  const c = JSON.parse(l).message.content;
+  if (Array.isArray(c)) { say(c[0].source.media_type + " " + c[0].source.data + " " + c[1].text.includes("hi")); return out({ type: "result", is_error: false, result: "x" }); }
+  const t = c;
   if (t.includes("mute")) return;
   if (t.includes("refuse")) return out({ type: "result", is_error: true, result: "Not logged in" });
   out({ type: "system", subtype: "init" });
@@ -45,6 +47,18 @@ test("the standing process answers, streamed, and the next one is started for th
     await o.ask({ ...Q, model: "claude-sonnet-5-6" }, () => {});
     await until(() => starts().includes("claude-sonnet-5-6"));
     assert.equal(starts().filter((m) => m === "claude-opus-5-6").length, 2, "a read starts nothing while one stands");
+  } finally { o.stop(); }
+});
+
+test("a picture goes in beside the words, and only a picture", async () => {
+  const { o } = setup();
+  try {
+    const said = [];
+    await o.ask({ ...Q, image: { type: "image/jpeg", data: "QUJD" } }, (t) => said.push(t));
+    assert.deepEqual(said, ["image/jpeg QUJD true"]);
+    for (const image of [{ type: "text/html", data: "QUJD" }, { type: "image/png" }, { type: "image/png", data: "" }]) {
+      assert.throws(() => o.ask({ ...Q, image }, () => {}), { code: "image" });
+    }
   } finally { o.stop(); }
 });
 

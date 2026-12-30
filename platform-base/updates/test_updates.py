@@ -267,6 +267,31 @@ class Check(Base):
         st2 = U.status()
         self.assertEqual((st2["offered"], st2["behind"]), ("v0.2.2", ["v0.2.0", "v0.2.2"]))
 
+    def test_a_release_the_follower_fetched_is_not_fetched_again(self):
+        """follow.sh keeps the release tags under refs/follow/tags; a check reads them there (DGO-3844)."""
+        d = self.office("followed", at="v0.1.0")
+        write(self.pub, "apps/mail/v022.py", "new\n")
+        v22 = commit(self.pub, "DGO v0.2.2")
+        sh(self.pub, "tag", "v0.2.2")
+        sh(self.pub, "push", "-q", str(self.bare), "main", "v0.2.2")
+        sh(d, "fetch", "-q", "--no-tags", str(self.bare), "+refs/tags/v*:refs/follow/tags/v*")
+        st = U.check()
+        self.assertEqual((st["error"], st["newest"], st["fetched"]), (None, "v0.2.2", None))
+        # named under the app's own namespace with no fetch: the follower may prune its tag, the release stays known
+        self.assertEqual(sh(d, "rev-parse", f"{U.NS}v0.2.2"), v22)
+        sh(d, "update-ref", "-d", "refs/follow/tags/v0.2.2")
+        self.assertEqual(U.releases()["v0.2.2"], v22)
+        # the follower's tag of that name on ANOTHER object is not the release: the public one is fetched
+        sh(d, "update-ref", "-d", f"{U.NS}v0.2.2")
+        sh(d, "update-ref", "refs/follow/tags/v0.2.2", sh(d, "rev-parse", "HEAD"))
+        self.assertEqual(U.check()["fetched"], "v0.2.2")
+        self.assertEqual(U.releases()["v0.2.2"], v22)
+        # and an installed release known only by the follower's tag is still told
+        sh(d, "update-ref", "-d", f"{U.NS}v0.2.2")
+        sh(d, "update-ref", "refs/follow/tags/v0.2.2", v22)
+        sh(d, "checkout", "-q", v22)
+        self.assertEqual(U.installed()["version"], "v0.2.2")
+
     def test_a_failed_check_keeps_the_last_good_answer(self):
         d = self.office("keep", at="v0.1.0")
         good = U.check()
@@ -354,7 +379,8 @@ class Changes(Base):
         U.check()
         h = U.history()
         self.assertEqual([r["version"] for r in h["releases"]], ["v0.3.0-rc.1", "v0.2.0", "v0.1.0"])
-        self.assertEqual(h["installs"], [])
+        self.assertEqual([(r["version"], r["from"], r["part"]) for r in h["installs"]], [("v0.2.0", None, False)],
+                         "the first line is what ran when the record began")
 
 
 class Choose(Base):
@@ -379,7 +405,7 @@ class Choose(Base):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(U.main(["choice", "--json"]), 0)
-        self.assertEqual(json.loads(out.getvalue()), {"choice": rec})
+        self.assertEqual(json.loads(out.getvalue()), {"auto": None, "choice": rec})
 
     def test_chosen_names_apps_the_version_changes_in_its_order(self):
         self.client()
@@ -466,19 +492,20 @@ class Choose(Base):
         data = self.tmp / "hook-data"
         env = dict(os.environ, DGO_UPDATES_DATA=str(data))
         p = subprocess.run([str(hook), "--json"], capture_output=True, text=True, env=env, timeout=120)
-        self.assertEqual((p.returncode, json.loads(p.stdout)), (0, {"choice": {}}))
+        self.assertEqual((p.returncode, json.loads(p.stdout)), (0, {"auto": None, "choice": {}}))
         data.mkdir(parents=True)
         rec = {"version": "0.2.0", "choice": "later", "apps": [], "at": 1797500000.5, "by": "t"}
         (data / "choice.json").write_text(json.dumps(rec), encoding="utf-8")
+        (data / "settings.json").write_text('{"auto": true}', encoding="utf-8")
         p = subprocess.run([str(hook), "--json"], capture_output=True, text=True, env=env, timeout=120)
-        self.assertEqual((p.returncode, json.loads(p.stdout)), (0, {"choice": rec}))
+        self.assertEqual((p.returncode, json.loads(p.stdout)), (0, {"auto": True, "choice": rec}))
 
     def test_none_recorded_and_a_broken_record_are_no_choice(self):
         d = self.client()
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(U.main(["choice", "--json"]), 0)
-        self.assertEqual(json.loads(out.getvalue()), {"choice": {}})
+        self.assertEqual(json.loads(out.getvalue()), {"auto": None, "choice": {}})
         (d / "data" / "updates").mkdir(parents=True, exist_ok=True)
         (d / "data" / "updates" / "choice.json").write_text("{not json", encoding="utf-8")
         self.assertEqual(U.read_choice(), {})
@@ -488,7 +515,7 @@ class Facts(Base):
     """Step 3: the check's answer as facts.json — what the door serves and decides a choice on with no git."""
     client, release = Choose.client, Choose.release
 
-    def test_a_check_writes_the_facts_the_card_shows_in_release_json_shape(self):
+    def test_a_check_writes_the_facts_the_screen_shows_in_release_json_shape(self):
         d = self.client()
         f = json.loads((d / "data" / "updates" / "facts.json").read_text(encoding="utf-8"))
         self.assertEqual(oct((d / "data" / "updates" / "facts.json").stat().st_mode & 0o777), "0o644")
@@ -560,6 +587,107 @@ class Facts(Base):
         finally:
             U.git = saved
         self.assertEqual(U.read_choice()["choice"], "later", "the last recorded choice stands after the refusals")
+
+
+class Settings(Base):
+    """«הגדרות» (DGO-4559): what a person set in the app, and what another app hands over."""
+
+    def test_defaults_then_what_was_set_and_a_broken_file_is_the_defaults(self):
+        self.office("s")
+        self.assertEqual(U.prefs(), {"auto": None, "tell": True, "channel": ""})
+        self.assertEqual(U.settings()["channel"], "stable")
+        self.assertEqual(U.set_prefs({"auto": True}, "ed"), {"auto": True, "tell": True, "channel": ""})
+        U.set_prefs({"tell": False, "channel": "preview"}, "ed")
+        self.assertEqual(U.prefs(), {"auto": True, "tell": False, "channel": "preview"})
+        self.assertEqual(U.settings()["channel"], "preview", "the channel chosen here is over .env's")
+        for text in ("{not json", "[1]", '{"auto": "yes", "tell": 0, "channel": "nightly"}'):
+            (U.DATA / "settings.json").write_text(text, encoding="utf-8")
+            self.assertEqual(U.prefs(), U.PREFS, text)
+
+    def test_what_is_no_setting_is_refused_and_nothing_written(self):
+        self.office("s")
+        for bad in ({}, [], {"colour": True}, {"auto": "on"}, {"tell": 1}, {"channel": "nightly"}, {"auto": True, "x": 1}):
+            with self.assertRaises(ValueError, msg=bad):
+                U.set_prefs(bad)
+        self.assertFalse((U.DATA / "settings.json").exists())
+
+    def test_a_value_handed_over_never_undoes_a_persons_choice(self):
+        self.office("s")
+        self.assertEqual(U.set_prefs({"auto": True}, "azaria-group", adopt=True)["auto"], True)
+        U.set_prefs({"auto": False}, "ed")
+        self.assertEqual(U.set_prefs({"auto": True}, "azaria-group", adopt=True)["auto"], False)
+
+    def test_the_command_sets_and_says(self):
+        self.office("s")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(U.main(["settings"]), 0)
+            self.assertEqual(U.main(["settings", "auto=on", "channel=preview"]), 0)
+            self.assertEqual(U.main(["settings", "auto=maybe"]), 4)
+        said = out.getvalue().splitlines()
+        self.assertIn("auto not set", said[0])
+        self.assertIn("auto on", said[1])
+        self.assertIn("channel preview", said[1])
+        self.assertIn("not set: auto is on or off", said[2])
+
+
+class Offer(Base):
+    """What the group is told (offer(), DGO-4559), and the facts it and the screen read beside the manifest."""
+    client, release = Choose.client, Choose.release
+
+    def test_a_version_waits_with_what_it_changes_and_the_choice_about_it_alone(self):
+        self.client()
+        f = U.read_facts()
+        o = U.offer(f, {})
+        self.assertEqual((o["state"], o["version"], o["running"], o["choice"]), ("waiting", "0.2.0", "0.1.0", None))
+        self.assertEqual([a["id"] for a in o["list"]["apps"]], ["drive", "mail"])
+        self.assertEqual(U.offer(f, U.choose("v0.2.0", "later", by="ed"))["choice"]["choice"], "later")
+        self.assertIsNone(U.offer(f, {"version": "0.1.9", "choice": "all"})["choice"], "a choice for another version")
+        self.assertIsNone(U.offer(f, {"version": "0.2.0", "choice": "soon"})["choice"])
+
+    def test_the_states(self):
+        self.client()
+        f = U.read_facts()
+        for change, state in (({}, "waiting"), ({"release": "v0.1.1"}, "patch"), ({"running": "v0.2.0"}, "current"),
+                              ({"running": None}, "unknown"), ({"follow": "dgo-stable"}, "line"), ({"release": None}, "none"),
+                              ({"release": None, "error": "did not answer"}, "unread"), ({"unread": "git"}, "unread"),
+                              ({"checked_at": "2026-01-01T00:00:00Z"}, "unread"), ({"checked_at": "2099-01-01T00:00:00Z"}, "unread"),
+                              ({"checked_at": None}, "unread"), ({"schema": "x"}, "unread")):
+            self.assertEqual(U.offer({**f, **change})["state"], state, change)
+        self.assertEqual(U.offer({})["state"], "unread")
+
+    def test_every_version_that_came_to_run_here_is_one_line(self):
+        d = self.client()
+        U.check()
+        sh(d, "checkout", "-q", "--detach", "v0.2.0")
+        U.check()
+        U.check()
+        rows = U.read_facts()["installs"]
+        self.assertEqual([(r["version"], r["from"]) for r in rows], [("v0.1.0", None), ("v0.2.0", "v0.1.0")])
+        with open(U.DATA / "history.jsonl", "a", encoding="utf-8") as f:
+            f.write('{"version": "v0.3')                      # a power cut: that line alone is lost
+        self.assertEqual(len(U.installs()), 2)
+
+    def test_a_line_dgo_is_told_what_the_version_brought(self):
+        d = self.office("ln", at="v0.2.0")
+        with open(d / ".env", "a", encoding="utf-8") as f:
+            f.write("DGO_FOLLOW=dgo-stable\n")
+        U.check()
+        f = U.read_facts()
+        self.assertEqual([a["id"] for a in f["brings"]["apps"]], ["drive", "mail"], "against the version before it")
+        o = U.offer(f)
+        self.assertEqual((o["state"], [a["id"] for a in o["list"]["apps"]]), ("line", ["drive", "mail"]))
+
+    def test_a_hold_and_a_take_that_failed_are_in_the_facts(self):
+        d = self.client()
+        with open(d / ".env", "a", encoding="utf-8") as f:
+            f.write("DGO_FOLLOW_HOLD=till Sunday\n")
+        (d / "data" / "follow").mkdir(parents=True)
+        (d / "data" / "follow" / "state").write_text(
+            f"FAILED_TARGET={sh(d, 'rev-parse', 'v0.2.0^{commit}')}\nFAILED_AT=2026-12-28 10:00:00 UTC\n", encoding="utf-8")
+        U.check()
+        o = U.offer(U.read_facts())
+        self.assertEqual((o["hold"], o["failed"]), ("till Sunday", {"version": "v0.2.0", "at": "2026-12-28T10:00:00Z"}))
 
 
 if __name__ == "__main__":

@@ -31,6 +31,9 @@
 # A HOLD is declared beside it: DGO_FOLLOW_HOLD=<the reason, in words>[ until <UTC ISO time>] (DGO-2126). While it
 # holds, a cycle heals and takes nothing; `status` names it (hold()).
 #
+# THE OFFICE'S OWN COMMITS leave with a take. DGO_FOLLOW_DELIVER_H=<whole hours> declares that they also leave without
+# one, at most once in that many hours, when there is nothing to take (deliver_own, DGO-4146). Empty: only said.
+#
 # ONE CYCLE (the timer's, every 30 minutes) makes at most ONE change, and every change is a TAKE:
 #   1. One at a time (flock, held by flock(1) itself so nothing the cycle starts inherits it); never beside another
 #      heavy job (the dgo heavy slot), or while an app says it is in use (its own hooks/busy: Meet, a call in
@@ -131,7 +134,7 @@ case "${LINE_WAIT_MIN}" in ''|*[!0-9]*|0*|??????*) [ -z "${LINE_WAIT_MIN}" ] || 
 SRC=origin                              # where a cycle fetches and pushes: origin, or the URL resolve_src() makes
 VIA_USED=""                             # …and the office of DGO_FOLLOW_VIA whose git app answered this cycle
 HERE_PATH=""                            # …and, when that was «here», its path: the push asks here_url again (DGO-3131)
-UPDATES_DUE=""                          # 1 once a client cycle's fetch answered: `finish` runs the Updates check (DGO-3844)
+UPDATES_DUE=""                          # 1 once a cycle's fetch answered: `finish` runs the Updates check (DGO-3844)
 VIA_WHY=""                              # …or, when none did, what each one said
 NO_BRANCH=""                            # push_branch: origin answered that it has no DGO_BRANCH — nothing pushed (DGO-3540)
 OFFICE="$(read_env DGO_OFFICE_ID)"; OFFICE="${OFFICE:-${DN}}"
@@ -230,13 +233,18 @@ post_notice() {   # level title body [id] — the office's one row (follow:<offi
   cid="$("${REPO_ROOT}/scripts/dc" ps -q notifications 2>/dev/null | head -1)"
   [ -n "${cid}" ] || { say "the notice centre is not running here — not told: $2"; return 1; }
   python3 -c 'import json, sys
+here = sys.argv.pop()
 sid = "follow:" + (sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] else sys.argv[1])
 n = {"source": "follow", "source_id": sid, "level": sys.argv[2],
-     "title": sys.argv[3][:200], "body": sys.argv[4][:2000], "meta": {"office": sys.argv[1]}}
+     "title": sys.argv[3][:200], "body": sys.argv[4], "meta": {"office": sys.argv[1]}}
 for i, k, cut in ((6, "title_en", 200), (7, "body_en", 2000)):   # the English twin (DGO-3313)
     if len(sys.argv) > i and sys.argv[i]:
         n[k] = sys.argv[i][:cut]
-print(json.dumps(n, ensure_ascii=False))' "${OFFICE}" "$@" \
+try:   # the Hebrew of the body (DGO-4762); without the file the notice goes out as it always did
+    sys.path.insert(0, here); import follow_he; n = follow_he.notice(n)
+except Exception: pass
+n.update({k: n[k][:2000] for k in ("body", "body_en") if k in n})   # cut last: a cut sentence has no Hebrew
+print(json.dumps(n, ensure_ascii=False))' "${OFFICE}" "$@" "$(npath "${REPO_ROOT}/scripts")" \
     | docker exec -i "${cid}" python3 -c 'import sys, urllib.request
 r = urllib.request.Request("http://127.0.0.1:8977/api/notifications", data=sys.stdin.buffer.read(),
                            method="POST", headers={"Content-Type": "application/json"})
@@ -479,6 +487,31 @@ push_branch() {   # sha → DGO_BRANCH where this cycle fetched from (never forc
   git update-ref "refs/remotes/origin/${BRANCH}" "$1"
 }
 
+deliver_own() {   # the office's own commits to origin's DGO_BRANCH, at most once in DGO_FOLLOW_DELIVER_H hours (DGO-4146)
+  # A take was the only thing that pushed: while the line stood, nothing left the office — and the line itself waits for
+  # the office's commits (hp-dgo, 2026-12-28…30: over 300 of them, and no CI run on any). An office that declares the
+  # hours delivers by itself; without them, or with no whole number above 0, a cycle only says what origin lacks. Hours
+  # and not every cycle, because each push asks the machine's one runner for a go-test. A hold ends the cycle before
+  # this; push_branch never forces, and pushes nothing for an office that follows its own branch or has none on origin.
+  # The commit is read once: what a session adds while it is being pushed waits for the next time. Sets `delivered`.
+  local h tip now last
+  h="$(read_env_value DGO_FOLLOW_DELIVER_H)"
+  case "${h}" in '' | *[!0-9]* | ????*) return 0 ;; esac
+  h=$(( 10#${h} )); [ "${h}" -gt 0 ] || return 0
+  tip="$(git rev-parse -q --verify "refs/heads/${BRANCH}")" || return 0
+  git rev-parse -q --verify "refs/remotes/origin/${BRANCH}" >/dev/null || return 0
+  [ "$(git rev-list --count "origin/${BRANCH}..${tip}" 2>/dev/null || echo 0)" -gt 0 ] || return 0
+  now="$(date +%s)"; last="$(st_get DELIVERED_AT)"; case "${last}" in *[!0-9]*) last="" ;; esac
+  [ -z "${last}" ] || [ "${last}" -gt "${now}" ] || [ $(( now - last )) -ge $(( h * 3600 )) ] || return 0
+  if push_branch "${tip}"; then
+    if [ "$(git rev-parse -q --verify "refs/remotes/origin/${BRANCH}")" = "${tip}" ]; then
+      st_set DELIVERED_AT "${now}"; delivered="; the office's own commits delivered, to $(short "${tip}")"
+    fi
+  else
+    delivered="; the push of the office's own commits was refused — the next cycle tries again"
+  fi
+}
+
 # ── the gates ─────────────────────────────────────────────────────────────────────────────────────
 app_runs() {   # → a git app's /listRuns JSON for DGO_FOLLOW, when this cycle's source IS one; fails otherwise
   # The source is SRC — origin, or the office of DGO_FOLLOW_VIA it fetches through (the Dell reads the HP's app) — as
@@ -681,6 +714,48 @@ settle() {   # the services, once none is still starting (or SETTLE ran out); fa
 model_services() {   # the services the compiled model now declares (after `dgo run` compiled it); fails when unreadable
   if [ -n "${DGO_FOLLOW_MODEL_CMD:-}" ]; then "${DGO_FOLLOW_MODEL_CMD}"; return; fi
   "${REPO_ROOT}/scripts/dc" config --services 2>/dev/null
+}
+names_gone() {   # <prev> <merged> <the apps declared on> → 0, naming each app that uses what this take removed
+  # An office's own app mounted `bina_ds_home`, which v0.4.6 calls azaria_home: the merge met no conflict, every compose
+  # call of the take failed, and the office was back 50 minutes later (Examplen, 2026-12-28, DGO-4626). So a volume, network,
+  # config, secret or service that some app's compose declared at <prev> and none declares at <merged>, while an app that
+  # is on still uses it. Read from the two commits alone: nothing is compiled or written, and any other fault is the
+  # run's to meet. A file that cannot be read is no answer (1), as a python with no yaml.
+  python3 - "$@" "$(npath "${REPO_ROOT}")" <<'PY' 2>/dev/null
+import re, subprocess, sys
+import yaml
+KINDS = ("volumes", "networks", "configs", "secrets", "services")
+class Compose(getattr(yaml, "CSafeLoader", yaml.SafeLoader)): pass    # libyaml's: 2 s for the 101 files, not 150
+Compose.add_multi_constructor("!", lambda loader, tag, node: None)      # compose's own !reset and !override
+def git(*a, **k): return subprocess.run(["git", *a], capture_output=True, check=True, cwd=sys.argv[4], **k).stdout
+def composes(rev):
+    rows = [r.split("\t", 1) for r in git("ls-tree", "-r", "-z", rev, "apps", "platform-base").decode("utf-8").split("\0") if r]
+    ids = {p.split("/")[1]: head.split()[2] for head, p in rows
+           if re.fullmatch(r"(apps|platform-base)/[^/]+/docker-compose\.yml", p)}
+    raw, at, out = git("cat-file", "--batch", input="".join(i + "\n" for i in ids.values()).encode()), 0, {}
+    for app in ids:                                                     # «<id> blob <size>\n<the file>\n», in the order asked
+        end = raw.index(b"\n", at); size = int(raw[at:end].split()[2])
+        out[app] = yaml.load(raw[end + 1:end + 1 + size].decode("utf-8"), Compose) or {}
+        at = end + size + 2
+    return out
+def declared(files): return {(k, n) for doc in files.values() for k in KINDS for n in doc.get(k) or {}}
+def uses(service):
+    for m in service.get("volumes") or []:
+        if isinstance(m, dict): yield "volumes", m.get("source")
+        elif ":" in str(m): yield "volumes", str(m).split(":")[0]       # a host's path is a name no app ever declared
+    for n in service.get("networks") or []: yield "networks", n
+    for k in ("configs", "secrets"):
+        for c in service.get(k) or []: yield k, c.get("source") if isinstance(c, dict) else c
+    needs = service.get("depends_on") or []
+    for n in needs:
+        if not (isinstance(needs, dict) and (needs[n] or {}).get("required") is False): yield "services", n
+after, on = composes(sys.argv[2]), set(sys.argv[3].split())
+gone = declared(composes(sys.argv[1])) - declared(after)
+said = sorted({f"{app} uses the {k[:-1]} {n}" for app, doc in after.items() if app in on
+               for s in (doc.get("services") or {}).values() for k, n in uses(s or {}) if (k, n) in gone})
+print(", ".join(said))
+sys.exit(0 if said else 1)
+PY
 }
 retired() {   # service — did THIS take retire it on purpose? (TAKE_PREV/TAKE_MERGED/TAKE_APPS_MOVED, set by take)
   # Only when the take's own diff removes its key from a compose file, or the office's own branch changed which apps it
@@ -975,6 +1050,20 @@ service_host() {   # the host name inside a service's running container: it need
         --filter "label=com.docker.compose.service=$1" 2>/dev/null | head -1)"
   [ -z "${id}" ] || docker inspect -f '{{.Config.Hostname}}' "${id}" 2>/dev/null
 }
+declared_images() {   # <service><tab><the image the office declares for it>, a line each: one read of the model, which is slow
+  [ -z "${DGO_FOLLOW_GONE_CMD:-}" ] || return 0
+  local cap=""; command -v timeout >/dev/null 2>&1 && cap="timeout -k 5 300"   # over 230 s at load 97; none in time: they wait
+  ${cap} "${REPO_ROOT}/scripts/dc" config --format json 2>/dev/null | python3 -c 'import json, sys
+for name, s in json.load(sys.stdin)["services"].items(): print(name, s.get("image", ""), sep="\t")' 2>/dev/null
+}
+image_gone() {   # <service> <declared_images> — is its image not on the engine? `up` then pulls or builds it, though nobody asked a
+  # build (claude-code on the HP, 2026-12-28 14:40Z: pull refused, 40 minutes of build). Unreadable is gone: it waits.
+  if [ -n "${DGO_FOLLOW_GONE_CMD:-}" ]; then "${DGO_FOLLOW_GONE_CMD}" "$1"; return; fi
+  local image
+  image="$(awk -F'\t' -v s="$1" '$1 == s { print $2; exit }' <<<"$2")"
+  [ -n "${image}" ] || return 0
+  ! docker image inspect "${image}" >/dev/null 2>&1
+}
 held_retry() {   # what an `up` held because its app was at work (data/.held/<service>, lib.sh when_idle_held): brought up
   # again each cycle. dcx asks the app again and holds it once more while it is busy. When it is idle: the build the held
   # command had asked (the note says so), the app's backup, the recreate, then the sessions it cut are resumed (its
@@ -1009,10 +1098,11 @@ held_retry() {   # what an `up` held because its app was at work (data/.held/<se
   go_s=$(( 10#${go_s} ))   # base 10: a padded «08» would be octal to bash, refused, and the cycle stopped
   span="$(( go_s / 60 )) min"; [ $(( go_s % 3600 )) -ne 0 ] || span="$(( go_s / 3600 )) h"
   if [ -n "${beside}" ]; then   # an app goes whole or not at all, so what is true of one of its held services is the app's:
+    local images; images="$(declared_images)"
     for s in ${list}; do
       a="$(cut -f2 "${d}/${s}" 2>/dev/null)"; a="${a:-${s}}"
-      # one that asks a build keeps the app for a free slot
-      [ "$(cut -f4 "${d}/${s}" 2>/dev/null)" != build ] || builds="${builds}${a} "
+      # one that asks a build, or will get one because its image is gone, keeps the app for a free slot
+      if [ "$(cut -f4 "${d}/${s}" 2>/dev/null)" = build ] || image_gone "${s}" "${images}"; then builds="${builds}${a} "; fi
       # a gate run INSIDE it is cut by its recreate, and an hour of it is lost: it gets one bound more
       case "${beside}" in *" on ${s} |"* | *" on $(service_host "${s}") |"*) inside="${inside}${a} " ;; esac
     done
@@ -1235,10 +1325,15 @@ print("OTHERS", " ".join(sorted(s for s in builds if s not in pulled)))'
 }
 images_build() {   # the services that were not pulled, built as compose builds them
   if [ -n "${DGO_FOLLOW_BUILD_CMD:-}" ]; then "${DGO_FOLLOW_BUILD_CMD}" "$@"; return; fi
+  # one at a time where the machine has no room for a bake, the disk read before each and the replaced one kept (lib.sh
+  # build_in_turn): the pulls came first and took room of their own (DGO-4655). The named alone: what one of them depends
+  # on may be an image pulled a moment ago
+  local why; why="$(build_turn_why)"
+  if [ -n "${why}" ]; then ( cd "${REPO_ROOT}" && export BUILD_TURN_NAMED=1 && build_in_turn "${why}" "$@" ); return; fi
   ( cd "${REPO_ROOT}" && dcx build "$@" )
 }
 images_pull() {   # $1 the target → 0: its images pulled and the rest built, so the take runs with DGO_PREBUILT; 1: as today
-  local tgt="$1" lines port tag id digest name pulled="" others t0 cfg choice pulls whys w
+  local tgt="$1" lines port tag id digest name pulled="" others t0 cfg choice pulls whys w was held=""
   [ "$(read_env DGO_FOLLOW_IMAGES)" = 1 ] || return 1
   t0="$(date +%s)"
   if ! "${IMAGES_ENGINE}" ps -q --filter "name=^image-store-${DN}\$" --filter status=running 2>/dev/null | grep -q .; then
@@ -1275,8 +1370,10 @@ for i, e in sorted((d.get("images") or {}).items()):
   while read -r id digest name; do
     [ -n "${id}" ] || continue
     # through the mirror on this machine's loopback: the engine fetches only the layers it lacks, the mirror only the
-    # blobs IT lacks, over the link
+    # blobs IT lacks, over the link. The image it replaces keeps a name until the office is judged (build_turn_hold)
+    was="$("${IMAGES_ENGINE}" image inspect -f '{{.Id}}' "${name}:${tag}" 2>/dev/null </dev/null)" || was=""
     if ! "${IMAGES_ENGINE}" pull -q "127.0.0.1:${port}/${id}@${digest}" >/dev/null 2>&1 \
+       || ! { [ -z "${was}" ] || build_turn_hold "${was}" "${name}:${tag}"; } \
        || ! "${IMAGES_ENGINE}" tag "127.0.0.1:${port}/${id}@${digest}" "${name}:${tag}" >/dev/null 2>&1; then
       say "images: ${id} (${digest:0:19}…) could not be pulled through the mirror — the take builds"; return 1
     fi
@@ -1947,12 +2044,14 @@ status() {
       else
         say "$(short "${ft}") left the office unhealthy ($(st_get FAILED_AT)) — tried again once, ${DGO_FOLLOW_RETRY_H:-6} h after that"
       fi
+    elif [ "$(st_get FAILED_KIND)" = names ] && [ "${fh}" = "$(git rev-parse HEAD)" ]; then
+      say "$(short "${ft}") removes a name an app here uses (refused $(st_get FAILED_AT)), and $(git rev-parse --abbrev-ref HEAD) has not moved since: a session must mend the app on it, then the next cycle tries again"
     elif [ -n "${fh}" ] && [ "${fh}" = "$(git rev-parse HEAD)" ]; then
       say "$(short "${ft}") conflicts with $(git rev-parse --abbrev-ref HEAD) (refused $(st_get FAILED_AT)), which has not moved since: a session must merge it by hand — a newer one conflicts again while the branch keeps its side (DGO-4109)"
     elif [ -z "${fh}" ]; then
       say "not taken again until a newer one is green: $(short "${ft}") was refused ($(st_get FAILED_AT))"
     else
-      say "$(short "$(st_get FAILED_TARGET)") was refused ($(st_get FAILED_AT)) on a conflict, and $(git rev-parse --abbrev-ref HEAD) has moved since ($(short "${fh}") → $(short HEAD)) — the next cycle tries it again"
+      say "$(short "$(st_get FAILED_TARGET)") was refused ($(st_get FAILED_AT)) $([ "$(st_get FAILED_KIND)" = names ] && echo "over a name an app here uses" || echo "on a conflict"), and $(git rev-parse --abbrev-ref HEAD) has moved since ($(short "${fh}") → $(short HEAD)) — the next cycle tries it again"
     fi
   fi
 }
@@ -2073,8 +2172,8 @@ rollback() {   # prev merged target why — back to the commit before the take, 
   # a RELEASE that failed is said in the group too, once (release_gate named it): the owner chose it there
   if [ -n "${REL_VER}" ]; then
     local was; was="$(version_at "${prev}")"; was="${was:-$(short "${prev}")}"
-    group_say "העדכון ל-${REL_VER} נכשל, והלשכה חזרה ל-${was}: ${why}. הוא ינוסה שוב פעם אחת בעוד ${DGO_FOLLOW_RETRY_H:-6} שעות, ואחר כך מחכה לגרסה חדשה יותר או לבחירה אחרת ב«עזריה בקבוצה › עדכונים»." \
-      "The update to ${REL_VER} failed, and this DGO is back on ${was}: ${why}. It is tried once more in ${DGO_FOLLOW_RETRY_H:-6} hours, then it waits for a newer version or another choice in «Azaria chat › Updates»."
+    group_say "העדכון ל-${REL_VER} נכשל, והלשכה חזרה ל-${was}: ${why}. הוא ינוסה שוב פעם אחת בעוד ${DGO_FOLLOW_RETRY_H:-6} שעות, ואחר כך מחכה לגרסה חדשה יותר או לבחירה אחרת ביישום «עדכונים»." \
+      "The update to ${REL_VER} failed, and this DGO is back on ${was}: ${why}. It is tried once more in ${DGO_FOLLOW_RETRY_H:-6} hours, then it waits for a newer version or another choice in the app «Updates»."
   fi
   # the copy this take took is the one nobody can re-create: the retention keeps it BROKEN_DAYS, not RETENTION_DAYS
   # (DGO-3006 — `mark` writes it into the copy's own manifest, and a failure here costs that window and nothing else)
@@ -2389,12 +2488,12 @@ refuse_predicted() {   # target what — the predicted take refused, the checkou
 # that follows itself), two of the owner's words meet (lane-1's decision on DGO-3510, 2026-12-17 13:55Z): «כל לשכה
 # לוקחת תיקון בעצמה» (msg 4823) and «בקבלת גרסה חדשה … יציע לעדכן הכל או מה שרוצים בעזריה בקבוצה › עדכונים» (msg 4989).
 # So a PATCH inside the office's version (0.4.0 → 0.4.1) is taken as every release was. A new MINOR (0.4 → 0.5, or a
-# major) waits for the choice the card «גרסה חדשה» records (apps/azaria-group/server/release.py: release-choice.json in
-# the app's own store — a volume on an office whose data has not moved, so it is ASKED of the app, as its `say` hook
-# asks it, never read from data/): «all» takes the tag as any take does; «chosen» takes the core and the chosen apps
-# only (release_build); «later», or no choice yet, stays. An office that switched «לעדכן בלי לשאול» on (release.auto)
-# takes a minor by itself; one with no azaria-group has nobody to ask, and takes as before. The line (dgo-stable)
-# never comes here. The design, written before it was built: DGO-3540, 2026-12-18.
+# major) waits for the choice recorded in the app «עדכונים» (platform-base/updates: data/updates/choice.json — the one
+# app of every update since DGO-4559, asked through its own hook, `choice --json`): «all» takes the tag as any take
+# does; «chosen» takes the core and the chosen apps only (release_build); «later», or no choice yet, stays. An office
+# that switched «לעדכן בלי לשאול» on there takes a minor by itself; one with no azaria-group, where nobody set that
+# switch, has nobody to offer it to, and takes as before. The line (dgo-stable) never comes here. The design, written
+# before it was built: DGO-3540, 2026-12-18.
 REL_HOW="" REL_VER="" REL_APPS="" REL_AT="" REL_WHY="" REL_FINAL=""
 declare -a REL_STAGES=() TAKE_STAGES=()
 on_release() { [ "${FOLLOW}" = main ]; }   # the public release's branch (.env.ex), as green_shas reads it
@@ -2424,34 +2523,25 @@ chosen_here() {   # → «vX.Y.Z app…»: the release this office took IN PART 
   printf '%s %s\n' "${v}" "${apps}"
 }
 app_on() { checkout_apps 2>/dev/null | grep -qxF -- "$1"; }   # the checkout declares this app on
-group_on() { app_on azaria-group; }                             # …the app whose card asks the owner
-group_choice() {   # → five lines: release.auto (1|0), the choice's version, its kind, its time (epoch), its apps; fails unread
-  local out
-  if [ -n "${DGO_FOLLOW_GROUP_CMD:-}" ]; then out="$("${DGO_FOLLOW_GROUP_CMD}")" || return 1
-  else
-    # the app's own reader of its settings, in its own container (apps/azaria-group/hooks/say does the same)
-    out="$(cd "${REPO_ROOT}" && dcx exec -T azaria-group python -c 'import json, sys
-sys.path.insert(0, "/app/server")
-import server
-try:
-    with open("/data/release-choice.json", encoding="utf-8") as f:
-        choice = json.load(f)
-except FileNotFoundError:
-    choice = {}
-print(json.dumps({"auto": bool((server.load_settings().get("release") or {}).get("auto")), "choice": choice}))' \
-      </dev/null 2>/dev/null)" || return 1
-  fi
-  choice_lines "${out}"
-}
-updates_choice() {   # → the same five lines from the Updates app's one choice (`dgo updates choice --json`, DGO-3844),
-  # its first line always 0 (its answer has no «auto»: release.auto is still the card's); fails when Updates gives none
+group_on() { app_on azaria-group; }                             # …the app that offers a version to the owner
+has_updates() { [ -n "${DGO_FOLLOW_UPDATES_CMD:-}" ] || [ -e "${REPO_ROOT}/platform-base/updates/hooks/choice" ]; }
+updates_choice() {   # → five lines: «לעדכן בלי לשאול» (1 · 0 · - where nobody set it), the choice's version, its kind, its
+  # time (epoch), its apps (`dgo updates choice --json`, DGO-3844, DGO-4559); fails when Updates gives no answer
   local out
   out="$("${DGO_FOLLOW_UPDATES_CMD:-${REPO_ROOT}/platform-base/updates/hooks/choice}" --json </dev/null 2>/dev/null)" || return 1
   choice_lines "${out}"
 }
+group_auto() {   # 0 when azaria-group itself still holds «לעדכן בלי לשאול» on (settings.json's release.auto): one from before
+  # DGO-4559, left as it was when this office took a version in part without it, never handed the switch to Updates
+  if [ -n "${DGO_FOLLOW_GROUP_CMD:-}" ]; then "${DGO_FOLLOW_GROUP_CMD}" >/dev/null 2>&1; return; fi
+  ( cd "${REPO_ROOT}" && dcx exec -T azaria-group python -c 'import json, sys
+with open("/data/settings.json", encoding="utf-8") as f:
+    old = json.load(f).get("release")
+sys.exit(0 if isinstance(old, dict) and old.get("auto") is True else 1)' </dev/null >/dev/null 2>&1 )
+}
 updates_check() {   # the Updates app reads the public repository once a cycle, through THIS cycle's source (DGO-3844
-  # step 3): its facts are what the card «עדכונים» shows and a choice is decided on, and facts nobody refreshes for 3 h
-  # are no answer. Its failure is its own (kept in its state, said on the card): the cycle goes on with its own tags.
+  # step 3): its facts are what the screen «עדכונים» shows and a choice is decided on, and facts nobody refreshes for 3 h
+  # are no answer. Its failure is its own (kept in its state, said on the screen): the cycle goes on with its own tags.
   # It runs from `finish` (UPDATES_DUE, set once the cycle's fetch answered): after the take or the decision, so its
   # facts say what runs NOW — and not at all while a take is still open (moved_on_top, an undo refused: TAKING stays
   # for `recover`), whose version is not yet what runs here. The cycle's heavy work is over: its first place in line
@@ -2460,8 +2550,10 @@ updates_check() {   # the Updates app reads the public repository once a cycle, 
   heavy_first_end 2>/dev/null
   local t=()
   command -v timeout >/dev/null 2>&1 && t=(timeout 300)
-  # DGO_UPDATES_FOLLOW_SOURCE: a name only this cycle sets, so a shell's own export never stands in for it
-  DGO_UPDATES_FOLLOW_SOURCE="${SRC}" ${t[@]+"${t[@]}"} \
+  # DGO_UPDATES_FOLLOW_SOURCE: a name only this cycle sets, so a shell's own export never stands in for it. The line's
+  # source is no public repository (it follows dgo-stable), so there it is empty: Updates reads the public one itself
+  local from=""; on_release && from="${SRC}"
+  DGO_UPDATES_FOLLOW_SOURCE="${from}" ${t[@]+"${t[@]}"} \
     "${DGO_FOLLOW_UPDATES_CHECK_CMD:-${REPO_ROOT}/platform-base/updates/hooks/check}" </dev/null >/dev/null 2>&1 || true
   updates_to_owner
 }
@@ -2480,15 +2572,14 @@ updates_to_owner() {   # a root cycle (the follow-runner) leaves what the check 
   done
   return 0
 }
-choice_lines() {   # {"auto", "choice": {version, choice, apps, at}} → group_choice's five lines; fails unread. ONE reader
-  # of the choice, whichever app recorded it (azaria-group's card, or Updates)
+choice_lines() {   # {"auto", "choice": {version, choice, apps, at}} → updates_choice's five lines; fails unread
   python3 -c 'import json, re, sys
 d = json.loads(sys.argv[1])
 c = d.get("choice") if isinstance(d.get("choice"), dict) else {}
 apps = c.get("apps") if isinstance(c.get("apps"), list) else []
 ok = [a for a in apps if isinstance(a, str) and re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", a)]
 at = c.get("at")
-print(1 if d.get("auto") is True else 0)
+print({True: 1, False: 0}.get(d.get("auto"), "-") if isinstance(d.get("auto"), (bool, type(None))) else "-")
 print(str(c.get("version") or "").lstrip("v"))
 # an app name that is no app id makes the whole choice none: it is never taken as a path
 print(c.get("choice") if c.get("choice") in ("all", "chosen", "later") and len(ok) == len(apps) else "")
@@ -2497,7 +2588,7 @@ print(" ".join(ok))' "$1" 2>/dev/null
 }
 release_gate() {   # target → REL_HOW (take · chosen, with REL_APPS and REL_AT · wait), REL_VER and REL_WHY: what this
   # office does with a target of the public release. Anything but a release on the public branch: take, as before.
-  local tgt="$1" here part pv="" papps="" ans auto=0 cver="" ckind="" cat=0 capps="" mine=""
+  local tgt="$1" here part pv="" papps="" ans="" auto=- cver="" ckind="" cat=0 capps="" mine=""
   REL_HOW=take REL_VER="" REL_APPS="" REL_AT="" REL_WHY=""
   on_release || return 0
   git fetch -q --prune "${SRC}" "+refs/tags/v*:refs/follow/tags/v*" 2>/dev/null || true
@@ -2511,52 +2602,43 @@ release_gate() {   # target → REL_HOW (take · chosen, with REL_APPS and REL_A
   fi
   here="$(version_at HEAD)"; part="$(chosen_here)"
   [ -z "${part}" ] || { pv="${part%% *}"; papps="${part#* }"; [ "${papps}" != "${part}" ] || papps=""; here="${pv}"; }
-  if group_on && ans="$(group_choice)"; then
+  if ans="$(updates_choice)"; then
     { read -r auto; read -r cver; read -r ckind; read -r cat; read -r capps; } <<<"${ans}"
     [ "${cver}" = "${REL_VER#v}" ] && mine=1
   else
     ans=""
   fi
-  # THE UPDATES APP'S CHOICE (DGO-3844: «הבחירה עוברת ל«עדכונים»»): `dgo updates choose` records the same choice in the
-  # one app of every update. For this very release it stands over the card's when it is the later of the two (or the
-  # card's is no choice), over release.auto (a choice named for this version is more than «take every version»), and
-  # where the office has no azaria-group or the group did not answer. Without one for this version, all is as before.
-  # The card writes through Updates once it reads it (step 3); until then the later choice stands, whichever app
-  # recorded it. A record that is no choice (a kind or an app id not known) is never taken over a good one.
-  local u uauto uver ukind uat uapps via=""
-  if u="$(updates_choice)"; then
-    { read -r uauto; read -r uver; read -r ukind; read -r uat; read -r uapps; } <<<"${u}"
-    if [ -n "${ukind}" ] && [ "${uver}" = "${REL_VER#v}" ] \
-       && { [ -z "${mine}" ] || [ -z "${ckind}" ] || [ "${uat:-0}" -ge "${cat:-0}" ]; }; then
-      mine=1 cver="${uver}" ckind="${ukind}" cat="${uat}" capps="${uapps}" via=" (recorded in Updates)"
-    fi
-  fi
   if [ -n "${here}" ] && [ "$(rel_minor "${here}")" = "$(rel_minor "${REL_VER}")" ]; then
     # a patch inside the office's own version: taken by itself (msg 4823) — in part, with the same apps, where the
     # office took that version in part, unless the owner has since chosen again for this very release
     [ -n "${part}" ] || { REL_WHY="a patch of ${here}: taken by itself"; return 0; }
-    if [ -n "${mine}" ] && [ "${ckind}" = all ]; then REL_WHY="the owner chose «all» for ${REL_VER}${via}"; return 0; fi
+    if [ -n "${mine}" ] && [ "${ckind}" = all ]; then REL_WHY="the owner chose «all» for ${REL_VER}"; return 0; fi
     if [ -n "${mine}" ] && [ "${ckind}" = chosen ] && [ -n "${capps}" ]; then
-      REL_HOW=chosen REL_APPS="${capps}" REL_AT="${cat}" REL_WHY="the owner chose these apps of ${REL_VER}${via}"; return 0
+      REL_HOW=chosen REL_APPS="${capps}" REL_AT="${cat}" REL_WHY="the owner chose these apps of ${REL_VER}"; return 0
     fi
     REL_HOW=chosen REL_APPS="${papps}" REL_AT="$(git log -1 --format=%ct "${tgt}")"
     REL_WHY="a patch of ${pv}, which this office took in part: the same apps"; return 0
   fi
-  # a new version: the owner's choice — Updates' own (via) needs no group to have been asked
-  if [ -z "${via}" ]; then
-    if ! group_on; then REL_WHY="${REL_VER} is a new version, and this office has no azaria-group to offer it in: taken as before"; return 0; fi
-    if [ -z "${ans}" ]; then
-      REL_HOW=wait REL_WHY="${REL_VER} is a new version, and azaria-group did not answer what the owner chose (is it up?)"; return 0
-    fi
+  # a new version: the choice made for it, else «לעדכן בלי לשאול» — a choice named for this version is more than that
+  # (an answer that did not come is no «nobody set it»: it may be «off», or a «later», that was not read. A checkout
+  # with no Updates in it at all, and no azaria-group, has nobody to ask, and takes as it always did)
+  if [ -z "${ans}" ] && { group_on || has_updates; }; then
+    REL_HOW=wait REL_WHY="${REL_VER} is a new version, and Updates did not answer what the owner chose (\`dgo updates choice\`)"; return 0
   fi
-  if [ "${auto}" = 1 ] && [ -z "${via}" ]; then REL_WHY="${REL_VER} is a new version, taken by itself: release.auto is on"; return 0; fi
+  if [ -z "${mine}" ] || [ -z "${ckind}" ]; then
+    if [ "${auto}" = - ] && ! group_on; then
+      REL_WHY="${REL_VER} is a new version, and this office has no azaria-group to offer it in: taken as before"; return 0
+    fi
+    [ "${auto}" != - ] || ! group_auto || auto=1
+    if [ "${auto}" = 1 ]; then REL_WHY="${REL_VER} is a new version, taken by itself: «update without asking» is on"; return 0; fi
+  fi
   case "${mine}:${ckind}" in
-    1:all) REL_WHY="the owner chose «all» for ${REL_VER}${via}" ;;
+    1:all) REL_WHY="the owner chose «all» for ${REL_VER}" ;;
     1:chosen)
-      if [ -n "${capps}" ]; then REL_HOW=chosen REL_APPS="${capps}" REL_AT="${cat}" REL_WHY="the owner chose these apps of ${REL_VER}${via}"
-      else REL_HOW=wait REL_WHY="${REL_VER}: the owner's choice names no app${via}"; fi ;;
-    1:later) REL_HOW=wait REL_WHY="${REL_VER} waits: the owner chose «later»${via}" ;;
-    *) REL_HOW=wait REL_WHY="${REL_VER} is a new version: it waits for the owner's choice in «עזריה בקבוצה › עדכונים»" ;;
+      if [ -n "${capps}" ]; then REL_HOW=chosen REL_APPS="${capps}" REL_AT="${cat}" REL_WHY="the owner chose these apps of ${REL_VER}"
+      else REL_HOW=wait REL_WHY="${REL_VER}: the owner's choice names no app"; fi ;;
+    1:later) REL_HOW=wait REL_WHY="${REL_VER} waits: the owner chose «later»" ;;
+    *) REL_HOW=wait REL_WHY="${REL_VER} is a new version: it waits for the owner's choice in «עדכונים»" ;;
   esac
 }
 rel_index_from() {   # index rev path… — these paths in the index as rev has them (gone where rev has none)
@@ -2705,14 +2787,16 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
       st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED "${tgt}"
     # A CONFLICT is the two sides together: once the office's branch has moved (someone resolved it there), the
     # same target is tried again. The HP waited for a newer dgo-stable after its own .env.ex was fixed (DGO-1299).
+    elif [ "$(st_get FAILED_KIND)" = names ] && [ "$(st_get FAILED_HEAD)" = "$(git rev-parse HEAD)" ]; then
+      finish waiting "${what} $(short "${tgt}") removes a name an app here uses (refused $(st_get FAILED_AT)): a session must mend the app on ${BRANCH}"; return 0
     elif [ -n "$(st_get FAILED_HEAD)" ] && [ "$(st_get FAILED_HEAD)" = "$(git rev-parse HEAD)" ]; then
-      # only a conflict keeps FAILED_HEAD: «waiting for a newer one» held vps1 (12-23 20:46 → 12-24) and Examplex on a
+      # of the rest only a conflict keeps FAILED_HEAD: «waiting for a newer one» held vps1 (12-23 20:46 → 12-24) and Examplex on a
       # conflict nobody merged, each cycle saying a newer version would come — it meets the same files (DGO-4109)
       finish waiting "${what} $(short "${tgt}") conflicts with ${BRANCH} (refused $(st_get FAILED_AT)): a session must merge it by hand on ${BRANCH} — a newer one is tried as it comes, and conflicts again while ${BRANCH} keeps its side"; return 0
     elif [ -z "$(st_get FAILED_HEAD)" ]; then
       finish waiting "${what} $(short "${tgt}") failed at $(st_get FAILED_AT); waiting for a newer one"; return 0
     else
-      say "${BRANCH} moved since ${what} $(short "${tgt}") conflicted with it: trying it again"
+      say "${BRANCH} moved since ${what} $(short "${tgt}") $([ "$(st_get FAILED_KIND)" = names ] && echo "removed a name an app here uses" || echo "conflicted with it"): trying it again"
       st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD ""
     fi
   fi
@@ -2979,6 +3063,17 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
       "Cannot update: the update changes which apps run here — ${OFFICE}"
     finish blocked "the take would change the enabled apps (${plus:+on: ${plus}}${minus:+off: ${minus}})"; return 1
   fi
+  # …nor may an app of this office be left using a name the target removed (names_gone). Like a conflict: a session mends
+  # it on the branch, and once ${BRANCH} moved the same target is tried again (FAILED_HEAD).
+  # (a release in stages merged its core alone: the apps' folders are still the old ones, and nothing is said of them)
+  local names
+  if [ "${#TAKE_STAGES[@]}" = 0 ] && names="$(names_gone "${prev}" "${merged}" "${apps_after}")"; then
+    reset_keep "${prev}" 2>/dev/null || { finish failed "${names}, which the target removed, and undoing the merge was refused"; return 1; }
+    st_set TAKING "" MERGED "" BEFORE "" FAILED_TARGET "${tgt}" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD "${prev}" FAILED_KIND names FAILED_RETRIED ""
+    tell "לא ניתן לעדכן: יישום של הלשכה נשען על שם שהגרסה הסירה — ${OFFICE}" "${what} $(short "${tgt}") no longer declares what an app here uses: ${names}. Nothing ran; ${BRANCH} is back at $(short "${prev}"). A session must mend that app on ${BRANCH} so that it is whole on this version and on the new one (declare the name in its own compose), and once the version is in, move it to the name that replaced this one: a store under a new name holds the data from then on. The next cycle tries again." \
+      "Cannot update: an app of this DGO uses a name the version removed — ${OFFICE}"
+    finish failed "${names}, which $(short "${tgt}") removed — nothing ran, ${BRANCH} back at $(short "${prev}")"; return 1
+  fi
   # BEFORE ANYTHING IS RECREATED: the scoped copy of what this take can damage, and the old copies pruned by their
   # retention (DGO-3006). Nothing has run yet at this point, so a copy that cannot be taken is undone by bringing
   # ${BRANCH} back to where it was — never by a recreate on a copy-less take.
@@ -3060,6 +3155,7 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   # healthy: what recover() trusts, origin's ref being no proof for an own-branch take. With it, what the take still owes
   # (AFTER_PENDING, DGO-4199): a cycle stopped in the two steps below leaves them to the next one (after_retry)
   st_set VERIFIED "${merged}" AFTER_PENDING "${prev} ${merged} ${took_at} 0 ${what} $(short "${tgt}")"
+  build_turn_drop   # …and the images it replaced need no name any more (lib.sh build_turn_hold, DGO-4655)
   local rebuilt=1
   images_refresh "${what} $(short "${tgt}")" || rebuilt=0
   # …and a service whose read-only FOLDER mount holds a file the merge changed, still running what it loaded before the
@@ -3129,7 +3225,9 @@ recover_added() {   # target — what the take a stopped cycle verified had adde
 }
 recover() {   # an open take from a cycle that did not finish → 0 to go on, 1 when this cycle must stop here
   local taking prev tgt merged head
-  taking="$(st_get TAKING)"; [ -n "${taking}" ] || return 0
+  # no take is open: a second name an earlier one left (it went back, or was stopped after VERIFIED) is needed no more,
+  # and the next take must not find it standing for an image of before (lib.sh build_turn_hold, DGO-4655)
+  taking="$(st_get TAKING)"; [ -n "${taking}" ] || { build_turn_drop; return 0; }
   prev="${taking%% *}"; tgt="${taking#* }"; merged="$(st_get MERGED)"; head="$(git rev-parse HEAD)"
   # killed in the instant between the merge landing and MERGED being written: HEAD is the fast-forward to tgt, or a
   # merge whose parents are prev and tgt (never just "a commit on prev": that may be a session's, and is not ours)
@@ -3368,6 +3466,11 @@ cycle() {
   fetch_t0="$(date +%s)"
   if ! fetch_err="$(git fetch -q "${SRC}" "+refs/heads/${FOLLOW}:refs/remotes/origin/${FOLLOW}" 2>&1 >/dev/null)"; then
     fetch_err="$(git_said "${fetch_err}")"
+    # git 2.53 says «reference already exists» of a ref another process holds, and never the lock (measured on the Dell,
+    # 2026-12-29): where the ref's lock file is there, the line names it, whatever git's wording is
+    local ref_lock; ref_lock="$(git rev-parse --path-format=absolute --git-path "refs/remotes/origin/${FOLLOW}.lock" 2>/dev/null)"
+    [ -z "${ref_lock}" ] || [ ! -e "${ref_lock}" ] || grep -q '\.lock' <<<"${fetch_err}" \
+      || fetch_err="${fetch_err:-error: git said nothing} (cannot lock ref: ${ref_lock} exists)"
     finish skipped "fetch of ${FOLLOW} failed${VIA_USED:+ (through ${VIA_USED})} after $(( $(date +%s) - fetch_t0 )) s${fetch_err:+: ${fetch_err:0:200}}"
     return 0
   fi
@@ -3376,7 +3479,7 @@ cycle() {
   # lacks — a stale ref would give a wrong number (DGO-4146)
   local own_fetched=0
   git fetch -q "${SRC}" "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null && own_fetched=1
-  [ "${DRY}" = 1 ] || ! on_release || UPDATES_DUE=1       # a client's facts, read at this cycle's `finish` (never the line's)
+  [ "${DRY}" = 1 ] || UPDATES_DUE=1       # the facts «עדכונים» shows, read at this cycle's `finish` (DGO-3844, DGO-4559)
   [ "${DRY}" = 1 ] || recover || return 0
   # a take whose line could not be posted is told now — or, while a row is open, once that row is closed
   local waiting; waiting="$(st_get TOLD_PENDING)"
@@ -3433,10 +3536,11 @@ cycle() {
     fi
     # «current» said alone hid 275 commits of hp-dgo that origin never got (12-21 → 12-24, DGO-4146): what HEAD has and
     # origin lacks is said with it — only from this cycle's own fetch of the branch, never a stale ref
-    local ahead=0 unpushed=""
+    local ahead=0 unpushed="" delivered=""
+    [ "${DRY}" = 1 ] || [ "${own_fetched}" != 1 ] || deliver_own
     [ "${own_fetched}" = 1 ] && ahead="$(git rev-list --count "origin/${BRANCH}..HEAD" 2>/dev/null || echo 0)"
     [ "${ahead:-0}" -gt 0 ] && unpushed="; ${ahead} commit(s) of ${BRANCH} not on origin, whose tip is $(short "origin/${BRANCH}") of $(TZ=UTC0 git log -1 --format=%cd --date=format-local:'%Y-%m-%d %H:%M UTC' "origin/${BRANCH}")"
-    finish current "${FOLLOW} green at $(short "${target}") is in ${BRANCH}${unpushed}"
+    finish current "${FOLLOW} green at $(short "${target}") is in ${BRANCH}${delivered}${unpushed}"
     [ "${DRY}" = 1 ] || [ -n "$(st_get PUSH_PENDING)" ] \
       || { st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED ""; all_clear "${FOLLOW} $(short "${target}") is in ${BRANCH}"; }
     return 0

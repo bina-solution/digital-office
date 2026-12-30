@@ -1743,8 +1743,8 @@ def build_catalog(now: int | None = None, office: str = "") -> dict:
     slot = _pair_slot()
     # This office's own mark travels with the catalog it publishes (flt-004): the peer draws the
     # tile with the name, never with a value of ours. From the identity, because the colour and the
-    # animal are the office's (flt-001) — not a per-link setting.
-    _mark = (_identity.public() or {}).get("mark")
+    # animal are the office's (flt-001) — not a per-link setting; the one chosen in Settings first.
+    _mark = _identity.published_mark(REGISTRY_DIR)
     out = catalog.build({"apps": rows}, home.get("id") or "local", _home_label(home),
                         label_over=_label_over(home), commit=_home_commit(), exclude=catalog.excluded(home.get("serve")),
                         now=now, mark=_mark, herd=_home_herd(), one_port=one_port,
@@ -2018,7 +2018,10 @@ def _named_agents(home: dict, office: str = "") -> set[str]:
     # not narrow (second reader, DGO-1433)
     written = home.get("serve_written") if isinstance(home.get("serve_written"), dict) else serve
     named = {str(k).strip().lower() for k in catalog.app_specs(written) if str(k) != catalog.WILDCARD}
-    named |= {str(n).strip().lower() for n in (catalog.only_for(serve, office) or set())}
+    only = catalog.only_for(serve, office)
+    if only is None:                      # …or its written list, which `takes: all` lifted for the apps (DGO-4635)
+        only = catalog.only_for(written, office)
+    named |= {str(n).strip().lower() for n in only or set()}
     import give
     if office:
         named |= give.names_for(cv.given_by_herd(), office, catalog.load_registry(REGISTRY_DIR))
@@ -3175,9 +3178,17 @@ def _herd_doc() -> dict:
     not UTF-8, nesting too deep) must cost the herd's relay, never every render (second reader, DGO-1355).
     An I/O error that is not «there is none» (EIO, a stale mount) is no bad commit: it answers the last file read
     whole (_HERD_GOOD), as give.load_herd does — taken as {}, it shrank what the tunnel and the door derive while
-    the HP's C: flapped (DGO-2618)."""
+    the HP's C: flapped (DGO-2618).
+
+    The file is READ every time and PARSED only when its text changed: one catalog build comes here three times, and
+    the parse was 25 of the 36 s `/api/link/gives` took on vps1 (DGO-3605). The text itself is the key, so no clock
+    is trusted; the document is shared, as give.load_herd's is — a caller never edits it."""
     try:
-        doc = yaml.safe_load(HERD_FILE.read_text(encoding="utf-8")) or {}
+        text = HERD_FILE.read_text(encoding="utf-8")
+        known, doc = _HERD_PARSED["entry"]
+        if known != text:
+            doc = yaml.safe_load(text) or {}
+            _HERD_PARSED["entry"] = (text, doc)
     except FileNotFoundError:
         return {}
     except OSError as e:
@@ -3199,6 +3210,8 @@ def _herd_doc() -> dict:
 #: The last herd file this process read whole. A file that is THERE but cannot be read (a ScannerError, a take that
 #: wrote half of it) must not turn the admin withholding off (DGO-2111 root 23): _admin_withheld keeps these rules.
 _HERD_GOOD: dict = {"doc": None}
+#: (the text last parsed, its document) — one tuple, so a reader in another thread never pairs one's text with another's
+_HERD_PARSED: dict = {"entry": (None, None)}
 
 
 def _herd_entry(doc: dict, oid: str) -> str:
@@ -4020,16 +4033,13 @@ def api_link_gives():
     names = {str(r.get("alias")): r for r in (catalog.load_registry(REGISTRY_DIR).get("apps") or [])
              if isinstance(r, dict)}
     out = {}
-    for oid, aliases in _given_now().items():
-        rows = [names.get(a) or {} for a in sorted(aliases)]
+    for oid, cat in _catalogs_now().items():
+        aliases = sorted(_aliases(cat))
+        rows = [names.get(a) or {} for a in aliases]
         out[oid] = [{"alias": a, "name": str(r.get("name") or a), "name_en": str(r.get("name_en") or "")}
-                    for a, r in zip(sorted(aliases), rows)]
-        try:
-            doors = build_catalog(office=oid).get("services") or []
-        except Exception:                                   # noqa: BLE001 — a report, as `_given_now`
-            doors = []
+                    for a, r in zip(aliases, rows)]
         out[oid] += [{"alias": str(d.get("alias")), "name": str(d.get("alias")), "name_en": "", "door": True}
-                     for d in doors if isinstance(d, dict) and d.get("alias")]
+                     for d in cat.get("services") or [] if isinstance(d, dict) and d.get("alias")]
     return {"offices": out}
 
 
@@ -4337,20 +4347,28 @@ async def api_link_serve(request: Request):
             "proxy": tunnel.get("proxy"), **({"withheld": withheld} if withheld else {}), **report}
 
 
-def _given_now() -> dict:
-    """{peer id: {alias…}} — what each linked office is given at this moment, read through the very catalog its door
-    pulls (`build_catalog(office=…)`). A peer whose answer cannot be built is left out: a report, never a refusal."""
+def _aliases(cat: dict) -> set:
+    return {str(a.get("alias") or a.get("app")) for a in (cat.get("apps") or []) if isinstance(a, dict)}
+
+
+def _catalogs_now() -> dict:
+    """{peer id: its catalog} — the very one its door pulls (`build_catalog(office=…)`), built once for each. A peer
+    whose answer cannot be built is left out: a report, never a refusal."""
     out: dict = {}
     for d in all_declarations():
         oid = str((d or {}).get("id") or "").strip().lower() if isinstance(d, dict) else ""
         if not oid:
             continue
         try:
-            out[oid] = {str(a.get("alias") or a.get("app")) for a in (build_catalog(office=oid).get("apps") or [])
-                        if isinstance(a, dict)}
+            out[oid] = build_catalog(office=oid)
         except Exception:                               # noqa: BLE001 — see the docstring
             continue
     return out
+
+
+def _given_now() -> dict:
+    """{peer id: {alias…}} — what each linked office is given at this moment (`_catalogs_now`)."""
+    return {oid: _aliases(cat) for oid, cat in _catalogs_now().items()}
 
 
 def _withdrawal(before: dict) -> dict:
@@ -5069,7 +5087,23 @@ def _clients_tick() -> list[str]:
             # load_herd answers {} for a file it cannot read (a bad commit, a take mid-replace) as well as for none at
             # all: a pass that cannot read the herd keeps the joiners that run, never stops them on a broken file
             return sorted(CLIENT_JOINERS)
-        want = {cid: clients.declaration(spec) for cid, spec in clients.mine(herd, cv.home_office()).items()}
+        # …by this office's registry too: a `give:` asks `serve` only for what its registry holds to give (EXR-5)
+        registry = catalog.load_registry(REGISTRY_DIR)
+        want = {cid: clients.declaration(spec)
+                for cid, spec in clients.mine(herd, cv.home_office(), registry).items()}
+        if not clients._rows_in(registry):
+            # a registry with no rows (half-built, or read while the compiler rewrites it) says nothing of what this
+            # office has: a joiner that runs to the line's own door and pin is kept exactly as it is, and nothing new
+            # asks to give — a client's screen would show a join with nothing behind it (the second reader, EXR-5); a
+            # line re-pinned or re-doored meanwhile is a new join, and `by` alone still joins it asking `use` (the third)
+            kept = {}
+            for cid, env in want.items():
+                run = CLIENT_JOINERS.get(cid)
+                if run is not None and all(run.env.get(k) == env.get(k) for k in ("DGO_JOIN", "DGO_JOIN_PIN")):
+                    kept[cid] = run.env
+                elif env.get("DGO_JOIN_DIRECTION") in ("use", "both"):
+                    kept[cid] = {**env, "DGO_JOIN_DIRECTION": "use"}
+            want = kept
     except Exception as e:                              # noqa: BLE001 — a pass that fails keeps what runs
         log.warning("clients: the herd's clients were not read (%s: %s)", type(e).__name__, str(e)[:200])
         return sorted(CLIENT_JOINERS)

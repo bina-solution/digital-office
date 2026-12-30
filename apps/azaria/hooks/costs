@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: costs — what each conversation of the office agent spent between two times, by the cost meter's own fold: ./dgo bina costs --since 2026-12-15T13:47Z [--until …] [--top 12] [--json]
+#: costs — what each conversation of the office agent spent between two times, by the cost meter's own fold: ./dgo azaria costs --since 2026-12-15T13:47Z [--until …] [--top 12] [--json]
 # DGO-3507 (the owner, msg 5002): one central calculation of where the money went. The meter folds a conversation's
 # whole life; this folds the same events, only the window's (apps/azaria/plugins/cost-meter/tools/window.mjs), run in
 # the agent's container, where the plugin and the conversations are. Read-only.

@@ -43,9 +43,11 @@ bound() {
 LINK_API_MAX="${DGO_LINK_API_MAX:-30}"   # seconds one call to the app may take
 case "${LINK_API_MAX}" in ''|*[!0-9]*) LINK_API_MAX=30 ;; esac
 LINK_PY_MAX="${DGO_LINK_API_MAX:+${LINK_API_MAX}}"; LINK_PY_MAX="${LINK_PY_MAX:-20}"   # the in-container read: 20 s, as it was
+. "${REPO_ROOT}/scripts/own-container.sh"
 CONTAINER=""
-container() {             # the app's container, looked up when a call first needs it
-  [ -n "${CONTAINER}" ] || CONTAINER="$(docker ps --filter 'name=^dgo-extend-' --format '{{.Names}}' 2>/dev/null | head -1)"
+container() {             # the app's container, looked up when a call first needs it — this office's own, where two
+                          # share the server: `link down` in one would have cut the other's (DGO-4735)
+  [ -n "${CONTAINER}" ] || CONTAINER="$(own_container dgo-extend)"
   [ -n "${CONTAINER}" ]
 }
 

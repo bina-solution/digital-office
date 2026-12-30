@@ -1,0 +1,88 @@
+{"role":"u","text":"איזה יום זה היום","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"מה היום בשבוע","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"היום יום שלישי?","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"איזה יום מחר","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"באיזה יום נופל ראש השנה","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"מה התאריך","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"מה התאריך היום","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"איזה תאריך מחר","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"איזה יום בשבוע אנחנו","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"היום ראשון או שני","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"באיזה יום הפגישה","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"איזה יום היה אתמול","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"עוד כמה ימים החג","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"כמה ימים נשארו לסוף החודש","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"איזה חודש עכשיו","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"באיזו שנה זה היה","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"מתי יוצאת השבת","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"מתי יוצא הצום","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"איזה יום בחודש היום","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"תגיד איזה יום היום בשבוע","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"what day is it","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"what's the date today","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"which day is tomorrow","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"what day of the week is it","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"how many days until the holiday","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"is today monday","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"היום זה ה 28?","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"מה יש לי ביום חמישי","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"באיזה יום אנחנו היום","move":"clock","meant":"clock","energy":3,"call":"hand"}
+{"role":"u","text":"איזה יום ארוך היה לי","move":"stretch","meant":"stretch","energy":4,"call":"hand"}
+{"role":"u","text":"יום ארוך, אני עייף","move":"stretch","meant":"stretch","energy":4,"call":"hand"}
+{"role":"u","text":"מתחילים את היום","move":"stretch","meant":"stretch","energy":4,"call":"hand"}
+{"role":"u","text":"בוא נתחיל את היום","move":"stretch","meant":"stretch","energy":4,"call":"hand"}
+{"role":"u","text":"איזה יום מעייף","move":"stretch","meant":"stretch","energy":4,"call":"hand"}
+{"role":"u","text":"עוד יום של עבודה","move":"stretch","meant":"stretch","energy":4,"call":"hand"}
+{"role":"w","text":"קורא את המסמך","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"קורא מסמך","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"קורא את הקובץ הראשי","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"קורא את ההודעה","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"קורא את ההוראות","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"קורא ומבין","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"עובר על הקובץ","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"עובר על המסמך","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"קורא את הקוד","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"קורא את החוזה","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"לומד את החומר","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"קורא את הדוח","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"מעיין בקובץ","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"reading the file","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"reading the document","move":"think","meant":"think","energy":3,"call":"hand"}
+{"role":"w","text":"הפעולה נכשלה","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"w","text":"הפקודה נכשלה עם שגיאה","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"w","text":"זה נכשל","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"w","text":"הצעד נכשל","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"w","text":"הבדיקה נכשלה","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"w","text":"לא הצליח","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"w","text":"נכשל, מנסה שוב","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"w","text":"החיבור נכשל","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"w","text":"command failed","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"w","text":"the step failed","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"w","text":"שואל אותך שאלה","move":"ask","meant":"ask","energy":3,"call":"hand"}
+{"role":"w","text":"שואל שאלה","move":"ask","meant":"ask","energy":3,"call":"hand"}
+{"role":"w","text":"צריך תשובה ממך","move":"ask","meant":"ask","energy":3,"call":"hand"}
+{"role":"w","text":"שואל איזה מהם","move":"ask","meant":"ask","energy":3,"call":"hand"}
+{"role":"w","text":"מבקש פרט אחד","move":"ask","meant":"ask","energy":3,"call":"hand"}
+{"role":"w","text":"asking you a question","move":"ask","meant":"ask","energy":3,"call":"hand"}
+{"role":"w","text":"ממתין שזה יסתיים","move":"pace","meant":"pace","energy":3,"call":"hand"}
+{"role":"w","text":"ממתין שהריצה תיגמר","move":"pace","meant":"pace","energy":3,"call":"hand"}
+{"role":"w","text":"מחכה שהבדיקות יסתיימו","move":"pace","meant":"pace","energy":3,"call":"hand"}
+{"role":"w","text":"מחכה לסוף ההתקנה","move":"pace","meant":"pace","energy":3,"call":"hand"}
+{"role":"w","text":"עדיין רץ","move":"pace","meant":"pace","energy":3,"call":"hand"}
+{"role":"w","text":"עדיין בונה","move":"pace","meant":"pace","energy":3,"call":"hand"}
+{"role":"w","text":"waiting for the build to finish","move":"pace","meant":"pace","energy":3,"call":"hand"}
+{"role":"a","text":"טעיתי","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"a","text":"טעיתי כאן","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"a","text":"לא הצלחתי","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"a","text":"לא הצלחתי לשלוח את זה","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"a","text":"לא הצלחתי למצוא את הקובץ","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"a","text":"זה לא עבד","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"a","text":"זה נכשל אצלי","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"a","text":"מצטער, זו טעות שלי","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"a","text":"הדף לא נפתח לי","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"a","text":"I could not open it","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"a","text":"it did not work","move":"sorry","meant":"sorry","energy":5,"call":"hand"}
+{"role":"a","text":"היי, מה נעשה היום?","move":"hello","meant":"hello","energy":3,"call":"hand"}
+{"role":"a","text":"שלום, איך אפשר לעזור?","move":"hello","meant":"hello","energy":3,"call":"hand"}
+{"role":"a","text":"היי! במה מתחילים?","move":"hello","meant":"hello","energy":3,"call":"hand"}
+{"role":"a","text":"בוקר טוב, מה על הפרק?","move":"hello","meant":"hello","energy":3,"call":"hand"}

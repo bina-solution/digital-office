@@ -31,7 +31,8 @@ const fake = http.createServer(async (req, res) => {
   if (fakes.hang && (url === "/v1/health" || url === "/v1/models")) return;          // took the request, never answers
   // the real app answers its health before its token gate (apps/bina-claude/adapter/server.mjs)
   if (req.method === "GET" && url === "/v1/health") return send(200, { ok: true, provider: "bina-claude", max_turns: 8, active: 6, queued: 1,
-                                                                       ...(fakes.ownerOutside ? { owner_outside: true, running: 9 } : {}) });
+                                                                       ...(fakes.ownerOutside ? { owner_outside: true, running: 9 } : {}),
+                                                                       ...(fakes.notOk || {}) });
   if (req.headers.authorization !== `Bearer ${fakes.token[app]}`) return send(401, { error: "missing or wrong bearer token", code: "token" });
   if (req.method === "GET" && url === "/v1/sessions") return send(200, { sessions: [{ id: `local_${app.length}aa`, title: `of ${app}` }] });
   if (req.method === "POST" && url === "/v1/sessions") {
@@ -44,6 +45,9 @@ const fake = http.createServer(async (req, res) => {
                       : send(202, { accepted: true, app });
   }
   if (req.method === "GET" && url === "/v1/sessions/local_new1?x=1") return send(200, { id: "local_new1", running: true });
+  if (url === "/v1/sessions/local_new1/media/t1") { res.writeHead(200, { "content-type": "image/png" }); return res.end("bytes"); }
+  if (url === "/v1/sessions/local_new1/media/t4") return send(500, { error: "x" });
+  if (url === "/v1/sessions/local_new1/media/t2") { res.writeHead(200, { "content-type": "text/html" }); return res.end("<p>"); }
   if (req.method === "GET" && url === "/v1/models") return send(200, { default: { provider: "anthropic" },
     models: fakes.noModels ? [] : [{ id: "claude-opus-5-5" }, { id: "claude-sonnet-5-5" }] });
   if (req.method === "GET" && url.endsWith("/events")) {
@@ -117,6 +121,15 @@ fakes.ownerOutside = true;
 check(await eng.turns(), { max_turns: 8, active: 6, queued: 1, owner_outside: true },
   "an app whose cap is the workers' only says so (DGO-3169): the relay keeps no slot for the group's answerer");
 fakes.ownerOutside = false;
+// an app that is not ok is said in its own code and words (DGO-4759) — beside its cap, and with no cap at all
+fakes.notOk = { ok: false, code: "dialog", error: "a dialog stands over the app («Usage limit reached»)" };
+check(await eng.turns(), { max_turns: 8, active: 6, queued: 1, app: { id: "bina-claude", ok: false, code: "dialog", error: "a dialog stands over the app («Usage limit reached»)" } },
+  "an app that is not ok: its own code and words ride beside its cap of running turns");
+fakes.notOk = { ok: false, code: "account-refused", max_turns: 0 };
+check(await eng.turns(), { app: { id: "bina-claude", ok: false, code: "account-refused", error: "" } },
+  "…and with no cap to say: an app that can start no conversation is never silence, and a word it left out is empty, never «undefined»");
+fakes.notOk = null;
+check(await eng.turns(), { max_turns: 8, active: 6, queued: 1 }, "an app that is ok again: its cap alone, as before");
 fakes.noModels = true;
 check(await eng.models(), null, "an empty catalog of the app is no catalog: the harness's alone");
 fakes.noModels = false;
@@ -186,6 +199,10 @@ const reborn = createEngines({ home, deployment: "office", apiOf: (a) => `http:/
 check([reborn.appFor("local_new2"), reborn.appFor("local_new1")], ["bina-claude-2", "bina-claude"],
   "after a restart, a conversation still goes to the app that holds it, not to the default's");
 
+const shown = async (k) => { const m = await eng.media("local_new1", k); return m && [m.type, m.bytes.toString()]; };
+check([await shown("t1"), await shown("t2"), await shown("t3")], [["image/png", "bytes"], null, null],
+  "what a step of a Claude conversation opened comes from its own app: a picture, a sound or a video, and nothing else (DGO-4662)");
+check(await shown("t4").catch((e) => e.status), 502, "…and an app that failed is not «there is none»");
 // 7. an app that cannot be reached: nothing left this door, and the list says it is partial
 fake.close();
 await new Promise((r) => setTimeout(r, 50));

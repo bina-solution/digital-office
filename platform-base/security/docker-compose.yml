@@ -104,7 +104,7 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8995/healthz',timeout=8).status==200 else 1)"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8995 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 8 r <&3; [[ $$r == HTTP/1.?' 200 '* ]]"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
@@ -156,6 +156,11 @@ services:
       # private addresses worth asking whether they are a router (a laptop's LAN gateway when the
       # office runs inside a VM whose own gateway is the VM's NAT)
       - SECURITY_ROUTER_HINTS=${SECURITY_ROUTER_HINTS:-}
+      # the kernel table this sensor owns, on the MACHINE: empty = dgo_security. The second office of one server names
+      # its own (dgo_security_exr), or the two flush each other's bans (sensor.py table_name). What either table drops
+      # is dropped for BOTH offices: a ban, and «closed» above all — the second one watches and leaves both off. Named
+      # before its first start; renamed later, the old table stays in the kernel until `nft delete table inet <old>`
+      - SECURITY_NFT_TABLE=${SECURITY_NFT_TABLE:-}
       # one STUN question an hour: the office's public address, to place it on its own map ('' = never)
       - SECURITY_STUN=${SECURITY_STUN-stun.cloudflare.com:3478}
     volumes:

@@ -19,6 +19,7 @@ RUN python /tmp/fetch.py /opt/engine /opt/models
 COPY requirements.txt ./
 RUN pip install -r requirements.txt && pip check
 COPY voice ./voice
+COPY static ./static
 
 # ONNX Runtime's official builds report to Microsoft unless this is set before they load (its docs/Privacy.md)
 ENV ORT_DISABLE_TELEMETRY=1

@@ -40,6 +40,7 @@
 import { Ledger, ledgerDir } from './ledger.js'
 import { closeAll, createTrack, project, sessionInfo } from './mapping.js'
 import { createFlow } from './flow.js'
+import { L } from './lang.js'
 
 export const name = '@bina/dsh-timeline-lanes'
 /** The session store is how a hot reload finds the sessions that are already live. */
@@ -170,7 +171,7 @@ export function apply(ctx, config = {}) {
         id: `${track.info.id}:error:${turn ?? 0}.${step ?? 0}:${Date.now()}`,
         svc: track.info.row,
         svcid: track.info.id,
-        label: `שגיאת סוכן · ${detail.name}: ${String(detail.message).slice(0, 60)}`,
+        label: `${L('שגיאת סוכן', 'Agent error')} · ${detail.name}: ${String(detail.message).slice(0, 60)}`,
         status: 'error',
         s: Date.now(),
         e: Date.now(),

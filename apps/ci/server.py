@@ -2,13 +2,15 @@
 """server.py — the screen of «CI/CD» (DGO-3855; the owner's msg 6380): what CI this DGO has, what runs, what each run
 cost, and how much of that time was spent on nothing.
 
-It reads ONE file and decides nothing. The engine (ci.py) measures on the host — it needs the checkout's git for the
-trees and the git app for GitHub's history — and writes everything the screen draws into data/ci/report.json after
-each pull (`./dgo ci pull`, `./dgo ci report`). This container has no git, no checkout and no token: data/ci is
-mounted read-only, and the page is static/index.html.
+It decides nothing. The history is ONE file, data/ci/report.json, which the engine (ci.py) writes after each pull; the
+pull runs here, every CI_PULL_S (feed.py), so the screen is as fresh on whatever computer of the herd the app is on.
+What runs NOW is asked of GitHub when somebody looks. This container holds no key (the git app does) and is given the
+checkout's .git read-only, never its files. The page is static/index.html.
 
   GET /             the page (static/index.html)
   GET /api/report   {"ok": true, "op": "report", "data": <report.json> | null, "said": "<why null>"}
+  GET /api/now      {"ok": true, "op": "now", "data": {"at", "runs": […], "ended": […]} | null, "said": "<why null>",
+                     "pull": {"at", "ok", "said"}}
   GET /healthz      {"ok": true, "op": "healthz", "data": {"report": <is there one>, "measured_at": …}}
 
 Framed by a console (routing[].module.embed): this office's proxies it under its own origin ('self'), and the hub's —
@@ -24,8 +26,12 @@ import os
 import pathlib
 import re
 import sys
+import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import ci
+import feed
 
 HERE = pathlib.Path(__file__).resolve().parent
 DATA = pathlib.Path(os.environ.get("CI_DATA") or "/data")
@@ -46,7 +52,8 @@ def frame_ancestors() -> str:
 
 FRAME_ANCESTORS = frame_ancestors()
 PAGE = HERE / "static" / "index.html"
-NO_REPORT = "עוד לא נמדדה היסטוריה בלשכה הזו — ./dgo ci pull קורא אותה מ-GitHub דרך יישום git, וכותב את מה שהמסך מציג"
+FEED = feed.Feed(ci, ci.REPO)
+NO_REPORT = "עוד לא נמדדה היסטוריה בלשכה הזו. היישום קורא אותה מ-GitHub דרך יישום git בעצמו, והקריאה הראשונה לוקחת כמה דקות (ביד: ./dgo ci pull)"
 
 # G10: the sentences above are Hebrew; a console in another codepage would die printing one of them
 if hasattr(sys.stdout, "reconfigure"):
@@ -100,12 +107,33 @@ class Screen(BaseHTTPRequestHandler):
         if path == "/api/report":
             rep, said = read_report()
             return self._json(200, {"ok": True, "op": "report", "data": rep, "said": said})
+        if path == "/api/now":
+            now, said = FEED.now()
+            return self._json(200, {"ok": True, "op": "now", "data": now, "said": said, "pull": FEED.last})
         if path in ("/", "/index.html"):
             return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         return self._json(404, {"ok": False, "op": "", "error": "אין כאן דף כזה"})
 
 
+def as_the_office() -> None:
+    """Be the user whose folder data/ci is, not root: `./dgo ci pull` on the host writes the same files, and git reads a
+    .git of its own user. A folder the engine made as root stays root's: there is nobody else to be."""
+    if not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return
+    at, home = DATA.stat(), ci.REPO.parent
+    if at.st_uid == 0:
+        return
+    os.chown(home, at.st_uid, at.st_gid)
+    os.setgroups([])
+    os.setgid(at.st_gid)
+    os.setuid(at.st_uid)
+
+
 def main() -> int:
+    as_the_office()
+    feed.store()
+    if os.environ.get("CI_PULL", "1") != "0":
+        threading.Thread(target=FEED.loop, name="pull", daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Screen)
     print(f"ci: the screen on :{PORT}, reading {DATA / 'report.json'}", flush=True)
     srv.serve_forever()

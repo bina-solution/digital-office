@@ -31,7 +31,7 @@ class Piece(NamedTuple):
 _FENCE = re.compile(r"^[ \t]*```[^`\n]*\n.*?(?:^[ \t]*```[ \t]*$|\Z)", re.S | re.M)
 _LINK = re.compile(r"!?\[([^\[\]\n]{0,300})\]\((?:[^()\s]|\([^()\s]{0,300}\)){0,2000}(?:\s+\"[^\"\n]{0,300}\")?\)")
 _URL = re.compile(r"(?:https?://|www\.)[^\s<>()\"']*[^\s<>()\"'.,;:!?]", re.I)
-# HTML's own tags and the engine's language marks; «a<b», «List<String>» and «<person63@example.com>» are text
+# HTML's own tags and the engine's language marks; «a<b», «List<String>» and «<person125@example.com>» are text
 _TAG = re.compile(r"</?(?:p|br|hr|b|i|u|s|em|strong|a|div|span|ul|ol|li|h[1-6]|code|pre|table|thead|tbody|tr|td|th|img|"
                   r"blockquote|sup|sub|en|he|es|de|it)(?:\s+[a-z-]+=[^<>]{0,500})?\s*/?>", re.I)
 _MONEY = re.compile(r"([₪$€])\s?(\d[\d,.]*\d|\d)(\s?[KMB](?![A-Za-z])|\s(?:אלף|אלפים|מיליון|מיליארד|thousand|million|billion)\b)?"

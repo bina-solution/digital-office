@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-lang-he="עדכונים" data-lang-en="Updates">עדכונים</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./app.css">
+<script src="./bina-lang.js"></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <h1 data-lang-he="עדכונים" data-lang-en="Updates">עדכונים</h1>
+    <span class="sub" data-lang-he="הגרסה שרצה בלשכה, מה חדש, ומה מתעדכן" data-lang-en="The version this DGO runs, what is new, and what updates">הגרסה שרצה בלשכה, מה חדש, ומה מתעדכן</span>
+  </div>
+  <button class="btn sm ghost" id="reload" type="button" data-lang-he="רענון" data-lang-en="Refresh">רענון</button>
+</header>
+<nav class="tabs" id="tabs" aria-label="עדכונים" data-lang-attr="aria-label" data-lang-he="עדכונים" data-lang-en="Updates">
+  <a href="#status" data-tab="status" data-lang-he="מצב" data-lang-en="Status">מצב</a>
+  <a href="#changes" data-tab="changes" data-lang-he="מה משתנה" data-lang-en="What changes">מה משתנה</a>
+  <a href="#history" data-tab="history" data-lang-he="היסטוריה" data-lang-en="History">היסטוריה</a>
+  <a href="#settings" data-tab="settings" data-lang-he="הגדרות" data-lang-en="Settings">הגדרות</a>
+</nav>
+<main id="view" aria-live="polite"><section class="card"><p class="muted" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</p></section></main>
+<dialog id="ask" aria-labelledby="ask-title">
+  <form method="dialog">
+    <h2 id="ask-title"></h2>
+    <div class="facts" id="ask-facts"></div>
+    <p class="muted" id="ask-note"></p>
+    <div class="acts">
+      <button class="btn sm" value="yes" id="ask-yes"></button>
+      <button class="btn sm ghost" value="no" data-lang-he="ביטול" data-lang-en="Cancel">ביטול</button>
+    </div>
+  </form>
+</dialog>
+<div id="msg" class="msg" role="status" hidden></div>
+<script src="./app.js"></script>
+</body>
+</html>

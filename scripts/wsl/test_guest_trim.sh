@@ -14,7 +14,7 @@ world() {   # world OPTIONS LIMIT C_FREE_MB
     "${T}/w/lib" "${T}/w/systemd" "${T}/w/office/data/power"
   printf '/dev/sdc / ext4 %s 0 0\nC:\\134 %s 9p rw 0 0\n' "$1" "${T}/w/c" > "${T}/w/proc/mounts"
   echo "$2" > "${T}/w/sys/block/sdc/queue/discard_max_bytes"
-  echo '93.184.216.49-microsoft-standard-WSL2' > "${T}/w/proc/sys/kernel/osrelease"
+  echo '93.184.216.54-microsoft-standard-WSL2' > "${T}/w/proc/sys/kernel/osrelease"
   echo "${T}/w/office" > "${T}/w/etc/dgo/guest-trim.offices"
   echo "$3 1048576" > "${T}/w/free"; echo 0 > "${T}/w/trim.exit"; : > "${T}/w/calls"; : > "${T}/w/holds"
   printf '#!/bin/sh\necho "fstrim $*" >> "%s/w/calls"\nprintf "/: 1.4 GiB \\"trimmed\\" \\033[0m\\r\\n"\nexit "$(cat "%s/w/trim.exit")"\n' "${T}" "${T}" > "${T}/w/bin/fstrim"

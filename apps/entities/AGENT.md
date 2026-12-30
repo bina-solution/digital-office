@@ -22,7 +22,7 @@ organization can be a customer and a supplier. A person `works_at` an organizati
     company.business_number=516123457 company.entity_type="חברה בע״מ" customer.billing_email=billing@oren.example
 ./dgo entities add person "דנה לוי" --role contact email=dana@oren.example contact.title="סמנכ״לית תפעול"
 ./dgo entities relate ent_<person> works_at ent_<organization> "סמנכ״לית תפעול"
-./dgo entities set ent_… phone=03-0000022 customer.payment_terms="שוטף + 30"   # an empty value removes a field
+./dgo entities set ent_… phone=03-0000191 customer.payment_terms="שוטף + 30"   # an empty value removes a field
 ./dgo entities set ent_… kind=organization     # correct a kind (the ledger makes a customer with no number a person);
                                                # refused while a role or a «works at» would no longer fit
 ./dgo entities role ent_… supplier bank_name="לאומי" bank_branch=800 bank_account=12345

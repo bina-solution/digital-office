@@ -13,6 +13,7 @@
     "board-news": [L("חדשות הלוח", "Board news"), L("משימות חדשות, שינויים, שהושלמו · סיכום יומי", "New tasks, changes, finished ones · a daily summary")],
     "herd": [L("דוח העדר", "Computers report"), L("עומס, זיכרון ודיסק של כל מחשבי הלשכה", "Load, memory and disk of every computer of this DGO")],
     "desk": [L("שולחן הבקשות", "The request desk"), L("מה פתוח, מה הובטח ועבר, מה הושלם", "What is open, what was promised and is overdue, what is done")],
+    "work": [L("סבב העבודה", "The work round"), L("כמה משימות זזו והסתיימו ביממה, כמה עומדות, ומה עומד הכי הרבה", "How many tasks moved and finished in a day, how many stand, and what stands longest")],
     "search": [L("מעקב מקום ראשון בחיפוש", "First place in search"), L("המקום של האתרים שלנו בגוגל על כל ביטוי שבמעקב · היעד: מקום 1", "Where our sites stand on Google for every phrase followed · the goal: first place")],
     "shabbat": [L("סיכום השבת", "Shabbat summary"), L("מה קרה, אילו קבצים השתנו, אילו פעולות נעשו וכל התובנות — יוצא עם צאת השבת", "What happened, which files changed, what was done and what was learned — goes out when Shabbat ends")],
   };
@@ -214,127 +215,11 @@
     $("#rep-zone").innerHTML = rs.zone ? `${L("השעות לפי השעון של הלשכה", "Hours by this DGO's clock")}: <bdi dir="ltr">${esc(rs.zone)}</bdi>` : "";
   }
 
-  // ── «גרסה חדשה» (DGO-3510, msg 4989): the version this DGO is on, the public one, what it changes, the office's choice.
-  // Every word from the office's language (api/release → lang, the registry's locale.json; DGO-3486, msg 4834: «הכל נגזר
-  // מהשפה של הלשכה») — this table, never a fixed sentence. The buttons RECORD the choice (server/release.py); the office's
-  // follow applies it (scripts/follow.sh release_gate, DGO-3510 step 5b), and «לעדכן בלי לשאול» (release.auto) is read
-  // there too — so the switch is drawn only where follow reads it: never on an office of the release line.
-  const RW = {
-    he: {
-      newVer: "גרסה חדשה", ver: "הגרסה של הלשכה", waits: "ממתינה לאישור שלך", upToDate: "מעודכנת", line: "קו הפיתוח",
-      on: (v) => `הלשכה על ${v}`,
-      published: (v, d) => `${v} פורסמה ברפו הציבורי${d ? " ב-" + d : ""}`,
-      files: (n, raw) => (raw === 1 ? "קובץ אחד" : `${n} קבצים`),
-      changes: "מה משתנה", changesTitle: (v) => `הגרסה ${v} ברפו הציבורי: מה נכנס בה`, publicLink: "הגרסה הציבורית",
-      core: (a, b) => `ליבה ${a} ← ${b}`,
-      coreSub: (f, n, names, rf, rn) => `${rf === 1 ? "קובץ ליבה אחד" : f + " קבצי ליבה"} · ` +
-        `${rn === 1 ? "רכיב בסיס אחד" : n + " רכיבי בסיס"}${names ? ": " + names : ""}`,
-      more: (n) => `ועוד ${n}`, always: "תמיד מתעדכנת עם הגרסה",
-      apps: (n, raw) => (raw === 1 ? "יישום אחד מתעדכן" : `${n} יישומים מתעדכנים`), noApps: "אף יישום לא משתנה בגרסה הזו",
-      partial: (from, mine) => `הרשימה היא מ-${from}, והלשכה על ${mine}: עם הגרסאות שבאמצע משתנה יותר, ולכן רק «עדכן הכל»`,
-      appsSub: "יישום שלא תסמן נשאר כמו שהוא, עד הגרסה הבאה", gone: (names) => `יוסרו: ${names}`, all: "כולם",
-      showAll: (n) => `הצג את כל ${n}`, fewer: "הצג פחות",
-      noList: "רשימת השינויים של הגרסה עוד לא צורפה", badList: "רשימת השינויים של הגרסה לא נקראה",
-      noListSub: "אפשר לעדכן הכל; בחירת יישומים תהיה אפשרית כשהרשימה תצורף לגרסה",
-      badListSub: "הרשימה צורפה לגרסה ואינה רשימה שלה; בינתיים אפשר לעדכן הכל",
-      listDown: "רשימת השינויים של הגרסה לא ירדה", listDownSub: "מנסה שוב בעוד שתי דקות; בינתיים אפשר לעדכן הכל",
-      goAll: "עדכן הכל", goChosen: (n) => `עדכן את הנבחרים (${n})`, later: "אחר כך",
-      allTitle: (v) => `לרשום שהלשכה תתעדכן ל-${v}: הליבה וכל היישומים`,
-      chosenTitle: "לרשום שהלשכה תתעדכן: הליבה והיישומים המסומנים בלבד", laterTitle: "לרשום שהגרסה תחכה",
-      recorded: (when, by, what) => `נרשם${when ? " ב-" + when : ""}${by ? " (" + by + ")" : ""}: ${what}.`,
-      didAll: "עדכן הכל — הליבה וכל היישומים", didChosen: (names) => `עדכן את הנבחרים — הליבה, ${names}`,
-      didLater: "אחר כך",
-      applies: "הלשכה מתעדכנת לבד במחזור העדכון הבא שלה (כל 30 דקות). אם משהו נכשל, היא חוזרת אחורה ואומרת זאת בקבוצה.",
-      staysLater: (v) => `הלשכה נשארת על ${v} עד שתבחר אחרת.`,
-      tookPart: (v, names) => `נלקחו מ-${v} הליבה ו${names}. שאר היישומים נשארים כמו שהם עד הגרסה הבאה, או עד «עדכן הכל».`,
-      autoName: "לעדכן בלי לשאול", autoSub: "גרסה ציבורית חדשה נלקחת לבד, כמו תיקון. כבוי: היא מחכה לבחירה כאן",
-      stays: (v) => `עד שתבחר כאן, הלשכה נשארת על ${v}.`,
-      latestIs: (v, d) => `${v} היא הגרסה האחרונה ברפו הציבורי${d ? " · פורסמה ב-" + d : ""}`,
-      onLine: (n, pub, raw) => `${raw === 1 ? "שינוי אחד מאז" : n ? n + " שינויים מאז" : ""}${n && pub ? " · " : ""}` +
-        `${pub ? "הגרסה הציבורית: " + pub : ""}` +
-        " · לשכה על קו הפיתוח מתעדכנת מהקו, לא מגרסאות ציבוריות — מכאן הן יוצאות",
-      next: (v) => `הגרסה הבאה ${v} מחכה לפרסום`, nextLine: "הגרסה הבאה של הקו",
-      nextSub: "בבקשת האישור: מה משתנה, לאן זה עולה, השערים — ושם מאשרים",
-      request: "בקשת האישור", requestTitle: "לפתוח את בקשת האישור לפרסום הגרסה",
-      unknown: "הגרסה של הלשכה עוד לא ידועה", unknownSub: "היא נכתבת בכל תזוזה של הקוד ובכל הפעלה של הלשכה",
-      noTag: (c) => `בקוד של הלשכה (${c}) אין תג גרסה`,
-      latest: (v) => `הגרסה האחרונה ברפו הציבורי: ${v}`,
-      none: "עוד לא פורסמה גרסה ציבורית",
-      unreadable: "הרפו הציבורי לא ענה, ולכן לא ידוע אם יש גרסה חדשה",
-      stale: (at, detail, read) => `הרפו הציבורי לא ענה${at ? " ב-" + at : ""}${detail ? " (" + detail + ")" : ""} — ` +
-        `מוצג מה שנקרא${read ? " ב-" + read : ""}.`,
-      retry: (at, detail) => `נבדק${at ? " ב-" + at : ""}${detail ? ": " + detail : ""} · בדיקה נוספת בעוד שתי דקות.`,
-      toast: { all: "נרשם: עדכן הכל", chosen: "נרשם: עדכן את הנבחרים", later: "נרשם: אחר כך" }, notSaved: "לא נרשם: ",
-    },
-    en: {
-      newVer: "New version", ver: "This DGO's version", waits: "Waiting for your approval", upToDate: "Up to date",
-      line: "The release line",
-      on: (v) => `This DGO is on ${v}`,
-      published: (v, d) => `${v} was published in the public repository${d ? " on " + d : ""}`,
-      files: (n, raw) => (raw === 1 ? "1 file" : `${n} files`),
-      changes: "What changes", changesTitle: (v) => `Version ${v} in the public repository: what is in it`,
-      publicLink: "The public version",
-      core: (a, b) => `Core ${a} → ${b}`,
-      coreSub: (f, n, names, rf, rn) => `${rf === 1 ? "1 core file" : f + " core files"} · ` +
-        `${rn === 1 ? "1 base part" : n + " base parts"}${names ? ": " + names : ""}`,
-      more: (n) => `and ${n} more`, always: "Always updates with the version",
-      apps: (n, raw) => (raw === 1 ? "1 app updates" : `${n} apps update`), noApps: "No app changes in this version",
-      partial: (from, mine) => `The list is from ${from}, and this DGO is on ${mine}: the versions between change more, so only «update all»`,
-      appsSub: "An app you leave unmarked stays as it is, until the next version", gone: (names) => `Removed: ${names}`,
-      all: "All", showAll: (n) => `Show all ${n}`, fewer: "Show fewer",
-      noList: "The version's list of changes is not attached yet", badList: "The version's list of changes could not be read",
-      noListSub: "You can update all; choosing apps becomes possible once the list is attached to the version",
-      badListSub: "A list is attached to the version and it is not this version's; meanwhile you can update all",
-      listDown: "The version's list of changes did not download", listDownSub: "Trying again in two minutes; meanwhile you can update all",
-      goAll: "Update all", goChosen: (n) => `Update the chosen (${n})`, later: "Later",
-      allTitle: (v) => `Record that this DGO updates to ${v}: the core and every app`,
-      chosenTitle: "Record that this DGO updates: the core and the marked apps only", laterTitle: "Record that the version waits",
-      recorded: (when, by, what) => `Recorded${when ? " " + when : ""}${by ? " (" + by + ")" : ""}: ${what}.`,
-      didAll: "update all — the core and every app", didChosen: (names) => `update the chosen — the core, ${names}`,
-      didLater: "later",
-      applies: "This DGO updates by itself at its next update cycle (every 30 minutes). If anything fails, it goes back and says so in the group.",
-      staysLater: (v) => `This DGO stays on ${v} until you choose otherwise.`,
-      tookPart: (v, names) => `The core and ${names} of ${v} are in. The other apps stay as they are until the next version, or «Update all».`,
-      autoName: "Update without asking", autoSub: "A new public version is taken by itself, as a fix is. Off: it waits for a choice here",
-      stays: (v) => `Until you choose here, this DGO stays on ${v}.`,
-      latestIs: (v, d) => `${v} is the latest in the public repository${d ? " · published " + d : ""}`,
-      onLine: (n, pub, raw) => `${raw === 1 ? "1 change since" : n ? n + " changes since" : ""}${n && pub ? " · " : ""}` +
-        `${pub ? "the public version: " + pub : ""}` +
-        " · a DGO on the release line updates from the line, not from public versions — they go out from here",
-      next: (v) => `The next version, ${v}, waits to be published`, nextLine: "The line's next version",
-      nextSub: "In the release request: what changes, where it goes, the gates — and the approval",
-      request: "Release request", requestTitle: "Open the request to publish the version",
-      unknown: "This DGO's version is not known yet", unknownSub: "It is written at every move of the code and every start",
-      noTag: (c) => `This DGO's code (${c}) carries no version tag`,
-      latest: (v) => `The latest in the public repository: ${v}`,
-      none: "No public version has been published yet",
-      unreadable: "The public repository did not answer, so whether a new version exists is not known",
-      stale: (at, detail, read) => `The public repository did not answer${at ? " at " + at : ""}${detail ? " (" + detail + ")" : ""}` +
-        ` — showing what was read${read ? " at " + read : ""}.`,
-      retry: (at, detail) => `Checked${at ? " at " + at : ""}${detail ? ": " + detail : ""} · checking again in two minutes.`,
-      toast: { all: "Recorded: update all", chosen: "Recorded: update the chosen", later: "Recorded: later" },
-      notSaved: "Not recorded: ",
-    },
-  };
-  const VER_SHOWN = 8;
-  let rel = null, relSeen = "", relAsk = 0;        // api/release, its answer as last drawn, and which read is the last
-  const vsel = { key: "", chosen: new Set(), more: false, busy: false };
-  const relEn = () => !!rel && rel.lang === "en";
-  const relW = () => RW[relEn() ? "en" : "he"];
-  const relLocale = () => (relEn() ? "en-US" : "he-IL");
-  const vnum = (n) => Number(n || 0).toLocaleString(relLocale());
-  const vtok = (s) => `<bdi dir="ltr">${esc(s)}</bdi>`;           // a version, an id, an engine's words: never flipped
-  const vday = (iso) => { const d = new Date(iso || ""); return isNaN(d) ? "" : d.toLocaleDateString(relLocale(), { day: "numeric", month: "numeric", year: "numeric" }); };
-  const vwhen = (t) => { const d = new Date((t || 0) * 1000); return !t || isNaN(d) ? "" : d.toLocaleString(relLocale(), { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }); };
-  const vname = (a) => { const t = a.title || {}, n = relEn() ? t.en || t.he : t.he || t.en; return n ? esc(n) : vtok(a.id); };
-  const vrow = (main, sub, side) => `<div class="row"><div class="grow">${main}${sub ? `<div class="muted">${sub}</div>` : ""}</div>${side || ""}</div>`;
-  const vchip = (cls, t) => `<span class="chip${cls ? " " + cls : ""}">${esc(t)}</span>`;
-  const vapps = () => ((rel && rel.manifest_state === "ok" && rel.manifest && rel.manifest.apps) || []).filter((a) => !a.removed);
-  // the release-request page is a sibling app of THIS office (api/release → page, `/#/m/bs-group/…`), opened in the
+  // ── a sibling app of THIS office (`/#/m/updates`: this DGO's versions, their choice and settings, DGO-4559) opened in the
   // console this screen is framed in. Its tile there is read from the frame's OWN address, never the console's (its
   // desktop names the window in focus): through the console's proxy `/a/azaria-group/` (this office's console) or
   // `/a/azaria-group.<office>/`; on a host of its own under the console's — `azaria-group.<office>.<console host>`, the
-  // console's origin being the frame's ancestor — `azaria-group.<office>`. The sibling then is `bs-group[.<office>]`.
+  // console's origin being the frame's ancestor — `azaria-group.<office>`. The sibling then is `updates[.<office>]`.
   // Not framed (opened on its own host), or framed by an unknown page: no console to open it in, so no link.
   function siblingHref(page) {
     if (window.top === window) return "";
@@ -351,149 +236,9 @@
     return base + page.replace(/^\/#\/m\/([^/?]+)/, (_, a) => `/#/m/${a}${id.slice("azaria-group".length)}`);
   }
 
-  function drawRelease() {
-    const card = $("#ver-card");
-    card.hidden = !rel;
-    if (!rel) return;
-    // the list is shown when it was read («partial»: from a version before this DGO's — shown, never chosen from)
-    const W = relW(), r = rel, m = r.mine, L = r.latest;
-    const man = r.manifest_state === "ok" || r.manifest_state === "partial" ? r.manifest : null;
-    const partial = r.manifest_state === "partial";
-    card.dir = relEn() ? "ltr" : "rtl"; card.lang = relEn() ? "en" : "he";
-    const apps = vapps(), lock = vsel.busy ? " disabled" : "";
-    // a new version (or its list arriving) starts with every app marked — or with what the office chose before
-    const key = L ? `${L.version}|${apps.length}` : "";
-    if (key !== vsel.key) {
-      const c = r.choice || {};
-      vsel.key = key; vsel.more = false;
-      vsel.chosen = new Set(c.choice === "chosen" ? c.apps || [] : apps.map((a) => a.id));
-    }
-    const pub = L && /^https:\/\//.test(L.url || "") ? (label) => `<a class="btn ghost" href="${esc(L.url)}" ` +
-      `target="_blank" rel="noopener" title="${esc(W.changesTitle(L.version))}">${esc(label)}</a>` : () => "";
-    const mineB = m && m.version ? `<b>${W.on(vtok(m.version))}</b>` : `<b>${esc(W.unknown)}</b>`;
-    let h = esc(W.ver), b = "";
-    if (r.state === "waiting") {
-      h = `${esc(W.newVer)} ${vtok(L.version)} ${vchip("warn", W.waits)}`;
-      b += vrow(mineB, W.published(vtok(L.version), vday(L.at)) + (man ? " · " + esc(W.files(vnum(man.files), man.files)) : ""),
-        pub(W.changes));
-      if (man) {
-        const base = man.base || [];
-        const names = base.slice(0, 4).map(vname).join(", ") + (base.length > 4 ? " " + esc(W.more(vnum(base.length - 4))) : "");
-        const cf = (man.core || {}).files;
-        b += vrow(`<b>${W.core(vtok(m.version), vtok(L.version))}</b>`,
-          // a list from a version before this DGO's counts less than what changes here: the reason, not its numbers
-          partial ? W.partial(vtok(man.from), vtok(m.version)) : W.coreSub(vnum(cf), vnum(base.length), names, cf, base.length),
-          vchip("", W.always));
-        const listed = (man.apps || []).filter((a) => !a.removed), gone = (man.apps || []).filter((a) => a.removed);
-        const all = apps.length > 0 && apps.every((a) => vsel.chosen.has(a.id));
-        b += vrow(`<b>${esc(listed.length ? W.apps(vnum(listed.length), listed.length) : W.noApps)}</b>`,
-          (!partial && listed.length ? esc(W.appsSub) : "") +
-          (gone.length ? (!partial && listed.length ? " · " : "") + W.gone(gone.map(vname).join(", ")) : ""),
-          apps.length ? `<label class="muted"><input type="checkbox" id="ver-all"${all ? " checked" : ""}${lock}> ${esc(W.all)}</label>` : "");
-        // the marks only where they can be chosen from (apps = the list of an «ok» manifest)
-        b += `<div class="ver-apps">` + (vsel.more ? listed : listed.slice(0, VER_SHOWN)).map((a) => `<label class="ver-app">` +
-          (partial ? "" : `<input type="checkbox" data-verapp="${esc(a.id)}"${vsel.chosen.has(a.id) ? " checked" : ""}${lock}>`) +
-          `<span class="nm" title="${esc(a.id)}">${vname(a)}</span><span class="muted">${esc(W.files(vnum(a.files), a.files))}</span></label>`).join("") + `</div>`;
-        if (listed.length > VER_SHOWN) b += `<button class="link" type="button" id="ver-more">${esc(vsel.more ? W.fewer : W.showAll(vnum(listed.length)))}</button>`;
-      } else {
-        const [what, why] = r.manifest_state === "unreachable" ? [W.listDown, W.listDownSub]
-          : r.manifest_state === "unreadable" ? [W.badList, W.badListSub] : [W.noList, W.noListSub];
-        b += vrow(`<b>${esc(what)}</b>`, esc(why), "");
-      }
-      const n = apps.filter((a) => vsel.chosen.has(a.id)).length, all = apps.length > 0 && n === apps.length;
-      b += `<div class="row ver-act">` +
-        `<button class="btn" type="button" data-ver="all" title="${esc(W.allTitle(L.version))}"${lock}>${esc(W.goAll)}</button>` +
-        (apps.length ? `<button class="btn ghost" type="button" data-ver="chosen" title="${esc(W.chosenTitle)}"` +
-          `${vsel.busy || all || !n ? " disabled" : ""}>${esc(W.goChosen(vnum(n)))}</button>` : "") +
-        `<button class="btn ghost" type="button" data-ver="later" title="${esc(W.laterTitle)}"${lock}>${esc(W.later)}</button></div>`;
-      const c = r.choice || {}, byId = {};
-      apps.forEach((a) => { byId[a.id] = a; });
-      // taken in part already (follow, DGO-3510 step 5b): its apps by name, as the list names them
-      const part = r.part && r.part.version === L.version ? r.part : null;
-      const took = part ? (part.apps || []).map((id) => (byId[id] ? vname(byId[id]) : vtok(id))).join(", ") : "";
-      if (c.choice) {
-        const picked = (c.apps || []).map((id) => (byId[id] ? vname(byId[id]) : vtok(id)));
-        const what = c.choice === "all" ? esc(W.didAll)
-          : c.choice === "chosen" ? W.didChosen(picked.slice(0, 3).join(", ") + (picked.length > 3 ? " " + esc(W.more(vnum(picked.length - 3))) : ""))
-          : esc(W.didLater);
-        // what follows the record: taken in part already (version.json's «part»), the version waits, or follow applies it
-        const after = part ? W.tookPart(vtok(L.version), took) : c.choice === "later" ? W.staysLater(vtok(m.version)) : esc(W.applies);
-        b += `<p class="muted">${W.recorded(esc(vwhen(c.at)), c.by ? vtok(c.by) : "", what)} ${after}</p>`;
-      } else {
-        b += `<p class="muted">${part ? W.tookPart(vtok(L.version), took) : W.stays(vtok(m.version))}</p>`;
-      }
-    } else if (r.state === "current") {
-      h = `${esc(W.ver)} ${vchip("ok", W.upToDate)}`;
-      b += vrow(mineB, W.latestIs(vtok(L.version), vday(L.at)), pub(W.publicLink));
-    } else if (r.state === "line") {
-      h = `${esc(W.ver)} ${vchip("info", W.line)}`;
-      b += vrow(m && m.version ? mineB : `<b>${esc(W.unknown)}</b>`,
-        // «since» is since its tag: with none, the count would be every commit, and nothing it is «since»
-        W.onLine(m && m.version && m.ahead ? vnum(m.ahead) : "", L ? vtok(L.version) : "", m && m.version ? m.ahead : 0),
-        pub(W.publicLink));
-      const href = r.page ? siblingHref(r.page) : "";
-      if (r.next || href) {
-        b += vrow(`<b>${r.next ? W.next(vtok(r.next)) : esc(W.nextLine)}</b>`, esc(W.nextSub), href ? `<a class="btn" ` +
-          `href="${esc(href)}" target="_top" title="${esc(W.requestTitle)}">${esc(W.request)}</a>` : "");
-      }
-    } else if (r.state === "unknown") {
-      b += vrow(mineB, m ? W.noTag(vtok(String(m.commit || "").slice(0, 9))) : esc(W.unknownSub), "");
-      if (L) b += vrow(`<b>${W.latest(vtok(L.version))}</b>`, esc(vday(L.at)), pub(W.publicLink));
-    } else if (r.state === "none") {
-      b += vrow(m ? mineB : `<b>${esc(W.none)}</b>`, m ? esc(W.none) : "", "");
-    } else {
-      b += vrow(m ? mineB : `<b>${esc(W.unreadable)}</b>`, m ? esc(W.unreadable) : "", "");
-      b += `<p class="muted">${W.retry(esc(vwhen(r.checked)), r.detail ? vtok(r.detail) : "")}</p>`;
-    }
-    // «לעדכן בלי לשאול» (release.auto): only where follow reads it — an office on the public release, never the line's
-    if (r.state !== "line") {
-      const on = !!(settings && get(settings, "release.auto"));
-      b += vrow(`<b>${esc(W.autoName)}</b>`, esc(W.autoSub),
-        `<button class="sw${on ? " on" : ""}" type="button" data-set="release.auto" aria-label="${esc(W.autoName)}"></button>`);
-    }
-    if (r.error === "unreachable" && r.state !== "unreadable") {
-      b += `<p class="muted">${W.stale(esc(vwhen(r.checked)), r.detail ? vtok(r.detail) : "", esc(vwhen(r.read)))}</p>`;
-    }
-    card.innerHTML = `<h2>${h}</h2>${b}`;
-  }
-  // a mark changes the marks, «כולם» and the count on «עדכן את הנבחרים» — never the whole card: the keyboard's place stays
-  function syncMarks() {
-    const card = $("#ver-card"), apps = vapps();
-    const n = apps.filter((a) => vsel.chosen.has(a.id)).length, all = apps.length > 0 && n === apps.length;
-    $$("input[data-verapp]", card).forEach((i) => { i.checked = vsel.chosen.has(i.dataset.verapp); });
-    const box = $("#ver-all", card);
-    if (box) box.checked = all;
-    const go = $("[data-ver=chosen]", card);
-    if (go) { go.textContent = relW().goChosen(vnum(n)); go.disabled = vsel.busy || all || !n; }
-  }
-  async function loadRelease() {
-    if (vsel.busy) return;
-    const ask = ++relAsk;
-    let doc;
-    try { doc = await api("api/release"); } catch (e) { return; }       // a server without the card: it stays hidden
-    if (ask !== relAsk || vsel.busy) return;    // a choice (or a newer read) came meanwhile: this answer is older
-    const seen = JSON.stringify(doc);
-    if (seen === relSeen) return;               // the same answer: the marks and an open list stay as they are
-    relSeen = seen; rel = doc; drawRelease();
-  }
-  document.addEventListener("click", async (ev) => {
-    const t = ev.target.closest("#ver-card button, #ver-card input");
-    if (!t || !rel) return;
-    if (t.id === "ver-more") { vsel.more = !vsel.more; return drawRelease(); }
-    if (t.id === "ver-all") { vsel.chosen = new Set(t.checked ? vapps().map((a) => a.id) : []); return syncMarks(); }
-    if (t.dataset.verapp) { vsel.chosen[t.checked ? "add" : "delete"](t.dataset.verapp); return syncMarks(); }
-    const choice = t.dataset.ver;
-    if (!choice || vsel.busy) return;
-    const W = relW();
-    vsel.busy = true; relAsk++; drawRelease();
-    try {
-      const apps = choice === "chosen" ? vapps().map((a) => a.id).filter((id) => vsel.chosen.has(id)) : [];
-      const res = await api("api/release/choice", { version: rel.latest.version, choice, apps });
-      rel.choice = res.choice; relSeen = "";
-      toast(W.toast[choice]);
-    } catch (e) { toast(W.notSaved + e.message); }
-    finally { vsel.busy = false; drawRelease(); }
-  });
+  // not framed, on an address of its own: the console beside it
+  $("#ver-link").href = siblingHref("/#/m/updates") ||
+    (/^azaria-group\./.test(location.hostname) ? location.origin.replace("azaria-group.", "console.") : "") + "/go/updates";
 
   function nested(path, value) {
     const keys = path.split("."), out = {};
@@ -809,19 +554,31 @@
       : `<div class="muted">${L("אין הודעות זכורות לקבוצה הזו", "No messages are remembered for this group")}</div>`;
     box.scrollTop = box.scrollHeight;
   }
-  function drawDesk(open) {
-    $("#desk").innerHTML = open.length ? open.map((d) =>
-      `<div class="row"><div class="grow"><b>${esc(d.msg)}</b> · ${esc(d.state === "working" ? L("בעבודה", "In progress") : L("התקבלה", "Received"))} ${esc((d.items || []).join(", "))}` +
-      `<div class="muted">${esc(d.text)}</div>${d.promise ? `<div class="muted">${L("הובטח", "Promised")}: ${esc(d.promise)}</div>` : ""}</div></div>`).join("")
-      : `<div class="muted">${L("אין בקשה פתוחה", "No open request")}</div>`;
+  // what is worked on NOW stands first, and only it says so: every open row read «בעבודה» while three of 188 were in
+  // anybody's hands (msg 6302, DGO-3837). A carrier that died → «נעצר», with why (DGO-3646).
+  function drawDesk(open, day) {
+    const since = (s) => {
+      const m = Math.max(1, Math.round((Date.now() / 1000 - s) / 60)), h = Math.floor(m / 60);
+      return h ? L(`כבר ${h}:${String(m % 60).padStart(2, "0")} שעות`, `for ${h}:${String(m % 60).padStart(2, "0")} hours`) : L(`כבר ${m} דק׳`, `for ${m} min`);
+    };
+    const what = (d) => d.now ? L("עובדים על זה עכשיו", "Being worked on now") + (d.since ? " · " + since(d.since) : "")
+      : d.handed ? L("נמסרה לעובד", "Handed to a worker") + (d.since ? " · " + since(d.since) : "")
+      : d.his ? L("מחכה לך", "Waits for you") : d.stopped ? L("נעצר", "Stopped") : L("בתור", "In line");
+    const working = open.filter((d) => d.now), handed = open.filter((d) => d.handed), rest = open.filter((d) => !d.now && !d.handed);
+    const row = (d) => `<div class="row"><div class="grow"><b>${esc(d.msg)}</b> · ${esc(what(d))} ${esc((d.items || []).join(", "))}` +
+      `<div class="muted">${esc(d.text)}</div>${d.stopped && !d.now && !d.handed && !d.his ? `<div class="muted" title="${esc(d.stopped)}">${L("העובד שלה נעצר ואף אחד לא ממשיך אותה", "Its worker stopped and nobody carries it on")}</div>` : d.promise && !/^routed by /.test(d.promise) ? `<div class="muted">${L("הובטח", "Promised")}: ${esc(d.promise)}</div>` : ""}</div></div>`;
+    const sum = L(`${open.length} בקשות פתוחות: בעבודה עכשיו ${working.length}, נמסרו לעובד ${handed.length}.`, `${open.length} open requests: worked on now ${working.length}, handed to a worker ${handed.length}.`) +
+      (day && day.done != null ? " " + L(`ב־24 השעות האחרונות הסתיימו ${day.done} ונכנסו ${day.came}.`, `In the last 24 hours ${day.done} were finished and ${day.came} came in.`) : "");
+    const head = `<div class="row"><div class="grow"><b>${esc(sum)}</b></div></div>`;
+    $("#desk").innerHTML = open.length ? head + working.concat(handed, rest).map(row).join("")
+      : (day && day.done != null ? head : "") + `<div class="muted">${L("אין בקשה פתוחה", "No open request")}</div>`;
   }
   async function load() {
-    loadRelease();                               // its own request: a slow GitHub never holds the rest of the screen
     try {
       settings = await api("api/settings"); drawSettings(); drawPeople(lastFeed);   // shown even when the rest fails
       const [st, fd, dk] = await Promise.all([api("api/status"), api("api/feed?n=40"), api("api/desk")]);
       lastFeed = fd.messages || [];
-      drawStatus(st); drawSetup(st.setup); drawFeed(lastFeed); drawDesk(dk.open || []); drawPeople(lastFeed);
+      drawStatus(st); drawSetup(st.setup); drawFeed(lastFeed); drawDesk(dk.open || [], dk.day); drawPeople(lastFeed);
       lastModels = st.models || []; drawSettings();      // the «מי עונה בקבוצה» list, from the relay's own menu
       drawApply(st.apply);
       // while a step is open the relay looks at the bot every 20 s: a group the bot was just added to shows in seconds

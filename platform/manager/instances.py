@@ -298,6 +298,8 @@ def derive_manifest(tpl: dict, iid: str, key: str, title: dict | None, services:
     m["compose"] = "docker-compose.yml"
     if m.get("agent_api_service") in hosts:
         m["agent_api_service"] = hosts[m["agent_api_service"]]
+    if m.get("recreate_any_time"):
+        m["recreate_any_time"] = [hosts.get(s, s) for s in m["recreate_any_time"]]
     for c in m.get("capabilities") or []:
         if isinstance(c, dict) and "endpoint" in c:
             c["endpoint"] = _rehost(c["endpoint"], hosts)

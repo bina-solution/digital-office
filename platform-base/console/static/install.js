@@ -1,9 +1,11 @@
 /* install.js — the office's first-run wizard (core-004, DGO-480; the fleet step is flt-001).
  *
  * app.py serves install.html instead of the shell while the control plane's /api/office carries no
- * installed_at. Five steps: welcome → the terms (one checkbox, nothing moves without it) → the
- * office's name, animal and hue (what a linked office shows beside this office's apps) → the apps to
- * install, where ONLY the AI app is checked and NOTHING is installed until «התקנה» → the install,
+ * installed_at. Seven steps: welcome → the language → the terms (one checkbox, nothing moves without it) → the
+ * office's name, animal and hue (what a linked office shows beside this office's apps) → the accounts: who else
+ * works here, each invited by the sign-in app's own link (DGO-3804) → the apps to install, where the base is shown
+ * ticked, the AI app is ticked, and so is what the setup link asked for (`?apps=`, a business template's id or an
+ * app's), and NOTHING is installed until «התקנה» → the install,
  * followed app by app, then the office. Everything goes through the console's own origin
  * (/a/app-management/…): one PUT of the office record, one enable per chosen app — the same enable
  * the apps screen does, so dependencies (INDOX brings n8n) are the compiler's, not this page's.
@@ -146,13 +148,17 @@ const API = "/a/app-management/api";
 const TERMS_VERSION = "2026-10-09.1";
 const AI_APP = "azaria";           // the one app checked by default: "get to work with AI very fast"
 const ANIMALS = [["elephant", "פיל", "Elephant"], ["deer", "צבי", "Deer"], ["eagle", "נשר", "Eagle"]];
-const HUES = [["olive", "זית", "Olive"], ["lime", "ליים", "Lime"], ["sky", "שמיים", "Sky"], ["plum", "שזיף", "Plum"], ["violet", "סגול", "Violet"], ["muted", "אפור", "Grey"]];
+const HUES = [["olive", "זית", "Olive"], ["lime", "ליים", "Lime"], ["sky", "שמיים", "Sky"], ["plum", "שזיף", "Plum"], ["violet", "סגול", "Violet"], ["muted", "אפור", "Grey"],
+  ["teal", "טורקיז", "Teal"], ["sea", "ים", "Sea"], ["forest", "יער", "Forest"], ["sage", "מרווה", "Sage"], ["sand", "חול", "Sand"], ["honey", "דבש", "Honey"], ["terracotta", "טרקוטה", "Terracotta"], ["clay", "חימר", "Clay"], ["coral", "אלמוג", "Coral"], ["rose", "ורד", "Rose"], ["lavender", "לבנדר", "Lavender"], ["slate", "צפחה", "Slate"]];
 const JOB_POLL_MS = 3000, JOB_MAX_MS = 15 * 60 * 1000;
+const S_LANG = 1, S_TERMS = 2, S_OFFICE = 3, S_PEOPLE = 4, S_APPS = 5, S_INSTALL = 6;
 
 const st = {
   step: 0, terms: false, termsAt: "", name: "", animal: "elephant", hue: "muted",
   lang: "he", langs: null, langError: "", langBusy: false, langAsked: false,
-  apps: null, appsError: "", chosen: new Set(), installing: false, done: false, error: "", results: {},
+  people: null, invites: [], peopleError: "", inv: { email: "", user: "", named: false }, invBusy: false, invError: "", made: null,
+  apps: null, appsError: "", base: [], rest: [], asked: [], templates: [], picked: new Set(), missing: [],
+  chosen: new Set(), installing: false, done: false, error: "", results: {},
 };
 
 const $ = (s) => document.querySelector(s);
@@ -213,16 +219,16 @@ function terms() {
 function view(step) {
   if (step === 0) return `
 <h2>${T("ברוכים הבאים ללשכה הדיגיטלית", "Welcome to your DGO")}</h2>
-<p>${T("הלשכה מותקנת על המחשב הזה. בשלבים הבאים תבחרו את השפה, תאשרו את תנאי השימוש, תיתנו ללשכה שם וסימן, ותבחרו אילו יישומים להתקין.",
-      "The DGO is installed on this computer. In the next steps you choose the language, accept the terms of use, give the DGO a name and a mark, and choose which applications to install.")}</p>
+<p>${T("הלשכה מותקנת על המחשב הזה. בשלבים הבאים תבחרו את השפה, תאשרו את תנאי השימוש, תיתנו ללשכה שם וסימן, תזמינו את מי שעובד בה, ותבחרו אילו יישומים להתקין.",
+      "The DGO is installed on this computer. In the next steps you choose the language, accept the terms of use, give the DGO a name and a mark, invite the people who work in it, and choose which applications to install.")}</p>
 <p class="sub">${T("שום דבר לא מותקן בלי בחירה שלכם. אפשר לשנות כל בחירה לפני לחיצה על «התקנה», ולהוסיף יישומים אחר כך ממסך היישומים.",
       "Nothing is installed without your choice. Every choice can be changed before pressing «Install», and applications can be added later from the apps screen.")}</p>`;
-  if (step === 1) return langView();
-  if (step === 2) return `
+  if (step === S_LANG) return langView();
+  if (step === S_TERMS) return `
 <h2>${T("תנאי שימוש", "Terms of use")}</h2>
 <div class="terms" id="terms">${terms()}</div>
 <label class="check"><input type="checkbox" id="accept" ${st.terms ? "checked" : ""}/> ${T("קראתי ואני מקבל/ת את תנאי השימוש", "I have read and accept the terms of use")}</label>`;
-  if (step === 3) return `
+  if (step === S_OFFICE) return `
 <h2>${T("הלשכה הזאת", "This DGO")}</h2>
 <p class="sub">${T("כשכמה לשכות מקושרות, כל יישום נושא את הסימן של הלשכה שלו — חיה וצבע — כדי שיֵדעו ממבט אחד של מי הוא.",
       "When several DGOs are linked, every application carries its own DGO's mark — an animal and a colour — so it is clear at a glance whose it is.")}</p>
@@ -232,9 +238,37 @@ function view(step) {
 <div class="field"><label>${T("צבע", "Colour")}</label><div class="picks" id="hues">${HUES.map(([id, he, en]) =>
     `<button type="button" class="pick" data-hue="${id}" aria-pressed="${st.hue === id}" style="--pick-hue:var(--${id})"><span class="swatch"></span><span>${st.lang === "en" ? en : he}</span></button>`).join("")}</div></div>
 <div class="mark-row"><span class="mark" style="--pick-hue:var(--${st.hue})">${icon(st.animal)}</span><span class="sub">${T("כך תיראה הלשכה אצל לשכה מקושרת", "This is how the DGO looks at a linked DGO")}</span></div>`;
-  if (step === 4) return appsView();
-  if (step === 5) return installView();
+  if (step === S_PEOPLE) return peopleView();
+  if (step === S_APPS) return appsView();
+  if (step === S_INSTALL) return installView();
   return "";
+}
+
+// the accounts step (DGO-3804): who is in the office, and an invitation for whoever else works in it. The list, the
+// checks, the link and the mail are the sign-in app's (/api/setup/people → people_api.go); nothing is kept here.
+function peopleView() {
+  const head = `<h2>${T("חשבונות", "Accounts")}</h2>
+<p class="sub">${T("מי עובד בלשכה? כל אחד מקבל קישור אישי ובוחר בו סיסמה משלו. אפשר גם לדלג ולהזמין אחר כך.",
+      "Who works in this DGO? Each person gets a personal link and chooses their own password there. You can also skip this and invite people later.")}</p>`;
+  if (!st.people && !st.peopleError) return head + `<p class="sub">${T("טוען את החשבונות…", "Loading the accounts…")}</p>`;
+  if (!st.people) return head + `<p class="bad" role="alert">${esc(st.peopleError)}</p><button type="button" class="btn ghost sm" id="retryPeople">${T("נסו שוב", "Try again")}</button>`;
+  const role = p => (p.role === "agent" ? T("הסוכן של הלשכה", "the DGO's agent") : p.role === "admin" ? T("ניהול הלשכה", "manages the DGO") : T("חשבון רגיל", "member"));
+  const rows = st.people.map(p => `<div class="app who"><span class="name">${icon(p.role === "agent" ? "bot" : "users")}<bdi>${esc(p.display || p.name)}</bdi>${p.me ? ` <span class="pill ok">${T("החשבון שלכם", "your account")}</span>` : ""}</span><span class="sum">${role(p)}</span></div>`)
+    .concat(st.invites.map(v => `<div class="app who"><span class="name">${icon("mail")}<bdi>${esc(v.display || v.user)}</bdi></span><span class="sum">${T("הזמנה פתוחה", "invited")} · <bdi>${esc(v.email)}</bdi></span></div>`)).join("");
+  const made = st.made ? `<div class="made" role="status"><p><b>${T("ההזמנה מוכנה", "The invitation is ready")}: <bdi>${esc(st.made.user)}</bdi></b></p>
+<p class="sub">${st.made.mailed ? T("היא נשלחה במייל. הקישור גם כאן: הוא תקף שבעה ימים, לכניסה אחת.", "It was sent by email. The link is here too: it works for seven days, once.")
+    : T("שלחו את הקישור הזה: הוא תקף שבעה ימים, לכניסה אחת.", "Send this link: it works for seven days, once.")}</p>
+<div class="copyrow"><input type="text" id="madeLink" readonly dir="ltr" aria-label="${T("קישור ההזמנה", "Invitation link")}" value="${esc(st.made.link)}"/><button type="button" class="btn ghost sm" id="copyLink">${T("העתקה", "Copy")}</button></div></div>` : "";
+  return head + `<div class="apps">${rows}</div>${made}
+<form id="invite" class="invite" novalidate>
+<div class="field"><label for="iemail">${T("מייל", "Email")}</label><input type="email" id="iemail" dir="ltr" autocomplete="off" maxlength="254" placeholder="name@example.com" value="${esc(st.inv.email)}"/></div>
+<div class="field"><label for="iuser">${T("שם משתמש", "Username")}</label><input type="text" id="iuser" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="32" value="${esc(st.inv.user)}"/></div>
+<button type="submit" class="btn ghost" ${st.invBusy ? "disabled" : ""}>${st.invBusy ? T("יוצר הזמנה…", "Creating the invitation…") : T("הזמנה", "Invite")}</button>
+</form>` + (st.invError ? `<p class="bad" role="alert">${esc(st.invError)}</p>` : "");
+}
+// a first username out of the address, in the letters the sign-in app takes (users.go userNameRE)
+function userFrom(email) {
+  return String(email || "").split("@")[0].toLowerCase().replace(/[^a-z0-9._-]/g, "").replace(/^[^a-z0-9]+/, "").slice(0, 32);
 }
 
 // the language step (DGO-3804): the office's ONE language, from the document /api/language answers —
@@ -264,17 +298,23 @@ function appsView() {
       `<span><span class="name">${icon(a.icon)}${esc(st.lang === "en" && a.name_en ? a.name_en : a.name)}${had ? ` <span class="pill ok">${T("כבר מותקן", "already installed")}</span>` : ""}</span>` +
       `<span class="sum">${esc(st.lang === "en" && a.summary_en ? a.summary_en : a.summary)}</span></span></label>`;
   }).join("");
+  const cases = st.templates.length ? `<div class="field"><label>${T("לפי סוג העסק", "By kind of business")}</label><div class="picks">${st.templates.map(t =>
+    `<button type="button" class="pick" data-template="${esc(t.id)}" aria-pressed="${st.picked.has(t.id)}">${esc((t.title || {})[st.lang] || t.name || t.id)}</button>`).join("")}</div></div>` : "";
+  const base = st.base.length ? `<div class="app"><input type="checkbox" checked disabled aria-label="${T("הבסיס של הלשכה", "The DGO's base")}"/><span><span class="name">${icon("layers")}${T("הבסיס של הלשכה", "The DGO's base")} <span class="pill ok">${T("תמיד מותקן", "always installed")}</span></span>` +
+    `<span class="sum">${st.base.map(a => esc(st.lang === "en" && a.name_en ? a.name_en : a.name)).join(" · ")}</span></span></div>` : "";
+  const lead = st.asked.length ? T("מה שהוכן עבורכם כבר מסומן. אפשר לשנות כל בחירה, עכשיו או אחר כך.", "What was prepared for you is already ticked. Every choice can be changed, now or later.")
+    : T("הבסיס ויישום הבינה כבר מסומנים. השאר לבחירתכם, עכשיו או אחר כך. תלויות (למשל אוטומציות למסמכים נכנסים) מגיעות מעצמן.",
+        "The base and the AI application are already ticked. The rest is your choice, now or later. Dependencies (for example automations for incoming documents) come by themselves.");
   return `<h2>${T("אילו יישומים להתקין?", "Which applications to install?")}</h2>
-<p class="sub">${T("מסומן רק יישום הבינה — כדי להתחיל לעבוד עם AI מהר. השאר לבחירתכם, עכשיו או אחר כך. תלויות (למשל אוטומציות למסמכים נכנסים) מגיעות מעצמן.",
-      "Only the AI application is ticked — to get to work with AI fast. The rest is your choice, now or later. Dependencies (for example automations for incoming documents) come by themselves.")}</p>
-<div class="apps">${rows || `<p class="sub">${T("אין יישומים להתקנה בחבילה הזאת.", "There are no applications to install in this bundle.")}</p>`}</div>
+<p class="sub">${lead}</p>${st.missing.length ? `<p class="sub">${T("התבקש ואינו קיים בלשכה הזאת", "Asked for, and not in this DGO")}: <bdi>${esc(st.missing.join(", "))}</bdi></p>` : ""}
+${cases}<div class="apps">${base}${rows || `<p class="sub">${T("אין יישומים להתקנה בחבילה הזאת.", "There are no applications to install in this bundle.")}</p>`}</div>
 <div class="count">${T(`נבחרו ${st.chosen.size} להתקנה`, `${st.chosen.size} chosen to install`)}</div>`;
 }
 
 function installView() {
-  const ids = [...st.chosen];
+  const ids = [...st.rest, ...st.chosen];
   const rows = ids.map(id => {
-    const a = st.apps.find(x => x.id === id) || { name: id, icon: "app" };
+    const a = [...st.apps, ...st.base].find(x => x.id === id) || { name: id, icon: "app" };
     const r = st.results[id] || { st: "", text: T("ממתין", "waiting") };
     return `<div class="app"><span class="st ${r.st}">${esc(r.text)}</span><span><span class="name">${icon(a.icon)}${esc(st.lang === "en" && a.name_en ? a.name_en : a.name)}</span></span></div>`;
   }).join("");
@@ -292,7 +332,7 @@ function installView() {
 // ── drawing ──────────────────────────────────────────────────────────────────────────────────────
 function render() {
   const names = [T("ברוכים הבאים", "Welcome"), T("שפה", "Language"), T("תנאי שימוש", "Terms of use"),
-    T("הלשכה", "The DGO"), T("יישומים", "Apps"), T("התקנה", "Install")];
+    T("הלשכה", "The DGO"), T("חשבונות", "Accounts"), T("יישומים", "Apps"), T("התקנה", "Install")];
   document.querySelectorAll("#steps li").forEach(li => {
     const n = Number(li.dataset.step);
     if (names[n]) li.textContent = names[n];
@@ -312,11 +352,10 @@ function render() {
   back.hidden = st.step === 0 || st.installing || st.done;
   back.textContent = T("הקודם", "Back");
   note.textContent = ""; note.className = "wiz-note";
-  if (st.step === 1) { next.textContent = T("הבא", "Next"); next.disabled = !st.lang || st.langBusy; }
-  else if (st.step === 2) { next.textContent = T("הבא", "Next"); next.disabled = !st.terms; if (!st.terms) note.textContent = T("סמנו שקראתם את התנאים כדי להמשיך", "Tick that you have read the terms to continue"); }
-  else if (st.step === 3) { next.textContent = T("הבא", "Next"); next.disabled = false; }
-  else if (st.step === 4) { next.textContent = st.chosen.size ? T(`התקנה (${st.chosen.size})`, `Install (${st.chosen.size})`) : T("המשך בלי יישומים", "Continue without applications"); next.disabled = !st.apps; }
-  else if (st.step === 5) {
+  if (st.step === S_LANG) { next.textContent = T("הבא", "Next"); next.disabled = !st.lang || st.langBusy; }
+  else if (st.step === S_TERMS) { next.textContent = T("הבא", "Next"); next.disabled = !st.terms; if (!st.terms) note.textContent = T("סמנו שקראתם את התנאים כדי להמשיך", "Tick that you have read the terms to continue"); }
+  else if (st.step === S_APPS) { next.textContent = st.chosen.size ? T(`התקנה (${st.chosen.size})`, `Install (${st.chosen.size})`) : T("המשך בלי יישומים", "Continue without applications"); next.disabled = !st.apps; }
+  else if (st.step === S_INSTALL) {
     if (st.done) { next.textContent = T("אל הלשכה", "To the DGO"); next.disabled = false; }
     else if (st.error) { next.textContent = T("נסו שוב", "Try again"); next.disabled = false; back.hidden = false; }
     else { next.textContent = T("מתקינה…", "Installing…"); next.disabled = true; }
@@ -339,6 +378,52 @@ function wire() {
   });
   const retry = $("#retryApps");
   if (retry) retry.onclick = () => { st.appsError = ""; st.apps = null; render(); loadApps(); };
+  document.querySelectorAll("[data-template]").forEach(b => b.onclick = () => { pickTemplate(b.dataset.template, !st.picked.has(b.dataset.template)); render(); });
+  const again = $("#retryPeople"), form = $("#invite"), email = $("#iemail"), user = $("#iuser"), copy = $("#copyLink");
+  if (again) again.onclick = () => { st.peopleError = ""; render(); loadPeople(); };
+  if (form) form.onsubmit = (e) => { e.preventDefault(); invite(); };
+  if (email) email.oninput = () => { st.inv.email = email.value; if (!st.inv.named) user.value = st.inv.user = userFrom(email.value); };
+  if (user) user.oninput = () => { st.inv.user = user.value; st.inv.named = user.value !== ""; };
+  if (copy) copy.onclick = async () => {
+    const box = $("#madeLink"); box.select();
+    // http on a local office is no secure context, so the browser gives no clipboard: the older command copies the selection
+    const ok = await (navigator.clipboard ? navigator.clipboard.writeText(st.made.link).then(() => true, () => false) : Promise.resolve(document.execCommand("copy")));
+    copy.textContent = ok ? T("הועתק", "Copied") : T("העתקה", "Copy");
+  };
+}
+
+// a business template ticks its apps; taken back, it unticks those no other picked template brings
+function pickTemplate(id, on) {
+  const t = st.templates.find(x => x.id === id);
+  if (!t) return;
+  if (on) st.picked.add(id); else st.picked.delete(id);
+  const kept = new Set(st.templates.filter(x => st.picked.has(x.id)).flatMap(x => x.apps));
+  for (const a of t.apps) {
+    const app = st.apps.find(x => x.id === a);
+    if (!app || app.installed || app.enabled) continue;
+    if (on) st.chosen.add(a); else if (!kept.has(a) && a !== AI_APP) st.chosen.delete(a);
+  }
+}
+
+async function loadPeople() {
+  const r = await fetch("/api/setup/people", { cache: "no-store" }).catch(() => null);
+  const d = r ? await r.json().catch(() => null) : null;
+  if (r && r.ok && d && Array.isArray(d.people)) { st.people = d.people; st.invites = d.invites || []; }
+  else st.peopleError = (d && d.error) || binaSaid(r ? r.status : 0);
+  render();
+}
+
+async function invite() {
+  if (st.invBusy) return;
+  st.invBusy = true; st.invError = ""; st.made = null; render();
+  const sent = { user: st.inv.user.trim().toLowerCase(), email: st.inv.email.trim() };
+  const r = await fetch("/api/setup/people", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) }).catch(() => null);
+  const d = r ? await r.json().catch(() => null) : null;
+  if (r && r.ok && d && d.link) {
+    st.people = d.people; st.invites = d.invites || []; st.made = { user: sent.user, link: d.link, mailed: !!d.mailed };
+    st.inv = { email: "", user: "", named: false };
+  } else st.invError = (d && d.error) || binaSaid(r ? r.status : 0);
+  st.invBusy = false; render();
 }
 
 // the office's language: the list is /api/language's own document, the write the same door's POST.
@@ -379,10 +464,28 @@ async function loadApps() {
   const apps = (d && Array.isArray(d.apps)) ? d.apps : [];
   // what a person may choose: the installable layer — never the core (it IS the office) and never a
   // broken manifest (it could not be installed anyway)
+  // what was prepared for this office (`asked`), and the templates, before anything is drawn: a draw between them
+  // would offer «install» with the ticks still missing
+  const get = path => fetch(API + path).then(x => (x.ok ? x.json() : null)).catch(() => null);
+  const [office, t] = await Promise.all([get("/office"), get("/templates")]);
+  st.asked = office && Array.isArray(office.asked) ? office.asked.map(String) : [];
+  st.templates = ((t && t.templates) || []).filter(x => x.ready && Array.isArray(x.apps));
+  const on = a => a.installed || a.enabled;
   st.apps = apps.filter(a => !a.core && !a.broken && (a.layer === 3 || a.layer == null));
   const ai = st.apps.find(a => a.id === AI_APP);
   // …unless the herd runs it on another office (DGO-579): there this office reaches it through the link
   if (ai && !(ai.installed || ai.enabled) && !ai.herd_home) st.chosen.add(AI_APP);
+  // the base: what runs, and the parts an office that started from its core is still to be given (they come first)
+  st.base = apps.filter(a => a.core && !a.broken && a.name && (on(a) || st.asked.includes(a.id)));
+  st.rest = st.base.filter(a => !on(a)).map(a => a.id);
+  st.missing = [];
+  for (const w of st.asked) {                    // a template by its id, else an app by its own
+    if (w === AI_APP) continue;                  // decided just above
+    const app = st.apps.find(a => a.id === w);
+    if (st.templates.some(x => x.id === w)) pickTemplate(w, true);
+    else if (app) { if (!app.installed && !app.enabled) st.chosen.add(w); }
+    else if (!st.base.some(a => a.id === w)) st.missing.push(w);
+  }
   render();
 }
 
@@ -401,7 +504,7 @@ async function followJob(id) {
 }
 
 async function install() {
-  st.step = 5; st.installing = true; st.error = ""; st.results = {}; render();
+  st.step = S_INSTALL; st.installing = true; st.error = ""; st.results = {}; render();
   const record = {
     name: st.name.trim() || T("הלשכה הדיגיטלית", "The Digital Office"), animal: st.animal, hue: st.hue,
     terms_version: TERMS_VERSION, terms_accepted_at: st.termsAt || utc(), installed_at: utc(),
@@ -411,7 +514,7 @@ async function install() {
     r = await fetch(API + "/office", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(record) });
   } catch (e) { r = null; }
   if (!r || !r.ok) { st.error = T("רישום הלשכה נכשל: ", "Recording the DGO failed: ") + (r ? await said(r) : T("אין תשובה מהמערכת", "no answer from the system")); st.installing = false; render(); return; }
-  for (const id of st.chosen) {
+  for (const id of [...st.rest, ...st.chosen]) {
     st.results[id] = { st: "", text: T("מתקינה…", "Installing…") }; render();
     let e, body = {};
     try {
@@ -432,10 +535,12 @@ async function install() {
 
 // ── the two buttons ──────────────────────────────────────────────────────────────────────────────
 $("#next").onclick = () => {
-  if (st.step === 2 && !st.terms) return;
-  if (st.step === 4) { install(); return; }
-  if (st.step === 5) {
+  if (st.step === S_TERMS && !st.terms) return;
+  if (st.step === S_APPS) { install(); return; }
+  if (st.step === S_INSTALL) {
     if (st.done) {
+      // an office that installed the world opens by it: out of the sky, to one's own desk, and on into this console (DGO-4671)
+      if (st.results.skycity?.st === "ok") { location.replace("/start"); return; }
       // The shell is served at "/" now that the record carries installed_at — but from "/" a change
       // of hash alone is NOT a navigation (measured 2026-10-09: the wizard simply stayed), so the
       // page is reloaded with the hash set: the shell opens on the apps screen.
@@ -445,7 +550,8 @@ $("#next").onclick = () => {
     return;
   }
   st.step += 1; render();
-  if (st.step === 4 && !st.apps && !st.appsError) loadApps();
+  if (st.step === S_PEOPLE && !st.people && !st.peopleError) loadPeople();
+  if (st.step === S_APPS && !st.apps && !st.appsError) loadApps();
 };
 $("#back").onclick = () => { if (st.step > 0 && !st.installing) { st.step -= 1; render(); } };
 

@@ -14,6 +14,7 @@ import datetime as dt
 import hashlib
 import html
 import json
+import pathlib
 import struct
 import urllib.parse
 import zlib
@@ -187,6 +188,7 @@ def page(base: str, path: str, title: str, desc: str, body: str, *, section: str
         '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">',
         '<meta name="twitter:card" content="summary_large_image">',
         f'<meta name="theme-color" content="{TILE}">',
+        '<link rel="icon" href="/favicon.ico" sizes="48x48">',
         '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',
         f'<link rel="alternate" type="application/rss+xml" title="{e(NAME)}" href="{e(base)}/rss.xml">',
         f'<link rel="stylesheet" href="/assets/style.css?v={asset_v}">',
@@ -430,6 +432,7 @@ def site(articles: list[dict], base: str, verify: str = "", now: dt.datetime | N
         "assets/style.css": style,
         "assets/logo.svg": mark_svg(512).replace(' aria-hidden="true"', "").encode(),
         "favicon.svg": mark_svg(64).replace(' aria-hidden="true"', "").encode(),
+        "favicon.ico": pathlib.Path(__file__).with_name("favicon.ico").read_bytes(),   # mark_svg at 16, 32 and 48
         "assets/og.png": og or og_png(),
         "index.html": home_page(base, arts, verify, v),
         "about.html": about_page(base, v),

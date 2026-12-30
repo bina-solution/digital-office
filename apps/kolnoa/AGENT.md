@@ -1,7 +1,7 @@
 # Operating `kolnoa` («קולנוע»)
 
 The office's film studio. Asked for a video («סרטון», «קליפ», «רילס», «הדגמה») → make it here, not with ad-hoc
-ffmpeg. Install: the app store tile, `./dgo apps enable kolnoa`, or asking Azaria. Two halves; `status` shows both:
+ffmpeg. Two halves; `./dgo kolnoa status` shows both:
 
 - **The studio**, the service, on the Dell (the herd's heavy work): OpenMontage (AGPL-3.0, one pinned commit) and the
   office's screen (every render, on a phone). `./dgo kolnoa capture|render|stitch <spec> <name>`, `renders`,
@@ -18,6 +18,8 @@ ffmpeg. Install: the app store tile, `./dgo apps enable kolnoa`, or asking Azari
 
 Each container: `--cpus 2 --memory 2g`, sees only `apps/kolnoa/kolnoa`, the brand's font folder and the
 project. A missing image is a refusal, never a pull.
+Its floor in Sky City (the newest film on the big screen, three sets, the library) and the studio things it gives there
+are `montage/floor.py`: a film appears by itself when its record says `kind: master`; one film's page is `/film/<name>`.
 A render is refused when the load is ≥ `KOLNOA_MAX_LOAD` (8) or the disk ≥ `KOLNOA_MAX_DISK` (95 %).
 
 ## The vocabulary
@@ -25,7 +27,7 @@ A render is refused when the load is ≥ `KOLNOA_MAX_LOAD` (8) or the disk ≥ `
 - **Project** `projects/<slug>/` under `KOLNOA_HOME`: `project.json`, `brief.md`, `bible/`, `script/`, `boards/`,
   `voice/` (`cast.yaml`: every voice and the consent behind a cloned one), `music/`, `sfx/`, `shots/`, `edit/`
   (working frames, removed after an encode), `master/`, `pipeline/` (the film's own drawings, `scenes.py`).
-- **A project's code** is plain Python (standard library): `from kolnoa import paper, timeline` and `import scenes`.
+- **A project's code** is plain Python: `from kolnoa import paper, timeline` and `import scenes`.
   - `boards/board.py` defines `board()` → `{title, subtitle, meta, footer, cols, panels: [{name, tc, svg, action, camera, sound}]}`.
   - `shots/animatic.py` defines `animatic()` → `{name, title, dur, body, css, score, sheet: [(t, label)] × 6}`;
     `body` is the stage (1920x1080 SVG + caption divs), `css` the timeline's keyframes, `score` the spec of
@@ -33,10 +35,9 @@ A render is refused when the load is ≥ `KOLNOA_MAX_LOAD` (8) or the disk ≥ `
 - **paper.py**: the 2.5D cut-paper look — layered cut-outs with growing drop shadows (`layer(…, depth)`), paper grain,
   a vignette, the people, props and interiors. Colours are ROLES (`C["teal"]`, `shade()`, `tint()`), never a hex
   (the test fails on one): by default the office's palette; a brand of its own is `KOLNOA_BRAND_CSS` + `KOLNOA_BRAND_FONT`
-  in `.env`. A client's screens and logo are its film's drawings (`pipeline/scenes.py`).
-  Faces: dots and a line.
+  in `.env`. A client's screens and logo are its film's drawings (`pipeline/scenes.py`). Faces: dots, a line.
 - **timeline.py**: one CSS timeline in absolute seconds (`K()`, `window()`, `pop()`, `rise()`, `move()`, `wobble()`);
-  `record.py` pauses every animation at each 1/25 s and takes the frame, so timing never depends on the machine.
+  `record.py` takes each 1/25 s with every animation paused, so timing never depends on the machine.
   Anything that moves is an INNER group (`paper.anim`): the outer one places it, the inner one moves.
 
 ## Commands (`--json` on every one; exit 0 done, 1 refused or failed, 2 usage)
@@ -56,7 +57,7 @@ Two images (images/compose.build.yml, never an `up`), run ON DEMAND by the CLI, 
 
 | image | what | memory |
 |---|---|---|
-| `digital-office-kolnoa-audio` (images/audio) | Chatterbox Multilingual 0.1.7 on CPU torch 2.6, phonikud niqqud, FluidSynth + FluidR3_GM (MIT), whisper.cpp v1.9.6, ffmpeg | per step, `tools.AUDIO_MB`: voice 5120, hear 2560, music 1024 MB |
+| `digital-office-kolnoa-audio` (images/audio) | Chatterbox Multilingual 0.1.7 on CPU torch 2.6, phonikud niqqud, FluidSynth + FluidR3_GM (MIT), ffmpeg; no transcriber (`hear` asks «שמע») | per step, `tools.AUDIO_MB`: voice 5120, music 1024 MB |
 | `digital-office-kolnoa-render` (images/render) | Node 22, HyperFrames 0.10.4 (Debian chromium, offline), ffmpeg, melt | 2 GB |
 
 The weights are in `data/kolnoa/models` (read-only mount, `KOLNOA_MODELS_DIR`). An audio step is **refused, not
@@ -64,15 +65,14 @@ squeezed**, while `MemAvailable` is below its cap + 512 MB: the office's other a
 
 ```
 ./dgo kolnoa voice <slug> 1 2 --join sample-narrator-1-2   voice/line-1.wav, line-2.wav, sample-narrator-1-2.{wav,mp3}
-./dgo kolnoa hear <slug> 1 2                               voice/hear.json: whisper's words vs the script, word error %
+./dgo kolnoa hear <slug> 1 2                               voice/hear.json: what «שמע» heard vs the script, word error %
 ./dgo kolnoa music <slug> [--seconds 20]                   music/cue-20s.{mid,wav,mp3}, -16 LUFS
 ./dgo kolnoa voiceover <slug>                              master/<animatic>-voice.mp4 (voice/timing.json places the lines)
 ```
 
 - **Voices:** Chatterbox's BUILT-IN voice only; no audio prompt, no cloning. A cloned voice needs the person's written
   consent in `voice/cast.yaml` first (x4435 §2.5).
-- **The rest of this room** — `all` and voice/say.json, the full mix, Hebrew niqqud (Phonikud is CC-BY-4.0: credit it),
-  music, what is not here yet — is in [STUDIO.md](STUDIO.md).
+- **`all`, the full mix, niqqud** (credit Phonikud, CC-BY-4.0), **music**: [STUDIO.md](STUDIO.md).
 
 ## Traps
 

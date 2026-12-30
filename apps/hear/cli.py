@@ -34,9 +34,14 @@ def die(code: int, msg: str) -> None:
     sys.exit(code)
 
 
-def call(method: str, path: str, body: list | None = None, ctype: str | None = None, timeout: float = 60):
+POLL_S = 3                      # --wait asks this often
+SILENT_S = 600                  # …and gives up only after this long with no answer at all
+
+
+def call(method: str, path: str, body: list | None = None, ctype: str | None = None, timeout: float = 60,
+         patient: bool = False):
     """(status, bytes, content-type) of one route; `body` is its parts in order, sent one after another. A route that
-    answers 4xx/5xx is an answer, not an exception."""
+    answers 4xx/5xx is an answer, not an exception. No answer ends the command — `patient`: is None, the caller's to weigh."""
     req = urllib.request.Request(BASE + path, data=body, method=method)
     if body is not None:
         req.add_header("Content-Length", str(sum(len(part) for part in body)))   # else they would go out chunked
@@ -48,6 +53,8 @@ def call(method: str, path: str, body: list | None = None, ctype: str | None = N
     except urllib.error.HTTPError as e:
         return e.code, e.read(), e.headers.get("content-type", "")
     except (urllib.error.URLError, TimeoutError, OSError) as e:
+        if patient:
+            return None
         die(3, f"{BASE}{path} does not answer ({getattr(e, 'reason', e)})")
 
 
@@ -117,7 +124,7 @@ def line_of(job: dict) -> str:
 
 def show_result(job_id: str, fmt: str, as_json_out: bool) -> None:
     path = "/transcriptionResult?" + urllib.parse.urlencode({"id": job_id, "format": fmt})
-    status, raw, ctype = call("GET", path)
+    status, raw, ctype = call("GET", path, patient=True) or call("GET", path)      # asked twice before it is given up
     if status == 202:
         die(1, f"{job_id} has not finished — ./dgo hear status {job_id}")
     if status >= 400:
@@ -163,9 +170,18 @@ def transcribe(argv: list) -> None:
             else:
                 print(f"{job.get('id')}  בתור (מקום {job.get('position')})  ./dgo hear status {job.get('id')}")
             return
+        heard = time.monotonic()
         while True:                               # --wait: the progress on stderr, the transcript on stdout
-            time.sleep(3)
-            st = as_json(*call("GET", f"/transcriptionStatus?id={job['id']}")[:2], "/transcriptionStatus")
+            time.sleep(POLL_S)
+            # one question a busy transcriber did not answer in time is not the job's end: it goes on there (DGO-3843)
+            got = call("GET", f"/transcriptionStatus?id={job['id']}", timeout=30, patient=True)
+            if got is None:
+                if time.monotonic() - heard < SILENT_S:
+                    continue
+                die(3, f"{BASE} has not answered for {SILENT_S / 60:.0f} minutes; the job may still end there: "
+                       f"./dgo hear status {job['id']}")
+            heard = time.monotonic()
+            st = as_json(*got[:2], "/transcriptionStatus")
             print("\r" + line_of(st), end="", file=sys.stderr, flush=True)
             if st.get("status") in ("completed", "error", "cancelled"):
                 print(file=sys.stderr)

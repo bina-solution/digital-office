@@ -7,17 +7,43 @@
   "layer": 1,
   "people": "admins",
   "kind": "service",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "system": true,
   "summary": {
-    "he": "היישום האחד של כל העדכונים: איזו גרסה רצה כאן, מה המאגר הציבורי מציע, ומה כל גרסה משנה ביישומים",
-    "en": "The one app of every update: which version runs here, what the public repository offers, and what each version changes, app by app"
+    "he": "היישום האחד של כל העדכונים: איזו גרסה רצה כאן, מה המאגר הציבורי מציע, מה כל גרסה משנה, הבחירה, ההיסטוריה וההגדרות",
+    "en": "The one app of every update: which version runs here, what the public repository offers, what each version changes, the choice, the history and the settings"
   },
   "capabilities": [],
-  "use": [],
+  "use": [
+    {
+      "capability": "identity",
+      "strength": "requires",
+      "after": true
+    }
+  ],
   "connections": [],
   "compose": "docker-compose.yml",
-  "routing": [],
+  "routing": [
+    {
+      "host": "updates",
+      "port": 8971,
+      "auth": "sso",
+      "emit_labels": false,
+      "module": {
+        "group": "ניהול הלשכה",
+        "icon": "refresh",
+        "embed": true,
+        "alias": "updates",
+        "id": "updates",
+        "name": "עדכונים",
+        "desc": "הגרסה שרצה כאן, מה חדש, ומה מתעדכן — והבחירה",
+        "desc_en": "The version that runs here, what is new and what updates — and the choice",
+        "order": 8,
+        "url_env": "UPDATES_URL",
+        "url": "http://updates:8971"
+      }
+    }
+  ],
   "health": {
     "structural": "auto",
     "probe": {
@@ -27,7 +53,9 @@
   },
   "data": {
     "volumes": [],
-    "paths": ["data/updates"],
+    "paths": [
+      "data/updates"
+    ],
     "on_uninstall": "keep"
   },
   "agent": {

@@ -441,11 +441,12 @@ def find_composer(app, name=COMPOSER):
     return page, box, len(found)
 
 
-def buttons_after(page, node, count=ROW):
+def buttons_after(page, node, count=ROW, states=None):
     """The first `count` (≥ 1) showing buttons after `node` in `page`, in page order — one Collection query. Asked
     (a11y.asked): a query the app did not answer is a row with NO button, «Send» not shown — the HP, 2026-12-23
-    16:29:51Z: the box held its 6,644 characters and the row read without its «Send»."""
-    return asked(lambda: page.get_matches_from(node, rule(BUTTONS, [Atspi.StateType.SHOWING]),
+    16:29:51Z: the box held its 6,644 characters and the row read without its «Send». `states`: others than SHOWING
+    (VISIBLE: drawn, below the window's edge too — tree._row_in_view)."""
+    return asked(lambda: page.get_matches_from(node, rule(BUTTONS, states or [Atspi.StateType.SHOWING]),
                                                Atspi.CollectionSortOrder.CANONICAL,
                                                Atspi.CollectionTreeTraversalType.INORDER, max(1, count), True), NONE_FOUND)
 

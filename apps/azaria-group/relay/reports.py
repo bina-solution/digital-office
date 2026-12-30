@@ -10,7 +10,9 @@ Who makes a report's words is its source's business; this file only knows WHEN a
 - herd        waits for azg-504 (the herd's own report);
 - board-news  waits for azg-503 (Examplex's board news, harvested);
 - search      the office's place on Google for each phrase it tracks, read in its own browser (browser42), against the
-              goal — place 1 (DGO-1765).
+              goal — place 1 (DGO-1765);
+- work        what moved in the projects in a day, what stands, and what stands longest, against the day before
+              (project-pln's /timeline/standing; msg 9428: «is there a king who sees that everybody really progresses»).
 
 The rules (security's digest_tick, measured there): the day is marked BEFORE the words are made, so a source that
 fails is one line on the screen, not one every tick; a report switched on after its hour today goes out at once (the
@@ -252,6 +254,11 @@ WORDS = {
            "b_no_answer": "בלי תשובה",
            "g_challenge": "גוגל ביקש אימות שאני לא רובוט — לא נענה, ולא נשאל שוב היום",
            "g_none": "לא נקראו תוצאות מגוגל", "place": "מקום %d", "not_in": "לא ב-%d הראשונים",
+           "w_down": "מערכת הפרויקטים לא ענתה", "w_head": "🧭 סבב העבודה: %s", "w_day": "✅ ביממה האחרונה: %s, %s",
+           "w_started": ("משימה אחת בתהליך", "%d משימות בתהליך"), "w_done": ("אחת הסתיימה", "%d הסתיימו"),
+           "w_moved": ("אחת זזה", "%d זזו"), "w_none": "👌 אף משימה לא עומדת יותר מ־%s ימים.",
+           "w_still": "⏸️ עומדות יותר מ־%s ימים: %d%s", "w_was": " (במדידה הקודמת: %d)", "w_first": "הדחופות שבהן:",
+           "w_item": "· ‏%s, %s: %s", "w_silent": ("יום", "%d ימים"), "w_agents": "🤖 שיחות שעובדות עכשיו: %d",
            "s_nothing": "אין ביטויים או אתרים למעקב (הגדרות: search.phrases, search.sites)",
            "s_challenged": "גוגל ביקש היום אימות שאני לא רובוט — לא נשאל שוב עד מחר",
            "s_asked": "גוגל ביקש אימות", "s_time": "נגמר הזמן של הדוח", "s_unmeasured": "· «%s»: לא נמדד — %s",
@@ -300,6 +307,11 @@ WORDS = {
            "b_no_answer": "no answer",
            "g_challenge": "Google asked to check I am not a robot — not answered, and not asked again today",
            "g_none": "no results were read from Google", "place": "place %d", "not_in": "not in the first %d",
+           "w_down": "the projects app did not answer", "w_head": "🧭 The work round: %s", "w_day": "✅ In the last day: %s, %s",
+           "w_started": ("one task in progress", "%d tasks in progress"), "w_done": "%d finished", "w_moved": "%d moved",
+           "w_none": "👌 No task has stood for more than %s days.", "w_still": "⏸️ Standing for more than %s days: %d%s",
+           "w_was": " (last measure: %d)", "w_first": "The most urgent of them:", "w_item": "· %s, %s: %s",
+           "w_silent": ("one day", "%d days"), "w_agents": "🤖 Conversations working now: %d",
            "s_nothing": "no phrases or sites to track (settings: search.phrases, search.sites)",
            "s_challenged": "Google asked today to check I am not a robot — not asked again until tomorrow",
            "s_asked": "Google asked for a check", "s_time": "the report's time ran out",
@@ -995,6 +1007,55 @@ def search_report(conf: dict, history_path: str, measure=None, now=None, clock=t
         raise Waits(why[0])                             # nothing was measured: nothing posted, tried again later
     who = w["s_signed"] if signed else w["s_anon"]
     return "\n".join([w["mark"] + w["s_head"] % who] + lines)
+
+
+STANDING_URL = os.environ.get("PROJECTS_URL", "http://project-pln:3006").rstrip("/") + "/timeline/standing"
+#: how many of the standing tasks are named, and how much of a name: the round is read on a phone
+WORK_NAMED, WORK_NAME = 3, 70
+#: how long the question may take: 2 to 24 s on the HP at its busiest (load 100, 2026-12-30), and Plane's tables end it at 120 s themselves
+STANDING_S = 150
+
+
+def work_report(history_path: str, fetch=None, sessions=None, now=None) -> str:
+    """The daily round of the work (msg 9428): what is in progress, what moved and finished in a day, what stands and the most
+    urgent of it, and how many conversations work now. The figures are project-pln's (standing.py) and none is made up here: no
+    answer, or one without its figures, is a report that waits. `sessions()` is the agents' list, None where they did not answer.
+    Each day's figure is kept in `history_path`, so the round says whether the pile falls."""
+    w = language.words(WORDS)
+    try:
+        doc = (fetch or (lambda url: _get(url, STANDING_S)))(STANDING_URL)
+        started, still, moved, done = (int(doc[k]) for k in ("started", "standing", "moved", "done"))
+    except Exception as e:  # noqa: BLE001 — no projects app here, it is down, or it is older than this report
+        raise Waits(w["w_down"]) from e
+    now = time.time() if now is None else now
+    day, days = local_day(now, office_zone()[0])[0], "%g" % float(doc.get("days") or 3)
+    rounds = [h for h in _history(history_path).get("rounds") or [] if isinstance(h.get("standing"), int)]
+    was = next((h["standing"] for h in reversed(rounds) if h.get("day") != day), None)
+    out = [w["w_head"] % language.counted(started, w["w_started"]),
+           w["w_day"] % (language.counted(done, w["w_done"]), language.counted(moved, w["w_moved"]))]
+    if still:
+        out.append(w["w_still"] % (days, still, "" if was is None else w["w_was"] % was))
+        named = [i for i in doc.get("oldest") or [] if isinstance(i, dict) and i.get("ref")][:WORK_NAMED]
+        out += [w["w_first"]] if named else []
+        for i in named:
+            name = " ".join(str(i.get("name") or "").split())
+            name = name[:WORK_NAME].rstrip() + "…" if len(name) > WORK_NAME else name
+            out.append(w["w_item"] % (i["ref"], language.counted(int(i.get("days") or 0), w["w_silent"]), name or "…"))
+    else:
+        out.append(w["w_none"] % days)
+    try:
+        rows = sessions() if sessions else None
+    except Exception:  # noqa: BLE001 — the agents' door did not answer: the round goes out without its line
+        rows = None
+    if rows is not None:
+        out.append(w["w_agents"] % sum(1 for s in rows if isinstance(s, dict) and not s.get("blank") and (
+            s.get("running") or str(s.get("state") or "").lower() in ("running", "busy", "working"))))
+    rounds = ([h for h in rounds if h.get("day") != day] + [{"day": day, "started": started, "standing": still, "moved": moved, "done": done}])[-90:]
+    os.makedirs(os.path.dirname(history_path) or ".", exist_ok=True)
+    with open(history_path + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump({"rounds": rounds}, fh, ensure_ascii=False)
+    os.replace(history_path + ".tmp", history_path)
+    return "\n".join(w["mark"] + line for line in out)
 
 
 #: a report that waits for its source, and its reason (a key of WORDS)

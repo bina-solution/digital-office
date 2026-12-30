@@ -317,7 +317,7 @@ func currentDisposition(txt, aid string) string {
 // ── office ────────────────────────────────────────────────────────────────────────────────────────
 
 var (
-	officeHues = []string{"olive", "lime", "sky", "plum", "violet", "muted"}
+	officeHues = append([]string{"olive", "lime", "sky", "plum", "violet", "muted"}, chosenHues...)
 	officeWord = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}\z`)
 	officeTime = regexp.MustCompile(`^\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2}T\p{Nd}{2}:\p{Nd}{2}:\p{Nd}{2}Z\z`)
 	glyphName  = regexp.MustCompile(`(?m)^` + pyval.SpaceClass + `+'?([a-z][a-z0-9-]*)'?:` + pyval.SpaceClass + `*'<`)
@@ -378,8 +378,32 @@ func OfficeSetCmd(repo string, args []string, stdin io.Reader, stdout, stderr io
 	if err != nil {
 		return failed(err, stderr)
 	}
+	if changed {
+		if err := writeOfficeMark(repo, filepath.Join(repo, ".generated", "registry")); err != nil { // the record stands; the next render writes the mark
+			fmt.Fprintf(stderr, "  WARN the office's mark was not written to the registry: %v\n", err)
+		}
+	}
 	fmt.Fprintln(stdout, yamlish.DumpsJSON(ordered("written", changed, "office", office)))
 	return 0
+}
+
+// writeOfficeMark is write_office_mark(): .generated/registry/office.mark.json, the animal and hue of
+// `office:` and nothing else of it — what the link's catalog tells the linked offices (DGO-3956).
+func writeOfficeMark(repo, reg string) error {
+	rec, err := OfficeBlock(repo)
+	if err != nil {
+		return err
+	}
+	mark := yamlish.NewMap()
+	for _, k := range []string{"animal", "hue"} {
+		if v, _ := rec.Get(k); v != nil && v != "" {
+			mark.Set(k, v)
+		}
+	}
+	if err := os.MkdirAll(reg, 0o755); err != nil {
+		return err
+	}
+	return write(filepath.Join(reg, "office.mark.json"), yamlish.DumpsJSON(mark)+"\n")
 }
 
 // setOffice is set_office() for a record that is an object: the record merged into the one the file

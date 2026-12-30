@@ -188,15 +188,15 @@ export function plan(current, models, table = CLOUD, live = () => null) {
   return out;
 }
 
-// The cost meter's price book for the live rows (cost-meter/lib/pricing.js): { route: { model id: {input, output,
+// The cost meter's price book for every row (cost-meter/lib/pricing.js): { route: { model id: {input, output,
 // cacheRead?, cacheWrite?} } } in USD per 1M tokens — the live catalog's price first (what OpenRouter bills today),
-// the installed catalog's for an id the live one does not price. `prices(provider)` answers the installed catalog's
-// {id: cost}; `live(route)` as in plan().
+// the installed catalog's for an id the live one does not price, and for a row with no live catalog (Claude, Gemini and
+// OpenAI by their own keys: left out until DGO-3360, a million tokens of Opus each way was shown as $0.75, not $24).
+// `prices(provider)` answers the installed catalog's {id: cost}; `live(route)` as in plan().
 export function priceBook(live, prices = () => ({}), table = CLOUD) {
   const book = {};
   for (const [id, row] of Object.entries(table)) {
-    if (!row.live) continue;
-    const got = live(id);
+    const got = row.live ? live(id) : null;
     const shipped = row.catalog ? prices(row.catalog) : {};
     const rows = { ...shipped, ...((got && got.prices) || {}) };
     if (Object.keys(rows).length) book[id] = rows;
@@ -246,4 +246,25 @@ export function apply(doc, base, p, YAML) {
     done.models[n] = list;
   }
   return done;
+}
+
+/**
+ * What of the settings the machine wrote, provider by provider, beside the settings themselves (DGO-4613, r22). They share
+ * one row with what a person chose, and a layer of the machine's own is no way out: a patch replaces a row's whole
+ * config, so it would take away the provider a person added. So the row stays one, and this says whose each part is.
+ * @param before - the record as it was. @param done - what `apply` did now. @param local - the names of the local routes,
+ * wholly the machine's. @param names - every provider that is there now: a part that is gone leaves the record.
+ * @returns {provider: "all" | {fields: [name], models: [id]}}
+ */
+export function machineWrote(before, done, local, names) {
+  const out = Object.fromEntries(Object.entries(before && typeof before === "object" ? before : {}).filter(([n]) => names.includes(n)));
+  for (const n of [...local, ...Object.keys(done.create)]) if (names.includes(n)) out[n] = "all";
+  const add = (n, key, list) => {
+    if (out[n] === "all") return;
+    const had = out[n] || { fields: [], models: [] };
+    out[n] = { ...had, [key]: [...new Set([...had[key], ...list])] };
+  };
+  for (const [n, f] of Object.entries(done.fields)) add(n, "fields", Object.keys(f));
+  for (const [n, l] of Object.entries(done.models)) add(n, "models", l.map((m) => m.id));
+  return out;
 }

@@ -171,6 +171,7 @@ class Link:
 
     RETRY = 10.0                                          # a re-keyed pair: the secret re-read at most this often
     SAY = 60.0                                            # one log line per office and case per this long
+    KEEP = 600.0                                          # a vault that does not answer: the secret it gave last stands this long
 
     def __init__(self, deployment: str | None = None, vault: str | None = None, addresses=None):
         self.deployment = (os.environ.get("DEPLOYMENT_NAME", "") if deployment is None else deployment).strip()
@@ -178,7 +179,7 @@ class Link:
         self._fixed = None if addresses is None else frozenset(addresses)
         self._door = (0.0, frozenset())                   # (when resolved, the door's addresses)
         self._resolving = threading.Lock()                # one lookup at a time; the others keep the last answer
-        self._secrets = linkid.Secrets(lambda office: linkid.link_secret(self._vault_json, office)) if linkid else None
+        self._secrets = linkid.Secrets(lambda office: linkid.link_secret(self._vault_json, office), keep=self.KEEP) if linkid else None
         self._reread: dict = {}                           # office → when its secret was last re-read on a refusal
         self._said: dict = {}                             # (office, case) → when it was last logged
 
@@ -186,7 +187,8 @@ class Link:
         """The vault's HTTP for link_identity.link_secret — (status, body); an error status is an answer."""
         url = self.vault + path + (("?" + urllib.parse.urlencode(params)) if params else "")
         try:
-            with urllib.request.urlopen(url, timeout=4) as r:
+            # ten seconds: an app that has just started holds no secret to keep, and a busy machine's vault answers late
+            with urllib.request.urlopen(url, timeout=10) as r:
                 return r.status, json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             return e.code, {}
@@ -269,10 +271,21 @@ class Words:
     api_no_session: str     # the API's detail for a caller with neither a token nor a session
 
 
-def page(title: str, text: str) -> str:
-    """A refusal as a page a person reads: the app's name and one sentence, right to left."""
+# the same two refusals in English, for every app of the door (DGO-3313): no app says a word more
+NO_GRANT_EN = "You do not have permission to open this app. The DGO's owners can give it to you."
+NO_SESSION_EN = "Your sign-in to the DGO was not confirmed. Open this app from inside the DGO, while signed in to it."
+
+
+def page(title: str, text: str, en: str = "") -> str:
+    """A refusal as a page a person reads: the app's name and one sentence, in the DGO's language — `en` where the
+    console says the DGO is English (`<meta name="bina-lang">`, which it writes into every page it frames)."""
+    turn = ("" if not en else
+            "<script>(function(){var m=document.querySelector('meta[name=bina-lang]');if(!m||m.content!=='en')return;"
+            "var d=document,p=d.querySelector('p');d.documentElement.lang='en';d.documentElement.dir='ltr';"
+            "d.title='DGO';p.textContent=p.getAttribute('data-en')})()</script>")
     return (f"<!doctype html><html lang='he' dir='rtl'><meta charset='utf-8'><title>{html.escape(title)}</title>"
-            f"<body style='font-family:system-ui,sans-serif;padding:24px'><p>{html.escape(text)}</p></body></html>")
+            f"<body style='font-family:system-ui,sans-serif;padding:24px'><p{f' data-en={chr(34)}{html.escape(en)}{chr(34)}' if en else ''}>"
+            f"{html.escape(text)}</p>{turn}</body></html>")
 
 
 def bearer_ok(authorization: str | None, token: str) -> bool:
@@ -300,7 +313,7 @@ def door(sign_in: SignIn, *, token, loopback_env: str, person_reads, words: Word
     from fastapi.concurrency import run_in_threadpool
     from fastapi.responses import HTMLResponse, JSONResponse
 
-    no_grant, no_session = page(words.title, words.no_grant), page(words.title, words.no_session)
+    no_grant, no_session = page(words.title, words.no_grant, NO_GRANT_EN), page(words.title, words.no_session, NO_SESSION_EN)
 
     async def _door(request, call_next):
         if request.url.path == "/healthz":

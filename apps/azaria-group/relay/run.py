@@ -789,10 +789,15 @@ def start_bot(c):
     def heard(msg):
         for offer in offers:                         # each only queues: the poll never waits on what it hands on
             offer(msg)
+
+    def tapped(body):                                # on a thread of its own: the route it starts runs for minutes
+        go = relay_group.TAP_NOW
+        if go:
+            threading.Thread(target=go, args=(body,), daemon=True, name="model-tap").start()
     src = botsource.BotSource(c["group"].get("chat_id"), c["group"].get("title"),
                               lambda: relay_group.bot_token(label), redis, offset, on_moved=moved, since=since,
-                              on_message=heard if offers else None)
-    t = threading.Thread(target=src.run, args=(relay_group.STOP,), daemon=True, name="bot")
+                              on_message=heard if offers else None, on_tap=tapped)
+    t =threading.Thread(target=src.run, args=(relay_group.STOP,), daemon=True, name="bot")
     t.start()
     relay_group.ALIVE.append(t.is_alive)            # a dead reader is an unhealthy service, whatever the loop does
     return src
@@ -1028,6 +1033,8 @@ def start_reports():
             {"desk": lambda: reports.desk_report(relay_group.desk.all_records(redis()), time.time(), chat_id=chat()),
              "door-daily": lambda: reports.door_report(group_title=group().get("title") or ""),
              "herd": reports.herd_report,
+             "work": lambda: reports.work_report(os.path.join(DATA, "relay", "work.json"), sessions=lambda: relay_group.agent_sessions(
+                 os.environ.get("AGENT_TOKEN_FILE", "/run/agent-token"))),
              "shabbat": shabbat,
              "search": lambda: reports.search_report(server.load_settings().get("search") or {},
                                                      os.path.join(DATA, "relay", "search.json"), log=log)},
@@ -1075,8 +1082,8 @@ def start_updates():
                     log("updates: the tick broke (%s)" % str(e)[:200])
                 try:
                     if news is not None:
-                        news.tick()         # a look every 5 minutes inside (release_news.EVERY_S)
-                except Exception as e:  # noqa: BLE001 — a look that broke (GitHub, the disk): the next one tries
+                        news.tick()         # a look every minute inside (release_news.EVERY_S)
+                except Exception as e:  # noqa: BLE001 — a look that broke (the disk): the next one tries
                     log("release news: the look broke (%s)" % str(e)[:200])
             finally:
                 UPDATES_BUSY.clear()
@@ -1088,16 +1095,15 @@ def start_updates():
 
 
 def release_teller(send):
-    """A new public release told in the group, once (release_news.py, DGO-3510), by the updates' thread and poster: it
-    needs the group, the bot and GitHub, never a model. What it tells is the card's own state (server/release.py), and
-    its button opens that card — this office's own tile on the console, `azaria-group.<office>`, which the hub's console
-    and the office's own open alike (console/links.py, find_all)."""
+    """A new version told in the group and followed there (release_news.py, DGO-3510), by the updates' thread and poster:
+    it needs the group and the bot, never a model. What it tells is the Updates app's own offer (server/release.py,
+    DGO-4559), and its button opens that app — this office's own tile, `updates.<office>`, on this office's own console
+    (commands.own_console), which the hub's console and the office's own open alike (console/links.py, find_all)."""
     import release                     # server/release.py: on the path since `import server` above
     office = (os.environ.get("DGO_OFFICE_ID") or "").strip().lower()
-    card = "%s/go/azaria-group%s/reports" % (relay_group.commands.CONSOLE, "." + office if office else "")
-    return release_news.ReleaseNews(lambda now: release.state(now), lambda now: release.latest(now, want_list=True),
-                                    send, os.path.join(DATA, "relay", "release-news.json"), card=card, log=log,
-                                    echo=group_echo)
+    card = "%s/go/updates%s" % (relay_group.commands.CONSOLE, "." + office if office else "")
+    return release_news.ReleaseNews(release.state, send, os.path.join(DATA, "relay", "release-news.json"), card=card,
+                                    log=log, echo=group_echo)
 
 
 def say_group(text: str) -> bool:
@@ -1190,7 +1196,8 @@ def watch(first, door: str = ""):
     """Ask the relay to stop when a choice it was started with changes: it stops BETWEEN messages, never mid-step; the
     restart starts it with the new choice. And the providers (dropped.py, DGO-3119): the group's session's last turn is
     read from the door's log every pass (a refusal there is recorded), and each refusing provider is asked again
-    (dropped.tick) — recorded, never a move of the group to another engine (DGO-3158, msg 3979)."""
+    (dropped.tick) — recorded, never a move of the group to another engine (DGO-3158, msg 3979). And the Claude app
+    the group's sessions open in is heard every pass (hear_app, DGO-4759)."""
     door, unread = door or door_for(first), False
     while not relay_group.STOP.wait(30):
         now = choices()
@@ -1216,7 +1223,22 @@ def watch(first, door: str = ""):
             dropped.tick(line(), log=log)
         except Exception as e:  # noqa: BLE001 — a check that broke: the next pass asks again
             log("the providers were not checked (%s)" % str(e)[:160])
+        hear_app()
         check_balance()      # asked once an hour inside; said in the group and on its item under 3 days (DGO-3139)
+
+
+def hear_app() -> None:
+    """What the Claude app the group's sessions open in says of itself while it is not ok, kept for the status
+    (dropped.say_app, DGO-4759): by the watch every pass, and by the idle loop after a first session that did not open,
+    where the app's own word is the reason. Not heard this time: what was kept stays, and ages by itself. Never fatal."""
+    if dropped is None:
+        return
+    try:
+        said = relay_group.door_app()
+        if said is not None:
+            dropped.say_app(said)
+    except Exception as e:  # noqa: BLE001 — a door that broke off mid-answer: the next pass asks again
+        log("the answering app's word was not read (%s)" % str(e)[:160])
 
 
 def main():
@@ -1268,6 +1290,7 @@ def main():
                 log(back)
                 continue                          # the model that worked is the choice again: opened on its door now
             why = "no session for the group yet (above)"
+            hear_app()                            # …and the status says why, when it is the Claude app's own word
         if why != said:
             log("not running: " + why)
             said = why

@@ -13,7 +13,7 @@ state and warm-start from .env, resolved in a fixed order:
 
 Interfaces: HTTP API + this UI + cli.py (declarative-driven throughout).
 """
-import base64, glob, hashlib, hmac, html, http.client, json, os, pathlib, re, secrets, socket, string, tempfile, threading, time, urllib.parse, urllib.request, urllib.error
+import base64, copy, glob, hashlib, hmac, html, http.client, json, os, pathlib, re, secrets, socket, string, tempfile, threading, time, urllib.parse, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
 import yaml
@@ -206,6 +206,26 @@ def _wa_state():
 
 
 # ── declarative layers ──
+_YAML = {}                                             # path -> (what the file was when read, its content)
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def _yaml_file(path):
+    """A YAML file's content, parsed again only when the file is another one or changed; each caller gets a copy of
+    its own, since catalog() writes into what it reads.
+
+    Every request that touches the catalog, /healthz among them, parsed its five files anew in Python: 530 ms of
+    processor, measured on the HP on 2026-12-29. At load 80 the service answered nothing for 22 s, its health check
+    failed five times of five, and no computer could be reached through the office (DGO-3520)."""
+    with open(path, encoding="utf-8") as f:
+        st = os.fstat(f.fileno())
+        was = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)   # ctime: no copy sets it back
+        kept = _YAML.get(path)
+        if kept is None or kept[0] != was:
+            kept = _YAML[path] = (was, yaml.load(f, Loader=_YAML_LOADER))
+    return copy.deepcopy(kept[1])
+
+
 def catalog():
     """Secret/connection catalog. `consumers` is DERIVED, never authored.
 
@@ -217,7 +237,7 @@ def catalog():
     out = {}
     for f in sorted(glob.glob(os.path.join(ROOT, "providers", "*.yaml"))):
         grp = GROUPS.get(os.path.basename(f)[:2], "Other")
-        for p in yaml.safe_load(open(f)) or []:
+        for p in _yaml_file(f) or []:
             p["group"] = grp
             p["core_probe"] = True       # the probe is layer 1's own, not one an installed app contributed
             out[p["id"]] = p
@@ -228,11 +248,10 @@ def catalog():
     # app declares it, and uninstalling the app removes the secret from the catalog rather than
     # leaving an entry probing a container nobody has.
     try:
-        with open(os.path.join(GENERATED, "connections.providers.yaml"), encoding="utf-8") as f:
-            for p in (yaml.safe_load(f) or []):
-                p.setdefault("group", GROUPS.get("40", "Other"))
-                p.pop("_app", None)              # provenance for the registry, not for the API
-                out[p["id"]] = p
+        for p in (_yaml_file(os.path.join(GENERATED, "connections.providers.yaml")) or []):
+            p.setdefault("group", GROUPS.get("40", "Other"))
+            p.pop("_app", None)                  # provenance for the registry, not for the API
+            out[p["id"]] = p
     except (OSError, ValueError):
         pass
     for sid, users in manifest().items():
@@ -271,7 +290,7 @@ def _manifest_files():
 def manifest():
     reqs = {}
     for f in _manifest_files():
-        for svc in yaml.safe_load(open(f)) or []:
+        for svc in _yaml_file(f) or []:
             for r in svc.get("requires", []):
                 reqs.setdefault(r["id"], []).append(
                     {"service": svc["service"], "required": r.get("required", False)})
@@ -285,7 +304,7 @@ def service_requires(service):
     app.json `connections[]` names and nothing else, so this function is the manifest half of
     "narrow, declared, refusable". Empty list = declares nothing = gets nothing."""
     for f in _manifest_files():
-        for svc in yaml.safe_load(open(f)) or []:
+        for svc in _yaml_file(f) or []:
             if svc.get("service") == service:
                 # `slot:<protocol>` says WHICH slots a service reads (slot_readers) — not a connection it is granted:
                 # a lease that named nothing logged an `allow` for it and exported nothing (the second reader)
@@ -1499,8 +1518,7 @@ def slot_readers(protocol):
 def slot_protocols():
     """The registry (protocols.yaml) as {name: spec}. A missing file declares none; a broken one is an error."""
     try:
-        with open(PROTOCOLS_FILE, encoding="utf-8") as f:
-            data = yaml.safe_load(f)
+        data = _yaml_file(PROTOCOLS_FILE)
     except FileNotFoundError:
         return {}
     protos = data.get("protocols") if isinstance(data, dict) else None

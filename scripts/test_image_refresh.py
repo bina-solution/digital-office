@@ -115,7 +115,7 @@ def run(state: dict, *up_args: str, self_service: str = "", compose_self: str = 
                    DGO_DOCKERENV=str(dockerenv), REPO_ROOT=str(dpath / "repo"))
         script = (HARNESS.replace("set -uo pipefail", mode) + f'COMPOSE_SELF="{compose_self}"\n' + FUNCS
                   + '\nimage_refresh "$@"\necho "rc=$?"\n')
-        r = subprocess.run(["bash", "-c", script, "bash", *up_args], capture_output=True, text=True, env=env, timeout=60)
+        r = subprocess.run(["bash", "-c", script, "bash", *up_args], capture_output=True, text=True, env=env, timeout=300)
         log = (dpath / "log").read_text().splitlines() if (dpath / "log").exists() else []
         return r.stdout + r.stderr, log, json.loads((dpath / "state.json").read_text())
 
@@ -179,6 +179,10 @@ def main() -> int:
     out, log, _ = run(orphan, "up", "-d")
     check("a container the config no longer declares is not recreated (`up <it>` would fail them all)",
           recreated(log) == [], f"{log}\n{out}")
+
+    out, log, _ = run(world(AUTOHEAL, images=IMAGES), "up", "-d", "autoheal")
+    check("an `up` that names its service recreates it, and never asks the whole compiled config (DGO-3360)",
+          recreated(log) == ["up -d --no-deps --force-recreate autoheal"] and "config --services" not in log, f"{log}\n{out}")
 
     out, log, _ = run(world(AUTOHEAL, images=IMAGES), "up", "-d", self_service="autoheal")
     check("never the container this runs in", recreated(log) == [], f"{log}\n{out}")

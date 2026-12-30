@@ -85,11 +85,12 @@
     "on_uninstall": "keep"
   },
   "resources": {
-    "cpus": "2",
-    "memory": "3g"
+    "cpus": "4",
+    "memory": "4g"
   },
   "multi_instance": true,
   "recreate": "when-idle",
+  "recreate_any_time": ["claude-code-first"],
   "agent_api_service": "claude-code",
   "agent": {
     "context": "AGENT.md",

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: dgo lang crawl [--on <computer>:<checkout>] [--browser <computer>] [--only id,id] [--out DIR] — every screen of an office, read at the phone profile in its language; exits 1 on a letter of the other script
+#: dgo lang crawl [--on <computer>:<checkout>] [--browser <computer>] [--only id,id] [--out DIR] — every screen of an office, read at the phone profile in its language; exits 1 on a letter of the other script, 3 when a screen was not read
 # lang-crawl.sh — the office's screens against the office's language (DGO-3313, step 6 of its plan).
 #
 # The crawler (lang-crawl.py, beside this file) needs two things: the office's console address and a browser
@@ -129,17 +129,40 @@ printf 'python3 /repo/scripts/ui-coverage/lang-crawl.py %s > /out/crawl.log 2>&1
 exec_on "${browser}" -- "cd ~/${dir} && docker run -d --rm --name dgo-lang-crawl-${stamp} --memory ${mem} --memory-swap ${mem} --user \$(id -u):\$(id -g) \
   -e HOME=/tmp -v \$PWD/scripts/ui-coverage:/repo/scripts/ui-coverage:ro -v \$PWD/out:/out ui-capture \
   bash /repo/scripts/ui-coverage/run.sh" >/dev/null
-seen=0
+# Stopped here, it stops there: a crawl of EXW ended on the HP went on for three hours on the Dell, its signed-in
+# state.json beside it (DGO-4766).
+stopped() { trap - INT TERM; exec_on "${browser}" -- "docker stop -t 5 dgo-lang-crawl-${stamp}" >/dev/null 2>&1 || true; gone
+  echo "[lang-crawl] stopped, on ${browser} too" >&2; exit 130; }
+trap stopped INT TERM
+# Only a word from that computer ends the wait. A computer that does not answer says nothing about the crawl: on
+# 2026-12-29 one exec timed out (the HP at load 110), was read as «the container is gone», and a crawl that was at its
+# 9th screen of 26 went on alone, its report left behind. The container is asked for BEFORE its log is read, so one
+# that ended in between has its exit line in that same answer.
+seen=0 heard="${SECONDS}"
 while :; do
   sleep 30
-  log="$(exec_on "${browser}" -- "cat ~/${dir}/out/crawl.log 2>/dev/null" || true)"
+  said="$(exec_on "${browser}" -- "ps=\$(docker ps -q --filter name=dgo-lang-crawl-${stamp}) && { [ -n \"\$ps\" ] && echo '@crawl runs' || echo '@crawl gone'; cat ~/${dir}/out/crawl.log 2>/dev/null; }" | tr -d '\r' || true)"
+  state="$(grep -m1 -xE '@crawl (runs|gone)' <<<"${said}" || true)"
+  if [ -z "${state}" ]; then
+    [ $((SECONDS - heard)) -lt 900 ] && continue
+    echo "[lang-crawl] ${browser} has not answered for 15 minutes; the crawl's report, if it ended, is there in ~/${dir}/out" >&2; exit 2
+  fi
+  heard="${SECONDS}"
+  log="$(sed -n '/^@crawl /,$p' <<<"${said}" | sed 1d)"
   total="$(printf '%s\n' "${log}" | wc -l)"
   printf '%s\n' "${log}" | sed -n "$((seen + 1)),\$p" | grep -E 'lang-crawl\]|Traceback|Error|^exit ' || true
   seen="${total}"
   grep -qE '^exit [0-9]+' <<<"${log}" && break
-  exec_on "${browser}" -- "docker ps -q --filter name=dgo-lang-crawl-${stamp}" | grep -q . || { echo "[lang-crawl] the crawl's container on ${browser} is gone and wrote no exit line" >&2; exit 2; }
+  [ "${state}" = "@crawl runs" ] || { echo "[lang-crawl] the crawl's container on ${browser} is gone and wrote no exit line" >&2; exit 2; }
 done
-EXEC_TIMEOUT=300 exec_on "${browser}" -- "cd ~/${dir}/out && tar czf - report.json crawl.log shots 2>/dev/null | base64 -w0; cd ~ && rm -rf ~/${dir}" \
-  | base64 -d | tar xzf - -C "${out}"
+# fetched before it is removed there: one unanswered call must not cost the only copy of the report
+got=""
+for _ in 1 2 3 4 5; do
+  if EXEC_TIMEOUT=300 exec_on "${browser}" -- "cd ~/${dir}/out && tar czf - \$(ls -d report.json crawl.log shots 2>/dev/null) | base64 -w0" \
+      | base64 -d | tar xzf - -C "${out}"; then got=1; break; fi
+  sleep 30
+done
+[ -n "${got}" ] || { echo "[lang-crawl] the report did not come over from ${browser}; it is there in ~/${dir}/out" >&2; exit 2; }
+gone
 code="$(grep -oE '^exit [0-9]+' "${out}/crawl.log" | tail -1 | cut -d' ' -f2)"
 exit "${code:-2}"

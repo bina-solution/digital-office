@@ -46,6 +46,66 @@ fs.writeFileSync(file, s.replace(anchor, patched))
 console.log('customize: patched (edge + adapter sign-in) ' + file)
 JS
 
+# ── who may say who is signed in ──────────────────────────────────────────────────────────────
+# The port is on the office's shared network, so any app's container could send the identity header above and was let in
+# as the signed-in person (DGO-4354; measured 2026-12-29 from another app's container: 401 without it, 200 with
+# «nobody»). It is kept only from the peers of DSH_TRUST_PROXY_AUTH_PEERS — the edge, the console and the link proxy, the
+# rule the app's other screen already keeps (adapter/ui.mjs peerAllowed) — and from this container itself; with no peers
+# declared (a stand-alone run) it is kept from anyone, as before. Anyone else's is taken off the request at the HTTP
+# server, before every check of the harness: the page, the API and the live socket at once (the page's check is given a
+# request with no address, so it could not ask). A server's listeners run at once, one after another, so the names are
+# resolved beside them: every 10 s, and when a stranger comes at most every 3 s (a recreated edge is known again at its
+# next request); a name whose lookup fails for a moment keeps its last answer for five minutes at most, and none once DNS says it is gone.
+WEBSERVER="$(find "$ROOT/node_modules/.pnpm" -path '*/dsh-host-webserver@*/node_modules/@deepseek-ai/dsh-host-webserver/lib/index.js' | head -1)"
+[ -n "$WEBSERVER" ] || WEBSERVER="$(find "$ROOT/node_modules/.pnpm" -path '*/@deepseek-ai+dsh-host-webserver@*/node_modules/@deepseek-ai/dsh-host-webserver/lib/index.js' | head -1)"
+[ -n "$WEBSERVER" ] || { echo "customize: dsh-host-webserver not found under $ROOT" >&2; exit 1; }
+node - "$WEBSERVER" <<'JS'
+const fs = require('node:fs')
+const [file] = process.argv.slice(2)
+const anchor = '\t\t\tthis.server.on("upgrade", (req, socket, head) => {\n'
+const patched = '\t\t\t// azaria customization: the identity header is kept only from the office\'s edge.\n' +
+  '\t\t\tthis.server.prependListener("request", binaEdgeOnly);\n\t\t\tthis.server.prependListener("upgrade", binaEdgeOnly);\n' + anchor
+const rule = `
+import { lookup as binaLookup } from "node:dns/promises";
+import { networkInterfaces as binaInterfaces } from "node:os";
+// azaria customization: who may say who is signed in (DGO-4354; apps/azaria/harness/customize.sh).
+const binaEdgeOnly = (() => {
+	const header = (process.env.DSH_TRUST_PROXY_AUTH_HEADER || "").toLowerCase();
+	const names = (process.env.DSH_TRUST_PROXY_AUTH_PEERS || "").split(",").map((x) => x.trim()).filter(Boolean);
+	if (header === "") return () => {};
+	if (names.length === 0) { console.warn("[azaria] DSH_TRUST_PROXY_AUTH_PEERS is empty: the sign-in header is believed from anyone"); return () => {}; }
+	const known = new Map();
+	let at = 0, pending = false, said = 0;
+	const refresh = () => {
+		if (pending) return;
+		pending = true;
+		Promise.all(names.map(async (name) => {
+			try { known.set(name, { at: Date.now(), list: (await binaLookup(name, { all: true })).map((a) => a.address) }); }
+			catch (e) { if (e?.code === "ENOTFOUND" || Date.now() - (known.get(name)?.at ?? 0) > 300000) known.delete(name); }
+		})).then(() => { at = Date.now(); pending = false; });
+	};
+	refresh();
+	setInterval(refresh, 10000).unref();
+	const ours = (ip) => ip.startsWith("127.") || ip === "::1" || [...known.values()].some((k) => k.list.includes(ip))
+		|| Object.values(binaInterfaces()).some((rows) => rows?.some((a) => a.address === ip));
+	return (req) => {
+		if (req.headers[header] === undefined) return;
+		const ip = String(req.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
+		if (ours(ip)) return;
+		delete req.headers[header];
+		if (Date.now() - at > 3000) refresh();
+		if (Date.now() - said > 60000) { said = Date.now(); console.warn("[azaria] sign-in header refused: " + (ip || "no address") + " is not the office's edge"); }
+	};
+})();
+`
+const s = fs.readFileSync(file, 'utf8')
+if (s.includes('binaEdgeOnly')) { console.log('customize: already applied (who may say who is signed in) ' + file); process.exit(0) }
+const count = s.split(anchor).length - 1
+if (count !== 1) { console.error(`customize: upgrade anchor matched ${count} times in ${file}`); process.exit(1) }
+fs.writeFileSync(file, s.replace(anchor, () => patched) + rule)
+console.log('customize: patched (who may say who is signed in) ' + file)
+JS
+
 # ── the page "owns the host" behind the edge ──────────────────────────────────────────────────
 # Stock dsh keeps the operator's settings (the Models page: providers, keys, catalog) readable
 # and writable only from a LOOPBACK page — a remote browser gets a memory-only settings scope and
@@ -173,6 +233,25 @@ fs.writeFileSync(file, s.replace(anchor, patched))
 console.log('customize: patched (empty thinking for a bare tool step) ' + file)
 JS
 
+# ── a step that can only speak: its request says «no tool now» ────────────────────────────────
+# DGO-4540 (msg 8944): a reminder to say a word to the person was passed over, up to 26 commands. The step that
+# `talk-between` orders is sent with `tool_choice: none` — DeepSeek's Messages API supports it in full — with the tools
+# still declared, and the step after it is an ordinary one. The plugin is asked as the request is built, so what is sent
+# and what the plugin remembers of it are one answer. Without the plugin the hook is absent and nothing changes.
+node - "$LLMDS" <<'JS'
+const fs = require('node:fs')
+const [file] = process.argv.slice(2)
+const anchor = '\t\t...options.tools === void 0 ? {} : { tools: options.tools.map((tool) => ({'
+const patched = '\t\t// azaria customization (DGO-4540): plugins/talk-between says when a step may only speak.\n' +
+  '\t\t...options.tools !== void 0 && globalThis[Symbol.for("bina.talk-between")]?.(options) === true ? { tool_choice: { type: "none" } } : {},\n' + anchor
+const s = fs.readFileSync(file, 'utf8')
+if (s.includes(patched)) { console.log('customize: already applied (a step that can only speak) ' + file); process.exit(0) }
+const count = s.split(anchor).length - 1
+if (count !== 1) { console.error(`customize: request-tools anchor matched ${count} times in ${file}`); process.exit(1) }
+fs.writeFileSync(file, s.replace(anchor, () => patched))
+console.log('customize: patched (a step that can only speak) ' + file)
+JS
+
 # ── a file the agent creates gets the mode git and every shell give it ──────────────────────────────────
 # DGO-3331 (the owner's msg 4676: Examplen's office «stopped working in the group»): stock dsh stages every write in a
 # file it opens and forces 0600 (`writeFileAtomic`), and gives the result another mode only when it was handed one —
@@ -201,6 +280,24 @@ const count = s.split(anchor).length - 1
 if (count !== 1) { console.error(`customize: staged-file mode anchor matched ${count} times in ${file}`); process.exit(1) }
 fs.writeFileSync(file, s.replace(anchor, patched))
 console.log('customize: patched (new file mode as the kernel gives it) ' + file)
+JS
+
+# ── a Windows file written whole stays a Windows file ─────────────────────────────────────────
+# An edit gives a file back the line ends it had (restoreLineEndings); a whole-file write published the model's text as
+# it came, and a model writes `\n`: a .cmd or .bat Azaria rewrote was left with Unix line ends, which cmd.exe misreads
+# (measured 2026-12-28, tools/test_own_hands.mjs; DGO-4617). The write asks the file it replaces, as the edit does. Text
+# that brings `\r\n` of its own is written as given, and so is a new file; one that cannot be read as text has no line ends.
+node - "$FSLOCAL" <<'JS'
+const fs = require('node:fs')
+const [file] = process.argv.slice(2)
+const anchor = '\t\t\tconst existing = await this.writeTarget(target, expected);\n'
+const patched = anchor + '\t\t\tif (existing !== null && content.includes("\\n") && !content.includes("\\r\\n")) content = restoreLineEndings(content, await readForEdit(target.targetKey, target.displayPath, signal).then((r) => r.lineEndings, () => "LF"));\n'
+const s = fs.readFileSync(file, 'utf8')
+if (s.includes(patched)) { console.log('customize: already applied (a whole write keeps the line ends) ' + file); process.exit(0) }
+const count = s.split(anchor).length - 1
+if (count !== 1) { console.error(`customize: writeText anchor matched ${count} times in ${file}`); process.exit(1) }
+fs.writeFileSync(file, s.replace(anchor, patched))
+console.log('customize: patched (a whole write keeps the line ends) ' + file)
 JS
 
 # ── a model that always thinks: no request with thinking "disabled" ────────────────────────────
@@ -286,6 +383,101 @@ for (const { file, what } of seams) {
     process.exit(1)
   }
 }
+JS
+
+# A helper that failed says why (DGO-4608). The harness tells a parent only «failed before it finished»: the error is
+# seen by the observer that marks the failure and dropped there. Its own notice already has a place for a reason
+# (`diagnostic`, cut to the harness's own size), so the error's message is kept and handed to it.
+SUBAGENT="$(find "$ROOT/node_modules/.pnpm" -path '*/node_modules/@deepseek-ai/dsh-subagent/lib/index.js' | head -1)"
+[ -n "$SUBAGENT" ] || { echo "customize: dsh-subagent is missing under $ROOT" >&2; exit 1; }
+node - "$SUBAGENT" <<'JS'
+const fs = require('node:fs')
+const file = process.argv[2]
+let s = fs.readFileSync(file, 'utf8')
+const seams = [
+  ['the reason is kept',
+    '\tchild.ctx.on("agent/error", ({ agent }) => {\n\t\tif (agent !== child) return;\n\t\tactivation.failureAt = child.session.seq;\n',
+    '\tchild.ctx.on("agent/error", ({ agent, error }) => {\n\t\tif (agent !== child) return;\n\t\tactivation.failureWhy = failureMessage(error); // azaria customization (DGO-4608)\n\t\tactivation.failureAt = child.session.seq;\n'],
+  ['the reason is told',
+    '\t\t\tstopReason: "error"\n\t\t};\n\t}\n\treturn {\n\t\toutput,\n\t\tstopReason\n\t};\n}\n',
+    '\t\t\tstopReason: "error"\n\t\t};\n\t}\n\treturn {\n\t\toutput,\n\t\tstopReason,\n\t\t...stopReason === "error" && activation.failureWhy ? { diagnostic: limitSubagentDiagnostic(activation.failureWhy) } : {}\n\t};\n}\n'],
+]
+for (const [what, anchor, patched] of seams) {
+  if (s.includes(patched)) { console.log(`customize: already applied (${what}) ${file}`); continue }
+  const count = s.split(anchor).length - 1
+  if (count !== 1) { console.error(`customize: helper-failure anchor (${what}) matched ${count} times in ${file}`); process.exit(1) }
+  s = s.replace(anchor, () => patched)
+  console.log(`customize: patched (${what}) ${file}`)
+}
+fs.writeFileSync(file, s)
+JS
+
+# ── a model with a big window and no compaction row of its own ──────────────────────────────────
+# DGO-4607. `modelPolicies` matches an exact provider/model, and a cloud route offers whatever its provider's catalog
+# ships (tools/cloud-routes.mjs), so most big models have no row and got the global's numbers, which are made for a local
+# route of 2k–32k: the first condensation at 0.8 of the window (800,000 of Claude's million, where the owner asked for
+# 250,000, msg 3698), and a summary cut at 1,024 tokens, which a thinking model spends before its first word — the
+# condensation then fails. The window is known where the budget is computed, so the rule is there, once for every model:
+# from 100,000 tokens up, without a row: condensed at 0.45 of the window, at least 90,000 (GLM's number, DGO-3663) and at
+# most 250,000 with 120,000 kept (the owner's) — earlier when the answer's reservation and the summary leave less room; a
+# summary of up to 32,768 tokens (16,384 under 180,000), and never more than the model can write: pi-ai sends the number
+# it is given (gpt-4-turbo writes 4,096 and refuses a request for more), so its adapter cuts a condensation's to the
+# model's own. A row, a small window, and a window the reservation nearly fills go on as shipped.
+# tools/test_compaction_windows.mjs § 5.
+COMPACT="$(find "$ROOT/node_modules/.pnpm" -path '*/node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js' | head -1)"
+[ -n "$COMPACT" ] || { echo "customize: dsh-compaction-basic is missing under $ROOT" >&2; exit 1; }
+node - "$COMPACT" <<'JS'
+const fs = require('node:fs')
+const file = process.argv[2]
+let s = fs.readFileSync(file, 'utf8')
+const rule = `/** azaria customization (DGO-4607): the policy of a model with a big window and no row of its own. */
+function bigWindowPolicy(config, policy, contextWindow, reserved) {
+	const { provider, model } = policy.target;
+	if (!(contextWindow >= 1e5) || config.modelPolicies.some((row) => row.provider === provider && row.model === model)) return policy;
+	const summary = contextWindow >= 18e4 ? 32768 : 16384;
+	const threshold = Math.floor(Math.min(25e4, Math.max(9e4, contextWindow * .45), contextWindow - reserved - summary));
+	if (!(threshold >= 4e4)) return policy;
+	const { retainRatio, ...rest } = policy;
+	return deepFreeze({
+		...rest,
+		thresholdRatio: threshold / contextWindow,
+		headroomTokens: summary,
+		retainTokens: Math.floor(Math.min(threshold * .25, 2e4) + Math.max(0, threshold - 15e4)),
+		maxTokens: summary
+	});
+}
+`
+const before = '/** Choose an explicit retention form or inherit the already-resolved fallback. */\n'
+const seams = [
+  ['a big window: the rule', before, rule + before],
+  ['a big window: when to condense',
+    'const spec = resolveCompactSpec(policy, info.context.contextWindow, reservedCompletionTokens(header, info.defaultMaxTokens));',
+    'const reserved = reservedCompletionTokens(header, info.defaultMaxTokens), spec = resolveCompactSpec(bigWindowPolicy(this.config, policy, info.context.contextWindow, reserved), info.context.contextWindow, reserved);'],
+  ['a big window: the summary\'s size',
+    '\t\tconst config = target === void 0 ? this.config : resolveTargetPolicy(this.config, target);\n\t\treturn summarizeWithLlm(',
+    '\t\tlet config = target === void 0 ? this.config : resolveTargetPolicy(this.config, target);\n\t\tif (target !== void 0) {\n\t\t\tconst info = await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal).catch(() => void 0);\n\t\t\tif (info?.context !== void 0) config = bigWindowPolicy(this.config, config, info.context.contextWindow, info.defaultMaxTokens ?? 0);\n\t\t}\n\t\treturn summarizeWithLlm('],
+]
+for (const [what, anchor, patched] of seams) {
+  if (s.includes(patched)) { console.log(`customize: already applied (${what}) ${file}`); continue }
+  const count = s.split(anchor).length - 1
+  if (count !== 1) { console.error(`customize: compaction anchor (${what}) matched ${count} times in ${file}`); process.exit(1) }
+  s = s.replace(anchor, () => patched)
+  console.log(`customize: patched (${what}) ${file}`)
+}
+fs.writeFileSync(file, s)
+JS
+node - "$LLMPI" <<'JS'
+const fs = require('node:fs')
+const [file] = process.argv.slice(2)
+const anchor = '\t\t\t\t\t...options.maxTokens === void 0 ? {} : { maxTokens: options.maxTokens },\n'
+const patched = '\t\t\t\t\t// azaria customization (DGO-4607): a summary is not asked for in more tokens than the model writes.\n' +
+  '\t\t\t\t\t...options.maxTokens === void 0 ? {} : { maxTokens: options.purpose === "compaction" && model.maxTokens > 0 ? Math.min(options.maxTokens, model.maxTokens) : options.maxTokens },\n'
+const s = fs.readFileSync(file, 'utf8')
+if (s.includes(patched)) { console.log('customize: already applied (a summary the model can write) ' + file); process.exit(0) }
+const count = s.split(anchor).length - 1
+if (count !== 1) { console.error(`customize: request-cap anchor matched ${count} times in ${file}`); process.exit(1) }
+fs.writeFileSync(file, s.replace(anchor, () => patched))
+console.log('customize: patched (a summary the model can write) ' + file)
 JS
 
 # The interface's language is no longer patched here: 0.2.x made the active language the `locale`

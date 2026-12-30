@@ -7,6 +7,9 @@
   "layer": 3,
   "kind": "service",
   "page": "documents",
+  "share": {
+    "local": "OCR reads this office's own documents for its own flows (INDOX and n8n call it by its internal name), and no office calls another's across a link; the door it had was speech's, which is «שמע»'s since DGO-3808."
+  },
   "version": "0.6.0",
   "summary": {
     "he": "OCR, חילוץ ערכים ומאגר המסמכים העסקיים",

@@ -296,6 +296,50 @@ def handed_on(doc: dict, home: dict, records: list) -> set:
             if isinstance(rec, dict) and rec.get("id") and herd_peer(doc, home, rec)}
 
 
+def takes_all(doc: dict, home: dict, records: list) -> set:
+    """{peer id as THIS office's record names it} — the offices the herd file marks `takes: all` (DGO-4635): what this
+    office runs reaches them without a line per app, so no `serve.only` list here narrows them (`unnarrowed`).
+
+    The owner, msg 9225 (2026-12-28), when the Dell's Sky City did not show on the HP: «למה זה קורה כל יישום מחדש ?
+    המחשב הלבן מקבל הכל תמיד בלי שאצטרך להגיד כל פעם מחדש». The Dell held a hand-written list for the HP, and every app
+    enabled after it stayed behind it. What `exclude` holds back stays back, and an ADMIN app still crosses by name alone
+    — so the mark counts only on an office in `admin_by_name`: anywhere else that list may be all that holds the vault.
+    By key at both ends (`herd_peer`), never for the hub or a public office, and for no value but `all`, said once."""
+    offices = (doc or {}).get("offices") if isinstance((doc or {}).get("offices"), dict) else {}
+    marked = {str(n) for n, o in offices.items() if isinstance(o, dict) and o.get("takes") is not None}
+    if not marked:
+        return set()
+    me = entry_of(doc, str((home or {}).get("id") or ""))
+    by_name = doc.get("admin_by_name") if isinstance(doc.get("admin_by_name"), list) else []
+    if not me or me not in {entry_of(doc, str(x)) for x in by_name}:
+        return set()
+    hub = entry_of(doc, str(doc.get("hub") or ""))
+    out = set()
+    for rec in records or []:
+        if not isinstance(rec, dict) or not rec.get("id") or not herd_peer(doc, home, rec):
+            continue
+        entry = entry_of(doc, str(rec["id"]))
+        if entry not in marked:
+            continue
+        o = offices[entry]
+        if str(o.get("takes")).strip().lower() != "all":
+            _once("the herd file's takes: %r of %s is not `all` — it changes nothing", o.get("takes"), entry)
+        elif entry == hub or str(o.get("public")).strip().lower() in ("true", "yes", "1"):
+            _once("the herd file marks %s `takes: all`, and it is public — its lists hold", entry)
+        else:
+            out.add(str(rec["id"]).strip().lower())
+    return out
+
+
+def unnarrowed(serve_map, offices: set):
+    """`serve_map` without the `only` list of each of `offices` (`takes_all`) — the same map when it holds none, else a
+    NEW one: `serve_map` is not changed, and home.json keeps what was written."""
+    only = serve_map.get("only") if isinstance(serve_map, dict) else None
+    if not offices or not isinstance(only, dict) or not any(_low(o) in offices for o in only):
+        return serve_map
+    return {**serve_map, "only": {o: v for o, v in only.items() if _low(o) not in offices}}
+
+
 def given_between(doc: dict, home: dict, records: list, origin: str, receiver: str) -> set:
     """{app names} the herd file's `give:` writes FROM the office `origin` TO the office `receiver`, as THIS office
     (`home`) holds both: the names by which an admin app of `origin`'s passes when this office hands it on to

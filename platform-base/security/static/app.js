@@ -844,7 +844,8 @@ var binaAsk, binaTell;
         : '<button class="btn" type="button" id="toEnforce" title="' + L("מכאן והלאה מי שנחסם נעצר בליבת המחשב", "From here on, whoever is banned is stopped in the computer's kernel") + '">' + START + "</button>") + "</div></div>" +
       '<div class="facts">' +
       fact(C.state, modeWord(enforce)) +
-      fact(L("בתוקף בליבה", "In force in the kernel"), cnt((d.applied || {}).bans || 0, "חסימות", "ban", "bans")) +
+      fact(L("בתוקף בליבה", "In force in the kernel"), cnt((d.applied || {}).bans || 0, "חסימות", "ban", "bans") +
+        ((d.applied || {}).stale ? L(" · לא מתעדכן מאז ", " · not updated since ") + when(d.applied.at) : "")) +
       fact(L("נעצרו בליבה", "Stopped in the kernel"), cnt(dropCount(d.applied), "מנות", "packet", "packets")) +
       fact(L("למידה עד", "Learning until"), d.learning_until && d.learning_until * 1000 > Date.now() ? when(d.learning_until) : L("הסתיימה", "over")) +
       "</div></section>";
@@ -1039,9 +1040,9 @@ var binaAsk, binaTell;
       fact(L("מעקב חיבורים", "Connection tracking"), part(hp.conntrack, function (p) { return WORKS + cnt(p.events, "אירועים", "event", "events"); })) +
       fact(L("שמות יעדים", "Destination names"), part(hp.sniffer, function (p) { return WORKS + cnt(p.packets, "מנות", "packet", "packets"); })) +
       fact(L("יומן SSH", "SSH log"), part(hp.journal, function (p) { return WORKS + cnt(p.lines, "שורות", "line", "lines"); })) +
-      fact(L("אכיפה בליבה", "Enforcing in the kernel"), part(hp.nft, function () { return L("טבלה inet dgo_security פעילה", "the table inet dgo_security is on"); })) +
+      fact(L("אכיפה בליבה", "Enforcing in the kernel"), part(hp.nft, function () { return L("הטבלה של החיישן פעילה", "the sensor's table is on"); })) +
       fact(L("נפח בליבה", "Volume in the kernel"), part(hp.volume, function (p) { return WORKS + addrs(p.addrs); })) +
-      fact(L("מצב שנאכף", "Mode in force"), modeWord(ap.mode === "enforce")) + "</div></section>";
+      fact(L("מצב שנאכף", "Mode in force"), ap.stale ? L("לא מתעדכן מאז ", "not updated since ") + when(ap.at) : modeWord(ap.mode === "enforce")) + "</div></section>";
     return html;
   }
   function routerCard(r) {
@@ -1250,7 +1251,7 @@ var binaAsk, binaTell;
       if (to === "enforce") {
         var rd = (S.data.access || {}).readiness || {};
         var go = await binaAsk({ title: L("שער הכתובות יאכוף?", "Let the address gate enforce?"), body: L("מכאן והלאה רק כתובת מאושרת, מכשיר מאושר או קוד חי רואים את דף הכניסה. כל השאר מקבלים כרטיס «הכתובת הזו אינה מאושרת» ויכולים לבקש אישור.", "From here on, only an approved address, an approved device or a live code sees the sign-in page. Everyone else gets a card that says the address is not approved, and can ask for approval."),
-          ok: START, danger: true, facts: [[L("צפייה", "Watching"), cnt(rd.hours || 0, "שעות", "hour", "hours")], [L("אנשים שהיו נדחים", "People who would be refused"), n(rd.people_would_be_refused || 0)], ANY_TIME] });
+          ok: START, danger: true, facts: [[L("צפייה", "Watching"), cnt(rd.hours || 0, "שעות", "hour", "hours")], [L("אנשים שהיו נדחים ב־48 השעות האחרונות", "People who would be refused, last 48 hours"), n(rd.people_would_be_refused || 0)], ANY_TIME] });
         if (!go) return;
       }
       try { await send("PUT", "api/access", { mode: to }); binaTell(to === "enforce" ? L("השער אוכף", "The gate enforces") : L("השער בצפייה", "The gate is watching"), "ok"); route(true); }

@@ -159,9 +159,13 @@ def spent(status, words="") -> object:
 
 def turn_status(err) -> object:
     """A turn's error (its `reason.error`) → the status it amounts to: its own `status`, else the «NNN:» its message
-    opens with (the door passes Z.ai's 429 only in the message), through spent()."""
+    opens with (the door passes Z.ai's 429 only in the message), through spent(). Azaria's own MISSING_CREDENTIAL is a
+    401: the office holds no key for that provider, so nothing answers there. It has no status, and Exampleu's group stood
+    on it for a week (1,073 turns, none answered) with nothing said on any screen (DGO-3524)."""
     if not isinstance(err, dict):
         return None
+    if err.get("code") == "MISSING_CREDENTIAL":
+        return 401
     words = err.get("message") or ""
     st = err.get("status")
     return spent(st if st not in (None, "") else words, words)
@@ -319,6 +323,43 @@ def door_now() -> dict:
     otherwise."""
     doc = _read(door_path()) if door_path() else {}
     return doc if doc.get("door") else {}
+
+
+#: a word of the app that nobody said again for this long is nobody's: the relay that kept it runs no more, or has not
+#: heard the app since. run.py asks every pass of its watch (30 s) or of its idle loop (a minute), and one pass can
+#: itself take minutes behind a slow door.
+APP_STALE_S = 300
+
+
+def app_path() -> str:
+    return os.path.join(os.path.dirname(path()), "app-now.json") if path() else ""
+
+
+def say_app(app=None, clock=time.time) -> None:
+    """run.py's hear_app: what the Claude app the group's sessions open in says of itself while it is NOT ok — {id,
+    code, error}, its own code and words (relay_group.door_app, DGO-4759) — kept with when that code was first heard
+    (`since`) and last heard (`at`). An app heard ok has no record. A pass that did not hear it calls nothing: the
+    record stays and ages (app_now). Never fatal."""
+    if not app_path():
+        return
+    try:
+        if not app:
+            os.remove(app_path())
+            return
+        was = app_now(clock)
+        same = (was.get("id"), was.get("code")) == (str(app.get("id") or ""), str(app.get("code") or ""))
+        _write({"id": str(app.get("id") or ""), "code": str(app.get("code") or ""),
+                "error": str(app.get("error") or "")[:500],
+                "since": _num(was.get("since"), clock()) if same else clock(), "at": clock()}, app_path())
+    except OSError:
+        pass
+
+
+def app_now(clock=time.time) -> dict:
+    """{id, code, error, since, at} while the group's Claude app says it is not ok; {} otherwise — and once its word is
+    APP_STALE_S old, or dated ahead of the clock."""
+    doc = _read(app_path()) if app_path() else {}
+    return doc if doc.get("at") and 0 <= clock() - _num(doc.get("at")) <= APP_STALE_S else {}
 
 
 def from_turn(row, events, pid: str = "", model: str = "", clock=time.time, log=None, p: str = "") -> str:

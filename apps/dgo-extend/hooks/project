@@ -37,7 +37,8 @@ for arg in "$@"; do
   esac
 done
 
-CONTAINER="$(docker ps --filter 'name=^dgo-extend-' --format '{{.Names}}' 2>/dev/null | head -1)"
+. "${REPO_ROOT}/scripts/own-container.sh"
+CONTAINER="$(own_container dgo-extend)"   # this office's, where two share the server (DGO-4735)
 if [ -z "${CONTAINER}" ]; then
   # the first run of an office, or an office that does not run this app: there is no link to project
   [ "${QUIET}" = "1" ] || echo "dgo project: the app is not running here — nothing to project yet"

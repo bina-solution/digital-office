@@ -789,6 +789,13 @@ var binaAsk, binaTell;
     'title is missing': L('חסר שם לאירוע', 'The entry has no name'), 'it ends before it starts': L('הסוף לפני ההתחלה', 'It ends before it starts'),
     'the repeat ends before the first one': L('החזרה נגמרת לפני הפעם הראשונה', 'The repeat ends before the first time'),
     'it is at work already': L('זה כבר עובד עכשיו', 'It is at work already'),
+    'the address starts with https:// (or webcal://)': L('הכתובת צריכה להתחיל ב־https://', 'The address starts with https://'),
+    'this address gives no calendar': L('הכתובת הזאת לא מחזירה יומן. צריך את הכתובת הסודית בפורמט iCal, לא את הקישור לשיתוף', 'This address gives no calendar. It takes the secret address in iCal format, not the sharing link'),
+    'this calendar came cut short': L('היומן הגיע חתוך באמצע. אפשר לנסות שוב בעוד רגע', 'The calendar came cut short. Try again in a moment'),
+    'the other side does not know this address': L('הצד השני לא מכיר את הכתובת הזאת. אולי היא הוחלפה', 'The other side does not know this address. It may have been replaced'),
+    'nothing answers at this address': L('אין תשובה מהכתובת הזאת. אפשר לנסות שוב בעוד רגע', 'Nothing answers at this address. Try again in a moment'),
+    'this calendar is too big': L('היומן הזה גדול מדי', 'This calendar is too big'),
+    'this calendar is here already': L('היומן הזה כבר מחובר', 'This calendar is here already'),
     'link is an address: https://… or a page of the DGO (#/…)': L('הקישור צריך להתחיל ב־https://', 'The link starts with https://'),
   }[String(k)]) });
   const bad = (e) => binaTell(e.message, 'bad', e.more ? { more: e.more } : undefined);
@@ -808,7 +815,7 @@ var binaAsk, binaTell;
     try {
       const [items, cals, st] = await Promise.all([api('GET', `events?from=${from}&to=${last}`), api('GET', 'calendars'), api('GET', 'state')]);
       if (seq !== S.seq) return;
-      S.items = items; S.cals = cals; TZ.name = st.tz;
+      S.items = items; S.cals = cals; TZ.name = st.tz; S.meet = st.meet || '';
       $('trouble').hidden = !st.trouble;
       if (st.trouble) $('trouble').textContent = L('השעון של היומן נתקל בתקלה, ואירועים לא יעירו אף אחד עד שתיפתר.', 'The calendar’s clock ran into a fault: until it is solved, entries wake nobody.');
       draw();
@@ -843,6 +850,7 @@ var binaAsk, binaTell;
         <span class="dots">${dots}</span></button>`;
     }).join('');
     $('legend').innerHTML = S.cals.map((c) => `<span data-c="${esc(c.colour)}"><i></i>${esc(nameOf(c))}</span>`).join('');
+    if (S.open && S.open.cals && $('c-list')) $('c-list').innerHTML = calRows();
     agenda();
   }
 
@@ -920,6 +928,64 @@ var binaAsk, binaTell;
   // words an app wrote: its lines are lines, and an address opens, said by its site's name
   const said = (s) => esc(s).replace(/https?:\/\/(?:www\.)?([^\s/<]+)[^\s<]*/g, (u, site) => `<a href="${u}" target="_blank" rel="noopener" dir="ltr">${site}</a>`).replace(/\n/g, '<br>');
 
+  // a meeting of the DGO's own, before it is held: its page in «פגישות», in a room whose name nobody guesses
+  const isRoom = (l) => !!S.meet && l.startsWith(`/go/${S.meet}/flow/`);
+  const room = (day) => `/go/${S.meet}/flow/bina-${day.slice(2).replace(/-/g, '')}-${Array.from(crypto.getRandomValues(new Uint32Array(6)), (n) => 'abcdefghijklmnopqrstuvwxyz'[n % 26]).join('')}/`;
+
+  // ── «יומנים»: which there are, and one of an account elsewhere, added or taken away
+  const HOSTS = [[/(^|\.)google\.com$/, 'Google'], [/(^|\.)(outlook|office365|office|live)\.com$/, 'Outlook'], [/(^|\.)icloud\.com$/, 'iCloud']];
+  const hostOf = (h) => (HOSTS.find(([re]) => re.test(h)) || [0, h])[1];
+  function calSay(c) {
+    if (c.source !== 'account') return '';
+    const a = c.account, n = Object.values(a.left || {}).reduce((x, y) => x + y, 0);
+    return `<span>${[hostOf(a.host), a.read ? L('נקרא ב־', 'read at ') + local(a.read) : L('ייקרא בדקה הקרובה', 'read within a minute')].filter(Boolean).map(esc).join(' · ')}</span>`
+      + (a.trouble ? `<span class="bad">${esc(HE[a.trouble] || L('הקריאה האחרונה לא הצליחה', 'The last reading failed'))}</span>` : '')
+      + (n ? `<span>${n === 1 ? L('אירוע אחד לא הובא', 'One entry was left out') : L(`${n} אירועים לא הובאו`, `${n} entries were left out`)}</span>` : '');
+  }
+  const calRows = () => [...S.cals].sort((a, b) => (b.source === 'account') - (a.source === 'account')).map((c) => `<div class="c-row" data-c="${esc(c.colour)}"><i></i><div><b>${esc(nameOf(c))}</b>${calSay(c)}</div>${c.source === 'account'
+    ? `<button type="button" class="btn" data-off="${esc(c.id)}" aria-label="${esc(`${L('ניתוק', 'Disconnect')}: ${nameOf(c)}`)}">${L('ניתוק', 'Disconnect')}</button>` : ''}</div>`).join('');
+  function calendars() {
+    S.open = { cals: true }; S.dirty = false;
+    const how = (name, steps, open) => `<details${open ? ' open' : ''}><summary>${name}</summary><ol>${steps.map((s) => `<li>${s}</li>`).join('')}</ol></details>`;
+    $('sheet').innerHTML = `<div class="bs-scrim" data-bs-key="calendars"><section class="bs" role="dialog" aria-modal="true" aria-labelledby="sheet-t" data-bs-open="full">
+      <header class="bs-head"><span class="bs-ic">${IC.cal}</span><h2 class="bs-title" id="sheet-t">${L('יומנים', 'Calendars')}</h2>
+        <button type="button" class="bs-x" data-bs-close aria-label="${esc(L('סגירה', 'Close'))}">${IC.x}</button></header>
+      <div class="bs-body"><div class="c-list" id="c-list">${calRows()}</div>
+        <form class="f c-add" id="c-f" autocomplete="off"><h3>${L('הוספת יומן מחשבון אחר', 'Add a calendar from another account')}</h3>
+          <label class="fl w"><span>${L('כתובת היומן בפורמט iCal', 'The calendar’s address in iCal format')}</span><input name="url" type="url" dir="ltr" inputmode="url" required maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="https://…/basic.ics"></label>
+          <label class="fl w"><span>${L('שם ביומן (לא חובה)', 'Its name here (optional)')}</span><input name="name" maxlength="60"></label>
+          <div class="c-how">
+            ${how('Google', [`<a class="lnk" href="https://calendar.google.com/calendar/u/0/r/settings" target="_blank" rel="noopener">${L('הגדרות יומן Google', 'Google Calendar’s settings')}</a>${L(', בדפדפן של מחשב', ', in a computer’s browser')}`,
+      L('בצד, תחת «הגדרות היומנים שלי», בוחרים את היומן', 'At the side, under “Settings for my calendars”, pick the calendar'), L('בחלק «שילוב היומן» מעתיקים את «כתובת סודית בפורמט iCal»', 'Under “Integrate calendar”, copy “Secret address in iCal format”')], true)}
+            ${how('Outlook', [`<a class="lnk" href="https://outlook.live.com/calendar/0/options/calendar/SharedCalendars" target="_blank" rel="noopener">${L('הגדרות היומן ב־Outlook', 'Outlook’s calendar settings')}</a>${L(', «יומנים משותפים»', ', “Shared calendars”')}`,
+      L('ב«פרסום יומן» בוחרים יומן ו«כל הפרטים», ומפרסמים', 'Under “Publish a calendar” pick it and “all details”, and publish'), L('מעתיקים את הקישור שמסתיים ב־ics', 'Copy the link that ends in ics')])}
+            ${how('iPhone', [L('ביישום «לוח שנה» נכנסים ל«לוחות שנה»', 'In the Calendar app open “Calendars”'), L('לוחצים על סימן המידע ליד היומן, ומפעילים «לוח שנה ציבורי»', 'Tap the info mark beside the calendar and turn on “Public Calendar”'), L('«שתף קישור», ומעתיקים', '“Share Link”, and copy')])}
+          </div>
+          <div class="pg-note w">${L('לקריאה בלבד: היומן שם לא משתנה מכאן. הכתובת פותחת את היומן למי שמחזיק בה, ולכן היא נשמרת בכספת של הלשכה ולא מוצגת שוב.', 'To read only: nothing there is changed from here. Whoever has the address reads the calendar, so it is kept in the DGO’s vault and not shown again.')}</div>
+        </form></div>
+      <footer class="bs-foot"><button class="btn primary" type="submit" form="c-f" id="c-go">${L('חיבור', 'Connect')}</button></footer></section></div>`;
+    binaSheet.mount($('sheet').firstElementChild, { onClose: shut });
+    const f = $('c-f');
+    f.addEventListener('input', () => { S.dirty = true; });
+    f.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      busy($('c-go'), async () => {
+        try {
+          const c = await api('POST', 'accounts', { url: f.url.value.trim(), name: f.elements.name.value.trim() });
+          f.reset(); S.dirty = false;
+          binaTell(`${L('היומן מחובר', 'The calendar is connected')}: ${nameOf(c)} · ${c.events === 1 ? L('אירוע אחד', 'one entry') : L(`${c.events} אירועים`, `${c.events} entries`)}`, 'ok');
+          await load(true);
+        } catch (x) { bad(x); }
+      });
+    });
+    $('c-list').addEventListener('click', async (ev) => {
+      const b = ev.target.closest('[data-off]'), c = b && calOf(b.dataset.off);
+      if (!b || !await binaAsk({ title: L('לנתק את היומן?', 'Disconnect the calendar?'), body: L('האירועים שלו יירדו מכאן, והכתובת תימחק מהכספת. בחשבון עצמו לא משתנה דבר.', 'Its entries go from here, and its address from the vault. Nothing changes in the account.'),
+        ok: L('ניתוק', 'Disconnect'), danger: true, facts: [[L('יומן', 'Calendar'), nameOf(c)]] })) return;
+      try { await api('DELETE', `calendars/${encodeURIComponent(c.id)}`); binaTell(L('היומן נותק', 'The calendar was disconnected'), 'ok'); await load(true); } catch (x) { bad(x); }
+    });
+  }
+
   function sheet(e, occ) {
     S.open = { e, occ }; S.dirty = false;
     const cal = calOf(e.calendar), mine = cal.source === 'office', rule = String(e.repeat || ''), until = (/;UNTIL=([\d-]+)/.exec(rule) || [])[1] || '';
@@ -928,12 +994,14 @@ var binaAsk, binaTell;
     const facts = `<div class="facts"><div class="fact w"><span>${L('מתי', 'When')}</span><b>${esc(dayName(day(e.start)))}${e.all_day ? '' : ` · <span class="num">${hour(e.start)}–${hour(e.end)}</span>`}</b></div>
       ${e.place ? `<div class="fact w"><span>${L('איפה', 'Where')}</span><b>${esc(e.place)}</b></div>` : ''}<div class="fact w"><span>${L('יומן', 'Calendar')}</span><b>${esc(nameOf(cal))}</b></div>
       ${e.notes ? `<div class="fact w"><span>${L('הערות', 'Notes')}</span><b>${said(e.notes)}</b></div>` : ''}</div>
-      <div class="pg-note">${L('היישום שממלא את היומן הזה מעדכן את האירוע.', 'The app that feeds this calendar keeps this entry.')}</div>`;
+      <div class="pg-note">${cal.source === 'account' ? L('האירוע מגיע מחשבון מחובר, ומשתנה שם.', 'The entry comes from a connected account, and changes there.')
+        : L('היישום שממלא את היומן הזה מעדכן את האירוע.', 'The app that feeds this calendar keeps this entry.')}</div>`;
     const form = `<form class="f" id="f" autocomplete="off">
       <label class="fl w"><span>${L('שם', 'Name')}</span><input class="big" name="title" maxlength="200" required value="${esc(e.title)}" placeholder="${esc(L('מה קורה?', 'What happens?'))}"></label>
       <label class="sw w"><span>${L('כל היום', 'All day')}</span><input type="checkbox" name="all_day" role="switch"${e.all_day ? ' checked' : ''}></label>
       <div class="fl when"><span>${L('מתחיל', 'Starts')}</span><div class="pair${e.all_day ? ' day' : ''}"><input type="date" name="d1" required value="${day(e.start)}" aria-label="${esc(L('יום ההתחלה', 'Start day'))}"><input type="time" name="t1" value="${hour(e.start)}" aria-label="${esc(L('שעת ההתחלה', 'Start time'))}"${e.all_day ? ' hidden' : ''}></div></div>
       <div class="fl when"><span>${L('נגמר', 'Ends')}</span><div class="pair${e.all_day ? ' day' : ''}"><input type="date" name="d2" required value="${day(e.end)}" aria-label="${esc(L('יום הסיום', 'End day'))}"><input type="time" name="t2" value="${hour(e.end)}" aria-label="${esc(L('שעת הסיום', 'End time'))}"${e.all_day ? ' hidden' : ''}></div></div>
+      ${S.meet ? `<label class="sw w"><span>${L('פגישת וידאו', 'Video meeting')}</span><input type="checkbox" name="room" role="switch"${isRoom(e.link) ? ' checked' : ''}></label>` : ''}
       <label class="fl"><span>${L('חוזר', 'Repeats')}</span><select name="repeat">${options(RULES(), bare, L('כלל מיוחד', 'A rule of its own'))}</select></label>
       <label class="fl" id="until"${bare && bare !== 'FREQ=SHABBAT' && !/COUNT/.test(bare) ? '' : ' hidden'}><span>${L('עד תאריך (לא חובה)', 'Until (optional)')}</span><input type="date" name="until" value="${until}"></label>
       <div class="wakebox w">
@@ -955,6 +1023,7 @@ var binaAsk, binaTell;
     const was = story(e), hist = `<section class="hist" id="hist"${was ? '' : ' hidden'}>${was}</section>`;
     const foot = mine ? `<footer class="bs-foot"><button class="btn primary" type="submit" form="f" id="save">${e.id ? L('שמירה', 'Save') : L('הוספה', 'Add')}</button>
       ${e.id && w ? `<button class="btn" type="button" id="wake" title="${esc(L('מפעיל עכשיו, בלי לשנות את הזמן שנקבע', 'Runs it now; its own time stays'))}">${L('להפעיל עכשיו', 'Run now')}</button>` : ''}
+      ${e.id && e.link ? `<a class="btn" href="${esc(away(e.link))}" target="_blank" rel="noopener">${isRoom(e.link) ? L('כניסה לפגישה', 'Join') : L('פתיחה', 'Open')}</a>` : ''}
       ${e.id ? `<button class="btn danger end" type="button" id="drop">${L('מחיקה', 'Delete')}</button>` : ''}</footer>`
       : e.link ? `<footer class="bs-foot"><a class="btn" href="${esc(away(e.link))}" target="_blank" rel="noopener">${L('פתיחה', 'Open')}</a></footer>` : '';
     $('sheet').innerHTML = `<div class="bs-scrim" data-bs-key="event-${esc(e.id || 'new')}"><section class="bs" role="dialog" aria-modal="true" aria-labelledby="sheet-t" data-bs-open="full">
@@ -980,6 +1049,8 @@ var binaAsk, binaTell;
     f.addEventListener('input', () => { S.dirty = true; });
     f.addEventListener('change', (ev) => {
       S.dirty = true;
+      if (f.room && ev.target === f.room) f.link.value = f.room.checked ? room(f.d1.value) : '';
+      if (f.room && ev.target === f.link) f.room.checked = isRoom(f.link.value);
       if (ev.target === f.d1 && f.d2.value < f.d1.value) f.d2.value = f.d1.value;
       if ((ev.target === f.t1 || ev.target === f.d1) && f.d1.value === f.d2.value && f.t2.value <= f.t1.value) {      // it keeps an hour's length
         const [h, m] = f.t1.value.split(':').map(Number);
@@ -1069,7 +1140,7 @@ var binaAsk, binaTell;
   }
   async function reread(id) {                       // the open entry's story moved: that part alone is drawn again
     const e = await api('GET', `event/${encodeURIComponent(id)}`), box = $('hist');
-    if (!S.open || S.open.e.id !== id || !box) return;
+    if (!S.open || !S.open.e || S.open.e.id !== id || !box) return;
     S.open.e.wakes = e.wakes;
     const now = story(e);
     if (box.innerHTML !== now) { box.innerHTML = now; box.hidden = !now; }
@@ -1092,6 +1163,7 @@ var binaAsk, binaTell;
   };
   $('prev').onclick = () => move(-1); $('next').onclick = () => move(1);
   $('today').onclick = () => go(today());
+  $('cals').onclick = calendars;
   $('new').onclick = () => sheet(blank(S.day < today() ? today() : S.day), '');
   $('grid').addEventListener('click', (ev) => { const b = ev.target.closest('[data-day]'); if (b) go(b.dataset.day); });
   $('grid').addEventListener('keydown', (ev) => {   // the arrows walk the days, by the side they are on
@@ -1112,14 +1184,14 @@ var binaAsk, binaTell;
   });
   $('agenda').addEventListener('click', (ev) => { const b = ev.target.closest('[data-ev]'); if (b) openEv(b.dataset.ev, b.dataset.occ); });
   addEventListener('popstate', route);
-  if (window.BinaLang) window.BinaLang.onChange(() => { draw(); if (S.open && !S.dirty) sheet(S.open.e, S.open.occ); });
+  if (window.BinaLang) window.BinaLang.onChange(() => { draw(); if (S.open && !S.dirty) { if (S.open.cals) calendars(); else sheet(S.open.e, S.open.occ); } });
 
   // what changes by itself — a wake that started, an entry an agent wrote — shows within the minute; the open entry's
   // story sooner, while it works
   setInterval(() => { if (!document.hidden) load(true); }, 60000);
   setInterval(() => {
     const o = S.open;
-    if (o && o.e.id && !document.hidden && (o.e.wakes || []).some((w) => ['starting', 'running', 'again'].includes(w.state))) reread(o.e.id).catch(() => {});
+    if (o && o.e && o.e.id && !document.hidden && (o.e.wakes || []).some((w) => ['starting', 'running', 'again'].includes(w.state))) reread(o.e.id).catch(() => {});
   }, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(true); });
   S.month = S.day.slice(0, 7);

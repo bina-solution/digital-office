@@ -66,6 +66,12 @@ def _exec(machine: str, command: str, timeout: int = 120, what: str = "") -> str
     return cv.must(machine, command, timeout, what)
 
 
+#: the MB free on this office's own disk. «avail=» is what parse_facts reads: the bare number it was before is no fact,
+#: so «no room here» was never said (DGO-4813)
+LOCAL_ROOM = cv.CAP_ROOM + """echo "avail=$(df -Pm / | awk 'NR==2{print $1, $4}' | cap_room -Pm | cut -d' ' -f2)"
+"""
+
+
 def _facts(machine: str, command: str, timeout: int = 120) -> dict:
     return cv.parse_facts(_exec(machine, command, timeout))
 
@@ -276,10 +282,11 @@ def _step_preflight(office: dict, app: str, ctx: dict, emit) -> dict:
     ctx["sizes"] = sizes
     ctx["total_bytes"] = total
 
-    local_free = int(_facts(LOCAL_MACHINE, "df -BG --output=avail / | tail -1 | tr -dc 0-9").get("avail") or 0)
-    if local_free and total and local_free < (total * DEST_HEADROOM) / (1024 ** 3):
+    room = _facts(LOCAL_MACHINE, LOCAL_ROOM).get("avail") or ""
+    local_free = int(room) if room.isdigit() else None      # 0 MB is an answer; no answer is not «full»
+    if local_free is not None and total and local_free * 1024 ** 2 < total * DEST_HEADROOM:
         raise MoveFailed(
-            f"אין מקום כאן לגיבוי לפני העברה ({total / 1024 ** 3:.1f}GB נדרשים, {local_free}GB פנויים)",
+            f"אין מקום כאן לגיבוי לפני העברה ({total * DEST_HEADROOM / 1024 ** 3:.1f}GB נדרשים, {local_free / 1024:.1f}GB פנויים)",
             "פנה מקום במכונת הלשכה, או העבר volume אחד בכל פעם.")
     rec = ctx.get("machine_record") or cv.machine_record(office["machine"])
     mem_free_mb = int((rec.get("memory") or {}).get("available", 0)) / (1024 ** 2)

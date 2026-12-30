@@ -16,7 +16,8 @@ VERB="${1:-status}"
 # machine, a plain shell): asking for `dgo-extend-bina-deployment` there found nothing and the CLI
 # reported "the app is not answering" for a healthy app. Discovered instead — the only thing that
 # works from every place dgo runs.
-CONTAINER="$(docker ps --filter 'name=^dgo-extend-' --format '{{.Names}}' 2>/dev/null | head -1)"
+. "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/own-container.sh"
+CONTAINER="$(own_container dgo-extend)"   # this office's, where two share the server (DGO-4735)
 
 fetch() {
   if [ -n "${DGO_EXTEND_URL:-}" ]; then
@@ -46,7 +47,10 @@ for o in rows:
 '
     else
       echo "dgo-extend: the app is not answering (tried the service name and the container) — reading the state volume"
-      VOL="$(docker volume ls --format '{{.Name}}' 2>/dev/null | grep -E '(^|_)dgo_extend_state$' | head -1 || true)"
+      # this office's own first: two on one server have one each (DGO-4735)
+      PN="$(own_project)"
+      VOL="$(docker volume ls --format '{{.Name}}' 2>/dev/null | grep -E '(^|_)dgo_extend_state$' \
+             | awk -v v="${PN}_dgo_extend_state" '$0 == v { own = $0 } NR == 1 { any = $0 } END { print (own != "" ? own : any) }' || true)"
       [ -n "${VOL}" ] || VOL="dgo_extend_state"
       docker run --rm -v "${VOL}:/data" python:3.12-slim \
         sh -c 'ls /data/dgo 2>/dev/null || echo "no declarations yet"' 2>/dev/null \

@@ -771,6 +771,8 @@ def reshare(serve_map, office: str, home_id: str, fetched: dict, doors: dict,
                 continue             # another office's admin surface: handed on only by name (DGO-1360)
             row = {k: app[k] for k in ("app", "title", "icon", "group", "desc", "order", "module",
                                        "health", "tile") if k in app}
+            if isinstance(app.get("desc_en"), str) and app["desc_en"]:   # another machine's text: a string, cut, never refused
+                row["desc_en"] = app["desc_en"][:_MAX_TEXT]
             row.update({"alias": alias, "port": port, "host": host,
                         # WHAT the door here connects to: its own name for that app — the alias this
                         # office's edge already routes by, on the link proxy that holds the door to

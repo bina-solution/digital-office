@@ -3,6 +3,7 @@
 #
 #     ./dgo client-apps pull [--dry-run] [--no-run]   fetch it, place each app under apps/, then `dgo run`
 #     ./dgo client-apps status                         what is declared, what is placed, what differs
+#     ./dgo client-apps let-go                         the apps this office committed itself: git sees their new files
 #
 # WHY. A client's office takes code only from the public release, and the public release holds the apps built for a
 # client back (scripts/release/public/exclude.txt) — so they had no way onto the office they were built for (issues/
@@ -177,7 +178,10 @@ manifest_of_side() {   # the repository's own files of an app, relative to apps/
 }
 
 status() {
-  if [ -z "${repo}" ]; then echo "client-apps: none declared (DGO_CLIENT_APPS_REPO is empty) — this office has no apps of its own"; return 0; fi
+  if [ -z "${repo}" ]; then
+    echo "client-apps: none declared (DGO_CLIENT_APPS_REPO is empty) — this office has no apps of its own"
+    say_own; return
+  fi
   echo "client-apps: $(shown "${repo}") @ ${ref}$([ -n "${key}" ] && echo ' (deploy key)')"
   if [ -d "${SIDE}/.git" ]; then echo "  the clone: ${SIDE} at $(git -C "${SIDE}" rev-parse --short HEAD 2>/dev/null)"; else echo "  the clone: none yet (pull)"; fi
   local i
@@ -199,6 +203,12 @@ status() {
     if [ "${nd}" = 0 ]; then echo "  documents: ${nall} placed, as the clone has them"
     else echo "  documents: ${nall} placed, ${nd} DIFFER from the clone or are missing (the next pull replaces them)"; fi
   fi
+  say_own
+}
+
+say_own() {   # the placed apps this checkout tracks itself, whose new files git does not see
+  local own; own="$(own_now)" || exit 1
+  [ -z "${own}" ] || echo "  still hidden from git, though this checkout tracks them (dgo client-apps let-go): $(printf '%s' "${own}" | tr '\n' ' ')"
 }
 
 differs() {   # do the repository's files of app $1 differ from what is placed? (links compared as links, never followed)
@@ -232,16 +242,42 @@ remove_listed() {   # remove from apps/$1 exactly the files listed in $2 (relati
   done < "$2"
 }
 
-pull() {
-  local dry=0 run=1 a
-  for a in "$@"; do case "${a}" in --dry-run) dry=1 ;; --no-run) run=0 ;; *) echo "client-apps pull [--dry-run] [--no-run]" >&2; return 2 ;; esac; done
-  [ -n "${repo}" ] || { echo "client-apps: DGO_CLIENT_APPS_REPO is empty — nothing to pull"; return 0; }
-  case "${ref}" in *[!A-Za-z0-9._/-]*|-*) echo "client-apps: DGO_CLIENT_APPS_REF «${ref}» is not a ref" >&2; return 2 ;; esac
-  mkdir -p "${GITDIR}/info" "${MANIFESTS}"
-  # one pull at a time (a directory lock: portable, atomic); released however this returns
+one_at_a_time() {   # one pull at a time (a directory lock: portable, atomic); released however the script ends
   mkdir "${GITDIR}/info/client-apps.lock" 2>/dev/null \
     || { echo "client-apps: another pull is running (${GITDIR}/info/client-apps.lock) — not now" >&2; return 1; }
   trap 'rmdir "${GITDIR}/info/client-apps.lock" 2>/dev/null' EXIT
+}
+
+own_now() {   # the placed apps the checkout tracks itself now, one a line
+  local i
+  for i in $(placed_ids); do public_tracks "${i}" && printf '%s\n' "${i}"; done
+  return 0
+}
+
+let_go() {   # the office committed a placed app on its own branch: its lines leave the exclude and the record, with a
+  # repository declared or not, and nothing is pulled. Left there they hid every NEW file written in such an app from
+  # `git status` and `git add` — Exf, 2026-12-29: three modules its app.py already imported, on that server's disk
+  # alone (DGO-3520). An app git does not track stays named, as it was placed
+  local own i keep=()
+  own="$(own_now)" || exit 1
+  [ -n "${own}" ] || return 0
+  one_at_a_time || return 1
+  for i in $(placed_ids); do case $'\n'"${own}"$'\n' in *$'\n'"${i}"$'\n'*) rm -f "${MANIFESTS}/${i}.files" ;; *) keep+=("${i}") ;; esac; done
+  write_exclude "${keep[@]+"${keep[@]}"}" && printf '%s\n' "${keep[@]+"${keep[@]}"}" | atomic_write "${PLACED}" \
+    || { echo "client-apps: could not write ${EXCLUDE} or ${PLACED}" >&2; return 1; }
+  echo "client-apps: this checkout's own now, no longer hidden from git: $(printf '%s' "${own}" | tr '\n' ' ')"
+}
+
+pull() {
+  local dry=0 run=1 a
+  for a in "$@"; do case "${a}" in --dry-run) dry=1 ;; --no-run) run=0 ;; *) echo "client-apps pull [--dry-run] [--no-run]" >&2; return 2 ;; esac; done
+  if [ -z "${repo}" ]; then
+    echo "client-apps: DGO_CLIENT_APPS_REPO is empty — nothing to pull"
+    [ "${dry}" = 1 ] || let_go; return
+  fi
+  case "${ref}" in *[!A-Za-z0-9._/-]*|-*) echo "client-apps: DGO_CLIENT_APPS_REF «${ref}» is not a ref" >&2; return 2 ;; esac
+  mkdir -p "${GITDIR}/info" "${MANIFESTS}"
+  one_at_a_time || return 1
   if [ ! -d "${SIDE}/.git" ]; then
     [ "${dry}" = 1 ] && { echo "would clone $(shown "${repo}") into ${SIDE} and place its apps"; return 0; }
     mkdir -p "${SIDE}" && git_side init -q && git_side remote add origin "${repo}" \
@@ -319,6 +355,7 @@ pull() {
 case "${1:-status}" in
   pull) shift; pull "$@" ;;
   status) status ;;
-  -h|--help|help) sed -n '2,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
-  *) echo "client-apps: pull [--dry-run] [--no-run] | status" >&2; exit 2 ;;
+  let-go) let_go ;;
+  -h|--help|help) sed -n '2,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
+  *) echo "client-apps: pull [--dry-run] [--no-run] | status | let-go" >&2; exit 2 ;;
 esac

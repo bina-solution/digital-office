@@ -11,7 +11,7 @@
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
-out="$("${REPO_ROOT}/scripts/dc" run --rm --no-deps -T forward-auth -door-code 2>&1 | tr -d '\r' | tail -n 2 || true)"
+out="$("${REPO_ROOT}/platform-base/forward-auth/ask.sh" -door-code 2>&1 | tr -d '\r' | tail -n 2 || true)"
 case "${out}" in
   *"/door?code="*) printf '[forward-auth] %s\n' "${out//$'\n'/$'\n'[forward-auth] }" ;;
   *) echo "[forward-auth] no door code: ${out##*-door-code: }" >&2; exit 1 ;;

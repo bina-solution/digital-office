@@ -15,9 +15,9 @@ WHAT IT CHECKS
      already has this branch (a mirror). A commit only on this laptop is not delivered. Remotes that
      name the same repository (GitHub straight, and through the office's git proxy) are one.
   2. staged changes with no commit — work in flight that a session end would strand.
-     Checks 1–2 read the checkout's git state, which every session in it shares, so they hold only a session whose
-     own transcript ran a git command that writes (commit, add, merge…). A conversation that wrote nothing is never
-     held on another session's commits (DGO-4356); with no readable transcript they hold as before.
+     Checks 1–2 read the checkout's git state, which every session in it shares, so they name only what this session
+     made: a commit whose subject it wrote, a file it edited or staged (`own_git`, DGO-4356, DGO-4730). Another
+     session's commits hold nobody; with no readable transcript they hold as before.
   3. unchecked `- [ ]` items in context/private/agents/WORKLEFT.md, the session's own worklist.
   4. OPT-IN, per checkout — the office's own task list. When the file `context/private/agents/until-done` exists
      (untracked; one line, the Plane project's identifier, e.g. `DGO`), the office's Plane is asked,
@@ -565,31 +565,58 @@ _GAP = r"(?:\s|\\\n)+"                                # spaces, or a line contin
 #: `DGO_GIT_OVERRIDE=1 git merge`, `bash -c 'git commit …'`). Each option has one way to match, so a long run of them
 #: never backtracks.
 GIT_WRITE = re.compile(r"(?:^|[;&|(\s\"'`])git(?:" + _GAP + r"(?:-[cC]" + _GAP + _WORD + r"|--?\w[\w-]*(?:=" + _WORD
-                       + r")?))*" + _GAP + r"(?:commit|am|merge|cherry-pick|revert|rebase|pull|add|rm|mv|apply|stash|"
-                       r"reset|restore|update-index)\b", re.M)
+                       + r")?))*" + _GAP + r"(?:commit|am|merge|cherry-pick|revert|rebase|pull|add|rm|mv|apply|"
+                       r"stash(?!\s+(?:list|show)\b)|reset|restore|update-index)\b", re.M)
 
 
-def wrote_git(payload):
-    """Did this session write to git itself — a GIT_WRITE command among its Bash calls, over its whole transcript?
-    None when the transcript cannot be read: then nobody knows, and checks 1-2 hold as they always did."""
+#: `git add -A`, `git add .`, `git commit -am`: whatever is there, all of it
+GIT_ALL = re.compile(r"\b(?:add|commit)\b[^;&|\n]*\s(?:-A|--all|-u|-a\w*|\.)(?=[\s;&|\"')]|$)", re.M)
+
+
+def own_git(payload, root, subjects, staged):
+    """(which of these commit subjects this session wrote, which of these staged paths it put there), from the last
+    TRAIL_TAIL bytes of its transcript; None when that cannot be read: then nobody knows, and checks 1-2 hold as they
+    always did. A subject counts when the session typed it (a command, a message file), whatever made the commit: a
+    quiet `git commit -q -F` prints no hash. Another session's subject it only read, in what a command printed."""
     try:
         with open(payload.get("transcript_path") or "", "rb") as fh:
-            for raw in fh:
-                if b'"Bash"' not in raw or b"git" not in raw:
-                    continue
-                try:
-                    row = json.loads(raw.decode("utf-8", "replace"))
-                except ValueError:
-                    continue
-                msg = row.get("message") if isinstance(row, dict) else None
-                for c in (msg.get("content") if isinstance(msg, dict) else None) or []:
-                    if (isinstance(c, dict) and c.get("type") == "tool_use" and c.get("name") == "Bash"
-                            and isinstance(c.get("input"), dict)
-                            and GIT_WRITE.search(str(c["input"].get("command") or ""))):
-                        return True
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - TRAIL_TAIL))
+            tail = fh.read().decode("utf-8", "replace")
     except (OSError, TypeError, ValueError):
         return None
-    return False
+    typed, words, edited, everything = [], set(), set(), False
+    for line in tail.splitlines():
+        if '"tool_use"' not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue                                     # the first line of a tail is cut; others are whole
+        msg = row.get("message") if isinstance(row, dict) else None
+        content = msg.get("content") if isinstance(msg, dict) else None
+        for c in content if isinstance(content, list) else []:
+            if not isinstance(c, dict) or c.get("type") != "tool_use" or not isinstance(c.get("input"), dict):
+                continue
+            inp, name = c["input"], c.get("name")
+            if name in ("Edit", "Write", "MultiEdit"):
+                edited.add(str(inp.get("file_path") or "").replace("\\", "/"))
+                _strings(inp, typed)
+            elif name == "Bash":
+                cmd = str(inp.get("command") or "")
+                typed.append(cmd)
+                if GIT_WRITE.search(cmd):
+                    everything = everything or bool(GIT_ALL.search(cmd))
+                    words.update(w.rstrip("/") for w in re.split(r"[\s\"'`;&|()=]+", cmd))
+    text, top = "\n".join(typed), root.replace("\\", "/").rstrip("/") + "/"
+
+    def put(path):
+        parts = path.split("/")
+        named = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]      # the file, or a folder it is in
+        return (everything or path in edited or top + path in edited or parts[-1] in words
+                or any(n in words or top + n in words for n in named))
+
+    return {s for s in subjects if s and s in text}, [p for p in staged if put(p)]
 
 
 QUICK_CALLS, QUICK_WORDS = 2, 25
@@ -780,20 +807,28 @@ def main():
                 findings.append('    Take one, do it, prove it, then: dgo project-pln tasks done <REF> --comment "..."')
                 findings.append("    (to turn this check off: delete context/private/agents/until-done)")
 
-    # Checks 1-2 read the checkout's git state, which every session in it shares: they hold only a session that wrote
-    # to git itself (DGO-4356). A conversation in Azaria's app that said «היי» was held on nine commits other sessions
-    # made, and told the person about them. An unreadable transcript holds as before.
-    own_git = wrote_git(payload) is not False
-    work = []
-    for rem, n in (unpushed(branch) if own_git else []):
-        work.append(undelivered_line(n, branch, rem))
-
-    staged = git("diff", "--cached", "--name-only") if own_git else ""
+    # Checks 1-2 read the checkout's git state, which every session in it shares: a session is held on what it made
+    # itself, never on another's. A conversation in Azaria's app that said «היי» was held on nine commits other sessions
+    # made (DGO-4356); one that made a single commit was held on 147, 149, 150, each time somebody else committed
+    # (DGO-4730). An unreadable transcript holds as before.
+    ahead = [(rem, n, [c.split("\t", 1) for c in (git("log", "--format=%h%x09%s", "%s/%s..HEAD" % (rem, branch))
+                                                  or "").splitlines()]) for rem, n in unpushed(branch)]
+    staged = (git("diff", "--cached", "--name-only") or "").splitlines()
+    own = own_git(payload, root, {c[1] for _, _, cs in ahead for c in cs if len(c) == 2}, staged)
+    tip, work = git("rev-parse", "HEAD") or "", []
+    if own is not None:
+        staged, tip = own[1], ""
+        ahead = [(rem, len(cs), cs) for rem, cs in ((rem, [c for c in cs if c[-1] in own[0]]) for rem, _, cs in ahead)]
+    for rem, n, cs in ahead:
+        if n:
+            work.append(undelivered_line(n, branch, rem))
+            if own is not None:
+                work.extend("    - %s %s" % tuple(c) for c in cs[:5])
+                tip += " ".join(c[0] for c in cs)
     if staged:
-        names = staged.splitlines()
         work.append("%d file(s) staged but never committed: %s%s"
-                    % (len(names), ", ".join(names[:5]),
-                       "" if len(names) <= 5 else ", ..."))
+                    % (len(staged), ", ".join(staged[:5]),
+                       "" if len(staged) <= 5 else ", ..."))
 
     items = worklist(root)
     if items:
@@ -805,11 +840,11 @@ def main():
     # The same findings never block twice in a row: under `stop_hook_active` they were shown at the
     # stop before (or check 5 alone was, and the agent went back to work and left these behind).
     # Per SESSION — sessions share this checkout, and one record for all of them had two sessions
-    # hold each other open — and with the tip of the branch in the mark, so "1 commit not pushed"
-    # after a push and a new commit is a new finding, not the one shown last turn. Every first stop
+    # hold each other open — and with this session's own commits in the mark (the tip of the branch, when they are not
+    # known), so "1 commit not pushed" after a push and a new commit is a new finding, not the one shown last turn. Every first stop
     # records what it saw, nothing included, so a mark from an earlier turn never stands in.
     session = str(payload.get("session_id") or "")
-    mark = hashlib.sha1(((git("rev-parse", "HEAD") or "") + "\n" + "\n".join(work)).encode("utf-8")).hexdigest()
+    mark = hashlib.sha1((tip + "\n" + "\n".join(work)).encode("utf-8")).hexdigest()
     seen = _json(os.path.join(root, SHOWN))
     if (again or not parsed) and (seen.get(session) or {}).get("mark") == mark:
         work = []
@@ -852,6 +887,9 @@ def main():
         sys.stderr.write(("\n" if findings or review else "") + WAIT_TEXT % wait + "\n")
     if unread:
         sys.stderr.write(("\n" if findings or review or wait else "") + "\n\n".join(unread) + "\n")
+    # sent back, a session wrote its whole answer again, and the group got it three times in four minutes (DGO-4765)
+    sys.stderr.write("\nWhat you wrote before this is already with the person. Never write it again: say only what is "
+                     "new since, or end with «.» alone when nothing is.\n")
     return 2
 
 

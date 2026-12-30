@@ -300,7 +300,8 @@ else:
                     CI_RUNNER_WORKER_COMM="no-such-worker")
         # …and that job's own workflow: inside a version's proof every case here stood a day ahead in the line
         for k in ("CI_WAITFREE_GB", "HEAVY_LOCKS", "HEAVY_HOLD_PIDFILE", "HEAVY_HOLD_WHILE", "HEAVY_DESK",
-                  "HEAVY_HOLD_MAX_S", "CI_RUNNER_SLOT", "GITHUB_WORKFLOW_REF", "GITHUB_EVENT_NAME"):
+                  "HEAVY_HOLD_MAX_S", "CI_RUNNER_SLOT", "GITHUB_WORKFLOW_REF", "GITHUB_EVENT_NAME",
+                  "GITHUB_JOB"):
             base.pop(k, None)
         hook = ["bash", "-e"]
         for wf, want in (("go-test", "need 2 GB, class light"), ("gates-hosted", "need 2 GB, class light"),
@@ -384,7 +385,22 @@ else:
                   got.returncode == 1 and "heavy-job slot never freed" in got.stderr
                   and "dgo run apitools" in got.stderr and refused["kind"] == "refused", (got.stdout + got.stderr,
                                                                                           refused))
-            # while it waits it holds the machine's only runner: its place in line is dated 30 min back (DGO-3654), and a
+            # a short job is no heavy job: it runs beside whoever holds the slot, and leaves it with its holder (DGO-4545)
+            for wf, job in (("gates-hosted", "decide"), ("gates-hosted", "re-ask"), ("gates-hosted", "green"),
+                            ("android-app", "phone")):
+                got = subprocess.run([*hook, str(APP / "prejob.sh")], capture_output=True, text=True, timeout=60,
+                                     env=dict(slot, CI_WAITFREE_TIMEOUT="2", GITHUB_WORKFLOW=wf, GITHUB_JOB=job))
+                subprocess.run([*hook, str(APP / "postjob.sh")], capture_output=True, timeout=30,
+                               env=dict(slot, GITHUB_WORKFLOW=wf, GITHUB_JOB=job))
+                held = subprocess.run(["bash", str(hh), "status"], env=other, capture_output=True, text=True, timeout=30)
+                check(f"a short job ({wf}/{job}) does not wait for the slot, and its holder keeps it", got.returncode == 0
+                      and "class short" in got.stdout and "dgo run apitools" in held.stdout,
+                      got.stdout + got.stderr + held.stdout)
+            got = subprocess.run([*hook, str(APP / "prejob.sh")], capture_output=True, text=True, timeout=60,
+                                 env=dict(slot, CI_WAITFREE_TIMEOUT="2", GITHUB_WORKFLOW="gates-hosted", GITHUB_JOB="gates"))
+            check("…and a long job of the same workflow still does", got.returncode == 1
+                  and "heavy-job slot never freed" in got.stderr, got.stdout + got.stderr)
+            # while it waits it holds the machine's only runner: its place in line is dated 73 min back (DGO-4545), and a
             # version's proof a day more, so it is still ahead of every other job
             import time as _tm
 
@@ -400,15 +416,15 @@ else:
                 p.wait(timeout=60)
                 return got_s
             back = place()
-            check("a job that waits at the door stands 30 min ahead of its arrival",
-                  back is not None and 1800 <= back < 1830, back)
+            check("a job that waits at the door stands 73 min ahead of its arrival",
+                  back is not None and 4400 <= back < 4430, back)
             back = place(GITHUB_WORKFLOW_REF="o/r/.github/workflows/gates-hosted.yml@refs/heads/dgo-stable")
             check("…and a version's proof ahead of that", back is not None and back >= 86400, back)
             apk = "o/r/.github/workflows/android-app.yml@refs/heads/dgo-stable"
             back = place(GITHUB_WORKFLOW_REF=apk, GITHUB_EVENT_NAME="workflow_dispatch")
             check("…and so is a version's APK asked for by hand", back is not None and back >= 86400, back)
             back = place(GITHUB_WORKFLOW_REF=apk, GITHUB_EVENT_NAME="push")
-            check("…but not the APK of a push", back is not None and 1800 <= back < 1830, back)
+            check("…but not the APK of a push", back is not None and 4400 <= back < 4430, back)
             subprocess.run(["bash", str(hh), "stop"], env=other, capture_output=True, timeout=30)
             check("…and the door that refused holds nothing", status() == "free", status())
             nosha = {k: v for k, v in slot.items() if k != "GITHUB_SHA"}

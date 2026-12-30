@@ -30,7 +30,7 @@ import (
 // so a read of the index is recorded too, and then a file come or gone anywhere is one the child may have been told of.
 
 // aged is the access time given: no real read has it.
-var aged = time.Unix(900000159, 0) // 2000-01-01
+var aged = time.Unix(900000167, 0) // 2000-01-01
 
 // AgeReads gives every tracked file and folder of the checkout the old access time, or says why reads cannot be seen.
 func AgeReads(root string, git Git) error {

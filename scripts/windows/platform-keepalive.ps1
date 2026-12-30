@@ -272,7 +272,8 @@ function Restart-DeadVm {
     # next one faster, and AGAIN after it: a C: with not one byte left takes no stamp, and the shutdown is what
     # gives C: room. A loss OLDER than the stamp is the same one, not yet answered - that shutdown gave no answer,
     # or the distro did not start: it is tried again in every tick in which no session gets in.
-    # Returns what was said and whether a restart was done. Write-Log's echo is thrown away here: it would become
+    # Returns what was said, whether a restart was tried and whether the distro answered after it.
+    # Write-Log's echo is thrown away here: it would become
     # part of that answer.
     param($Lost)
     $ErrorActionPreference = 'Continue'
@@ -291,7 +292,7 @@ function Restart-DeadVm {
     } catch { }
     if ($no) {
         Write-Log "DISK LOST  $no" | Out-Null
-        return [pscustomobject]@{ Done = $false; Said = $no }
+        return [pscustomobject]@{ Done = $false; Tried = $false; Said = $no }
     }
     $mark = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '  ' + $what
     try {
@@ -311,11 +312,14 @@ function Restart-DeadVm {
     $kept = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
     if ($kept) { Start-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue }
     else { Start-ScheduledTask -TaskName 'Platform-OS-Keepalive' -ErrorAction SilentlyContinue }
-    $did = "restarted by the health check: wsl --shutdown " + $(if ($null -eq $down) { 'gave no answer in 90 s' } else { "exit $down" }) +
+    # said as done only when the distro answered (DGO-4814): on 2026-12-30 three attempts in a row, with C: at 0 GB, gave no
+    # answer at all and were each written down as RESTARTED - the office stayed down until Windows itself was restarted
+    $ok = ($up -eq 0)
+    $did = $(if ($ok) { 'restarted' } else { 'NOT restarted, though it was tried' }) + " by the health check: wsl --shutdown " + $(if ($null -eq $down) { 'gave no answer in 90 s' } else { "exit $down" }) +
            ", the distro's start " + $(if ($null -eq $up) { "gave no answer in $ProbeSeconds s" } else { "exit $up" }) +
            ", $([int]$sw.Elapsed.TotalSeconds) s in all; C: $free0 GB free before, $free1 GB after the shutdown"
-    Write-Log "RESTARTED  $did" | Out-Null
-    return [pscustomobject]@{ Done = $true; Said = "$what; $did" }
+    Write-Log ($(if ($ok) { 'RESTARTED  ' } else { 'NOT RESTARTED  ' }) + $did) | Out-Null
+    return [pscustomobject]@{ Done = $ok; Tried = $true; Said = "$what; $did" }
 }
 
 function Invoke-Keepalive {
@@ -1081,7 +1085,8 @@ function Invoke-HealthCheck {
         # A RESTART IS SAID EVEN WHEN THE STATE DID NOT CHANGE (DGO-3687): C: under its floor comes before C: full, so
         # the office is already 'unhealthy' when its disk goes (on 2026-12-18 it had been for two days), and the one
         # act this check does by itself would reach no event log.
-        $acted = [bool]($dead -and $dead.Done)
+        # One that was tried and failed is said too, each time (DGO-4814).
+        $acted = [bool]($dead -and $dead.Tried)
         # AN OFFICE THAT CANNOT BE ASKED IS SAID EVEN WHEN THE STATE DID NOT CHANGE (DGO-3690). C: under its floor
         # makes the office 'unhealthy' for days (2026-12-16 to 12-18), and a VM that then stops answering changes
         # nothing in that word: no line, no event, no toast - one more way for a dead VM to be met in silence. So

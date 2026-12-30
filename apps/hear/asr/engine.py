@@ -47,6 +47,8 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, Iterator
 
+from . import card
+
 LOG = logging.getLogger("asr.engine")
 
 DEFAULT_REPO = "ivrit-ai/whisper-large-v3-turbo-ct2"
@@ -159,6 +161,8 @@ class Engine:
     entry: dict[str, Any] | None = None
     #: what the catalogue says of a built-in one (its size, its WER) — the screen's, never its engine's
     entry_info: dict[str, Any] | None = None
+    #: the same model for the machine's graphics card, when there is one to run it on (card.py)
+    on_card: card.Weights | None = None
 
     def __init__(self, name: str = "ivrit", env: str = "SPEECH_MODEL", repo: str = DEFAULT_REPO,
                  revision: str = DEFAULT_REVISION, language: str = "auto") -> None:
@@ -188,9 +192,11 @@ class Engine:
     @property
     def model_dir(self) -> str:
         # a catalogue model's folder carries its owner too (two owners publish a «whisper-small»); the three built
-        # in keep the folder the office already holds them in
+        # in keep the folder the office already holds them in. One repository that holds a model per language (`pack`:
+        # TinyASR) is a folder for each: with one folder, the second was «on disk» without its file
         name = self.repo.replace("/", "--") if self.entry else self.repo.split("/")[-1]
-        return os.path.join(self.model_root, name)
+        pack = ((self.entry or {}).get("runtime") or {}).get("pack")
+        return os.path.join(self.model_root, f"{name}--{pack}" if pack else name)
 
     def _marker(self) -> str:
         return os.path.join(self.model_dir, ".ready")
@@ -288,6 +294,17 @@ class Engine:
             num_workers=1,
         )
 
+    @property
+    def compute(self) -> str:
+        """What the model runs on now: `vulkan` on the card, else the CPU's own type."""
+        return getattr(self._model, "compute", None) or self.compute_type
+
+    def _card_is_free_again(self) -> bool:
+        """The CPU hears because the card was held, had failed or had no model yet — and now it would take it. Without
+        this a busy service, whose model is never idle, stayed on the CPU for good."""
+        return bool(self.on_card and self._model is not None and not self._in_use
+                    and self.compute != "vulkan" and card.can(self.on_card, self.model_root))
+
     def _load(self) -> None:
         path = self.ensure_model()
         # a repository that keeps its CTranslate2 model in a folder of its own (catalog `runtime.subdir`)
@@ -295,16 +312,23 @@ class Engine:
         if sub:
             path = os.path.join(path, sub)
         t0 = time.time()
-        with _heap_for_a_load():
-            self._model = self._open(path)
+
+        def on_cpu() -> Any:
+            with _heap_for_a_load():
+                return self._open(path)
+
+        self._model = (self.on_card and card.open_on_card(self.on_card, self.model_root, on_cpu)) or on_cpu()
+        self._state.detail["compute"] = self.compute
         self._state.load_seconds = round(time.time() - t0, 1)
         self._state.loads += 1
-        LOG.info("model loaded in %.1fs (compute=%s threads=%d)", self._state.load_seconds, self.compute_type, self.cpu_threads)
+        LOG.info("model loaded in %.1fs (compute=%s threads=%d)", self._state.load_seconds, self.compute, self.cpu_threads)
 
     def unload(self, *, reason: str) -> None:
         with self._lock:
             if self._model is None or self._in_use:
                 return
+            if hasattr(self._model, "close"):
+                self._model.close()     # the card's memory goes back with its process
             self._model = None
             gc.collect()
             if _LIBC is not None:
@@ -337,6 +361,8 @@ class Engine:
         text. A SMALL model (the catalogue's, under SMALL_MODEL_MB on disk — a streaming Hebrew zipformer is 72 MB
         and ~200 MB resident) loads beside the big one: it evicts only the other small ones. Idle small ones never
         pile up beside the big one: ivrit + an idle omniASR (365 MB) was an OOM at the 2.5 GB cap (DGO-4034)."""
+        if self._card_is_free_again():
+            self.unload(reason="the card can hear it")
         if self._model is None:
             for other in list(ENGINES.values()):
                 if other is not self and (other.small or not self.small):
@@ -543,7 +569,7 @@ class _SherpaOnline(_Parakeet):
             rec.decode_stream(stream)
         return rec.get_result_all(stream)
 
-    def open_live(self) -> "LiveStream":
+    def open_live(self, language: str | None = None) -> "LiveStream":
         return LiveStream(self.recognizer, self.TAIL_SECONDS)
 
 
@@ -613,17 +639,30 @@ class SherpaEngine(Engine):
         return (_SherpaOnline if online else _Parakeet)(recognizer, self.only_language or "auto")
 
 
+class TinyEngine(Engine):
+    """A catalogue model that runs on Telegram's own engine, TinyASR (tiny.py): its entry's `runtime.files` names the
+    language pack (`model`) and the VAD beside it (`vad`), `pack` the pack's own folder."""
+
+    def _open(self, path: str) -> Any:
+        from .tiny import Tiny
+
+        files = self.entry["runtime"]["files"]
+        return Tiny(os.path.join(path, files["model"]), os.path.join(path, files["vad"]),
+                    self.only_language or "auto", self.cpu_threads)
+
+
 ENGINES = {
     "ivrit": Engine("ivrit", "SPEECH_MODEL", DEFAULT_REPO, DEFAULT_REVISION, language="he"),
     "whisper": Engine("whisper", "SPEECH_WHISPER_MODEL", WHISPER_REPO, WHISPER_REVISION, language="auto"),
     "parakeet": ParakeetEngine("parakeet", "SPEECH_PARAKEET_MODEL", PARAKEET_REPO, PARAKEET_REVISION, language="en"),
 }
+ENGINES["ivrit"].on_card = card.IVRIT
 ENGINE = ENGINES["ivrit"]   # the default: a job that names no model is transcribed as Hebrew always was
 
 # ── the catalogue (DGO-4034, the owner's msg 7404) ───────────────────────────────────────────────────────────────
 # «שיהיה בשמע מאגר עדכני של כל המודלים שיש בעולם היום (להורדה) לתמלול בשפות שלנו … ושאוכל מהתצוגה לבחור». Every
 # model researched is an entry of catalog.json; one this engine can run (`runtime.kind` faster-whisper,
-# sherpa-offline or sherpa-online) is an engine here, downloaded only when someone asks (catalog.download), and the
+# sherpa-offline, sherpa-online or tinyasr) is an engine here, downloaded only when someone asks (catalog.download), and the
 # one chosen for a language on the screen hears that language (engine_for). The three above stay as they were.
 
 #: a catalogue model this size or smaller on disk may stay in memory beside a big one (Engine.acquire): the streaming
@@ -664,7 +703,9 @@ def hears(engine: "Engine", lang: str) -> bool:
     if langs:
         return lang in langs
     return not engine.only_language or engine.only_language == lang
-RUNNABLE = ("faster-whisper", "sherpa-offline", "sherpa-online")
+RUNNABLE = ("faster-whisper", "sherpa-offline", "sherpa-online", "tinyasr")
+#: …and the ones of them that hear a person while they talk (live.py): their model has open_live()
+LIVE_KINDS = ("sherpa-online", "tinyasr")
 #: what the screen may choose: the model for each language, and each language's live (fast, first-draft) model
 ROLES = ("he", "en", "live_he", "live_en")
 
@@ -687,7 +728,7 @@ def _from_entry(entry: dict[str, Any]) -> Engine | None:
     if rt.get("kind") not in RUNNABLE or not entry.get("repo") or not entry.get("revision"):
         return None
     langs = [lang for lang in entry.get("languages") or [] if lang]
-    cls = Engine if rt["kind"] == "faster-whisper" else SherpaEngine
+    cls = {"faster-whisper": Engine, "tinyasr": TinyEngine}.get(rt["kind"], SherpaEngine)
     engine = cls(entry["id"], "SPEECH_CATALOG_" + re.sub(r"\W", "_", entry["id"]).upper(), entry["repo"],
                  entry["revision"], language=langs[0] if len(langs) == 1 else "auto")
     engine.entry = entry

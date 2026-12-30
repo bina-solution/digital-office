@@ -82,11 +82,11 @@ services:
           cpus: '0.05'
           memory: 64M
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8080/healthz',timeout=3).status==200 else 1)"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 3 r <&3; [[ $$r == HTTP/1.?' 200 '* ]]"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-5s}
       retries: 5
-      start_period: 15s
+      start_period: 90s   # asked every 5 s until ready, not every 30 (DGO-3804)
     logging:
       driver: ${LOGGING_DRIVER:-json-file}
       options:

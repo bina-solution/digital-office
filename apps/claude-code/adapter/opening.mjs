@@ -1,7 +1,7 @@
 // opening.mjs — the first words of a reply, from the person's own model, with no session (DGO-2907).
 //
 //   GET  /v1/opening → {providers: ["claude"], balances: []} while signed in; the read keeps one process standing
-//   POST /v1/opening {provider: "claude", model, system?, text, max_tokens?} → text/event-stream: `delta` {text} as the
+//   POST /v1/opening {provider: "claude", model, system?, text, image?: {type, data (base64)}, max_tokens?} → text/event-stream: `delta` {text} as the
 //                    model writes · `end` {} · `error` {message}. The shape of Azaria's door (azaria adapter opening.mjs),
 //                    which hands this app what is asked of «claude».
 //
@@ -25,6 +25,7 @@ const WHOLE_MS = 30000;
 const STANDS_MS = 60 * 60 * 1000;            // one nobody asked is renewed after this long
 const REST_MS = 60 * 1000;                   // one that ended unasked (signed out, a bad model) is not started again at once
 const MAX_CHARS = 20000, MAX_LIVE = 4;
+const PICTURE = /^image\/(jpeg|png|webp|gif)$/, MAX_PICTURE = 5 << 20;      // of base64
 const MODEL = /^[a-z][a-z0-9.-]{1,80}(\[1m\])?$/;
 
 export function createOpening({ bin, env, signedIn = () => true, who = () => "", model = () => "", cwd = tmpdir(), firstMs = FIRST_MS,
@@ -82,12 +83,15 @@ export function createOpening({ bin, env, signedIn = () => true, who = () => "",
   }
 
   // the model's words, each handed to `say` as it comes. Rejects when none came: refused, too late, or the caller left
-  function ask({ provider, model: name, system, text, max_tokens } = {}, say, signal) {
+  function ask({ provider, model: name, system, text, image, max_tokens } = {}, say, signal) {
     if (provider !== "claude") throw new Fail(404, "no-opening", `${provider || "this provider"} has no opening here`);
     if (!MODEL.test(String(name || ""))) throw new Fail(400, "model", "model is required");
     const brief = String(system || ""), said = String(text || "").trim();
     if (!said) throw new Fail(400, "text", "text is required");
     if (brief.length + said.length > MAX_CHARS) throw new Fail(413, "too-large", `at most ${MAX_CHARS} characters`);
+    if (image && !(PICTURE.test(image.type) && typeof image.data === "string" && image.data && image.data.length <= MAX_PICTURE)) {
+      throw new Fail(400, "image", "image is {type: image/jpeg|png|webp|gif, data: base64, at most 5 MB}");
+    }
     if (!signedIn()) throw new Fail(404, "no-opening", "signed out");
     const mine = !!standing && standing.name === name && standing.who === who();
     if (!mine && live.size >= MAX_LIVE) throw new Fail(429, "busy", "too many at once");
@@ -124,7 +128,9 @@ export function createOpening({ bin, env, signedIn = () => true, who = () => "",
       if (signal?.aborted) return left();
       signal?.addEventListener("abort", left, { once: true });
       if (s.over) return done(new Fail(502, "provider", "it could not start"));
-      s.p.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: `<brief>\n${brief}\n</brief>\n\n<message>\n${said}\n</message>` } }) + "\n");
+      const words = `<brief>\n${brief}\n</brief>\n\n<message>\n${said}\n</message>`;
+      const content = image ? [{ type: "image", source: { type: "base64", media_type: image.type, data: image.data } }, { type: "text", text: words }] : words;
+      s.p.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n");
     });
   }
 

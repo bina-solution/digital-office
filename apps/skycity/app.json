@@ -1,0 +1,50 @@
+{
+  "id": "skycity",
+  "title": { "he": "סקיי סיטי", "en": "Sky City" },
+  "summary": {
+    "he": "הלשכה כעולם תלת־ממדי שהולכים בו: עזריה בקבלה, שולחן לכל שיחה שעובדת עכשיו, אולם לכל השיחות שהסתיימו, ועיר בעננים מעל תל אביב",
+    "en": "The DGO as a world you walk through: Azaria at the reception, a desk for every conversation that works now, a hall for all that ended, and a city in the clouds above Tel Aviv"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "services",
+  "version": "0.1.0",
+  "compose": "docker-compose.yml",
+  "capabilities": [],
+  "use": [
+    { "capability": "identity", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "office-agent", "strength": "wants", "after": false, "dependency": "weak" }
+  ],
+  "routing": [
+    {
+      "host": "skycity",
+      "port": 8963,
+      "auth": "sso",
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "box",
+        "embed": true,
+        "alias": "skycity",
+        "id": "skycity",
+        "name": "סקיי סיטי",
+        "desc": "הלשכה כעולם תלת־ממדי שהולכים בו",
+        "order": 6,
+        "service": "skycity",
+        "url_env": "SKYCITY_URL",
+        "url": "http://skycity:8963"
+      },
+      "sso": {
+        "slug": "skycity",
+        "display_name": "Sky City",
+        "default_host": "skycity.localhost",
+        "base_url_env": "SKYCITY_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": { "structural": "auto", "probe": { "http": "http://skycity:8963/healthz", "interval": "30s" } },
+  "resources": { "cpus": "0.5", "memory": "160M" },
+  "data": { "volumes": [], "paths": ["data/skycity/built"], "on_uninstall": "keep", "note": "data/skycity/built holds what people built in the world, a file a floor: the one thing here that cannot be made again. data/skycity/country holds the country's map: only read here, and made again from open maps by tools/bake_country.py." },
+  "agent": { "context": "AGENT.md", "order": 42 }
+}

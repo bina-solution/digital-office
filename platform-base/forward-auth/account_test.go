@@ -20,7 +20,7 @@ func accountOffice(t *testing.T, file string) (*server, string) {
 	t.Helper()
 	dir := t.TempDir()
 	usersFile := filepath.Join(dir, "users")
-	hash, err := hashPassword(testPassword)
+	hash, err := testHash()
 	if err != nil {
 		t.Fatal(err)
 	}

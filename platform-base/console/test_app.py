@@ -599,6 +599,7 @@ def test_a_linked_office_tile_carries_what_was_measured_about_its_office():
         down, local = tiles(now, {"macbook": {"ok": False, "hop": "tunnel", "why": "המנהרה נפלה."}})
         up, _ = tiles(now, {"macbook": {"ok": True, "hop": "", "why": ""}})
         unmeasured, _ = tiles(now, {"macbook": {"ok": None, "hop": "", "why": ""}})
+        busy, _ = tiles(now, {"macbook": {"ok": False, "hop": "office", "why": "לא ענתה לבדיקה בזמן."}})
         stale, _ = tiles(now - 3600, {"macbook": {"ok": False, "hop": "tunnel", "why": "המנהרה נפלה."}})
         other, _ = tiles(now, {"vps1": {"ok": False, "hop": "office", "why": "הלשכה שותקת."}})
         link.write_text(json.dumps({"at": now, "offices": {"macbook": {"ok": False, "hop": "office", "why": "הלשכה שותקת."}}}),
@@ -611,6 +612,7 @@ def test_a_linked_office_tile_carries_what_was_measured_about_its_office():
     assert down["ok"] is False and down["why"] == "המנהרה נפלה." and down["label"] == REMOTE_TILE["remote"]["label"]
     assert up["ok"] is True and "why" not in up
     assert "ok" not in unmeasured and "ok" not in stale and "ok" not in other
+    assert "ok" not in busy and "why" not in busy        # her tunnel is alive, her catalog late: her apps open (DGO-4695)
     assert local == {"id": "drive", "embed": "/a/drive/"}                # a local tile is never judged
     assert "ok" not in REMOTE_TILE["remote"]                             # …and the registry's own entry is not written on
     assert "הלשכה שותקת." in card and 'http-equiv="refresh"' in card             # the link's words, as given

@@ -20,6 +20,12 @@
       "en": "Meetings from the business's other computers show in the calendar and open"
     },
     {
+      "id": "accounts",
+      "run": "tests/test_accounts.py",
+      "he": "יומן מחשבון אחר נקרא בשעות הנכונות, והכתובת הסודית שלו נשארת בכספת",
+      "en": "A calendar of another account is read on its right hours, and its secret address stays in the vault"
+    },
+    {
       "id": "door",
       "run": "tests/test_api.py",
       "he": "מי שלא נכנס ללשכה לא רואה את היומן",

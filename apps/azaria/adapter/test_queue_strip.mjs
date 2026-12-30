@@ -16,7 +16,7 @@ const cut = (from, to) => {
 const code = cut("  const lastSeq =", "  const sessionOf =") + cut("  const Q_ROWS =", "  // The button in one of its states")
   + cut("  async function send(text, mode) {", "  // A choice in the model or mode menu") + cut("  const qTouched =", "  async function stop() {");
 const DEPS = ["st", "cur", "sessionOf", "working", "api", "toast", "render", "loadList", "document", "esc", "ic", "L", "setTimeout", "store", "SYSTEM_MSG",
-  "composerBlocked", "loadModels", "engineChoice", "uploadAll", "updateSend", "open", "TZ", "appOfRow", "adopt", "claudeApp", "modelName", "crypto", "loadThread", "levelOf", "toFace", "choiceFor"];
+  "composerBlocked", "loadModels", "engineChoice", "uploadAll", "updateSend", "open", "TZ", "appOfRow", "adopt", "claudeApp", "modelName", "crypto", "loadThread", "levelOf", "toFace", "choiceFor", "bodyUi"];
 // the page's own state, as it is written there: a field lost in it stops the whole screen, and only the page would say so
 // eslint-disable-next-line no-new-func
 const state = new Function("asked", "store", "saved", "ASKED_SHEET", "location", `${cut("  const kept =", "  // The message just sent shows up")}\nreturn st;`);
@@ -40,7 +40,7 @@ function screen({ items = [], running = true, answer = async () => ({}), disk = 
   const open = (id) => { app.keepDraft(st.cur || "new", app.boxWords()); st.filesOf[st.cur || "new"] = app.boxFiles(); st.cur = id; st.editing = null; st.events = []; st.loadedFor = id; st.draft = st.drafts[id] || ""; st.files = st.filesOf[id] || []; };   // app.js open(), its lines about the box
   app = make(st, () => sessionOf(st.cur), sessionOf, (s) => !!(s && s.running), (p, o) => { const b = JSON.parse(o.body); asked.push([p, b]); return answer(p, b); },
     (t) => said.push(t), () => {}, () => {}, { getElementById: (id) => (id === "qdock" ? strip : boxEl) }, (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"), () => "<svg>", (he) => he, (f, ms) => { if (!ms) f(); },
-    store, /^$a/, () => false, async () => {}, () => ({ engine: "azaria" }), async (id, f) => f.map((x) => x.name), () => app.paintQueue(), open, "", () => ({}), () => {}, () => null, () => "", globalThis.crypto, (id) => asked.push(["read", { id }]), () => null, async () => {}, () => ({ engine: "azaria" }));
+    store, /^$a/, () => false, async () => {}, () => ({ engine: "azaria" }), async (id, f) => f.map((x) => x.name), () => app.paintQueue(), open, "", () => ({}), () => {}, () => null, () => "", globalThis.crypto, (id) => asked.push(["read", { id }]), () => null, async () => {}, () => ({ engine: "azaria" }), null);   // (no «עזריה בגוף» here: the page without it)
   const rows = () => { app.paintQueue(); return [...strip.innerHTML.matchAll(/<div class="qrow".*?<small>(.*?)<\/small><span class="qtext" dir="auto">(.*?)<\/span><\/span>([\s\S]*?)<\/div>/g)].map((m) => [m[1].replace(/<[^>]+>/g, ""), m[2], [...m[3].matchAll(/data-act="(\w+)"/g)].map((x) => x[1]).join()]); };
   const texts = (id = "s1") => (sessionOf(id).queue_items || []).map((q) => q.text);
   const list = (queue, at = Date.now() + 1) => { const r = [{ id: "s1", queue_items: queue }, { id: "s2", queue_items: [] }]; app.carryQueue(r, at); sessionOf("s1").queue_items = r[0].queue_items; return texts(); };

@@ -201,7 +201,10 @@ def api_state():
 
 @app.post("/api/login")
 async def api_login():
-    res = await run_in_threadpool(_safe, login.sign_in)
+    return _say_login(await run_in_threadpool(_safe, login.sign_in))
+
+
+def _say_login(res: dict) -> dict:
     if res.get("ok") and not res.get("already_signed_in"):
         FLOW.publish("login.ok", "הלשכה התחברה לפורטל אינטרניק" + (" (עם קוד מהמייל)" if res.get("mail_code") else ""),
                      {"mail_code": bool(res.get("mail_code")), "seconds": res.get("seconds")}, LINK)
@@ -307,6 +310,8 @@ def write_record(body: dict) -> dict:
     if action in KEPT_ACTIONS and browser_unavailable(res):
         # a kept write tried again and the browser still away: no event, the list keeps it (retry_kept)
         return res if body.get("_kept") else keep(body, res)
+    if body.get("_kept") and signed_out(res):
+        return res                      # nobody waits at a kept write: retry_kept signs in, or says it failed
     # only a write that CHANGED the zone and whose guard RAN vouches for the writer: a record that was
     # already there proves nothing, and an "unavailable" guard showed nothing (DGO-1032's third reader)
     # …and a set vouches for writing several rows at once only when it did: the rest may have been there already
@@ -352,6 +357,11 @@ def browser_unavailable(res: dict) -> bool:
     return not res.get("ok") and res.get("state") in ("unknown_error", "timeout") and not res.get("saved")
 
 
+def signed_out(res: dict) -> bool:
+    """The browser answered and the portal wants its sign-in — seen before anything was saved."""
+    return not res.get("ok") and res.get("state") in ("needs_human_login", "session_expired") and not res.get("saved")
+
+
 def kept() -> list[dict]:
     try:
         rows = json.loads(KEPT_FILE.read_text(encoding="utf-8"))
@@ -380,30 +390,78 @@ def keep(body: dict, res: dict) -> dict:
             "error": "הדפדפן של הלשכה אינו זמין עכשיו — הרשומה נשמרה כאן ותיכתב כשהוא יענה (record.created בזרימה)"}
 
 
+def _kept_failed(row: dict, why: str, state: str) -> None:
+    b = row.get("body") or {}
+    FLOW.publish(f"record.{b.get('action') or 'create'}_failed",
+                 f"{(b.get('type') or 'A').upper()} {b.get('name') or '@'} ב-{_norm(b.get('domain') or '')}: {why}",
+                 {"kept": row["id"], "state": state}, LINK)
+
+
+def _mark_kept(ids: set, change) -> None:
+    with _KEPT_LOCK:
+        now = kept()
+        for r in now:
+            if r.get("id") in ids:
+                change(r)
+        _save_kept(now)
+
+
+# a sign-in that stopped on something of the moment, with nothing sent to the portal: the next round tries again
+SIGN_IN_WAITS = ("unknown_error", "timeout", "busy", "credential_plane_unreachable")
+SIGN_IN_PAUSE_S = 300           # …but not the next minute: a portal opened every minute all day is a portal that blocks
+_SIGN_IN_AGAIN = {"at": 0.0}
+
+
 def retry_kept() -> dict:
     """One round over the kept writes, oldest first. A browser still away ends the round, the write kept for the
     next one; a write done or refused for any other reason leaves the list (write_record published its event);
-    one kept past KEPT_MAX_S leaves it as failed, said in the flow."""
+    one kept past KEPT_MAX_S leaves it as failed, said in the flow.
+
+    A portal that is signed out gets ONE sign-in for everything kept behind it (DGO-4746: digitaloffice.org.il's
+    records were dropped the moment the browser came back, because the session had ended meanwhile). The portal's
+    form is sent at most once per kept write, whatever the answer was: every row waiting is marked on disk BEFORE
+    the form goes, and a row so marked that meets a signed-out portal again leaves the list as failed. The registrar
+    locks an account that guesses."""
     done = []
+    if time.time() < _SIGN_IN_AGAIN["at"]:
+        return {"ok": True, "done": done, "kept": len(kept())}
     with _KEPT_LOCK:
         rows = kept()
     for row in rows:
         if time.time() - row.get("at", 0) > KEPT_MAX_S:
-            b = row.get("body") or {}
-            FLOW.publish(f"record.{b.get('action') or 'create'}_failed",
-                         f"{(b.get('type') or 'A').upper()} {b.get('name') or '@'} ב-{_norm(b.get('domain') or '')}: "
-                         f"הדפדפן לא ענה יממה — לא נכתבה", {"kept": row["id"], "state": "expired"}, LINK)
+            _kept_failed(row, "הדפדפן לא ענה יממה — לא נכתבה", "expired")
             done.append(row["id"])
             continue
-        res = _safe(write_record, {**(row.get("body") or {}), "_kept": row["id"]})
+        body = {**(row.get("body") or {}), "_kept": row["id"]}
+        res = _safe(write_record, body)
+        if signed_out(res) and not row.get("form_sent"):
+            def spent():
+                _mark_kept({r["id"] for r in rows}, lambda r: r.update(form_sent=True))
+                for r in rows:
+                    r["form_sent"] = True
+            res = _safe(login.sign_in, None, spent)
+            # an answer that does not say whether the form was sent is a fault of ours in the middle: never repeated
+            waits = not res.get("ok") and res.get("state") in SIGN_IN_WAITS and "form_sent" in res
+            if waits:
+                _SIGN_IN_AGAIN["at"] = time.time() + SIGN_IN_PAUSE_S
+            else:
+                _say_login(res)
+            if res.get("ok"):
+                res = _safe(write_record, body)
+            elif not waits:
+                res = {**res, "stopped": True}
+            else:
+                res = {"ok": False, "state": "unknown_error"}       # as a browser still away: kept, counted, quiet
+        if signed_out(res) or res.get("stopped"):
+            # they all wait behind the same door: one refusal answers for every one of them, and for one kept since
+            for r in kept():
+                if r["id"] not in done:
+                    _kept_failed(r, f"הפורטל מנותק והכניסה אליו נעצרה ({res.get('state')}) — לא נכתבה",
+                                 res.get("state") or "signed_out")
+                    done.append(r["id"])
+            break
         if browser_unavailable(res):
-            with _KEPT_LOCK:
-                now = kept()
-                for r in now:
-                    if r.get("id") == row["id"]:
-                        r["tries"] = int(r.get("tries") or 0) + 1
-                        r["last"] = int(time.time())
-                _save_kept(now)
+            _mark_kept({row["id"]}, lambda r: r.update(tries=int(r.get("tries") or 0) + 1, last=int(time.time())))
             break
         done.append(row["id"])
     if done:

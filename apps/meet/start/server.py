@@ -91,6 +91,8 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, unquote, urlsplit, parse_qs
 
+import world
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SECRET = os.environ.get("MEET_JWT_SECRET", "")
 MEET_HOST = os.environ.get("MEET_HOST", "meet.localhost").strip().rstrip("/")
@@ -1406,6 +1408,18 @@ def header(value) -> str:
         return raw
 
 
+def a_check(room: dict) -> bool:
+    """Whether a live room is QA's own meeting (a QUIET user signed in): Sky City shows nobody a meeting at its table then."""
+    if isinstance(room.get("users"), list):                # prosody says who signed in from the first minute, before a word is captioned
+        return bool(set(room["users"]) & QUIET)
+    name = str(room.get("room") or "").strip().lower()     # one that has not started anew since it learnt to: once there are captions
+    m = next((m for m in (captions_door("/meetings") or []) if m.get("live") and str(m.get("room") or "").strip().lower() == name), None)
+    return bool(m) and bool(set((captions_door("/meetings/" + quote(str(m["id"]), safe="")) or {}).get("users") or []) & QUIET)
+
+
+HALL = world.Hall(lambda: captions_door("/rooms"), a_check)
+
+
 class Door(BaseHTTPRequestHandler):
     server_version = "meet-start"
 
@@ -1468,6 +1482,14 @@ class Door(BaseHTTPRequestHandler):
                 return self.send(503, b"MEET_JWT_SECRET is empty: apps/meet/hooks/prepare mints it into .env\n",
                                  "text/plain; charset=utf-8")
             return self.send(200, b"ok\n", "text/plain; charset=utf-8")
+        if path == world.WELL_KNOWN:                    # the app's floor in Sky City: furniture, asked with no sign-in
+            return self.flow_json(200, world.world())
+        if path == world.NOW:                           # and what is so now there: how many meet, never where (world.py)
+            try:
+                return self.flow_json(200, HALL.now())
+            except (OSError, ValueError, TypeError, AttributeError) as e:
+                print(f"meet-start: {path}: {e!r}", flush=True)
+                return self.flow_json(503, {"error": "unavailable"})
         base = meet_base()[0]
         if path in ("/", "/index.html"):
             # the tile (CHAT-67, «one meetings app»): «פגישות», the meetings centre, to a signed-in person — its «פגישה

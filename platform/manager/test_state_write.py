@@ -17,6 +17,7 @@ On the code before DGO-616 the first, second and fourth fail.
 import importlib.util
 import os
 import pathlib
+import re
 import stat
 import subprocess
 import sys
@@ -179,7 +180,10 @@ def test_ensure_state_creates_a_missing_file_with_a_plain_mode():
         rc.ensure_state()
     finally:
         os.umask(umask)
-    assert state.read_text(encoding="utf-8") == STATE_TEXT
+    # the default's own text, and after it the one line the first run adds: the machine's language, when it says one
+    text = state.read_text(encoding="utf-8")
+    assert text.startswith(STATE_TEXT), text
+    assert re.fullmatch(r"(language: [a-z]{2}\n)?", text[len(STATE_TEXT):]), text
     if sys.platform != "win32":
         assert stat.S_IMODE(state.stat().st_mode) == 0o644
     assert _left(d) == []

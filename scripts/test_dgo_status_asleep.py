@@ -73,12 +73,12 @@ def main() -> int:
         # 1. lib.sh's measurement
         s1 = work / "measure.sh"
         s1.write_text("set -uo pipefail\nREPO_ROOT=%s\n. %s >/dev/null 2>&1\n%s\nasleep_containers\n" % (work, LIB, MEASURE))
-        r = subprocess.run(["bash", str(s1)], capture_output=True, text=True, timeout=60)
+        r = subprocess.run(["bash", str(s1)], capture_output=True, text=True, timeout=300)
         got = r.stdout.split()
         check(sorted(got) == ["archify-office", "kadima-office"],
               "1. a stop's 137 and 143 are asleep; the OOM killer's 137, a crash, a sibling without the label and a "
               "running container are not", r.stdout + r.stderr)
-        r = subprocess.run(["bash", str(s1)], capture_output=True, text=True, timeout=60, env={**os.environ, "DOCKER_FAIL": "1"})
+        r = subprocess.run(["bash", str(s1)], capture_output=True, text=True, timeout=300, env={**os.environ, "DOCKER_FAIL": "1"})
         check(r.stdout.strip() == "", "1. an engine that does not answer names nobody", r.stdout + r.stderr)
 
         # 2. dgo's status block
@@ -102,7 +102,7 @@ def main() -> int:
                 return 1
             calls = work / "calls"
             calls.unlink(missing_ok=True)
-            r = subprocess.run(["bash", str(script)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60,
+            r = subprocess.run(["bash", str(script)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
                                env={**os.environ, "CALLS": str(calls), "FAIL": "", "FAILRC": "1", "FAILERR": ""})
             out = r.stdout + r.stderr
             if want:

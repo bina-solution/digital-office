@@ -76,7 +76,16 @@ facts() {
   say "NCPU=$(nproc 2>/dev/null || echo 0)"
   awk '/^MemTotal:/{printf "MEM_TOTAL_MB=%d\n", $2/1024}' /proc/meminfo 2>/dev/null || true
   awk '/^MemAvailable:/{printf "MEM_AVAILABLE_MB=%d\n", $2/1024}' /proc/meminfo 2>/dev/null || true
-  df -Pm / 2>/dev/null | awk 'NR==2{printf "DISK_FREE_MB=%d\n", $4}'
+  # under WSL the distro's sparse disk claims up to 1 TB; the Windows drive that holds it is the real room (DGO-4813):
+  # the one the office's facts name, C: when there are none yet (converge.py CAP_ROOM)
+  local win="" at=""
+  if grep -qi microsoft /proc/version 2>/dev/null; then
+    at=$(cat /home/*/*/data/power/host.json /root/*/data/power/host.json /opt/*/data/power/host.json 2>/dev/null |
+         sed -n 's/.*"vhdx_path": *"[\\?]*\([A-Za-z]\):.*/\1/p' | head -n 1 | tr 'A-Z' 'a-z') || true
+    at=/mnt/${at:-c}
+    win=$(timeout 5 df -Pm "$at" 2>/dev/null | awk -v m="$at" 'NR==2 && $6==m{print $4}') || true
+  fi
+  df -Pm / 2>/dev/null | awk -v w="$win" 'NR==2{printf "DISK_FREE_MB=%d\n", (w!="" && $4+0 > w+0) ? w : $4}'
   if command -v docker >/dev/null 2>&1; then
     say "DOCKER=$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo 'installed-not-running')"
   else

@@ -40,9 +40,11 @@ LANGS = [{"code": "he", "label": "עברית", "label_en": "Hebrew", "dir": "rtl
 @unittest.skipUnless(shutil.which("node"), "node is not here")
 class LanguageStep(unittest.TestCase):
     def test_the_step_list_has_language_between_welcome_and_the_terms(self):
-        steps = re.findall(r'<li data-step="(\d)">([^<]+)</li>', HTML)
-        self.assertEqual([s for _, s in steps], ["ברוכים הבאים", "שפה", "תנאי שימוש", "הלשכה", "יישומים", "התקנה"])
-        self.assertEqual([n for n, _ in steps], ["0", "1", "2", "3", "4", "5"])
+        # the page holds the places, and install.js names them in the chosen language
+        names = re.search(r"const names = \[(.*?)\];", JS, re.S).group(1)
+        steps = list(zip(re.findall(r'<li data-step="(\d)"></li>', HTML), re.findall(r'T\("([^"]+)"', names), strict=True))
+        self.assertEqual([s for _, s in steps], ["ברוכים הבאים", "שפה", "תנאי שימוש", "הלשכה", "חשבונות", "יישומים", "התקנה"])
+        self.assertEqual([n for n, _ in steps], ["0", "1", "2", "3", "4", "5", "6"])
 
     def test_every_language_the_office_declares_is_offered_and_the_active_one_is_pressed(self):
         out = lang_view("he", LANGS)

@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e5e49">
+<title>תשתית בינה מלאכותית בעברית, מא׳ עד ת׳ | הלשכה הדיגיטלית DGO</title>
+<meta name="description" content="מה צריך כדי לבנות מערכת בינה מלאכותית שעובדת בעברית: מודל שפה, תמלול, דיבור, קריאת מסמכים, חיפוש, סוכנים ופרטיות. מה פתוח, מה הרישיון, ומה הראו המדידות.">
+<meta property="og:title" content="תשתית בינה מלאכותית בעברית, מא׳ עד ת׳ | הלשכה הדיגיטלית DGO">
+<meta property="og:description" content="מה צריך כדי לבנות מערכת בינה מלאכותית שעובדת בעברית: מודל שפה, תמלול, דיבור, קריאת מסמכים, חיפוש, סוכנים ופרטיות. מה פתוח, מה הרישיון, ומה הראו המדידות.">
+<meta name="keywords" content="בינה מלאכותית בעברית, תמלול בעברית, מודל שפה בעברית, DictaLM, ivrit.ai, דיבור סינתטי בעברית, OCR בעברית, סוכן AI בעברית">
+<meta property="og:type" content="website"><meta property="og:site_name" content="הלשכה הדיגיטלית">
+<meta property="og:url" content="https://www.digital-office.co.il/hebrew-ai-infrastructure.html">
+<link rel="canonical" href="https://www.digital-office.co.il/hebrew-ai-infrastructure.html">
+
+<meta property="og:image" content="https://www.digital-office.co.il/assets/og.png"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="icon" type="image/png" sizes="96x96" href="/assets/favicon-96.png"><link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png"><link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<link rel="preload" as="font" type="font/woff2" href="/assets/fonts/NGS6v5_NC0k9P9H0TbFhsqMA6aw.woff2" crossorigin><link rel="preload" as="font" type="font/woff2" href="/assets/fonts/NGS6v5_NC0k9P9H2TbFhsqMA.woff2" crossorigin>
+<style>/* self-hosted fonts (hebrew + latin subsets, variable weight) */
+@font-face{font-family:"Heebo";font-style:normal;font-weight:400 800;font-display:swap;src:url(/assets/fonts/NGS6v5_NC0k9P9H0TbFhsqMA6aw.woff2) format("woff2");unicode-range:U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F}
+@font-face{font-family:"Heebo";font-style:normal;font-weight:400 800;font-display:swap;src:url(/assets/fonts/NGS6v5_NC0k9P9H2TbFhsqMA.woff2) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+/* end fonts */
+/* הלשכה הדיגיטלית — site stylesheet. Palette mirrors the product UI (green ink on pale grey). */
+:root{
+  --bg:#f4f6f5; --card:#ffffff; --ink:#132019; --ink-2:#334139; --muted:#5b6c66; --muted-2:#7a8a84;
+  --line:#e6eae8; --line-2:#eef1f0;
+  --green:#0e9f6e; --green-d:#0b7a58; --green-dd:#085d40; --hero1:#0e5e49; --hero2:#0b7b5d;
+  --sidebar:#0f2a22; --sidebar-2:#0c211b; --gold:#c07f16; --amber-bg:#fdf1dc; --amber-ink:#92400e;
+  --blue:#2563eb; --red:#dc2626; --purple:#7c53c9;
+  --radius:14px; --shadow:0 1px 2px rgba(19,32,25,.06),0 8px 24px -12px rgba(19,32,25,.18);
+  --font:"Heebo","Segoe UI",system-ui,-apple-system,"Noto Sans Hebrew","Assistant",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:var(--font);color:var(--ink);background:var(--bg);line-height:1.6;font-size:17px;-webkit-font-smoothing:antialiased}
+a{color:var(--green-d);text-decoration:none}
+a:hover{text-decoration:underline}
+img,svg{max-width:100%;display:block}
+code,pre{font-family:var(--mono);font-size:.92em}
+pre{direction:ltr;text-align:left;background:var(--sidebar);color:#d9efe6;padding:16px 18px;border-radius:10px;overflow:auto;line-height:1.5}
+code:not(pre code){background:#e8efec;padding:2px 6px;border-radius:6px;direction:ltr;unicode-bidi:embed}
+h1,h2,h3,h4{line-height:1.2;margin:0 0 .5em;font-weight:700;letter-spacing:-.01em}
+h1{font-size:clamp(2rem,5vw,3.4rem);font-weight:800}
+h2{font-size:clamp(1.6rem,3.2vw,2.2rem)}
+h3{font-size:1.2rem}
+p{margin:0 0 1em}
+.wrap{max-width:1160px;margin:0 auto;padding:0 20px}
+.narrow{max-width:820px}
+
+/* header */
+.top{position:sticky;top:0;z-index:50;background:rgba(244,246,245,.85);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:18px;height:66px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.15rem;color:var(--ink)}
+.brand:hover{text-decoration:none}
+.brand .mark{width:34px;height:34px;border-radius:0;background:none;display:block;flex:none;color:inherit}
+.brand small{display:block;font-size:.7rem;font-weight:600;color:#4f5f59;letter-spacing:.04em}
+nav.main{display:flex;gap:4px;margin-inline-start:auto;flex-wrap:wrap}
+nav.main a{padding:8px 11px;border-radius:8px;color:var(--ink-2);font-weight:500;font-size:.95rem}
+nav.main a:hover,nav.main a[aria-current]{background:#e7eeeb;color:var(--ink);text-decoration:none}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:10px;font-weight:600;border:1px solid transparent;cursor:pointer;transition:.15s;white-space:nowrap}
+.btn:hover{text-decoration:none;transform:translateY(-1px)}
+.btn-primary{background:var(--green-d);color:#fff}
+.btn-primary:hover{background:var(--green-dd)}
+.btn-ghost{background:transparent;border-color:var(--line);color:var(--ink)}
+.btn-ghost:hover{background:#fff}
+.btn-light{background:#fff;color:var(--hero1)}
+.btn-outline-light{border-color:rgba(255,255,255,.45);color:#fff}
+.btn-outline-light:hover{background:rgba(255,255,255,.1)}
+.menu-btn{display:none;margin-inline-start:auto;background:none;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;cursor:pointer}
+
+/* hero */
+.hero{background:linear-gradient(160deg,var(--sidebar) 0%,var(--hero1) 55%,var(--hero2) 100%);color:#fff;padding:84px 0 72px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;inset:auto -10% -40% auto;width:60%;height:120%;background:radial-gradient(closest-side,rgba(255,255,255,.12),transparent);pointer-events:none}
+.hero .wrap{position:relative;display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center}
+.hero h1{color:#fff;margin-bottom:18px}
+.hero .lead{font-size:1.2rem;color:rgba(255,255,255,.94);max-width:560px}
+.hero .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:26px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:.85rem;font-weight:600;letter-spacing:.02em;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);padding:6px 12px;border-radius:999px;margin-bottom:18px}
+.eyebrow .dot{width:8px;height:8px;border-radius:50%;background:#5ee3a8;box-shadow:0 0 0 4px rgba(94,227,168,.25)}
+.hero-shot{background:#fff;border-radius:16px;box-shadow:0 30px 60px -20px rgba(0,0,0,.5);overflow:hidden;border:1px solid rgba(255,255,255,.2)}
+.hero-shot iframe{width:100%;aspect-ratio:16/10;border:0;display:block;pointer-events:none;transform-origin:top right}
+.hero-shot .bar{display:flex;gap:6px;padding:10px 12px;background:#eef1f0;border-bottom:1px solid var(--line)}
+.hero-shot .bar i{width:10px;height:10px;border-radius:50%;background:#cfd6d3}
+.trust{display:flex;gap:22px;flex-wrap:wrap;margin-top:30px;font-size:.9rem;color:rgba(255,255,255,.9)}
+.trust span::before{content:"✓";color:#5ee3a8;margin-inline-end:6px;font-weight:800}
+
+/* sections */
+section{padding:72px 0}
+section.alt{background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.sec-head{max-width:720px;margin-bottom:38px}
+.sec-head .kicker{color:var(--green-d);font-weight:700;font-size:.9rem;letter-spacing:.05em;text-transform:uppercase;margin-bottom:8px}
+.sec-head p{color:var(--muted);font-size:1.08rem}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g4{grid-template-columns:repeat(4,1fr)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow)}
+.card h3{display:flex;align-items:center;gap:10px}
+.card p{color:var(--muted);margin:0}
+.ico{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-size:1.2rem;background:#e6f4ee;color:var(--green-dd);flex:none}
+.card.soft{background:#f8faf9;box-shadow:none}
+.tag{display:inline-block;font-size:.75rem;font-weight:700;padding:3px 9px;border-radius:999px;background:#e6f4ee;color:var(--green-dd);vertical-align:middle}
+.tag.amber{background:var(--amber-bg);color:var(--amber-ink)}
+.tag.gray{background:#e9ecea;color:var(--muted)}
+.tag.purple{background:#efe9fa;color:#5b3a9e}
+.steps{counter-reset:s}
+.step{position:relative;padding-inline-start:60px;margin-bottom:26px}
+.step::before{counter-increment:s;content:counter(s);position:absolute;inset-inline-start:0;top:0;width:42px;height:42px;border-radius:50%;background:var(--green-d);color:#fff;font-weight:800;display:grid;place-items:center}
+.step h3{margin-bottom:4px}
+.step p{color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px}
+.stat b{display:block;font-size:2rem;font-weight:800;color:var(--green-dd);line-height:1.1}
+.stat span{color:var(--muted);font-size:.95rem}
+.quote{background:var(--sidebar);color:#e6f1ec;border-radius:var(--radius);padding:38px 40px;font-size:1.25rem;line-height:1.6}
+.quote small{display:block;margin-top:14px;color:#a9d1c1;font-size:.9rem}
+.cta-band{background:linear-gradient(135deg,var(--hero1),var(--green));color:#fff;border-radius:20px;padding:48px 40px;display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap}
+.cta-band h2{color:#fff;margin:0 0 6px}
+.cta-band p{margin:0;color:rgba(255,255,255,.95)}
+.cta-band .cta{display:flex;gap:12px;flex-wrap:wrap}
+.wrap.cta-band{width:calc(100% - 40px);max-width:1120px}
+p > .btn{margin-block:6px}
+
+/* pricing */
+.plans{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;align-items:stretch}
+.plan{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:26px;display:flex;flex-direction:column;box-shadow:var(--shadow);position:relative}
+.plan.featured{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,159,110,.15),var(--shadow)}
+.plan .name{font-weight:800;font-size:1.15rem}
+.plan .price{font-size:2.1rem;font-weight:800;margin:10px 0 2px;color:var(--ink)}
+.plan .price small{font-size:.95rem;font-weight:500;color:var(--muted)}
+.plan .desc{color:var(--muted);font-size:.95rem;min-height:3em}
+.plan ul{list-style:none;padding:0;margin:16px 0 22px;flex:1}
+.plan li{padding:6px 0;border-top:1px solid var(--line-2);font-size:.95rem}
+.plan li::before{content:"✓";color:var(--green);font-weight:800;margin-inline-end:8px}
+.plan li.no::before{content:"–";color:var(--muted-2)}
+.plan .btn{justify-content:center}
+.ribbon{position:absolute;top:-12px;inset-inline-end:18px}
+
+/* tables & docs */
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:.95rem}
+th,td{padding:12px 14px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+th{background:#f8faf9;font-weight:700}
+tr:last-child td{border-bottom:0}
+.docs{display:grid;grid-template-columns:250px 1fr;gap:40px;align-items:start}
+.toc{position:sticky;top:86px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px}
+.toc a{display:block;padding:6px 8px;border-radius:6px;color:var(--ink-2);font-size:.95rem}
+.toc a:hover{background:#eef3f0;text-decoration:none}
+.prose h2{margin-top:2.2em;padding-top:.4em;border-top:1px solid var(--line)}
+.prose h2:first-child{margin-top:0;border:0}
+.prose ul,.prose ol{padding-inline-start:1.3em}
+.prose li{margin:.3em 0}
+.callout{border-inline-start:4px solid var(--green);background:#fff;border-radius:10px;padding:16px 18px;margin:20px 0;box-shadow:var(--shadow)}
+.callout.warn{border-color:var(--gold);background:var(--amber-bg)}
+.faq details{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:10px}
+.faq summary{font-weight:700;cursor:pointer}
+.faq details p{margin:10px 0 0;color:var(--ink-2)}
+.timeline{list-style:none;padding:0;margin:0;border-inline-start:2px solid var(--line)}
+.timeline li{position:relative;padding:0 26px 22px}
+.timeline li::before{content:"";position:absolute;inset-inline-start:-8px;top:8px;width:14px;height:14px;border-radius:50%;background:var(--green);border:3px solid var(--bg)}
+.timeline li.next::before{background:#fff;border-color:var(--green)}
+.timeline li.later::before{background:#fff;border-color:var(--muted-2)}
+.timeline b{display:block}
+.timeline span{color:var(--muted);font-size:.95rem}
+
+/* footer */
+footer{background:var(--sidebar);color:#c9dcd4;padding:56px 0 30px;margin-top:40px}
+footer .cols{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr max-content;gap:30px}footer a[href^=mailto]{white-space:nowrap}footer .fine a{display:inline}
+footer h3.fh{color:#fff;margin-bottom:12px;font-size:1rem}
+footer a{color:#b9cec5;display:block;padding:3px 0}
+footer a:hover{color:#fff}
+footer .brand{color:#fff}
+footer .brand small{color:#8fb5a6}
+footer .fine{border-top:1px solid #1e3d33;margin-top:36px;padding-top:20px;font-size:.85rem;color:#a9c4b8;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+
+/* demo */
+.demo-frame{height:calc(100vh - 66px);border:0;width:100%;display:block;background:#fff}
+.demo-note{background:var(--amber-bg);color:var(--amber-ink);padding:8px 20px;font-size:.9rem;text-align:center;border-bottom:1px solid #f2d9a8}
+
+@media (max-width:980px){
+  .hero .wrap{grid-template-columns:1fr}
+  .g3,.g4,.plans,.stats{grid-template-columns:repeat(2,1fr)}
+  .docs{grid-template-columns:1fr}
+  .toc{position:static}
+  footer .cols{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  body{font-size:16px}
+  section{padding:52px 0}
+  .hero{padding:56px 0 48px}
+  .g2,.g3,.g4,.plans,.stats{grid-template-columns:1fr}
+  nav.main{display:none;position:absolute;top:66px;inset-inline:0;background:#fff;flex-direction:column;padding:10px;border-bottom:1px solid var(--line)}
+  nav.main.open{display:flex}
+  .menu-btn{display:block}
+  .top .btn{display:none}
+  .cta-band{padding:32px 24px}
+  .cta-band .cta{width:100%}
+  .cta-band .cta .btn{flex:1 1 auto;justify-content:center;min-height:48px}
+  .quote{padding:26px}
+  footer .cols{grid-template-columns:1fr}
+}
+
+/* header robustness: never wrap the brand; collapse nav to the menu button below 980px */
+.brand{white-space:nowrap}
+.brand small{white-space:nowrap}
+@media (max-width:980px){
+  nav.main{display:none;position:absolute;top:66px;inset-inline:0;background:#fff;flex-direction:column;padding:10px;border-bottom:1px solid var(--line);box-shadow:var(--shadow)}
+  nav.main.open{display:flex}
+  .menu-btn{display:block}
+}
+
+/* scaled product preview: the simulator is a fixed 1440x900 desktop UI, so render it at that size and scale it to fit */
+.hero-shot .vp{position:relative;width:100%;aspect-ratio:16/10;overflow:hidden;background:#f4f6f5}
+.hero-shot .vp iframe{position:absolute;top:0;right:0;width:1440px;height:900px;border:0;pointer-events:none;transform-origin:top right}
+.demo-wrap{height:calc(100vh - 66px - 38px);overflow:auto;background:#fff}
+.demo-wrap iframe{display:block;border:0;width:100%;min-width:1440px;height:100%;min-height:900px}
+
+/* infographics (inline SVG) */
+.ig{width:100%;height:auto;display:block;font-family:var(--font);direction:rtl}
+.ig text{text-anchor:middle;fill:var(--ink);font-size:15px;font-weight:700}
+.ig .ig-sub{font-size:11.5px;font-weight:500;fill:var(--muted)}
+.ig .ig-h{font-size:17px;font-weight:800;fill:var(--ink)}
+.ig .ig-cap{font-size:13px;font-weight:600;fill:var(--muted)}
+.ig .ig-node rect{fill:#fff;stroke:var(--line);stroke-width:1.5;filter:drop-shadow(0 6px 14px rgba(19,32,25,.10))}
+.ig .ig-chip rect{fill:#f1f5f3;stroke:var(--line)}
+.ig .ig-chip text{font-size:13px;font-weight:600;fill:var(--ink-2)}
+.ig .ig-chip-ok rect{fill:#e6f4ee;stroke:#bfe3d3}
+.ig .ig-chip-ok text{fill:var(--green-dd)}
+.ig .ig-chip-warn rect{fill:var(--amber-bg);stroke:#f2d9a8}
+.ig .ig-chip-warn text{fill:var(--amber-ink)}
+.ig .ig-chip-dark rect{fill:#1e3d33;stroke:#2b5446}
+.ig .ig-chip-dark text{fill:#d7efe4}
+.ig-wrap{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow);margin:26px 0}
+.ig-wrap figcaption{text-align:center;color:var(--muted);font-size:.9rem;margin-top:10px}
+@media (max-width:640px){.ig-wrap{padding:10px}.ig text{font-size:17px}.ig .ig-sub{font-size:13px}.ig-ba text{font-size:15px}}
+.prose .sec-head h2{margin-top:0;border:0;padding-top:0}
+/* on phones the SVG infographics get too small: swap in a chip list */
+.ig-alt{display:none;flex-wrap:wrap;gap:8px;justify-content:center;padding:6px 0}
+.ig-alt span{background:#e6f4ee;color:var(--green-dd);border:1px solid #bfe3d3;border-radius:999px;padding:6px 12px;font-size:.9rem;font-weight:600}
+.ig-alt span.warn{background:var(--amber-bg);color:var(--amber-ink);border-color:#f2d9a8}
+.ig-alt span.dark{background:var(--sidebar);color:#d7efe4;border-color:#2b5446}
+.ig-alt b{width:100%;text-align:center;font-size:.95rem;margin:6px 0 2px}
+@media (max-width:640px){.ig{display:none}.ig-alt{display:flex}}
+.ig-hub{max-width:820px;margin:0 auto}
+.ig .ig-center text{fill:#fff;font-size:22px;font-weight:800}
+.ig .ig-center .ig-center-sub{fill:#d7efe4;font-size:13px;font-weight:500}
+.ig .live{fill:var(--green)}
+.ig .ig-legend text{text-anchor:start}
+.ig-layers .l0 .ig-h{fill:#fff}.ig-layers .l0 .ig-sub{fill:#b9cec5}
+.ig text[text-anchor="start"]{text-anchor:start}.ig text[text-anchor="end"]{text-anchor:end}
+/* docs/vision layout on small screens: no overflow, TOC as a scrollable row */
+.docs>*{min-width:0}
+.prose table,.prose pre{max-width:100%}
+@media (max-width:980px){
+  .toc{display:flex;overflow-x:auto;gap:4px;padding:10px;position:static;-webkit-overflow-scrolling:touch}
+  .toc a{white-space:nowrap;flex:none;background:#f1f5f3}
+}
+@media (max-width:640px){
+  .prose table{display:block;overflow-x:auto}
+  .plans,.stats{grid-template-columns:1fr}
+}main p a:not([class]),main li a:not([class]){text-decoration:underline;text-underline-offset:.2em}
+.scroll{overflow-x:auto;margin:0 0 1em}
+.src{font-size:.88rem;color:var(--muted)}
+.az{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:0}
+.az>div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.az dt{font-weight:700;display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.az dt b{flex:none;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:#e6f4ee;color:var(--green-dd);font-size:1.15rem}
+.az dd{margin:0;color:var(--muted);font-size:.97rem}
+.prose .grid{margin-bottom:1em}
+@media (max-width:640px){.az{grid-template-columns:1fr}.scroll table{font-size:.88rem}.scroll th,.scroll td{padding:9px 9px}}
+</style>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://www.digital-office.co.il/#org","name":"הלשכה הדיגיטלית","alternateName":["Digital Office","DGO","הלשכה הדיגיטלית DGO"],"url":"https://www.digital-office.co.il/","logo":"https://www.digital-office.co.il/assets/logo-512-square.png","email":"hello@digital-office.co.il","founder":{"@type":"Person","name":"Owner Owner"},"parentOrganization":{"@type":"Organization","name":"Bina Solutions","url":"https://bina-solutions.co.il"},"areaServed":"IL","sameAs":["https://github.com/bina-solution/digital-office"]},{"@type":"WebSite","@id":"https://www.digital-office.co.il/#site","url":"https://www.digital-office.co.il/","name":"הלשכה הדיגיטלית","inLanguage":"he","publisher":{"@id":"https://www.digital-office.co.il/#org"},"alternateName":["הלשכה הדיגיטלית DGO","The Digital Office","Digital Office","DGO"]},{"@type":"SoftwareApplication","name":"הלשכה הדיגיטלית","alternateName":["DGO","הלשכה הדיגיטלית DGO","Digital Office"],"applicationCategory":"BusinessApplication","operatingSystem":"Linux, macOS, Windows","inLanguage":"he","url":"https://www.digital-office.co.il/","description":"מערכת ההפעלה של העידן המודרני, בקוד פתוח: כל המחשבים במרכז ניהול ובקרה אחד, וכל יישום שהעסק צריך בלחיצת כפתור. מסמכים, לקוחות, דרייב, מייל, וואטסאפ, אוטומציות ובינה מלאכותית, לעסק, לחיים האישיים וליצירה. חינם להתקנה עצמית, ענן מנוהל בקרוב.","offers":[{"@type":"Offer","name":"קהילה (התקנה עצמית)","price":"0","priceCurrency":"ILS"},{"@type":"Offer","name":"ענן מנוהל · עסק","price":"290","priceCurrency":"ILS","availability":"https://schema.org/PreOrder"}],"softwareVersion":"2026.09","license":"https://www.gnu.org/licenses/agpl-3.0.html","author":{"@id":"https://www.digital-office.co.il/#org"},"@id":"https://www.digital-office.co.il/#app","isAccessibleForFree":true},{"@type":"SoftwareSourceCode","@id":"https://www.digital-office.co.il/#code","name":"הלשכה הדיגיטלית DGO","alternateName":["DGO","Digital Office"],"codeRepository":"https://github.com/bina-solution/digital-office","url":"https://github.com/bina-solution/digital-office","license":"https://www.gnu.org/licenses/agpl-3.0.html","programmingLanguage":["Python","Go","Shell","JavaScript"],"runtimePlatform":"Docker","targetProduct":{"@id":"https://www.digital-office.co.il/#app"},"author":{"@id":"https://www.digital-office.co.il/#org"}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "תשתית בינה מלאכותית בעברית, מא׳ עד ת׳", "description": "מה צריך כדי לבנות מערכת בינה מלאכותית שעובדת בעברית: מודל שפה, תמלול, דיבור, קריאת מסמכים, חיפוש, סוכנים ופרטיות. מה פתוח, מה הרישיון, ומה הראו המדידות.", "inLanguage": "he", "datePublished": "2026-12-29", "url": "https://www.digital-office.co.il/hebrew-ai-infrastructure.html", "author": {"@id": "https://www.digital-office.co.il/#org"}, "publisher": {"@id": "https://www.digital-office.co.il/#org"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "inLanguage": "he", "mainEntity": [{"@type": "Question", "name": "מהו מודל התמלול הפתוח המדויק ביותר בעברית?", "acceptedAnswer": {"@type": "Answer", "text": "לפי הלוח של ivrit.ai, המודל whisper-large-v3 שלהם: 5.1% מילים שגויות בפודקאסט ו-7.2% בהודעות קוליות. גרסת turbo קרובה מאוד (5.3% ו-7.1%) וקטנה בחצי. שניהם ברישיון Apache-2.0."}}, {"@type": "Question", "name": "אפשר להריץ בינה מלאכותית בעברית בלי ענן?", "acceptedAnswer": {"@type": "Answer", "text": "כן. תמלול ודיבור בעברית הרצנו על מעבד רגיל, בלי כרטיס מסך. מודל שפה גדול דורש כרטיס מסך חזק או שרת, ולכן רבים משלבים: שמע ומסמכים נשארים אצלם, ומודל השפה בענן."}}, {"@type": "Question", "name": "איזה מודל שפה פתוח מתאים לעברית?", "acceptedAnswer": {"@type": "Answer", "text": "DictaLM 3.0 אומן בעיקר על עברית והוביל את המודלים הפתוחים בטריוויה ישראלית. בממוצע שש המשימות של הלוח העברי, Mistral Large, ‏Gemma 4 31B ו-Jamba Large היו מעט מעליו. הלוח הועבר לארכיון במאי 2026, ולכן כדאי לבדוק על הטקסטים שלכם."}}, {"@type": "Question", "name": "אפשר לסמוך על קריאה אוטומטית של כתב יד בעברית?", "acceptedAnswer": {"@type": "Answer", "text": "עוד לא לבד. במדידה של ivrit.ai גם המודלים הטובים טעו בערך ב-35%–40% מהתווים. בטופס בכתב יד, אדם צריך לאשר."}}]}</script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="/"><svg class="mark" viewBox="257.1 257.1 485.8 485.8" width="34" height="34" role="img" aria-label="הלשכה הדיגיטלית"><rect x="286.25" y="643.42" width="427.5" height="71.25" rx="19.24" fill="currentColor"/><path d="M305.49 287.17H694.51A19.24 19.24 0 0 1 713.75 306.41V552.93A19.24 19.24 0 0 1 694.51 572.17H305.49A19.24 19.24 0 0 1 286.25 552.93V306.41A19.24 19.24 0 0 1 305.49 287.17ZM376.74 358.42A19.24 19.24 0 0 0 357.5 377.66V481.68A19.24 19.24 0 0 0 376.74 500.92H623.26A19.24 19.24 0 0 0 642.5 481.68V377.66A19.24 19.24 0 0 0 623.26 358.42Z" fill="currentColor"/><rect x="428.75" y="394.04" width="142.5" height="71.25" rx="19.24" fill="#7ecfad"/></svg><span><span data-da="identity.product.name">הלשכה הדיגיטלית</span><small data-da="identity.product.tagline">מבית בינה סולושנס</small></span></a>
+  <button class="menu-btn" aria-label="תפריט">☰</button>
+  <nav class="main">
+    <a href="/business.html">לחברות וארגונים</a><a href="/personal.html">לחיים האישיים</a><a href="/creators.html">ליוצרי תוכן</a><a href="/apps/">יישומים</a><a href="/demo.html">הדגמה</a><a href="/vision.html">חזון</a><a href="/pricing.html">תמחור</a><a href="/docs/">תיעוד</a><a href="/about.html">אודות</a>
+  </nav>
+  <a class="btn btn-primary" href="/download.html">הורדה</a>
+</div></header>
+<main>
+<section><div class="wrap narrow prose">
+  <p style="color:var(--muted);font-size:.9rem"><a href="/">הלשכה הדיגיטלית</a> › תשתית בינה מלאכותית בעברית, מא׳ עד ת׳</p>
+  <div class="sec-head"><div class="kicker">מדריך · דצמבר 2026</div>
+  <h1 style="font-size:clamp(1.8rem,3.4vw,2.4rem)">תשתית בינה מלאכותית בעברית, מא׳ עד ת׳</h1>
+  <p>רוב הכלים נבנו לאנגלית, ובעברית הם נשברים במקומות אחרים: תנועות שלא כתובות, מילים עם תחיליות, שורות שמתהפכות.
+  כאן כל השכבות שצריך כדי לבנות מערכת שעובדת בעברית, מה פתוח בכל אחת, ומה הראו המדידות. חלק מהמספרים פורסמו וחלק
+  מדדנו בעצמנו, וליד כל טבלת מדידות כתוב מאיפה הם.</p></div>
+
+  <h2>במשפט אחד לכל שכבה</h2>
+  <div class="scroll"><table><thead><tr><th>השכבה</th><th>מה המצב בעברית</th><th>הבחירה הפתוחה</th></tr></thead><tbody><tr><td>תמלול</td><td>בשל. רץ על מעבד רגיל, המדויק לא בזמן אמת</td><td>Whisper של ivrit.ai</td></tr><tr><td>דיבור</td><td>טוב. השירותים בתשלום מובילים</td><td>BlueTTS</td></tr><tr><td>מודל שפה</td><td>הענן חזק יותר להתרשמותנו, הפתוח מתקדם</td><td>DictaLM 3.0, ‏Gemma 4</td></tr><tr><td>מסמך מודפס</td><td>שימושי, עם בדיקה של הסכומים. אין מדידה פומבית</td><td>Tesseract</td></tr><tr><td>כתב יד</td><td>עוד לא אמין</td><td>אין. אדם מאשר</td></tr><tr><td>חיפוש במסמכים</td><td>עובד, אין מדידה פומבית רחבה</td><td>multilingual-e5, ‏NeoDictaBERT</td></tr></tbody></table></div>
+
+  <h2>1. תמלול: מדיבור לטקסט</h2>
+  <p>כאן קוד פתוח ישראלי עומד ליד השירותים המסחריים. ארגון ivrit.ai כיוונן את Whisper לעברית, וכמעט חתך בחצי את
+  השגיאות של המודל המקורי.</p>
+  <div class="scroll"><table><thead><tr><th>מודל</th><th>גודל</th><th>פודקאסט</th><th>הודעות קוליות</th><th>רישיון</th></tr></thead><tbody><tr><td>ivrit.ai large-v3</td><td>3.1GB</td><td>5.1%</td><td>7.2%</td><td>Apache-2.0</td></tr><tr><td>ivrit.ai turbo</td><td>1.6GB</td><td>5.3%</td><td>7.1%</td><td>Apache-2.0</td></tr><tr><td>ivrit.ai Zipformer, זורם</td><td>72MB</td><td>5.3%</td><td>8.8%</td><td>CC-BY-4.0</td></tr><tr><td>Whisper turbo המקורי</td><td>1.6GB</td><td>8.4%</td><td>12.8%</td><td>MIT</td></tr><tr><td>Whisper large-v3 המקורי</td><td>3.1GB</td><td>9.8%</td><td>13.2%</td><td>MIT</td></tr><tr><td>Soniox, שירות ענן</td><td>—</td><td>4.8%</td><td>9.0%</td><td>מסחרי</td></tr></tbody></table></div>
+  <p class="src">אחוז המילים השגויות, נמוך יותר טוב יותר. המקור: הלוח של ivrit.ai.</p>
+  <p><b>מה מדדנו אצלנו:</b> על מחשב נייד מ-2015, בליבה אחת, מודל turbo צריך בערך פי ארבעה מאורך ההקלטה. ה-Zipformer
+  הקטן מהיר שם פי 3.4 מההקלטה עצמה: דקה של דיבור מוכנה בכ-18 שניות. לכן מי שמחכה למילים שלו מקבל את הקטן, ופגישה מוקלטת הולכת לגדול.</p>
+  <p><b>איפה זה נשבר:</b> במשפטים מוויקיפדיה (המבחן FLEURS), מלאים בשמות ובמונחים, מודלי ivrit.ai טועים
+  ב-17%–23% מהמילים, ו-Whisper המקורי ב-26%–29%. אם התחום שלכם מלא
+  מונחים, תנו למנוע רשימה של השמות הצפויים.</p>
+
+  <h2>2. דיבור: מטקסט לקול</h2>
+  <p>בעברית כותבים בלי ניקוד, אז לפני שמדברים צריך לנחש את התנועות. זו עבודה של רכיב נפרד, והוא שקובע אם הקול
+  נשמע ישראלי או מוזר.</p>
+  <ul>
+    <li><b>בתשלום:</b> בזירת ההצבעה העיוורת של ivrit.ai הובילו Gemini 3.1 Flash TTS, ‏Deepdub ו-ElevenLabs v3. היו רק
+    כ-200 הצבעות לכל אחד מהשלושה, ולכן הפערים בצמרת קטנים.</li>
+    <li><b>פתוח:</b> Blue V2 היה המודל הפתוח היחיד בזירה, במקום התשיעי, מעל המודלים של OpenAI שנמדדו שם.</li>
+    <li><b>מה מדדנו:</b> הרצנו את BlueTTS 2.5, גרסה חדשה יותר שלא דורגה בזירה, על מעבד בלבד. משפט קצר מוכן ב-0.6–0.7 שניות. נתנו למנוע התמלול להקשיב
+    ל-97 מילים שהוא אמר, ושלוש מהן נשמעו לא נכון.</li>
+  </ul>
+  <p><b>לפני שמשכפלים קול של אדם:</b> צריך הסכמה שלו בכתב. ובודקים גם על מה הקול אומן: הקוד של
+  BlueTTS הוא ברישיון MIT, אבל את תנאי הקולות שלו צריך לברר בנפרד, וחלק מהקולות הפתוחים בעברית
+  נבנו מהקלטות שמותרות לשימוש לא מסחרי בלבד.</p>
+
+  <h2>3. מודל השפה</h2>
+  <p>להתרשמותנו, מודלי הענן הגדולים כותבים ומבינים עברית היטב, אבל לא מצאנו להם מדידה פומבית בעברית. מודל פתוח בוחרים כשהמידע לא יכול לצאת, או כשצריך לדעת שהמודל לא
+  יוחלף מתחת לידיים.</p>
+  <div class="scroll"><table><thead><tr><th>מודל שאפשר להוריד</th><th>ממוצע שש משימות</th><th>רישיון</th></tr></thead><tbody><tr><td>Mistral Large 2407</td><td>75.7</td><td>למחקר בלבד, לא לעסק</td></tr><tr><td>Gemma 4 31B</td><td>74.3</td><td>Apache-2.0</td></tr><tr><td>Jamba Large 1.6</td><td>73.4</td><td>רישיון של AI21, לקרוא לפני שימוש</td></tr><tr><td>DictaLM 3.0 24B</td><td>72.5</td><td>Apache-2.0</td></tr><tr><td>Gemma 4 E4B</td><td>60.7</td><td>Apache-2.0</td></tr><tr><td>DictaLM 3.0 1.7B</td><td>51.5</td><td>Apache-2.0</td></tr></tbody></table></div>
+  <p class="src">גבוה יותר טוב יותר. מבחר מהלוח, לא כולו. המקור: הלוח העברי של דיקטה ומפא״ת, שהועבר לארכיון ב-15 במאי 2026.
+  GPT, ‏Claude ו-Gemini לא נמדדו בו.</p>
+  <p>DictaLM 3.0 אומן בעיקר על עברית, ובשאלות על ישראל הוא הוביל את הלוח עם 82.7. יש לו גם גרסת 12B, אבל היא בנויה על
+  מודל של NVIDIA וכפופה לרישיון שלה. חלון ההקשר של כל המשפחה הוא 65 אלף טוקנים.</p>
+
+  <h2>4. קריאת מסמכים</h2>
+  <p>חשבונית מודפסת, קבלה מקומטת וטופס בכתב יד הם שלוש בעיות שונות.</p>
+  <ul>
+    <li><b>מודפס:</b> ל-Tesseract יש קבצי עברית רשמיים והוא רץ בכל מקום. מודל ראייה מחזיר גם את מבנה הטבלה, אבל
+    הוא יכול להמציא מספר שלא היה שם. לא מצאנו השוואה פומבית טובה ביניהם על מסמכים עסקיים בעברית.</li>
+    <li><b>כתב יד:</b> במדידה של ivrit.ai גם המודלים הטובים טעו בכ-35%–40% מהתווים.</li>
+    <li><b>הכלל שמציל אתכם:</b> בודקים חשבון. סכום לפני מע״מ ועוד מע״מ חייב להיות שווה לסך הכול, ומספר עוסק חייב לעבור
+    ספרת ביקורת. מה שלא מסתדר הולך לאדם.</li>
+  </ul>
+
+  <h2>5. חיפוש במסמכים שלכם</h2>
+  <p>המילה «ולכשהגענו» לא תימצא בחיפוש רגיל של «הגענו». לכן משלבים שניים: חיפוש לפי משמעות, וחיפוש לפי מילה מדויקת
+  לשמות, למספרי חשבונית ולסעיפי חוזה.</p>
+  <p>שתי נקודות פתיחה פתוחות הן multilingual-e5, ברישיון MIT, ו-NeoDictaBERT של דיקטה. לפי המאמר של דיקטה, באתגר
+  האחזור הלאומי (NDCG@20) המודל שלה קיבל 0.404, ו-multilingual-e5-base קיבל 0.397. זה הפרש קטן, אז קודם מודדים על עשרים שאלות אמיתיות שלכם ורק אז בוחרים. אצל NeoDictaBERT יש לברר את
+  הרישיון: מה שכתוב בעמוד המודל ומה שכתוב במאמר לא תואמים.</p>
+
+  <h2>6. סוכנים שעושים את העבודה</h2>
+  <p>סוכן הוא מודל עם הרשאות. בעברית נוספות לו שתי בעיות קטנות: שמות של אנשים ועסקים נכתבים בכמה צורות, ופנייה בלשון
+  זכר או נקבה. לכן הוא צריך לזהות לקוח לפי מספר או כתובת ולא לפי שם, ולנסח בלי להניח מין.</p>
+  <p>שלושה גבולות שכדאי לקבוע מהיום הראשון: מה הוא עושה לבד, מה הוא מכין ומחכה לאישור, ומה אסור לו. שליחת כסף ומחיקה
+  תמיד בקבוצה השנייה או השלישית.</p>
+
+  <h2>7. המסך</h2>
+  <p>מערכת יכולה להיות מצוינת ולהיראות שבורה. שורה עברית שמתחילה בשם אנגלי, כמו «Dana Levi שלחה 3 קבצים», מתהפכת
+  כשהמסך מחליט על הכיוון לפי האות הראשונה. בדפדפן קובעים <code>dir="rtl"</code> לטקסט שידוע שהוא עברי, ועוטפים שם או מספר
+  שבא מבחוץ ב-<code>&lt;bdi&gt;</code>. בודקים את זה בטלפון אמיתי, כי שם רואים
+  את זה קודם.</p>
+
+  <h2>8. איפה זה רץ ומי רואה</h2>
+  <div class="scroll"><table><thead><tr><th></th><th>אצלכם</th><th>בענן</th></tr></thead><tbody><tr><td>מתאים ל</td><td>הקלטות, מסמכים אישיים, תיקים</td><td>ניסוח, ניתוח מורכב, קוד</td></tr><tr><td>מה צריך</td><td>מעבד רגיל לתמלול ולדיבור, כרטיס מסך למודל גדול</td><td>חשבון ותקציב</td></tr><tr><td>הסיכון</td><td>אתם אחראים לגיבוי ולעדכון</td><td>המידע יוצא, והמחיר משתנה</td></tr></tbody></table></div>
+  <p>רוב הארגונים מגיעים לשילוב. ההחלטה היא לכל סוג מידע בנפרד, ולא לכל המערכת יחד.</p>
+
+  <h2>מאיפה מתחילים</h2>
+  <div class="grid g2">
+    <div class="card"><h3>חברת תוכנה</h3><p>שימו שכבה אחת בין המוצר למודל, כדי שאפשר יהיה להחליף אותו. בנו אוסף בדיקות
+    בעברית לפני התכונה הראשונה.</p></div>
+    <div class="card"><h3>ארגון</h3><p>מיינו קודם את המידע: מה מותר שיצא ומה לא. התחילו מתמלול ישיבות, הוא בשל ואפשר
+    להשאיר אותו בפנים.</p></div>
+    <div class="card"><h3>עסק</h3><p>בחרו עבודה אחת שחוזרת כל שבוע, למשל קליטת חשבוניות. מדדו כמה זמן היא לוקחת היום,
+    ושוב אחרי חודש.</p></div>
+    <div class="card"><h3>יוצרי תוכן</h3><p>כתוביות אוטומטיות בעברית הן הרווח המיידי. קריינות מלאכותית עובדת לטיוטה. לפני
+    פרסום, מקשיבים לה עד הסוף.</p></div>
+  </div>
+
+  <h2>המילון: מא׳ עד ת׳</h2>
+  <dl class="az"><div><dt><b aria-hidden="true">א</b>אחזור</dt><dd>מציאת הקטעים הנכונים במסמכים שלכם לפני שהמודל עונה. בלעדיו הוא עונה מהזיכרון.</dd></div><div><dt><b aria-hidden="true">ב</b>בדיקות</dt><dd>עשרים דוגמאות אמיתיות שלכם, עם התשובה הנכונה, שוות יותר מכל לוח תוצאות.</dd></div><div><dt><b aria-hidden="true">ג</b>גודל המודל</dt><dd>מספר הפרמטרים. קובע כמה זיכרון צריך, ולא תמיד כמה המודל טוב בעברית.</dd></div><div><dt><b aria-hidden="true">ד</b>דיבור</dt><dd>הפיכת טקסט לקול. בעברית הקושי הוא התנועות, שלא כתובות.</dd></div><div><dt><b aria-hidden="true">ה</b>הזיה</dt><dd>תשובה בטוחה ולא נכונה. מצמצמים אותה כשדורשים מקור לכל טענה.</dd></div><div><dt><b aria-hidden="true">ו</b>וקטורים</dt><dd>ייצוג של משפט במספרים, כדי שחיפוש ימצא לפי משמעות ולא רק לפי מילה.</dd></div><div><dt><b aria-hidden="true">ז</b>זמן אמת</dt><dd>תמלול שמופיע תוך כדי דיבור. דורש מודל זורם, ובדרך כלל קטן יותר.</dd></div><div><dt><b aria-hidden="true">ח</b>חומרה</dt><dd>מעבד מספיק לתמלול ולדיבור. מודל שפה גדול צריך כרטיס מסך.</dd></div><div><dt><b aria-hidden="true">ט</b>טוקנים</dt><dd>החתיכות שהמודל קורא, ושלפיהן משלמים. כדאי למדוד כמה טוקנים עולה טקסט עברי שלכם.</dd></div><div><dt><b aria-hidden="true">י</b>ימין לשמאל</dt><dd>שורה שמערבת עברית, אנגלית ומספרים מתהפכת אם המסך לא מפריד ביניהם.</dd></div><div><dt><b aria-hidden="true">כ</b>כתב יד</dt><dd>עדיין החוליה החלשה: גם מודל טוב טועה ביותר משליש מהתווים.</dd></div><div><dt><b aria-hidden="true">ל</b>לוח תוצאות</dt><dd>השוואה פומבית בין מודלים. בודקים מתי עודכן, ומי לא נמדד בו.</dd></div><div><dt><b aria-hidden="true">מ</b>מודל שפה</dt><dd>המנוע שמבין וכותב. אפשר להחליף אותו אם בניתם את השאר נכון.</dd></div><div><dt><b aria-hidden="true">נ</b>ניקוד</dt><dd>מה שהמחשב צריך להשלים לבד כדי לומר «סֵפֶר» ולא «סָפַר».</dd></div><div><dt><b aria-hidden="true">ס</b>סוכן</dt><dd>מודל שמותר לו לבצע פעולות: לפתוח משימה, לשלוח מייל, לרשום הוצאה.</dd></div><div><dt><b aria-hidden="true">ע</b>ענן</dt><dd>המודלים החזקים ביותר, והנתונים יוצאים החוצה. מחליטים לכל סוג מידע בנפרד.</dd></div><div><dt><b aria-hidden="true">פ</b>פרטיות</dt><dd>מה נשמר, איפה, ולכמה זמן. ההקלטה עצמה היא מידע אישי.</dd></div><div><dt><b aria-hidden="true">צ</b>ציטוט</dt><dd>כל תשובה מצביעה על המסמך שממנו היא באה, ואפשר לפתוח אותו.</dd></div><div><dt><b aria-hidden="true">ק</b>קריאת מסמכים</dt><dd>מתמונה או מ-PDF לשדות: ספק, תאריך, סכום, מספר הקצאה.</dd></div><div><dt><b aria-hidden="true">ר</b>רישיון</dt><dd>«פתוח» לא תמיד אומר מותר לעסק. קוראים אותו לפני שבונים.</dd></div><div><dt><b aria-hidden="true">ש</b>שיעור שגיאה</dt><dd>כמה מילים מתוך מאה יצאו שגויות בתמלול (WER). נמוך יותר טוב יותר.</dd></div><div><dt><b aria-hidden="true">ת</b>תמלול</dt><dd>הפיכת דיבור לטקסט. היום זה התחום הבשל ביותר בקוד פתוח בעברית.</dd></div></dl>
+
+  <h2>ומה איתנו</h2>
+  <p>הלשכה הדיגיטלית היא מערכת בקוד פתוח שמריצה אצלכם חלק מהשכבות האלה: תמלול בעברית, קליטת חשבוניות, ו<a
+  href="/azaria.html">עזריה</a>, סוכן שעובד בתוך היישומים של העסק. אפשר לבחור את המודל, בענן או אצלכם.
+  <a href="/download.html">הורדה והתקנה</a>.</p>
+
+  <h2 id="faq">שאלות נפוצות</h2>
+  <h3>מהו מודל התמלול הפתוח המדויק ביותר בעברית?</h3><p>לפי הלוח של ivrit.ai, המודל whisper-large-v3 שלהם: 5.1% מילים שגויות בפודקאסט ו-7.2% בהודעות קוליות. גרסת turbo קרובה מאוד (5.3% ו-7.1%) וקטנה בחצי. שניהם ברישיון Apache-2.0.</p><h3>אפשר להריץ בינה מלאכותית בעברית בלי ענן?</h3><p>כן. תמלול ודיבור בעברית הרצנו על מעבד רגיל, בלי כרטיס מסך. מודל שפה גדול דורש כרטיס מסך חזק או שרת, ולכן רבים משלבים: שמע ומסמכים נשארים אצלם, ומודל השפה בענן.</p><h3>איזה מודל שפה פתוח מתאים לעברית?</h3><p>DictaLM 3.0 אומן בעיקר על עברית והוביל את המודלים הפתוחים בטריוויה ישראלית. בממוצע שש המשימות של הלוח העברי, Mistral Large, ‏Gemma 4 31B ו-Jamba Large היו מעט מעליו. הלוח הועבר לארכיון במאי 2026, ולכן כדאי לבדוק על הטקסטים שלכם.</p><h3>אפשר לסמוך על קריאה אוטומטית של כתב יד בעברית?</h3><p>עוד לא לבד. במדידה של ivrit.ai גם המודלים הטובים טעו בערך ב-35%–40% מהתווים. בטופס בכתב יד, אדם צריך לאשר.</p>
+
+  <h2>מקורות</h2>
+  <ul style="font-size:.95rem">
+    <li><a href="https://huggingface.co/spaces/ivrit-ai/hebrew-transcription-leaderboard" rel="noopener">ivrit.ai — לוח התמלול בעברית</a></li>
+    <li><a href="https://ivrit-ai-tts-arena-hebrew.hf.space/leaderboard" rel="noopener">ivrit.ai — זירת הדיבור בעברית</a></li>
+    <li><a href="https://huggingface.co/spaces/ivrit-ai/hebrew-handwriting-ocr-leaderboard" rel="noopener">ivrit.ai — קריאת כתב יד בעברית</a></li>
+    <li><a href="https://huggingface.co/spaces/hebrew-llm-leaderboard/leaderboard" rel="noopener">דיקטה ומפא״ת — לוח מודלי השפה בעברית</a> (בארכיון)</li>
+    <li><a href="https://arxiv.org/abs/2602.02104" rel="noopener">דיקטה — המאמר על DictaLM 3.0</a> · <a href="https://arxiv.org/abs/2510.20386" rel="noopener">המאמר על NeoDictaBERT</a></li>
+    <li><a href="https://github.com/tesseract-ocr/tessdata_best" rel="noopener">Tesseract — קבצי השפה, כולל עברית</a></li>
+    <li>המדידות שלנו: נובמבר–דצמבר 2026, מעבד בלבד. תמלול על מחשב נייד מ-2015, דיבור על שרת בענן.</li>
+  </ul>
+</div></section>
+</main>
+<footer><div class="wrap">
+  <div class="cols">
+    <div><a class="brand" href="/"><svg class="mark" viewBox="257.1 257.1 485.8 485.8" width="34" height="34" role="img" aria-label="הלשכה הדיגיטלית"><rect x="286.25" y="643.42" width="427.5" height="71.25" rx="19.24" fill="currentColor"/><path d="M305.49 287.17H694.51A19.24 19.24 0 0 1 713.75 306.41V552.93A19.24 19.24 0 0 1 694.51 572.17H305.49A19.24 19.24 0 0 1 286.25 552.93V306.41A19.24 19.24 0 0 1 305.49 287.17ZM376.74 358.42A19.24 19.24 0 0 0 357.5 377.66V481.68A19.24 19.24 0 0 0 376.74 500.92H623.26A19.24 19.24 0 0 0 642.5 481.68V377.66A19.24 19.24 0 0 0 623.26 358.42Z" fill="currentColor"/><rect x="428.75" y="394.04" width="142.5" height="71.25" rx="19.24" fill="#7ecfad"/></svg><span><span data-da="identity.product.name">הלשכה הדיגיטלית</span><small data-da="identity.product.tagline">מבית בינה סולושנס</small></span></a><p style="margin-top:14px;max-width:360px">מערכת ההפעלה של העידן המודרני, בקוד פתוח. פותחה ומתוחזקת על ידי בינה סולושנס, ונבנית בפומבי יחד עם הקהילה.</p></div>
+    <div><h3 class="fh">מוצרים</h3><a href="/azaria.html">עזריה</a><a href="/apps/indox.html">מסמכים נכנסים</a><a href="/apps/drive.html">דרייב</a><a href="/apps/mail.html">מייל</a><a href="/apps/chat.html">צ'אט ווואטסאפ</a><a href="/apps/n8n.html">אוטומציות</a><a href="/apps/">כל היישומים</a></div>
+    <div><h3 class="fh">למי</h3><a href="/business.html">חברות וארגונים</a><a href="/personal.html">חיים אישיים</a><a href="/creators.html">יוצרי תוכן</a><a href="/apps/">יישומים</a><a href="/demo.html">הדגמה חיה</a></div>
+    <div><h3 class="fh">פרויקט</h3><a href="/download.html">הורדה והתקנה</a><a href="/vision.html">חזון ותוכנית עסקית</a><a href="/business-model.html">מודל עסקי</a><a href="/pricing.html">תמחור</a><a href="/docs/">תיעוד</a><a href="/community.html">קהילה</a><a href="/license.html">רישיון</a><a href="/about.html">אודות</a></div>
+    <div><h3 class="fh">קשר</h3><a href="mailto:hello@digital-office.co.il">hello@digital-office.co.il</a><a href="https://github.com/bina-solution/digital-office">הקוד בגיטהאב</a><a href="https://github.com/bina-solution/digital-office/discussions">קהילה: שאלות ורעיונות</a><a href="https://bina-solutions.co.il">בינה סולושנס</a><a href="/en/" lang="en" hreflang="en">English</a></div>
+  </div>
+  <div class="fine"><span>© 2026 הלשכה הדיגיטלית · מבית <a href="https://bina-solutions.co.il">בינה סולושנס</a></span><span>קוד פתוח ברישיון ציבורי · נבנה בישראל</span></div>
+</div></footer>
+<script src="/assets/site.js?v=14" defer></script>
+</body>
+</html>

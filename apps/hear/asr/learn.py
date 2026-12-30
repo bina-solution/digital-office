@@ -51,7 +51,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from . import learn_text as text
-from .engine import CHOICES, ENGINES, SAMPLE_RATE, SherpaEngine, _env, _text_of, engine_for
+from .engine import CHOICES, ENGINES, SAMPLE_RATE, SherpaEngine, TinyEngine, _env, _text_of, engine_for
 from .live import LIVE
 
 LOG = logging.getLogger("asr.learn")
@@ -375,7 +375,11 @@ class Learn:
 
     @staticmethod
     def _hearing(rec: dict[str, Any], job: Any) -> None:
-        """How many spoke, and the big model's words with their times when it is the one that heard."""
+        """How many spoke, and the big model's words with their times when it is the one that heard. A job that was told
+        «one voice» did not look for another (DGO-4575), and nothing is learned on somebody's word: nothing is taken from
+        it, so the night hears the recording again, and counts."""
+        if job.result.get("speakers_told"):
+            return
         rec["speakers"] = max(int(rec.get("speakers") or 0), len(job.result.get("speakers") or []))
         if (job.result.get("model") or {}).get("id") == "ivrit":
             big = [{"w": w["w"], "start": w["start"], "end": w["end"]}
@@ -669,6 +673,8 @@ class Learn:
         state = _read(os.path.join(self.root, "state.json"), {})
         today = self._today()
         now = CHOICES.get(ROLE) or BASE
+        if isinstance(ENGINES.get(now), TinyEngine):
+            return                                         # a person chose an engine nothing is taught for: it stays theirs
         going = state.get("going") or {}
         if going.get("from") != now or not os.path.isdir(self.progress):
             shutil.rmtree(self.progress, ignore_errors=True)       # another model hears now: from it, from the start

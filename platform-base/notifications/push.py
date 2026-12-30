@@ -179,10 +179,15 @@ def person():
     return ""
 
 
+def _said(he, en):
+    """A sentence of ours in the DGO's language (DGO-3868)."""
+    return en if office_lang() == "en" else he
+
+
 def _who():
     p = person()
     if not p:
-        return None, (jsonify(error="no_person", message="לא זוהה משתמש מחובר — היכנס דרך המשרד"), 401)
+        return None, (jsonify(error="no_person", message=_said("לא זוהה משתמש מחובר — היכנס דרך הלשכה", "No signed-in person — sign in through the DGO")), 401)
     return p, None
 
 
@@ -216,7 +221,7 @@ def device_label(ua):
            else "Windows" if "Windows" in ua else "Mac" if "Macintosh" in ua else "Linux" if "Linux" in ua else "")
     br = ("Samsung Internet" if "SamsungBrowser" in ua else "Edge" if "Edg/" in ua else "Firefox" if "Firefox" in ua
           else "Chrome" if ("Chrome" in ua or "CriOS" in ua) else "Safari" if "Safari" in ua else "")
-    return " · ".join(x for x in (os_, br) if x) or "דפדפן"
+    return " · ".join(x for x in (os_, br) if x) or _said("דפדפן", "Browser")
 
 
 def _device_out(r, endpoint=""):
@@ -254,7 +259,7 @@ def api_subscribe():
     ep = str(sub.get("endpoint") or "")
     keys = sub.get("keys") or {}
     if not endpoint_ok(ep) or len(ep) > 1000:
-        return jsonify(error="bad_endpoint", message="כתובת המנוי אינה של שירות התראות מוכר"), 400
+        return jsonify(error="bad_endpoint", message=_said("כתובת המנוי אינה של שירות התראות מוכר", "The subscription's address is not a known push service's")), 400
     try:
         if len(unb64u(keys.get("p256dh"))) != 65 or len(unb64u(keys.get("auth"))) != 16:
             raise ValueError
@@ -299,14 +304,14 @@ def api_test():
     if err:
         return err
     if not enabled() or not load_key():
-        return jsonify(error="push_off", message="ההתראות לטלפון כבויות במשרד הזה"), 409
+        return jsonify(error="push_off", message=_said("ההתראות לטלפון כבויות בלשכה הזאת", "Phone notices are off on this DGO")), 409
     b = _json() or {}
     ep = str(b.get("endpoint") or "")
     with _db() as c:
         rows = c.execute("SELECT * FROM push_devices WHERE person=?" + (" AND endpoint=?" if ep else ""),
                          (p, ep) if ep else (p,)).fetchall()
         if not rows:
-            return jsonify(error="no_device", message="אין מכשיר רשום — אפשר קודם"), 404
+            return jsonify(error="no_device", message=_said("אין מכשיר רשום — אפשר קודם", "No device is registered — allow notices first")), 404
         if office_lang() == "en":
             msg = message("Test — the DGO's notices", "This is how a severe notice from the DGO looks on this phone.",
                           "", "office-test", "error", lang="en")
@@ -593,10 +598,10 @@ def deliver(job):
                 return {}
             _storm["told"] = True
             if job.get("lang") == "en":
-                job = dict(job, title="More severe notices in the office",
+                job = dict(job, title="More severe notices in the DGO",
                            body="There are more notices — open the notifications center.", link="")
             else:
-                job = dict(job, title="עוד התראות חמורות במשרד", body="יש עוד התראות — פתח את מרכז ההתראות.", link="")
+                job = dict(job, title="עוד התראות חמורות בלשכה", body="יש עוד התראות — פתח את מרכז ההתראות.", link="")
             tag = "notice-storm"
     data = message(job["title"], job["body"], job["link"], tag, job["level"], job["nid"], quiet=quiet,
                    lang=job.get("lang", "he"))

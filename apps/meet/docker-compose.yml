@@ -68,6 +68,10 @@ services:
       TOKEN_AUTH_URL: ${AUTH_PROTOCOL:-https}://${CONSOLE_BASE_URL:-console.${DEPLOYMENT_DOMAIN:-localhost}}/a/meet/r/{room}
     labels:
       - traefik.docker.network=traefik-network
+      # The meeting page is public (its guests have no account): a ceiling for each client address (DGO-4467). Entering
+      # a meeting asks ~70 files at once (measured on vps1 2026-12-30), and a whole business may enter from one address.
+      - traefik.http.middlewares.meet-rate.ratelimit.average=100
+      - traefik.http.middlewares.meet-rate.ratelimit.burst=1500
     networks:
       - traefik-network
       - meet-net

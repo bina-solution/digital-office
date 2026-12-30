@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+#: is Chromium awake, which tabs there are, and who is looking:  ./dgo dgo-browser status
+exec "$(dirname "${BASH_SOURCE[0]}")/_ask" status

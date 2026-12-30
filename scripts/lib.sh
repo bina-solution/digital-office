@@ -585,6 +585,70 @@ office_project() {
   printf '%s' "${pn:-digital-office}"
 }
 
+# ── A HOST PORT SOMEBODY ELSE HOLDS (DGO-4831) ──────────────────────────────────────────────────
+# A clean install of 0.4.7 ended «not all services healthy after 49s» with every app healthy but the front door, so
+# nobody could enter: something on that machine held port 443, and no line said what. The engine keeps why a container
+# did not start on the container itself (State.Error), so it is read there, not out of compose's output.
+#: ports_taken — "<container> <port> <tcp|udp>" per container of this office that did not start because its host port is held
+ports_taken() {
+  local ids
+  ids="$(docker ps -aq --filter "label=com.docker.compose.project=$(office_project)" \
+           --filter status=created --filter status=exited 2>/dev/null)" || return 0
+  [ -n "${ids}" ] || return 0
+  # the first address in the engine's sentence is the host's side, in every wording it has had (28 and 29, «Bind for …
+  # failed», «listen tcp4 …», Docker Desktop's); the container's own side, when it is there, comes after it
+  # shellcheck disable=SC2086
+  docker inspect -f '{{.Name}} {{.State.Error}}' ${ids} 2>/dev/null | awk '
+    /address already in use|port is already allocated|[Pp]orts are not available/ {
+      if (!match($0, /([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+|\[[0-9a-fA-F:.]*\]):[0-9]+/)) next
+      port = substr($0, RSTART, RLENGTH); sub(/.*:/, "", port); name = $1; sub(/^\//, "", name)
+      print name, port, (tolower($0) ~ /\/udp|listen udp|port udp/ ? "udp" : "tcp")
+    }' || true
+}
+#: port_holder <port> <tcp|udp> — «is held by …»: a container by its name, a program by its name and pid
+port_holder() {
+  local port="$1" proto="${2:-tcp}" who="" row="" flag=-ltnp ask; local -a root=()
+  who="$(docker ps --filter "publish=${port}/${proto}" --format '{{.Names}}' 2>/dev/null | head -1)" || true
+  if [ -n "${who}" ]; then echo "is held by the container ${who}"; return 0; fi
+  [ "${proto}" = tcp ] || flag=-lunp
+  ask="sudo ss ${flag} 'sport = :${port}'"
+  if [ "$(uname -s)" = Darwin ]; then
+    ask="sudo lsof -nP -iTCP:${port} -sTCP:LISTEN"; [ "${proto}" = tcp ] || ask="sudo lsof -nP -iUDP:${port}"
+  fi
+  # Inside a container `ss` reads that container's own ports, and a user reads no names: say how to ask, never a guess.
+  if [ ! -e "${DGO_IN_CONTAINER_MARK:-/.dockerenv}" ] && command -v ss >/dev/null 2>&1; then
+    if [ "$(id -u)" != 0 ] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then root=(sudo -n); fi
+    row="$("${root[@]+"${root[@]}"}" ss -H "${flag}" "sport = :${port}" 2>/dev/null | head -1)" || true
+    who="$(sed -n 's/.*users:(("\([^"]*\)",pid=\([0-9]*\).*/\1 (pid \2)/p' <<<"${row}")"
+    if [ -n "${who}" ]; then echo "is held by ${who}"; return 0; fi
+    # come free since, or held where this Linux does not see (a Windows program, under WSL)
+    if [ -z "${row}" ]; then echo "was taken, and nothing seen from here listens on it now"; return 0; fi
+  fi
+  echo "is held by a program outside this DGO (${ask} names it)"
+}
+#: ports_taken_lines — one sentence for each: what did not start, on which port, and who holds it
+ports_taken_lines() {
+  local name port proto
+  ports_taken | while read -r name port proto; do
+    echo "${name} did not start: port ${port}/${proto} on this machine $(port_holder "${port}" "${proto}" </dev/null)"
+  done
+}
+#: up_past_taken_ports <rc> <dc up arguments…> — a bring-up ended <rc>: while a port is why, say who holds it, wait, and
+#: bring up again, DGO_PORT_TRIES times (3) DGO_PORT_WAIT seconds (10) apart. Ends with the last bring-up's own code.
+up_past_taken_ports() {
+  local rc="$1" n said="" _pt; shift
+  for (( n = ${DGO_PORT_TRIES:-3}; n > 0; n-- )); do
+    case "${rc}" in 0 | 75) break ;; esac      # 75: held for an app at work — an answer, not a failure
+    said="$(ports_taken_lines)"
+    [ -n "${said}" ] || break
+    while IFS= read -r _pt; do say "${cy}${_pt}${c0}"; done <<<"${said}"
+    say "trying again in ${DGO_PORT_WAIT:-10}s"
+    sleep "${DGO_PORT_WAIT:-10}"
+    rc=0; dc up -d "$@" || rc=$?
+  done
+  return "${rc}"
+}
+
 # office_holds_data — 0: this checkout's office has containers or volumes on the engine, or a store that moved to its
 # data/ holds data (DGO-2019: an office whose volumes are folders now); 1: it has none; 2: the engine, or a manifest,
 # did not say (a caller about to write secrets or wipe data takes 2 as «it may»).
@@ -611,6 +675,21 @@ office_unnamed() {
   d="$(read_env DEPLOYMENT_DOMAIN)"; d="${d//\"/}"; d="${d//\'/}"
   case "${d}" in .*) return 0 ;; esac
   return 1
+}
+
+# start_from_core — a NEW office's first `dgo run` brings up the core alone (platform.state.core.yaml, the state file the
+# phone starts from too), so its setup link is ready in minutes; the rest of what a new office is given waits, already
+# ticked, in the wizard that link opens (DGO-3804: «התקנה לשכה בחמש דק … ומקבלים קישור»). 0: this office starts from
+# the core; 1: nothing done. Only where no state was ever written and the engine says there is no data here: an office
+# whose state file went missing keeps the product's default, as before. DGO_FULL=1 starts from that default as well.
+start_from_core() {
+  local core="${REPO_ROOT}/platform.state.core.yaml" state="${REPO_ROOT}/platform.state.yaml" held=0
+  [ -z "${DGO_FULL:-}" ] && [ -f "${core}" ] && [ ! -e "${state}" ] || return 1
+  office_holds_data || held=$?
+  [ "${held}" = 1 ] || return 1
+  # `first_setup: default` is the word the wizard reads (app-management's /api/office): the rest of the product's default
+  # waits for it, ticked. By one rename, so a run cut here leaves no half-written state
+  { printf 'first_setup: default\n'; cat "${core}"; } > "${state}.new" && mv "${state}.new" "${state}" || return 1
 }
 
 compose_args() {
@@ -980,6 +1059,7 @@ dcx() {
     later=1
     set -- "${DCX_MAIN_ARGS[@]}"
   fi
+  if compose_is_up "${asked[@]}"; then cpu_caps_follow; fi
   if [ $# -gt 0 ]; then
     if compose_self_guard _dcx_run "$@"; then rc="${COMPOSE_GUARD_RC}"; else _dcx_run "$@" || rc=$?; fi
   fi
@@ -992,6 +1072,7 @@ dcx() {
       say "${cy}$(printf '%s\n' "${COMPOSE_LATER[@]}" | cut -f5 | tr '\n' ' ')not brought up: the command before them failed${c0}"
     fi
   fi
+  if compose_is_up "${asked[@]}"; then cpu_caps_follow_end; fi
   # What `up` created holds its declared cap; the machine's budget is told to the kernel here
   # (never by a dry run, which is a question) — after whatever lives in a replaced container's
   # network has been put back in the one that replaced it.
@@ -1306,13 +1387,20 @@ stop_off_apps() {
 # and it holds for the next service that shares a namespace without anybody declaring the pair.
 # Says only what it recreated.
 netns_rejoin() {
-  local stale
-  stale="$(_dcx_run ps -a --format '{{.ID}} {{.Service}}' 2>/dev/null | while read -r id svc; do
-      owner="$(docker inspect -f '{{.HostConfig.NetworkMode}}' "${id}" 2>/dev/null || true)"
-      case "${owner}" in container:*) owner="${owner#container:}" ;; *) continue ;; esac
-      # an owner that is gone answers nothing, and that IS the answer
-      since="$(docker inspect -f '{{if .State.Running}}{{.State.StartedAt}}{{end}}' "${owner}" 2>/dev/null || true)"
-      mine="$(docker inspect -f '{{.State.StartedAt}}' "${id}" 2>/dev/null || true)"
+  # Two questions of the engine for all of them, never one for each: this runs with the heavy-job slot held, and on the HP
+  # (107 containers, load 80-110) one `docker inspect` after another held it for minutes after every `up` (DGO-4590)
+  local rows ids stale
+  rows="$(_dcx_run ps -a --format '{{.ID}} {{.Service}}' 2>/dev/null </dev/null)" || true
+  ids="$(printf '%s\n' "${rows}" | awk '{ print $1 }')"
+  [ -n "${ids}" ] || return 0
+  # shellcheck disable=SC2086 — a list of container ids
+  rows="$(docker inspect -f '{{.Id}} {{.State.Running}} {{.State.StartedAt}} {{.HostConfig.NetworkMode}} {{index .Config.Labels "com.docker.compose.service"}}' ${ids} 2>/dev/null </dev/null)" || true
+  stale="$(printf '%s\n' "${rows}" | awk '$4 ~ /^container:/ { sub(/^container:/, "", $4); print $4, $3, $5 }' | while read -r owner mine svc; do
+      # the line of the owner itself; one that is not of this project is asked by itself, and one that is gone answers nothing —
+      # that IS the answer, as an owner that does not run
+      since="$(printf '%s\n' "${rows}" | awk -v o="${owner}" 'index($1, o) == 1 { print $2, $3; exit }')"
+      [ -n "${since}" ] || since="$(docker inspect -f '{{.State.Running}} {{.State.StartedAt}}' "${owner}" 2>/dev/null </dev/null || true)"
+      case "${since}" in "true "*) since="${since#true }" ;; *) since="" ;; esac
       # to the second: the engine prints as many fraction digits as the instant happens to have
       if [ -z "${since}" ] || [[ "${since:0:19}" > "${mine:0:19}" ]]; then printf '%s ' "${svc}"; fi
     done || true)"
@@ -1648,8 +1736,11 @@ for c in rows:
             print((c.get("Config") or {}).get("Labels", {}).get("com.docker.compose.service", ""))
             break' 2>/dev/null | sort -u)" || true
   [ -n "${stale}" ] || return 0
-  # the compiled config only now, when something IS stale: every hook's `up -d <svc>` comes through here
-  while IFS= read -r s; do [ -n "${s}" ] && declared+=("${s}"); done < <(_dcx_run config --services 2>/dev/null || true)
+  # the compiled config only now, when something IS stale, and only for a bare `up`: a service this `up` named is
+  # declared (compose refuses a name that is not, and this runs after it succeeded). Asking cost 18 s on a quiet HP and
+  # over 7 minutes at a load of 100, twice an `up`, with the heavy-job slot held (2026-12-29, DGO-3360)
+  if [ "${#named[@]}" -gt 0 ]; then declared=("${named[@]}")
+  else while IFS= read -r s; do [ -n "${s}" ] && declared+=("${s}"); done < <(_dcx_run config --services 2>/dev/null || true); fi
   [ "${#declared[@]}" -gt 0 ] || return 0
   self="$(dgo_self_service 2>/dev/null || true)"
   keep=""
@@ -1694,8 +1785,9 @@ image_refresh() {
   # shellcheck disable=SC2086 — a list of container ids
   stale="$(_image_stale ${ids})"
   [ -n "${stale}" ] || return 0
-  # the compiled config only now, when something IS stale (as filemount_refresh)
-  while IFS= read -r s; do [ -n "${s}" ] && declared+=("${s}"); done < <(_dcx_run config --services 2>/dev/null || true)
+  # the compiled config only now, when something IS stale, and only for a bare `up` (as filemount_refresh)
+  if [ "${#named[@]}" -gt 0 ]; then declared=("${named[@]}")
+  else while IFS= read -r s; do [ -n "${s}" ] && declared+=("${s}"); done < <(_dcx_run config --services 2>/dev/null || true); fi
   [ "${#declared[@]}" -gt 0 ] || return 0
   # never the container this runs in: the self guard's own answer first (it has just built that image and handed its
   # recreate to the self-update hook, so it is ALWAYS stale here), then docker's. Inside a container whose own service
@@ -1782,6 +1874,22 @@ cpu_caps_apply() {
   [ -f "${REPO_ROOT}/.generated/cpu-budget.yml" ] || return 0
   ( cd "${REPO_ROOT}" && _dcx_run ps --format '{{.ID}} {{.Service}}' 2>/dev/null \
       | python3 scripts/refactor/cpu-budget-lint.py --apply .generated/cpu-budget.yml ) || true
+}
+
+# cpu_caps_follow — the same, beside an `up` from before it creates anything: what it starts holds its cap and its weight
+# from its first second, not after the `up` (which may wait for that very container's health). Ended by
+# cpu_caps_follow_end; it holds neither the heavy-job slot nor the caller's input.
+cpu_caps_follow() {
+  CPU_FOLLOWER=""
+  [ -f "${REPO_ROOT}/.generated/cpu-budget.yml" ] || return 0
+  ( heavy_detach; cd "${REPO_ROOT}" \
+      && exec python3 scripts/refactor/cpu-budget-lint.py --follow .generated/cpu-budget.yml "$(office_project)" ) </dev/null 2>/dev/null &
+  CPU_FOLLOWER=$!
+}
+cpu_caps_follow_end() {
+  [ -n "${CPU_FOLLOWER:-}" ] || return 0
+  { kill "${CPU_FOLLOWER}"; wait "${CPU_FOLLOWER}"; } 2>/dev/null || true
+  CPU_FOLLOWER=""
 }
 
 # ── HEAVY-JOB ADMISSION: one heavy job at a time on this engine, and only when memory allows ─────
@@ -1919,7 +2027,10 @@ heavy_admit() {
     fi
     if [ "${queue}" = 1 ]; then              # a place in line from the first wait, beaten at every look
       if [ -z "${ticket}" ]; then
-        ticket="$(heavy_queue_join "${dir}" "${self}" "${label}")" || ticket=""
+        # a recreate is seconds of work on an image already built: it goes before the builds that came within the last
+        # two hours. The HP, 2026-12-30: Azaria's new image was ready at 23:44, and its swap stood behind two builds
+        ticket="$(HEAVY_QUEUE_AHEAD_S="${HEAVY_QUEUE_AHEAD_S:-$([ "${3:-}" != recreate ] || echo 7200)}" \
+                  heavy_queue_join "${dir}" "${self}" "${label}")" || ticket=""
         # no place can be kept here (a directory it cannot write): out of the line, waiting as before there was one —
         # never deferring to every ticket, those that came after it too
         [ -n "${ticket}" ] || { queue=0; inline=0; }
@@ -1953,6 +2064,23 @@ heavy_admit() {
   printf '%s | pid %s on %s | since %s\n' "${label}" "${BASHPID:-$$}" "$(hostname 2>/dev/null)" "$(date -u '+%F %T UTC')" > "${dir}/heavy.holder" 2>/dev/null || true
   # DGO_HEAVY_PID: the process that ADMITTED — the only one whose heavy_release may unlock (below)
   export DGO_HEAVY_HELD=1 DGO_HEAVY_FD="${fd}" DGO_HEAVY_PID="${BASHPID:-$$}"
+  heavy_full_speed "${BASHPID:-$$}"
+}
+
+# heavy_full_speed <pid> — who holds the one slot does not run behind the rest of its container: everybody waits for it.
+# The HP, 2026-12-30: a script started `nice dgo update security`; its compose, at nice 19 beside twenty sessions, got 7 s
+# of processor in 48 minutes, all of them with the slot held. (apps/claude-code/adapter/low.sh leaves such a command at
+# its place, but sees only the command it is handed, not what a script starts.) A nice is lowered by root alone, so the
+# engine does it, for this shell and what it starts from here. Outside a container, or refused: it runs as it was.
+# `|| true` on both: nothing found is a pipe that fails, and under dgo's `set -euo pipefail` it ended the run without a
+# word. dgo-follow.service runs at Nice=10 on the host itself, so every office's own update died here (DGO-4866).
+heavy_full_speed() {
+  local n id
+  n="$(ps -o ni= -p "$1" 2>/dev/null | tr -d ' ')" || true
+  case "${n}" in '' | 0 | *[!0-9]*) return 0 ;; esac
+  id="$(grep -oE '/containers/[0-9a-f]{64}/' /proc/self/mountinfo 2>/dev/null | head -1 | cut -d/ -f3)" || true
+  [ -n "${id}" ] || return 0
+  timeout 60 docker exec --privileged -u 0 "${id}" renice -n 0 -p "$1" >/dev/null 2>&1 </dev/null || true
 }
 
 # ── A FOLLOW CYCLE GOES FIRST (DGO-1887) ────────────────────────────────────────────────────────────
@@ -2243,6 +2371,14 @@ disk_floor_gb() {
   echo "${floor}"
 }
 
+# wsl_danger_gb — the free GiB on the Windows drive under which no heavy job starts, whoever asks: DGO_DISK_WSL_DANGER_GB
+# from the environment or .env, else 8. Below the ordinary floor (disk_floor_gb), which only warns there (DGO-4814).
+wsl_danger_gb() {
+  local d="${DGO_DISK_WSL_DANGER_GB:-$(read_env_value DGO_DISK_WSL_DANGER_GB)}"
+  case "${d}" in ''|*[!0-9]*) d=8 ;; esac
+  echo "${d}"
+}
+
 # disk_prune <label> — every enabled app's hooks/make-room, for a heavy job still under its floor once disk_reclaim gave
 # back what it could: the declared cleanup goes before anything waits, warns or is refused, and no session waits for
 # room or asks for it (DGO-3625, msg 5676). What an app gives back is its own knowledge (G31): today the machine app's
@@ -2299,7 +2435,7 @@ disk_prune() {
 # Under WSL the Windows drive that holds the distro's disk (wsl_volume) is held to the same floor — see below.
 disk_admit() {
   [ "${DGO_DISK_ADMITTED:-}" = 1 ] && return 0
-  local label="${1:-heavy job}" floor free vol dg given=0 pruned=0 was
+  local label="${1:-heavy job}" floor free vol dg given=0 pruned=0 was danger
   floor="$(disk_floor_gb)"
   [ "${floor}" -gt 0 ] || return 0
   free="$(disk_free_gb)"
@@ -2350,8 +2486,28 @@ disk_admit() {
       say "${cy}'${label}' starts while $(wsl_volume_said "${vol}" "${floor}"). What frees it: $(wsl_volume_frees "${vol}") — a take of the follow is refused there (DGO-2318).${c0}" >&2
     fi
   fi
+  # …and for EVERY caller, the danger floor (DGO-4814): at zero on that drive Windows takes the distro's disk away from
+  # the running VM, and the whole office is gone until the computer restarts (the HP, 2026-12-30 10:46, 19 minutes).
+  # Its own step, after both blocks: where /mnt/c is mounted disk_free_gb already read that drive, and the one above is
+  # passed over. Going back on purpose is let through, as the follow's own rollback is: it leaves a broken version.
+  vol="$(wsl_volume)"; dg="$(wsl_volume_gib "${vol}")"; danger="$(wsl_danger_gb)"
+  if [ -n "${dg}" ] && [ "${dg}" -lt "${danger}" ] && [ "${DGO_ALLOW_ROLLBACK:-}" != 1 ]; then
+    if [ "${given}" = 0 ]; then disk_reclaim --cache; vol="$(wsl_volume)"; dg="$(wsl_volume_gib "${vol}")"; fi
+    if [ -n "${dg}" ] && [ "${dg}" -lt "${danger}" ]; then
+      say "${cr}'${label}' is not started: only ${dg} GiB free on ${vol%% *}:, under the danger floor of ${danger} GiB (DGO_DISK_WSL_DANGER_GB) — at zero Windows takes this distro's disk away and the whole office stops (DGO-4814). What frees it: $(wsl_volume_frees "${vol}"). Room just made may take 5 minutes to be read. To run it anyway: DGO_DISK_MIN_GB=0 ./$(cli_name) …${c0}" >&2
+      return 1
+    fi
+  fi
   export DGO_DISK_ADMITTED=1
   return 0
+}
+
+# run_refused <dgo run's arguments> — a run refused for the disk still lights an office that is only OFF: that builds
+# nothing, and after a restart a full drive must not be what keeps the office down (DGO-4814). As in the run itself
+# (office_relight, DGO-4533): not on a targeted run, not going back.
+run_refused() {
+  [ $# -eq 0 ] && [ "${DGO_ALLOW_ROLLBACK:-}" != 1 ] || return 0
+  office_relight || true
 }
 
 # office_branch_value <KEY> — a key of the office's branch rule as its guard reads it (scripts/claude-hooks/office-branch.py):
@@ -3878,6 +4034,53 @@ EOF
   return "$rc"
 }
 
+# ready_images — a first `dgo run` fetches the images this very commit was published with, instead of building them
+# (DGO-3804; scripts/ready-images.py says which). 0: they are here and the rest was built, so the run's `up` builds only
+# what is still missing; 1: nothing was fetched, and the run builds as it always did. Only for an office with no container and no data yet — a
+# live one builds in its own order (build_in_turn) — and only an image this machine does not have is fetched; one that
+# does not come (not published yet, no way to the registry, another processor) is built with the rest.
+ready_images() {
+  local cfg names have_not="" n plan pulls build="" src tag users arch dir i=0 got=0 t0 held=0
+  [ -z "${DGO_BUILD_HERE:-}" ] || return 1
+  office_holds_data || held=$?
+  [ "${held}" = 1 ] || return 1
+  t0="$(date +%s)"; cfg="$(mktemp)" || return 1
+  if ! dcx config --format json > "${cfg}" 2>/dev/null; then rm -f "${cfg}"; return 1; fi
+  names="$(python3 -c 'import json,sys
+for v in (json.load(open(sys.argv[1])).get("services") or {}).values():
+    if isinstance(v, dict) and v.get("build") and v.get("image"): print(v["image"])' "$(npath "${cfg}")" 2>/dev/null | tr -d '\r' | sort -u)" || names=""
+  for n in ${names}; do docker image inspect "${n}" >/dev/null 2>&1 || have_not="${have_not} ${n}"; done
+  plan="$([ -z "${have_not}" ] || ROOT="$(npath "${REPO_ROOT}")" HAVE_NOT="${have_not}" python3 "$(npath "${REPO_ROOT}/scripts/ready-images.py")" < "${cfg}" 2>/dev/null | tr -d '\r')" || plan=""
+  rm -f "${cfg}"
+  pulls="$(sed -n 's/^PULL //p' <<< "${plan}")"
+  [ -n "${pulls}" ] || return 1
+  build="$(sed -n 's/^BUILD *//p' <<< "${plan}")"
+  arch="$(docker version --format '{{.Server.Arch}}' 2>/dev/null)" || return 1
+  dir="$(mktemp -d)" || return 1
+  say "fetching this version's ready images ($(wc -l <<< "${pulls}" | tr -d ' ')); what was not published is built here"
+  while read -r src tag users; do
+    i=$((i + 1))
+    ( docker pull -q "${src}" >/dev/null 2>&1 \
+        && [ "$(docker image inspect --format '{{.Architecture}}' "${src}" 2>/dev/null)" = "${arch}" ] \
+        && docker tag "${src}" "${tag}" >/dev/null 2>&1 && : > "${dir}/${i}" ) &
+  done <<< "${pulls}"
+  wait
+  i=0
+  while read -r src tag users; do
+    i=$((i + 1))
+    if [ -e "${dir}/${i}" ]; then got=$((got + 1)); else build="${build} ${users}"; fi
+  done <<< "${pulls}"
+  rm -rf "${dir}"
+  if [ "${got}" = 0 ]; then say "  none is published for this version: building them here"; return 1; fi
+  # one at a time where the machine has no room for a bake (DGO-4086). One that fails is `up`'s to build again, alone:
+  # going back to a full `--build` would build again every image that was just fetched
+  if [ -n "$(build_turn_why)" ]; then
+    for n in ${build}; do dcx build "${n}" || say "  ${n} did not build — the bring-up tries it once more"; done
+  # shellcheck disable=SC2086 — service names
+  elif [ -n "${build// /}" ] && ! dcx build ${build}; then say "  what was not published did not build — the bring-up tries it once more"; fi
+  say "  ${got} fetched: $(( $(date +%s) - t0 ))s"
+}
+
 # ── ONE IMAGE AT A TIME, ON A MACHINE WITHOUT THE ROOM FOR ALL OF THEM (DGO-4086) ───────────────────
 # `up --build` hands every image to ONE parallel bake. A version that changes every app is then ~30 builds at once: on
 # 2026-12-23 EXW (2 cores, 8 GB, three client sites beside the office) went to load 497, the kernel killed what it could
@@ -3901,8 +4104,9 @@ build_turn_why() {
 
 # build_turn_specs [service…] → per image `up --build` would build, tab-separated: a service, the image's name, the sum
 # of its build definition (with a «+» when it takes args), and what it is built from (context, Dockerfile, second
-# contexts). Every service with a `build:`, or the named ones and what they depend on; one line for services that build
-# one image from one definition.
+# contexts). Every service with a `build:`, or the named ones and what they depend on (BUILD_TURN_NAMED=1: the named
+# alone, for a caller that pulled the others — follow.sh images_build); one line for services that build one image from
+# one definition.
 build_turn_specs() {
   _dcx_run config --format json 2>/dev/null | python3 -c '
 import hashlib, json, os, sys
@@ -3911,7 +4115,8 @@ want, todo = set(), sys.argv[1:] or list(svcs)
 while todo:
     s = todo.pop()
     if s in want or s not in svcs: continue
-    want.add(s); todo += list(svcs[s].get("depends_on") or {})
+    want.add(s)
+    if os.environ.get("BUILD_TURN_NAMED") != "1": todo += list(svcs[s].get("depends_on") or {})
 seen = set()
 for s in sorted(want):
     b = svcs[s].get("build")
@@ -3931,22 +4136,30 @@ for s in sorted(want):
 # engine's own (DGO_BUILD_ROOM_GB, 4), and under WSL the Windows drive that disk is a file on, which the engine cannot see
 # fill (the HP, 2026-12-23: 808 GB free inside while C: went from 20 to 9). More is asked of the drive
 # (DGO_BUILD_ROOM_HOST_GB, 8): from a container its reading is minutes old, and Windows itself stops on a full C:.
-build_turn_short() {
+build_turn_short() {   # [--engine: the engine's own disk alone]
   local need="${DGO_BUILD_ROOM_GB:-4}" host="${DGO_BUILD_ROOM_HOST_GB:-8}" free vol
   free="$(disk_free_gb --engine)"
   if [ -n "${free}" ] && [ "${free}" -lt "${need}" ]; then echo "${free} GiB free, ${need} wanted"; return 0; fi
+  [ "${1:-}" != --engine ] || return 0
   vol="$(wsl_volume)"; free="$(wsl_volume_gib "${vol}")"
   if [ -n "${free}" ] && [ "${free}" -lt "${host}" ]; then
     echo "${vol%% *}: has ${free} GiB free, ${host} wanted — the Windows drive that holds this distro's disk"
   fi
 }
 
-# build_turn_low → 0 while one of them is short, even after the build cache went back (`short`, the caller's, says which).
+# build_turn_low → 0 while one of them is short, even after the build cache went back (the caller's `short` says which;
+# its `emptied`: all of the cache went, in this run).
 # What goes back to a Windows drive may be read only minutes later: it is still short then, and the run stops, the safe way.
 build_turn_low() {
   short="$(build_turn_short)"; [ -n "${short}" ] || return 1
   DGO_BUILD_CACHE_GB=2 disk_reclaim --cache
-  short="$(build_turn_short)"; [ -n "${short}" ]
+  short="$(build_turn_short)"; [ -n "${short}" ] || return 1
+  # still short on the engine's own disk: all of the cache, once in a run. Slower builds after it, and room for them: at
+  # EXW (2026-12-29) the way back ended only once 4.47 GB of it had gone by hand (DGO-4655). Not for a Windows drive,
+  # which gets nothing back from it in time; not before every image, or a way back with no room would build each one cold
+  [ -z "${emptied}" ] && [ -n "$(build_turn_short --engine)" ] || return 0
+  emptied=1; docker builder prune -af >/dev/null 2>&1 </dev/null || true
+  short="$(build_turn_short)"; [ -n "${short}" ] || { say "the whole build cache went back: there is room for the next image"; return 1; }
 }
 
 # build_turn_keep <service> <image> <sum> <paths, tab-separated> → 0: the name is on an image that was built from exactly
@@ -3960,6 +4173,7 @@ build_turn_keep() {
   [ -n "${made}" ] || return 1
   was="$(docker image inspect -f '{{.Id}}' "$2" 2>/dev/null)" || was=""
   [ "${made}" != "${was}" ] || return 0
+  [ -z "${was}" ] || [ "${DGO_ALLOW_ROLLBACK:-}" = 1 ] || build_turn_hold "${was}" "$2"
   docker tag "${made}" "$2" >/dev/null 2>&1 || return 1
   [ -z "${was}" ] || back="${back}$2 ${was}"$'\n'
 }
@@ -3978,7 +4192,7 @@ build_turn_clean() {
 # up. A ROLLBACK (DGO_ALLOW_ROLLBACK) takes every proven image FIRST: the earlier ones are dangling by then, and giving
 # room back deletes them. It never stops for room, as disk_admit: going back is how the office stays what it was.
 build_in_turn() {
-  local why="$1" specs s img sum paths was clean out st rc=0 n=0 kept=0 total t0 h0 t1 left="" back="" short="" back_to="${DGO_ALLOW_ROLLBACK:-}"
+  local why="$1" specs s img sum paths was clean out st rc=0 n=0 kept=0 total t0 h0 t1 left="" back="" short="" held="" emptied="" back_to="${DGO_ALLOW_ROLLBACK:-}"
   local -a named=() imgs=() proof=(); shift
   while [ $# -gt 0 ]; do          # the services among the words, read as image_refresh reads them
     case "$1" in
@@ -4013,6 +4227,7 @@ build_in_turn() {
       build_turn_stop; return 28
     fi
     was="$(docker image inspect -f '{{.Id}}' "${img}" 2>/dev/null)" || was=""
+    [ -z "${was}" ] || [ "${back_to}" = 1 ] || build_turn_hold "${was}" "${img}"
     clean=""; ! build_turn_clean "${h0}" "${paths}" || clean=1
     t1="$(date +%s)"
     _dcx_run build "${s}" </dev/null 2>&1 | tee "${out}"; st="${PIPESTATUS[0]}"
@@ -4036,14 +4251,42 @@ build_in_turn() {
   [ "${#imgs[@]}" = 0 ] || images_record "${t0}" "${h0}" "${proof[@]}" "${imgs[@]}"
   return "${rc}"
 }
-build_turn_stop() {   # build_in_turn's own ending (it reads its s, n, total, out, short and back): the names go back, and it is said
-  local name id lost=""
+build_turn_stop() {   # build_in_turn's own ending (it reads its s, n, total, out, short, back and held): the names go back, and it is said
+  local name id lost="" ref
   [ "${out}" = /dev/null ] || rm -f "${out}"
   while read -r name id; do
     [ -z "${name}" ] || docker tag "${id}" "${name}" >/dev/null 2>&1 || lost="${lost} ${name}"
   done <<<"${back}"
   bad "no room to build ${s} (image ${n} of ${total}): ${short:-the build itself said the disk was full}. The office was NOT brought up on the new images: free space (\`./$(cli_name) machine storage\`), then run it again"
   [ -z "${lost}" ] || bad "these names stay on the image built now, their earlier one is gone:${lost}"
+  # each name is back on its image, so this run's own second names are not needed; one an earlier run left may be the
+  # only name of what a container runs on, and stays
+  [ -n "${lost}" ] || for ref in ${held}; do docker rmi "${ref}" >/dev/null 2>&1 </dev/null || true; done
+}
+
+# THE IMAGE A BUILD REPLACES KEEPS A NAME OF ITS OWN until the office is judged on the new one (DGO-4655). Docker 29's
+# containerd store deletes an image once its last name moves, even while a container runs on it: at EXW (29.1.3,
+# 2026-12-29) a take that ran out of room could give no name back, and its rollback had to build the office again. The
+# tag is one the declared cleanup keeps (machine/prune.py TURN_TAG), and carries the office's project, for two offices
+# on one engine share their images' names. While a take is open (follow.sh writes TAKING before its merge) a held name
+# neither moves nor goes, whoever runs: a take's later stage, or a session's `dgo run` beside it. Outside one it moves on
+# to what this build replaces, except while a container still has the held image: that is what runs here now.
+build_turn_tag() { printf 'rollback-turn-%s' "$(office_project)"; }
+build_turn_open() { grep -q '^TAKING=.' "${REPO_ROOT}/data/follow/state" 2>/dev/null; }
+build_turn_hold() {   # <image id> <its name>; adds the name it gives to build_in_turn's `held`
+  local base="${2##*/}" name; name="${2%"${base}"}${base%%:*}:$(build_turn_tag)"
+  if docker image inspect -f '{{.Id}}' "${name}" >/dev/null 2>&1; then
+    build_turn_open && return 0
+    [ -z "$(docker ps -aq --filter "ancestor=${name}" 2>/dev/null)" ] || return 0   # -a: an app asleep on demand too
+  fi
+  if docker tag "$1" "${name}" >/dev/null 2>&1; then held="${held:-} ${name}"
+  else say "${cy}the image ${2} is on now could not be kept for a way back${c0}"; fi
+}
+build_turn_drop() {   # the names of build_turn_hold go; an image nothing else names goes with its own
+  local ref tag; tag="$(build_turn_tag)"
+  while read -r ref; do
+    case "${ref}" in *":${tag}") docker rmi "${ref}" >/dev/null 2>&1 </dev/null || true ;; esac
+  done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' 2>/dev/null)
 }
 
 # stale_images — the RUNNING containers whose image is OLDER than the files it was built from, one

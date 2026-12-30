@@ -60,8 +60,8 @@ jobs:
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "portable", "ssd"]') || 'ubuntu-24.04' }}
     # the four modules' tests twice (this lane's step, then build-binaries.sh's: 10–20 minutes each for packaging/dgo, whose
     # own limit is scripts/ci/go-test-limit's), 45 for the builds (eight targets of dgo, 4.5–5 minutes each cold since it
-    # carries wireguard-go and gVisor), up to 45 that apps/ci-runner/prejob.sh may hold it — and never more than the 150
-    # its slot is held for (HEAVY_HOLD_MAX_S there)
+    # carries wireguard-go and gVisor), up to 45 that apps/ci-runner/prejob.sh may hold it — and never more than
+    # its slot is held for (HEAVY_HOLD_MAX_S there: 160)
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

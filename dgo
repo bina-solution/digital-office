@@ -977,7 +977,7 @@ case "${cmd}" in
     # one heavy job at a time on this engine (heavy_admit, scripts/lib.sh) — a run builds and starts
     heavy_admit "dgo run $*"
     # …and never on a nearly full disk, refused here before anything has moved (disk_admit, DGO-1393)
-    disk_admit "dgo run $*" || exit 1
+    disk_admit "dgo run $*" || { run_refused "$@"; exit 1; }
     # A host whose kernel STACKS the container's AppArmor profile (Ubuntu 26.04 / 7.0.0-42+) denies
     # signals between a container's own processes, and every postgres-backed app then hangs with no
     # error that says why (DGO-1604: gosu spins at 80% CPU, autovacuum cancelled, `docker stop` is a
@@ -1042,6 +1042,10 @@ case "${cmd}" in
         || die "no .env, and the engine did not say whether this checkout's office ($(office_project)) already has data — nothing is generated until it can (a lost .env must never get new secrets over old volumes)."
       [ "${_held}" != 0 ] \
         || die "no .env, but this checkout's office ($(office_project)) already has containers, volumes or stores in data/ — its .env is missing, not new. Restore it (a backup's .env, or the office's vault); a new one would not open the data that is there."
+      # the state before the .env: ci-env.sh reads the state, and writes the product's default where there is none
+      if ! ccr_have_proxy_ca && start_from_core; then
+        say "a new DGO starts from its core; the setup link offers the rest, already ticked"
+      fi
       if [ -n "${DGO_IN_GUEST:-${BBOX_IN_GUEST:-}}" ]; then
         say "no .env — generating a local one for the macOS engine (scripts/ci-env.sh, DEPLOYMENT_NAME=local, edge on :8080)…"
         ( cd "${REPO_ROOT}" && CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080 bash scripts/ci-env.sh ) >/dev/null 2>&1 || say "${cy}ci-env.sh reported an issue${c0}"
@@ -1064,6 +1068,10 @@ case "${cmd}" in
     if office_unnamed; then
       die "BUSINESS_NAME is empty in .env — write your business's name there (one line; every address of the office derives from it), then run again. No domain? Move .env aside and run: a local office makes itself."
     fi
+    # an office with a domain starts from the core as a local one does (above)
+    if ! ccr_have_proxy_ca && start_from_core; then
+      say "a new DGO starts from its core; the setup link offers the rest, already ticked"
+    fi
     ensure_secrets
     # what root writes in the checkout stays the checkout owner's (git's shared mode + the office's git hooks,
     # DGO-1324); a no-op where root owns the checkout or nothing needs setting
@@ -1078,6 +1086,9 @@ $(printf '%s\n' "${held}" | sed 's/^/    /')
   Bring that project down where it was started, or remove just these containers (their volumes are kept):
     docker rm -f $(printf '%s\n' "${held}" | awk '{print $1}' | tr '\n' ' ')
   then run this again."
+    # A new DGO fetches what this version was published with instead of building it (DGO-3804): before the data's folders,
+    # which are seeded from the images, and before the hooks, whose sign-in builds its image when it is not here
+    if [ $# -eq 0 ] && [ -z "${DGO_PREBUILT:-}" ] && ! ccr_have_proxy_ca && ready_images; then export DGO_PREBUILT=1; fi
     # Every app's state in the DGO folder's data/<app>/ (DGO-2019), before any hook or `up` touches it: a store whose
     # compose now binds its folder moves there from its old volume — what uses the volume stopped, the volume copied
     # and compared file by file, the volume itself left as it was — or runs on from its volume where this office
@@ -1226,6 +1237,10 @@ $(printf '%s\n' "${held}" | sed 's/^/    /')
     # turns unhealthy, and "within 3600s" printed one minute in sent the reader to the wrong cause (DGO-1040).
     _wt0="$(date +%s)"; _urc=0
     dc up -d ${_bf} --wait --wait-timeout "${_wt}" "$@" || _urc=$?
+    # A port that something else on this machine holds: named, and tried again before the run gives up (DGO-4831). With
+    # the same --build: a build that failed beside it must fail again, not come up on the image of before.
+    _prc=0; up_past_taken_ports "${_urc}" ${_bf} --wait --wait-timeout "${_wt}" "$@" || _prc=$?
+    _urc="${_prc}"
     # 75: a service this run named belongs to an app at work, and the bring-up held it (lib.sh compose_when_idle_up,
     # DGO-2129): everything else came up, and the held line above says what waits and why. Not a failed bring-up.
     if [ "${_urc}" -eq 75 ]; then
@@ -1234,6 +1249,9 @@ $(printf '%s\n' "${held}" | sed 's/^/    /')
     elif [ "${_urc}" -ne 0 ]; then
       _ws="$(( $(date +%s) - _wt0 ))"
       say "${cy}not all services healthy after ${_ws}s (builds and the wait; the wait allows ${_wt}s) — a build failed, a service turned unhealthy, or the time ran out: the lines above say which — check 'dgo status' / 'dgo logs'${c0}"
+      while IFS= read -r _pt; do
+        [ -z "${_pt}" ] || run_problem fatal "${_pt} — free that port, then: dgo run"
+      done <<<"$(ports_taken_lines)"
       run_problem fatal "not all services healthy after ${_ws}s (builds and the wait; the wait allows ${_wt}s), or a build in that \`up\` failed (above)"
     fi
     # Safety net: --wait can return (timeout) with services still 'Created' that were waiting on a
@@ -1314,6 +1332,9 @@ $(printf '%s\n' "${held}" | sed 's/^/    /')
     [ $# -gt 0 ] || bash "$(npath "${SCRIPTS}/follow.sh")" install \
       || run_problem soft "the follow timer could not be installed (above)"
     run_verdict
+    # the whole office is up with nothing fatal: the images it replaced need no name any more (lib.sh build_turn_hold).
+    # Never inside a take: follow judges the office after this, and drops them itself
+    [ $# -gt 0 ] || [ -n "${DGO_RUN_FATAL:-}" ] || build_turn_open || build_turn_drop
     # The desktop app, once the office is up (run_verdict ends a «NOT up» run before this): which version is installed
     # and which is out for this DGO; a person at this terminal gets it installed through the system's own installer
     # and its window opened (DGO-3546, msg 5267). A Linux desktop only — on Windows dgo.cmd does it on Windows' side,

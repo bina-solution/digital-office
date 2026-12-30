@@ -25,6 +25,7 @@
     { "capability": "telegram", "strength": "wants", "after": false, "dependency": "weak" },
     { "capability": "office-agent", "strength": "requires", "after": false },
     { "capability": "claude-agent", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "office-cli", "strength": "wants", "after": false, "dependency": "weak" },
     { "capability": "notify", "strength": "wants", "after": false, "dependency": "weak" },
     { "capability": "kv", "strength": "requires", "after": false },
     { "capability": "security", "strength": "wants", "after": false, "dependency": "weak" },
@@ -69,7 +70,7 @@
   ],
   "data": { "volumes": [], "paths": ["data/azaria-group/state"], "writers": ["azaria-group", "azaria-group-relay"],
             "on_uninstall": "keep" },
-  "resources": { "cpus": "0.3", "memory": "160M" },
+  "resources": { "cpus": "0.3", "memory": "224M" },
   "health": { "structural": "auto", "probe": { "http": "http://azaria-group:8080/healthz", "interval": "30s" } },
   "agent": { "context": "AGENT.md", "order": 28 }
 }

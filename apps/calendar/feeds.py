@@ -97,6 +97,14 @@ class Feeds:
                             "base": base.rstrip("/")})
         return out
 
+    def tile(self, app: str) -> str:
+        """The app's tile here — beside this one, or on the business's own other computers — or "" when there is none."""
+        if any(a.get("id") == app and not a.get("linked") for a in _json(self.registry / "agent-context.json").get("apps") or []):
+            return app
+        herd = self.herd()
+        return next((str(r["id"]) for r in map(_json, sorted(self.registry.glob(f"remote.*.{app}.json")))
+                     if r.get("id") and str((r.get("remote") or {}).get("office") or "").lower() in herd), "")
+
     @staticmethod
     def _ask(base: str) -> dict | None:
         """The app's calendar; None when it has none. Raises OSError when it does not say: Away when nothing answers

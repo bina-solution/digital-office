@@ -130,5 +130,15 @@ check(app.openedWork(r1) && !app.openedWork(r2), "closing one row leaves the row
   check(html.includes("ui/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") && b.steps[0].out === "done", "a step's picture is drawn under its row, folded too, and its marker is not in its words", [b.steps[0].out, html]);
 }
 
+// a turn that ended with nothing written says so (DGO-3360, r06): it stood there like one that was answered
+{
+  const at = "2026-12-28T10:00:00.000Z", start = { type: "turn.start", seq: 1, at }, asked = { type: "user", seq: 2, at, text: "?", source: "user" }, end = { type: "turn.end", seq: 9, at, reason: { kind: "stop" } };
+  const says = (...mid) => app.toBlocks([start, ...mid, end]).filter((x) => x.k === "warn").map((x) => x.text);
+  check(says(asked).length === 1 && says(asked, { type: "assistant", seq: 3, at, text: "  \n" }).length === 1, "no answer, and one of spaces only, are said", says(asked));
+  check(!says(asked, { type: "assistant", seq: 3, at, text: "כן" }).length && !says(asked, { type: "given", seq: 3, at, files: [{ path: "a" }] }).length, "an answer, or files handed over, are an answer");
+  check(!says({ type: "user", seq: 2, at, text: "tick", source: "schedule" }).length && !says().length, "a turn no person asked for owes nobody an answer");
+  check(app.toBlocks([start, asked, { ...end, reason: { kind: "aborted", reason: { kind: "user" } } }]).filter((x) => x.k === "warn").length === 1, "a stopped turn says only that it was stopped");
+}
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
 console.log("all passed");

@@ -22,6 +22,8 @@
  * mapping is pure — the clock, the ledger and the network live in index.js and ledger.js.
  */
 
+import { L } from './lang.js'
+
 /** Longest label we keep `meta.text`/excerpts out of: the lane's labels are read, not parsed. */
 const EXCERPT = 60
 const LABEL_MAX = 120
@@ -63,7 +65,7 @@ export function sessionInfo(session) {
     preset: header.agentPreset ?? '',
     /** The row this session's spans are drawn on. Stable for the session's whole life: a title
      *  that arrives mid-flight must not move every earlier span to a second row. */
-    row: delegates ? `תת-סוכן ${short}` : `סשן ${short}`,
+    row: delegates ? L(`תת-סוכן ${short}`, `Sub-agent ${short}`) : L(`סשן ${short}`, `Session ${short}`),
   }
 }
 
@@ -85,25 +87,25 @@ const TURN_STATUS = {
  * oldest open bracket of this kind" (the honest reading of a marker whose payload carries no id).
  */
 const BRACKETS = {
-  'turn/start': { kind: 'turn', label: (d) => `סבב ${d.turn ?? '?'}`, key: (d) => d.turn },
+  'turn/start': { kind: 'turn', label: (d) => `${L('סבב', 'Turn')} ${d.turn ?? '?'}`, key: (d) => d.turn },
   'turn/end': { kind: 'turn', close: true, key: (d) => d.turn, status: (d) => TURN_STATUS[d.reason?.kind] || 'unknown', note: (d) => d.reason?.kind },
-  'step/start': { kind: 'step', label: (d) => `צעד ${d.turn ?? '?'}.${d.step ?? '?'}`, key: (d) => `${d.turn}.${d.step}` },
+  'step/start': { kind: 'step', label: (d) => `${L('צעד', 'Step')} ${d.turn ?? '?'}.${d.step ?? '?'}`, key: (d) => `${d.turn}.${d.step}` },
   'step/end': { kind: 'step', close: true, key: (d) => `${d.turn}.${d.step}`, status: () => 'success' },
-  'tool/call': { kind: 'tool', label: (d) => `${d.name ?? 'כלי'} · ${argsSummary(d.arguments)}`, key: (d) => d.callId, meta: (d) => ({ tool: d.name, args: clamp(d.arguments, 200) }) },
+  'tool/call': { kind: 'tool', label: (d) => `${d.name ?? L('כלי', 'Tool')} · ${argsSummary(d.arguments)}`, key: (d) => d.callId, meta: (d) => ({ tool: d.name, args: clamp(d.arguments, 200) }) },
   'tool/result': { kind: 'tool', close: true, key: (d) => d.callId, status: (d) => (d.message?.content?.[0]?.isError === true ? 'error' : 'success'), meta: (d) => ({ error: d.error?.name, reason: clamp(d.error?.reason, 120) }) },
-  'command/run': { kind: 'cmd', label: (d) => `פקודה /${d.name ?? '?'}`, key: (d) => d.commandId, meta: (d) => ({ args: clamp(d.args, 120), source: d.source?.kind ?? d.source }) },
+  'command/run': { kind: 'cmd', label: (d) => `${L('פקודה', 'Command')} /${d.name ?? '?'}`, key: (d) => d.commandId, meta: (d) => ({ args: clamp(d.args, 120), source: d.source?.kind ?? d.source }) },
   'command/done': { kind: 'cmd', close: true, key: (d) => d.commandId, status: (d) => (d.kind === 'error' ? 'error' : 'success'), meta: (d) => ({ text: clamp(d.text, 120) }) },
-  'compaction/start': { kind: 'compact', label: () => 'דחיסת הקשר', key: () => null },
+  'compaction/start': { kind: 'compact', label: () => L('דחיסת הקשר', 'Compacting context'), key: () => null },
   'compaction/end': { kind: 'compact', close: true, key: () => null, status: () => 'success' },
-  'approval/asked': { kind: 'approval', label: (d) => `ממתין לאישור · ${d.tool ?? d.toolName ?? d.request?.toolName ?? '?'}`, key: () => null, status: () => 'waiting', meta: (d) => ({ tool: d.tool ?? d.toolName }) },
+  'approval/asked': { kind: 'approval', label: (d) => `${L('ממתין לאישור', 'Waiting for approval')} · ${d.tool ?? d.toolName ?? d.request?.toolName ?? '?'}`, key: () => null, status: () => 'waiting', meta: (d) => ({ tool: d.tool ?? d.toolName }) },
   'approval/decided': { kind: 'approval', close: true, key: () => null, status: (d) => (d.decision === 'deny' || d.allowed === false ? 'canceled' : 'success'), meta: (d) => ({ decision: d.decision ?? d.allowed }) },
-  'llm/retry-started': { kind: 'retry', label: (d) => `ניסיון חוזר · ${d.provider ?? d.model ?? 'מודל'}`, key: () => null },
+  'llm/retry-started': { kind: 'retry', label: (d) => `${L('ניסיון חוזר', 'Retry')} · ${d.provider ?? d.model ?? L('מודל', 'model')}`, key: () => null },
   'llm/retry': { kind: 'retry', close: true, key: () => null, status: (d) => (d.error ? 'error' : 'success'), meta: (d) => ({ error: d.error?.name, attempt: num(d.attempt) }) },
-  'tool-workflow/run-start': { kind: 'wf', label: (d) => `תהליך · ${clamp(d.title ?? d.name ?? d.workflowId, 40)}`, key: (d) => d.runId ?? d.callId },
+  'tool-workflow/run-start': { kind: 'wf', label: (d) => `${L('תהליך', 'Workflow')} · ${clamp(d.title ?? d.name ?? d.workflowId, 40)}`, key: (d) => d.runId ?? d.callId },
   'tool-workflow/run-end': { kind: 'wf', close: true, key: (d) => d.runId ?? d.callId, status: (d) => (d.ok === false || d.error ? 'error' : 'success') },
-  'tool-workflow/agent-start': { kind: 'wfagent', label: (d) => `סוכן בתהליך · ${clamp(d.label ?? d.agentId, 40)}`, key: (d) => d.agentId ?? d.runId ?? d.callId },
+  'tool-workflow/agent-start': { kind: 'wfagent', label: (d) => `${L('סוכן בתהליך', 'Workflow agent')} · ${clamp(d.label ?? d.agentId, 40)}`, key: (d) => d.agentId ?? d.runId ?? d.callId },
   'tool-workflow/agent-end': { kind: 'wfagent', close: true, key: (d) => d.agentId ?? d.runId ?? d.callId, status: (d) => (d.ok === false || d.error ? 'error' : 'success') },
-  'tool/ptc-dispatch-start': { kind: 'ptc', label: (d) => `שיגור · ${clamp(d.name ?? d.tool, 40)}`, key: () => null },
+  'tool/ptc-dispatch-start': { kind: 'ptc', label: (d) => `${L('שיגור', 'Dispatch')} · ${clamp(d.name ?? d.tool, 40)}`, key: () => null },
   'tool/ptc-dispatch': { kind: 'ptc', close: true, key: () => null, status: (d) => (d.isError ? 'error' : 'success') },
 }
 
@@ -134,58 +136,58 @@ function argsSummary(raw) {
  * harness upgrade or a new plugin widens the timeline instead of silently narrowing it.
  */
 const INSTANTS = {
-  'user/message': (d) => ({ label: `קלט · ${textOf(d.content) || (d.source?.kind ?? 'הודעה')}`, meta: { source: d.source?.kind ?? d.source } }),
-  'system/message': (d) => ({ label: `הנחיות מערכת · ${textOf(d.message?.content, 40).length} תווים`, meta: { chars: textOf(d.message?.content, 40000).length } }),
-  'assistant/attempt': (d) => ({ label: `ניסיון מודל ללא תשובה${d.error?.name ? ` · ${d.error.name}` : ''}`, status: 'error', meta: { error: d.error?.name } }),
-  'request/header': (d) => ({ label: `בקשה · ${d.header?.config?.provider ?? '?'}/${d.header?.config?.model ?? '?'}`, meta: { reason: d.reason, model: d.header?.config?.model } }),
-  'request/context': (d) => ({ label: `הקשר בקשה · ${d.provider ?? '?'}/${d.model ?? '?'}`, meta: { context_window: num(d.contextWindow) } }),
-  'model/selection': (d) => ({ label: `בחירת מודל · ${d.model ?? d.selected ?? '?'}`, meta: { model: d.model ?? d.selected } }),
-  'compaction/summary': (d) => ({ label: `סיכום דחיסה · ${textOf(d.summary ?? d.text, 40)}` }),
-  'compaction/prune': (d) => ({ label: `גיזום הקשר${Number.isFinite(Number(d.removed)) ? ` · ${d.removed}` : ''}`, meta: { removed: num(d.removed) } }),
-  'goal/change': (d) => ({ label: `מטרה · ${clamp(d.goal?.objective ?? d.objective ?? d.phase ?? d.kind, 48)}`, meta: { op: d.op ?? d.kind, phase: d.goal?.phase ?? d.phase } }),
-  'plan/mode': (d) => ({ label: `מצב תכנון · ${d.mode ?? d.planMode ?? '?'}`, meta: { mode: d.mode ?? d.planMode } }),
-  'todo/write': (d) => ({ label: `רשימת משימות · ${Array.isArray(d.todos) ? d.todos.length : '?'}`, meta: { items: Array.isArray(d.todos) ? d.todos.length : undefined } }),
-  'session/title': (d) => ({ label: `כותרת · ${clamp(d.title ?? d.text ?? d.snapshot?.title, 48)}`, meta: { title: clamp(d.title ?? d.text ?? d.snapshot?.title, 120) } }),
+  'user/message': (d) => ({ label: `${L('קלט', 'Input')} · ${textOf(d.content) || (d.source?.kind ?? L('הודעה', 'message'))}`, meta: { source: d.source?.kind ?? d.source } }),
+  'system/message': (d) => ({ label: `${L('הנחיות מערכת', 'System instructions')} · ${textOf(d.message?.content, 40).length} ${L('תווים', 'chars')}`, meta: { chars: textOf(d.message?.content, 40000).length } }),
+  'assistant/attempt': (d) => ({ label: `${L('ניסיון מודל ללא תשובה', 'Model attempt, no answer')}${d.error?.name ? ` · ${d.error.name}` : ''}`, status: 'error', meta: { error: d.error?.name } }),
+  'request/header': (d) => ({ label: `${L('בקשה', 'Request')} · ${d.header?.config?.provider ?? '?'}/${d.header?.config?.model ?? '?'}`, meta: { reason: d.reason, model: d.header?.config?.model } }),
+  'request/context': (d) => ({ label: `${L('הקשר בקשה', 'Request context')} · ${d.provider ?? '?'}/${d.model ?? '?'}`, meta: { context_window: num(d.contextWindow) } }),
+  'model/selection': (d) => ({ label: `${L('בחירת מודל', 'Model selected')} · ${d.model ?? d.selected ?? '?'}`, meta: { model: d.model ?? d.selected } }),
+  'compaction/summary': (d) => ({ label: `${L('סיכום דחיסה', 'Compaction summary')} · ${textOf(d.summary ?? d.text, 40)}` }),
+  'compaction/prune': (d) => ({ label: `${L('גיזום הקשר', 'Context pruned')}${Number.isFinite(Number(d.removed)) ? ` · ${d.removed}` : ''}`, meta: { removed: num(d.removed) } }),
+  'goal/change': (d) => ({ label: `${L('מטרה', 'Goal')} · ${clamp(d.goal?.objective ?? d.objective ?? d.phase ?? d.kind, 48)}`, meta: { op: d.op ?? d.kind, phase: d.goal?.phase ?? d.phase } }),
+  'plan/mode': (d) => ({ label: `${L('מצב תכנון', 'Plan mode')} · ${d.mode ?? d.planMode ?? '?'}`, meta: { mode: d.mode ?? d.planMode } }),
+  'todo/write': (d) => ({ label: `${L('רשימת משימות', 'Task list')} · ${Array.isArray(d.todos) ? d.todos.length : '?'}`, meta: { items: Array.isArray(d.todos) ? d.todos.length : undefined } }),
+  'session/title': (d) => ({ label: `${L('כותרת', 'Title')} · ${clamp(d.title ?? d.text ?? d.snapshot?.title, 48)}`, meta: { title: clamp(d.title ?? d.text ?? d.snapshot?.title, 120) } }),
   'session/end-seed': null, // log plumbing: never work, always noise
-  'permission/preset': (d) => ({ label: `הרשאות · ${d.preset ?? d.mode ?? '?'}`, meta: { preset: d.preset ?? d.mode } }),
-  'sandbox/mode': (d) => ({ label: `ארגז חול · ${d.mode ?? '?'}`, meta: { mode: d.mode } }),
-  'agent-preset/selected': (d) => ({ label: `תצורת סוכן · ${d.agentPreset ?? d.preset ?? '?'}`, meta: { preset: d.agentPreset ?? d.preset } }),
+  'permission/preset': (d) => ({ label: `${L('הרשאות', 'Permissions')} · ${d.preset ?? d.mode ?? '?'}`, meta: { preset: d.preset ?? d.mode } }),
+  'sandbox/mode': (d) => ({ label: `${L('ארגז חול', 'Sandbox')} · ${d.mode ?? '?'}`, meta: { mode: d.mode } }),
+  'agent-preset/selected': (d) => ({ label: `${L('תצורת סוכן', 'Agent preset')} · ${d.agentPreset ?? d.preset ?? '?'}`, meta: { preset: d.agentPreset ?? d.preset } }),
   'agent/inbox/spliced': (d) => ({
-    label: `תור הסוכן · הוזנו ${Array.isArray(d.inserted) ? d.inserted.length : '?'}${d.removedCount ? ` · הוסרו ${d.removedCount}` : ''}`,
+    label: `${L('תור הסוכן · הוזנו', 'Agent queue · added')} ${Array.isArray(d.inserted) ? d.inserted.length : '?'}${d.removedCount ? ` · ${L('הוסרו', 'removed')} ${d.removedCount}` : ''}`,
     status: d.outcome === 'canceled' ? 'canceled' : 'success',
     meta: { target: d.target?.kind ?? d.target, inserted: Array.isArray(d.inserted) ? d.inserted.length : undefined, removed: num(d.removedCount) },
   }),
-  'deliverables/presented': (d) => ({ label: `תוצרים · ${Array.isArray(d.files) ? d.files.length : '?'}`, meta: { files: Array.isArray(d.files) ? d.files.length : undefined } }),
-  'image/offload': (d) => ({ label: 'העברת תמונה מההקשר', meta: { id: d.id } }),
-  'feedback/record': (d) => ({ label: `משוב · ${d.rating ?? d.kind ?? '?'}`, meta: { kind: d.kind } }),
-  'feedback/message-put': () => ({ label: 'משוב על הודעה' }),
-  'feedback/message-delete': () => ({ label: 'מחיקת משוב' }),
-  'schedule/change': (d) => ({ label: `תזמון · ${d.op ?? d.kind ?? '?'}`, meta: { op: d.op ?? d.kind } }),
-  'hook/invoked': (d) => ({ label: `וובהוק פנימי · ${clamp(d.name ?? d.event ?? d.kind, 32)}` }),
-  'hook/result': (d) => ({ label: `תוצאת וובהוק · ${clamp(d.name ?? d.event ?? d.kind, 32)}` }),
-  'team/member': (d) => ({ label: `חבר צוות · ${clamp(d.name ?? d.memberId ?? d.op, 32)}`, meta: { op: d.op } }),
-  'team/task': (d) => ({ label: `משימת צוות · ${clamp(d.subject ?? d.taskId ?? d.op, 32)}`, meta: { op: d.op } }),
-  'team/message/queued': (d) => ({ label: `הודעה לקבוצה · ${clamp(d.subject ?? d.to, 32)}` }),
-  'team/message/delivered': (d) => ({ label: `הודעה נמסרה · ${clamp(d.subject ?? d.to, 32)}` }),
+  'deliverables/presented': (d) => ({ label: `${L('תוצרים', 'Deliverables')} · ${Array.isArray(d.files) ? d.files.length : '?'}`, meta: { files: Array.isArray(d.files) ? d.files.length : undefined } }),
+  'image/offload': (d) => ({ label: L('העברת תמונה מההקשר', 'Image moved out of context'), meta: { id: d.id } }),
+  'feedback/record': (d) => ({ label: `${L('משוב', 'Feedback')} · ${d.rating ?? d.kind ?? '?'}`, meta: { kind: d.kind } }),
+  'feedback/message-put': () => ({ label: L('משוב על הודעה', 'Feedback on a message') }),
+  'feedback/message-delete': () => ({ label: L('מחיקת משוב', 'Feedback deleted') }),
+  'schedule/change': (d) => ({ label: `${L('תזמון', 'Schedule')} · ${d.op ?? d.kind ?? '?'}`, meta: { op: d.op ?? d.kind } }),
+  'hook/invoked': (d) => ({ label: `${L('וובהוק פנימי', 'Internal hook')} · ${clamp(d.name ?? d.event ?? d.kind, 32)}` }),
+  'hook/result': (d) => ({ label: `${L('תוצאת וובהוק', 'Hook result')} · ${clamp(d.name ?? d.event ?? d.kind, 32)}` }),
+  'team/member': (d) => ({ label: `${L('חבר צוות', 'Team member')} · ${clamp(d.name ?? d.memberId ?? d.op, 32)}`, meta: { op: d.op } }),
+  'team/task': (d) => ({ label: `${L('משימת צוות', 'Team task')} · ${clamp(d.subject ?? d.taskId ?? d.op, 32)}`, meta: { op: d.op } }),
+  'team/message/queued': (d) => ({ label: `${L('הודעה לקבוצה', 'Message to the team')} · ${clamp(d.subject ?? d.to, 32)}` }),
+  'team/message/delivered': (d) => ({ label: `${L('הודעה נמסרה', 'Message delivered')} · ${clamp(d.subject ?? d.to, 32)}` }),
   'subagent/catalog': (d) => ({
-    label: `קטלוג תת-סוכנים · ${d.op ?? (Array.isArray(d.entries) ? d.entries.length : Array.isArray(d.providers) ? d.providers.length : '?')}`,
+    label: `${L('קטלוג תת-סוכנים', 'Sub-agent catalog')} · ${d.op ?? (Array.isArray(d.entries) ? d.entries.length : Array.isArray(d.providers) ? d.providers.length : '?')}`,
     meta: { op: d.op },
   }),
   'approval/policy': (d) => ({
-    label: `מדיניות אישורים · ${typeof d.policy === 'string' ? d.policy : (d.policy?.kind ?? d.policy?.mode ?? '?')}${d.source ? ` (${d.source})` : ''}`,
+    label: `${L('מדיניות אישורים', 'Approval policy')} · ${typeof d.policy === 'string' ? d.policy : (d.policy?.kind ?? d.policy?.mode ?? '?')}${d.source ? ` (${d.source})` : ''}`,
     meta: { policy: typeof d.policy === 'string' ? d.policy : undefined, source: d.source },
   }),
-  'subagent/descriptor': (d) => ({ label: `תת-סוכן · ${clamp(d.descriptor?.label ?? d.label ?? d.op, 40)}`, meta: { op: d.op } }),
-  'subagent/model-selection-policy': () => ({ label: 'מדיניות מודל לתת-סוכנים' }),
-  'session/title-llm-request': (d) => ({ label: `בקשת כותרת · ${clamp(d.model, 32)}`, meta: { model: d.model } }),
-  'web/deepseek-search-llm-request': (d) => ({ label: `חיפוש רשת · ${clamp(d.query, 40)}`, meta: { query: clamp(d.query, 120) } }),
+  'subagent/descriptor': (d) => ({ label: `${L('תת-סוכן', 'Sub-agent')} · ${clamp(d.descriptor?.label ?? d.label ?? d.op, 40)}`, meta: { op: d.op } }),
+  'subagent/model-selection-policy': () => ({ label: L('מדיניות מודל לתת-סוכנים', 'Sub-agent model policy') }),
+  'session/title-llm-request': (d) => ({ label: `${L('בקשת כותרת', 'Title request')} · ${clamp(d.model, 32)}`, meta: { model: d.model } }),
+  'web/deepseek-search-llm-request': (d) => ({ label: `${L('חיפוש רשת', 'Web search')} · ${clamp(d.query, 40)}`, meta: { query: clamp(d.query, 120) } }),
   // Plumbing, named and excluded on purpose: the session-log delivery receipt fires once per log
   // upload and, measured on a live office (2026-09-30, five working sessions), it was 842 of ~2 800
   // spans in 40 minutes — tripling the density of the rows it shares with real work while saying
   // nothing about what the agent did. `BINA_TIMELINE_VERBOSE=1` draws it (and `session/end-seed`)
   // again; nothing else is ever filtered, and an event this build has never seen is always drawn.
   'session-log-deepseek/delivery-accepted': null,
-  'tool/ptc-dispatch-log': (d) => ({ label: `יומן שיגור · ${clamp(d.name ?? d.tool, 32)}` }),
+  'tool/ptc-dispatch-log': (d) => ({ label: `${L('יומן שיגור', 'Dispatch log')} · ${clamp(d.name ?? d.tool, 32)}` }),
 }
 
 // ── the projection ───────────────────────────────────────────────────────────────────────────
@@ -291,7 +293,7 @@ export function project(track, event, at = Date.now()) {
     const tokens = num(usage.totalTokens ?? usage.outputTokens ?? usage.inputTokens)
     if (bracketOpen) {
       rows.push(row(track, bracketOpen.id, {
-        label: `צעד ${d.turn}.${d.step}${tokens ? ` · ${tokens} טוקנים` : ''}${d.interrupted ? ' · נקטע' : ''}`,
+        label: `${L('צעד', 'Step')} ${d.turn}.${d.step}${tokens ? ` · ${tokens} ${L('טוקנים', 'tokens')}` : ''}${d.interrupted ? L(' · נקטע', ' · cut off') : ''}`,
         status: 'running',
         s: bracketOpen.s,
         e: null,
@@ -300,7 +302,7 @@ export function project(track, event, at = Date.now()) {
     }
     if (d.interrupted === true) {
       rows.push(row(track, `${track.info.id}:ev:${seq ?? t}:interrupted`, {
-        label: `תשובה נקטעה · סבב ${d.turn ?? '?'}`,
+        label: `${L('תשובה נקטעה · סבב', 'Answer cut off · turn')} ${d.turn ?? '?'}`,
         status: 'canceled',
         s: t,
         e: t,
@@ -333,7 +335,7 @@ export function project(track, event, at = Date.now()) {
     const prompt = textOf(d.content, 48)
     if (bracketOpen && prompt) {
       rows.push(row(track, bracketOpen.id, {
-        label: `סבב ${track.currentTurn} · ${prompt}`,
+        label: `${L('סבב', 'Turn')} ${track.currentTurn} · ${prompt}`,
         status: 'running',
         s: bracketOpen.s,
         e: null,
@@ -361,16 +363,16 @@ export function closeAll(track, at = Date.now(), status = 'canceled') {
 }
 
 const KIND_LABELS = {
-  turn: 'סבב',
-  step: 'צעד',
-  tool: 'כלי',
-  cmd: 'פקודה',
-  compact: 'דחיסת הקשר',
-  approval: 'אישור',
-  retry: 'ניסיון חוזר',
-  wf: 'תהליך',
-  wfagent: 'סוכן בתהליך',
-  ptc: 'שיגור',
+  turn: ['סבב', 'Turn'],
+  step: ['צעד', 'Step'],
+  tool: ['כלי', 'Tool'],
+  cmd: ['פקודה', 'Command'],
+  compact: ['דחיסת הקשר', 'Compacting context'],
+  approval: ['אישור', 'Approval'],
+  retry: ['ניסיון חוזר', 'Retry'],
+  wf: ['תהליך', 'Workflow'],
+  wfagent: ['סוכן בתהליך', 'Workflow agent'],
+  ptc: ['שיגור', 'Dispatch'],
 }
 
-const kindLabel = (kind) => KIND_LABELS[kind] || kind
+const kindLabel = (kind) => (KIND_LABELS[kind] ? L(...KIND_LABELS[kind]) : kind)

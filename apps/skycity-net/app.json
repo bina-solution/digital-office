@@ -1,0 +1,24 @@
+{
+  "id": "skycity-net",
+  "title": { "he": "רשת סקיי סיטי", "en": "Sky City network" },
+  "summary": {
+    "he": "הרחוב המשותף של סקיי סיטי: מי עומד בשדרות ענן, באיזה מספר, ומה רואים ממנו מבחוץ. לשכה אחת מחזיקה אותו בשביל כולן",
+    "en": "The street every Sky City shares: who stands on Cloud Boulevard, at which number, and what is seen of them from outside. One DGO holds it for all"
+  },
+  "layer": 3,
+  "kind": "service",
+  "version": "0.1.0",
+  "multi_instance": false,
+  "compose": "docker-compose.yml",
+  "capabilities": [],
+  "use": [],
+  "connections": [],
+  "routing": [
+    { "host": "skycity-net", "port": 8962, "auth": "none", "emit_labels": true }
+  ],
+  "cli": { "alias": "skycity-net", "fallback": "cli" },
+  "health": { "structural": "auto", "probe": { "http": "http://skycity-net:8962/healthz", "interval": "60s" } },
+  "resources": { "cpus": "0.2", "memory": "64M" },
+  "data": { "volumes": [], "paths": ["data/skycity-net/store"], "on_uninstall": "keep", "note": "data/skycity-net/store/net.json holds every account of the network: its name, its number, the hash of its key. It cannot be made again." },
+  "agent": { "context": "AGENT.md", "order": 43 }
+}

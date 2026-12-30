@@ -26,6 +26,9 @@ APP_MANAGEMENT = (os.environ.get("APP_MANAGEMENT_URL")
                   or "http://app-management:8080").rstrip("/")
 DRIVE = (os.environ.get("DRIVE_URL") or "http://drive:8975").rstrip("/")
 PLANE = (os.environ.get("PLANE_API_URL") or "http://project-pln:80").rstrip("/")
+#: Plane on a linked office (http://<alias>.<office>:<port>): the link's door signs the call in, so no key is asked for
+#: or sent — the rule apps/meet/hooks/prepare keeps for its recordings. This office's own Plane has no dot in its name.
+PLANE_LINKED = PLANE.startswith("http://") and "." in (urllib.parse.urlsplit(PLANE).hostname or "")
 WORKSPACE = os.environ.get("PLANE_WORKSPACE") or "bina"
 CONNECTIONS = (os.environ.get("CONNECTIONS_URL") or "http://connections:8990").rstrip("/")
 # the DGO's web search (apps/web-search, SearXNG, DGO-4351): every engine gets 3 s there and a whole search 6 s
@@ -316,7 +319,8 @@ def plane_token() -> str:
 
 
 def _plane(method: str, path: str, body=None, token: str = ""):
-    headers = {"X-API-Key": token or plane_token()}
+    key = token or ("" if PLANE_LINKED else plane_token())
+    headers = {"X-API-Key": key} if key else {}
     return _request(method, f"{PLANE}/api/v1/workspaces/{WORKSPACE}{path}", body, headers,
                     timeout=max(TIMEOUT, 60))
 

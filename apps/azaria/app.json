@@ -30,7 +30,8 @@
       "token_readers": [
         "azaria-group",
         "calendar",
-        "design"
+        "design",
+        "skycity"
       ]
     }
   ],
@@ -116,6 +117,7 @@
       }
     }
   },
+  "agent_api_port": 3081,
   "compose": "docker-compose.yml",
   "cli": {
     "alias": "bina"

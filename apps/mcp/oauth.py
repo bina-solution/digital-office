@@ -24,14 +24,58 @@ import os
 import re
 import urllib.parse
 
+import kept_language
+
 SCOPE = "office"
 ALLOWED_GRANTS = ["authorization_code", "refresh_token"]
+
+
+def L(he: str, en: str) -> str:
+    """What a person reads from this server, in the DGO's declared language, asked at every page: a switch of the
+    language needs no restart (DGO-3868; the screen has the same `L` from bina-lang.js)."""
+    return en if kept_language.declared() == "en" else he
+
+
+def page_head() -> str:
+    """The opening of a page this server writes itself: its language and direction."""
+    return '<!doctype html><html lang="' + L('he" dir="rtl', 'en" dir="ltr') + '"><head><meta charset="utf-8">'
 
 
 def base_of(scheme: str, host: str) -> str:
     """The origin this request arrived at — from the edge's own forwarded facts, which traefik
     rebuilds from the request and a client cannot set."""
     return f"{scheme or 'http'}://{host}".rstrip("/")
+
+
+def home(base_url: str, domain: str) -> str:
+    """This app's own address when no request says it — `MCP_BASE_URL` is a bare host in .env (the compiler's routers
+    want it bare), so the scheme is decided here: https on a public name, http on the DGO's own computer."""
+    host = (base_url or "").strip().rstrip("/")
+    if "//" in host:
+        return host
+    if not host:
+        host = "mcp.localhost:8080" if (domain or "localhost") == "localhost" else f"mcp.{domain}"
+    local = host.partition(":")[0].endswith("localhost")
+    return f"{'http' if local else 'https'}://{host}"
+
+
+def own_base(base: str, console: str, home_base: str, linked: bool = False) -> str:
+    """The address an app is given, never the console's that frames this screen (DGO-4825): `base` is where the request
+    arrived, and inside the console that is `console.<domain>`. On the DGO's own console the answer is this app's own
+    host by the same scheme and port; on a linked DGO's console it is `home_base`, whole — `linked` says so, because
+    every DGO has a `console.localhost` and its name alone does not tell whose it is."""
+    at = urllib.parse.urlsplit(base)
+    name = (at.hostname or "").lower()
+    if name != (console or "").partition(":")[0].lower() and not name.startswith("console."):
+        return base
+    if linked:
+        return home_base
+    own = urllib.parse.urlsplit(home_base).hostname or ""
+    if name == "console.localhost":
+        own = "mcp.localhost"
+    elif name != (console or "").partition(":")[0].lower():
+        return home_base
+    return f"{at.scheme}://{own}" + (f":{at.port}" if at.port else "")
 
 
 def resource(base: str) -> str:
@@ -92,11 +136,13 @@ def authorization_server_metadata(base: str) -> dict:
     }
 
 
-def protected_resource_metadata(base: str) -> dict:
-    """RFC 9728 — what a 401 points at, and the one place that names the authorization server."""
-    return {"resource": resource(base), "authorization_servers": [base],
+def protected_resource_metadata(base: str, server: str = "") -> dict:
+    """RFC 9728 — what a 401 points at, and the one place that names the authorization server. The resource is the
+    address the client itself used (it compares the two); `server` is where the sign-in lives, when that is another
+    host: the console's `/mcp` is this door too, its sign-in is on this app's own host (DGO-4825)."""
+    return {"resource": resource(base), "authorization_servers": [server or base],
             "scopes_supported": [SCOPE], "bearer_methods_supported": ["header"],
-            "resource_name": "הלשכה הדיגיטלית",
+            "resource_name": L("הלשכה הדיגיטלית", "Digital Office (DGO)"),
             "resource_documentation": base + "/"}
 
 
@@ -127,9 +173,9 @@ def pkce_problem(challenge: str, method: str, verifier: str) -> str:
     return ""
 
 
-CONSENT_HTML = """<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+CONSENT_HTML = """{head}
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>חיבור אפליקציה ללשכה</title>
+<title>{title}</title>
 <style>
 :root{{--bg:#f3f5f7;--ink:#1f2a17;--muted:#6a7068;--line:#dcdfde;--accent:#56693f;--btn:#475734}}
 *{{box-sizing:border-box}}
@@ -142,29 +188,37 @@ h1{{font-size:20px;margin:0 0 6px}}
 p{{margin:10px 0;color:var(--muted)}}
 .who{{font-weight:600;color:var(--ink)}}
 dl{{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:18px 0;font-size:14px}}
-dt{{color:var(--muted)}}dd{{margin:0;word-break:break-all;font-family:ui-monospace,monospace}}
+dt{{color:var(--muted)}}dd{{margin:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}}
 .acts{{display:flex;gap:10px;margin-top:22px}}
 button{{flex:1;padding:12px 16px;border-radius:10px;border:1px solid var(--line);background:#fff;
 color:var(--ink);font:inherit;cursor:pointer}}
 button.ok{{background:var(--btn);color:#fff;border-color:var(--btn)}}
 footer{{margin-top:18px;font-size:13px;color:var(--muted)}}
 </style></head><body><div class="card">
-<h1>לחבר את {client} ללשכה?</h1>
-<p>האפליקציה מבקשת גישה ללשכה הדיגיטלית בשם <span class="who">{person}</span>.</p>
-<dl><dt>אפליקציה</dt><dd>{client}</dd>
-<dt>תחזור אל</dt><dd>{redirect}</dd>
-<dt>הרשאה</dt><dd>קריאה ומשימות, ופעולות שינוי רק באישור מפורש</dd></dl>
+<h1>{ask}</h1>
+<p>{wants} <span class="who">{person}</span>.</p>
+<dl><dt>{t_app}</dt><dd>{client}</dd>
+<dt>{t_back}</dt><dd>{redirect}</dd>
+<dt>{t_may}</dt><dd>{may}</dd></dl>
 <form method="post" action="{action}">
 <input type="hidden" name="request_id" value="{request_id}">
-<div class="acts"><button name="decision" value="deny">ביטול</button>
-<button class="ok" name="decision" value="allow">אישור החיבור</button></div>
+<div class="acts"><button name="decision" value="deny">{deny}</button>
+<button class="ok" name="decision" value="allow">{allow}</button></div>
 </form>
-<footer>כל קריאה של האפליקציה נרשמת בלשכה עם שמך. אפשר לנתק בכל רגע במסך «MCP».</footer>
+<footer>{footer}</footer>
 </div></body></html>"""
 
 
 def consent_page(action: str, request_id: str, client_name: str, person: str, redirect: str) -> str:
-    return CONSENT_HTML.format(action=html.escape(action), request_id=html.escape(request_id),
-                               client=html.escape(client_name or "אפליקציה"),
-                               person=html.escape(person or "—"),
-                               redirect=html.escape(redirect))
+    client = html.escape(client_name or L("אפליקציה", "an app"))
+    return CONSENT_HTML.format(
+        head=page_head(), action=html.escape(action), request_id=html.escape(request_id), client=client,
+        person=html.escape(person or "—"), redirect=html.escape(redirect),
+        title=L("חיבור אפליקציה ללשכה", "Connect an app to the DGO"),
+        ask=L("לחבר את {} ללשכה?", "Connect {} to the DGO?").format(client),
+        wants=L("האפליקציה מבקשת גישה ללשכה הדיגיטלית בשם", "The app asks for access to the DGO in the name of"),
+        t_app=L("אפליקציה", "App"), t_back=L("תחזור אל", "Returns to"), t_may=L("הרשאה", "Permission"),
+        may=L("קריאה ומשימות, ופעולות שינוי רק באישור מפורש", "Reading and work items; changes only with explicit approval"),
+        deny=L("ביטול", "Cancel"), allow=L("אישור החיבור", "Approve"),
+        footer=L("כל קריאה של האפליקציה נרשמת בלשכה עם שמך. אפשר לנתק בכל רגע במסך «MCP».",
+                 "Every call the app makes is recorded in the DGO under your name. You can disconnect it at any time on the “MCP” screen."))

@@ -91,6 +91,18 @@ class Known(unittest.TestCase):
                 a = self.on((name, bs)).dismiss_dialog()
                 self.assertEqual((a["ok"], a["pressed"]), (False, False))
 
+    def test_the_notice_that_a_conversation_was_not_all_copied_is_dismissed(self):
+        # its words and its two buttons read on the HP, 2026-12-30: over every start for eleven hours
+        name = "Not every message was copied"
+        for bs in (("Copy conversation", "Dismiss"), ("Dismiss",)):
+            with self.subTest(buttons=bs):
+                self.assertEqual(self.on((name, bs)).dismiss_dialog(), {"ok": True, "closed": name})
+                self.assertEqual(self.pressed, ["Dismiss"])
+        for bs in (("Copy conversation",), ("Dismiss", "Delete conversation"), ()):
+            with self.subTest(buttons=bs):
+                a = self.on((name, bs)).dismiss_dialog()
+                self.assertEqual((a["ok"], a["pressed"], self.pressed), (False, False, []))
+
     def test_the_warning_on_a_full_disk_is_dismissed_whatever_its_number(self):
         # measured on a client's DGO, 2026-12-27: it refused every start there, and stood on after 23 GB were free (DGO-3971)
         for name in ("Low disk space: 6.2 GB free", "Low disk space: 900 MB free"):
@@ -101,6 +113,19 @@ class Known(unittest.TestCase):
                          ("Low disk space: delete everything", ("Manage storage", "Dismiss"))):
             with self.subTest(name=name, buttons=bs):
                 a = self.on((name, bs)).dismiss_dialog()
+                self.assertEqual((a["ok"], a["pressed"], self.pressed), (False, False, []))
+
+    def test_the_notice_of_a_newer_model_is_closed_and_never_undone(self):
+        # its words read in Examplen's office, 2026-12-29: it refused every start there until its «×» was clicked (DGO-4742)
+        name = "Switched “Ready” to Opus 5.6, the newer version of Opus 5.5."
+        for x in ("Dismiss", "Close"):
+            with self.subTest(x=x):
+                self.assertEqual(self.on((name, ("Undo", x))).dismiss_dialog(), {"ok": True, "closed": name})
+                self.assertEqual(self.pressed, [x])
+        for n, bs in ((name, ("Undo",)), (name, ("Undo", "")), (name, ("Undo", "Dismiss", "Close")),
+                      (name, ("Upgrade", "Dismiss")), ("Switched “Ready” to Opus 5.6", ("Undo", "Dismiss"))):
+            with self.subTest(name=n, buttons=bs):
+                a = self.on((n, bs)).dismiss_dialog()
                 self.assertEqual((a["ok"], a["pressed"], self.pressed), (False, False, []))
 
     def test_the_day_in_its_button_may_be_any(self):

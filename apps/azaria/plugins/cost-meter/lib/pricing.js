@@ -100,6 +100,8 @@ export function bookKey(provider, model) {
  */
 export function bookRow(key, book) {
   const at = String(key ?? '').indexOf(':')
+  // a model on one of the DGO's own computers (`dgo-ollama-<computer>`) is paid to nobody
+  if (at > 0 && key.startsWith('dgo-ollama-')) return { cacheHit: 0, cacheMiss: 0, output: 0, peak: false }
   if (at <= 0 || book === null || typeof book !== 'object') return undefined
   const route = book[key.slice(0, at)]
   const r = route !== null && typeof route === 'object' ? route[key.slice(at + 1)] : undefined

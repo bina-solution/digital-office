@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -262,6 +266,24 @@ func (j *Joiner) Forget(peer string) (int, error) {
 // TunnelKey is the WireGuard private key the pairs were made with, for the tunnel that runs in this process
 // (core/tunnel). It is handed to nothing else: no route answers it and no file but the identity's holds it.
 func (j *Joiner) TunnelKey() []byte { return j.id.WG.Bytes() }
+
+// SignAct is the proof that THIS office asked a linked office's app-management to change something there (DGO-4811):
+// the value of link.ActHeader, signed with the office's own Ed25519 key. from is this office's id as the other side
+// knows it, to the office asked, path the request's path at that office's app-management, body the request's. What is
+// signed is the whole act — who, whom, when, once (the nonce), what — so an office in the middle that hands the
+// request on (the herd's hub) can neither make one nor change one. Checked by platform-base/app-management/
+// signed_act.py against the key the herd's file holds for this office.
+func (j *Joiner) SignAct(from, to, method, path string, body []byte) string {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return ""
+	}
+	nonce, ts := hex.EncodeToString(raw), strconv.FormatInt(time.Now().Unix(), 10)
+	sum := sha256.Sum256(body)
+	msg := strings.Join([]string{"dgo-act/1", from, to, ts, nonce, method, path, hex.EncodeToString(sum[:])}, "\n")
+	return strings.Join([]string{"v1", from, to, ts, nonce,
+		base64.StdEncoding.EncodeToString(ed25519.Sign(j.id.Ed25519, []byte(msg)))}, " ")
+}
 
 // Run is the loop: one Step every pollEvery until ctx ends.
 func (j *Joiner) Run(ctx context.Context) {

@@ -239,7 +239,7 @@ _ZONE_NS = {}
 def _zone_nameservers(name):
     """Addresses of the nameservers authoritative for the closest zone at or above `name`.
 
-    Walks up the labels because the zone cut is not knowable in advance — `93.184.216.11.in-addr.arpa`
+    Walks up the labels because the zone cut is not knowable in advance — `93.184.216.13.in-addr.arpa`
     has no NS of its own, the delegation lives at `2.0.192.in-addr.arpa` (the VPS provider), and
     the same is true of `_dmarc.<domain>` versus `<domain>`."""
     parts = name.rstrip(".").split(".")
@@ -470,8 +470,8 @@ def public_ip6():
 
 
 def _v6(addr):
-    """An IPv6 address as bytes, or None. Text comparison is wrong here: 2606:2800:220:1::1 and
-    2606:2800:220:1::1 are the same address and only one of them is what someone typed."""
+    """An IPv6 address as bytes, or None. Text comparison is wrong here: 2606:2800:220:1::2 and
+    2606:2800:220:1::2 are the same address and only one of them is what someone typed."""
     try:
         return socket.inet_pton(socket.AF_INET6, (addr or "").strip())
     except Exception:

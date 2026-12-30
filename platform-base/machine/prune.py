@@ -35,6 +35,11 @@ ACTION = "docker_prune_keep_rollback"
 #: are not ours: EXF's `stable-11248` is Jitsi's own (ghcr.io/jitsi/web:stable-11248), as are `stable-alpine` and the like.
 ROLLBACK_TAG = re.compile(r"^(previous|rollback(-.+)?|pre-dgo.+)$")
 
+#: …and the name an update under way holds its way back by (lib.sh build_turn_hold, DGO-4655). Kept whatever else its
+#: repository has, a newer `previous` or another office's name on the same engine: the update itself drops it, and the
+#: cleanup runs inside that update when the disk is short.
+TURN_TAG = re.compile(r"^rollback-turn-.+$")
+
 #: Not running (a paused one counts as running).
 STOPPED = {"exited", "created", "dead"}
 
@@ -215,13 +220,14 @@ def plan(images: list[dict], containers: list[dict], now: float | None = None) -
     for im in images:
         for repo, tag in _refs(im):
             key = (im.get("Created", 0), tag == "previous")
-            if ROLLBACK_TAG.match(tag) and (repo not in newest or key > newest[repo][0]):
+            if ROLLBACK_TAG.match(tag) and not TURN_TAG.match(tag) and (repo not in newest or key > newest[repo][0]):
                 newest[repo] = (key, im["Id"], tag)
     remove, keep = [], []
     for im in images:
         entry = {"id": im["Id"], "tags": [f"{r}:{t}" for r, t in _refs(im)],
                  "digests": [d for d in im.get("RepoDigests") or [] if not d.startswith("<none>")]}
-        rollback = [(r, t) for r, t in _refs(im) if ROLLBACK_TAG.match(t)]
+        rollback = [(r, t) for r, t in _refs(im) if ROLLBACK_TAG.match(t) and not TURN_TAG.match(t)]
+        turn = [f"{r}:{t}" for r, t in _refs(im) if TURN_TAG.match(t)]
         if im["Id"] in users:
             names = users[im["Id"]]
             keep.append({**entry, "why": "in use by " + ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")})
@@ -229,6 +235,8 @@ def plan(images: list[dict], containers: list[dict], now: float | None = None) -
         # same label, and kept for that it would stay for good, a Chromium image a cycle (the second reader)
         elif _refs(im) and str((im.get("Labels") or {}).get(KEEP, "")).lower() == "true":
             keep.append({**entry, "why": f"declared kept ({KEEP}): a tool run on demand, no container between its runs"})
+        elif turn:
+            keep.append({**entry, "why": f"an update's way back ({turn[0]}): the update drops it itself"})
         elif any(newest[r][1] == im["Id"] for r, _ in rollback):
             r, t = next((r, t) for r, t in rollback if newest[r][1] == im["Id"])
             keep.append({**entry, "why": f"the newest rollback tag of {r} ({t})"})
@@ -358,7 +366,7 @@ def run(api, dry_run: bool = True, heavy: dict | None = None, path=None, caller:
         "action": ACTION, "dry_run": dry_run, "heavy": heavy,
         "containers": containers,
         "images": {"remove": remove, "refused": refused, "untagged_only": untagged,
-                   "keep_rollback": [k for k in keep if k["why"].startswith("the newest rollback")],
+                   "keep_rollback": [k for k in keep if k["why"].startswith(("the newest rollback", "an update's way back"))],
                    "keep_fresh": [k for k in keep if k["why"].startswith("built ")],
                    "keep_declared": [k for k in keep if k["why"].startswith("declared kept")],
                    "keep_in_use": [k for k in keep if k["why"].startswith("in use")],
@@ -415,9 +423,27 @@ def text(rep: dict) -> str:
     out.append(f"build cache: {_gb(b.get('bytes'))} in {b['records']} records — would remove all of it" if dry
                else f"build cache: removed {b['records']} records, {_gb(b.get('space_reclaimed'))}")
     a, b = rep["disk_free_before"], rep["disk_free_after"]
+    c = rep.get("host_c_free")
+    if c is not None and (a is None or c < a):
+        # the engine's disk is a file on C: and may be declared larger than C: itself: on the HP it read 859 GB free
+        # while C: had 4.8 GB of 511 (DGO-4813). The room there is, is C:'s
+        out.append(f"disk free: {_gb(c)} on Windows' C:" + ("" if dry else " before this cleanup")
+                   + f" (inside the VM {_gb(a if dry else b)} reads as free, but its disk is a file on C:"
+                   + (f"; {_gb(b - a)} measured freed there" if None not in (a, b) else "") + ")")
+        return "\n".join(out)
     out.append(f"disk free: {_gb(a)}" + ("" if dry else f" → {_gb(b)}"
                                          + (f" ({_gb(b - a)} measured)" if a is not None and b is not None else "")))
     return "\n".join(out)
+
+
+def host_c_free(power_dir: Path) -> int | None:
+    """C:'s free bytes as Windows last measured them, where the engine's disk is a file on C: (windows_disk.facts_of);
+    None anywhere else, or when the measure is stale."""
+    try:
+        import windows_disk              # the image's own, beside this file in /app (as desk is, in main)
+        return (windows_disk.host_facts(power_dir, time.time()) or {}).get("c_free")
+    except Exception:
+        return None
 
 
 def main(argv: list[str]) -> None:
@@ -449,7 +475,8 @@ def main(argv: list[str]) -> None:
         sys.exit(f"machine prune: {e} — nothing was removed")
     finally:
         client.close()
-    print(json.dumps(rep, ensure_ascii=False, indent=1) if "--json" in flags else text(rep))
+    rep["host_c_free"] = host_c_free(Path(os.getenv("POWER_DIR", "/data/power")))
+    print(json.dumps(rep,ensure_ascii=False, indent=1) if "--json" in flags else text(rep))
 
 
 if __name__ == "__main__":

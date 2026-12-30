@@ -45,6 +45,41 @@
     "context": "AGENT.md",
     "order": 38
   },
+  "routing": [
+    {
+      "host": "voice",
+      "port": 8080,
+      "auth": "sso",
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "sparkles",
+        "embed": true,
+        "alias": "voice",
+        "id": "voice",
+        "name": "קול",
+        "desc": "טקסט לדיבור בעברית ובאנגלית, על המחשב של הלשכה: כותבים, בוחרים מי מדבר, שומעים ומורידים קובץ",
+        "order": 41,
+        "service": "voice",
+        "url_env": "VOICE_URL",
+        "url": "http://voice:8080",
+        "passthrough": [
+          {
+            "path": "/",
+            "match": "prefix",
+            "transport": "http",
+            "strip_mount_prefix": true
+          }
+        ]
+      },
+      "sso": {
+        "slug": "voice",
+        "display_name": "Voice",
+        "default_host": "voice.localhost",
+        "base_url_env": "VOICE_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
   "health": {
     "structural": "auto",
     "probe": {

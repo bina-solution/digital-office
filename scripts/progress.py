@@ -45,6 +45,7 @@ office's board at level `error` — it rings — and the first hour back above i
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import importlib.util
 import json
 import os
@@ -134,13 +135,13 @@ def engine() -> dict:
     return env
 
 
-def psql(q: str):
-    """Rows from Plane's own database on this office, or None when it does not answer (or the query fails: ON_ERROR_STOP,
-    so a schema this script does not know is a silence it says, never a zero)."""
+def psql(q: str, timeout: float = 120):
+    """Rows from Plane's own database on this office, or None when it does not answer in `timeout` seconds (or the query
+    fails: ON_ERROR_STOP, so a schema this script does not know is a silence it says, never a zero)."""
     try:
         r = subprocess.run(["docker", "exec", "-i", f"plane-db-{deployment()}", "sh", "-c",
                             'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F "\x1f" -R "\x1e"'],
-                           input=q, capture_output=True, text=True, timeout=120, env=engine())
+                           input=q, capture_output=True, text=True, timeout=timeout, env=engine())
     except (OSError, subprocess.TimeoutExpired):
         return None
     if r.returncode != 0:
@@ -565,6 +566,102 @@ def needs_tile_proof(sha: str, proof: str) -> bool:
     return bool(_added_apps(sha)) and not TILE_PROOF.search(proof or "")
 
 
+def _git(*args: str) -> bytes:
+    """What git said, or b"" when it did not answer."""
+    try:
+        r = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(ROOT), "--no-optional-locks", *args],
+                           capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return b""
+    return (r.stdout if isinstance(r.stdout, bytes) else (r.stdout or "").encode()) if r.returncode == 0 else b""
+
+
+def _running(service: str) -> list:
+    """[(container, its working directory)] of a compose service of THIS checkout that runs now."""
+    try:
+        r = subprocess.run(["docker", "ps", "--filter", f"label=com.docker.compose.service={service}", "--filter",
+                            f"label=com.docker.compose.project.working_dir={ROOT}", "--format", "{{.Names}}"],
+                           capture_output=True, text=True, timeout=20, env=engine())
+        names = r.stdout.split() if r.returncode == 0 else []
+        out = []
+        for name in names:
+            w = subprocess.run(["docker", "inspect", "-f", "{{.Config.WorkingDir}}", name], capture_output=True,
+                               text=True, timeout=20, env=engine())
+            if w.returncode == 0 and w.stdout.strip():
+                out.append((name, w.stdout.strip()))
+        return out
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+
+
+def _files_in(container: str, paths: list) -> dict:
+    """{path: its bytes as the running container has it}, all in one call; a file it does not have is not in it."""
+    ask = 'for f do if [ -f "$f" ]; then wc -c <"$f"; cat "$f"; else echo -; fi; done'
+    try:
+        r = subprocess.run(["docker", "exec", container, "sh", "-c", ask, "sh", *paths], capture_output=True,
+                           timeout=20, env=engine())
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    out, rest = {}, r.stdout if r.returncode == 0 else b""
+    for path in paths:
+        size, _, rest = rest.partition(b"\n")
+        if size.strip().isdigit():
+            n = int(size)
+            out[path], rest = rest[:n], rest[n:]
+    return out
+
+
+LIVE_FILES = 20                 # of one commit's: enough to know, and the hour is short
+LIVE_BUDGET_S = 45              # all the commits of an hour together, out of the closes' own budget
+NOT_RUN = re.compile(r"(?:^|/)(?:tests?|qa)/|(?:^|/)test_[^/]*$|[._]test\.[^/]*$|\.md$")   # it changes nothing that runs
+
+
+def not_live(sha: str) -> list:
+    """The apps that still run what stood BEFORE this commit (DGO-4630): a file it changed is, in the app's running
+    container, byte for byte an OLDER version of itself. DGO-4397 was closed 13 minutes after its app's image was
+    built and never built again; the app told the owner the same wrong sentence for two days.
+
+    Content, never time: a session builds, proves and only then commits, so an image older than the commit is often
+    the fix itself. Only an old version FOUND holds an item back: a file the image does not keep at the same place
+    (so an app laid out otherwise is not covered), one that differs from every version of it, an app that does not
+    run here — none of them says anything."""
+    named = _git("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", sha).decode("utf-8", "replace").split("\0")
+    apps = {}
+    for path in [x for x in named if re.match(r"(?:apps|platform-base)/[^/]+/.", x) and not NOT_RUN.search(x)][:LIVE_FILES]:
+        apps.setdefault(path.split("/", 2)[1], []).append(path)
+    raw = lambda span, path: {row.split()[3] for row in _git("log", "--no-abbrev", "--raw", "--format=", span, "--", path)
+                              .decode("utf-8", "replace").splitlines() if row.startswith(":")}
+    blob = lambda rev, path: _git("rev-parse", "--verify", "-q", f"{rev}:{path}").decode().strip()
+
+    def old(path: str, has: bytes) -> bool:
+        now = hashlib.sha1(b"blob %d\0" % len(has) + has).hexdigest()
+        at = blob(sha, path)
+        if not at or now in (at, blob("HEAD", path)):       # HEAD's own too: a merge may keep an older text
+            return False
+        return now in raw(f"{sha}^", path) and now not in raw(f"{sha}..HEAD", path)
+    stale = []
+    for app, paths in apps.items():
+        for container, home in _running(app):
+            inside = {f"{home.rstrip('/')}/{path.split('/', 2)[2]}": path for path in paths}
+            if any(old(inside[at], has) for at, has in _files_in(container, list(inside)).items()):
+                stale.append(app)
+                break
+    return stale
+
+
+def waiting(rows: list) -> list:
+    """The commits whose item an earlier hour held back (`.waits`) and that are past `head_log`'s days: read again until
+    their app is updated, however long that takes."""
+    have, out = {r[0][:9] for r in rows}, []
+    for mark in sorted(CLOSES_DIR.glob("*.waits")):
+        sha = mark.stem.rsplit("-", 1)[-1]
+        if sha not in have:
+            have.add(sha)
+            row = _git("log", "-1", "--format=%H%x1f%cI%x1f%s%x1f%B", sha).decode("utf-8", "replace").strip("\n").split("\x1f")
+            out += [row] if len(row) == 4 else []
+    return out
+
+
 def dgo_language() -> str:
     """The DGO's language as the compiler declared it (.generated/registry/locale.json `active`, the file the console,
     forward-auth and the relay read); Hebrew when there is none, as relay/language.py."""
@@ -602,25 +699,14 @@ def queued(ref: str) -> bool:
     return False
 
 
-BOARD_S = 120                   # a reading of the board takes half a minute on a loaded machine
-CI_S = 150                      # and the CI history, a minute and a half (measured on the HP, 2026-12-28)
-HOUR_S = 280                    # what this may take in all: the unit ends it at five minutes, and calls that a failure
-BEGAN = time.monotonic()
+BOARD_S = 120                   # the board spends them by its own plan: a minute for its sources, the rest for its
+                                # notice, its question to qa and its start (apps/azaria/board/board.py, READ_S…)
 
 
 def board() -> str:
     """`dgo azaria board --record`, with the hour. → "" when it kept its reading, else why not. What it said aside (a
     row whose probe broke, a notice the notice board did not take) goes to this unit's own log."""
     return verb(["azaria", "board", "--record"], BOARD_S)
-
-
-def ci_history() -> str:
-    """`dgo ci pull`, with the hour: the screen «CI/CD» showed what somebody last pulled by hand, six days old once
-    (DGO-3855). Only where the history was ever pulled: a client's office has no CI, and none is started here."""
-    if not (ROOT / "data" / "ci" / "pulled.json").is_file():
-        return ""
-    left = int(min(CI_S, HOUR_S - (time.monotonic() - BEGAN)))
-    return verb(["ci", "pull"], left) if left >= 30 else "the hour's own work took its time, the next hour reads it"
 
 
 def verb(words: list, seconds: int) -> str:
@@ -653,20 +739,43 @@ def closes(write: bool) -> dict:
     if rows is None:
         return {}
     rows = [r for r in rows if len(r) == 4]
+    rows += waiting(rows)
     named = sorted({ref for r in rows for ref in trailer(r[3])[0]})
     states = states_of(named) if named else {}
     if states is None:
         return {}
     todo, done, tried, failed = to_close(rows, states), [], [], []
-    no_tile = []
+    no_tile, unshipped = [], []
     kept = []
-    for t in todo:                              # DGO-3522: a new app closes only on its console-tile proof
-        if needs_tile_proof(t[1], t[3]):
+    start = dt.datetime.now().timestamp()
+    held = lambda t: CLOSES_DIR / f"{t[0]}-{t[1][:9]}.waits"
+    for mark in CLOSES_DIR.glob("*.waits") if write else ():        # closed by somebody meanwhile: waits no more
+        if states.get(mark.stem.rsplit("-", 1)[0], ("",))[0] in ("completed", "cancelled"):
+            mark.unlink(missing_ok=True)
+    for t in sorted(todo, key=lambda t: held(t).exists()):  # the held ones last: they never take the others' time
+        if needs_tile_proof(t[1], t[3]):        # DGO-3522: a new app closes only on its console-tile proof
             no_tile.append(t[0])
             continue
-        kept.append(t)
+        if dt.datetime.now().timestamp() - start > LIVE_BUDGET_S:
+            failed.append(f"{t[0]} (no time left this hour)")   # not read, so not closed: the next hour reads it
+            continue
+        waits = not_live(t[1])                  # DGO-4630: committed, and its app still runs what stood before it
+        if waits:
+            unshipped.append(f"{t[0]} ({' '.join(waits)})")
+        else:
+            kept.append(t)
+        if write:
+            try:
+                if waits:
+                    CLOSES_DIR.mkdir(parents=True, exist_ok=True)
+                    own_like_checkout(CLOSES_DIR)
+                    held(t).write_text(" ".join(waits) + "\n", encoding="utf-8")
+                    own_like_checkout(held(t))
+                else:
+                    held(t).unlink(missing_ok=True)
+            except OSError:
+                pass                            # without its mark it is read for CLOSE_DAYS, as any other
     todo = kept
-    start = dt.datetime.now().timestamp()
     for ref, sha, subject, proof in todo:
         path = CLOSES_DIR / f"{ref}-{sha[:9]}.md"
         if path.exists() and queued(ref):
@@ -702,7 +811,7 @@ def closes(write: bool) -> dict:
         except OSError:
             pass
     return {"to_close": [t[0] for t in todo], "closed_by_commit": done, "close_tried": tried, "close_failed": failed,
-            "no_tile_proof": no_tile}
+            "no_tile_proof": no_tile, "not_live": unshipped}
 
 
 # ── the judgement ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -998,6 +1107,18 @@ def table(past: list, since: dt.datetime) -> str:
     return "\n".join(out)
 
 
+def closed_line(shut: dict, now: dt.datetime) -> str:
+    """What the hour closed, what it could not, and what waits for its app; "" when there is none of them."""
+    if not (shut.get("closed_by_commit") or shut.get("close_failed") or shut.get("not_live")):
+        return ""
+    return (f"{now:%H:%M} closed by their commit {len(shut.get('closed_by_commit', []))} "
+            f"({' '.join(shut.get('closed_by_commit', []))})"
+            + (f" · NOT closed: {'; '.join(shut['close_failed'])}" if shut.get("close_failed") else "")
+            + (f" · fixed, but the app still runs the old code — `dgo update <app>`: {', '.join(shut['not_live'])}"
+               if shut.get("not_live") else "")
+            + " — scripts/progress.py (DGO-3116)")
+
+
 def main(argv: list) -> int:
     if argv[:1] == ["install"]:
         return install()
@@ -1039,14 +1160,9 @@ def main(argv: list) -> int:
     # The closes come AFTER the hour is kept: a slow outbox never costs the measure; what they close the next hour
     # counts (the second reader). Their own line says what was closed, and what was not and why.
     shut = closes(write=True) if "--record" in argv else {}
-    said = ""
-    if shut.get("closed_by_commit") or shut.get("close_failed"):
-        said = (f"{now:%H:%M} closed by their commit {len(shut.get('closed_by_commit', []))} "
-                f"({' '.join(shut.get('closed_by_commit', []))})"
-                + (f" · NOT closed: {'; '.join(shut['close_failed'])}" if shut.get("close_failed") else "")
-                + " — scripts/progress.py (DGO-3116)")
-        if notes is not None and notes.is_dir():
-            keep(notes / "log.md", f"- {said}", skipped)
+    said = closed_line(shut, now)
+    if said and notes is not None and notes.is_dir():
+        keep(notes / "log.md", f"- {said}", skipped)
     # The board of Azaria as a product is read with the hour (apps/azaria/board, DGO-4430): its own verb keeps the
     # reading and tells the notice board a row that stopped being green. Last, so it never costs the measure.
     if "--record" in argv and (ROOT / "apps" / "azaria" / "hooks" / "board").is_file():
@@ -1058,11 +1174,6 @@ def main(argv: list) -> int:
     else:
         print(text + (f"\n  → {fix}" if fix else "") + (f"\n  {said}" if said else "")
               + (f"\n  not written: {', '.join(skipped)}" if skipped else ""), flush=True)
-    # After the hour is kept and said, and inside what is left of the unit's five minutes
-    if "--record" in argv:
-        why = ci_history()
-        if why:
-            print(f"progress: the CI history was not read (dgo ci pull: {why})", file=sys.stderr)
     return 1 if skipped else 0
 
 

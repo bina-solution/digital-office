@@ -1,7 +1,7 @@
 """Live: the words while the person is still talking (DGO-4034, the owner's msg 7404 — «אפשרות לזמן אמת ותמלול ראשוני
 מהיר», as Telegram writes a voice note while it is recorded).
 
-A live stream is a STREAMING model (the catalogue's `sherpa-online`: ivrit.ai's Hebrew zipformer, 72 MB) held in
+A live stream is a STREAMING model (engine.LIVE_KINDS; the default is ivrit.ai's Hebrew zipformer, 72 MB) held in
 memory for the stream's life, fed the sound as it comes and answering with the words so far after every piece. The
 browser sends 16 kHz mono PCM (int16, little-endian) every half second or so; each POST answers at once with the
 lines the recogniser closed (a pause ends a line) and the partial line it is still hearing. Nothing is a socket:
@@ -22,7 +22,7 @@ import time
 import uuid
 from typing import Any
 
-from .engine import SAMPLE_RATE, NoRoom, _SherpaOnline, engine_for, hears
+from .engine import LIVE_KINDS, SAMPLE_RATE, NoRoom, engine_for, hears
 
 LOG = logging.getLogger("asr.live")
 
@@ -65,7 +65,7 @@ class Live:
         language = (language or "he").strip().lower()
         engine = engine_for(model or "live", language)
         kind = (((engine.entry or {}).get("runtime") or {}).get("kind"))
-        if kind != "sherpa-online":
+        if kind not in LIVE_KINDS:
             raise LiveRefused(409, "אין מודל זורם מוכן לשפה הזאת — בחרו אחד במאגר המודלים (למשל ivrit.ai Zipformer)")
         if not hears(engine, language):
             raise LiveRefused(400, f"{engine.name} לא שומע {language}")
@@ -81,9 +81,9 @@ class Live:
                 raise LiveRefused(507, str(exc)) from None
             try:
                 recogniser = engine._model
-                if not isinstance(recogniser, _SherpaOnline):
+                if not hasattr(recogniser, "open_live"):
                     raise LiveRefused(409, "המודל הזה לא זורם")
-                st = _Stream(engine, recogniser.open_live(), language)
+                st = _Stream(engine, recogniser.open_live(language), language)
             except Exception:
                 engine.release()
                 raise

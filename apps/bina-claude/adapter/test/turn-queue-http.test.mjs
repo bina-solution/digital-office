@@ -120,6 +120,7 @@ async function adapter({ cap, busy = 0, idle = [], root = null, env = {} }) {
     }
     fs.writeFileSync(path.join(state, "api-token"), TOKEN);
     fs.writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
+    fs.writeFileSync(path.join(root, "meminfo"), "MemTotal: 16000000 kB\nMemAvailable: 8000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n");
     for (let i = 0; i < busy; i++) setLive(desk, `local_busy${i}`, "busy");
     for (const id of idle) {                          // a session of the app with no process: idle
       fs.writeFileSync(path.join(desk, ".config/Claude/claude-code-sessions/x/y", `${id}.json`), JSON.stringify({ sessionId: id, title: id, createdAt: Date.now() }));
@@ -132,6 +133,7 @@ async function adapter({ cap, busy = 0, idle = [], root = null, env = {} }) {
     BINA_CLAUDE_ADAPTER_PORT: String(port), BINA_CLAUDE_MAX_TURNS: String(cap), BINA_CLAUDE_SIGNIN_WATCH: "off",
     BINA_CLAUDE_HOME_FOLDER: "off", BINA_CLAUDE_DESKTOP_CONTAINER: "fake-desktop", BINA_CLAUDE_LINE_EVERY_MS: "100", BINA_CLAUDE_ADOPT_EVERY_MS: "200",
     BINA_CLAUDE_MIN_MB: "0",                          // the memory floor is the tests' own to set: never this machine's
+    BINA_CLAUDE_MEMINFO: path.join(root, "meminfo"),  // …and so is its memory: a machine with a full swap held every start's age
     BINA_CLAUDE_LEFT_AGAIN_MS: "300",                 // a text typed and never sent goes again 10 s later: short here
     ...env } });
   let err = "";

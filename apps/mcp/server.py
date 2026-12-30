@@ -42,13 +42,15 @@ import mcp
 import office  # noqa: F401 — imported for the apps it names in its own docstring; used by tools
 import oauth
 import store
+from oauth import L   # what a person reads, in the DGO's language
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 INDEX = os.path.join(HERE, "static", "index.html")
 
 DEPLOYMENT = os.environ.get("DEPLOYMENT_NAME") or ""
-FALLBACK_BASE = (os.environ.get("MCP_BASE_URL")
-                 or f"http://mcp.{os.environ.get('DEPLOYMENT_DOMAIN') or 'localhost'}").rstrip("/")
+DOMAIN = os.environ.get("DEPLOYMENT_DOMAIN") or "localhost"
+FALLBACK_BASE = oauth.home(os.environ.get("MCP_BASE_URL") or "", DOMAIN)
+CONSOLE_HOST = os.environ.get("CONSOLE_BASE_URL") or f"console.{DOMAIN}"
 TRUSTED_NAMES = [n.strip() for n in (os.environ.get("MCP_TRUSTED_PROXIES")
                                      or f"traefik,console,dgo-link,traefik-{DEPLOYMENT},"
                                         f"console-{DEPLOYMENT},dgo-link-{DEPLOYMENT}").split(",")
@@ -57,7 +59,7 @@ OFFICE_NAME = os.environ.get("OFFICE_NAME") or DEPLOYMENT or "office"
 
 SUPPORTED = ("2025-06-18", "2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL = "2025-06-18"
-SERVER_INFO = {"name": "dgo-office", "title": "הלשכה הדיגיטלית", "version": "1.0.0"}
+SERVER_INFO = {"name": "dgo-office", "version": "1.0.0"}   # its title is said at each `initialize`, in the DGO's language
 INSTRUCTIONS = (
     "This is a digital office (DGO): apps in containers, declarations compiled to a running stack, "
     "work items in Plane, files in the drive. Start with office_status, then apps_list and "
@@ -131,6 +133,13 @@ def base_of(request: Request) -> str:
         return FALLBACK_BASE
     host = request.headers.get("host") or "mcp.localhost"
     return oauth.base_of(request.url.scheme or "http", host)
+
+
+def own_base(request: Request) -> str:
+    """Where this app itself answers — what a person copies and where the sign-in lives, also when the request came
+    in on the console's host (oauth.own_base, DGO-4825)."""
+    return oauth.own_base(base_of(request), CONSOLE_HOST, FALLBACK_BASE,
+                          linked=bool(request.headers.get("x-dgo-office")))   # the link door writes it
 
 
 def bearer(request: Request) -> str:
@@ -208,7 +217,7 @@ def _handle(rpc: dict, request: Request, token_rec: dict) -> dict | None:
                            "token": token_rec.get("id")}
         return _rpc_result(mid, {"protocolVersion": version,
                                  "capabilities": {"tools": {"listChanged": False}},
-                                 "serverInfo": SERVER_INFO, "instructions": INSTRUCTIONS,
+                                 "serverInfo": {**SERVER_INFO, "title": L("הלשכה הדיגיטלית", "Digital Office (DGO)")}, "instructions": INSTRUCTIONS,
                                  "_session": sess})
     if method == "ping":
         return _rpc_result(mid, {})
@@ -295,12 +304,12 @@ def mcp_delete(request: Request):
 @app.get("/.well-known/oauth-protected-resource")
 @app.get("/.well-known/oauth-protected-resource/mcp")
 def prm(request: Request):
-    return oauth.protected_resource_metadata(base_of(request))
+    return oauth.protected_resource_metadata(base_of(request), own_base(request))
 
 
 @app.get("/.well-known/oauth-authorization-server")
 def asm(request: Request):
-    return oauth.authorization_server_metadata(base_of(request))
+    return oauth.authorization_server_metadata(own_base(request))
 
 
 @app.post("/oauth/register")
@@ -373,9 +382,11 @@ async def authorize_get(request: Request):
     who = person(request)
     if not who:
         return HTMLResponse(
-            "<!doctype html><meta charset=utf-8><html lang=he dir=rtl><body style=\"font:16px "
-            "system-ui;padding:32px\"><h1>צריך להיכנס ללשכה</h1><p>דף האישור הזה נועד לאדם "
-            "מחובר. היכנסו ללשכה ואז חזרו לקישור.</p></body></html>", status_code=401)
+            oauth.page_head() + "</head><body style=\"font:16px system-ui;padding:32px\"><h1>"
+            + L("צריך להיכנס ללשכה", "Sign in to the DGO first") + "</h1><p>"
+            + L("דף האישור הזה נועד לאדם מחובר. היכנסו ללשכה ואז חזרו לקישור.",
+                "This approval page is for someone who is signed in. Sign in to the DGO, then open the link again.")
+            + "</p></body></html>", status_code=401)
     p = _authorize_params(dict(request.query_params))
     problem = _problem(p)
     if problem:
@@ -383,7 +394,7 @@ async def authorize_get(request: Request):
                             status_code=400)
     rid = secrets.token_urlsafe(12)
     _PENDING[rid] = {"params": p, "person": who, "at": time.time()}
-    client_name = store.get_client(p["client_id"]).get("client_name") or "אפליקציה"
+    client_name = store.get_client(p["client_id"]).get("client_name") or ""
     return HTMLResponse(oauth.consent_page(
         action=base_of(request) + "/oauth/authorize", request_id=rid, client_name=client_name,
         person=who, redirect=p["redirect_uri"]))
@@ -505,9 +516,11 @@ def screen(request: Request):
         who = "anonymous"
     if not who:
         return HTMLResponse(
-            "<!doctype html><meta charset=utf-8><html lang=he dir=rtl><body style=\"font:16px "
-            "system-ui;padding:32px\"><h1>MCP — חיבור סוכנים ללשכה</h1><p>המסך הזה נפתח מתוך "
-            "הלשכה, אחרי כניסה. היכנסו לקונסול ופתחו את האריח «MCP».</p></body></html>",
+            oauth.page_head() + "</head><body style=\"font:16px system-ui;padding:32px\"><h1>"
+            + L("MCP — חיבור סוכנים ללשכה", "MCP — connect agents to the DGO") + "</h1><p>"
+            + L("המסך הזה נפתח מתוך הלשכה, אחרי כניסה. היכנסו לקונסול ופתחו את האריח «MCP».",
+                "This screen opens from inside the DGO, after signing in. Open the console and press the “MCP” tile.")
+            + "</p></body></html>",
             status_code=401)
     return FileResponse(INDEX, media_type="text/html")
 
@@ -524,11 +537,10 @@ def api_state(request: Request):
     who = _require_person(request)
     if not who:
         return JSONResponse({"error": "open this screen from the office console"}, status_code=401)
-    base = base_of(request)
-    return {"office": OFFICE_NAME, "endpoint": base + "/mcp", "person": who,
+    return {"office": OFFICE_NAME, "endpoint": own_base(request) + "/mcp", "person": who,
             "writes": mcp.WRITES_ON, "tools": len(mcp.TOOLS),
-            "auth_note": ("אסימון נדרש לכל קריאה. בלי אסימון השרת מחזיר 401 עם כתובת ה-OAuth, "
-                          "והקליינט נרשם בעצמו."),
+            "auth_note": L("אסימון נדרש לכל קריאה. בלי אסימון השרת מחזיר 401 עם כתובת ה-OAuth, והקליינט נרשם בעצמו.",
+                           "Every call needs a token. Without one the server answers 401 with the OAuth address, and the client registers itself."),
             "tokens": store.tokens(), "clients": store.clients(),
             "calls": store.calls(50), "call_count": store.call_count()}
 
@@ -612,7 +624,7 @@ async def local_token(request: Request):
         body = await request.json()
     except ValueError:
         body = {}
-    who = (os.environ.get("OFFICE_OWNER") or "").strip() or "מפעיל הלשכה"
+    who = (os.environ.get("OFFICE_OWNER") or "").strip() or L("מפעיל הלשכה", "The DGO's operator")
     label = (body.get("label") or "office operator").strip()[:80]
     # The operator's own door may say how long (`ttl` seconds, 0 = until revoked — a token an office keeps in its vault
     # and serves to a linked office, DGO-3062) and what it may call (`scope`, mcp.SCOPES). Both are refused, not

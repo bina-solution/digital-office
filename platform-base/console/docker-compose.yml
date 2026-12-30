@@ -50,13 +50,15 @@ services:
       # the links a person was given, and every time each was opened again (DGO-1433, app.py `links_record`)
       # in the DGO folder's data/console/links (DGO-2019); it was the volume console_links, moved once by `dgo run`
       - ../../data/console/links:/app/links
+      # each person's own arrangement of the phone's home (app.py `home_layout`), a file a person
+      - ../../data/console/home:/app/home
     networks: [traefik-network]
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8000/healthz',timeout=3).status==200 else 1)\""]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 || exit 1; printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3; IFS= read -r -d '' -t 3 r <&3; [[ $$r == HTTP/1.?' 200 '* ]]"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-5s}
       retries: 5
-      start_period: 8s
+      start_period: 90s   # asked every 5 s until ready, not every 30 (DGO-3804)
     # THE FLOOR THIS SERVICE DECLARES FOR ITSELF (DGO-523). Every screen and every embedded app passes
     # through this container, so a cap the budget scaled below what it declared is felt by a PERSON:
     # measured 2026-10-10, at the profile's scaled 0.31 the kernel held it back in 37 of 68 periods

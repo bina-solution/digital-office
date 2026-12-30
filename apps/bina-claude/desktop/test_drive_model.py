@@ -608,6 +608,51 @@ class GoingSession(unittest.TestCase):
                          [{"name": "High", "page": SID, "timeout": drive.SET_MODEL_S}])
         self.assertEqual([e for e in self.events if e[0] in ("click", "keys", "menu_keys", "set_model")], [])
 
+    def own_window(self, wins, active="77", late=0):
+        """The app shows SID in a window of its own: the main window's page is another's. → (the answer, the set asks)."""
+        title, waits = "Ready", [late]
+        rec = dict(drive.records()[SID], title=title)
+        keep = {k: getattr(drive, k) for k in ("records", "app_windows", "run", "focused", "tree", "_win", "_frame", "_title")}
+
+        def tree(op, **kw):
+            self.events.append((op, dict(kw, frame=drive._frame, title=drive._title)))
+            if op == "state" and drive._frame is None:
+                return {"ok": True, "page_ok": False, "buttons": []}
+            if op == "state" and waits[0]:
+                waits[0] -= 1
+                return {"ok": False, "why": "window"}
+            if op == "set_effort" and drive._frame is None:
+                return {"ok": False, "why": "page"}
+            return {"ok": True, "page_ok": True}
+        try:
+            drive.records, drive.app_windows, drive.tree = lambda: {SID: rec}, lambda: wins, tree
+            drive.focused = lambda sid: True
+            drive.run = lambda *a, **k: type("R", (), {"stdout": (active + "\n").encode()})()
+            j = answer(lambda: drive.settings(SID, {"effort": "high"}))
+            return j, [e[1] for e in self.events if e[0] == "set_effort"]
+        finally:
+            for k, v in keep.items():
+                setattr(drive, k, v)
+
+    def test_one_in_a_window_of_its_own_is_set_there(self):
+        # examplex and Examplen, 2026-12-30: 4 conversations popped out stayed on Medium, each set refused «page»
+        j, sets = self.own_window([("5", "Claude"), ("77", "\u200eReady")], late=3)
+        self.assertEqual([(s["frame"], s["title"], s["page"]) for s in sets], [("active", "\u200eReady", SID)])
+        self.assertTrue(j["ok"], j)
+
+    def test_a_window_that_may_be_anothers_is_never_pressed_in(self):
+        for wins, active in (([("5", "Claude"), ("77", "Ready"), ("78", "Ready")], "77"),   # two titled so
+                             ([("5", "Claude"), ("77", "Ready")], "5"),                     # it did not come up
+                             ([("5", "Claude")], "5")):
+            self.events.clear()
+            j, sets = self.own_window(wins, active)
+            self.assertEqual({s["frame"] for s in sets}, {None}, "the main window's way, which presses on no other page")
+            self.assertEqual(j["code"], "not-sent")
+
+    def test_a_window_the_tree_never_reads_as_active_is_left(self):
+        j, sets = self.own_window([("77", "Ready")], late=999)
+        self.assertEqual({s["frame"] for s in sets}, {None})
+
     def test_an_effort_the_app_did_not_take_is_said_nothing_keyed(self):
         self.effort_reply = {"ok": False, "why": "no effort named 'High' in its menu"}
         j = answer(lambda: drive.settings(SID, {"effort": "high"}))

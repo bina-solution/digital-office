@@ -7,6 +7,7 @@ The owner (bs114, 2026-12-05): «צריך להיות פשוט … יומן של 
   recur.py  when an entry happens (wall-clock, a rule, the Shabbat)      store.py  the one file: entries and wakes
   wake.py   the clock                                                    cli.py    `dgo calendar …`
   feeds.py  the calendars of the apps on the business's other computers
+  accounts.py  a person's calendars elsewhere (Google, Outlook, iCloud), by their iCal address; ical.py reads the file
 
 Who may call (platform-base/forward-auth/signin.py, the one door for a Python app): the app's own CLI on its loopback; a
 service with the app's token (CALENDAR_API_TOKEN) — an app, which reads and feeds a calendar of its own, no more; an
@@ -27,6 +28,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+import accounts
 import feeds
 import recur
 import store as kept
@@ -64,6 +66,7 @@ def emit(kind: str, title: str, link: str = "", data: dict | None = None) -> Non
 
 DATA.mkdir(parents=True, exist_ok=True)
 STORE = kept.Store(DATA / "calendar.db", os.environ.get("TZ") or kept.TZ)
+FEEDS, ACCOUNTS = feeds.ours(STORE), accounts.Accounts(STORE)
 CLOCK = wake.Clock(STORE, DATA, emit=emit, language=language)
 
 
@@ -72,7 +75,8 @@ async def _life(_app):
     stop = threading.Event()
     if os.environ.get("CALENDAR_CLOCK", "1") == "1":
         threading.Thread(target=CLOCK.run, args=(stop,), name="clock", daemon=True).start()
-        threading.Thread(target=feeds.ours(STORE).run, args=(stop,), name="feeds", daemon=True).start()
+        threading.Thread(target=FEEDS.run, args=(stop,), name="feeds", daemon=True).start()
+        threading.Thread(target=ACCOUNTS.run, args=(stop,), name="accounts", daemon=True).start()
     yield
     stop.set()
 
@@ -91,7 +95,7 @@ class Paths:
 
 
 READS = Paths({"/", "/api/events", "/api/calendars", "/api/state", "/api/wakes", "/api/models"}, ("/day/", "/event/", "/static/", "/api/event/"))
-WRITES = Paths({"/api/event"}, ("/api/event/", "/api/calendars/"))
+WRITES = Paths({"/api/event", "/api/accounts"}, ("/api/event/", "/api/calendars/"))
 SIGNIN = signin.SignIn(os.environ.get("CALENDAR_WHOAMI_URL", signin.WHOAMI_URL))
 WORDS = signin.Words(
     title="יומן",
@@ -174,12 +178,28 @@ def state():
     with STORE.lock:
         n = STORE.db.execute("SELECT COUNT(*), COUNT(wake) FROM events").fetchone()
     return ok("state", {"tz": STORE.tz, "language": language(), "beat": CLOCK.beat, "trouble": CLOCK.trouble,
-                        "entries": n[0], "waking": n[1], "running": len(STORE.wakes(states=("running", "again", "starting")))})
+                        "entries": n[0], "waking": n[1], "meet": FEEDS.tile("meet"),
+                        "running": len(STORE.wakes(states=("running", "again", "starting")))})
 
 
 @app.get("/api/calendars")
 def calendars():
-    return ok("calendars", STORE.calendars())
+    return ok("calendars", ACCOUNTS.told())
+
+
+@app.exception_handler(OSError)
+async def _elsewhere(_request: Request, e: OSError):
+    """Something outside this app did not answer: an account's calendar, the vault."""
+    return JSONResponse({"ok": False, "detail": str(e)}, status_code=502)
+
+
+@app.post("/api/accounts")
+async def add_account(request: Request):
+    """A calendar of an account elsewhere: {url, name?}. The address goes to the vault and is in no answer."""
+    b = await body(request)
+    got = await run_in_threadpool(ACCOUNTS.add, b.get("url"), b.get("name"))
+    emit("calendar.connected", got["account"]["host"], "/#/m/calendar/", {"calendar": got["id"]})
+    return ok("account.add", got, 201)
 
 
 @app.put("/api/calendars/{cid}")
@@ -190,7 +210,7 @@ async def put_calendar(cid: str, request: Request):
 
 @app.delete("/api/calendars/{cid}")
 def drop_calendar(cid: str):
-    return ok("calendar.drop", {"id": cid, "events": STORE.drop_calendar(cid)})
+    return ok("calendar.drop", {"id": cid, "events": ACCOUNTS.drop(cid) if cid in ACCOUNTS.mine() else STORE.drop_calendar(cid)})
 
 
 @app.get("/api/events")

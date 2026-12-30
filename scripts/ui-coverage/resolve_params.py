@@ -26,6 +26,7 @@ import argparse
 import json
 import re
 import subprocess
+from datetime import date, timedelta
 from pathlib import Path
 
 
@@ -79,11 +80,11 @@ INDOX_DOCS = [
      "COMPANY_NAME": "אלמוני שיווק", "NAME": "הזמנת רכש 10004",
      "DOC_DATE": "28/05/2026", "PURCHASE_ID": "PO25010004"},
     {"ID": "demo-inv-1002", "TYPE": "INVOICE", "SHORT_DOC_ID": "00005",
-     "COMPANY_DOC_ID": "SI260000005", "COMPANY_ID": "500000351",
+     "COMPANY_DOC_ID": "SI260000005", "COMPANY_ID": "500000369",
      "COMPANY_NAME": "ספק יוד", "NAME": "חשבונית מס 00005",
      "DOC_DATE": "14/05/2026", "DOC_TOTAL_AMOUNT": "12800"},
     {"ID": "demo-inv-1003", "TYPE": "INVOICE", "SHORT_DOC_ID": "00003",
-     "COMPANY_DOC_ID": "SI250000003", "COMPANY_ID": "500000302",
+     "COMPANY_DOC_ID": "SI250000003", "COMPANY_ID": "500000310",
      "COMPANY_NAME": "א.ב. הדוגמה בע\"מ", "NAME": "חשבונית מס 00003",
      "DOC_DATE": "22/04/2026", "DOC_TOTAL_AMOUNT": "3120"},
 ]
@@ -280,6 +281,21 @@ def simple(subs: dict, app: str, container: str, port: int,
         subs.setdefault(app, {})[placeholder] = val
 
 
+def picked(subs: dict, app: str, port: int, path: str, want: dict) -> None:
+    """The ids an app's own answer `d` holds deeper than `simple` reads: {placeholder: where it is in `d`}. One that is
+    not there (an office with no event, no picture taken) stays unresolved, and its view is SKIPPED, honestly."""
+    code = (f"import urllib.request, json\n"
+            f"d = json.loads(urllib.request.urlopen('http://127.0.0.1:{port}{path}', timeout=12).read())\n"
+            f"out = {{}}\n"
+            f"for k, at in {want!r}.items():\n"
+            f"    try:\n        out[k] = str(eval(at))\n"
+            f"    except (LookupError, StopIteration, TypeError):\n        pass\n"
+            f"print(json.dumps(out, ensure_ascii=False))")
+    out = pyrun(app, code)
+    if out:
+        subs.setdefault(app, {}).update(json.loads(out.splitlines()[-1]))
+
+
 def domains(subs: dict) -> None:
     """domains: ONE call answers both placeholders.
 
@@ -364,6 +380,18 @@ def main() -> int:
     # conversation of its own list (`/api/list` → {"sessions": [{"key": …}]}, read live, by node: its image has no
     # python3) fills it (DGO-3520)
     simple(subs, "siach-demo", "siach-demo", 8993, "/api/list", "sessions", "{key}", ("key",), node=True)
+    # [2026-12-29] «יומן», «עיצוב» and «אבטחת איכות» (DGO-4761), each from its own list. A day needs no lookup: tomorrow
+    # is a page of the calendar on every office, and never today's, which is the bare address
+    subs["calendar"] = {"{day}": (date.today() + timedelta(days=1)).isoformat()}
+    picked(subs, "calendar", 8968, "/api/events", {"{event}": "d['data'][0]['id']"})
+    picked(subs, "design", 8080, "/api/projects", {"{project}": "d['data']['projects'][0]['id']"})
+    if subs.get("design"):
+        picked(subs, "design", 8080, "/api/projects/" + subs["design"]["{project}"],
+               {"{frame}": "d['data']['frames'][0]['key']"})
+    kind = "next(c['id'] for a in d['data']['apps'] for c in a['checks'] if %s)"
+    picked(subs, "qa", 8966, "/api/state", {"{app}": "next(a['id'] for a in d['data']['apps'] if a['checks'])",
+                                            "{check}": kind % "c['kind'] == 'code'",
+                                            "{screen}": kind % "c.get('shot')"})
     # [2026-10-13] notifications grew an address per alert (`#/m/alerts/<id>` — the row expands), so
     # its alert view is declared with `{id}` in the map and this row is what fills it. Without it the
     # capture falls back to the view's own step (the app's row click) — a real alert on any office,

@@ -180,6 +180,19 @@ class Reply(unittest.TestCase):
         self.assertEqual(route.unsaid(lead, [lead], "למעלה."), "למעלה.")
         self.assertEqual(route.unsaid(lead, [lead], lead), "", "the opening itself, again, is never a message")
 
+    def test_an_answer_written_again_sends_only_its_new_paragraphs(self):
+        # msgs 9410–9412 (DGO-4765): the same answer three times in four minutes, most of its paragraphs letter for letter
+        first = ["TinyASR רץ בשמע.", "הזמן: 3 שניות.", "הדיוק: 91%.", "מה הלאה."]
+        again = "\n\n".join(["TinyASR רץ בשמע, והבדיקה נגמרה.", *first[1:3], "הדיוק בעברית: 88%.", first[3]])
+        self.assertEqual(route.unsaid("", [route.RLM + "\n\n".join(first)], again),
+                         "TinyASR רץ בשמע, והבדיקה נגמרה.\n\nהדיוק בעברית: 88%.")
+        self.assertEqual(route.unsaid("", ["\n\n".join(first)], "\n\n".join([first[1], first[0], first[2]])), "")
+        fixed = "\n\n".join([first[0], first[1], "הדיוק: 71%.", first[3]])
+        self.assertEqual(route.unsaid("", ["\n\n".join(first)], fixed), "הדיוק: 71%.")     # one number: his correction
+        other = "\n\n".join([first[0], "תשובה אחרת.", "ועוד אחת."])
+        self.assertEqual(route.unsaid("", ["\n\n".join(first)], other), other)     # another answer goes whole
+        self.assertEqual(route.unsaid("", ["כן.", "לא."], "כן.\n\nאולי."), "כן.\n\nאולי.")   # a short one is never cut
+
     def test_a_long_answer_cut_short_is_no_answer_yet_and_the_next_run_sends_the_rest(self):
         long = "\n\n".join("פסקה %d: " % i + "מילה " * 120 for i in range(12))
         n = len(route.pieces(long))
@@ -278,6 +291,15 @@ class LiveWords(unittest.TestCase):
         self.assertEqual(self.bot.said, [(2700, route.RLM + ANSWER)])     # no label line (msg 2671)
         self.assertEqual(json.loads(self.r.cmd("GET", route.ANS % (GROUP, 2700))), [[7001, ANSWER]])
         self.assertIsNone(route.acked(Ctx(self.r, self.bot), self.data), "never an opening's (DGO-3115)")
+
+    def test_a_line_of_a_turn_that_was_stopped_is_never_shown(self):
+        # Azaria's own engine ends it {kind: aborted} (DGO-3360): the line it was writing went out as his answer
+        for who in ("user", "disposed"):
+            w = self.words()
+            w.event("attempt.start", {})
+            w.event("assistant", {"seq": 5, "text": NARRATION})
+            self.assertTrue(w.event("turn.end", {"seq": 6, "reason": {"kind": "aborted", "reason": {"kind": who}}}))
+            self.assertEqual(self.bot.said, [], who)
 
     def test_a_line_before_a_tool_call_is_never_shown(self):
         w = self.words()

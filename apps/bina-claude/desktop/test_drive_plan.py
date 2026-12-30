@@ -52,6 +52,14 @@ class ResetOf(unittest.TestCase):
         for w in ("soon", "Wed", "25:00", "13 PM", "6", "Dec 15"):
             self.assertIsNone(drive.reset_of(w, MON), w)
 
+    def test_a_date_is_this_years_or_the_nexts_and_one_already_past_is_none(self):
+        # the limit's card, 2026-12-30: «Resets Sat, Jan 2, 6:00 PM» (DGO-4828)
+        now = dt.datetime(2026, 12, 30, 10, 48, tzinfo=UTC)
+        self.assertEqual(drive.reset_of("Sat, Jan 2, 6:00 PM", now), ms(dt.datetime(2027, 1, 2, 18, 0, tzinfo=UTC)))
+        self.assertEqual(drive.reset_of("Dec 31 at 9am", now), ms(dt.datetime(2026, 12, 31, 9, 0, tzinfo=UTC)))
+        for w in ("Mon, Dec 28, 6:00 PM", "Feb 30, 6:00 PM", "Sat, Jan 2"):
+            self.assertIsNone(drive.reset_of(w, now), w)
+
 
 class UsageOf(unittest.TestCase):
     def test_the_usage_button_its_week_and_reset(self):
@@ -80,6 +88,15 @@ class UsageOf(unittest.TestCase):
         self.assertEqual(u["five_hour"], {"pct": None, "banner_seen": False})
         a = drive.usage_of([BUTTON], ["Approaching weekly limit"], MON)
         self.assertEqual([a["week_pct"], a["week_banner"], a["five_hour"]["banner_seen"]], [36, "Approaching weekly limit", False])
+
+    def test_the_limits_card_is_the_week_at_its_limit_with_its_reset(self):
+        # as the tree hands it (test_tree_dock.NewPage), its lone pieces beside it: they say nothing more
+        now = dt.datetime(2026, 12, 30, 10, 48, tzinfo=UTC)
+        u = drive.usage_of(["Send", "Model: Opus 5.6 Medium"], [
+            "Chat mode", "Sat, Jan 2, 6:00 PM", "Resets", "·", "Get more usage to keep working",
+            "Weekly limit reached Get more usage to keep working · Resets Sat, Jan 2, 6:00 PM"], now)
+        self.assertEqual([u["week_pct"], u["resets_ms"]], [100, ms(dt.datetime(2027, 1, 2, 18, 0, tzinfo=UTC))])
+        self.assertEqual(u["five_hour"], {"pct": None, "banner_seen": False})
 
     def test_one_models_limit_changes_no_figure(self):
         u = drive.usage_of(["Usage: Weekly · all models: 40%, Resets Wed 6:00 AM"],

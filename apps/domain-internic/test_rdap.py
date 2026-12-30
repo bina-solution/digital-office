@@ -29,8 +29,11 @@ import http.client
 import io
 import json
 import os
+import socket
+import struct
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -57,6 +60,10 @@ def _no_network(*a, **kw):
 
 urllib.request.urlopen = _no_network
 rdap.urllib.request.urlopen = _no_network
+
+
+_real_holds = rdap._holds
+rdap._holds = lambda domain, server, timeout=2.0: True           # no test asks a real nameserver
 
 
 def fixture(name):
@@ -207,6 +214,59 @@ class Findings(unittest.TestCase):
         reg = rdap.summary(with_(ZOOZ, ldhName="examplex.co.il"))
         flags, ver = rdap.findings("examplex.co.il", {**PANEL[2], "nameservers": ZOOZ_NS}, reg, at("2027-01-05T09:00:00"))
         self.assertEqual((flags, ver), ([], {"state": "n/a"}))
+
+
+class _Server(threading.Thread):
+    """A nameserver on this machine: answers one kind of answer to every question, or nothing."""
+    def __init__(self, flags, found=0, silent=False):
+        super().__init__(daemon=True)
+        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.s.bind(("127.0.0.1", 0))
+        self.flags, self.found, self.silent, self.asked = flags, found, silent, []
+
+    def run(self):
+        while True:
+            try:
+                q, who = self.s.recvfrom(4096)
+            except OSError:
+                return
+            self.asked.append(q)
+            if not self.silent:
+                self.s.sendto(q[:2] + struct.pack(">HHHHH", self.flags, 1, self.found, 0, 0) + q[12:], who)
+
+
+class Zone(unittest.TestCase):
+    def ask(self, *a, timeout=0.3, **kw):
+        srv = _Server(*a, **kw)
+        srv.start()
+        real = socket.getaddrinfo
+        rdap.socket.getaddrinfo = lambda *x, **k: [(2, 2, 17, "", srv.s.getsockname())]
+        try:
+            return _real_holds("digitaloffice.org.il", "ns1.sitesdepot.com", timeout), srv.asked
+        finally:
+            rdap.socket.getaddrinfo = real
+            srv.s.close()
+
+    def test_what_a_nameserver_says(self):
+        held, asked = self.ask(0x8400, 1)                        # sitesdepot for digital-office.co.il, 2026-12-29
+        self.assertTrue(held)
+        self.assertIn(b"\x0ddigitaloffice\x03org\x02il\x00\x00\x06\x00\x01", asked[0])
+        self.assertIs(self.ask(0x8005)[0], False)                # REFUSED: the same server for digitaloffice.org.il
+        self.assertIs(self.ask(0x8403)[0], False)                # NXDOMAIN
+        self.assertIs(self.ask(0x8000)[0], False)                # a referral: it is somebody else's
+        self.assertIsNone(self.ask(0x8002)[0])                   # SERVFAIL says nothing
+        self.assertIsNone(self.ask(0, silent=True, timeout=0.05)[0])
+
+    def test_only_when_every_server_says_so(self):
+        keep, said = rdap._holds, {}
+        rdap._holds = lambda domain, server, timeout=2.0: said[server]
+        try:
+            for a, b, held in ((False, False, False), (False, None, None), (True, False, True), (None, None, None)):
+                said.update(a=a, b=b)
+                self.assertIs(rdap.zone_at("x.il", ["a", "b"])["held"], held)
+            self.assertIsNone(rdap.zone_at("x.il", [])["held"])
+        finally:
+            rdap._holds = keep
 
 
 class _Answer(io.BytesIO):
@@ -363,6 +423,46 @@ class Round(unittest.TestCase):
                          answers(knesset_cloud=with_(KNESSET, nameservers=SITESDEPOT)))
         self.assertEqual(self.types(), ["registry.cleared", "registry.cleared"])
         self.assertEqual(out["alerts"], [])
+
+    def test_a_domain_its_nameservers_do_not_hold_is_said_once_and_cleared(self):
+        docs = answers(knesset_cloud=with_(KNESSET, nameservers=SITESDEPOT))
+        keep, world = rdap.zone_at, {"held": False}
+        rdap.zone_at = lambda name, servers: {"held": world["held"] if name == "examplex.co.il" else True, "servers": servers}
+        try:
+            out = rdap.check(PANEL, self.publish, TODAY, docs)   # a .il: its registry has no RDAP, and it is flagged
+            self.assertEqual([(a["domain"], a["kind"], a["level"]) for a in out["alerts"]],
+                             [("examplex.co.il", "no_zone", "warn")])
+            self.assertEqual(self.types(), ["registry.no_zone"])
+            rdap.check(None, self.publish, TODAY + dt.timedelta(hours=30), docs)
+            self.assertEqual(self.types(), [])                   # a name not used yet: no daily alarm
+            world["held"] = None                                 # nobody answered: it stays, stale, and nothing is said
+            out = rdap.check(None, self.publish, TODAY + dt.timedelta(hours=54), docs)
+            self.assertEqual([(a["kind"], a.get("stale")) for a in out["alerts"]], [("no_zone", True)])
+            self.assertEqual(self.types(), [])
+            world["held"] = True
+            out = rdap.check(None, self.publish, TODAY + dt.timedelta(hours=78), docs)
+            self.assertEqual((self.types(), out["alerts"]), (["registry.cleared"], []))
+        finally:
+            rdap.zone_at = keep
+
+    def test_the_registrys_nameservers_are_the_ones_asked_and_a_hold_is_said_on_its_own(self):
+        moved = answers(zoozcoin_com=with_(ZOOZ, nameservers=["a.elsewhere.example", "b.elsewhere.example"]))
+        keep, asked = rdap.zone_at, {}
+
+        def zone_at(name, servers):                              # the panel's old servers refuse; the new ones hold it
+            asked[name] = servers
+            return {"held": "a.elsewhere.example" in servers, "servers": servers}
+        rdap.zone_at = zone_at
+        try:
+            out = rdap.check(PANEL, self.publish, TODAY, moved)
+        finally:
+            rdap.zone_at = keep
+        self.assertEqual(asked["zoozcoin.com"], ["a.elsewhere.example", "b.elsewhere.example"])
+        self.assertEqual(asked["examplex.co.il"], SITESDEPOT)       # no registry to ask: the panel's
+        kinds_ = {n: [f["kind"] for f in r["findings"]] for n, r in out["domains"].items()}
+        self.assertNotIn("no_zone", kinds_["zoozcoin.com"])
+        self.assertEqual(kinds_["knesset.cloud"], ["suspended", "ns_mismatch"])
+        self.assertEqual(kinds_["examplex.co.il"], ["no_zone"])
 
     def test_a_registry_that_did_not_answer_clears_nothing(self):
         rdap.check(PANEL, self.publish, TODAY, answers())

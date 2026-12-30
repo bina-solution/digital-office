@@ -15,7 +15,190 @@
 -->
 
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>כל מקביל · Bina</title>
+<script>
+/* @bina-lang:start */
+/* bina-lang.js — the office's language, in the browser.
+ *
+ * WHY THIS EXISTS
+ * The office is bilingual by construction: every manifest carries `title`/`summary` as `{he, en}`,
+ * and every screen was written in Hebrew only. Nothing ever asked WHICH language to show, so a
+ * second language was impossible in practice — the shell, the rail and each app UI each hardcoded
+ * Hebrew, and there was no single place that could answer "what language is this office in".
+ *
+ * The office's answer is one variable (`language:` in platform.state.yaml, compiled to
+ * .generated/registry/locale.json) and one switcher (the console's top bar). This file is how a
+ * PAGE learns that variable and swaps its own strings. It is deliberately tiny and dependency-free,
+ * because it is bundled into every surface — the console's own shell and every app it frames.
+ *
+ * HOW A PAGE GETS ITS LANGUAGE (first hit wins)
+ *   1. `?lang=xx`           — explicit, and what a link or a screenshot link can pin.
+ *   2. `<meta name="bina-lang" content="xx">` — what the CONSOLE injects into every app it proxies
+ *      under /a/<alias>/. It is the reason a framed app needs no fetch, no cookie and no CORS: the
+ *      shell already knows the office's language, and it says so in the document it hands over.
+ *   3. `localStorage["bina.lang"]` — a per-browser memory, so an app opened on its OWN host
+ *      (`computers.localhost`) still remembers the last switch instead of snapping back.
+ *   4. the document's own `<html lang>` — the value the app was compiled with.
+ *   5. `he` — the office's original language and the only one every screen was written in first.
+ *
+ * HOW A STRING GETS TRANSLATED
+ *   · Markup: put both languages on the element and the runtime keeps it right, forever —
+ *         <h1 data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
+ *     Any attribute can be translated instead of the text, with data-lang-attr="title|placeholder|
+ *     aria-label|…". The Hebrew stays visible in the file as the source text, so a translator reads
+ *     the page it is translating rather than a key.
+ *   · Script: `L("מחשבים", "Computers")` for one-off strings, `BinaLang.pick(he, en)` verbatim.
+ *   Both are the same function; `L` is the shorthand because it appears hundreds of times.
+ *
+ * An element added by ANY renderer is translated without that renderer knowing about languages: a
+ * MutationObserver picks up new nodes and applies the attributes to them. That is deliberate — the
+ * alternative is calling apply() after every innerHTML assignment in every app, and the one place
+ * somebody forgets is a screen that stays Hebrew in an English office.
+ */
+(function (global) {
+  "use strict";
+
+  /* The languages this office has. Extending the office means a row here and a row in
+     reconcile.LANGUAGES — the two lists are the artifact and its compiler, not two opinions. */
+  var DIRS = { he: "rtl", en: "ltr" };
+  var ORDER = ["he", "en"];
+  var DEFAULT_LANG = "he";
+  var STORE_KEY = "bina.lang";
+
+  function known(code) {
+    return typeof code === "string" && code && DIRS.hasOwnProperty(code.toLowerCase())
+      ? code.toLowerCase() : "";
+  }
+
+  function fromQuery() {
+    try {
+      return known(new URLSearchParams(global.location.search).get("lang"));
+    } catch (e) { return ""; }
+  }
+
+  function fromMeta() {
+    var m = document.querySelector('meta[name="bina-lang"]');
+    return m ? known(m.getAttribute("content")) : "";
+  }
+
+  function fromStore() {
+    try { return known(global.localStorage.getItem(STORE_KEY)); } catch (e) { return ""; }
+  }
+
+  function fromDocument() {
+    return known(document.documentElement.getAttribute("lang"));
+  }
+
+  var lang = fromQuery() || fromMeta() || fromStore() || fromDocument() || DEFAULT_LANG;
+  var listeners = [];
+
+  function pick(he, en) {
+    /* The whole translation API in one expression. `en` may be omitted, and then Hebrew serves both
+       — a name that is the same in both languages should not have to be written twice. */
+    return lang === "en" ? (en == null || en === "" ? he : en) : he;
+  }
+
+  function value(el, code) {
+    var v = el.getAttribute("data-lang-" + code);
+    return v == null ? "" : v;
+  }
+
+  function applyOne(el) {
+    var he = value(el, "he"), en = value(el, "en");
+    if (!he && !en) return;
+    var out = pick(he || en, en || he);
+    var attr = el.getAttribute("data-lang-attr");
+    if (attr) {
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
+    } else if (el.textContent !== out) {
+      el.textContent = out;
+    }
+  }
+
+  function apply(root) {
+    root = root || document;
+    // A DOCUMENT IS NOT AN ELEMENT, and this guard used to skip it: `document.nodeType` is 9, so
+    // `apply(document)` — the call this file makes on load — did nothing at all. Static markup
+    // carrying `data-lang-he/en` was therefore never translated, and only elements a renderer added
+    // LATER were (the MutationObserver passes elements). The symptom is the one this whole feature
+    // exists to remove: a page whose JS-built strings are English and whose own buttons are Hebrew —
+    // measured on the live server for `sites` and `domains` (2026-10-11), and it is why the first
+    // browser screenshot showed "New site"/"Adopt an existing site" in Hebrew under an English header.
+    if (root.nodeType === 9) root = root.documentElement || document.body;
+    if (!root || root.nodeType !== 1) return;
+    if (root.hasAttribute("data-lang-he") || root.hasAttribute("data-lang-en")) applyOne(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll("[data-lang-he],[data-lang-en]");
+      for (var i = 0; i < list.length; i++) applyOne(list[i]);
+    }
+  }
+
+  function direction() {
+    document.documentElement.setAttribute("lang", lang);
+    document.documentElement.setAttribute("dir", DIRS[lang]);
+  }
+
+  function set(code, opts) {
+    var next = known(code);
+    if (!next) return false;
+    if ((opts && opts.store) !== false) {
+      try { global.localStorage.setItem(STORE_KEY, next); } catch (e) { /* private mode: fine */ }
+    }
+    if (next === lang) { direction(); apply(document); return false; }
+    lang = next;
+    direction();
+    apply(document);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](lang, DIRS[lang]); } catch (e) { /* a listener may not break the switch */ }
+    }
+    return true;
+  }
+
+  direction();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  } else {
+    apply(document);
+  }
+
+  /* New nodes, translated as they arrive. `apply` is idempotent and cheap (it only walks elements
+     that carry the attributes), and the observer is attached once for the whole document. */
+  if (global.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) apply(added[j]);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  global.BinaLang = {
+    /* read */
+    get lang() { return lang; },
+    get dir() { return DIRS[lang]; },
+    ORDER: ORDER,
+    DIRS: DIRS,
+    pick: pick,
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
+    set: set,
+    apply: apply,
+    /* called after a switch, for a renderer that builds its own markup without the attributes */
+    onChange: function (fn) { listeners.push(fn); }
+  };
+  /* The shorthand. Every UI string in the office compares two languages and takes one; spelling
+     `BinaLang.pick` at each of ~600 sites would be noise around the thing being translated. */
+  global.L = pick;
+})(window);
+/* @bina-lang:end */
+</script>
+<title data-lang-he="כל מקביל · Bina" data-lang-en="Any Concurrency · Bina">כל מקביל · Bina</title>
 <style>
 /* ── this screen's own: type and one radius — the colours are the office's palette, in the block below ── */
 :root{
@@ -77,6 +260,10 @@
      palette's own hue — no fourth value is invented, and because the ground re-points the hue, the
      office mark follows the ground by itself. Each office's animal (elephant, deer, eagle) is a
      glyph of bina-icons.js. */
+  /* TWELVE MORE, FOR A DGO TO CHOOSE (the owner, 2026-12-20, dgo101; DGO-1889): identities only, never a state, so no
+     part of a screen names them for anything but a DGO's mark. The deep ones are lifted on the dark ground below. */
+  --teal:#3e8a85; --sea:#2f6f8f; --forest:#2f5d3a; --sage:#8fa58a; --sand:#c8a96a; --honey:#d3a334;
+  --terracotta:#b5653d; --clay:#9c6b4f; --coral:#d97a5f; --rose:#b0607a; --lavender:#8a7fb5; --slate:#4f5d6b;
   --office-hp:var(--muted);   /* hp · elephant — grey: the heavy laptop at home, in the palette's own grey */
   --office-mac:var(--lime);   /* macbook · deer — yellow: the palette has one yellow and it is lime. A FILL, so what is written ON it is --lime-ink, never this */
   --office-vps:var(--sky-d);  /* vps · eagle — deep sky blue, «the eagle in the clouds». THE OWNER'S OWN CHOICE (2026-10-09, in writing: vps = נשר + כחול-שמיים) — this line is the colour he picked, not a default kept for him */
@@ -85,7 +272,7 @@
 /* ── A LINKED OFFICE'S MARK, BY NAME (flt-004) ───────────────────────────────────────────────
    The link carries a NAME — mark: {color, animal} in the catalog, from the office's own identity
    — and never a value: the office that DRAWS a linked tile owns the pixels, so it paints the name
-   with its own palette. These seven rules are that translation, one per family above; a screen sets
+   with its own palette. These rules are that translation, one per name; a screen sets
    data-office-hue="lime" and paints var(--office-hue).
    A name this file does not know paints nothing, which is why the vocabulary in
    apps/dgo-extend/identity.py may only name families that exist here — and why --red and --ok
@@ -97,6 +284,18 @@
 [data-office-hue="plum"]   { --office-hue:var(--plum); }
 [data-office-hue="blue"]   { --office-hue:var(--blue); }
 [data-office-hue="violet"] { --office-hue:var(--violet); }
+[data-office-hue="teal"]     { --office-hue:var(--teal); }
+[data-office-hue="sea"]      { --office-hue:var(--sea); }
+[data-office-hue="forest"]   { --office-hue:var(--forest); }
+[data-office-hue="sage"]     { --office-hue:var(--sage); }
+[data-office-hue="sand"]     { --office-hue:var(--sand); }
+[data-office-hue="honey"]    { --office-hue:var(--honey); }
+[data-office-hue="terracotta"] { --office-hue:var(--terracotta); }
+[data-office-hue="clay"]     { --office-hue:var(--clay); }
+[data-office-hue="coral"]    { --office-hue:var(--coral); }
+[data-office-hue="rose"]     { --office-hue:var(--rose); }
+[data-office-hue="lavender"] { --office-hue:var(--lavender); }
+[data-office-hue="slate"]    { --office-hue:var(--slate); }
 /* the dark ground is the same four hues on the logo's deep green, and the SAME legend. Olive on that
    ground is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.49
    on a card, 4.82 on its own tint) — and «it is well» takes that step; the brand and the main action
@@ -112,6 +311,8 @@
          --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
          --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
          --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
+         --teal:#56a39d; --sea:#5f9fc0; --forest:#5f9a6c; --terracotta:#cf8058;
+         --clay:#b98a6d; --rose:#cc839b; --lavender:#a89ece; --slate:#8595a6;
          --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
          --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
          --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
@@ -125,6 +326,8 @@
   --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
   --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
   --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
+  --teal:#56a39d; --sea:#5f9fc0; --forest:#5f9a6c; --terracotta:#cf8058;
+  --clay:#b98a6d; --rose:#cc839b; --lavender:#a89ece; --slate:#8595a6;
   --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
   --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
   --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
@@ -567,17 +770,17 @@ body.v-versions .hudrow,body.v-versions .ctrls,body.v-versions .stage,body.v-ver
   <div class="top">
     <header class="pg-head">
       <div>
-        <h1>כל מקביל</h1>
-        <div class="pg-sub">מבט חי על כל מה שרץ במקביל במערכת</div>
+        <h1 data-lang-he="כל מקביל" data-lang-en="Any Concurrency">כל מקביל</h1>
+        <div class="pg-sub" data-lang-he="מבט חי על כל מה שרץ במקביל במערכת" data-lang-en="A live view of everything running in parallel">מבט חי על כל מה שרץ במקביל במערכת</div>
       </div>
       <div class="pg-actions">
-        <button class="vpill" id="vpill" aria-haspopup="menu" title="לחיצה ארוכה על הכותרת פותחת את אותו התפריט"><span>ציר הזמן</span><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <span class="pg-live" id="live"><span class="beat"></span><span id="liveTxt">חי</span></span>
+        <button class="vpill" id="vpill" aria-haspopup="menu" data-lang-attr="title" data-lang-he="לחיצה ארוכה על הכותרת פותחת את אותו התפריט" data-lang-en="A long press on the title opens the same menu"><span data-lang-he="ציר הזמן" data-lang-en="Timeline">ציר הזמן</span><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <span class="pg-live" id="live"><span class="beat"></span><span id="liveTxt"></span></span>
       </div>
     </header>
     <div class="hudrow">
       <div class="hud pg-kpis" id="hud"></div>
-      <div class="pulse"><span class="plabel">עומס מקבילי</span><canvas id="pulse"></canvas></div>
+      <div class="pulse"><span class="plabel" data-lang-he="עומס מקבילי" data-lang-en="Parallel load">עומס מקבילי</span><canvas id="pulse"></canvas></div>
     </div>
   </div>
   <div class="ctrls">
@@ -585,32 +788,36 @@ body.v-versions .hudrow,body.v-versions .ctrls,body.v-versions .stage,body.v-ver
     <div class="seg" id="stat"></div>
     <div class="chips" id="sys"></div>
     <div class="spacer"></div>
-    <input class="search" id="q" placeholder="חיפוש תהליך / מזהה…">
+    <input class="search" id="q" data-lang-attr="placeholder" data-lang-he="חיפוש תהליך / מזהה…" data-lang-en="Search a process / id…">
   </div>
-  <div class="stage"><canvas id="tl"></canvas><div class="empty" id="empty">טוען…</div>
+  <div class="stage"><canvas id="tl"></canvas><div class="empty" id="empty" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div>
     <div class="tlc">
-      <button id="cPanL" title="הזז אחורה (מקש חץ שמאלה)" aria-label="הזז אחורה"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-      <button id="cZoomOut" title="התרחק (מקש מינוס)" aria-label="התרחק"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button id="cZoomIn" title="התקרב (מקש פלוס)" aria-label="התקרב"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-      <button id="cPanR" title="הזז קדימה (מקש חץ ימינה)" aria-label="הזז קדימה"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-      <button class="zbtn" id="zreset" title="חוזר לכל טווח הזמן ולעקיבה אחרי עכשיו"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg> כל הטווח</button>
-      <button id="cFull" aria-pressed="false" aria-label="הציר לכל גובה המסך"
-        title="הציר לכל גובה המסך (מקש F); שוב, או Escape, מחזירים את הכותרת והמסננים"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+      <button id="cPanL" data-lang-attr="title aria-label" data-lang-he="הזז אחורה (מקש חץ שמאלה)" data-lang-en="Move back (left arrow key)"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button id="cZoomOut" data-lang-attr="title aria-label" data-lang-he="התרחק (מקש מינוס)" data-lang-en="Zoom out (minus key)"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button id="cZoomIn" data-lang-attr="title aria-label" data-lang-he="התקרב (מקש פלוס)" data-lang-en="Zoom in (plus key)"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="cPanR" data-lang-attr="title aria-label" data-lang-he="הזז קדימה (מקש חץ ימינה)" data-lang-en="Move forward (right arrow key)"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button class="zbtn" id="zreset" data-lang-attr="title" data-lang-he="חוזר לכל טווח הזמן ולעקיבה אחרי עכשיו" data-lang-en="Back to the whole range, following now"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg> <span data-lang-he="כל הטווח" data-lang-en="Whole range">כל הטווח</span></button>
+      <button id="cFull" aria-pressed="false" data-lang-attr="title aria-label"
+        data-lang-he="הציר לכל גובה המסך (מקש F); שוב, או Escape, מחזירים את הכותרת והמסננים" data-lang-en="The timeline at full height (F key); again, or Escape, brings back the title and the filters"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
     </div>
-    <div class="hint">גלגלת — גלילה · מקשי החיצים — הזזה · פלוס ומינוס — זום</div></div>
+    <div class="hint" data-lang-he="גלגלת — גלילה · מקשי החיצים — הזזה · פלוס ומינוס — זום" data-lang-en="Wheel — scroll · arrow keys — move · plus and minus — zoom">גלגלת — גלילה</div></div>
 
-  <div id="versions"><div class="vgrid" id="vBody"><div class="vcard">טוען…</div></div></div>
+  <div id="versions"><div class="vgrid" id="vBody"><div class="vcard" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div></div>
   <div class="vmenu" id="vmenu" role="menu">
-    <div class="mh">כל מקביל</div>
-    <button role="menuitem" data-view="timeline"><span class="mi"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg></span><span><b>ציר הזמן</b><small>מה רץ במקביל עכשיו</small></span></button>
-    <button role="menuitem" data-view="versions"><span class="mi"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span><span><b>גרסאות</b><small>מפת הלשכות, באיזו גרסה כל אחת, והעדכונים שפרסמו</small></span></button>
+    <div class="mh" data-lang-he="כל מקביל" data-lang-en="Any Concurrency">כל מקביל</div>
+    <button role="menuitem" data-view="timeline"><span class="mi"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg></span><span><b data-lang-he="ציר הזמן" data-lang-en="Timeline">ציר הזמן</b><small data-lang-he="מה רץ במקביל עכשיו" data-lang-en="What runs in parallel now">מה רץ במקביל עכשיו</small></span></button>
+    <button role="menuitem" data-view="versions"><span class="mi"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span><span><b data-lang-he="גרסאות" data-lang-en="Versions">גרסאות</b><small data-lang-he="מפת הלשכות, באיזו גרסה כל אחת, והעדכונים שפרסמו" data-lang-en="The map of the DGOs, the version of each, and the updates they published">מפת הלשכות</small></span></button>
   </div>
   <div class="tip" id="tip"></div>
   <div class="scrim" id="scrim"></div>
-  <div class="drawer" id="drawer"><div class="dh"><div><h3 id="dTitle"></h3><div class="sub mono" id="dSub"></div></div><button class="x" id="dX" title="סגירה" aria-label="סגירה"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="dact" id="dAct"><a class="dbtn" id="dN8nBtn" target="_blank" rel="noopener noreferrer"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> פתח ב-n8n</a><div class="dnote" id="dN8nNote"></div></div><div class="db" id="dBody"></div></div>
+  <div class="drawer" id="drawer"><div class="dh"><div><h3 id="dTitle"></h3><div class="sub mono" id="dSub"></div></div><button class="x" id="dX" data-lang-attr="title aria-label" data-lang-he="סגירה" data-lang-en="Close"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="dact" id="dAct"><a class="dbtn" id="dN8nBtn" target="_blank" rel="noopener noreferrer"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> <span data-lang-he="פתח ב-n8n" data-lang-en="Open in n8n">פתח ב-n8n</span></a><div class="dnote" id="dN8nNote"></div></div><div class="db" id="dBody"></div></div>
 
 <script>
 "use strict";
+// the DGO's language (DGO-3313): bina-lang.js's `L`; a count of one is said as one
+const L=window.L||((he)=>he), DIR=L("rtl","ltr"), OFF=L("מחוץ לקו","off the line");
+const one=(n,single,many)=>n===1?single:n+" "+many;
+const runsTxt=n=>one(n,L("הרצה אחת","one run"),L("הרצות","runs"));
 const $=s=>document.querySelector(s), DPR=()=>Math.max(1,Math.min(2.5,devicePixelRatio||1));
 // A source the server publishes but this map does not name still renders — renderSys/draw fall back
 // to the raw `src` and the neutral grey — so adding a lane server-side never needs a UI release.
@@ -620,25 +827,30 @@ const $=s=>document.querySelector(s), DPR=()=>Math.max(1,Math.min(2.5,devicePixe
 // that run it (every n8n worker and task runner is a lane inside it), so it is pinned directly
 // below that section in build() instead of floating by span count like every other source.
 const N8N_BG="n8n-bg";
+/* @i18n-ok: EN_SRC, below, says each in English */
 const HE_SRC={indox:"מסמכים נכנסים",n8n:"אוטומציות","n8n-bg":"אוטומציות - תהליכי רקע",traefik:"רשת",docker:"מכולות",gmail:"דואר",apitools:"מנוע מסמכים",mailapi:"שירות הדואר",drive:"דרייב",webhook:"וובהוק",logspan:"יומן",custom:"מותאם",wa:"ווצאפ",browser42:"דפדפן",bina:"בינה",bina_claude:"קלוד דסקטופ",security:"אבטחה",
   // the `flow` section (every app's event stream, DGO-1402): its rows are APPS, named here as the apps name themselves
-  flow:"זרם האירועים",sites:"אתרים",meet:"פגישות",connections:"סודות",notifications:"התראות",
-  telegram:"טלגרם","domain-internic":"דומיינים",
+  flow:"זרם האירועים",sites:"אתרים",meet:"פגישות",connections:"סודות",notifications:"התראות",   // @i18n-ok
+  telegram:"טלגרם","domain-internic":"דומיינים",   // @i18n-ok
   // what runs on a machine of the herd, each a row he sees (DGO-1797): an ssh command, a model in memory and its
   // turns, a CI job, the emulator — added last, so no row above changes colour (srcColor reads a key's position)
-  computers:"מחשבים",ollama:"מודלים מקומיים","ci-runner":"מריץ CI","android-emulator":"אמולטור אנדרואיד",
+  computers:"מחשבים",ollama:"מודלים מקומיים","ci-runner":"מריץ CI","android-emulator":"אמולטור אנדרואיד",   // @i18n-ok
   // the work items' lane in the owner's word (DGO-1885: «אתרים, פגישות, משימות») — not the vendor's `plane`
-  plane:"משימות",
+  plane:"משימות",   // @i18n-ok
   // an app with no screen of its own is not in the compiled registry (office.apps.json), so it is named here
-  documents:"מסמכים"};
+  documents:"מסמכים"};   // @i18n-ok
 // A flow ROW is an app telling what it did, and some are called by what they tell, in the owner's words: apitools'
 // stream carries its transcriptions (asr/jobs.py, both STT models; DGO-1886), while its lane above is its
 // requests («מנוע מסמכים»); the tasks verb tells work items moving (apps/project-pln/flow_event.py).
-const FLOW_HE={apitools:"תמלול","project-pln":"משימות"};
+const FLOW_HE={apitools:L("תמלול","Transcription"),"project-pln":L("משימות","Work items")};
+// the same names in English, for the ids above; every other app says its own English name (api/names)
+const EN_SRC={indox:"Incoming documents",n8n:"Automations","n8n-bg":"Automations - background",traefik:"Network",docker:"Containers",gmail:"Gmail",apitools:"Document engine",mailapi:"Mail service",drive:"Drive",webhook:"Webhook",logspan:"Log",custom:"Custom",wa:"WhatsApp",browser42:"Browser",bina:"Bina",bina_claude:"Claude Desktop",security:"Security",
+  flow:"Event stream",sites:"Sites",meet:"Meetings",connections:"Secrets",notifications:"Notifications",telegram:"Telegram","domain-internic":"Domains",
+  computers:"Computers",ollama:"Local models","ci-runner":"CI runner","android-emulator":"Android emulator",plane:"Work items",documents:"Documents"};
 // Every other app is called by its OWN name, the one the console shows (GET api/names: the compiled registry,
 // app_names.py), never by its raw id; the words above come first.
 let NAMES={};
-const heName=(id)=>HE_SRC[id]||NAMES[id]||id;
+const heName=(id)=>L(HE_SRC[id],EN_SRC[id])||NAMES[id]||id;
 const FLOW="flow";
 // a linked office's event stream is its own lane, `flow.<office>` (sites, meetings and mail run on vps1; DGO-1885),
 // named by the office's label (api/names) and, like this office's, a row per app
@@ -656,9 +868,9 @@ function readPalette(){ const cs=getComputedStyle(document.documentElement);
   for(const n of ["surface","surface-2","ink","line","ok","red",...SRC_STEP]) P[n]=cs.getPropertyValue("--"+n).trim(); }   // --ok and --red: olive's and plum's steps that are lifted on the dark ground
 readPalette();
 const srcColor=s=>{ const i=Object.keys(HE_SRC).indexOf(s); return P[i<0?"muted":SRC_STEP[i%SRC_STEP.length]]; };
-const ST_HE={success:"הצלחה",running:"רץ",error:"שגיאה",waiting:"ממתין",unknown:"—"};
-const WINS=[["15 דק׳",0.25],["30 דק׳",0.5],["שעה",1],["6 שעות",6],["יממה",24],["7 ימים",168]];
-const STATS=[["all","הכל"],["running","רץ"],["success","הצלחה"],["error","שגיאה"]];
+const ST_HE={success:L("הצלחה","Success"),running:L("רץ","Running"),error:L("שגיאה","Error"),waiting:L("ממתין","Waiting"),unknown:"—"};
+const WINS=[[L("15 דק׳","15 min"),0.25],[L("30 דק׳","30 min"),0.5],[L("שעה","1 hour"),1],[L("6 שעות","6 hours"),6],[L("יממה","1 day"),24],[L("7 ימים","7 days"),168]];
+const STATS=[["all",L("הכל","All")],["running",L("רץ","Running")],["success",L("הצלחה","Success")],["error",L("שגיאה","Error")]];
 
 const S={winH:0.25,stat:"all",sys:{},q:"",spans:[],groups:[],live:true,now:Date.now(),
   scroll:0,rowH:26,collapsed:{},expanded:{},font:"",_contentH:0,
@@ -716,7 +928,7 @@ async function loadN8nUrl(){
 function chip(){
   $("#live").classList.toggle("paused",!S.live);
   $("#live").dataset.stale = S.live&&!S.unheard ? "0" : "1";   // the shared page-chrome chip reads `data-stale`
-  $("#liveTxt").textContent = !S.live ? "מושהה" : S.unheard ? "אין תשובה מהשירות" : "חי";
+  $("#liveTxt").textContent = !S.live ? L("מושהה","Paused") : S.unheard ? L("אין תשובה מהשירות","The service does not answer") : L("חי","Live");
 }
 async function load(){
   try{
@@ -728,7 +940,7 @@ async function load(){
     for(const sp of S.spans){ if(!(sp.src in S.sys)){ S.sys[sp.src]=true; S.collapsed[sp.src]=true; } }
     build(); renderHUD(); renderSys(); layout();
   }catch(e){ S.unheard=true; chip(); renderSys();   // (its filters are the screen's own, read or not: unread, they stood as two empty pills)
-    $("#empty").textContent="שירות המקביליות אינו זמין."; $("#empty").style.display="flex"; }
+    $("#empty").textContent=L("שירות המקביליות אינו זמין.","The concurrency service is not available."); $("#empty").style.display="flex"; }
 }
 // system > process > parallel-stacked spans
 function build(){
@@ -776,13 +988,13 @@ function renderHUD(){
   const pct=p=>durs.length?durs[Math.min(durs.length-1,Math.floor(durs.length*p))]:0;
   const fmt=ms=>{ const [n,u]=durParts(ms); return `${n}<small>${u}</small>`; };
   const cards=[
-    {k:"רץ עכשיו",v:run,n:run,s:"running"},
+    {k:L("רץ עכשיו","Running now"),v:run,n:run,s:"running"},
     // no state of its own: an item in progress is not in motion, so neither the sky nor the breathing bar
-    {k:"משימות בעבודה",v:`${work}${workOld?`<small class="age">${workOld} מעל שבוע</small>`:""}`,n:work},
-    {k:"הצלחות",v:ok.toLocaleString("he"),n:ok,s:"done"},
-    {k:"שגיאות",v:err,n:err,s:"failed"},
-    {k:"זמן חציוני",v:fmt(pct(.5))},
-    {k:"שיא (p99)",v:fmt(pct(.99))},
+    {k:L("משימות בעבודה","Items in progress"),v:`${work}${workOld?`<small class="age">${workOld} ${L("מעל שבוע","over a week")}</small>`:""}`,n:work},
+    {k:L("הצלחות","Successes"),v:ok.toLocaleString(L("he","en-US")),n:ok,s:"done"},
+    {k:L("שגיאות","Errors"),v:err,n:err,s:"failed"},
+    {k:L("זמן חציוני","Median time"),v:fmt(pct(.5))},
+    {k:L("שיא (p99)","Peak (p99)"),v:fmt(pct(.99))},
   ];
   // a state is said only when there is something in it: a zero is grey, with no bar
   $("#hud").innerHTML=cards.map(c=>`<div class="stat pg-kpi${c.n===0?" is-zero":""}"${c.s&&c.n?` data-state="${c.s}"`:""}><span class="pg-kpi-k">${c.k}</span><span class="pg-kpi-v">${c.v}</span></div>`).join("");
@@ -810,7 +1022,7 @@ function layout(){
     if(!S.collapsed[g.src]) for(const p of g.procs){ const key=g.src+"|"+p.name;
       const exp=S.expanded[key], cap=Math.max(1,exp?Math.min(24,p.depth):Math.min(6,p.depth));
       const unit=exp?15:18, h=cap*unit+12; rows.push({type:"proc",g,p,h,key,cap,exp}); } }
-  const em=$("#empty"); if(S.groups.length){em.style.display="none";} else {em.style.display="flex"; em.textContent="אין פעילות בחלון הזמן הזה.";}
+  const em=$("#empty"); if(S.groups.length){em.style.display="none";} else {em.style.display="flex"; em.textContent=L("אין פעילות בחלון הזמן הזה.","No activity in this window.");}
   draw();
 }
 const plotW=()=>W-RAIL-PADX*2;
@@ -847,7 +1059,7 @@ function draw(){
   // NOW (only if in view)
   if(now>=S.viewS && now<=S.viewE){ const nx=tx(now);
     ctx.strokeStyle=hexA(P["sky-d"],.5); ctx.setLineDash([4,4]); ctx.beginPath(); ctx.moveTo(nx,HEADH-6); ctx.lineTo(nx,H-AXISH); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle=P["sky-d"]; ctx.textAlign="center"; ctx.font="700 10px "+F; ctx.fillText("עכשיו",nx,HEADH-10); }
+    ctx.fillStyle=P["sky-d"]; ctx.textAlign="center"; ctx.font="700 10px "+F; ctx.fillText(L("עכשיו","now"),nx,HEADH-10); }
 
   let y=HEADH-S.scroll, idx=0;
   for(const r of rows){
@@ -860,7 +1072,7 @@ function draw(){
         // The system's line is measured too, against the names' column it stands in: in a narrow window the
         // running dot keeps its number without the word, and then the count loses its noun - three-digit counts
         // ran across the column's edge and into the lanes.
-        let said=r.g.count+" הרצות", runs=r.g.running?r.g.running+" רצות":"";
+        let said=runsTxt(r.g.count), runs=r.g.running?r.g.running+L(" רצות"," running"):"";
         const by=yy+rh/2+10, lim=W-PADX-18-(railX+4); ctx.font="700 11px "+F;
         const wide=()=>tw(said)+(runs?20+tw(runs):0);
         if(runs && wide()>lim) runs=String(r.g.running);
@@ -877,13 +1089,13 @@ function draw(){
         // showed its «…» at the left, as if its beginning were missing.
         const room=W-PADX-16-(railX+16);
         ctx.textAlign="right"; ctx.textBaseline="middle"; ctx.font="600 12px "+F; ctx.fillStyle=P.ink;
-        ctx.direction=/[א-ת]/.test(procName(r))?"rtl":"ltr"; ctx.fillText(fit(procName(r),room), W-PADX-16, ly-6); ctx.direction="rtl";
+        ctx.direction=/[א-ת]/.test(procName(r))?"rtl":"ltr"; ctx.fillText(fit(procName(r),room), W-PADX-16, ly-6); ctx.direction=DIR;
         ctx.font="600 10px "+F; ctx.fillStyle=canExp?r.g.color:P.muted;
         // in a narrow window the fold says it without its word, and then the depth without its noun - never over the lanes
-        let cnt=r.p.count+" הרצות"+(r.p.depth>1?" · ×"+r.p.depth+" מקביל":""), word=canExp?(r.exp?"פרוס":"הרחב"):"";
+        let cnt=runsTxt(r.p.count)+(r.p.depth>1?" · ×"+r.p.depth+L(" מקביל"," parallel"):""), word=canExp?(r.exp?L("פרוס","Open"):L("הרחב","Expand")):"";
         const need=()=>tw(cnt)+(canExp?15:0)+(word?4+tw(word):0);
         if(need()>room) word="";
-        if(need()>room && r.p.depth>1) cnt=r.p.count+" הרצות · ×"+r.p.depth;
+        if(need()>room && r.p.depth>1) cnt=runsTxt(r.p.count)+" · ×"+r.p.depth;
         ctx.fillText(cnt, W-PADX-16, ly+9);
         if(canExp){ const fx=W-PADX-16-tw(cnt)-11; fold(fx, ly+9, r.exp); if(word) ctx.fillText(word, fx-7, ly+9); }
         ctx.beginPath(); ctx.arc(railX+9, ly, 3, 0, 7); ctx.fillStyle=r.g.color; ctx.fill();
@@ -899,7 +1111,7 @@ function draw(){
           if(bw>50){ ctx.save(); roundRect(bx,by,bw,bh,4); ctx.clip();
             ctx.fillStyle=P[st[1]]; ctx.font="600 10px "+getComputedStyle(document.documentElement).getPropertyValue("--mono");
             ctx.textAlign="left"; ctx.textBaseline="middle"; ctx.direction="ltr";
-            ctx.fillText(ellip(sp.label||sp.id,Math.floor(bw/6.2)), bx+6, by+bh/2); ctx.direction="rtl"; ctx.restore(); }
+            ctx.fillText(ellip(sp.label||sp.id,Math.floor(bw/6.2)), bx+6, by+bh/2); ctx.direction=DIR; ctx.restore(); }
           if(sp===S.hover){ ctx.save(); ctx.strokeStyle=P.ink; ctx.lineWidth=1.5;
             roundRect(bx-.5,by-.5,bw+1,bh+1,Math.min(5,bh/2)); ctx.stroke(); ctx.restore(); }
           sp._box=[bx,by,bw,bh];
@@ -967,7 +1179,7 @@ function drawPulse(){
     x.fillStyle=hexA(P.ink,.055); x.fillRect(0,0,vx1,h); x.fillRect(vx2,0,w-vx2,h);
     x.fillStyle=hexA(sky,.08); x.fillRect(vx1,0,vx2-vx1,h);
     x.strokeStyle=hexA(sky,.7); x.lineWidth=1; x.strokeRect(vx1+.5,1,Math.max(2,vx2-vx1-1),h-2); }
-  x.fillStyle=P.muted; x.font="700 10px "+S.font; x.textAlign="left"; x.fillText("שיא "+Math.round(peak)+" במקביל",6,h-6);
+  x.fillStyle=P.muted; x.font="700 10px "+S.font; x.textAlign="left"; x.fillText(L("שיא "+Math.round(peak)+" במקביל","Peak "+Math.round(peak)+" in parallel"),6,h-6);
 }
 
 /* ── interactions ── */
@@ -976,8 +1188,8 @@ function hit(mx,my){ for(const r of rows){ if(r.type!=="proc")continue; for(cons
 // panel. A container up for 14 hours read "52001s" in its tile; the tile was given hours and the
 // tooltip went on reading «518400 ש׳»; and one up for six days read «151.9 שע׳».
 function durParts(ms){ ms=ms||0;
-  return ms>=172800e3?[(ms/86400e3).toFixed(1),"ימים"]:ms>=3600e3?[(ms/3600e3).toFixed(1),"שע׳"]
-    :ms>=90e3?[Math.round(ms/60e3),"דק׳"]:ms>=1000?[(ms/1000).toFixed(ms>=10000?0:1),"ש׳"]:[Math.round(ms),"מ״ש"]; }
+  return ms>=172800e3?[(ms/86400e3).toFixed(1),L("ימים","days")]:ms>=3600e3?[(ms/3600e3).toFixed(1),L("שע׳","h")]
+    :ms>=90e3?[Math.round(ms/60e3),L("דק׳","min")]:ms>=1000?[(ms/1000).toFixed(ms>=10000?0:1),L("ש׳","s")]:[Math.round(ms),L("מ״ש","ms")]; }
 function fmtD(ms){ return durParts(ms).join(" "); }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function scrollMax(){ return Math.max(0,(S._contentH||0)-(H-HEADH-AXISH)+40); }
@@ -986,9 +1198,9 @@ function vchg(){ updateZoomUI(); drawPulse(); }
 function hideHint(){ const h=document.querySelector(".hint"); if(h) h.style.opacity=0; }
 function showTip(e,sp){ const tip=$("#tip");
   tip.innerHTML=`<div class="tt"><span class="badge b-${sp.status}">${ST_HE[sp.status]}</span><span class="ltr mono">${esc(sp.label||sp.id)}</span></div>`+
-    `<div class="tr"><span class="tk">תהליך</span><b class="ltr">${esc(sp.svc||"—")}</b></div>`+
-    `<div class="tr"><span class="tk">מערכת</span><b>${esc(heName(sp.src))}</b></div>`+
-    `<div class="tr"><span class="tk">משך</span><b>${sp.status==="running"?"רץ… "+fmtD(S.now-sp.s):fmtD(sp.d)}</b></div>`;
+    `<div class="tr"><span class="tk">${L("תהליך","Process")}</span><b class="ltr">${esc(sp.svc||"—")}</b></div>`+
+    `<div class="tr"><span class="tk">${L("מערכת","System")}</span><b>${esc(heName(sp.src))}</b></div>`+
+    `<div class="tr"><span class="tk">${L("משך","Duration")}</span><b>${sp.status==="running"?L("רץ… ","Running… ")+fmtD(S.now-sp.s):fmtD(sp.d)}</b></div>`;
   tip.classList.add("show"); const tw=tip.offsetWidth,th=tip.offsetHeight;
   let x=e.clientX-tw-14; if(x<8)x=e.clientX+14; let yy=e.clientY-th-10; if(yy<8)yy=e.clientY+16; tip.style.left=x+"px"; tip.style.top=yy+"px"; }
 function bindStage(){
@@ -1069,10 +1281,10 @@ function doReset(){ S.tS=null; resetView(); vchg(); }
 // family rather than a hardcoded https — see _public_n8n_url() in app.py.
 function n8nExecLink(sp){
   if(sp.src!=="n8n") return null;
-  if(!S.n8nUrl) return {why:"כתובת n8n הציבורית אינה מוגדרת בשירות (N8N_URL)."};
+  if(!S.n8nUrl) return {why:L("כתובת n8n הציבורית אינה מוגדרת בשירות (N8N_URL).","The service has no public n8n address (N8N_URL).")};
   const wfid=sp.svcid, execId=String(sp.id||"").split(":",2)[1];
-  if(!execId) return {why:"לריצה הזו אין מזהה ביצוע."};
-  if(!wfid || wfid==="_") return {why:"התהליך שהריץ את הביצוע הזה נמחק מ-n8n, ולכן אין לאן לקשר."};
+  if(!execId) return {why:L("לריצה הזו אין מזהה ביצוע.","This run has no execution id.")};
+  if(!wfid || wfid==="_") return {why:L("התהליך שהריץ את הביצוע הזה נמחק מ-n8n, ולכן אין לאן לקשר.","The workflow that ran this was deleted from n8n, so there is nothing to link to.")};
   return {url:`${S.n8nUrl}/workflow/${encodeURIComponent(wfid)}/executions/${encodeURIComponent(execId)}`};
 }
 function openDrawer(sp){ $("#dTitle").innerHTML=`<span class="badge b-${sp.status}">${ST_HE[sp.status]}</span> <span class="ltr">${esc(sp.label||sp.id)}</span>`;
@@ -1083,9 +1295,9 @@ function openDrawer(sp){ $("#dTitle").innerHTML=`<span class="badge b-${sp.statu
     btn.removeAttribute("title"); note.textContent=""; act.classList.add("show"); }
   else { btn.removeAttribute("href"); btn.classList.add("off"); btn.setAttribute("aria-disabled","true");
     btn.title=link.why; note.textContent=link.why; act.classList.add("show"); }
-  const R=[["מערכת",heName(sp.src)],["תהליך",sp.svc||"—"],["מזהה תהליך",sp.svcid||"—"],
-    ["סטטוס",ST_HE[sp.status]],["התחלה",new Date(sp.s).toLocaleString("he-IL")],["סיום",sp.e?new Date(sp.e).toLocaleString("he-IL"):"—"],
-    ["משך",sp.status==="running"?"רץ… "+fmtD(S.now-sp.s):fmtD(sp.d)]];
+  const R=[[L("מערכת","System"),heName(sp.src)],[L("תהליך","Process"),sp.svc||"—"],[L("מזהה תהליך","Process id"),sp.svcid||"—"],
+    [L("סטטוס","Status"),ST_HE[sp.status]],[L("התחלה","Start"),new Date(sp.s).toLocaleString(L("he-IL","en-US"))],[L("סיום","End"),sp.e?new Date(sp.e).toLocaleString(L("he-IL","en-US")):"—"],
+    [L("משך","Duration"),sp.status==="running"?L("רץ… ","Running… ")+fmtD(S.now-sp.s):fmtD(sp.d)]];
   // meta.highlight is a nested object (the workflow's own outline + any highlight.* keys);
   // String(v) rendered it as "[object Object]", so flatten it into one row per key.
   if(sp.meta) for(const [k,v] of Object.entries(sp.meta)){
@@ -1129,17 +1341,18 @@ setTimeout(hideHint,7000);
 (function(){
   const V={view:"timeline", data:null, timer:null, moreW:false, moreB:false};
   const menu=$("#vmenu"), pill=$("#vpill"), h1=document.querySelector(".pg-head h1"), body=$("#vBody");
-  const RESULT={took:"עודכנה", current:"מעודכנת — אין חדש", skipped:"דילגה", waiting:"ממתינה", blocked:"נחסמה",
-    failed:"נכשלה", held:"הושהתה"};
-  const KIND={herd:"שלי", client:"לקוחות", sandbox:"ניסוי", other:"אחרות"};
+  const RESULT={took:L("עודכנה","updated"), current:L("מעודכנת — אין חדש","up to date — nothing new"), skipped:L("דילגה","skipped"), waiting:L("ממתינה","waiting"), blocked:L("נחסמה","blocked"),
+    failed:L("נכשלה","failed"), held:L("הושהתה","held")};
+  const KIND={herd:L("שלי","mine"), client:L("לקוחות","clients"), sandbox:L("ניסוי","trial"), other:L("אחרות","others")};
   const fmt=s=>{ if(!s) return ""; const d=new Date(String(s).replace(" UTC","Z").replace(" ","T"));
-    return isNaN(d)?String(s):d.toLocaleString("he-IL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}); };
+    return isNaN(d)?String(s):d.toLocaleString(L("he-IL","en-US"),{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}); };
   const fresh=o=>o.behind<0?"mut":o.batches_behind<=0?"ok":o.batches_behind<=10?"warn":"bad";
-  const behindTxt=o=>o.error?"לא נקרא":o.behind<0?"מחוץ לקו":o.batches_behind<=0?"מעודכנת":`${o.batches_behind} עדכונים מאחור`;
+  const behindTxt=o=>o.error?L("לא נקרא","not read"):o.behind<0?OFF:o.batches_behind<=0?L("מעודכנת","up to date"):one(o.batches_behind,L("עדכון אחד","one update"),L("עדכונים","updates"))+L(" מאחור"," behind");
   const tag=(cls,t)=>`<span class="vtag t-${cls}">${esc(t)}</span>`;
   const appName=id=>(typeof NAMES==="object"&&NAMES&&NAMES[id])||id;
-  const areaName=w=>w.kind==="app"?appName(w.id):w.kind==="core"?(w.id==="core"?"ליבת הלשכה":`ליבה · ${w.id}`):"מסמכים והקשר";
+  const areaName=w=>w.kind==="app"?appName(w.id):w.kind==="core"?(w.id==="core"?L("ליבת הלשכה","The DGO's core"):L("ליבה","Core")+` · ${w.id}`):L("מסמכים והקשר","Documents and context");
   // a name the map's circle can hold (measured at the phone profile: «EXW · השרת» was cut on both sides)
+/* @i18n-ok: the names the owner gave two of the map's offices */
   const SHORT={"EXW · השרת":"EXW","EXW · הטאבלט":"טאבלט","claude-cloud":"claude"};
   const shortName=n=>SHORT[n]||(n.length>8?n.slice(0,7)+"…":n);
   // the core first, then each app, and every other folder (context, docs, issues…) folded into one line
@@ -1154,7 +1367,7 @@ setTimeout(hideHint,7000);
   function closeMenu(){ menu.classList.remove("show"); }
   function setView(v, write){
     V.view=v; document.body.classList.toggle("v-versions", v==="versions");
-    pill.querySelector("span").textContent=v==="versions"?"גרסאות":"ציר הזמן";
+    pill.querySelector("span").textContent=v==="versions"?L("גרסאות","Versions"):L("ציר הזמן","Timeline");
     if(write) showRoute(v==="versions"?"versions":"", false);
     clearInterval(V.timer); V.timer=null;
     if(v==="versions"){ loadVersions(); V.timer=setInterval(()=>{ if(shownNow()) loadVersions(); }, 60000); }
@@ -1183,12 +1396,12 @@ setTimeout(hideHint,7000);
   }
 
   function followLine(fs){
-    if(!fs||!fs.last_result) return "לא נמדד מחזור עדכון";
+    if(!fs||!fs.last_result) return L("לא נמדד מחזור עדכון","No update round was measured");
     let d=fs.last_detail||"";
     const m=/^local changes in (.+)$/.exec(d);
     if(m){ const files=m[1].trim().split(/\s+/);
       const where=[...new Set(files.map(f=>{ const p=f.split("/"); return p[0]==="apps"||p[0]==="platform-base"?p[1]:p[0]; }))];
-      d=`שינויים מקומיים שלא נשמרו ב${files.length===1?"קובץ אחד":`-${files.length} קבצים`} (${where.join(", ")})`; }
+      d=L(`שינויים מקומיים שלא נשמרו ב${files.length===1?"קובץ אחד":`-${files.length} קבצים`}`,`Local changes not committed in ${one(files.length,"one file","files")}`)+` (${where.join(", ")})`; }
     return `${RESULT[fs.last_result]||fs.last_result} ${fmt(fs.last_at)}${d?" — "+d:""}`;
   }
 
@@ -1199,51 +1412,51 @@ setTimeout(hideHint,7000);
       return `<g class="node" data-branch="${esc(o.branch)}" tabindex="0" role="button" aria-label="${esc(o.name)}">
         <circle cx="${x}" cy="${y}" r="${r}" class="c-${c}"/>${o.here?`<circle cx="${x}" cy="${y}" r="${r+4}" class="ring"/>`:""}
         <text x="${x}" y="${y+4}" text-anchor="middle" class="nm">${esc(shortName(o.name))}</text>
-        <text x="${x}" y="${y+r+14}" text-anchor="middle" class="sub">${esc(o.holds||"מחוץ לקו")}</text></g>`; };
+        <text x="${x}" y="${y+r+14}" text-anchor="middle" class="sub">${esc(o.holds||OFF)}</text></g>`; };
     let edges="", nodes="";
     offs.forEach((o,i)=>{ const a=-Math.PI/2+i*2*Math.PI/n, x=Math.round(cx+R*Math.cos(a)), y=Math.round(cy+R*Math.sin(a));
       edges+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" class="edge${o.behind<0?" off":""}"/>`; nodes+=node(o,x,y,25); });
     const centre=me?node(me,cx,cy,34):`<circle cx="${cx}" cy="${cy}" r="34" class="c-line"/>`;
-    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="מפת הלשכות">${edges}${nodes}${centre}</svg>`;
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${L("מפת הלשכות","The map of the DGOs")}">${edges}${nodes}${centre}</svg>`;
   }
 
   function render(){
     const d=V.data;
-    if(!d){ body.innerHTML=`<div class="vcard">טוען…</div>`; return; }
-    if(!d.ok){ body.innerHTML=`<div class="vcard"><h2>גרסאות</h2><div class="verr">הקריאה נכשלה: <span class="ltr">${esc(d.error||"")}</span></div>
+    if(!d){ body.innerHTML=`<div class="vcard">${L("טוען…","Loading…")}</div>`; return; }
+    if(!d.ok){ body.innerHTML=`<div class="vcard"><h2>${L("גרסאות","Versions")}</h2><div class="verr">${L("הקריאה נכשלה: ","The read failed: ")}<span class="ltr">${esc(d.error||"")}</span></div>
       <div class="vnote">${esc(followLine(d.follow_state))}</div></div>`; return; }
     const me=d.offices.find(o=>o.here);
     const byOffice=Object.create(null); d.batches.forEach(b=>(b.by||[]).forEach(n=>byOffice[n]=(byOffice[n]||0)+1));
     let h="";
     // this office
-    h+=`<div class="vcard vhere"><h2><span>הלשכה הזאת · ${esc(me?me.name:(d.office_id||d.here||"?"))}</span>${me?tag(fresh(me),behindTxt(me)):""}</h2>
-      <div class="vrow"><span class="k">ליבה</span><span class="v">${me&&me.holds?`מחזיקה <b class="ltr">${esc(me.holds)}</b> מ-${esc(fmt(me.holds_at))} · הקו כבר ב-<b class="ltr">${esc(d.line.label)}</b> (${esc(fmt(d.line.at))})`:"לא נמצא בקו"}</span></div>
-      <div class="vrow"><span class="k">עוקבת אחרי</span><span class="v"><b class="ltr">${esc(d.follow)}</b> — הקו שכל לשכה מפרסמת אליו את העבודה שלה, באצוות</span></div>
-      <div class="vrow"><span class="k">עדכון אחרון</span><span class="v">${esc(followLine(d.follow_state))}</span></div>
-      <div class="vrow"><span class="k">ענף</span><span class="v"><span class="ltr">${esc(d.here)} · ${esc(me?me.tip:"")}</span>${me&&me.ahead?` · ${me.ahead} שינויים משלה שעוד לא בקו`:""}</span></div>
-      <div class="vnote">נקרא מ-git כפי שהלשכה משכה אותו לאחרונה (${esc(fmt(d.fetched_at))}) · נבדק ${esc(fmt(d.read_at))}${d.refreshing?" · מתעדכן…":""}</div>
-      ${d.last_error?`<div class="vnote verr">הבדיקה האחרונה נכשלה, ומוצגת הקודמת: <span class="ltr">${esc(d.last_error)}</span></div>`:""}</div>`;
+    h+=`<div class="vcard vhere"><h2><span>${L("הלשכה הזאת","This DGO")} · ${esc(me?me.name:(d.office_id||d.here||"?"))}</span>${me?tag(fresh(me),behindTxt(me)):""}</h2>
+      <div class="vrow"><span class="k">${L("ליבה","Core")}</span><span class="v">${me&&me.holds?`${L("מחזיקה","Holds")} <b class="ltr">${esc(me.holds)}</b> ${L("מ-","of ")}${esc(fmt(me.holds_at))} · ${L("הקו כבר ב-","the line is at ")}<b class="ltr">${esc(d.line.label)}</b> (${esc(fmt(d.line.at))})`:L("לא נמצא בקו","Not found on the line")}</span></div>
+      <div class="vrow"><span class="k">${L("עוקבת אחרי","Follows")}</span><span class="v"><b class="ltr">${esc(d.follow)}</b> — ${L("הקו שכל לשכה מפרסמת אליו את העבודה שלה, באצוות","the line every DGO publishes its work to, in batches")}</span></div>
+      <div class="vrow"><span class="k">${L("עדכון אחרון","Last update")}</span><span class="v">${esc(followLine(d.follow_state))}</span></div>
+      <div class="vrow"><span class="k">${L("ענף","Branch")}</span><span class="v"><span class="ltr">${esc(d.here)} · ${esc(me?me.tip:"")}</span>${me&&me.ahead?` · ${one(me.ahead,L("שינוי אחד","one change"),L("שינויים","changes"))} ${L("משלה שעוד לא בקו","of its own, not on the line yet")}`:""}</span></div>
+      <div class="vnote">${L("נקרא מ-git כפי שהלשכה משכה אותו לאחרונה","Read from git as the DGO last fetched it")} (${esc(fmt(d.fetched_at))}) · ${L("נבדק","checked")} ${esc(fmt(d.read_at))}${d.refreshing?L(" · מתעדכן…"," · updating…"):""}</div>
+      ${d.last_error?`<div class="vnote verr">${L("הבדיקה האחרונה נכשלה, ומוצגת הקודמת: ","The last check failed, and the one before it is shown: ")}<span class="ltr">${esc(d.last_error)}</span></div>`:""}</div>`;
     // the map
-    h+=`<div class="vcard vmap"><h2><span>המפה</span><small>${one(d.offices.length,"לשכה אחת","לשכות")} · הקו ב-${esc(d.line.label)}</small></h2>${mapSvg(d)}
-      <div class="vlegend">${tag("ok","מעודכנת")} ${tag("warn","עד 10 עדכונים מאחור")} ${tag("bad","יותר מ-10")} ${tag("mut","מחוץ לקו")}</div>
-      <div class="vnote">לחיצה על לשכה מראה באיזו גרסה היא ומה פרסמה.</div></div>`;
+    h+=`<div class="vcard vmap"><h2><span>${L("המפה","The map")}</span><small>${one(d.offices.length,L("לשכה אחת","one DGO"),L("לשכות","DGOs"))} · ${L("הקו ב-","the line is at ")}${esc(d.line.label)}</small></h2>${mapSvg(d)}
+      <div class="vlegend">${tag("ok",L("מעודכנת","up to date"))} ${tag("warn",L("עד 10 עדכונים מאחור","up to 10 updates behind"))} ${tag("bad",L("יותר מ-10","more than 10"))} ${tag("mut",OFF)}</div>
+      <div class="vnote">${L("לחיצה על לשכה מראה באיזו גרסה היא ומה פרסמה.","Press a DGO to see its version and what it published.")}</div></div>`;
     // the offices as rows, read without the map
-    h+=`<div class="vcard"><h2><span>הלשכות</span><small>מה כל אחת מחזיקה</small></h2>${d.offices.map(o=>`
+    h+=`<div class="vcard"><h2><span>${L("הלשכות","The DGOs")}</span><small>${L("מה כל אחת מחזיקה","What each one holds")}</small></h2>${d.offices.map(o=>`
       <div class="vrow node" data-branch="${esc(o.branch)}" role="button" tabindex="0"><span class="k">${esc(o.name)}</span><span class="v">${tag(fresh(o),behindTxt(o))}
-        ${o.holds?` <span class="ltr">${esc(o.holds)}</span>`:""} · ${esc(KIND[o.kind]||"")} · עדכון אחרון ${esc(fmt(o.tip_at))}${byOffice[o.name]?` · פרסמה ב-${byOffice[o.name]} מ-${d.batches.length} העדכונים האחרונים`:""}</span></div>`).join("")}</div>`;
+        ${o.holds?` <span class="ltr">${esc(o.holds)}</span>`:""} · ${esc(KIND[o.kind]||"")} · ${L("עדכון אחרון","last update")} ${esc(fmt(o.tip_at))}${byOffice[o.name]?" · "+L(`פרסמה ב-${byOffice[o.name]} מ-${d.batches.length} העדכונים האחרונים`,`published in ${byOffice[o.name]} of the last ${d.batches.length} updates`):""}</span></div>`).join("")}</div>`;
     // what waits here, per app
     if(me&&me.batches_behind>0&&d.waiting.length){
       const all=waitingRows(d.waiting), rows=V.moreW?all:all.slice(0,10);
-      h+=`<div class="vcard"><h2><span>מה מחכה כאן</span><small>${me.batches_behind} עדכונים · הליבה וכל יישום</small></h2>${rows.map(w=>`
-        <div class="vw"><span>${esc(areaName(w))}</span><span class="f">${w.files} קבצים</span></div>`).join("")}
-        ${all.length>10?`<button class="vmore" data-more="w">${V.moreW?"פחות":`עוד ${all.length-10}`}</button>`:""}</div>`;
+      h+=`<div class="vcard"><h2><span>${L("מה מחכה כאן","What waits here")}</span><small>${one(me.batches_behind,L("עדכון אחד","one update"),L("עדכונים","updates"))} · ${L("הליבה וכל יישום","the core and every app")}</small></h2>${rows.map(w=>`
+        <div class="vw"><span>${esc(areaName(w))}</span><span class="f">${one(w.files,L("קובץ אחד","one file"),L("קבצים","files"))}</span></div>`).join("")}
+        ${all.length>10?`<button class="vmore" data-more="w">${V.moreW?L("פחות","Less"):L("עוד ","More: ")+(all.length-10)}</button>`:""}</div>`;
     }
     // what the line published
     const bs=V.moreB?d.batches:d.batches.slice(0,12);
-    h+=`<div class="vcard"><h2><span>עדכונים שפורסמו</span><small>מהקו ${esc(d.follow)}</small></h2>${bs.map(b=>`
+    h+=`<div class="vcard"><h2><span>${L("עדכונים שפורסמו","Published updates")}</span><small>${L("מהקו","from the line")} ${esc(d.follow)}</small></h2>${bs.map(b=>`
       <div class="vb"><div><div class="n ltr">${esc(b.label)}</div><div class="d">${esc(fmt(b.at))}</div></div>
-        <div><div class="s" dir="auto">${esc(b.summary)}</div><div class="m">${b.here?tag("ok","כבר כאן"):tag("warn","ממתין כאן")}${(b.by||[]).map(n=>tag("mut",n)).join("")}</div></div></div>`).join("")}
-      ${d.batches.length>12?`<button class="vmore" data-more="b">${V.moreB?"פחות":`עוד ${d.batches.length-12}`}</button>`:""}</div>`;
+        <div><div class="s" dir="auto">${esc(b.summary)}</div><div class="m">${b.here?tag("ok",L("כבר כאן","already here")):tag("warn",L("ממתין כאן","waiting here"))}${(b.by||[]).map(n=>tag("mut",n)).join("")}</div></div></div>`).join("")}
+      ${d.batches.length>12?`<button class="vmore" data-more="b">${V.moreB?L("פחות","Less"):L("עוד ","More: ")+(d.batches.length-12)}</button>`:""}</div>`;
     body.innerHTML=h;
   }
 
@@ -1253,10 +1466,10 @@ setTimeout(hideHint,7000);
     $("#dTitle").innerHTML=`${tag(fresh(o),behindTxt(o))} ${esc(o.name)}`;
     $("#dSub").textContent=`${o.branch} · ${o.tip}`;
     $("#dAct").style.display="none";
-    const R=[["גרסה",o.holds||"מחוץ לקו"],["מאחור",o.behind<0?"—":`${o.batches_behind} עדכונים (${o.behind} שינויים בקו)`],
-      ["משלה",`${o.ahead} שינויים שעוד לא בקו`],["עדכון אחרון",fmt(o.tip_at)],["נקרא מ",o.from==="local"?"הלשכה הזאת":o.from]];
+    const R=[[L("גרסה","Version"),o.holds||OFF],[L("מאחור","Behind"),o.behind<0?"—":`${one(o.batches_behind,L("עדכון אחד","one update"),L("עדכונים","updates"))} (${one(o.behind,L("שינוי אחד","one change"),L("שינויים","changes"))} ${L("בקו","on the line")})`],
+      [L("משלה","Its own"),`${one(o.ahead,L("שינוי אחד","one change"),L("שינויים","changes"))} ${L("שעוד לא בקו","not on the line yet")}`],[L("עדכון אחרון","Last update"),fmt(o.tip_at)],[L("נקרא מ","Read from"),o.from==="local"?L("הלשכה הזאת","This DGO"):o.from]];
     $("#dBody").innerHTML=R.map(([k,v])=>`<div class="drow"><span class="k">${esc(k)}</span><b style="text-align:start">${esc(v)}</b></div>`).join("")
-      +`<h3 style="margin:16px 0 6px;font-size:14px">פרסמה ב-${pub.length} ${d.batches.length===1?"מהעדכון האחרון":`מ-${d.batches.length} העדכונים האחרונים`}</h3>`
+      +`<h3 style="margin:16px 0 6px;font-size:14px">${L(`פרסמה ב-${pub.length} ${d.batches.length===1?"מהעדכון האחרון":`מ-${d.batches.length} העדכונים האחרונים`}`,`Published in ${pub.length} of the last ${one(d.batches.length,"update","updates")}`)}</h3>`
       +pub.map(b=>`<div class="drow"><span class="k ltr">${esc(b.label)}</span><b style="text-align:start;font-weight:500">${esc(b.summary)}</b></div>`).join("");
     $("#scrim").classList.add("show"); $("#drawer").classList.add("show");
   }

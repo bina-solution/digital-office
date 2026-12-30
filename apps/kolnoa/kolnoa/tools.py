@@ -22,12 +22,12 @@ RENDER_IMAGE = os.environ.get("KOLNOA_RENDER_IMAGE", "digital-office-sites-rende
 FFMPEG_IMAGE = os.environ.get("KOLNOA_FFMPEG_IMAGE", "ghcr.io/jitsi/jibri:stable-11248")
 CPUS = os.environ.get("KOLNOA_CPUS", "2")
 MEMORY = os.environ.get("KOLNOA_MEMORY", "2g")
-# the sound room (msg 4507): Chatterbox, phonikud, FluidSynth, whisper.cpp — built from images/audio, run on demand
+# the sound room (msg 4507): Chatterbox, phonikud, FluidSynth — built from images/audio, run on demand
 AUDIO_IMAGE = os.environ.get("KOLNOA_AUDIO_IMAGE", "digital-office-kolnoa-audio:latest")
 RENDER2_IMAGE = os.environ.get("KOLNOA_RENDER2_IMAGE", "digital-office-kolnoa-render:latest")
 MODELS = Path(os.environ.get("KOLNOA_MODELS_DIR") or (REPO / "data/kolnoa/models"))
 # how much memory each audio step's container may take, and so how much must be AVAILABLE before it starts
-AUDIO_MB = {"voice": int(os.environ.get("KOLNOA_VOICE_MB", "2048")), "convert": int(os.environ.get("KOLNOA_CONVERT_MB", "1792")), "hear": int(os.environ.get("KOLNOA_HEAR_MB", "2304")),
+AUDIO_MB = {"voice": int(os.environ.get("KOLNOA_VOICE_MB", "2048")), "convert": int(os.environ.get("KOLNOA_CONVERT_MB", "1792")),
             "music": int(os.environ.get("KOLNOA_MUSIC_MB", "1024"))}
 AUDIO_MARGIN_MB = int(os.environ.get("KOLNOA_AUDIO_MARGIN_MB", "1024"))
 

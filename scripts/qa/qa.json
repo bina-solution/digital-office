@@ -6,6 +6,7 @@
     {"run": "test_app_update.py", "he": "עדכון של יישום מדליק גם את מה שהוא צריך"},
     {"run": "test_azaria_live.py", "he": "עזריה לייב נדלק ונכבה בזמן שנקבע"},
     {"run": "test_baseline_env_untouched.py", "he": "בדיקת בסיס לא משנה את ההגדרות של הלשכה"},
+    {"run": "test_branch_gates.py", "he": "כלל שנשבר בענף נפתח כמשימה באותו לילה"},
     {"run": "test_build_turns.py", "he": "מחשב קטן בונה יישום אחד בכל פעם, ועוצר לפני שהדיסק מתמלא"},
     {"run": "test_ccr_pull.py", "he": "לשכה בענן מקבלת את היישומים שלה"},
     {"run": "test_ci_env_secrets.py", "he": "לשכת בדיקה לא משתמשת בסוד ידוע"},

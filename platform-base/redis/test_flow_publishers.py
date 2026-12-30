@@ -68,9 +68,9 @@ def code_files(app_dir: Path) -> list[Path]:
 
 def publishes_through_flowpub(app_dir: Path, app_id: str) -> bool:
     """`flowpub.emit("<id>", …)` — or through a module constant that holds the id (`APP = "<id>"` …
-    `flowpub.emit(APP, …)`), the shape apps/documents writes."""
-    lit = re.compile(r"\b_?flowpub\.(?:emit|span)\(\s*[\"']" + re.escape(app_id) + r"[\"']")
-    via = re.compile(r"\b_?flowpub\.(?:emit|span)\(\s*([A-Z_][A-Z0-9_]*)\s*,")
+    `flowpub.emit(APP, …)`), the shape apps/documents writes; `span`, or its start on its own (apps/music's), is one too."""
+    lit = re.compile(r"\b_?flowpub\.(?:emit|span|span_start)\(\s*[\"']" + re.escape(app_id) + r"[\"']")
+    via = re.compile(r"\b_?flowpub\.(?:emit|span|span_start)\(\s*([A-Z_][A-Z0-9_]*)\s*,")
     for p in code_files(app_dir):
         text = read(p)
         if lit.search(text):

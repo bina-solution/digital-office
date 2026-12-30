@@ -159,3 +159,7 @@ RUN chmod 755 /usr/local/bin/bina-claude-signin-browser /usr/local/bin/claude-de
 COPY desktop/selkies-assist-guard.py desktop/test_selkies_assist.mjs /opt/bina-claude/
 RUN python3 /opt/bina-claude/selkies-assist-guard.py /usr/share/selkies \
  && node /opt/bina-claude/test_selkies_assist.mjs /usr/share/selkies/selkies-dashboard/src/selkies-core.js
+# …and its waiting screen's words in the office's language (DGO-4763), on the bundle the guard has just read.
+COPY desktop/selkies-words.py /opt/bina-claude/
+RUN python3 /opt/bina-claude/selkies-words.py /usr/share/selkies \
+ && node --check /usr/share/selkies/selkies-dashboard/src/selkies-core.js

@@ -39,6 +39,23 @@ HH = REPO / "scripts" / "ops" / "heavy-hold.sh"
 
 class HeavyQueue(unittest.TestCase):
 
+    #: every time here is a quiet machine's, where a job is admitted in about a second. At load 100 on the HP one took over
+    #: 30, and eleven cases of twelve failed before the first job had the slot (2026-12-30): what an admission takes here,
+    #: now, stretches the holds and the waits alike. How often a waiter looks is not stretched: it is what is compared.
+    SLOW = 1.0
+
+    @classmethod
+    def setUpClass(cls):
+        probe = cls("env")
+        probe.setUp()
+        try:
+            t = time.time()
+            subprocess.run(["bash", "-c", f'. "{REPO}/scripts/lib.sh" >/dev/null 2>&1; heavy_admit probe'],
+                           env=probe.env(), stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
+            cls.SLOW = min(30.0, max(1.0, 1.5 * (time.time() - t)))
+        finally:
+            probe.doCleanups()
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -52,10 +69,11 @@ class HeavyQueue(unittest.TestCase):
     # ── jobs ────────────────────────────────────────────────────────────────────────────────────────────────────────
     def env(self, **extra: str) -> dict:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("DGO_", "BBOX_", "HEAVY_"))}
-        env.update({"REPO_ROOT": str(self.repo), "NO_COLOR": "1", "DGO_HEAVY_WAIT": "60", "DGO_HEAVY_MIN_MB": "1",
+        env.update({"REPO_ROOT": str(self.repo), "NO_COLOR": "1", "DGO_HEAVY_WAIT": str(int(60 * self.SLOW)), "DGO_HEAVY_MIN_MB": "1",
                     "DGO_HEAVY_HOST_MIN_MB": "0", "DGO_HEAVY_POLL_S": "1", "DGO_OSRELEASE_TEST": "",
                     "HEAVY_LOCKS": str(self.locks), "HEAVY_HOLD_PIDFILE": str(self.repo / "hold.pid"),
-                    "HEAVY_HOLD_POLL_S": "1", "HEAVY_HOLD_MAX_S": "120"})
+                    "HEAVY_HOLD_POLL_S": "1", "HEAVY_HOLD_MAX_S": str(int(120 * self.SLOW)),
+                    "HEAVY_QUEUE_FRESH_S": str(int(45 * self.SLOW))})
         env.update(extra)
         return env
 
@@ -74,13 +92,13 @@ class HeavyQueue(unittest.TestCase):
     def admit(self, name: str, hold_s: float, need: str = "", **extra: str) -> subprocess.Popen:
         """heavy_admit as a job: «<name> <time>» in the events file once admitted, then it holds the slot hold_s."""
         return self.run_bg(name, f'heavy_admit "build {name}" {need} || exit 9; '
-                                 f'echo "{name} $(date +%s.%N)" >> "{self.events}"; sleep {hold_s}', **extra)
+                                 f'echo "{name} $(date +%s.%N)" >> "{self.events}"; sleep {hold_s * self.SLOW}', **extra)
 
     def gate_run(self, name: str, hold_s: float) -> subprocess.Popen:
         """A gate run's hold (heavy-hold.sh start, as gates-lock.sh and run-gates.py take it): its holder lives while
         this job does (HEAVY_HOLD_WHILE)."""
-        return self.run_bg(name, f'HEAVY_HOLD_WHILE=$$ bash "{HH}" start "gates: {name}" 60 || exit 9; '
-                                 f'echo "{name} $(date +%s.%N)" >> "{self.events}"; sleep {hold_s}')
+        return self.run_bg(name, f'HEAVY_HOLD_WHILE=$$ bash "{HH}" start "gates: {name}" {int(60 * self.SLOW)} || exit 9; '
+                                 f'echo "{name} $(date +%s.%N)" >> "{self.events}"; sleep {hold_s * self.SLOW}')
 
     @staticmethod
     def end(p: subprocess.Popen) -> None:
@@ -99,7 +117,9 @@ class HeavyQueue(unittest.TestCase):
         return out
 
     def wait_for(self, names: list[str], timeout: float) -> dict[str, float]:
-        deadline = time.time() + timeout
+        # four times over: what is waited for ends the wait, and a load that rises since setUpClass is no finding. A
+        # job held by a ticket it should pass would be held 45 (the ticket's own life), still past the longest of these
+        deadline = time.time() + min(4 * timeout, max(timeout, 40)) * self.SLOW
         while time.time() < deadline:
             got = self.admitted()
             if all(n in got for n in names):
@@ -113,7 +133,7 @@ class HeavyQueue(unittest.TestCase):
     def in_line(self, n: int = 1, timeout: float = 10) -> None:
         """Until n tickets are in the line (heavy.queue), or the timeout — on a tree without a line, the timeout."""
         q = self.locks / "heavy.queue"
-        deadline = time.time() + timeout
+        deadline = time.time() + timeout * self.SLOW
         while time.time() < deadline:
             if q.is_dir() and len([t for t in q.iterdir() if not t.name.startswith(".")]) >= n:
                 return
@@ -141,7 +161,7 @@ class HeavyQueue(unittest.TestCase):
         self.assertLess(got["W"], got["N"], "the next holder took the slot the waiter waited for")
         # at its first look after the release (every 4 s) — the next holder holds 12 s, so a waiter it went before is
         # past this bound by far; the slack is the admission's own steps after the lock (the readiness rule, its note)
-        self.assertLess(got["W"] - released, 8, "the waiter did not get the slot at the first release")
+        self.assertLess(got["W"] - released, 8 * self.SLOW, "the waiter did not get the slot at the first release")
 
     def test_a_waiter_goes_before_the_next_gate_run_that_starts_when_the_last_ends(self):
         self.back_to_back(lambda: self.gate_run("N", 12))
@@ -183,7 +203,7 @@ class HeavyQueue(unittest.TestCase):
         self.wait_for(["a"], 30)
         self.admit("early", 1)
         self.in_line(1, 30)
-        self.run_bg("proof", f'HEAVY_QUEUE_FIRST=1 HEAVY_HOLD_WHILE=$$ bash "{HH}" start "ci gates-hosted" 60 || exit 9; '
+        self.run_bg("proof", f'HEAVY_QUEUE_FIRST=1 HEAVY_HOLD_WHILE=$$ bash "{HH}" start "ci gates-hosted" {int(60 * self.SLOW)} || exit 9; '
                              f'echo "proof $(date +%s.%N)" >> "{self.events}"; sleep 1')
         self.in_line(2, 30)
         self.assertEqual(set(self.admitted()), {"a"}, "the job that holds the slot keeps it")
@@ -191,6 +211,20 @@ class HeavyQueue(unittest.TestCase):
         got = self.wait_for(["early", "proof"], 40)
         self.assertEqual(set(got), {"a", "early", "proof"}, self.err("proof") + self.err("early"))
         self.assertLess(got["proof"], got["early"])
+
+    def test_a_recreate_goes_before_a_build_that_came_before_it(self):
+        """A built image's swap takes seconds: it does not stand behind the builds already in line (DGO-3360)."""
+        a = self.admit("A", 6)
+        self.assertIn("A", self.wait_for(["A"], 30))
+        self.admit("B", 1)                              # it looks every second…
+        self.in_line(1, timeout=15)
+        self.admit("R", 1, "1 recreate", DGO_HEAVY_POLL_S="4")      # …the recreate every four: a race is the build's
+        self.in_line(2, timeout=15)
+        a.wait()
+        got = self.wait_for(["R", "B"], 60)
+        self.assertIn("R", got, self.err("R"))
+        self.assertIn("B", got, self.err("B"))
+        self.assertLess(got["R"], got["B"], "the swap stood behind the build")
 
     def test_a_head_start_passes_who_came_within_it_and_nobody_older(self):
         """DGO-3654: a CI job at its door holds the machine's only runner while it waits. HEAVY_QUEUE_AHEAD_S stands it
@@ -226,13 +260,13 @@ class HeavyQueue(unittest.TestCase):
         self.assertIn("B", got, f"a dead waiter's ticket held the slot\n{self.err('B')}")
 
     def test_a_ticket_from_another_pid_namespace_counts_by_its_beat(self):
-        self.plant(100, "pid:[1]", 999999)              # stale: nobody's
+        self.plant(int(100 * self.SLOW), "pid:[1]", 999999)              # stale: nobody's
         self.admit("B", 1)
         self.assertIn("B", self.wait_for(["B"], 6), f"a stale ticket held the slot\n{self.err('B')}")
         self.events.write_text("")
         self.plant(0, "pid:[1]", 999998)                # fresh, its pid unknowable from here: it waits, in line
         self.admit("C", 1, DGO_HEAVY_WAIT="3")
-        time.sleep(5)
+        time.sleep(5 * self.SLOW)
         self.assertNotIn("C", self.admitted(), "a fresh ticket from another namespace was passed over")
         self.assertIn("in line", self.err("C"))
 
@@ -254,14 +288,13 @@ class HeavyQueue(unittest.TestCase):
         self.addCleanup(q.chmod, 0o755)
         if os.access(q, os.W_OK):
             self.skipTest("this user writes a 0555 directory (root): no read-only line to make")
-        self.admit("B", 0, DGO_HEAVY_WAIT="20")
+        self.admit("B", 0, DGO_HEAVY_WAIT=str(int(20 * self.SLOW)))
         self.assertIn("B", self.wait_for(["B"], 6), f"it waited behind a line it could not join\n{self.err('B')}")
 
     def test_a_free_slot_with_a_waiter_in_line(self):
         a = self.admit("A", 120)
         self.assertIn("A", self.wait_for(["A"], 30))
-        self.admit("W", 1, DGO_HEAVY_POLL_S="30")       # in line, and asleep when the slot frees
-        self.in_line(1, timeout=30)                     # A holds until W stands there, however loaded the box is
+        self.plant(0, "pid:[1]", 999995)                # a waiter in line that does not look: only its place counts
         self.end(a)
         time.sleep(0.5)
         # the follow cycle's own job goes first (heavy.first's rule, unchanged)…
@@ -272,10 +305,10 @@ class HeavyQueue(unittest.TestCase):
         self.assertIn("S", self.wait_for(["S"], 4), f"a small job waited in line\n{self.err('S')}")
         # …but a build waits its turn, and says where it stands
         self.admit("B", 0, DGO_HEAVY_WAIT="3")
-        time.sleep(5)
+        time.sleep(5 * self.SLOW)
         self.assertNotIn("B", self.admitted(), "a build passed the waiter in line")
         self.assertIn("in line", self.err("B"))
-        self.assertIn("build W", self.err("B"))
+        self.assertIn("a waiter elsewhere", self.err("B"))
 
 
 #: What this suite tests, for the CI's «changed since the last green» (scripts/ci/since_green.py): ~40 s of G72's one

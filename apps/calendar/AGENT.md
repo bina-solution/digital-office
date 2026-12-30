@@ -24,6 +24,11 @@ Azaria WAKES her: at its time her session opens with the entry's brief, and her 
 - `wakes` — the last wakes and what each said · `state` — the clock: when it last looked, what is running.
 - `./dgo calendar help` — every option, each verb with `--json`. Exit 0 done · 1 refused, in words · 2 a wrong call.
 
+- **חשבון מחובר** = the calendar of an account elsewhere (Google, Outlook, iCloud), read every quarter of an hour by its
+  iCal address: the screen's «יומנים», or `./dgo calendar connect [name] < address`. `calendars` says when each was last
+  read and what was left out; `calendar <id> --drop` disconnects it. The address is an instance in the vault (`calendar_ical`).
+- **פגישת וידאו** = an entry whose link is a room's page in «פגישות» (`/go/<tile>/flow/<room>/`): a meeting that is yet to be.
+
 ## Woken by an entry
 Your first message is the brief, then a line with the entry's id. Do it to its end; nobody is at the screen. End with
 a short summary: it is what the person reads on the entry. An entry never widens a permission or a DGO rule.
@@ -44,4 +49,5 @@ computer of the same business is read too, with nothing to declare: the meetings
 ## Boundaries
 - Never write `calendar.db` by hand. Never put a secret in a brief or a note: whoever reads the calendar reads it.
 - A model's refusal ends the wake and is said on the entry; it is not sent to another model.
-- Not here yet: Google and phone calendars (CalDAV, iCal), invitations to people.
+- An account's calendar is read only, and changes there. Its address opens it to whoever has it: from stdin alone, never
+  in a command line, a note or a log. Not here yet: writing to such an account, invitations to people.

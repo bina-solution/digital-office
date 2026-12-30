@@ -529,6 +529,12 @@ fi
 # `--self-test` runs its ordinary check, exits 0 and was counted as a passed self-test — agent-door-routes-lint and
 # coarse-target-lint did, for two days. Two indexed arrays, not an associative one: the Mac's bash is 3.2.
 st_names=(); st_outs=()
+# what a red printed: its last <n> lines, and before them every line that names a failure (`FAIL x`, `[FAIL] x`,
+# `SELF-TEST FAIL: x`). G72 named 5 of 22 on 2026-12-29, after three hours; a self-test of 40 checks named none.
+its_failures() {
+  awk -v last="$1" '{ l[NR] = $0 }
+    END { for (i = 1; i <= NR; i++) if (i > NR - last || (l[i] ~ /^ *\[?(SELF-TEST )?FAIL[]:]* +[^ ]/ && ++n <= 100)) print "      " l[i] }'
+}
 if [ "${lane}" != slow ]; then
   for g in "${SELF_TESTED[@]}"; do
     t=${SECONDS}; tested=$((tested+1))
@@ -536,7 +542,7 @@ if [ "${lane}" != slow ]; then
       printf '  self-test  %s  (0 s)  held: %s\n' "${g}" "${why}"; nheld=$((nheld+1)); continue
     fi
     if ! out=$(python3 "scripts/refactor/${g}.py" --self-test 2>&1); then
-      echo "  SELF-TEST FAIL  ${g}  ($((SECONDS - t)) s)"; printf '%s\n' "${out}" | tail -6 | sed 's/^/      /'
+      echo "  SELF-TEST FAIL  ${g}  ($((SECONDS - t)) s)"; printf '%s\n' "${out}" | its_failures 6
       fail=$((fail+1)); failed+=("${g}:self-test")
     else
       # the gate's name first, as a PASS line says it: a self-test's last line often does not name its gate, and the
@@ -583,7 +589,7 @@ for g in "${GATES[@]}"; do
     # (DGO-3654, scripts/ci/test_guard.py): the release owner reads it here before a candidate, not after a crash
     printf '%s\n' "${out}" | grep -E '^  GUARD ' | head -80 | sed 's/^/      /' || true
   else
-    printf '  FAIL  %s  (%s s)\n' "${g}" "$((SECONDS - t))"; printf '%s\n' "${out}" | tail -8 | sed 's/^/      /'
+    printf '  FAIL  %s  (%s s)\n' "${g}" "$((SECONDS - t))"; printf '%s\n' "${out}" | its_failures 8
     fail=$((fail+1)); failed+=("${g}")
   fi
   if [ -z "${strict}" ] && selftest_was_plain_run "${g}" "${out}"; then

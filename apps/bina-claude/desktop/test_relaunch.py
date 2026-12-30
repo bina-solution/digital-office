@@ -122,14 +122,17 @@ class Relaunch(unittest.TestCase):
         return p
 
     def test_a_copy_that_holds_the_lock_is_waited_for_then_the_app_starts(self):
-        p = self.holder(["claude-desktop", "1.0"])
-        t = time.time()
+        # it holds until the loop has waited for it (30 s at most), then says when it ended: with a life of one second, a
+        # loop that took longer to begin on a busy machine found no holder, and the test measured nothing
+        ended = os.path.join(self.tmp, "ended")
+        p = self.holder(["claude-desktop", "-c", f'i=0; while [ $i -lt 300 ] && ! grep -q ^sleep "{self.calls}"; do /bin/sleep '
+                         f'0.1; i=$((i+1)); done; date +%s.%N > "{ended}"'], executable="/bin/sh")
         lines = self.run_loop(STOP_AFTER=200, STOP_AT_START=1)
         p.wait()
         starts = [l for l in lines if l.startswith("start")]
         self.assertTrue(starts, f"the app is started once the holder ends: {lines[-5:]}")
         first = float(starts[0].split()[1])
-        self.assertGreaterEqual(first, t + 0.9, "nothing was started while the copy that holds the lock lived")
+        self.assertGreaterEqual(first, float(Path(ended).read_text(encoding="utf-8")), "nothing was started while the copy that holds the lock lived")
         before = lines[:lines.index(starts[0])]
         self.assertTrue(before and all(l == "sleep 5" for l in before), f"it waited, 5 s at a time: {before[:3]}")
         log = open(os.path.join(self.home, ".claude-desktop.log"), encoding="utf-8").read()

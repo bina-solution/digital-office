@@ -52,11 +52,23 @@ labels:
 
 modules:
 - key: r-{office}
-  name: דיווחים · {office}
+  name: {module} · {office}
   status: backlog
-  description: 'מה שדווח דרך הסוכן של הלשכה {office}: כל דיווח הוא פריט עבודה.'
+  description: '{what}'
   items:
 """
+
+
+#: the words the plan itself adds, in the DGO's language (DGO-3868). The label stays one: a file already carries it.
+WORDS = {"he": {"module": "דיווחים", "what": "מה שדווח דרך הסוכן של הלשכה {office}: כל דיווח הוא פריט עבודה.",
+                "said": "מה דווח: ", "from": "מקור: דיווח דרך הסוכן של הלשכה {office}, {when}"},
+         "en": {"module": "Reports", "what": "What was reported through the agent of the DGO {office}: each report is a work item.",
+                "said": "What was reported: ", "from": "Source: a report through the agent of the DGO {office}, {when}"}}
+
+
+def words() -> dict:
+    from kept_language import declared   # here: plan_office.py reads this file for office_name alone
+    return WORDS["en" if declared() == "en" else "he"]
 
 
 def office_name(raw: str) -> str:
@@ -132,9 +144,9 @@ def item_text(key: str, title: str, body: str, priority: str, office: str, when:
              "    labels:",
              f"    - {LABEL}",
              "    description: |"]
-    said = [l.rstrip() for l in (body.strip() or title).splitlines()]
-    lines += ["      " + ("מה דווח: " if i == 0 else "") + l if l else "" for i, l in enumerate(said)]
-    lines.append(f"      מקור: דיווח דרך הסוכן של הלשכה {office}, {when}")
+    w, said = words(), [l.rstrip() for l in (body.strip() or title).splitlines()]
+    lines += ["      " + (w["said"] if i == 0 else "") + l if l else "" for i, l in enumerate(said)]
+    lines.append("      " + w["from"].format(office=office, when=when))
     return "\n".join(lines) + "\n"
 
 
@@ -175,7 +187,8 @@ def add(office: str, title: str, body: str, priority: str, path: str, now=None) 
                 fcntl.flock(f, fcntl.LOCK_EX)
             f.seek(0)
             old = f.read()
-            head = "" if old else HEADER.format(office=office, label=LABEL)
+            head = "" if old else HEADER.format(office=office, label=LABEL, module=words()["module"],
+                                                    what=words()["what"].format(office=office))
             sep = "\n" if old and not old.endswith("\n") else ""
             try:
                 key = new_key(keys_in(old or head), office, now)

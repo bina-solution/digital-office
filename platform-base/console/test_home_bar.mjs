@@ -29,7 +29,6 @@ const parts = {
   ownHerd: constOf("ownHerd"), remoteInfo: fnOf("remoteInfo"), rather: fnOf("rather"), homeModel: fnOf("homeModel"),
   remoteTip: fnOf("remoteTip"), brandSvg: fnOf("brandSvg"), homeBar: fnOf("homeBar"),
   AZARIA_MARK: constLines("AZARIA_MARK"),   // homeBar's composer draws it since a2b4b0972
-  HB_SEND: constLines("HB_SEND"),           // …and its send button this (DGO-4441)
 };
 const missing = Object.keys(parts).filter((k) => !parts[k]);
 if (missing.length) {
@@ -46,6 +45,7 @@ const officeName = (r) => {
 };
 // …and `t`, shell-lang's too: Hebrew, or the English office when a case says so (DGO-3311). `sheet`: the page is the
 // assistant's sheet (app.js ASSIST), whose bar says that it listens (DGO-4506)
+(0, eval)(fs.readFileSync(path.join(HERE, "static/azaria-bubble.js"), "utf8"));   // the bubble draws itself (DGO-4648)
 const bar = (MODULES, en = false, sheet = false) => new Function("MODULES", "mIcon", "esc", "document", "modName", "officeName", "t", "ASSIST", "ASSIST_STAYS",
   `${Object.values(parts).join("\n")}\nreturn homeBar(homeModel().kinds);`)(
   MODULES, (n) => `<svg data-icon="${n}"></svg>`, (s) => String(s), { getElementById: () => null },

@@ -3,9 +3,13 @@
 One place that finds, runs and shows every quality check: the core's, the rules every app is held to, and each app's own.
 **The checks are not here.** Every app keeps its own beside its code, and the engine finds them by where they sit.
 
-- `./dgo qa list [<app>]` — what there is, with each check's last result
+- `./dgo qa list [<app>]` — what there is, with each check's last result. It looks for every check again, which takes
+  a busy machine minutes. `./dgo qa list --kept` answers at once: the last count, with every result since (what the
+  screen draws), and its look asks the runner for a new count. A program that reads qa every hour reads it this way
 - `./dgo qa run <app>` · `run <app>/<check>` · `run --changed` · `run --screens` · `run --all` — run; `./dgo qa stop`
   ends it after the check it is on
+- `./dgo qa ask <app>|<check> …` — leave them for the runner beside the screen, as the screen's button does, and do not
+  wait: what a program asks for (the board of Azaria asks for its checks' daily run this way)
 - `./dgo qa report` — count and measure again, running nothing
 - `./dgo qa passed` — did the commit checked out here pass: exit 0 and its whole sha, else what holds it up. It is the word
   the staging DGO gives before a commit is said to have passed in a repository

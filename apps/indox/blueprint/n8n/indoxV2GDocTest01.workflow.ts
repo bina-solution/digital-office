@@ -278,7 +278,7 @@ return [{ json: {
   "decideId": "indoxV2Decide01",
   "captureFlagKey": "n8n.indox.test_capture",
   "cacheTable": "ai_extraction_cache",
-  "link": "https://drive.localhost/file/d/1REDACTEDdrivexxxxxxxxxxxxxxx0007/view?usp=drivesdk",
+  "link": "https://drive.localhost/file/d/1REDACTEDdrivexxxxxxxxxxxxxxx0012/view?usp=drivesdk",
   "badLink": "https://drive.localhost/file/d/GDOC_GARBAGE_XYZ/view",
   "cacheFixture": {
     "success": true,
@@ -1118,7 +1118,7 @@ return [{json:{RESULT: allOk?'\\u2705 ALL TESTS PASS':'\\u274c FAILURES PRESENT'
         jsCode: `let __lane='all'; try { __lane=($('Lane Webhook').first().json.body||{}).lane||'all'; } catch(e) {}
 const __typemap={inv:'INVOICE',ord:'ORDER',shp:'SHIPMENT'};
 // gdx_shp4 IS PINNED because its fixture number collides with a real client document:
-// incoming_documents holds 17760000000000exmpl (COMPANY_ID 500000302, DOC_ID SH2600008,
+// incoming_documents holds 17760000000000exmpl (COMPANY_ID 500000310, DOC_ID SH2600008,
 // COMPANY_NAME פלוני, STATUS COMPLETED) and gdx_shp4 carries the SAME company + number, so dedup
 // (COMPANY_ID + SHORT_DOC_ID) correctly merges it and it lands STATUS=MERGED with no
 // SHORT_DOC_ID/SELECTED_DOC_ID. That is the product behaving correctly on a genuine duplicate.

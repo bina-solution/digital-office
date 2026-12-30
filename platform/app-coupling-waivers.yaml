@@ -61,6 +61,10 @@ console:
   # 3x — e.g. platform-base/console/static/app.js:282
   - "mail"
 
+machine:
+  # 1x — platform-base/machine/windows_disk.py:57 — not the app: Windows' own «Music» folder in a person's profile (DGO-3696)
+  - "music"
+
 postgres:
   # 2x — e.g. platform-base/postgres/hooks/keygen.py:77
   - "supabase"

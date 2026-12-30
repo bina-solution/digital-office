@@ -113,6 +113,12 @@
 		reverse_proxy localhost:3006
 	}
 
+	# What the app gives Sky City (world.v1, book.py; DGO-4674): asked here, at the app's own address, as every app is asked. Unrouted
+	# it was the SPA's index.html, which is «gives nothing». The calendar's feed stays off this table: its reader asks port 3006 itself.
+	handle /.well-known/world.json {
+		reverse_proxy localhost:3006
+	}
+
 	# ── what a browser may keep, and for how long ────────────────────────────────────────────────
 	# The frontend is a PATCHED bundle: this deployment rewrites strings inside the built chunks
 	# (patches/hebrew-strings.py) and then gives the directory a name made of the result's own bytes

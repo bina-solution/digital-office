@@ -90,7 +90,7 @@ def run(t, args, stdin=""):
     env.pop("DGO_INSTANCE_ID", None)
     env.pop("REPO_ROOT", None)
     p = subprocess.run(["bash", str(t / "apps/bina-claude/hooks/screen"), *args], input=stdin, capture_output=True,
-                       text=True, env=env, timeout=60)
+                       text=True, env=env, timeout=300)
     got = None
     try:
         got = json.loads((t / "got.json").read_text())

@@ -76,7 +76,11 @@ with tempfile.TemporaryDirectory() as d:
     want = d / "heavy.want"                                   # the office's follow holds it while its take runs
     env = dict(os.environ, CI_RUNNER_STATE=str(state), CI_RUNNER_WORK=str(work), CI_RUNNER_HOME=str(runner),
                CI_RUNNER_TICK="1", PATH=os.environ["PATH"], CI_RUNNER_JOB_MATCH=f"Runner.Worker-{MARK}",
-               CI_RUNNER_WANT=str(want))
+               CI_RUNNER_WANT=str(want), HOME=str(d / "home"))
+    # the runner's own home goes with the container; what a job looks for in it is kept on the volume (/state/home)
+    (d / "home").mkdir()
+    (state / "home" / ".android").mkdir(parents=True)
+    (state / "home" / ".android" / "debug.keystore").write_text("the kept key")
     # …so production's own match, which the run above never takes, is held here as text: a typo in it would let a
     # pause stop a running job (the second reader)
     check("production's job match is Runner.Worker",
@@ -92,6 +96,9 @@ with tempfile.TemporaryDirectory() as d:
         (reg / ".credentials").write_text("{}")
         check("a registration placed later is taken without a restart",
               until(lambda: beat(state).get("state") == "running" and procs("Runner.Listener")), beat(state))
+        kept = d / "home" / ".android" / "debug.keystore"
+        check("the home kept on the volume is back before the listener takes a job",
+              kept.is_file() and kept.read_text() == "the kept key")
         check("…its work folder pointed at the host path",
               json.loads((runner / ".runner").read_text())["workFolder"] == str(work))
 

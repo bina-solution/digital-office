@@ -58,15 +58,32 @@ const KEYS = [
 
 const he = (h, e) => ({ he: h, en: e });
 
-/** @returns {{app: string, act: string, q: string, say: {he: string, en: string}} | null} */
-export function actOf(said) {
-  if (String(said || "").length > 200) return null;                 // a long one is a story, whatever it opens with
+// his words with what is said around them taken off, or "" when they are not one plain request
+function plainOf(said) {
+  if (String(said || "").length > 200) return "";                   // a long one is a story, whatever it opens with
   let t = String(said || "").replace(/[‎‏‪-‮⁦-⁩]/g, "").replace(/["״“”„]/g, "")
     .replace(/\s+/g, " ").trim();
-  if (/\?\s*$/.test(t) || /\n/.test(String(said || "").trim())) return null;
+  if (/\?\s*$/.test(t) || /\n/.test(String(said || "").trim())) return "";
   t = t.replace(/^[\s,.!-]+|[\s,.!-]+$/g, "").replace(/^((?:היי |הי |שלום )?עזריה)[,.!]+\s*/i, "$1 ");
   for (let was = ""; was !== t;) { was = t; t = t.replace(HELLO, "").replace(PLEASE, "").trim(); }
-  if (!t || t.length > 120 || MORE.test(` ${t}`) || LATER.test(t)) return null;
+  return !t || t.length > 120 || MORE.test(` ${t}`) || LATER.test(t) ? "" : t;
+}
+
+// «אל תעצור», «שלא תעצור», «אין צורך»; «אל דיזנגוף» is «to»
+const NOT = /(?:^|\s)(?:אל\s+ת[א-ת]+|ש?לא|בלי|אין\s+(?:צורך|טעם|סיבה)|don'?t|do not|not|never|no need)(?=\s|$)/i;
+const ONE_WORD = /^(?:עצור|תעצור|תעצרי|סטופ|פאוז|נקסט|הבא|stop|pause|next)$/i;
+/** May the bar do by itself what somebody else (instant.mjs) understood in these words? The same lines this file draws for
+ *  itself: what is not plain here is not plain because another reader was sure of it. */
+export function mayDo(said, { app, act, q = "" }) {
+  const t = plainOf(said); if (!t || NOT.test(q ? t.replace(q, " ") : t)) return false;
+  if (app === "music" && act === "play") return q.length > 1 && ![VAGUE, HIS, NOSONG].some((re) => re.test(q)) && !ELSEWHERE.test(` ${t}`);
+  if (app === "waze" || app === "maps") return q.length > 1 && ![MINE, HIS, NOPLACE, VAGUE].some((re) => re.test(q));
+  return app === "music" && !ELSEWHERE.test(` ${t}`) && (/\s/.test(t) || ONE_WORD.test(t));
+}
+
+/** @returns {{app: string, act: string, q: string, say: {he: string, en: string}} | null} */
+export function actOf(said) {
+  const t = plainOf(said); if (!t) return null;
 
   for (const [act, re, h, e] of KEYS) if (re.test(t)) return { app: "music", act, q: "", say: he(h, e) };
 

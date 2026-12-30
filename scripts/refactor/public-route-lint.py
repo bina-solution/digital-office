@@ -300,11 +300,14 @@ def self_test():
         pathlib.Path(d, "sub").mkdir()
         pathlib.Path(d, "sub", "deep.YAML").write_text("udp:\n  routers:\n    voice:\n      service: v\n", encoding="utf-8")
         pathlib.Path(d, "bad.yaml").write_text("http:\n  routers: [a]\n  middlewares: [b]\n", encoding="utf-8")
-        got = L.judge(L.from_files(d, yaml.safe_load), [], sso_on=True)
+        read = L.from_files(d, yaml.safe_load)
+        got = L.judge(read, [], sso_on=True)
+        toml = importlib.util.find_spec("tomllib") is not None    # python 3.11: an older host counts the file as not read
         check("live: the file provider — yaml, yml, toml and a .YAML below, a bare name there is @file, a template "
               "skipped, a udp router read, a malformed section no raise",
               [r["name"] for r in got["signed"]] == ["peer"]
-              and sorted(r["name"] for r in got["open"]) == ["open", "tml", "voice", "yml"])
+              and sorted(r["name"] for r in got["open"]) == ["open", *(["tml"] if toml else []), "voice", "yml"]
+              and ("more.toml" in read.skipped) != toml)
         pathlib.Path(d, "00-a.yaml").write_text("http:\n  middlewares:\n    authentik:\n      headers:\n"
                                                 "        customRequestHeaders: {X-authentik-username: akadmin}\n",
                                                 encoding="utf-8")

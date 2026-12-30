@@ -24,7 +24,7 @@ _tl.exec_module(tree_mod)
 
 ROLE = types.SimpleNamespace(PUSH_BUTTON="push button", RADIO_MENU_ITEM="radio menu item", MENU_ITEM="menu item",
                              CHECK_MENU_ITEM="check menu item", TOGGLE_BUTTON="toggle button", COMBO_BOX="combo box",
-                             DIALOG="dialog", ALERT="alert")
+                             DIALOG="dialog", ALERT="alert", MENU="menu")
 STATE = types.SimpleNamespace(EXPANDED="expanded", HAS_POPUP="has-popup")
 MAIN = ["Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5"]
 MORE = ["Fable 5.1", "Haiku 4.5", "Sonnet 5", "Opus 5"]

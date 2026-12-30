@@ -555,7 +555,7 @@ async def api_site_action(sid: str, action: str, request: Request):
         res = _json(runtime.restart, site)
         store.event(sid, "restart", "האתר הופעל מחדש")
     elif action == "probe":
-        res = scheduler.check_uptime(site)
+        res = await run_in_threadpool(scheduler.check_uptime, site)     # it may ask a site THIS app serves
         res["uptime"] = store.uptime_summary(sid, 24)
     elif action == "collect":
         res = _json(scheduler.collect_visits, site)
@@ -575,7 +575,7 @@ async def api_site_action(sid: str, action: str, request: Request):
             store.event(sid, "publish", "הנתיב הציבורי פורסם בקצה", res)
     elif action == "scan":
         names = body.get("checks") or None
-        res = scheduler.run_scan(sid, names, trigger="manual")
+        res = await run_in_threadpool(scheduler.run_scan, sid, names, trigger="manual")
     elif action == "indexnow":
         # the changed addresses to the search engines now (`all`: every address of the sitemap) — an outside
         # call that waits on the engine's answer, so off the event loop
@@ -847,7 +847,7 @@ async def op_check_site(request: Request):
     site, bad = _op_site(body or {})
     if bad:
         return bad
-    return {"ok": True, "data": scheduler.check_uptime(site)}
+    return {"ok": True, "data": await run_in_threadpool(scheduler.check_uptime, site)}
 
 
 @app.post("/uptime")
@@ -880,8 +880,8 @@ async def op_scan(request: Request):
     site, bad = _op_site(body or {})
     if bad:
         return bad
-    return {"ok": True, "data": scheduler.run_scan(site["id"], (body or {}).get("checks"),
-                                                   trigger="api")}
+    return {"ok": True, "data": await run_in_threadpool(scheduler.run_scan, site["id"], (body or {}).get("checks"),
+                                                        trigger="api")}
 
 
 @app.post("/publishSite")

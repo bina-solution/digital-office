@@ -17,6 +17,7 @@ import io
 import json
 import os
 import sys
+import time
 import unittest
 import unittest.mock
 
@@ -200,6 +201,59 @@ class Stage(unittest.TestCase):
             self.assertNotIn("already saw your opening", told)
             self.assertEqual(model.bot.said, [(2651, route.RLM + "בוצע.")])
 
+    def test_a_photo_opens_with_what_it_shows_on_a_model_that_sees_it(self):
+        """DGO-2907: the opening is given the picture itself, never the command that saves it; whatever the opening does
+        not see keeps to the session's one answer (msg 3479)."""
+        class Seeing(Model):
+            def stream(self, pick, system, text, image=None):
+                self.saw = image
+                return super().stream(pick, system, text)
+        import relay_group
+        seen = {"type": "image/jpeg", "data": "QUJD"}
+        ctx = unittest.mock.Mock()
+        pick = {"provider": "claude", "model": "claude-opus-5-6"}
+
+        def ask(data, image=seen, pick=pick):
+            model = Seeing(Bot(), ["הכפתור «אישור» חתוך."], can=("claude",))
+            with unittest.mock.patch.object(quick, "picture", return_value=image) as got, \
+                    unittest.mock.patch.object(route, "keep_said"), \
+                    unittest.mock.patch.object(quick, "saturated", return_value=False):
+                said = route.ask(ctx, {"chat_id": GROUP, "message_id": 2651, "sender": "ED", "text": "@claude מה זה?",
+                                       "media": {"kind": "photo"}, **data}, model, "claude", pick,
+                                 "↩ msg 2600 «המחירון»\nTG: ED @claude מה זה? " + relay_group.media_line(
+                                     {"chat_id": GROUP, "message_id": 2651, "media": {"kind": "photo", "size": 9}}))
+            return model, said, got
+        model, said, _ = ask({})
+        self.assertIn("הכפתור «אישור» חתוך.", said[0])
+        (_, system, text), = model.asked
+        self.assertEqual(model.saw, seen)
+        self.assertIn("The picture he sent is in his message", system)
+        self.assertIn("@claude מה זה?", text)
+        self.assertIn("↩ msg 2600 «המחירון»", text, "what he replied to is still read")
+        self.assertNotIn("telegram media", text)
+        for data, image, pick_ in (({}, None, pick), ({"album": [1, 2]}, seen, pick),
+                                   ({"media": {"kind": "document"}}, seen, pick),
+                                   ({}, seen, {"provider": "deepseek-official", "model": "deepseek-flash"})):
+            model, said, got = ask(data, image, pick_)
+            self.assertEqual((model.asked, said), ([], ("", None, "")))
+
+    def test_the_picture_is_fetched_once_and_waited_for_only_so_long(self):
+        import relay_group
+        calls = []
+
+        def fetch(chat, msg, token=""):
+            calls.append(token)
+            if len(calls) == 1:
+                return None                      # its file is kept a moment after the message is on the stream
+            return b"ABC", "image/jpeg", "x.jpg"
+        with unittest.mock.patch.object(relay_group, "fetch_picture", fetch), \
+                unittest.mock.patch.dict(relay_group._RECENT, clear=True):
+            for _ in range(2):
+                self.assertEqual(quick.picture(1, 2, lambda: "T"), {"type": "image/jpeg", "data": "QUJD"})
+            self.assertEqual(calls, ["T", "T"])
+            with unittest.mock.patch.object(quick, "PICTURE_S", 0.05):
+                self.assertIsNone(quick.picture(1, 3, lambda: time.sleep(1)), "a slow one never holds the answer")
+
     def test_a_file_gets_no_opening_at_all_and_a_provider_it_cannot_ask_neither(self):
         """The owner, msg 3479: «לראות איך שיהיה על הוואן פלט על התמונה והטקסט בלי שלב הקריאה. כמו בקלוד וגמיני» —
         a photo got a first message that only announced reading it. Now the file and his words are ONE answer, from
@@ -276,6 +330,36 @@ class Stage(unittest.TestCase):
         self.assertEqual(route.opening_ready("אני בודק עכשיו את הדו", route.OPEN_HOLD_S), "אני בודק עכשיו את")
         self.assertEqual(route.opening_ready("אני\nבודק", 0.0), "", "a line of one word")
         self.assertEqual(route.opening_ready("אני בודק\nעכשיו", 0.0), "אני בודק", "a line ends a sentence")
+
+    def test_a_colon_ends_no_sentence_and_its_point_is_never_left_out(self):
+        # msg 9425 (2026-12-29): «נראה שכן:» went out alone, what the model wrote after it was dropped (DGO-3514), and
+        # the owner: «זה גם באג» (msg 9426)
+        self.assertEqual(route.opening_ready("נראה שכן:", 0.1), "")
+        self.assertEqual(route.opening_ready("נראה שכן: ההודעה", 5.0), "", "waited for, however long")
+        self.assertEqual(route.opening_ready("נראה שכן: ההודעה נרשמה על השיחה", 5.0), "")
+        self.assertEqual(route.opening_ready("נראה שכן:\n\nההודעה", 5.0), "", "nor does the line it ends")
+        for listed in ("אני אבדוק שני דברים:\n- את הלוג\n- את הדיסק", "**מה אבדוק:**\nאת הלוג. ואת הדיסק"):
+            self.assertEqual(route.opening_ready(listed, 5.0), "", "a list is never cut at its first line")
+        self.assertEqual(route.opening_ready("נראה שכן: ההודעה נרשמה בטעות. בודק", 0.1), "נראה שכן: ההודעה נרשמה בטעות.")
+        self.assertEqual(route.opening_ready("נפגש ב-10:30 במשרד. בודק", 0.1), "נפגש ב-10:30 במשרד.")
+        now, bot = [100.0], Bot()
+        model = Model(bot)
+        first = route.First(Ctx(self.r, Door(), bot), {"chat_id": GROUP, "message_id": 9424}, model, lambda: now[0])
+        for piece in ("נראה", "נראה שכן:", "נראה שכן: ההודעה נרשמה"):
+            first.show(piece)
+            now[0] += 1.5
+        self.assertEqual(model.sent, [], "never the colon alone")
+        first.show("נראה שכן:", final=True)          # the model wrote nothing past it
+        self.assertEqual(bot.said, [(9424, route.RLM + "נראה שכן.")])
+        # a list comes whole, once the model has written it all; a stream that broke at the colon says nothing
+        for text, how, said in (("שני דברים:\n- הלוג\n- הדיסק", "whole", ["שני דברים:\n- הלוג\n- הדיסק"]),
+                                ("נראה שכן:", "broke", []), ("נראה שכן: ההודעה", "broke", ["נראה שכן: ההודעה"])):
+            bot = Bot()
+            first = route.First(Ctx(self.r, Door(), bot), {"chat_id": GROUP, "message_id": 9424}, Model(bot), lambda: 100.0)
+            first.show(text)
+            self.assertEqual(bot.said, [])
+            first.show(text, final=True) if how == "whole" else route.held_back(first, text)
+            self.assertEqual(bot.said, [(9424, route.RLM + s) for s in said])
 
     def test_an_opening_that_ends_as_a_word_is_still_shown_whole(self):
         bot = Bot()
@@ -494,6 +578,36 @@ class Early(unittest.TestCase):
         e = record(self.r, 2765, "@deepseek תבדוק", media={"kind": "photo"})        # words do not change it
         self.assertIsNone(route.ask_early(e["data"], "deepseek", "תבדוק", door))
         self.assertEqual(model.asked, [])
+
+    def test_a_saturated_machine_asks_for_no_opening_and_the_session_opens_itself(self):
+        bot, door = Bot(), Door()
+        model = Model(bot, ["בודק."])
+        quick.shared = lambda: model
+        with unittest.mock.patch.object(quick, "saturated", return_value=True):
+            e = record(self.r, 2770, "@deepseek תבדוק")
+            self.assertIsNone(route.ask_early(e["data"], "deepseek", "תבדוק", door))
+            take(self.r, e, Ctx(self.r, door, bot), line="TG: ED 15:18 UTC msg 2770 @deepseek תבדוק")
+        self.assertEqual(model.asked, [])
+        self.assertEqual(len(door.sent), 1)                                  # the session does the work, at once
+        self.assertEqual(bot.said, [(2770, route.RLM + "בוצע.")])
+
+    def test_an_opening_the_reader_asked_before_the_load_rose_is_still_the_one_shown(self):
+        bot, door = Bot(), Door()
+        model = Model(bot, ["בודק."])
+        quick.shared = lambda: model
+        e = record(self.r, 2771, "@deepseek תבדוק")
+        self.assertIsNotNone(route.ask_early(e["data"], "deepseek", "תבדוק", door))
+        with unittest.mock.patch.object(quick, "saturated", return_value=True):
+            take(self.r, e, Ctx(self.r, door, bot), line="TG: ED 15:18 UTC msg 2771 @deepseek תבדוק")
+        self.assertEqual(len(model.asked), 1)
+        self.assertEqual(bot.said, [(2771, route.RLM + "בודק."), (2771, route.RLM + "בוצע.")])
+
+    def test_saturated_is_the_load_of_each_core_past_the_limit(self):
+        with unittest.mock.patch.object(quick.os, "cpu_count", return_value=6), \
+                unittest.mock.patch.object(quick.os, "getloadavg", return_value=(95.0, 0, 0)):
+            for limit, want in ((15, True), (16, False), (0, False)):
+                with unittest.mock.patch.object(quick, "MAX_LOAD", limit):
+                    self.assertEqual(quick.saturated(), want, limit)
 
     def test_an_opening_asked_for_another_model_is_never_taken(self):
         quick.shared = lambda: Model(Bot(), ["שלום"])

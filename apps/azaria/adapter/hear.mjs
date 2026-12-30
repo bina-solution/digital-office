@@ -28,6 +28,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { actOf } from "./acts.mjs";
+import { createInstantAsk } from "./instant.mjs";
 
 const KEEP_MS = 30 * 60000;            // a finished take is answered for this long, then forgotten
 const BUSY_MS = 5 * 60000;             // the message before it is still being handed over (409): asked again this long
@@ -58,7 +59,8 @@ function tone() {
  */
 export function createHear({ url, send, upload, words, spoke = "", language = "he", limitMs = 6 * 60000, now = Date.now, log = console.error,
                              nap = (ms) => new Promise((r) => setTimeout(r, ms)),
-                             every = (f, ms) => { const t = setInterval(f, ms); t.unref(); return () => clearInterval(t); } }) {
+                             every = (f, ms) => { const t = setInterval(f, ms); t.unref(); return () => clearInterval(t); },
+                             instant = createInstantAsk() }) {
   const takes = new Map();             // rid → { state, message, error, at }
   let warmAt = 0, spokeAt = 0, sleep = null;
 
@@ -98,11 +100,14 @@ export function createHear({ url, send, upload, words, spoke = "", language = "h
 
   // → { text, act }: the act these words ask for, or null. Asked in a breath of his speech, and never in the way of it:
   // not heard in time, or not heard at all, is null, and the recording goes its ordinary way
-  async function act(bytes, type) {
+  // `words`: only the words are wanted, and nobody here is asked what they mean
+  async function act(bytes, type, words = false) {
     let text = "";
     try { text = await transcribe(bytes, type, ACT_MS); } catch (e) { log(`[azaria] hear: an act was not heard: ${e && e.message}`); }
-    return { text, act: actOf(text) };
+    return { text, act: words ? null : await meant(text) };
   }
+  // the rules know the plain ways to say it; what they do not know, «עזריה ברגע» may (DGO-4571)
+  async function meant(text) { return actOf(text) || await instant(text); }
 
   const say = (t) => ({ state: t.state, ...(t.message ? { message: t.message } : {}), ...(t.error ? { error: t.error } : {}) });
   function sweep() { for (const [k, t] of takes) if (t.done && now() - t.done > KEEP_MS) takes.delete(k); }
@@ -144,5 +149,5 @@ export function createHear({ url, send, upload, words, spoke = "", language = "h
   // how a take stands; null = this door knows nothing of it (it restarted since: the phone still holds the sound)
   function state(rid) { const t = takes.get(rid); return t ? say(t) : null; }
 
-  return { warm, take, act, state, _run: (rid) => (takes.get(rid) || {}).run };
+  return { warm, take, act, meant, state, _run: (rid) => (takes.get(rid) || {}).run };
 }

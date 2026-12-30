@@ -1089,3 +1089,32 @@ def test_the_question_that_cannot_be_asked_refuses_nothing(monkeypatch):
     assert app._required_by("notes") == []
     monkeypatch.setattr(app, "_compiler", lambda *a, **k: (0, '["drive"]', ""))
     assert app._required_by("notes") == ["drive"]
+
+
+def test_the_wait_in_line_is_not_the_works_own_time(monkeypatch):
+    """«קול», 2026-12-29: 28 minutes behind another app's build, the slot, and its own build ended 3 minutes later,
+    because one 30-minute clock counted both (DGO-3809)."""
+    seen = []
+    done = type("Done", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+    monkeypatch.setattr(app.subprocess, "run", lambda cmd, **k: seen.append((cmd, k["timeout"])) or done)
+    for name in ("DGO_HEAVY_WAIT", "DGO_HEAVY_HOST_WAIT"):
+        monkeypatch.delenv(name, raising=False)
+    assert app._compose_up(["voice"]) is None
+    assert seen == [(["bash", "scripts/dc", "up", "-d", "voice"], 1800 + 10800 + 1800)]
+    monkeypatch.setenv("DGO_HEAVY_WAIT", "600")         # the line's own settings are followed; a word that is no number is not
+    monkeypatch.setenv("DGO_HEAVY_HOST_WAIT", "soon")
+    app._compose_up(["voice"])
+    assert seen[-1][1] == 1800 + 600 + 1800
+
+
+def test_the_line_s_own_defaults_are_the_ones_counted_here():
+    lib = (HERE.parents[1] / "scripts" / "lib.sh").read_text(encoding="utf-8")
+    assert 'limit="${DGO_HEAVY_WAIT:-10800}"' in lib and 'hlimit="${DGO_HEAVY_HOST_WAIT:-1800}"' in lib
+
+
+def test_an_up_that_never_ends_is_a_sentence_and_not_a_500(monkeypatch):
+    def never(cmd, **k):
+        raise app.subprocess.TimeoutExpired(cmd=cmd, timeout=k["timeout"])
+    monkeypatch.setattr(app.subprocess, "run", never)
+    said = app._compose_up(["voice"])
+    assert "voice did not finish within" in said and "wait in line" in said

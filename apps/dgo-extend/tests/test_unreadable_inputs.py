@@ -107,6 +107,17 @@ def main() -> int:
         finally:
             Path.read_text = real_read
         check(got == first, "an EIO under app._herd_doc answers its last good read, not {}")
+        # parsed again only when its text changed (DGO-3605: 25 of the 36 s of /api/link/gives) — and at once when it did
+        real_load, parses = app.yaml.safe_load, []
+        app.yaml.safe_load = lambda t: parses.append(1) or real_load(t)
+        try:
+            app._herd_doc(), app._herd_doc()
+            check(not parses, "an unchanged herd file is not parsed again")
+            app.HERD_FILE.write_text(HERD.replace("hp-laptop", "hp-laptoq"), encoding="utf-8")
+            check("hp-laptoq" in app._herd_doc()["offices"], "a changed one, of the same size and tick, is read at once")
+            check(len(parses) == 1, "…and parsed once")
+        finally:
+            app.yaml.safe_load = real_load
         app.HERD_FILE.write_text("offices: [\n", encoding="utf-8")
         check(app._herd_doc() == {}, "a herd file YAML refuses is still {} under app._herd_doc")
         app.HERD_FILE.unlink()

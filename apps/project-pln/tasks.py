@@ -777,6 +777,37 @@ GONE = (502, 503, 504)
 NO_APP = ""
 
 
+#: One write has one key, for its whole life (DGO-4716; hooks/tasks makes it, the outbox keeps it with a kept write and sends it
+#: again with it): what a write MAKES — an item, a comment — is made under this source and that key, and Plane answers
+#: a second one with the first (409 and its id). An answer that did not come back in time is asked again below, and a
+#: replay that was cut is sent again by the outbox; both HAD landed on 2026-12-29 (load 75-145), and one `new` made
+#: six items, eight comments of a night stood twice.
+WRITE_SOURCE = "dgo-tasks"
+WRITE_KEY = os.environ.get("PLN_WRITE_KEY") or os.urandom(12).hex()
+MADE = 0                                        # how many this process made: a batch makes several under one key
+MAKES = re.compile(r"/issues/(?:[^/]+/comments/)?$")
+#: what a write waits for its answer before it is asked again: at load 100 Plane takes longer than a read's 90 s to make
+#: an item, and a second try that starts while the first still runs cannot find it. Twice this stays under REPLAY_S.
+WRITE_S = 180
+
+
+def keyed(method: str, path: str, body):
+    """The body of a write that makes something, under its key; any other request's as it is."""
+    global MADE
+    if method != "POST" or not isinstance(body, dict) or not MAKES.search(path):
+        return body
+    MADE += 1
+    return {**body, "external_source": WRITE_SOURCE, "external_id": f"{WRITE_KEY}-{MADE}"}
+
+
+def landed(out, code) -> str:
+    """The id of what this write already made, when that is Plane's answer (409 «same external id»); "" otherwise."""
+    if code != 409 or not isinstance(out, dict) or "same external id" not in str(out.get("error")):
+        return ""
+    m = re.search(r'"id"\s*:\s*"([0-9a-f-]{36})"', str(out["error"]))
+    return m.group(1) if m else ""
+
+
 def http(method: str, url: str, body=None, headers=None, tries: int = 6, timeout=None):
     global DOWN, NO_APP
     if DOWN:
@@ -787,7 +818,8 @@ def http(method: str, url: str, body=None, headers=None, tries: int = 6, timeout
     for attempt in range(tries):
         req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
         try:
-            with urllib.request.urlopen(req, timeout=timeout or 90) as r:   # the project list takes ~55 s under load
+            # the project list takes ~55 s under load
+            with urllib.request.urlopen(req, timeout=timeout or (90 if method == "GET" else WRITE_S)) as r:
                 raw = r.read().decode("utf-8", "replace")
             return (json.loads(raw) if raw.strip() else {}), r.status
         except urllib.error.HTTPError as e:
@@ -962,7 +994,12 @@ class Plane:
         self.me_email = me_email
 
     def call(self, method: str, path: str, body=None, timeout=None):
-        out, code = http(method, f"{self.base}{path}", body, self.h, timeout=timeout)
+        sent = keyed(method, path, body)
+        out, code = http(method, f"{self.base}{path}", sent, self.h, timeout=timeout)
+        if sent is not body and (made := landed(out, code)):
+            # this very write is in Plane already: an item is read back for its number, a comment is only its id
+            log("כבר נכתב בניסיון קודם — לא נכתב שוב")
+            return {"id": made} if path.endswith("/comments/") else self.call("GET", f"{path}{made}/")
         if code not in (200, 201, 204):
             if code == -1 and timeout is not None:
                 READ.expired()          # this request went out on the READ's budget and it ran out

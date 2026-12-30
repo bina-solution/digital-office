@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""A new public release told in the group (release_news.py, DGO-3510, msg 4989), without GitHub or Telegram:
-python3 -m unittest test_release_news. Each release told ONCE — whatever a lost answer, a refusal or a restart does —
-the first look silent unless a release waits here, the list waited for, Shabbat kept, the office's language, the core
-and every app in the words, and the card's button for an office it waits for."""
+"""A new version told in the group and followed there until it runs (release_news.py, DGO-3510, DGO-4559), without the
+Updates app or Telegram: python3 -m unittest test_release_news. Each version told ONCE — whatever a lost answer, a refusal
+or a restart does — the first look silent unless a version waits here, the choice and the take each said once as a new
+message, Shabbat and «לספר בקבוצה» kept, the office's language, and the button to «עדכונים»."""
 import json
 import os
 import sys
@@ -19,13 +19,8 @@ import release_news  # noqa: E402
 import reports  # noqa: E402
 
 T0 = 1797500000.0                     # 2026-12-17 09:33 UTC
-CARD = "https://console.bina-solutions.digital-office.co.il/go/azaria-group.examplef/reports"
+CARD = "https://console.bina-solutions.digital-office.co.il/go/updates.examplef"
 REL_URL = "https://github.com/bina-solution/digital-office/releases/tag/v0.4.0"
-
-
-def iso(t):
-    import time
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
 
 def manifest(apps=8):
@@ -35,11 +30,15 @@ def manifest(apps=8):
                      for i in range(apps)] + [{"id": "old", "files": 1, "removed": True}]}
 
 
-def state(kind="waiting", version="0.4.0", at=T0 - 7200, doc=None, ms="ok", mine="0.3.12"):
-    return {"state": kind, "repo": "bina-solution/digital-office", "mine": {"version": mine},
-            "latest": {"version": version, "tag": "v" + version, "url": REL_URL, "at": iso(at)},
-            "manifest": (manifest() if doc is None else doc) if kind == "waiting" else None,
-            "manifest_state": ms if kind == "waiting" else ""}
+def state(kind="waiting", version="0.4.0", running="0.3.12", doc=0, **more):
+    """server/release.py state(): what the Updates app offers."""
+    return {"state": kind, "repo": "bina-solution/digital-office", "running": running, "version": version, "url": REL_URL,
+            "list": manifest() if doc == 0 else doc, "choice": {}, "auto": False, "hold": "", "failed": None,
+            "in_part": False, "tell": True, **more}
+
+
+def chose(kind, apps=(), at=T0 + 60, by="", version="0.4.0"):
+    return {"version": version, "choice": kind, "apps": list(apps), "at": at, "by": by}
 
 
 class Post:
@@ -59,7 +58,6 @@ class News(unittest.TestCase):
         self.path = os.path.join(self.tmp.name, "relay", "release-news.json")
         self.now = T0
         self.st = state()
-        self.listed = {"latest": {"version": "0.4.0"}, "manifest": manifest(), "manifest_state": "ok"}
         self.post = Post()
         self.shabbat = False
         self.locale("he")
@@ -81,14 +79,14 @@ class News(unittest.TestCase):
         self.tmp.cleanup()
 
     def news(self):
-        return release_news.ReleaseNews(lambda now: self.st, lambda now: self.listed, self.post, self.path, card=CARD,
+        return release_news.ReleaseNews(lambda: self.st, self.post, self.path, card=CARD,
                                         clock=lambda: self.now, quiet=lambda t: self.shabbat, log=lambda *_: None)
 
     def later(self, n, s=release_news.EVERY_S):
         self.now += s
         return n.tick()
 
-    def test_a_release_that_waits_here_is_told_on_the_first_look_with_its_core_apps_and_card(self):
+    def test_a_release_that_waits_here_is_told_on_the_first_look_with_its_core_apps_and_button(self):
         n = self.news()
         self.assertEqual(n.tick(), "0.4.0: " + reports.SENT)
         (method, f), = self.post.sent
@@ -102,7 +100,8 @@ class News(unittest.TestCase):
         self.assertIn("רכיבי בסיס (1): טרפיק", t)
         self.assertIn("יישומים שמתעדכנים (8): יישום 0, יישום 1, יישום 2, יישום 3, יישום 4, יישום 5, ועוד 2", t)
         self.assertIn("יישומים שיוצאים מהגרסה (1)", t)
-        self.assertIn("עזריה בקבוצה › עדכונים", t)
+        self.assertIn("ב«עדכונים»", t)
+        self.assertNotIn("עזריה בקבוצה", t)                              # the choice is in Updates now (DGO-4559)
         rows = f["reply_markup"]["inline_keyboard"]
         self.assertEqual([r[0]["url"] for r in rows], [CARD, REL_URL])
         self.assertTrue(f["link_preview_options"]["is_disabled"])
@@ -112,16 +111,16 @@ class News(unittest.TestCase):
         self.assertEqual(len(self.post.sent), 1)
 
     def test_later_is_reminded_once_the_next_day_at_nine_of_the_offices_clock(self):
-        # «אחר כך» chosen on the card (DGO-3510 step 5b): follow keeps the version, and ONE reminder goes out the next
+        # «אחר כך» chosen in «עדכונים» (DGO-3510 step 5b): follow keeps the version, and ONE reminder goes out the next
         # day at 09:00 office time — none before it, none twice, a new «later» a new one; a refusal is tried again
         import datetime
         zone = datetime.timezone(datetime.timedelta(hours=2))            # Jerusalem in December
-        n = release_news.ReleaseNews(lambda now: self.st, lambda now: self.listed, self.post, self.path, card=CARD,
+        n = release_news.ReleaseNews(lambda: self.st, self.post, self.path, card=CARD,
                                      clock=lambda: self.now, quiet=lambda t: self.shabbat, log=lambda *_: None, zone=zone)
         self.assertEqual(n.tick(), "0.4.0: " + reports.SENT)             # the release itself, told
-        chose = T0 + 600                                                 # 11:43 office time, 17.12
-        self.st = dict(state(), choice={"version": "0.4.0", "choice": "later", "apps": [], "at": chose})
-        due = release_news.remind_due(chose, zone)
+        picked = T0 + 600                                                # 11:43 office time, 17.12
+        self.st = state(choice=chose("later", at=picked))
+        due = release_news.remind_due(picked, zone)
         self.assertEqual(datetime.datetime.fromtimestamp(due, zone).strftime("%Y-%m-%d %H:%M"), "2026-12-18 09:00")
         self.now = due - 60
         self.assertEqual(self.later(n, 0), "")                           # not before nine
@@ -137,13 +136,14 @@ class News(unittest.TestCase):
         self.assertEqual(f["reply_markup"]["inline_keyboard"][0][0]["url"], CARD)
         self.assertEqual(self.later(n), "")                              # once
         self.assertEqual(self.later(self.news()), "")                    # …a new process too
-        self.st = dict(state(), choice={"version": "0.4.0", "choice": "later", "apps": [], "at": self.now})
+        self.st = state(choice=chose("later", at=self.now))
         self.now += 26 * 3600
         self.assertEqual(self.later(n), "0.4.0: reminded (%s)" % reports.SENT)   # a new «later», a new reminder
-        self.st = dict(state(), choice={"version": "0.4.0", "choice": "all", "apps": [], "at": self.now})
+        self.st = state(choice=chose("all", at=self.now))
         self.now += 26 * 3600
-        self.assertEqual(self.later(n), "")                              # chosen otherwise: no reminder
-        self.assertEqual(len(self.post.sent), 3)
+        self.assertEqual(self.later(n), "0.4.0: chosen (%s)" % reports.SENT)     # chosen otherwise: said, no reminder
+        self.assertEqual(self.later(n), "")
+        self.assertEqual(len(self.post.sent), 4)
 
     def test_the_first_look_of_a_line_office_records_the_release_out_there_and_tells_the_next(self):
         self.st = state("line", "0.3.12")
@@ -159,7 +159,7 @@ class News(unittest.TestCase):
         self.assertIn("הליבה: 41 קבצים", t)
         self.assertIn("כל לשכה שעל גרסה ציבורית", t)
         rows = self.post.sent[0][1]["reply_markup"]["inline_keyboard"]
-        self.assertEqual([r[0]["url"] for r in rows], [REL_URL])        # a line office is never offered the card
+        self.assertEqual([r[0]["url"] for r in rows], [REL_URL])        # a line office is never offered it
         self.assertEqual(self.later(n), "")
 
     def test_an_office_already_on_the_release_at_first_look_is_silent(self):
@@ -169,45 +169,121 @@ class News(unittest.TestCase):
         self.assertEqual(self.later(n), "")
         self.assertEqual(self.post.sent, [])
 
-    def test_the_list_is_waited_for_then_told_without_it(self):
-        self.st = state(at=T0 - 60, doc={}, ms="none")
-        self.st["manifest"] = None
-        n = self.news()
-        self.assertEqual(n.tick(), "")                                   # a minute old, no list yet: waits
-        self.now = T0 - 60 + release_news.LIST_WAIT_S
-        self.assertEqual(n.tick(), "0.4.0: " + reports.SENT)
+    def test_a_version_whose_list_was_not_read_is_told_without_it(self):
+        self.st = state(doc=None)
+        self.assertEqual(self.news().tick(), "0.4.0: " + reports.SENT)
         t = self.post.sent[0][1]["text"]
-        self.assertIn("רשימת השינויים של הגרסה לא צורפה", t)
+        self.assertIn("אפשר רק «עדכן הכול»", t)
         self.assertNotIn("הליבה", t)
 
-    def test_a_release_read_without_the_api_waits_for_its_list_from_its_first_sight(self):
-        """server/release.py read it from github.com (the API's keyless limit spent on the HP, 17.12): no published_at.
-        Its wait counts from the first look that saw it — across a restart — never from 1970, which is no wait."""
+    def test_a_line_office_told_without_a_list_has_no_two_blank_lines(self):
         self.st = state("line", "0.3.12")
         n = self.news()
         n.tick()                                                         # 0.3.12: before
-        self.st = state("line", "0.4.0")
-        self.st["latest"]["at"] = ""
-        self.listed = {"latest": {"version": "0.4.0"}, "manifest": None, "manifest_state": "none"}
+        self.st = state("line", "0.4.0", doc=None)
+        self.assertEqual(self.later(n), "0.4.0: " + reports.SENT)
+        self.assertNotIn("\n\n\n", self.post.sent[0][1]["text"])        # v0.4.0's went with two blank lines
+
+    def test_a_fix_is_told_as_one_that_installs_by_itself(self):
+        self.st = state("patch", "0.4.1", "0.4.0")
+        self.assertEqual(self.news().tick(), "0.4.1: " + reports.SENT)
+        f = self.post.sent[0][1]
+        self.assertIn("תיקון לגרסה של הלשכה: ", f["text"])
+        self.assertIn("הוא מותקן לבד", f["text"])
+        self.assertNotIn("אחר כך", f["text"])                            # nothing to choose
+        self.assertEqual(f["reply_markup"]["inline_keyboard"][0][0], {"text": "מה משתנה, ב«עדכונים»", "url": CARD})
+
+    def test_a_version_the_switch_takes_and_one_on_hold_say_so(self):
+        self.st = state(auto=True)
+        self.news().tick()
+        self.assertIn("«לעדכן בלי לשאול» פועל", self.post.sent[0][1]["text"])
+        self.st = state(version="0.5.0", auto=True, hold="עד יום ראשון")
+        self.later(self.news())
+        t = self.post.sent[1][1]["text"]
+        self.assertIn("מושהים", t)
+        self.assertIn("עד יום ראשון", t)
+        self.assertNotIn("מותקנת לבד", t)
+
+    def test_the_offer_goes_on_the_choice_then_the_version_that_runs_each_once_and_each_a_new_message(self):
+        """The owner, msg 9045: «להמשיך את הצעת העדכון בזמן אמת בקבוצה»; msg 3844: a message that went is never edited."""
+        n = self.news()
+        n.tick()
+        self.st = state(choice=chose("all", by="willi"))
+        self.assertEqual(self.later(n), "0.4.0: chosen (%s)" % reports.SENT)
+        t = self.post.sent[1][1]["text"]
+        self.assertIn("נבחר (", t)
+        self.assertIn("willi", t)
+        self.assertIn("לעדכן הכול ל-", t)
         self.assertEqual(self.later(n), "")
-        first = self.now
-        self.assertEqual(self.later(self.news()), "")                    # a restart keeps the first sight
-        self.now = first + release_news.LIST_WAIT_S - 1
-        self.assertEqual(self.news().tick(), "")
-        self.now = first + release_news.LIST_WAIT_S
-        self.assertEqual(self.news().tick(), "0.4.0: " + reports.SENT)
-        (_, f), = self.post.sent
-        self.assertIn("v0.4.0", f["text"])
-        self.assertNotIn("הליבה", f["text"])
-        self.assertNotIn("\n\n\n", f["text"])                            # v0.4.0's went with two blank lines
-        self.assertEqual(self.later(self.news()), "")                    # and once
+        self.assertEqual(self.later(self.news()), "")                    # a new process: said already
+        self.st = state("current", running="0.4.0")
+        self.assertEqual(self.later(self.news()), "0.4.0: installed (%s)" % reports.SENT)
+        self.assertIn("הלשכה עודכנה ל-", self.post.sent[2][1]["text"])
+        self.assertEqual(self.later(self.news()), "")
+        self.assertEqual([m for m, _ in self.post.sent], ["sendMessage"] * 3)
+
+    def test_the_version_that_runs_is_said_also_when_a_newer_one_is_out_already(self):
+        n = self.news()
+        n.tick()
+        self.st = state("patch", "0.4.1", "0.4.0")
+        self.assertEqual(self.later(n), "0.4.0: installed (%s)" % reports.SENT)
+        self.assertEqual(self.later(n), "0.4.1: " + reports.SENT)
+        self.assertEqual(self.later(n), "")
+        self.assertEqual(len(self.post.sent), 3)
+
+    def test_a_choice_of_some_apps_names_them_and_a_new_choice_is_said_again(self):
+        n = self.news()
+        n.tick()
+        self.st = state(choice=chose("chosen", ["app1", "app3"]))
+        self.later(n)
+        self.assertIn("את הליבה ואת יישום 1, יישום 3.", self.post.sent[1][1]["text"])
+        self.st = state(choice=chose("chosen", [], at=T0 + 90))
+        self.later(n)
+        self.assertIn("לעדכן רק את הליבה", self.post.sent[2][1]["text"])
+        self.st = state(choice=chose("all", at=T0 + 120))
+        self.assertEqual(self.later(n), "0.4.0: chosen (%s)" % reports.SENT)
+        self.assertEqual(len(self.post.sent), 4)
+
+    def test_what_was_never_offered_here_is_not_followed(self):
+        n = self.news()
+        self.st = state("current", running="0.4.0")
+        self.assertEqual(n.tick(), "0.4.0: before")
+        self.assertEqual(self.later(n), "")
+        self.assertEqual(self.post.sent, [])
+
+    def test_a_take_in_part_is_follows_to_say(self):
+        n = self.news()
+        n.tick()
+        self.st = state("current", running="0.4.0", in_part=True)
+        self.assertEqual(self.later(n), "")
+        self.assertEqual(len(self.post.sent), 1)
+
+    def test_a_step_that_did_not_go_out_is_said_at_the_next_look(self):
+        n = self.news()
+        n.tick()
+        self.st = state(choice=chose("all"))
+        self.post.fail = reports.Waits("no bot")
+        self.assertEqual(self.later(n), "")
+        self.post.fail = reports.MaybeSent("timeout")                    # a lost answer counts as sent
+        self.assertEqual(self.later(n), "0.4.0: chosen (%s)" % reports.MAYBE)
+        self.post.fail = None
+        self.assertEqual(self.later(n), "")
+        self.assertEqual(len(self.post.sent), 1)
+
+    def test_telling_switched_off_tells_and_marks_nothing(self):
+        self.st = state(tell=False)
+        n = self.news()
+        self.assertEqual(n.tick(), "")
+        self.assertFalse(os.path.exists(self.path))
+        self.st = state()
+        self.assertEqual(self.later(n), "0.4.0: " + reports.SENT)
 
     def test_the_message_that_went_is_numbered_and_on_the_groups_stream(self):
         """v0.4.0 on the HP, 17.12 22:26Z: told, and missing from the feed and `telegram history` — a bot never hears
         itself, and the teller echoed nothing. Its number is kept and the message echoed, once; a broken echo is said,
         and the message still counts as sent."""
         echoed = []
-        n = release_news.ReleaseNews(lambda now: self.st, lambda now: self.listed, self.post, self.path, card=CARD,
+        n = release_news.ReleaseNews(lambda: self.st, self.post, self.path, card=CARD,
                                      clock=lambda: self.now, quiet=lambda t: self.shabbat, log=lambda *_: None,
                                      echo=lambda m: echoed.append(m) or "")
         self.assertEqual(n.tick(), "0.4.0: " + reports.SENT)
@@ -221,38 +297,12 @@ class News(unittest.TestCase):
         def broken(m):
             raise OSError("redis is down")
         said = []
-        n = release_news.ReleaseNews(lambda now: self.st, lambda now: self.listed, self.post, self.path, card=CARD,
+        n = release_news.ReleaseNews(lambda: self.st, self.post, self.path, card=CARD,
                                      clock=lambda: self.now, quiet=lambda t: self.shabbat, log=said.append, echo=broken)
         self.assertEqual(self.later(n), "0.4.1: " + reports.SENT)
         self.assertTrue(any("its record did not" in s for s in said), said)
         self.assertEqual(self.later(n), "")
         self.assertEqual(len(self.post.sent), 2)
-
-    def test_a_publish_time_once_read_is_kept_when_a_later_read_has_none(self):
-        """Read through the API first (its time said), then from github.com once the keyless limit is spent: the wait
-        still counts from when it was published, not again from the later read."""
-        self.st = state(at=T0 - 60, ms="none")
-        self.st["manifest"] = None
-        n = self.news()
-        self.assertEqual(n.tick(), "")
-        self.st["latest"]["at"] = ""
-        self.now = T0 - 60 + release_news.LIST_WAIT_S - release_news.EVERY_S
-        self.assertEqual(n.tick(), "")                                   # still within its hour: no «1970»
-        self.now = T0 - 60 + release_news.LIST_WAIT_S
-        self.assertEqual(n.tick(), "0.4.0: " + reports.SENT)             # its hour from publishing, not a new one
-
-    def test_a_list_that_comes_while_it_waits_is_in_the_message(self):
-        self.st = state(at=T0 - 60, ms="none")
-        n = self.news()
-        self.assertEqual(n.tick(), "")
-        self.st = state(at=T0 - 60)
-        self.assertEqual(self.later(n), "0.4.0: " + reports.SENT)
-        self.assertIn("הליבה: 41 קבצים", self.post.sent[0][1]["text"])
-
-    def test_a_dgo_that_skipped_versions_is_offered_update_all_only(self):
-        self.st = state(ms="partial", mine="0.3.10")
-        self.news().tick()
-        self.assertIn("אפשר רק «עדכן הכל»", self.post.sent[0][1]["text"])
 
     def test_a_lost_answer_counts_as_sent(self):
         self.post.fail = reports.MaybeSent("timeout")
@@ -292,9 +342,9 @@ class News(unittest.TestCase):
         self.assertEqual(self.later(n, release_news.RETRY_S), "0.4.0: " + reports.SENT)
         self.assertEqual(len(self.post.sent), 1)
 
-    def test_a_card_link_telegram_cannot_open_is_left_out_not_the_message(self):
-        n = release_news.ReleaseNews(lambda now: self.st, lambda now: self.listed, self.post, self.path,
-                                     card="http://console.localhost/go/azaria-group/reports", clock=lambda: self.now,
+    def test_a_link_telegram_cannot_open_is_left_out_not_the_message(self):
+        n = release_news.ReleaseNews(lambda: self.st, self.post, self.path,
+                                     card="http://console.localhost/go/updates", clock=lambda: self.now,
                                      quiet=lambda t: False, log=lambda *_: None)
         self.assertEqual(n.tick(), "0.4.0: " + reports.SENT)
         rows = self.post.sent[0][1]["reply_markup"]["inline_keyboard"]
@@ -325,10 +375,10 @@ class News(unittest.TestCase):
         self.assertEqual(self.post.sent, [])
 
     def test_states_with_nothing_to_tell_are_silent(self):
-        for kind in ("none", "unknown", "unreadable"):
+        for kind in ("none", "unknown", "unread"):
             self.st = dict(state(), state=kind)
             self.assertEqual(self.later(self.news()), "", kind)
-        self.st = {"state": "none", "latest": None}
+        self.st = {"state": "unread", "version": None}
         self.assertEqual(self.later(self.news()), "")
         self.assertEqual(self.post.sent, [])
 
@@ -342,6 +392,11 @@ class News(unittest.TestCase):
         self.assertIn("Apps that update (8): App 0, App 1, App 2, App 3, App 4, App 5, and 2 more", t)
         self.assertNotIn("לשכה", t)
         self.assertEqual(f["reply_markup"]["inline_keyboard"][0][0]["text"], "Update all, or choose apps")
+        self.st = state(choice=chose("chosen", ["app1"], by="willi"))
+        self.later(self.news())
+        t = self.post.sent[1][1]["text"]
+        self.assertIn("update the core and App 1 to", t)
+        self.assertNotIn("לשכה", t)
 
     def test_no_emoji_and_every_hebrew_line_opens_right_to_left(self):
         self.news().tick()

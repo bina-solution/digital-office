@@ -21,6 +21,11 @@ fallback for a bootstrap that cannot be read. Then it flags:
                registrar would have held it) or a mark the office's own shell writes (`registrant-verified`,
                mark_verified below). No RDAP server says «verified» (PDR's own, rdapserver.net, was read too).
 
+  no_zone      every nameserver of the domain (the registry's, or the panel's where no registry answers) says that it does not hold the domain (REFUSED, or no such name): it
+               is registered, and nothing on it opens. Asked of those nameservers themselves, so it covers a .il too:
+               digitaloffice.org.il sat like that until a person asked why it does not open (DGO-4746). Said once, not
+               daily: a name bought and not used yet is no alarm. One silent nameserver, and nothing is claimed
+
 It runs on every `domains` read and once a day (app.py's loop, over the panel's list as the last read left it: the
 daily round never drives the shared browser, and a nameserver set it compares with is said with the day the panel was
 read), every two hours while a domain is in its reminder days. A finding goes to the flow when it first appears and once a day while
@@ -37,6 +42,8 @@ import http.client
 import json
 import os
 import re
+import socket
+import struct
 import threading
 import time
 import urllib.error
@@ -71,6 +78,7 @@ HOLDS = ("clienthold", "serverhold", "verificationhold")
 SENDERS = {"303": "PublicDomainRegistry"}
 #: what a finding's going away is said as, by its kind
 CLEARED = {"suspended": "המרשם כבר לא מראה השעיה — הדומיין שוחרר",
+           "no_zone": "שרתי השמות של הדומיין מכירים אותו עכשיו",
            "ns_mismatch": "שרתי השמות אצל המרשם שוב אלה שבפאנל",
            "verify_due": "התזכורת לאימות המייל נסגרה"}
 
@@ -201,6 +209,56 @@ def fetch(domain: str, timeout: float = TIMEOUT_S) -> dict:
         return {"ok": False, "state": "unreachable", "error": f"{type(e).__name__}: {e}"[:200]}
 
 
+def _holds(domain: str, server: str, timeout: float = 2.0) -> bool | None:
+    """Does this nameserver hold the domain: one SOA question over UDP, asked of the server itself. None: it did not
+    say (silence, SERVFAIL, a name that does not resolve)."""
+    ask = (b"".join(bytes([len(p)]) + p for p in domain.encode("idna").split(b".")) + b"\0" + struct.pack(">HH", 6, 1))
+    try:
+        to = socket.getaddrinfo(server, 53, socket.AF_INET, socket.SOCK_DGRAM)[0][4]
+    except OSError:
+        return None
+    for _ in range(2):
+        mark = os.urandom(2)
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.settimeout(timeout)
+                s.connect(to)
+                s.send(mark + struct.pack(">HHHHH", 0, 1, 0, 0, 0) + ask)
+                got = s.recv(4096)
+        except OSError:
+            continue
+        if len(got) < 12 or got[:2] != mark:
+            continue
+        flags, _, found = struct.unpack(">HHH", got[2:8])
+        code = flags & 15
+        if code == 0:
+            return bool(flags & 0x0400 or found)                 # authoritative, or it has the record
+        return False if code in (3, 5) else None                 # NXDOMAIN, REFUSED: not a name it holds
+    return None
+
+
+def zone_at(domain: str, servers: list[str]) -> dict:
+    """{"held": True | False | None, "servers": […]}: False only when every server asked said it does not hold it."""
+    said: list = []
+    for s in servers[:4]:
+        said.append(_holds(domain, s))
+        if said[-1]:                                             # one that holds it settles it
+            break
+    held = True if True in said else False if said and None not in said else None
+    return {"held": held, "servers": list(servers)}
+
+
+def _zone_flag(name: str, zone: dict, before: dict) -> list[dict]:
+    if zone.get("held") is False:
+        return [{"kind": "no_zone", "level": "warn", "once": True, "servers": zone.get("servers") or [],
+                 "says": f"{name} רשום, אבל שרתי השמות שלו ({' '.join(zone.get('servers') or [])}) לא מכירים אותו — "
+                         f"שום כתובת בו לא נפתחת",
+                 "step": "לפתוח לו ניהול DNS בפורטל ולהוסיף רשומה ראשונה"}]
+    if zone.get("held") is None:                                 # nobody said: what was known stays, marked stale
+        return [dict(f, stale=True) for f in before.get("findings") or [] if f.get("kind") == "no_zone"]
+    return []
+
+
 def summary(doc: dict) -> dict:
     """What the registry says, in the fields that matter here."""
     events = {str(e.get("eventAction") or "").lower(): e.get("eventDate") for e in doc.get("events") or []}
@@ -328,15 +386,16 @@ def _settle(st: dict, name: str, row: dict, publish, now: dt.datetime) -> None:
     for f in row["findings"]:
         if f.get("stale") or now.timestamp() - float(told.get(f["kind"]) or 0) < REPUBLISH_S:
             continue
-        if f.get("unconfirmed") and told.get(f["kind"]):         # said once: a reason to read the panel, not an alarm
+        if (f.get("unconfirmed") or f.get("once")) and told.get(f["kind"]):     # said once: a reason to look, no alarm
             continue
         publish(f"registry.{f['kind']}", f["says"] + (f" · {f['step']}" if f.get("step") else ""),
                 {"domain": name, **{k: v for k, v in f.items() if k != "says"}})
         told[f["kind"]] = now.timestamp()
-    if (row.get("registry") or {}).get("ok"):
+    answered = bool((row.get("registry") or {}).get("ok"))
+    if answered or "no_zone" in told:                            # no_zone is the nameservers' word, not the registry's
         live = {f["kind"] for f in row["findings"]}
         grave = any(f.get("level") == "bad" for f in row["findings"])
-        for kind in [k for k in told if k not in live]:
+        for kind in [k for k in told if k not in live and (answered or k == "no_zone")]:
             # the reminder ends in a hold (or in no delegation at all): that is no «closed», the bad finding's own event
             # says what happened (the second reader: «התזכורת נסגרה» went out in the very round it was suspended)
             if not (kind == "verify_due" and grave):
@@ -365,7 +424,7 @@ def _row(name: str, answer: dict, panel: dict, mark: dict | None, before: dict, 
 
 
 #: a hold first: it is the cause, and the other nameservers are what it looks like
-KINDS = {"suspended": 0, "ns_mismatch": 1, "verify_due": 2}
+KINDS = {"suspended": 0, "ns_mismatch": 1, "no_zone": 2, "verify_due": 3}
 
 
 def _alerts(rows: dict) -> list[dict]:
@@ -398,12 +457,25 @@ def check(panel_rows: list[dict] | None, publish, now: dt.datetime | None = None
                 return {"ok": False, "state": "unreachable", "error": f"{type(e).__name__}: {e}"[:200]}
         with ThreadPoolExecutor(max_workers=WORKERS) as pool:
             answers = dict(zip(names, pool.map(ask, names)))
+
+            def ask_zone(name):
+                try:                                             # the registry's servers are what the world asks; the
+                    reg = answers[name]                          # panel's list may be older than a move elsewhere
+                    live = summary(reg.get("rdap") or {})["nameservers"] if reg.get("ok") else []
+                    return zone_at(name, live or _ns(panel[name].get("nameservers")))
+                except Exception:                                # noqa: BLE001 — a name we cannot ask about says nothing
+                    return {"held": None}
+            zones = dict(zip(names, pool.map(ask_zone, names)))
         before, marks = st.get("domains") or {}, st.get("verified") or {}
         panel_at = (st.get("panel") or {}).get("read_at")
         st["domains"] = {}
         for name in names:
-            _settle(st, name, _row(name, answers[name], panel[name], marks.get(name), before.get(name) or {}, now,
-                                   panel_at), publish, now)
+            was = before.get(name) or {}
+            row = _row(name, answers[name], panel[name], marks.get(name), was, now, panel_at)
+            row["findings"] = [f for f in row["findings"] if f["kind"] != "no_zone"]
+            if not any(f["kind"] == "suspended" for f in row["findings"]):       # a hold is the cause, said on its own
+                row["findings"] += _zone_flag(name, zones[name], was)
+            _settle(st, name, row, publish, now)
         st["published"] = {n: k for n, k in (st.get("published") or {}).items() if n in panel and k}
         st["checked_at"] = _iso(now)
         _save(st)

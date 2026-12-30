@@ -19,7 +19,7 @@ func inviteOffice(t *testing.T) (*server, *invites, string) {
 	t.Helper()
 	dir := t.TempDir()
 	usersFile := filepath.Join(dir, "users")
-	hash, err := hashPassword(testPassword)
+	hash, err := testHash()
 	if err != nil {
 		t.Fatal(err)
 	}

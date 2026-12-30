@@ -55,8 +55,17 @@ if (argv[0] === "auth" && argv[1] === "login") {
   // took in, its uuid as sent; the result's queued_turn_count is 0 even with messages waiting
   const queue = [];                         // [{ text, uuid }]
   let turn = null;                          // { text, timer, done }
+  // a file named `left` in its folder: a resumed conversation first ends a turn of its own, over a background task's
+  // notice, with nothing said — before it takes in the message (measured on 2.1.355, 2026-12-29 18:04Z)
+  let left = argv.includes("--resume") && fs.existsSync(path.join(DIR, "left"));
   const startNext = () => {
     if (turn || !queue.length) return;
+    if (left) {
+      left = false;
+      out({ type: "system", subtype: "init", session_id: sid, model, permissionMode: mode, claude_code_version: "2.1.355" });
+      out({ type: "result", subtype: "success", is_error: false, result: "", duration_ms: 20, usage: { input_tokens: 0, output_tokens: 0 }, queued_turn_count: 0 });
+      return void setTimeout(startNext, 200);
+    }
     const { text, uuid } = queue.shift();
     turn = { text };
     out({ type: "system", subtype: "init", session_id: sid, model, permissionMode: mode, claude_code_version: "2.1.355" });
@@ -77,7 +86,14 @@ if (argv[0] === "auth" && argv[1] === "login") {
       out({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: answer.slice(4) } } });
       out({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "tu1", name: "Bash", input: { command: "true" } }], usage: { input_tokens: 10, cache_read_input_tokens: 5 } }, parent_tool_use_id: null });
       out({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tu1", content: "ok", is_error: false }] }, parent_tool_use_id: null });
+      // a steer is taken in at the tool's end, inside the turn (measured on 2.1.355, 2026-12-29)
+      for (const q of queue.filter((x) => x.next)) { queue.splice(queue.indexOf(q), 1); if (replay) out({ type: "user", message: { role: "user", content: q.text }, parent_tool_use_id: null, uuid: q.uuid, isReplay: true }); }
       out({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: answer }], usage: { input_tokens: 12, output_tokens: 3 } }, parent_tool_use_id: null });
+      // a Stop hook sends it back after its answer, and it adds nothing (the shape read off the real CLI, 2026-12-29)
+      if (/sent back/.test(text)) {
+        out({ type: "user", message: { role: "user", content: [{ type: "text", text: "Stop hook feedback:\n[stop.sh]: Work left to do" }] }, parent_tool_use_id: null, isSynthetic: true, hook_feedback: true });
+        out({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "." }], usage: { input_tokens: 12, output_tokens: 1 } }, parent_tool_use_id: null });
+      }
       finish({ is_error: false, result: answer });
     };
     turn.timer = setTimeout(speak, /slow/.test(text) ? 4000 : 30);
@@ -106,10 +122,15 @@ if (argv[0] === "auth" && argv[1] === "login") {
         ok({ still_queued: still });
         return finish({ is_error: false, result: "", terminal_reason: "interrupted" });
       }
+      if (r.subtype === "cancel_async_message") {            // measured: true with its uuid once, then false
+        const i = queue.findIndex((x) => x.uuid === r.message_uuid);
+        if (i >= 0) queue.splice(i, 1);
+        return ok(i >= 0 ? { cancelled: true, message_uuid: r.message_uuid } : { cancelled: false });
+      }
       return out({ type: "control_response", response: { subtype: "error", request_id: m.request_id, error: `unknown ${r.subtype}` } });
     }
     if (m.type === "user") {
-      const text = typeof m.message.content === "string" ? m.message.content : "", item = { text, uuid: m.uuid };
+      const text = typeof m.message.content === "string" ? m.message.content : "", item = { text, uuid: m.uuid, next: m.priority === "next" };
       if (turn && m.priority === "next") { queue.unshift(item); return; }
       queue.push(item);
       startNext();

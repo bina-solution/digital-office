@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#: open an address in a tab that stays, and print its id:  ./dgo dgo-browser open <address>
+[ $# -eq 1 ] || { echo "open <address>" >&2; exit 2; }
+exec "$(dirname "${BASH_SOURCE[0]}")/_ask" open "$1"

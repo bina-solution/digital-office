@@ -92,7 +92,7 @@ def setup(me: str, serve: dict, herd: str | None = HERD, my_key: str | None = No
     import identity as idmod
     (Path(os.environ["DGO_STATE_DIR"]) / app.cv.HOME_FILE).write_text(
         json.dumps({"id": me, "serve": serve, "tunnel": {"slot": 1}}), encoding="utf-8")
-    idmod.public = lambda: {"office": me, "wg": key}
+    idmod.public = lambda *a, **k: {"office": me, "wg": key, "mark": idmod.mark_for(me)}
     app.DECL_DIR.mkdir(parents=True, exist_ok=True)
     for f in app.DECL_DIR.glob("*.yaml"):
         f.unlink()

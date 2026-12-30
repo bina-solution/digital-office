@@ -39,8 +39,10 @@ Two switches at the bottom of State, both off until you turn them on:
 | Command | What it does |
 |---|---|
 | `./dgo qa list` · `list calendar` | Every check, or one app's, with its last result |
+| `./dgo qa list --kept` | The same list as it was last counted, with every result since: it answers at once and counts nothing |
 | `./dgo qa run calendar` · `run calendar/wakes` | Run one app, or one check |
 | `./dgo qa run --changed` · `--all` | What changed, or everything |
+| `./dgo qa ask calendar` · `ask calendar/wakes` | Ask the runner beside the screen for the run, without waiting for it |
 | `./dgo qa stop` | Stop after the check that is running |
 
 ## Adding a check to an app

@@ -54,6 +54,20 @@ class OldName(unittest.TestCase):
         script = over_computer.agent_script(["list"], "exw")
         self.assertLess(script.index("DGO_AGENT_NOTICE=off"), script.index("exec ./dgo agent list"))
 
+    def test_the_far_side_is_called_by_the_name_its_own_dgo_knows(self):
+        # the last line of the far script, run in a checkout whose `dgo` prints the word it was given
+        last = over_computer.agent_script(["show", "a b"], "exw").rsplit("export DGO_AGENT_NOTICE=off && ", 1)[1]
+        for case, word in (("  agent|azaria)", "azaria"), ("  azaria)", "azaria"), ("  agent)", "agent"),
+                           ("  agent)   # azaria's door", "agent")):
+            with tempfile.TemporaryDirectory() as d:
+                dgo = Path(d) / "dgo"
+                dgo.write_text(f'#!/bin/sh\necho "$1|$2|$3"; exit 0\ncase "$1" in\n{case} ;;\nesac\n', encoding="utf-8")
+                dgo.chmod(0o755)
+                got = subprocess.run(["sh", "-c", last], cwd=d, capture_output=True, text=True, timeout=60)
+            self.assertEqual((got.stdout, got.returncode), (f"{word}|show|a b\n", 0), case)
+        # and this checkout's own `dgo` is one that knows it
+        self.assertRegex((REPO / "dgo").read_text(encoding="utf-8"), r"(?m)^ +([a-z]+[|])*azaria([|][a-z]+)*[)]")
+
     def run_dgo(self, word):
         return subprocess.run(["bash", str(REPO / "dgo"), word, "--help"], capture_output=True, text=True, timeout=300)
 

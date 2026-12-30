@@ -211,6 +211,12 @@ WORKSPACE="${WORKSPACE:-bina}"
 OUTBOX="${PLN_OUTBOX_DIR:-${REPO_ROOT}/.state/outbox/project-pln}"
 obx() { python3 "$(npath "${APP_DIR}/outbox.py")" --dir "${OUTBOX}" "$@"; }
 VERB="${PASSTHRU[0]}"
+# One key for this write, here and in every later send of it from the outbox: what it makes is made once (tasks.py
+# WRITE_KEY). A replay brings its entry's own. It is never in the environment of what this run starts beside the applier
+# and the outbox: another `dgo … tasks` under it is another write, and under one key Plane would take it for this one.
+[ -n "${PLN_OUTBOX_REPLAY:-}" ] && [ -n "${PLN_WRITE_KEY:-}" ] \
+  || PLN_WRITE_KEY="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+export -n PLN_WRITE_KEY
 case "${VERB}" in
   # new/edit/rm (DGO-1252) and `item …` keep a request's words too; a kept write is sent once, before any
   # new one, so a kept `new` is made once
@@ -218,7 +224,7 @@ case "${VERB}" in
   *)                                         WRITES=0 ;;
 esac
 if [ "${VERB}" = flush ]; then   # send what is waiting, now — this verb and nothing else
-  obx flush; exit $?
+  obx send; exit $?
 fi
 PLN_PATH=1
 WHERE_RC=0
@@ -231,7 +237,7 @@ if [ "${VERB}" = attach ]; then
 fi
 if [ "${PLN_PATH}" = 0 ]; then
   if [ "${WRITES}" = 1 ] && [ -z "${PLN_OUTBOX_REPLAY:-}" ]; then
-    N="$(obx queue --verb "${VERB}" ${COPY_FILES[@]+"${COPY_FILES[@]}"} -- "${PASSTHRU[@]}")" || exit 1
+    N="$(obx queue --verb "${VERB}" --key "${PLN_WRITE_KEY}" ${COPY_FILES[@]+"${COPY_FILES[@]}"} -- "${PASSTHRU[@]}")" || exit 1
     say "${cy}[project-pln] אין עכשיו דרך ל-Plane — הכתיבה נשמרה, ותישלח כשתהיה: בתור, ${N} ממתין${c0}"
     printf '%s\n' "${PASSTHRU[@]}" | grep -qx -- '--json' \
       && printf '{"ok":true,"queued":true,"waiting":%s}\n' "${N}"
@@ -250,11 +256,16 @@ fi
 if [ -z "${PLN_OUTBOX_REPLAY:-}" ]; then
   # On stderr: a read's own answer (its --json) stays alone on stdout. BUSY (5): another run is sending the queue
   # right now — a WRITE is kept behind it, in its place, and one flush more sends it if that run has just ended (it
-  # reads the queue again after each entry, so it usually takes it along); a read goes on (DGO-2578).
-  FLUSH_RC=0; obx flush --quiet >&2 || FLUSH_RC=$?
+  # reads the queue again after each entry, so it usually takes it along); a read goes on (DGO-2578). `send` (DGO-4716): the
+  # sender outlives this run, so a caller's own time limit never cuts a write that is going out; a read waits for it
+  # a few seconds, not for the whole queue.
+  # Only a verb that reads is told apart: `park`, `module` and `batch` write and are not kept (WRITES=0), and going out
+  # after a few seconds they would land before what was asked first.
+  FLUSH_RC=0; READ=(); case "${VERB}" in list|show) READ=(--read) ;; esac
+  obx send --quiet ${READ[@]+"${READ[@]}"} >&2 || FLUSH_RC=$?
   if [ "${FLUSH_RC}" = 5 ] && [ "${WRITES}" = 1 ]; then
-    obx queue --verb "${VERB}" ${COPY_FILES[@]+"${COPY_FILES[@]}"} -- "${PASSTHRU[@]}" >/dev/null || exit 1
-    obx flush --quiet >&2 || true
+    obx queue --verb "${VERB}" --key "${PLN_WRITE_KEY}" ${COPY_FILES[@]+"${COPY_FILES[@]}"} -- "${PASSTHRU[@]}" >/dev/null || exit 1
+    obx send --quiet >&2 || true
     N="$(obx count)"
     if [ "${N}" = 0 ]; then
       say "${cy}[project-pln] התור נשלח בריצה אחרת — הכתיבה נכנסה אחריו, ונשלחה${c0}"
@@ -348,6 +359,7 @@ dcx exec -T \
   -e PLANE_API_URL="${PLN_API}" \
   -e PLANE_WORKSPACE="${WORKSPACE}" \
   -e PLANE_AS="${AS_SLUG}" \
+  -e PLN_WRITE_KEY="${PLN_WRITE_KEY}" \
   -e CONSOLE_URL="${CONSOLE_URL}" \
   -e LINK_BASE="${LINK_BASE}" \
   -e PLANE_LOCAL_API_TOKEN="${PLANE_LOCAL_API_TOKEN:-}" \
@@ -381,7 +393,7 @@ grep -v '^\[project-pln\]' "${OUT}" >"${OUT}.json"
 # with «timed out» in its line, and a queued replay would make a twin of the item (DGO-3753's second reader).
 if [ "${RC}" -ne 0 ] && [ "${RC}" -ne 4 ] && [ "${RC}" -ne 6 ] && [ "${RC}" -ne 7 ] && [ "${WRITES}" = 1 ] && [ -z "${PLN_OUTBOX_REPLAY:-}" ] \
    && grep -qiE 'urlerror|gave up|connection refused|timed out|name or service not known' "${OUT}"; then
-  N="$(obx queue --verb "${VERB}" ${COPY_FILES[@]+"${COPY_FILES[@]}"} -- "${TYPED[@]}")"
+  N="$(obx queue --verb "${VERB}" --key "${PLN_WRITE_KEY}" ${COPY_FILES[@]+"${COPY_FILES[@]}"} -- "${TYPED[@]}")"
   say "${cy}[project-pln] Plane לא ענה — הכתיבה נשמרה, ותישלח כשתהיה דרך: בתור, ${N} ממתין${c0}"
   rm -f "${OUT}" "${OUT}.json"; exit 0
 fi

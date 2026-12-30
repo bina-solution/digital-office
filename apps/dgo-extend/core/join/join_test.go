@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -20,6 +23,38 @@ import (
 )
 
 // ── without the oracle ──────────────────────────────────────────────────────────────────────────
+
+// What SignAct signs, line by line, is what platform-base/app-management/signed_act.py builds again to check it
+// (DGO-4811; its own test writes the same lines); each act has a nonce of its own, so none can be sent twice.
+func TestSignActSignsTheWholeAct(t *testing.T) {
+	j, err := New(Config{Office: "phone", Label: "phone", Dir: t.TempDir(), DeclaredBy: "app",
+		Decl: &Declaration{Hub: "http://127.0.0.1:1", Direction: "use"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/apps/notes/enable"
+	body := []byte(`{"a":1}`)
+	claim := j.SignAct("phone-1a", "dell", "POST", path, body)
+	f := strings.Split(claim, " ")
+	if len(f) != 6 || f[0] != "v1" || f[1] != "phone-1a" || f[2] != "dell" || len(f[4]) != 32 {
+		t.Fatalf("the claim: %q", claim)
+	}
+	sig, err := base64.StdEncoding.DecodeString(f[5])
+	if err != nil {
+		t.Fatal(err)
+	}
+	signs := func(body []byte) bool {
+		sum := sha256.Sum256(body)
+		msg := strings.Join([]string{"dgo-act/1", "phone-1a", "dell", f[3], f[4], "POST", path, hex.EncodeToString(sum[:])}, "\n")
+		return ed25519.Verify(j.id.Ed25519.Public().(ed25519.PublicKey), []byte(msg), sig)
+	}
+	if !signs(body) || signs([]byte(`{"a":2}`)) {
+		t.Fatal("the signature is not over the act as it is sent")
+	}
+	if next := strings.Split(j.SignAct("phone-1a", "dell", "POST", path, body), " "); next[4] == f[4] {
+		t.Fatal("two acts carry one nonce")
+	}
+}
 
 func TestPyDumpsWritesWhatPythonSigned(t *testing.T) {
 	dec := json.NewDecoder(strings.NewReader(`{"v":1,"tag":"a/b+","iv":"x","ct":"שלום 😀\"\\\n","n":null,"t":true,"l":[1,"a"]}`))

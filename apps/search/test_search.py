@@ -446,6 +446,16 @@ class Door(unittest.TestCase):
     def test_healthz_is_everyones(self):
         self.assertEqual(self.ask("/healthz")[0], 200)
 
+    def test_the_furniture_is_everyones_and_says_nothing_of_what_is_found(self):
+        """What the search gives Sky City (world.py, DGO-4674): asked by a server that is nobody, once in some hours."""
+        with mock.patch.object(self.server, "viewer_of", side_effect=AssertionError("nobody is asked who he is")):
+            code, w = self.ask("/.well-known/world.json")
+            self.assertEqual((code, w["schema"]), (200, "world.v1"))
+            self.assertEqual(self.ask("/.well-known/world.json", method="POST")[0], 500)
+        self.assertEqual({r["path"] for r in [*w["pieces"], *w["floor"]] if "path" in r}, {"/", "/sources"})
+        self.assertEqual(len({r["i"] for r in w["floor"]}), len(w["floor"]))
+        self.assertTrue(all(abs(r["x"]) <= 17 and abs(r["z"]) <= 11.6 for r in w["floor"]))
+
     def test_nobody_gets_nothing(self):
         code, body = self.ask("/api/search?q=שלום")
         self.assertEqual(code, 401)

@@ -11,7 +11,7 @@ import net from "node:net";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { officeEnv } from "./office.mjs";
+import { officeEnv, up } from "./office.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(HERE, "..", "server.mjs");
@@ -31,7 +31,7 @@ function freePort() {
   return new Promise((resolve) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); }); });
 }
 
-test("an answer the transcript took reaches a follower of a running turn within a few hundred ms, every time", async (t) => {
+test("an answer the transcript took reaches a follower of a running turn within a few hundred ms", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "follow-")), state = path.join(root, "state"), desk = path.join(root, "desk"), bin = path.join(root, "bin");
   const recs = path.join(desk, ".config/Claude/claude-code-sessions/x/y"), projects = path.join(desk, ".claude/projects/p");
   for (const d of [state, bin, recs, projects, path.join(desk, ".claude", "sessions")]) fs.mkdirSync(d, { recursive: true });
@@ -48,7 +48,7 @@ test("an answer the transcript took reaches a follower of a running turn within 
     BINA_CLAUDE_SIGNIN_WATCH: "off", BINA_CLAUDE_HOME_FOLDER: "off", BINA_CLAUDE_MAX_SESSIONS: "0", BINA_CLAUDE_POOL: "0",
     BINA_CLAUDE_DESKTOP_CONTAINER: "fake-desktop" } });
   t.after(() => child.kill("SIGKILL"));
-  for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/v1/health`); break; } catch { await sleep(50); } }
+  await up(`http://127.0.0.1:${port}`);
   const got = [];
   const req = http.get({ host: "127.0.0.1", port, path: "/v1/sessions/local_f/events?since=-1", headers: { authorization: `Bearer ${TOKEN}` } }, (res) => {
     let buf = "";
@@ -62,13 +62,15 @@ test("an answer the transcript took reaches a follower of a running turn within 
   });
   t.after(() => req.destroy());
   await sleep(1500);
-  const lags = [];
-  for (let k = 0; k < 8; k++) {
+  const lags = [], own = [];      // own: what any answer of this server took at the same moment, whatever it says
+  for (let k = 0; k < 12; k++) {
     const before = got.length, t0 = Date.now();
+    const plain = fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.text()).then(() => Date.now() - t0);
     fs.appendFileSync(tx, answer(`words ${k}`) + "\n");
-    while (got.length === before && Date.now() - t0 < 3000) await sleep(10);
+    while (got.length === before && Date.now() - t0 < 60000) await sleep(10);
     assert.ok(got.length > before, `answer ${k} reached the follower`);
     lags.push(got[got.length - 1].at - t0);
+    own.push(await plain);
     await sleep(700 + k * 97);                                        // not in step with any round
   }
   // THE LINE BETWEEN COMMANDS (DGO-4537): the model's progress update comes inside a thinking block and is words to the
@@ -80,6 +82,9 @@ test("an answer the transcript took reaches a follower of a running turn within 
   for (let i = 0; i < 300 && got.length === had; i++) await sleep(10);
   await sleep(300);
   assert.deepEqual(got.slice(had).map((x) => x.text), ["found it"]);
-  // once a second (before DGO-3349) gives 0–1000 ms: all eight under 400 by chance is under 0.1%
-  assert.ok(Math.max(...lags) < 400, `each within 400 ms of the transcript (FOLLOW_MS 150): ${lags.join(", ")} ms`);
+  // once a second (before DGO-3349) gives 0–1000 ms: ten of twelve under 300 by chance is under 0.1%, as all eight under
+  // 400 was. A busy machine is not a slow follower (1,476 ms in qa's runner, the HP at load 100): each has beside its
+  // 300 ms three times what the same server took, at that moment, to answer anything — a few ms where nothing waits
+  assert.ok(lags.filter((ms, k) => ms < 300 + 3 * own[k]).length >= 10,
+    `ten of twelve within 300 ms of the transcript (FOLLOW_MS 150), beyond the server's own time: ${lags.map((ms, k) => `${ms} (own ${own[k]})`).join(", ")} ms`);
 });

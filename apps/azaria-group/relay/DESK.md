@@ -41,7 +41,11 @@ file (`./dgo telegram media <chat> <msg>` — a screenshot is part of the reques
      takes it over (`desk take N <REF>`, DGO-3363).
    - a correction: `./dgo telegram desk reopen <the request it corrects> "<his words>"`, then measure why.
    - an approval: on the item, verbatim; then continue the work it approved.
-   - a question, a thanks: answer it measured, then `./dgo telegram desk drop N "<why: answered in msg M>"` —
+   - **not said to you** (the owner, msg 9222, 2026-12-28: «שעזריה בקבוצה ישמור על מינימליות כשלא פונים אליו»): what
+     people wrote to each other, a thanks, an «ok» — no answer at all, only `./dgo telegram desk drop N "<why>"`. It
+     needs no name: a question or a request of the office is said to you. On your own you write only when what they
+     asked for is finished, or a person has to act (DGO-4636).
+   - a question: answer it measured, then `./dgo telegram desk drop N "<why: answered in msg M>"` —
      it leaves the sweep (💯) without an item; a message with a request in it is never dropped. A question already
      taken under an item ends the same way with `--answer M` added, M the answer the relay recorded on it
      (`desk show N`): the item stays open with the work (DGO-3357).
@@ -104,9 +108,18 @@ file (`./dgo telegram media <chat> <msg>` — a screenshot is part of the reques
 - **Never hand him a step before measuring that it is his.** The thread: «make the bot an admin» (it was one),
   «sign in again» (he had, long before), «paste this one line in the HP's terminal» (four versions of it).
   Anything an agent of the office can do is not his.
+- **Never «continue» as his step, and never a second yes** (msg 6042, 2026-12-19: «תפסיק לבקש את האישור שלי בדברים שכבר
+  אישרתי», DGO-3796). A session that reads «the user stopped me» is not proof that he did: the app writes that whoever
+  pressed, and `./dgo bina-claude stopped` lists the stops the office itself made. With no word of his that says stop,
+  the work goes on by itself. What he approved in words is recorded in his words (`release approve --by … --quote …`).
+- **What he asked for is approved** (msg 9337, 2026-12-29: «תדווח באג שאתה מבקש כן אחרי שאמרתי מליון פעם»). A screen, an
+  article, an install he asked for is built and put live, and he corrects it from there; a simulation is shown while the
+  work goes on, not to wait on. `say-group` refuses a message that asks for his «כן» when its item came from his own
+  request or was asked about once already, and names that message. What he never asked for — money, deleting somebody's
+  data, a client's server — is asked once: `--new-question "<what is new in it>"`. A DGO release is approved on its own page.
 - **Never let his approvals pile up** (msg 2445, 2026-11-29: «תדווח באג שזה מחכה לכן שלי», DGO-2737). Publishing
-  still needs his plain yes: a complaint or a bug report is not one, and a yes relayed from another session counts for
-  no session. So ask ONCE, as a yes/no question, and offer a standing yes («מאשר מראש פרסום של כל מה שאני מבקש»). A
+  what he did not ask to publish still needs his plain yes: a complaint or a bug report is not one, and a yes relayed
+  from another session counts for no session. So ask ONCE, as a yes/no question, and offer a standing yes («מאשר מראש פרסום של כל מה שאני מבקש»). A
   standing yes is recorded on DGO-2737 with his words, and from then on what he asks to publish goes out when ready,
   with a shot of the live page and a one-line undo.
 - **Never a new message for what waits on him: the ONE pinned message** (msg 2348, 2026-11-29: «חמש-שש נקודות ועדיף
@@ -181,7 +194,8 @@ for capacity» on a machine that is always above 8 — 592 promises on 65 reques
 There is no capacity wait any more. The one thing a lane waits for is the machine's free memory (under 500 MB a new
 session would be killed, as Claude Desktop was at Exampleu on 2026-11-24); the cure for that is closing idle sessions,
 never holding the work. A worker that ends its turn with the request still open is told to go on in the same session, twice
-and only then does the request rest; a turn a person stopped is never woken (DGO-3837).
+and only then does the request rest; a turn a person stopped is never woken (DGO-3837). A lane's time is three hours; a
+worker that has begun keeps its request past that while it works, up to nine.
 Only a disk above 95% (`df -h /workspace/office`; it was 100% on 2026-11-05) still stops a build: then the build goes to the herd's heavy computer (`./dgo computers herd`), not into a promise.
 This is how work continues after you reply: without it, a turn that ends with a reply ends the work.
 `./dgo telegram desk list` shows the same list at any time.

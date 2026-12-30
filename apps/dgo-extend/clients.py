@@ -33,16 +33,19 @@ THE ONE EXCEPTION, BY NAME (EXR-5; the owner, msg 6169, 2026-12-19, verbatim: «
 GIVES it:
 
         give:
-          dell: [radar-monitor]                        # the office of ours that gives, and exactly these apps
+          dell: [{door: radar-monitor, paths: [/monitor, /api/monitor/], public: true}]   # the office that gives, and
+                                                       # exactly these: an app's name (its one tile), or a door item
 
-The office named there joins the client asking `serve` (`by` and `give` both: `both`), its joiner takes only the
-mirror of what it asked, and `narrow` keeps exactly those names for that client, of what this office's `serve:` serves
-already (a give names nothing into the map: that would hand it to every peer `only` does not narrow) — never a door,
-never an app of the
-herd file's `admin_apps` (and nothing at all when that list cannot be read). It is given only by key and by pin: this
-office must hold the key the herd file gives the giving name, and the record must hold the client's pinned identity —
-a record that merely bears the client's name gets nothing. Every other client, and every other office of ours toward
-this one, is still narrowed to nothing; the client gives the giving office nothing unless `by` names it too.
+The office named there joins the client asking `serve` (`by` and `give` both: `both`) while its registry holds what it
+gives, its joiner takes only the mirror of what it asked, and `narrow` keeps exactly the given app names for that
+client, of what this office's `serve:` serves already (a give names nothing into the map: that would hand it to every
+peer `only` does not narrow). A `{door, paths, public}` item is a door with no tile (`given_doors`, give.doors' rules):
+merged into that one door's `to` after `narrow`, only where this office's own map leaves room (`fit_doors`). Never an
+app or a door of the herd file's `admin_apps` (and nothing at all when that list cannot be read). It is given only by
+key and by pin: this office must hold the key the herd file gives the giving name, and the record must hold the
+client's pinned identity — a record that merely bears the client's name gets nothing. Every other client, and every
+other office of ours toward this one, is still narrowed to nothing; the client gives the giving office nothing unless
+`by` names it too.
 """
 from __future__ import annotations
 
@@ -87,6 +90,21 @@ def _give(spec) -> dict:
     return out
 
 
+def _give_doors(spec) -> dict:
+    """{giving office's name, lower-cased: [door items]} of a client line's `give:` — its `{door, paths, public}`
+    items, the herd's own door shape (give.DOOR_KEYS, DGO-2125): a capability the client's office calls, gated to its
+    paths, with no tile (radar-monitor's /monitor and /api/monitor/, EXR-5). Read as written; `_givable_doors` judges."""
+    table = spec.get("give") if isinstance(spec, dict) else None
+    if not isinstance(table, dict):
+        return {}
+    out = {}
+    for office, items in table.items():
+        got = [it for it in (items if isinstance(items, list) else [items]) if isinstance(it, dict)]
+        if got:
+            out[str(office).strip().lower()] = got
+    return out
+
+
 def _valid(doc: dict, cid: str, spec) -> dict | None:
     """{door, pin, herd} of one client entry, or None (said once) when it cannot be joined safely."""
     if not CLIENT_RE.match(str(cid)) or not isinstance(spec, dict):
@@ -110,10 +128,18 @@ def _valid(doc: dict, cid: str, spec) -> dict | None:
     return {"door": cfg["hub"], "pin": pin, "herd": str(spec.get("herd") or cid)}
 
 
-def mine(doc: dict, home: dict) -> dict:
+def mine(doc: dict, home: dict, registry: dict | None = None) -> dict:
     """{client id: {door, pin, herd, direction}} — the clients THIS office joins: named in their `by` (it asks `use`)
     or as the giver of their `give:` (it asks `serve`; both: `both`), and this office holding the key the herd file
-    gives that name. {} for anything else."""
+    gives that name. {} for anything else.
+
+    With this office's `registry` (rows in it, `_rows_in`), a `give:` asks `serve` only when its registry holds one of
+    its names as `given` / `given_doors` would give it (`_givable`, `_givable_doors`): an app with no tile here is a
+    join the client approves with nothing behind it (the second reader of c087e05c5: radar-monitor had no tile, so the
+    Dell would have asked and given nothing). Its `serve:` map is not read here: `narrow` keeps only the tiles the map
+    serves, and `fit_doors` only the doors it leaves room for. Without rows (None, or a registry half-built or
+    mid-rewrite), the names as written, less the admin apps: the caller keeps what runs then and starts no new
+    `serve` (app._clients_tick)."""
     table = (doc or {}).get(KEY)
     if not isinstance(table, dict) or not table:
         return {}
@@ -125,14 +151,19 @@ def mine(doc: dict, home: dict) -> dict:
         give._once("this office is called %s, but its key is not the one the herd file gives %s — it joins no "
                    "client", (home or {}).get("id"), me)
         return {}
-    out, admin = {}, _admin(doc)
+    out, admin, reg = {}, _admin(doc), registry if _rows_in(registry) else None
     for cid, spec in table.items():
         if not isinstance(spec, dict):
             continue
         uses = any(give.entry_of(doc, b) == me for b in _by(spec))
-        # a give that can give nothing (no admin_apps to read, or admin apps alone, as written) asks no `serve`
-        gives = admin is not None and any(give.entry_of(doc, g) == me and (names - admin)
-                                          for g, names in _give(spec).items())
+        # a give that can give nothing (no admin_apps to read, admin apps alone, or — by the registry — no tile here
+        # that `given` would give) asks no `serve`
+        gives = admin is not None and (
+            any(give.entry_of(doc, g) == me and (_givable(str(cid), names, reg, admin) if reg else names - admin)
+                for g, names in _give(spec).items())
+            # …or a door with no tile it would give (`given_doors`): without registry rows, a door as written
+            or any(give.entry_of(doc, g) == me and _givable_doors(str(cid), items, reg, admin)
+                   for g, items in _give_doors(spec).items()))
         if uses or gives:
             ok = _valid(doc, str(cid), spec)
             if ok:
@@ -229,21 +260,7 @@ def given(doc: dict, home: dict, records: list, registry) -> dict:
         return {}
     out: dict = {}
     for cid, (pin, asked) in lines.items():
-        names = set()
-        for name in sorted(asked):
-            t = give.tile(name, registry)
-            if t is None:
-                give._once("the herd file gives client %s %s, which is no tile of this office — nothing given", cid, name)
-                continue
-            app_id, alias, single, _port = t
-            if not single:
-                give._once("the herd file gives client %s %s, a tile of %s, an app with several tiles — `only` cannot "
-                           "give one of them alone: never given", cid, name, app_id)
-                continue
-            if {app_id, alias} & admin:
-                give._once("the herd file gives client %s %s, an admin app (%s) — never given", cid, name, app_id)
-                continue
-            names |= give.names_of(t)
+        names = _givable(cid, asked, registry, admin)
         if not names:
             continue
         for rec in records or []:
@@ -253,6 +270,159 @@ def given(doc: dict, home: dict, records: list, registry) -> dict:
             if give.entry_of(doc, rid) or not _pinned(rec.get("identity"), pin):
                 continue
             out.setdefault(rid, set()).update(names)
+    return out
+
+
+def _rows_in(registry) -> bool:
+    """Does this office's compiled registry hold any row — a tile (`apps`) or a door (`services`)? A document with
+    none (half-built, or read mid-rewrite: catalog.load_registry answers `{}` then) says nothing about what is here."""
+    doors = registry.get("services") if isinstance(registry, dict) else None
+    return bool(give._rows(registry)) or any(isinstance(r, dict) for r in (doors if isinstance(doors, list) else []))
+
+
+def _givable(cid: str, asked, registry, admin: set) -> set:
+    """Of the names a client's `give:` asks of this office, what `given` gives, in the `serve:` map's words: each
+    name's ONE tile here (give.tile), of an app with that one tile, whose app id and alias are both off `admin_apps`.
+    One rule for `given` and for `mine`, so an office never asks `serve` for a tile its registry does not hold as
+    `given` gives it (whether its `serve:` map serves that tile is `given`'s alone)."""
+    names: set = set()
+    for name in sorted(asked):
+        t = give.tile(name, registry)
+        if t is None:
+            give._once("the herd file gives client %s %s, which is no tile of this office — nothing given", cid, name)
+            continue
+        app_id, alias, single, _port = t
+        if not single:
+            give._once("the herd file gives client %s %s, a tile of %s, an app with several tiles — `only` cannot "
+                       "give one of them alone: never given", cid, name, app_id)
+            continue
+        if {app_id, alias} & admin:
+            give._once("the herd file gives client %s %s, an admin app (%s) — never given", cid, name, app_id)
+            continue
+        names |= give.names_of(t)
+    return names
+
+
+def _givable_doors(cid: str, items, registry, admin: set) -> dict:
+    """{alias: (paths, public)} — of a client line's door items for this office, the ones `given_doors` gives: each a
+    door by give.doors' own rules (give._door: an alias, plain paths never empty, `/` never beside consent; listed among
+    this office's registry doors, by ONE row; no app goes by its name — a name that is an app's would re-open the app),
+    neither it nor the app or service of any row by that alias on `admin_apps` (catalog.publishable_services
+    publishes every row of an alias: the third reader). With no registry (None: `mine` on one with no rows), the
+    items as written, by the same admin rule."""
+    rows = registry.get("services") if isinstance(registry, dict) else None
+    known: dict = {}                                    # alias → the apps and services of every row by that alias
+    count: dict = {}
+    for r in rows if isinstance(rows, list) else []:
+        if isinstance(r, dict) and give._low(r.get("alias")):
+            a = give._low(r.get("alias"))
+            known.setdefault(a, set()).update({give._low(r.get("app")), give._low(r.get("service"))} - {""})
+            count[a] = count.get(a, 0) + 1
+    apps = {give._low(r.get(k)) for r in give._rows(registry) for k in ("app", "alias")}
+    out: dict = {}
+    for it in items or []:
+        spec = give._door(it) if isinstance(it, dict) else None
+        if spec is None:
+            give._once("the herd file's door %r toward client %s is not one (door, paths, public) — it gives nothing",
+                       it, cid)
+            continue
+        alias, paths, public = spec
+        if alias in admin or known.get(alias, set()) & admin:
+            give._once("the herd file gives client %s the door %s of an admin app — never given", cid, alias)
+            continue
+        if registry is not None and (alias not in known or alias in apps or count.get(alias) != 1):
+            give._once("the herd file gives client %s the door %s, which is no door of this office's registry, is "
+                       "one of several by that name, or an app goes by it — nothing given", cid, alias)
+            continue
+        if alias in out and out[alias] != (paths, public):
+            give._once("the herd file gives client %s the door %s twice, with other paths or consent — given none",
+                       cid, alias)
+            out[alias] = None
+            continue
+        out[alias] = (paths, public)
+    return {a: v for a, v in out.items() if v is not None}
+
+
+def given_doors(doc: dict, home: dict, records: list, registry) -> dict:
+    """{alias: {"to": {record ids}, "paths": [...], "public": bool}} — the DOORS WITH NO TILE the herd file says this
+    office gives a client (a `{door, paths, public}` item in the `give:` of its line, EXR-5), in give.doors' shape, so
+    give.merge_doors puts the client in that one door's `to` after `narrow` has taken it out of every other.
+
+    The same fence as `given`: this office by KEY, a record holding the client's PINNED identity, never one of our
+    own offices, never a door of an admin app; `admin_apps` unread → nothing; and give.doors' own door rules
+    (`_givable_doors`). One alias given to two clients with other paths or consent gives it to neither — judged over
+    the herd file's lines, whatever records there are and in whatever order (the third reader)."""
+    table = (doc or {}).get(KEY)
+    me = give.entry_of(doc, str((home or {}).get("id") or "")) if isinstance(table, dict) and table else ""
+    if not me:
+        return {}
+    lines = {}
+    for cid, spec in table.items():
+        if not isinstance(spec, dict) or give.entry_of(doc, str(cid)):
+            continue
+        items = [it for office, got in _give_doors(spec).items() if give.entry_of(doc, office) == me for it in got]
+        if items:
+            lines[str(cid)] = (str(spec.get("pin") or "").strip(), items)
+    if not lines:
+        return {}
+    want, have = give._herd_key(doc, me), give._key((home or {}).get("identity"))
+    if not want or have != want:
+        give._once("this office is called %s, but its key is not the one the herd file gives %s — it gives no client "
+                   "a door", (home or {}).get("id"), me)
+        return {}
+    admin = _admin(doc)
+    if admin is None:
+        give._once("the herd file's admin_apps cannot be read — no client is given a door")
+        return {}
+    if not registry:
+        return {}
+    givable = {cid: _givable_doors(cid, items, registry, admin) for cid, (_pin, items) in lines.items()}
+    specs: dict = {}
+    for got in givable.values():
+        for alias, (paths, public) in got.items():
+            specs.setdefault(alias, set()).add((tuple(paths), bool(public)))
+    bad = {alias for alias, s in specs.items() if len(s) > 1}
+    for alias in sorted(bad):
+        give._once("the herd file gives the door %s to two clients with other paths or consent — given to none", alias)
+    out: dict = {}
+    for cid, (pin, _items) in lines.items():
+        for alias, (paths, public) in givable[cid].items():
+            if alias in bad:
+                continue
+            for rec in records or []:
+                if not isinstance(rec, dict) or not rec.get("id"):
+                    continue
+                rid = str(rec["id"]).strip().lower()
+                if give.entry_of(doc, rid) or not _pinned(rec.get("identity"), pin):
+                    continue
+                out.setdefault(alias, {"to": set(), "paths": list(paths), "public": bool(public)})["to"].add(rid)
+    return out
+
+
+def fit_doors(serve_map, doors: dict) -> dict:
+    """Of the client doors `given_doors` gives, the ones this office's own map leaves room for: a door the map names
+    nowhere, or names with exactly the same paths and consent. give.merge_doors makes the herd's spec win (DGO-2125):
+    for a client that would narrow or drop an office of ours the map gives the door to otherwise, or re-open a door
+    its `exclude` gave to nobody. For a client, giving nothing is never wrong (the third reader, EXR-5)."""
+    if not doors:
+        return {}
+    m = serve_map if isinstance(serve_map, dict) else {}
+    table = {give._low(k): v for k, v in (m.get("services") or {}).items()} if isinstance(m.get("services"), dict) else {}
+    ex = m.get("exclude")
+    excluded = {give._low(x) for x in ([ex] if isinstance(ex, str) else ex if isinstance(ex, list) else [])}
+    out: dict = {}
+    for alias, d in doors.items():
+        if alias in excluded:
+            give._once("this office's serve map gives the door %s to nobody (exclude): no client is given it", alias)
+            continue
+        if alias in table:
+            mine = give._map_door(table[alias])
+            if (mine is None or mine[1] is None or sorted(mine[1]) != sorted(d["paths"])
+                    or mine[2] != bool(d["public"])):
+                give._once("this office's serve map gives the door %s otherwise than the herd file's client line: no "
+                           "client is given it, and the map's offices keep it as it is", alias)
+                continue
+        out[alias] = d
     return out
 
 

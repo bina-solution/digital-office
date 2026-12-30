@@ -233,6 +233,83 @@ def dead_link(text: str, ask=probe) -> str:
 
 
 
+#: A YES HE ALREADY GAVE (his msg 9337, 2026-12-29: «תדווח באג שאתה מבקש כן אחרי שאמרתי מליון פעם»). The rule «never a second
+#: yes» was in DESK.md since msg 6042 and nothing held it: in eleven days one article was asked about four times (msgs
+#: 6411, 8635, 9317, 9320), eight DNS records four times, and a screen he had asked for himself once (9330). What reads
+#: as a request for his yes — never a report of one he gave («קיבלתי את ה«כן»»), and never a release that waits on its own page.
+ASKS = re.compile(
+    r"(?<![\u0590-\u05ff])(?<!קיבלתי )(?<!אמרת )(?<!כתבת )(?<!אחרי )«כן» (?:על|אחד|ואני|ואז|שלך|לפרסום|לעדכון|להורדת|או )"        # @i18n-ok: what an agent writes
+    r"|(?:מחכה|מחכים|ממתין|ממתינה) ל«כן»"                                             # @i18n-ok
+    r"|(?:צריך|צריכות|צריכה) «כן» (?:אחד|שלך)|כשתגיד «כן»"                              # @i18n-ok
+    r"|(?:אחרי ש|אם |כש)תאשר|צריך (?:את ה)?אישור שלך"                                  # @i18n-ok
+    r"|(?<![\u0590-\u05ff])כן או לא(?=\s*(?:[?.:]|$))"                                 # @i18n-ok
+    r"|\b(?:say|reply|answer) [«\"']?yes[»\"']? (?:and|to)\b", re.M | re.I)
+
+#: a line that names a version speaks of a release or an update of somebody's office: its yes is given on its own page
+VERSION = re.compile(r"\bv?\d+\.\d+\.\d+|גרסה|גרסת")                                  # @i18n-ok
+
+
+def asks_yes(text: str) -> bool:
+    return any(ASKS.search(line) and not VERSION.search(line) for line in str(text or "").split("\n"))
+
+
+def owner_ids() -> set:
+    return {x.strip() for x in os.environ.get("GROUP_OWNER_IDS", "").split(",") if x.strip()}
+
+
+def yes_given(text: str, records, messages, for_msg="", owners=()) -> str:
+    """Why this message must not ask him for a yes, as one sentence — "" when it asks for none, or asks for the first
+    time about something he never asked for. `records`: the desk's requests; `messages`: number → the group's message.
+    The items are those the text names, and with none named, those of the request it answers."""
+    if not asks_yes(text):
+        return ""
+    keys = {str(i).split("-")[0] for x in records for i in x.get("items") or []}      # «GPT-5» is no item
+    named = lambda t: {i for i in ITEM_REF.findall(str(t or "")) if i.split("-")[0] in keys}      # noqa: E731
+    people = {str(x.get("sender_id")) for x in records} | set(owners)       # who writes requests; the rest is the bot
+    items = named(text)
+    if not items and for_msg:
+        items = {i for x in records if str(x.get("message_id")) == str(for_msg) for i in x.get("items") or []}
+    his = lambda x: x.get("out") is True or str(x.get("sender_id")) in owners      # noqa: E731
+    for item in sorted(items):
+        asked = sorted(int(x["message_id"]) for x in records
+                       if his(x) and item in (x.get("items") or []) and str(x.get("message_id")).isdigit())
+        if asked:
+            return "%s is what he asked for himself (msg %d)" % (item, asked[0])
+        before = sorted(int(n) for n, m in messages.items() if str(m.get("sender_id")) not in people
+                        and asks_yes(m.get("text")) and item in named(m.get("text")))
+        if before:
+            return "he was asked about %s already (msg %d)" % (item, before[-1])
+    return ""
+
+
+def second_yes(text: str, chat, for_msg="") -> str:
+    """yes_given over the office's own ledger. Best effort, as the mark is: no redis, no judgement — never a held message."""
+    dial = _once_redis() if asks_yes(text) else None
+    if dial is None:
+        return ""
+    r = None
+    try:
+        import desk                        # beside this file, as with_cost imports it
+        r = dial()
+        flat = r.cmd("HGETALL", desk.MSGS % chat) or []
+        said = {}
+        for n, raw in zip(flat[0::2], flat[1::2]):
+            try:
+                said[int(n)] = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+        records = [x for x in desk.all_records(r) if str(x.get("chat_id")) == str(chat)]
+        return yes_given(text, records, said, for_msg, owner_ids())
+    except Exception:                      # noqa: BLE001 — the ledger did not answer: the message goes as it always did
+        return ""
+    finally:
+        try:
+            if r is not None and hasattr(r, "close"):
+                r.close()
+        except Exception:                  # noqa: BLE001
+            pass
+
+
 def api(url: str, data=None, timeout: float = 40):
     req = urllib.request.Request(url, data=data, method="POST" if data is not None else "GET",
                                  headers={"content-type": "application/json; charset=utf-8"})
@@ -240,8 +317,15 @@ def api(url: str, data=None, timeout: float = 40):
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
+def default_bot() -> str:
+    return os.environ.get("TELEGRAM_BOT_LABEL") or "בוט טלגרם ראשי"  # @i18n-ok: the vault label
+
+
 def bot_token(label: str) -> str:
-    """One bot's token out of the vault, by the label the owner gave it. In memory, for one request."""
+    """One bot's token out of the vault, by the label the owner gave it. In memory, for one request. The office's only
+    bot answers for the DEFAULT label, whatever it is called there; a label somebody named and nobody has is refused —
+    a check with «--bot no-such-bot» was posted to the group as the office's bot (msg 9342, DGO-4731)."""
+    usual = label == default_bot()
     vault = os.environ.get("CONNECTIONS_URL", "http://connections:8990").rstrip("/")
     try:
         rows = (api(vault + "/api/instances") or {}).get("instances") or []
@@ -249,10 +333,10 @@ def bot_token(label: str) -> str:
         sys.exit("say-group: the vault did not answer (%s)" % e)
     cands = [r for r in rows if r.get("protocol") == "telegram_bot"]
     pick = next((r for r in cands if (r.get("label") or "").strip() == label), None)
-    if pick is None and len(cands) == 1:
+    if pick is None and usual and len(cands) == 1:
         pick = cands[0]
     # an office whose bot is declared in .env, not kept in its vault (relay_group.bot_token, msg 2252)
-    if pick is None and len(os.environ.get("AZARIA_GROUP_BOT_TOKEN", "").strip()) >= 20:
+    if pick is None and usual and len(os.environ.get("AZARIA_GROUP_BOT_TOKEN", "").strip()) >= 20:
         return os.environ["AZARIA_GROUP_BOT_TOKEN"].strip()
     if pick is None:
         sys.exit("say-group: no bot token labelled «%s» in the vault (have: %s)"
@@ -1021,8 +1105,9 @@ def _main(argv) -> int:
     # no office's group is written here (azg-203): the hook passes the one the office chose (azaria-group's settings)
     ap.add_argument("--chat", default=os.environ.get("TELEGRAM_GROUP") or "")
     ap.add_argument("--chat-id", default="")
-    ap.add_argument("--bot", default=os.environ.get("TELEGRAM_BOT_LABEL", "בוט טלגרם ראשי"))  # @i18n-ok: the vault label
-    ap.add_argument("--attach", default="", help="a file to send: .mp4 as a video, anything else as a document")
+    ap.add_argument("--bot", default=default_bot())
+    ap.add_argument("--attach", action="append", default=[],
+                    help="a file to send, one a message: .mp4 as a video, anything else as a document")
     ap.add_argument("--for", dest="for_msg", default="",
                     help="the owner's message this answers (its number, «msg N» in the TG: line): the answer is "
                          "sent as a reply to it, and the relay records it as that request's answer (desk.py)")
@@ -1042,7 +1127,14 @@ def _main(argv) -> int:
                          "goes out in Shabbat unasked (the owner, 2026-12-11: an hourly summary, DGO-3244)")
     ap.add_argument("--links-unchecked", action="store_true",
                     help="send without asking each link first (a link that answers only on his own network)")
+    ap.add_argument("--new-question", default="", metavar="WHAT",
+                    help="this asks him about something he never asked for and was never asked (money, deleting "
+                         "somebody's data, a client's server): say what, and it goes out (msg 9337)")
     args = ap.parse_args(argv[1:])
+    if len(args.attach) > 1:      # the last one used to win, and «posted» said nothing of the others (msg 9300)
+        sys.exit("say-group: not sent — one --attach a message, and there are %d here: send each file in a call of "
+                 "its own" % len(args.attach))
+    args.attach = args.attach[0] if args.attach else ""
     if args.edit and args.edit != "pinned":
         # @i18n-ok: an agent's English error; the owner's words in it are quoted as he said them
         sys.exit("say-group: not edited — a message in the group is never rewritten (the owner, msg 3844: «תבטל לגמרי "
@@ -1101,6 +1193,15 @@ def _main(argv) -> int:
                      "a second time. Run it again: it answers with that send's message id, or, had that run died, "
                      "sends them (the way is free %d s from now at most; --again sends now all the same)"
                      % (state[1], max(1, SENDING_S - state[1])))
+    if not args.edit and not args.new_question.strip():
+        why = second_yes(text, chat_id_of(args.chat, args.chat_id), args.for_msg) if asks_yes(text) else ""
+        if why:
+            # @i18n-ok: an agent's English error; his words in it are quoted as he said them
+            sys.exit("say-group: not sent — it asks him for a yes, and %s.\n"
+                     "  His rule (msg 9337): «תדווח באג שאתה מבקש כן אחרי שאמרתי מליון פעם». What he asked for is approved: do it,\n"
+                     "  then tell him what is live; a simulation is shown while the work goes on, and he corrects it.\n"
+                     "  Something he did NOT ask for (money, deleting somebody's data, a client's server) is not covered by\n"
+                     "  that: do not do it on this refusal — ask with --new-question \"<what is new in it>\"." % why)
     if args.attach:
         tok = bot_token(args.bot)
         chat = chat_id_of(args.chat, args.chat_id)

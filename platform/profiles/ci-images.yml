@@ -106,6 +106,8 @@ services:
     image: ghcr.io/bina-solution/digital-office/calendar:${IMAGE_TAG:-latest}
   cameras:
     image: ghcr.io/bina-solution/digital-office/cameras:${IMAGE_TAG:-latest}
+  ci:
+    image: ghcr.io/bina-solution/digital-office/ci:${IMAGE_TAG:-latest}
   ci-runner:
     image: ghcr.io/bina-solution/digital-office/ci-runner:${IMAGE_TAG:-latest}
   claude-code:
@@ -165,5 +167,15 @@ services:
 
   voice:
     image: ghcr.io/bina-solution/digital-office/voice:${IMAGE_TAG:-latest}
+  vision:
+    image: ghcr.io/bina-solution/digital-office/vision:${IMAGE_TAG:-latest}
+  music:
+    image: ghcr.io/bina-solution/digital-office/music:${IMAGE_TAG:-latest}
   comfyui:
     image: ghcr.io/bina-solution/digital-office/comfyui:${IMAGE_TAG:-latest}
+  azaria-instant:
+    image: ghcr.io/bina-solution/digital-office/azaria-instant:${IMAGE_TAG:-latest}
+  dgo-browser:
+    image: ghcr.io/bina-solution/digital-office/dgo-browser:${IMAGE_TAG:-latest}
+  skycity:
+    image: ghcr.io/bina-solution/digital-office/skycity:${IMAGE_TAG:-latest}

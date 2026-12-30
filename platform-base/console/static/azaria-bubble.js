@@ -15,6 +15,7 @@
  *
  *   to the page    { op: "send", n, text } · { op: "take", rid, voice, video, shots, secs, peaks } · warm · stop · new · theme
  *   from the page  { op: "ready" } · { op: "state", id, title, working, taking, stuck, asks, height, said, seq } · sent · took · in · note
+ *                  · body · act (`v` of «ready»: 2 it answers `act`; 3 it says what it heard in a short recording, `words`)
  *
  * An app that does not answer «ready» (another DGO's, older than this) is never shown in part: the words wait in the box
  * and his app opens as it always did. What he said is his until it is in: nothing here lets go of words or of a recording
@@ -30,12 +31,15 @@
  * (`cannot`; ctx.stays — a computer's window still gives way to his window). Only a press on his mark, or on «כניסה», leaves it. While he is heard the bar is a small card: his figure
  * with a hand at the ear, and one living line of the voice (`listening`).
  *
+ * OVER A WORLD (DGO-4648, msg 9240: «שזה יתבסס על אותו קוד»): whoever meets him inside «סקיי סיטי» talks to him in this
+ * same bubble, at the foot of the world (`over`; app.js WORLD), and one plain order to him there is done by the world.
+ *
  * Pure but for what `mount` is handed (ctx), so test_azaria_bubble.mjs runs it without a browser.
  */
 (function (root) {
   "use strict";
 
-  const KEPT = "bina.bubble", WORDS = "bina.bubble.words", FLIP_SAID = "bina.bubble.flip";
+  const KEPT = "bina.bubble", BODY = "bina.bubble.body", WORDS = "bina.bubble.words", FLIP_SAID = "bina.bubble.flip";
   const RECENT_MS = 30 * 60000;          // a conversation this fresh goes on; after it, the bar opens a new one
   const FOLLOW_MS = 6 * 3600000;         // one he was still working on is followed this long after
   const READY_MS = 5000;                 // his page, loaded, has this long to say it knows the bubble
@@ -43,7 +47,7 @@
   const OLD_MS = 60000;                  // one that said nothing, twice, is taken for an app that knows no bubble this long
   const IDLE_MS = 10 * 60000;            // a closed bar at rest lets his page go
   const ECHO_MS = 800;                   // a sent word that is back in the box, whole, within this long is the keyboard's, not his
-  const FLY_MS = 330;                    // the send arrow's flight out of its round (style.css hb-fly, its wait and its length)
+  const FLY_MS = 330;                    // the send arrow's flight out of its round (azaria-bubble.css hb-fly, its wait and its length)
   const MAX_SOUND = 5 * 60, MAX_VIDEO = 90;   // seconds; a video of 90 s stays under what a conversation takes (25 MB)
   const SOUND = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
   const VIDEO = ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
@@ -54,6 +58,8 @@
   // breath this long is enough to ask whether that is what was said, so the answer is here by the time he has finished (QUIET_MS);
   // the asking itself ends nothing, and a sentence that only paused is never cut. No word back in ACT_MS is «no», and what he said goes to Azaria as ever.
   const BREATH_MS = 650, ACT_MS = 4500, WAKE_ACT_MS = 1000;
+  // over a world (DGO-4648): how much of it the bubble may take, and the longest recording that may be an order to him there
+  const WORLD_SHARE = 0.54, ORDER_S = 8;
   const HANDS = { music: ["play", "pause", "resume", "next", "previous", "open"], waze: ["go", "open"], maps: ["go", "open"], youtube: ["open"], chrome: ["open"], ramilevy: ["open"], sms: ["open"] };
 
   /* ── the rules, with nothing of the page in them ─────────────────────────────────────────── */
@@ -138,7 +144,7 @@
     B = { sig, ctx, bar, pill: $(".hb-pill"), box: $(".hb-box"), hint: $(".hb-hint"), stage: $(".hb-stage"), mark: $(".hb-mark"), note: $(".hb-note"),
           row: $(".hb-row"), send: $(".hb-send"), first: $(".hb-first"), hintWords: $(".hb-hint").textContent, still: $(".hb-mark").innerHTML,
           open: false, page: null, ready: false, wait: [], takes: [], unsaid: new Map(), n: 0, state: null, rec: null, height: 0, seen: 0,
-          knows: 0, acts: new Map(), asked: new Set(), line: Promise.resolve() };
+          knows: 0, acts: new Map(), asked: new Set(), line: Promise.resolve(), over: null };
     try { const w = sessionStorage.getItem(WORDS); if (w) { B.box.value = w; sessionStorage.removeItem(WORDS); } } catch (e) { /* a private window */ }
     wire(B);
     drawWords(B);
@@ -174,6 +180,7 @@
     on(box, "compositionend", () => { b.word = ""; });
     on(box, "input", (e) => unecho(b, e));
     on(box, "input", () => drawWords(b));
+    on(box, "input", () => written(b));
     on(box, "keydown", (e) => {
       // a computer's Enter sends; a phone's keyboard breaks the line, as in every chat on it, and the button sends
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); say(b); }
@@ -240,6 +247,7 @@
       if (b.state) b.seen = b.state.seq;
     } else {
       if (b.rec) endRec(b, false);
+      if (b.over) off(b);
       b.box.blur();
       if (b.scrim) { b.scrim.remove(); b.scrim = null; }
       if (!gone && history.state && history.state.bubble) history.back();
@@ -249,6 +257,49 @@
     }
     b.stage.inert = !on;                               // closed, his page is a line high: nobody tabs into it
     drawState(b); drawWords(b); lay(b);
+  }
+  /* ── over a world (DGO-4648, msg 9240) ─────────────────────────────────────────────────────────
+     Whoever goes up to Azaria inside «סקיי סיטי» talks to him in THIS bubble: the same bar, the same page of his, the same
+     conversation. The world is a page the shell holds in a frame; the shell (app.js, WORLD) hands the bubble its side:
+       box()        where the world is on the screen now, or null when it is not there any more
+       told(m)      what he does, for his body there: { top } where the bubble begins, { state }, { body }. Never his words
+       order(text)  a short line that asks nothing (mayOrder): is it one thing for him to do in the world — «צא החוצה»?
+                    → what he says to it, or "" for a no
+       closed(m)    the bubble was put away; `why: "off"` when his page did not come, with the words that waited
+     The bubble stands at the foot of the world and takes half of it at most, so he is seen; nothing is veiled, and one
+     goes on looking round. While something is recorded the world cannot put it away: only the person's own hand does. */
+  function over(w) {
+    const b = B;
+    if (!b || !b.ctx.can() || tooOld(b) || !w.box()) return false;
+    if (b.open) setOpen(b, false, true);
+    b.over = w; b.told = {}; b.seat = "";
+    document.documentElement.classList.add("over-world");
+    setOpen(b, true); bringPage(b);
+    b.eye = setInterval(() => follow(b), 100);
+    return true;
+  }
+  function off(b, m) {
+    const w = b.over; b.over = null; clearInterval(b.eye);
+    document.documentElement.classList.remove("over-world");
+    w.closed(m || {});
+  }
+  // a desk's window is dragged, a phone is turned, the world is left: the bubble goes where the world goes, and with it
+  function follow(b) {
+    const at = b.over.box();
+    if (!at) return b.rec ? undefined : setOpen(b, false);      // another window came in front in mid-word: what is being said is not lost, he sends it or drops it first
+    const seat = [at.left, at.top, at.width, at.height].map(Math.round).join(); if (seat !== b.seat) { b.seat = seat; lay(b); }
+    const p = b.pill.getBoundingClientRect(), of = (v, from, all) => Math.round((v - from) / (all || 1) * 1000) / 1000;
+    worldTold(b, "top", { top: of(p.top, at.top, at.height), left: of(p.left, at.left, at.width), right: of(p.right, at.left, at.width) });
+  }
+  // the world hears a thing once, when it changes
+  function worldTold(b, op, m) { if (!b.over) return; const k = JSON.stringify(m); if (b.told[op] !== k) { b.told[op] = k; b.over.told({ op, ...m }); } }
+  // → true: he does it there, and the bubble says so and stays
+  async function worldDid(b, text) {
+    const w = b.over; if (!w || !mayOrder(text)) return false;
+    const said = await Promise.resolve(w.order(text)).catch(() => "");
+    if (!said || B !== b) return !!said;
+    note(b, String(said).slice(0, 200)); b.note.classList.add("done"); if (b.open) lay(b); feel(b, "sent");
+    return true;
   }
   const feel = (b, kind) => { try { if (b.ctx.felt) b.ctx.felt(kind); } catch (e) { /* a sheet that feels nothing */ } };
   // said here and not in his conversation yet: words or a recording that a sheet closing now would take with it
@@ -270,7 +321,13 @@
     const vv = root.visualViewport, seen = vv ? vv.height : root.innerHeight;
     b.bar.style.setProperty("--kb", `${b.open ? covered(root.innerHeight, vv) : 0}px`);
     const own = 28 + ["hb-head", "hb-row", "hb-note", "hb-hear", "hb-recbar"].reduce((n, c) => { const x = b.bar.querySelector(`.${c}`); return n + (x ? x.offsetHeight : 0); }, 0);
-    const room = roomFor(seen - 56, own);              // the day and the hour stay in sight above it
+    const at = b.over && b.over.box();                 // over a world: at its foot, and never more than its lower half
+    if (at) {
+      const foot = Math.max(root.innerHeight - at.bottom, covered(root.innerHeight, vv));
+      for (const [k, v] of [["--ow-l", `${at.left}px`], ["--ow-w", `${at.width}px`], ["--ow-b", `${foot}px`], ["--ow-s", foot > 0 ? "0px" : "env(safe-area-inset-bottom,0px)"]]) b.bar.style.setProperty(k, v);
+    }
+    const room = at ? roomFor((Math.min(at.bottom, vv ? vv.offsetTop + vv.height : at.bottom) - at.top) * WORLD_SHARE, own)
+      : roomFor(seen - 56, own);                       // the day and the hour stay in sight above it
     const cam = b.rec && b.rec.kind === "video" && b.rec.stream ? Math.min(room, 360) : 0;
     const want = !b.open ? 0 : cam || Math.min(room, Math.max(b.height, b.first.hidden ? 0 : b.first.offsetHeight));
     if (b.page) b.page.style.height = `${room}px`;     // the page is as tall as it may ever be: only the window onto it moves
@@ -332,6 +389,8 @@
     if (b.rec || b.takes.length) {
       return note(b, b.ctx.t("עזריה לא נפתח כרגע. ההקלטה שמורה כאן.", "Azaria did not open just now. The recording is kept here."), { act: "again", label: b.ctx.t("לנסות שוב", "Try again") });
     }
+    // over a world his app in full would take the world away: the world's own way to talk to him takes the words
+    if (b.over) { const words = b.box.value.trim(); b.box.value = ""; keepWords(b); drawWords(b); off(b, { why: "off", words }); return setOpen(b, false); }
     if (b.ctx.stays) return void (b.open && cannot(b));
     if (b.open) openFull(b);
   }
@@ -387,8 +446,9 @@
       if (x && v === x) b.box.value = ""; else if (x && v.startsWith(`${x}\n`)) b.box.value = v.slice(x.length + 1);
       drawWords(b);
     } else if (m.op === "act") {
-      const done = b.acts.get(m.n); if (done) done(actOf(m.act));
-    } else if (m.op === "note") note(b, String(m.text || "").slice(0, 300));
+      const done = b.acts.get(m.n); if (done) done(typeof m.heard === "string" ? m.heard.trim() : actOf(m.act));
+    } else if (m.op === "body") bodyTold(b, m);
+    else if (m.op === "note") note(b, String(m.text || "").slice(0, 300));
     else if (m.op === "close") setOpen(b, false);
   }
 
@@ -398,11 +458,13 @@
     if (!text) return;
     b.echo = b.word ? { word: b.word, at: Date.now() } : null; b.word = "";
     b.box.value = ""; note(b, "");
+    b.written = false; clearTimeout(b.reading);
     const n = ++b.n; b.unsaid.set(n, text);
     showFirst(b, text);
     feel(b, "sent");
     inTurn(b, async () => {
-      const done = canAct(b) && b.ready && text.length <= 120 && await doAct(b, await askAct(b, { text }));
+      const done = b.over ? await worldDid(b, text)
+        : canAct(b) && b.ready && text.length <= 120 && await doAct(b, await askAct(b, { text }));
       if (B !== b) { if (!done) { try { sessionStorage.setItem(WORDS, text); } catch (e) { /* a private window */ } } return; }
       if (done) { b.unsaid.delete(n); b.first.hidden = true; } else { b.unsaid.set(n, text); tell(b, { op: "send", n, text }); }
       drawState(b); lay(b);
@@ -420,7 +482,7 @@
     if (stay) b.box.focus({ preventScroll: true });
     b.echo = was;                                                                  // until the time is up it may come again
   }
-  // the arrow flies off, and only then do the microphone and the camera come back to its place (style.css .hb-send.go)
+  // the arrow flies off, and only then do the microphone and the camera come back to its place (azaria-bubble.css .hb-send.go)
   function fly(b) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     clearTimeout(b.flying);
@@ -429,17 +491,20 @@
   }
 
   /* ── what the phone does by itself (DGO-4438) ────────────────────────────────────────────── */
-  const canAct = (b) => !!b.ctx.act && !(b.ready && b.knows < 2);     // …and his page is one that can say what an act is
+  const canAct = (b) => !b.over && !!b.ctx.act && !(b.ready && b.knows < 2);     // …and his page is one that can say what an act is
+  // over a world a short thing said aloud may be an order there; a page of his from before it cannot say what it heard
+  const mayOrder = (text) => !!text && text.length <= 80 && !/[?\n]/.test(text) && text.split(/\s+/).length <= 7;     // what is longer, or asks, is told to nobody but him
+  const canOrder = (b, secs) => !!b.over && b.ready && b.knows >= 3 && secs <= ORDER_S;
   // what is said goes in the order it was said: while one thing is being asked about, the next waits behind it. Where the
   // bar does nothing by itself there is nobody to wait for, and it goes at once, as ever
   function inTurn(b, f) {
-    if (!b.ctx.act) return void f();
+    if (!b.ctx.act && !b.over) return void f();
     b.line = b.line.then(f).catch(() => {});
   }
   // → the act these words, or this sound, ask for; null when they ask for none, or nobody said in time
   async function askAct(b, m) {
     for (const until = Date.now() + ACT_MS; !b.ready && B === b && Date.now() < until;) await new Promise((r) => setTimeout(r, 60));
-    if (B !== b || !b.ready || !canAct(b)) return null;
+    if (B !== b || !b.ready || !(m.words || canAct(b))) return null;
     const n = ++b.n;
     return new Promise((r) => {
       const done = (v) => { clearTimeout(late); b.acts.delete(n); r(v); }, late = setTimeout(() => done(null), ACT_MS);
@@ -510,9 +575,10 @@
     const going = !on && !!(b.page || b.coming) && (b.unsaid.size > 0 || !!b.sending || (!b.ready && b.takes.length > 0)), work = going || on;
     b.pill.classList.toggle("working", work);
     // his mark comes alive while he works, and is his mark again when he is done (lineman.js, his app's own figure)
-    if (work && !b.man && root.Lineman && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const seat = document.createElement("span"); seat.className = "hb-man"; b.mark.replaceChildren(seat); b.man = root.Lineman.mount(seat, {});
-    } else if (!work && b.man) { b.man.stop(); b.man = null; b.mark.innerHTML = b.still; }
+    // …and while something is being written, when his body answers that too (DGO-4562)
+    const here = work || (b.written && !!b.box.value.trim());
+    if (here && !b.man && root.Lineman && !matchMedia("(prefers-reduced-motion: reduce)").matches) figure(b);
+    else if (!here && b.man) leave(b);
     const ttl = b.bar.querySelector(".hb-ttl"); if (ttl) ttl.textContent = (s && s.title) || "";
     const stop = b.bar.querySelector('[data-b="stop"]'); if (stop) stop.hidden = !(s && s.working && !s.taking);
     // closed, the bar says where things stand: he is at work, he asks, or the first words of what he answered
@@ -520,6 +586,48 @@
     b.hint.textContent = stuck ? t("הקלטה מחכה לשליחה", "A recording is waiting to be sent") : going ? t("בדרך לעזריה…", "On its way to Azaria…") : work ? t("עזריה עובד…", "Azaria is working…") : s && s.asks && !b.open ? t("עזריה שואל שאלה", "Azaria has a question")
       : fresh ? s.said : s && s.id && !b.open ? t("להמשיך את השיחה עם עזריה", "Go on with the conversation") : s && s.id ? t("כתבו תשובה", "Write a reply") : b.hintWords;
     b.pill.classList.toggle("news", fresh || stuck || !!(s && s.asks && !b.open));
+    tellState(b, work);
+  }
+  // what he does now, for his body in the world: he hears, he works, or he is at rest
+  function tellState(b, work) { worldTold(b, "state", { does: b.rec && !b.rec.held ? "hears" : work ? "works" : "" }); }
+
+  /* ── his body (DGO-4562) ─────────────────────────────────────────────────────────────────────
+     His own page reads what is written, said and done, and says how he moves (`op: "body"`); here he only moves. A page
+     from before it says nothing of a body, and he has his ten loops in turn, as before. */
+  const bodyCfg = (b) => { if (b.body === undefined) try { b.body = JSON.parse(localStorage.getItem(BODY) || "null"); } catch (e) { b.body = null; } return b.body && b.body.on && root.AzariaBody && root.AzariaMoves ? b.body : null; };
+  function figure(b) {
+    const cfg = bodyCfg(b), seat = document.createElement("span"); seat.className = "hb-man"; clearTimeout(b.leaving); b.mark.replaceChildren(seat);
+    if (!cfg) { b.man = root.Lineman.mount(seat, {}); return; }
+    b.man = root.AzariaBody.mount(seat, { base: cfg.base, span: cfg.span, use: cfg.use });
+    if (b.read && Date.now() - b.read.at < 30000) b.man.turn("u", { ...b.read.r }); else b.man.move("think");
+  }
+  // he goes back to his mark by himself, and then the mark stands there
+  function leave(b) {
+    const m = b.man; b.man = null;
+    if (!m.rest) { m.stop(); b.mark.innerHTML = b.still; return; }
+    m.rest(); b.leaving = setTimeout(() => { m.stop(); if (!b.man) b.mark.innerHTML = b.still; }, 700);
+  }
+  function bodyTold(b, m) {
+    if (m.cfg && typeof m.cfg === "object") {
+      const was = bodyCfg(b); b.body = m.cfg;
+      try { localStorage.setItem(BODY, JSON.stringify(m.cfg)); } catch (e) { /* a private window: this page remembers */ }
+      if (b.man && !!was !== !!bodyCfg(b)) { b.man.stop(); b.man = null; b.mark.innerHTML = b.still; } else if (b.man && b.man.set) for (const k of ["base", "span", "use"]) b.man.set(k, m.cfg[k]);
+    }
+    if (m.r && root.AzariaMoves && Object.hasOwn(root.AzariaMoves, m.r.move)) {
+      if (b.over) b.over.told({ op: "body", role: m.role === "u" ? "u" : "a", move: m.r.move, energy: Number(m.r.energy) || 0, sure: Number(m.r.sure) || 0 });
+      b.read = { r: m.r, at: Date.now() };
+      if (m.role === "u" && b.box.value.trim()) b.written = true;
+      if (b.man && b.man.turn) b.man.turn(m.role, { ...m.r });
+    }
+    drawState(b);
+  }
+  // a word that ended, or a moment's pause, goes to his page to be read
+  function written(b) {
+    clearTimeout(b.reading);
+    const text = b.box.value, cfg = bodyCfg(b);
+    if (!text.trim()) { if (b.written) { b.written = false; drawState(b); } return; }
+    if (!cfg || !cfg.typing || !b.ready) return;
+    b.reading = setTimeout(() => { if (B === b && b.ready && b.box.value.trim()) post(b, { op: "typing", text: b.box.value.slice(0, 600) }); }, /\s$/.test(text) ? 30 : 220);
   }
 
   /* ── the recorder ────────────────────────────────────────────────────────────────────────── */
@@ -723,7 +831,7 @@
   }
   // At a press he is seen listening (DGO-4506): a hand at the ear, leaning in as the voice rises, and the voice itself as
   // one line, three soft waves that rise and settle — every frame, where the samples come 14 times a second. The light at
-  // the foot of the screen (style.css .hb-glow) breathes with it, by --lvl. → what draws a frame; nothing moves for who asked for less motion
+  // the foot of the screen (azaria-bubble.css .hb-glow) breathes with it, by --lvl. → what draws a frame; nothing moves for who asked for less motion
   function listening(b, r) {
     const c = b.bar.querySelector(".hb-wave"), seat = b.bar.querySelector(".hb-ear"), g = c && c.getContext("2d");
     if (!g) return null;
@@ -772,6 +880,7 @@
     const r = b.rec;
     b.pill.classList.toggle("recording", !!r); b.pill.classList.toggle("filming", !!r && r.kind === "video"); b.pill.classList.toggle("held", !!r && !!r.held);
     if (r) { const x = b.bar.querySelector(".hb-time"); if (x) x.textContent = clock(secsOf(r)); }
+    if (b.over) drawState(b);
   }
   async function endRec(b, send) {
     const r = b.rec; if (!r || r.ending) return;
@@ -790,10 +899,12 @@
                      ...(r.film.length ? { video: new Blob(r.film, { type: (r.v.mimeType || "video/webm").split(";")[0] }), shots: spread(r.shots, 4) } : {}) };
       b.takes.push(take);
       // is it one plain thing? Asked already in the breath that ended it, or now; until then it waits its turn here, whole
-      if (r.kind === "audio" && canAct(b)) {
+      const there = r.kind === "audio" && canOrder(b, secs);
+      if (r.kind === "audio" && (there || canAct(b))) {
         b.asked.add(take);
         inTurn(b, async () => {
-          const done = await doAct(b, await (r.ask || askAct(b, { voice: take.voice }))).catch(() => false);
+          const done = there ? await worldDid(b, await askAct(b, { voice: take.voice, words: true })).catch(() => false)
+            : await doAct(b, await (r.ask || askAct(b, { voice: take.voice }))).catch(() => false);
           b.asked.delete(take);
           if (done) { b.takes = b.takes.filter((x) => x !== take); b.first.hidden = true; }
           if (B !== b) return;
@@ -814,6 +925,37 @@
     post(b, b.sending);
   }
 
-  root.BinaBubble = { mount, drop, press, can: () => !!B && B.ctx.can(), close: () => { if (B && B.open) setOpen(B, false); }, isOpen: () => !!(B && B.open), unsent: () => !!B && unsent(B), _rules: { resume, roomFor, covered, sideOf, echoed, clock, peaks, spread, camAsk, finished, breath, actOf } };
+  /* ── what the bubble is made of ──────────────────────────────────────────────────────────── */
+  // SEND (DGO-4441, msgs 8714, 8772): Azaria's standing line with two arms open from its head — an arrow up, as send is
+  // in his own app, and the same in either direction of writing. How it opens and flies off: azaria-bubble.css .hb-send.
+  const HB_SEND = '<svg class="ic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true"><path d="M12 4.4V19.8"/><path class="arm-r" d="M12 4.4V13"/><path class="arm-l" d="M12 4.4V13"/></svg>';
+  // THE BAR IS LIVE (DGO-3816, msg 8183): his words are written in it, the conversation rolls inside it (.hb-stage) and the
+  // bar grows to hold it, the mic and the camera record in it (.hb-recbar). Only his mark leaves, for the same conversation
+  // in his app. The two links stay links: a browser that cannot record goes to the recorder.
+  // One drawing for whoever holds the bubble (DGO-4648, msg 9240). It is handed names and addresses, already escaped:
+  // `who`, `mark`, `open`/`tip` (his app), `rec` (the recorder: name, icon, audio, video; null = no mic and no camera),
+  // `hears` (the assistant's sheet says that it listens), `glow` (…and its light), and the holder's `t` and `icon`.
+  function html({ who, mark, open, tip, rec, hears, glow, t, icon }) {
+    const voice = t(`הקלטה קולית ל${who}`, `Voice message to ${who}`), video = t(`סרטון ל${who}`, `Video to ${who}`);
+    const btn = (cls, act, ic, name) => `<button type="button" class="${cls}" data-b="${act}" aria-label="${name}" title="${name}">${ic === "stop" ? '<i class="hb-sq" aria-hidden="true"></i>' : ic === "send" ? HB_SEND : icon(ic)}</button>`;
+    return `<div class="hbar"><div class="hb-pill" role="group" aria-label="${t(`${who} מהמסך הראשי`, `${who} from the home screen`)}">` +
+      `<div class="hb-head"><span class="hb-ttl" dir="auto"></span>${btn("hb-ic", "stop", "stop", t(`לעצור את ${who}`, `Stop ${who}`))}` +
+      `${btn("hb-ic", "new", "plus", t("שיחה חדשה", "New conversation"))}${btn("hb-ic", "close", "chevron", t("סגירה", "Close"))}</div>` +
+      `<div class="hb-stage"><div class="hb-first" dir="auto" hidden></div></div><div class="hb-note" role="status" hidden></div>` +
+      `<div class="hb-row"><a class="hb-ask" href="${open}" title="${tip}" aria-label="${t(`פתיחת ${who} במסך מלא`, `Open ${who} in full`)}">` +
+      `<span class="logo hb-mark" aria-hidden="true">${mark}</span></a>` +
+      `<label class="hb-field"><span class="hb-hint">${t(`כתבו ל${who}, או דברו איתו`, `Write or talk to ${who}`)}</span>` +
+      `<textarea class="hb-box" rows="1" enterkeyhint="enter" aria-label="${t(`הודעה ל${who}`, `A message to ${who}`)}"></textarea></label>` +
+      (rec ? `<a class="hb-act" data-rec="audio" href="${rec.audio}" aria-label="${voice}" title="${rec.name}: ${voice}">${icon(rec.icon)}</a>` : "") +
+      (rec ? `<a class="hb-act hb-vid" data-rec="video" href="${rec.video}" aria-label="${video}" title="${rec.name}: ${video}">${icon("video")}</a>` : "") +
+      `<button type="button" class="hb-send" hidden aria-label="${t("שליחה", "Send")}" title="${t("שליחה", "Send")}">${HB_SEND}</button></div>` +
+      (hears ? `<div class="hb-hear" role="status"><span class="hb-ear" aria-hidden="true"></span><b>${t("אני מקשיב", "I'm listening")}</b></div>` : "") +
+      `<div class="hb-recbar">${btn("hb-ic hb-drop", "drop", "trash", t("מחיקת ההקלטה", "Discard the recording"))}<span class="hb-dot" aria-hidden="true"></span>` +
+      `<span class="hb-time" dir="ltr">0:00</span><canvas class="hb-wave" aria-hidden="true"></canvas>${btn("hb-send", "done", "send", t(`שליחה ל${who}`, `Send to ${who}`))}</div>` +
+      `</div>${glow ? '<i class="hb-glow" aria-hidden="true"></i>' : ""}</div>`;
+  }
+
+  root.BinaBubble = { html, mount, drop, press, over, can: () => !!B && B.ctx.can(), close: () => { if (B && B.open && !(B.over && B.rec)) setOpen(B, false); }, isOpen: () => !!(B && B.open), unsent: () => !!B && unsent(B), _rules: { resume, roomFor, covered, sideOf, echoed, clock, peaks, spread, camAsk, finished, breath, actOf, mayOrder } };
   if (root.addEventListener && root.document) listen();
 })(typeof window !== "undefined" ? window : globalThis);

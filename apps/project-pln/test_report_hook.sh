@@ -14,7 +14,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "${T}"' EXIT
 mkdir -p "${T}/scripts" "${T}/apps/project-pln/hooks" "${T}/apps/project-pln/plans"
 tr -d '\r' < "${HERE}/hooks/report" > "${T}/apps/project-pln/hooks/report"
-cp "${HERE}/report.py" "${T}/apps/project-pln/report.py"
+cp "${HERE}/report.py" "${HERE}/kept_language.py" "${T}/apps/project-pln/"
+export DGO_LANGUAGE=he   # the words the plan adds are in the DGO's language (DGO-3868)
 cat > "${T}/scripts/lib.sh" <<'EOF'
 say() { echo "[dgo] $*"; }
 c0=""; c1=""; cr=""; cg=""; cy=""; DN="hp"

@@ -99,10 +99,15 @@ apps:
   # 2026-09-17 (owner): "בינה" — the office agent, the platform's primary app going forward. A
   # customized DeepSeek Harness embedded in the console; see apps/azaria/README.md. (`bina-ds` until DGO-4070.)
   azaria:           { enabled: true }
+  azaria-instant:   { enabled: false }  # «עזריה ברגע»: one sentence understood on this machine, in milliseconds (DGO-4571)
+  azaria-instant-engine: { enabled: false }  # part of azaria-instant: its models on the graphics card, 1.9 GB
   # 2026-11-19 (owner, DGO-2048/DGO-2101): the business's own records, the core the other apps use —
   # «זהות», the business itself (brand.v1), and «ישויות», everyone it works with (entities.v1).
   digital-assets:   { enabled: true }
   entities:         { enabled: true }
+  # 2026-12-29 (owner, DGO-4702): «סקיי סיטי», the DGO's own world, comes with every DGO; the street they share is one DGO's to hold.
+  skycity:          { enabled: true }
+  skycity-net:      { enabled: false }  # the network's server: only where whoever runs the network put it
 
   # ── gallery — installable apps that ship DISABLED (the app-store surface).
   #    Declared and present in the catalog; `dgo apps enable ollama` turns one on.

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: ask — ask the runner beside the screen to run apps or checks, and do not wait for it; exit 3 when a question was not left (no runner, or too many wait):  ./dgo qa ask <app>|<check> …
+# The engine is apps/qa/qa.py (DGO-4197).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+# npath: this path is handed to a NATIVE python3, so a Windows host needs its own form of it (G10)
+exec python3 "$(npath "${SCRIPT_DIR}/../qa.py")" ask "$@"

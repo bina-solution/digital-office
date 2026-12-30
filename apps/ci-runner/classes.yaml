@@ -7,6 +7,14 @@
 #   light  a job that brings no stack up — `go test`, the static gates in the checkout: ADMISSION_MIN_AVAIL_MIB,
 #          rounded up to whole GB (1536 → 2). Held at the stack figure, a go-test waited 13+ minutes on 2026-11-01
 #          while the office kept ~5.8 GB available, and every job queued behind it.
+#   short  ONE JOB of a workflow, `<workflow>/<job>`: seconds of git and API calls, no build and no test. It needs what
+#          light needs and does NOT wait for the office's heavy-job slot. On the Dell, 2026-12-27…29, such jobs (a
+#          median of 12 s to 1.1 min) stood some 5 h in that line, the machine's only runner held all the while
+#          (DGO-4545). A job that gains a build or a test step leaves this list.
 default: stack
 go-test: light
 gates-hosted: light
+gates-hosted/decide: short
+gates-hosted/re-ask: short
+gates-hosted/green: short
+android-app/phone: short

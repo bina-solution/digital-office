@@ -274,6 +274,11 @@ def say(verb: str, d: dict, extra: str = "") -> list[str]:
         lines.append("מותר: " + (", ".join(given) or "כלום"))
         if missing:
             lines.append("לא אושר בטלפון: " + ", ".join(missing) + " — מאשרים במסך «הטלפון» שבמכשיר")
+        box = d.get("containers")                       # an app from before phone.38 does not say it
+        if isinstance(box, dict):
+            engine = {"hardware": "בחומרה, מהיר", "emulated": "בהדמיה, איטי", "none": "אין מנוע"}.get(box.get("engine"), "לא ידוע")
+            lines.append(f"מכולות על הטלפון: {engine} · " + ("המכונה מותקנת" if box.get("installed") else "המכונה לא מותקנת")
+                         + f" · {box.get('free_gb')} GB פנויים" + (f" · {box.get('why')}" if box.get("why") else ""))
         return lines
     if verb == "sms.send":
         return [f"נשלח אל {d.get('to')}" + (f" ({d.get('parts')} חלקים)" if (d.get("parts") or 1) > 1 else "")]

@@ -77,7 +77,7 @@
   },
   "data": {
     "volumes": [],
-    "paths": ["data/console/links"],
+    "paths": ["data/console/links", "data/console/home"],
     "moved_from": {"data/console/links": "console_links"},
     "on_uninstall": "keep"
   },
@@ -100,6 +100,8 @@
     "/api/shade-notes",
     "/api/brand-names",
     "/api/members",
+    "/api/home",
+    "/api/setup",
     "/healthz",
     "/a"
   ]

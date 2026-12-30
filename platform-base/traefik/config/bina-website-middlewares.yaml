@@ -2,10 +2,12 @@
 # (copied so the personal site can be served by the staging Traefik). Added 2026-09-17.
 http:
   middlewares:
+    # Every public site's ceiling for one client address (DGO-4467). Measured on vps1 2026-12-30: a visitor's page asks
+    # up to 43 files in its first second, and several visitors can share one address; a flood goes on past the burst.
     ratelimit-default:
       rateLimit:
         average: 100
-        burst: 50
+        burst: 300
     security-headers:
       headers:
         customFrameOptionsValue: "SAMEORIGIN"

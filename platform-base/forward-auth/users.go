@@ -33,6 +33,8 @@ type user struct {
 	unusable bool
 	// legacy records that `hash` is authentik's family, so the window can watch the count fall.
 	legacy bool
+	// as is the account a guest acts as (guest.go, DGO-4591); nil for everybody the users file names.
+	as *user
 }
 
 // GroupHeader renders Groups the way the estate parses it. `|` is not a guess: console/app.py:83
@@ -100,7 +102,12 @@ func (s *userStore) namesAdmin() bool {
 // office (measured 2026-11-10: the Mac's and vps1's files name nobody, every line `-`). A line with any group is
 // what that group says — an invited person's `people`, an imported `incoming-docs-admin` — never an admin by this
 // rule. The file is never rewritten here: naming the admins in it ends the fallback (the agent's line does not).
+//
+// A guest (guest.go) is told to the gates and the apps as the account they act as.
 func (s *userStore) effective(u *user) *user {
+	if u.as != nil {
+		return s.effective(u.as)
+	}
 	if u.admin() || len(u.Groups) > 0 || s.namesAdmin() {
 		return u
 	}
@@ -111,6 +118,9 @@ func (s *userStore) effective(u *user) *user {
 
 type userStore struct {
 	byName map[string]*user
+	// guests are signed in by a link for some hours (guest.go): found by a session, and never among the office's people —
+	// whoever lists, counts or edits byName does not meet them.
+	guests map[string]*user
 	// burn is a real hash of a password nobody knows, verified against when the NAME is unknown.
 	// WHY: without it, "no such user" returns in microseconds and "wrong password" takes 210k
 	// iterations — a free username oracle for an unauthenticated caller, one request at a time.
@@ -118,6 +128,15 @@ type userStore struct {
 	// legacy is how many loaded entries are still written in authentik's family. Reported at boot;
 	// never used to decide anything (see the family comment above).
 	legacy int
+}
+
+// person is whom a session names: one of the users file, or a guest whose hour has not come.
+func (s *userStore) person(name string) (*user, bool) {
+	if u, ok := s.byName[name]; ok {
+		return u, true
+	}
+	u, ok := s.guests[name]
+	return u, ok
 }
 
 // loadUsers reads the users file. Format, one user per line, `#` comments and blank lines ignored:

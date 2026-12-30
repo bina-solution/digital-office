@@ -148,6 +148,10 @@ def _entry(office: str, doc: dict, hidden: set, address: str) -> dict | None:
             "module": app.get("module") or {"kind": "embedded"},
             "health": app.get("health") or "/healthz",
         }
+        # the peer's own English of it, beside the English name: without it the compiler gives an English DGO the Hebrew
+        # twice (the store's card of a linked app on EXW, 2026-12-29, DGO-3868)
+        if isinstance(app.get("desc_en"), str) and app["desc_en"]:
+            row["desc_en"] = app["desc_en"][:512]
         if (app.get("api") or {}).get("port"):
             row["agent_api_port"] = app["api"]["port"]
         if app.get("host"):

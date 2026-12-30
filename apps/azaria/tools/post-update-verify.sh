@@ -107,7 +107,9 @@ if [ -z "${ip}" ]; then
   exit 0
 fi
 docker rm -f bina-voice-verify >/dev/null 2>&1 || true
-docker run -d --name bina-voice-verify --network "${OFFICE_NET}" \
+# in azaria's own network: the harness takes the identity header from the edge and from its own container, and from no
+# other one of the shared network (customize.sh, DGO-4354)
+docker run -d --name bina-voice-verify --network "container:${CONTAINER}" \
   -e BASE_URL="http://bina.localhost:3080" -e ORIGIN=console \
   -e HOST_MAP="bina.localhost ${ip}" -e MOBILE=1 -e MODE=short -e SHORT_MS=8000 \
   -e WAIT_AFTER_STOP_MS=120000 -e NODE_PATH=/tmp/node_modules \

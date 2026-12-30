@@ -110,26 +110,34 @@ test('a grant with no value in it is not kept: the next read asks again', async 
   vault.forget('deepseek-key')
 })
 
-test('a kept lease that is read is renewed in the background, before a request needs it', async () => {
+// the clock is the test's own: a lease of 0.2 s ran out between two lines of it on a machine at a load of 100 (DGO-3360)
+function clock(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  return async (ms) => { t.mock.timers.tick(ms); for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done)) }
+}
+
+test('a kept lease that is read is renewed in the background, before a request needs it', async (t) => {
+  const pass = clock(t)
   const { vault, calls } = source((_, n) => ({ ok: true, env: { DEEPSEEK_API_KEY: `sk-${n}` } }), { cacheSeconds: 0.2 })
   assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1')
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  await pass(20)
   assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1', 'read inside its life')
-  await new Promise((resolve) => setTimeout(resolve, 130))  // past half its life: the renewal ran
+  await pass(130)                                           // past half its life: the renewal ran
   assert.deepEqual(calls, ['deepseek-key', 'deepseek-key'])
   assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-2', 'served from the renewal, not asked again')
   vault.forget('deepseek-key')
 })
 
-test('a lease nobody reads is not renewed: at rest the vault is not asked (DGO-3549)', async () => {
+test('a lease nobody reads is not renewed: at rest the vault is not asked (DGO-3549)', async (t) => {
+  const pass = clock(t)
   // 2026-12-17: three keys renewed every 150 s, read or not, were 72 of the HP's 84 vault reads an hour at rest
   const { vault, calls } = source((_, n) => ({ ok: true, env: { DEEPSEEK_API_KEY: `sk-${n}` } }), { cacheSeconds: 0.2 })
   assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1')
-  await new Promise((resolve) => setTimeout(resolve, 120))  // past half its life, nobody read it (80 ms to its end)
+  await pass(120)                                           // past half its life, nobody read it (80 ms to its end)
   assert.deepEqual(calls, ['deepseek-key'], 'its renewal did not ask')
   assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1', 'read inside its life: served as kept…')
   assert.deepEqual(calls, ['deepseek-key', 'deepseek-key'], '…and renewed in the background at once')
-  await new Promise((resolve) => setTimeout(resolve, 300))  // past the renewed lease's life, nobody reading
+  await pass(300)                                           // past the renewed lease's life, nobody reading
   assert.equal(calls.length, 2, 'nothing asked at rest')
   assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-3', 'a read after its life asks, as the first did')
   vault.forget('deepseek-key')

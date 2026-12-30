@@ -172,6 +172,27 @@ class ReadTests(unittest.TestCase):
         r = FakeRedis({server.REQUESTS: {"%s:5763" % CHAT: json.dumps(odd)}})
         self.assertEqual(len(server.desk_open(r)), 1, "one odd record never empties the panel (the second reader)")
 
+    def test_a_row_says_who_works_on_it_now_and_the_rest_wait(self):
+        """msg 6302, DGO-3837: 188 rows read «בעבודה» and three were in anybody's hands."""
+        import time
+        t = time.time()
+        rec = lambda n, **k: json.dumps(dict({"chat_id": CHAT, "message_id": n, "state": "working", "at": "2026-12-2%dT00:00:00Z" % n}, **k))
+        key = lambda n: "%s:%s" % (CHAT, n)
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t - 60))
+        r = FakeRedis({server.REQUESTS: {key(1): rec(1), key(2): rec(2), key(3): rec(3),
+                                         key(4): rec(4, blocked={"needs": "סיסמה", "proof": "x", "at": stamp}),
+                                         key(5): rec(5, state="done", at=stamp, history=[{"state": "done", "at": stamp}]),
+                                         key(6): rec(6, state="done", history=[{"state": "done", "at": "2026-01-01T00:00:00Z"}])},
+                       "dgo:desk:lanes": {"lane-1": json.dumps({"key": key(1), "at": t - 600}), "lane-2": json.dumps({"key": ""})},
+                       "dgo:desk:lanes:rest": {key(2): json.dumps({"hold": True, "until": t + 60, "last": t - 60}),
+                                               key(3): json.dumps({"hold": True, "until": t - 60, "last": t - 900})}})
+        out = {d["msg"]: d for d in server.desk_open(r)}
+        self.assertEqual([out[n]["now"] for n in (1, 2, 3, 4)], [True, False, False, False])
+        self.assertEqual([out[n]["handed"] for n in (1, 2, 3, 4)], [False, True, False, False], "handed is not yet worked on")
+        self.assertEqual(out[1]["since"], int(t - 600))
+        self.assertEqual([out[n]["his"] for n in (1, 4)], [False, True])
+        self.assertEqual(server.desk_day(r), {"came": 1, "done": 1}, "only what ended in the last 24 hours")
+
     def test_status_grades_the_relays_own_state(self):
         import time
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -434,17 +455,17 @@ class UpdatesTests(unittest.TestCase):
     def setUp(self):
         fresh()
 
-    def test_an_office_starts_with_them_on_every_kind_but_edits_one_message_in_five_minutes(self):
+    def test_an_office_starts_with_one_message_an_hour_on_what_moved(self):      # the owner, msg 9222 (DGO-4636)
         u = server.load_settings()["updates"]
-        self.assertEqual((u["on"], u["window"], u["photos"]), (True, 5, True))
-        self.assertEqual(u["kinds"], {"created": True, "status": True, "comment": True, "files": True, "edits": False})
+        self.assertEqual((u["on"], u["window"], u["photos"]), (True, 60, False))
+        self.assertEqual(u["kinds"], {"created": False, "status": True, "comment": False, "files": False, "edits": False})
 
     def test_a_kind_switched_alone_keeps_the_others_and_the_window_comes_as_the_cli_types_it(self):
-        server.save_settings({"updates": {"window": "10", "kinds": {"comment": False}}})
+        server.save_settings({"updates": {"window": "10", "kinds": {"comment": True}}})
         server.save_settings({"updates": {"kinds": {"edits": True}}})
         u = server.load_settings()["updates"]
         self.assertEqual(u["window"], 10)
-        self.assertEqual(u["kinds"], {"created": True, "status": True, "comment": False, "files": True, "edits": True})
+        self.assertEqual(u["kinds"], {"created": False, "status": True, "comment": True, "files": False, "edits": True})
 
     def test_a_wrong_window_or_kind_is_refused_in_hebrew_and_nothing_is_saved(self):
         for bad in ({"updates": {"window": 0}}, {"updates": {"window": 61}}, {"updates": {"window": True}},
@@ -458,9 +479,9 @@ class UpdatesTests(unittest.TestCase):
     def test_a_file_that_names_some_kinds_keeps_the_rest_at_their_defaults(self):
         os.makedirs(os.path.dirname(server.SETTINGS), exist_ok=True)
         with open(server.SETTINGS, "w", encoding="utf-8") as fh:
-            json.dump({"updates": {"kinds": {"files": False}}}, fh)
+            json.dump({"updates": {"kinds": {"files": True}}}, fh)
         u = server.load_settings()["updates"]
-        self.assertEqual((u["kinds"]["files"], u["kinds"]["created"], u["kinds"]["edits"]), (False, True, False))
+        self.assertEqual((u["kinds"]["files"], u["kinds"]["created"], u["kinds"]["edits"]), (True, False, False))
 
     def test_the_status_carries_what_the_poster_last_did(self):
         doc = {"next": None, "last": {"result": "נשלח", "lines": 3}, "examples": {}, "zone": "UTC"}
@@ -511,6 +532,80 @@ class ModelChoicesTests(unittest.TestCase):
             def cmds(self, *c):
                 raise OSError("redis down")
         self.assertEqual(server.models_state(Down()), [])
+
+
+class WritePeersTests(unittest.TestCase):
+    """A write of a container the office does not know is said in the log (DGO-4354); a read is not asked about."""
+
+    def gate(self, table):
+        import socket
+        self.now, self.asked = 0.0, 0
+
+        def lookup(name):
+            self.asked += 1
+            if name not in table:
+                raise socket.gaierror(socket.EAI_NONAME, "gone")
+            return table[name]
+        return server.peers.Gate(["traefik-x", "azaria"], lookup=lookup, clock=lambda: self.now)
+
+    def test_the_offices_own_pass_and_a_stranger_does_not(self):
+        g = self.gate({"traefik-x": {"10.0.0.2"}, "azaria": {"10.0.0.3"}})
+        for ip in ("127.0.0.1", "::1", "10.0.0.2", "::ffff:10.0.0.3"):
+            self.assertTrue(g.allowed(ip), ip)
+        self.assertFalse(g.allowed("10.0.0.9"))
+
+    def test_a_recreated_edge_is_known_again_and_a_flood_asks_dns_once(self):
+        table = {"traefik-x": {"10.0.0.2"}}
+        g = self.gate(table)
+        self.assertFalse(g.allowed("10.0.0.7"))
+        asked = self.asked
+        for _ in range(50):
+            g.allowed("10.0.0.7")
+        self.assertEqual(self.asked, asked)
+        table["traefik-x"] = {"10.0.0.7"}
+        self.now = 4.0
+        self.assertTrue(g.allowed("10.0.0.7"))
+        self.now = 20.0
+        self.assertFalse(g.allowed("10.0.0.2"))
+
+    def test_over_http_a_strangers_write_is_refused_and_logged_and_a_read_is_silent(self):
+        import io
+        import threading
+        import urllib.error
+        import urllib.request
+        web = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % web.server_address[1]
+        seen, real = [], server.peers.GATE
+
+        class Nobody:
+            def allowed(self, address):
+                seen.append(address)
+                return False
+        server.peers.GATE, err, sys.stderr = Nobody(), sys.stderr, io.StringIO()
+        try:
+            def post(path, doc):
+                req = urllib.request.Request(base + path, json.dumps(doc).encode(), {"content-type": "application/json"})
+                try:
+                    return urllib.request.urlopen(req, timeout=10).status
+                except urllib.error.HTTPError as e:
+                    return e.code
+            before = urllib.request.urlopen(base + "/api/settings", timeout=10).read()
+            self.assertEqual(post("/settings", {}), 200)
+            self.assertEqual(seen, [])
+            self.assertEqual(post("/api/settings", {"azaria": {"model": "opus"}}), 403)
+            self.assertEqual(post("/settings", {"change": {"azaria": {"model": "opus"}}}), 403)
+            for path in ("/api/bot-token", "/api/test", "/api/apply", "/api/look"):
+                self.assertEqual(post(path, {}), 403, path)
+            self.assertEqual(urllib.request.urlopen(base + "/api/settings", timeout=10).read(), before)
+            said = sys.stderr.getvalue()
+        finally:
+            sys.stderr, server.peers.GATE = err, real
+            web.shutdown()
+            web.server_close()
+        self.assertEqual(len(seen), 6)
+        self.assertIn("write-peer unknown 127.0.0.1 /api/settings", said)
+        self.assertIn("write-peer unknown 127.0.0.1 /settings", said)
 
 
 if __name__ == "__main__":

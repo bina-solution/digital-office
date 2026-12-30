@@ -208,3 +208,59 @@ func TestAnAppAnsweredInProcessRedirectsInsideItsMount(t *testing.T) {
 		}
 	}
 }
+
+// The API of a linked office's app-management is reached through /a/<alias>.<office>/ (DGO-4811) — and nothing else of
+// a linked office is: no page of it, which would run on this console's origin, and no other app's API.
+func TestOnlyTheApiOfALinkedOfficesControlPlaneIsReached(t *testing.T) {
+	var asked, got []string
+	static, vars := shell(t)
+	s, proxied := counted(t, Config{Static: static, Lookup: env(vars), Linked: func(id string) http.Handler {
+		asked = append(asked, id)
+		if id != "app-management.dell" {
+			return nil
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = append(got, r.Method+" "+r.URL.Path)
+			_, _ = io.WriteString(w, "<script>")
+		})
+	}})
+	call := func(method, path string) {
+		r := httptest.NewRequest(method, path, strings.NewReader(`{}`))
+		r.Host = "console.localhost:8080"
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", "http://console.localhost:8080")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		s.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	call("GET", "/a/app-management.dell/api/apps")
+	call("POST", "/a/app-management.dell/api/apps/notes/enable")
+	if len(got) != 2 || got[0] != "GET /api/apps" || got[1] != "POST /api/apps/notes/enable" || *proxied != 0 {
+		t.Fatalf("the API: reached %q, %d went to the container", got, *proxied)
+	}
+	foreign := httptest.NewRequest("POST", "/a/app-management.dell/api/apps/notes/enable", strings.NewReader(`{}`))
+	foreign.Host = "console.localhost:8080"
+	foreign.Header.Set("Content-Type", "application/json")
+	foreign.Header.Set("Origin", "http://app-management.dell.console.localhost:8080") // a linked office's own page
+	foreign.Header.Set("Sec-Fetch-Site", "same-site")
+	if w := httptest.NewRecorder(); func() bool { s.ServeHTTP(w, foreign); return w.Code != http.StatusForbidden }() || len(got) != 2 {
+		t.Fatalf("a linked office's page asked through the door: reached %q", got)
+	}
+	r := httptest.NewRequest("GET", "/a/app-management.dell/api/apps", nil)
+	r.Host = "console.localhost:8080"
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("another office's answer could be a page of this console: %v", w.Header())
+	}
+	asked, got = nil, got[:2]
+	for _, p := range []string{"/a/app-management.dell/", "/a/app-management.dell/static/app.js", "/a/drive.dell/api/files", "/a/app-management.dell/api/%2e%2e/static/app.js", "/a/app-management.dell/api%2f..%2fx"} {
+		call("GET", p)
+	}
+	if len(got) != 2 {
+		t.Fatalf("reached beyond the API: %q", got[2:])
+	}
+	call("GET", "/a/app-management.gone/api/apps") // an office that is not linked: the container's, as ever
+	if len(got) != 2 || len(asked) == 0 {
+		t.Fatalf("an office that is not linked: reached %q, asked %q", got, asked)
+	}
+}

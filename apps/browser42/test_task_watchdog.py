@@ -147,7 +147,7 @@ class TaskWatchdogTests(unittest.TestCase):
                 self.assertEqual(MODULE.sweep(current=current), ["slow"])
         self.assertEqual([step[0] for step in order], ["notice", "broker"])
         _, slug, body, link, url, since, title, title_en, body_en = order[0]
-        self.assertEqual((slug, url, since), ("slow", "http://notifications.test:8977", current))
+        self.assertEqual((slug, url, since), ("task-stalled", "http://notifications.test:8977", current))   # one row for every stall (DGO-4636)
         self.assertEqual(title_en, "The office browser — a task stopped: slow")
         # a stall is no person's step: its title says the task stopped, never «נדרש אדם» (12-14, three under load)
         self.assertEqual(title, "דפדפן הלשכה — משימה נעצרה: slow")

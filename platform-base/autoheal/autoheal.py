@@ -125,6 +125,8 @@ RESTART_TIMEOUT = int(os.environ.get("AUTOHEAL_RESTART_TIMEOUT", "30"))   # SIGT
 # during start_period Docker reports `starting`, not `unhealthy`, but the cooldown means we do not
 # depend on that subtlety being true for every image.
 COOLDOWN = float(os.environ.get("AUTOHEAL_COOLDOWN", "900"))
+# How long a container may say `booting:` in its own healthcheck and be left alone (decide()).
+BOOT_MAX = float(os.environ.get("AUTOHEAL_BOOT_MAX", "3600"))
 MAX_RESTARTS = int(os.environ.get("AUTOHEAL_MAX_RESTARTS", "3"))
 WINDOW = float(os.environ.get("AUTOHEAL_WINDOW", "21600"))               # 6h
 # How long a container this service may NOT restart is held `unhealthy` before it is reported.
@@ -242,10 +244,11 @@ def notify(level, title, body, name, event_id, state=None, en=None):
     human actually sees — so it is written for that human: Hebrew, the container's name the only
     token in it. The stdout lines stay English; they are the operator's record.
 
-    `source_id` carries a per-event suffix ON PURPOSE. The notifications API dedupes on
-    UNIQUE(source, source_id) and an existing row only re-surfaces as unread if `meta.count` grows —
-    so a constant source_id would make the SECOND restart of a container silently invisible, which
-    is precisely the "silent restart loop" this is here to prevent.
+    `event_id` names the row. A restart that WORKED has one row for each container («restart», «revive»):
+    the board brings a row posted again back unread with its new time, and its text says which of the
+    allowed restarts this one was, so a loop is still seen. A row for every restart buried the board
+    (the HP, 2026-12-28: 153 of its last 500 rows were these; DGO-4636). What needs a person (a restart
+    that failed or does not help) and an episode with its own end (unhealthy…healthy) keep an id of their own.
     """
     payload = {
         "source": "autoheal",
@@ -287,7 +290,7 @@ def notify(level, title, body, name, event_id, state=None, en=None):
 #   "refuse"   — eligible by label but on the hard refusal list (a configuration error, reported)
 #   "breaker"  — would restart, but this container has exhausted its budget; escalate instead
 def decide(*, service, health, streak, last_restart_at, restarts_in_window, now,
-           required_streak=None, cooldown=None, max_restarts=None):
+           required_streak=None, cooldown=None, max_restarts=None, booting=False):
     required_streak = STREAK if required_streak is None else required_streak
     cooldown = COOLDOWN if cooldown is None else cooldown
     max_restarts = MAX_RESTARTS if max_restarts is None else max_restarts
@@ -311,6 +314,16 @@ def decide(*, service, health, streak, last_restart_at, restarts_in_window, now,
 
     if streak < required_streak:
         return "skip", f"unhealthy but only {streak}/{required_streak} consecutive observations"
+
+    # A FIRST BOOT IS NOT A FAULT. An app whose own check says it is still building its database (`booting: …`) is
+    # left to finish: a restart cuts the step it is on, which begins again. Measured 2026-12-29 on a clean install at
+    # load 70: Plane's 164 migrations outlasted a 25-minute start_period and it was restarted at the 108th; one step
+    # alone took 11 minutes. Bounded: a build that has not ended after BOOT_MAX is restarted once, and the next
+    # time it is a person's (the window's count alone would never reach the breaker at that pace).
+    if booting and streak * INTERVAL < BOOT_MAX:
+        return "skip", "still building its database, by its own word"
+    if booting and restarts_in_window:
+        return "breaker", f"still building its database {int(BOOT_MAX / 60)} minutes after a restart"
 
     if last_restart_at and (now - last_restart_at) < cooldown:
         return "skip", (f"cooling down — restarted {int(now - last_restart_at)}s ago, "
@@ -469,7 +482,7 @@ def revive_cycle(project, st):
                    f"הוא נפל ({why}) ודוקר לא הקים אותו שוב; הוא היה למטה {down} דקות. "
                    f"הלשכה הפעילה אותו (הפעלה {len(starts) + 1} מתוך {REVIVE_MAX} המותרות ב-"
                    f"{int(WINDOW / 3600)} שעות).",
-                   name, f"revive:{int(now)}",
+                   name, "revive",
                    en=(f"{name} fell and was started again",
                        f"It fell ({why_en}) and Docker did not bring it back up; it was down for {down} minutes. "
                        f"The office started it (start {len(starts) + 1} of the {REVIVE_MAX} allowed in "
@@ -968,6 +981,13 @@ def last_probe(data):
     return out[0] if out else "(no probe output)"
 
 
+def says_booting(data):
+    """Whether one of its last three probes said `booting:`. Not only the last: on the loaded machine this is for, a probe
+    that ran out of its time leaves Docker's words in place of the container's."""
+    probe = (((data or {}).get("State") or {}).get("Health") or {}).get("Log") or []
+    return any((x.get("Output") or "").strip().startswith("booting:") for x in probe[-3:])
+
+
 def _heartbeat(watching, refused=""):
     """Written only after a cycle COMPLETED — a heartbeat written at the top of the loop would keep
     ticking while the body was stuck, which is exactly the mistake worker-liveness.sh made when it
@@ -1127,7 +1147,10 @@ def main():
                 service=service, health=health, streak=streaks.get(name, 0),
                 last_restart_at=hist[-1] if hist else None,
                 restarts_in_window=len(hist), now=now,
+                booting=says_booting(data),
             )
+            if action == "skip" and health == "unhealthy" and streaks[name] == STREAK and says_booting(data):
+                log(f"LEFT ALONE {name}: {reason}; restarted if it has not ended in {int(BOOT_MAX / 60)} minutes")
 
             # `refused` keys are namespaced by container AND by the state that produced them, so a
             # config error is reported once rather than every 30s, while a container that trips the
@@ -1186,7 +1209,7 @@ def main():
                        f"הפלט האחרון של בדיקת התקינות:\n{detail}\n\n"
                        f"הפעלה מחדש {len(history[name])} מתוך {MAX_RESTARTS} המותרות "
                        f"ב-{int(WINDOW / 3600)} שעות.",
-                       name, f"restart:{int(now)}",
+                       name, "restart",
                        en=(f"{name} was restarted automatically",
                            f"It was unhealthy for {held} seconds in a row.\n\n"
                            f"The last output of its health check:\n{detail}\n\n"
@@ -1313,6 +1336,17 @@ def selftest():
     a9, _ = decide(service="project-pln", health="starting", streak=0, last_restart_at=now - 1200,
                    restarts_in_window=1, now=now)
     check("project-pln (still booting, 20 min after a restart) -> SKIP", a9, "skip")
+
+    print("\n=== a first boot longer than its start_period (project-pln, a clean install, 2026-12-29) ===")
+    boot = dict(service="project-pln", health="unhealthy", last_restart_at=None, restarts_in_window=0, now=now)
+    past = int(BOOT_MAX / INTERVAL) + 1
+    check("project-pln (building its database, by its own word) -> SKIP", decide(streak=3, booting=True, **boot)[0], "skip")
+    check("the same after BOOT_MAX -> RESTART", decide(streak=past, booting=True, **boot)[0], "restart")
+    check("and again after that restart -> BREAKER", decide(
+        streak=past, booting=True, **{**boot, "last_restart_at": now - 9000, "restarts_in_window": 1})[0], "breaker")
+    said = lambda *outs: says_booting({"State": {"Health": {"Log": [{"Output": o} for o in outs]}}})
+    check("a probe out of its time after one that said booting -> booting", said("booting: x\n", "Health check exceeded timeout"), True)
+    check("probes that say nothing -> not booting", (said("", "", ""), said("booting: x", "", "", ""), says_booting(None)), (False, False, False))
 
     print("\n=== the circuit breaker (what bounds a sensor that is simply wrong) ===")
     a5, _ = decide(service="n8n-worker-1", health="unhealthy", streak=9,

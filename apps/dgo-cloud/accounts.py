@@ -341,7 +341,7 @@ def send_mail(to, subject, lead, link="", cta="", foot=""):
     host = os.environ.get("DGOCLOUD_SMTP_HOST", "mailserver")
     if not host or host == "off":
         return False
-    sender = os.environ.get("DGOCLOUD_MAIL_FROM", "person23@example.com")
+    sender = os.environ.get("DGOCLOUD_MAIL_FROM", "person83@example.com")
     plain = f"{lead}\n\n" + (f"{cta}: {link}\n\n" if link else "") + (f"{foot}\n\n" if foot else "") + \
         "בינה נט — מבית הלשכה הדיגיטלית"
     html = (f'<div dir="rtl" style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6">'

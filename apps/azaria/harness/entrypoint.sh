@@ -118,7 +118,7 @@ git config --global user.email "${GIT_AUTHOR_EMAIL:-azaria@bina.local}" 2>/dev/n
 # …and the same identity in the environment, which outranks a command's own `-c user.name=…`: while
 # this file set one, the commits made on hp-dgo's own line (not from the shared one) carry Azaria under
 # seven more — «Bina Azaria (hp-laptop)» 11, azaria <azaria@solutions> 10, Azaria
-# <person15@example.com> 8, Azaria <person16@example.com> 4, azaria <azaria@office> 3, … — most
+# <person75@example.com> 8, Azaria <person76@example.com> 4, azaria <azaria@office> 3, … — most
 # first seen 2026-12-06/07 (DGO-3095, the analysis §6.5). dsh hands these to every tool process: its
 # scrub drops only /KEY|PASSWORD|SECRET|TOKEN/ and DSH_* names (dsh-subprocess). `--author` still wins,
 # and an office that names its committer apart keeps it.
@@ -202,6 +202,8 @@ rm -f "${PROFILE_DIR}/package.json.lock" "${PROFILE_DIR}"/package.json.lock.take
 # If it dies, what it also watched for goes on by itself (adapter/released.mjs: the port goes back to bina-ds when an
 # update is rolled back to a version without this app — which is when an adapter that cannot start is likeliest).
 node /opt/bina/adapter/released.mjs --once || true
+# a conversation deleted while the harness held it open: its files go now, before the harness is up (DGO-4614)
+node /opt/bina/adapter/forget.mjs --once || true
 ( node /opt/bina/adapter/server.mjs || true; exec node /opt/bina/adapter/released.mjs ) &
 
 # The stray-patch notice (above), delivered once the harness is coming up; same upsert row every
@@ -266,6 +268,10 @@ fi
 # directory the harness discovers, so each is composed in as its own overlay, in name order.
 # `--patch` is the launcher's option, so it goes before the app's own flags.
 for p in agent-presets/*/preset.patch.yml; do [ -f "$p" ] && set -- "$@" --patch "/opt/bina/harness/profile/$p"; done
+# The settings in force, for whoever asks what they are (adapter/settings-view.mjs, DGO-4613): the same words the harness is
+# started with. A minute after the start they are read once, and one that fits nothing goes to the office's notices.
+printf '%s\n' "$@" > /tmp/dsh-config-args
+( sleep 60; nice node /opt/bina/adapter/settings-view.mjs --tell || true ) &
 set -- "$@" --no-open --port "${DSH_PORT}"
 for h in ${DSH_TRUSTED_HOSTS:-}; do set -- "$@" --trusted-host "$h"; done
 "$@" &

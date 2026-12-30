@@ -1,0 +1,59 @@
+{
+  "id": "azaria-instant",
+  "title": { "he": "עזריה ברגע", "en": "Azaria Instant" },
+  "summary": {
+    "he": "משפט אחד, ועזריה כבר עושה: שיר, הודעה, תזכורת, ניווט. הכול מובן כאן במחשב, באלפיות שנייה, ברבע מהמחשב לכל היותר",
+    "en": "One sentence and Azaria is already doing it: a song, a message, a reminder, a way. All of it understood on this machine, in milliseconds, on a quarter of it at most"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "compose": "docker-compose.yml",
+  "capabilities": [
+    {
+      "name": "azaria-instant",
+      "type": "protocol",
+      "interface": "instant.v1",
+      "endpoint": "http://azaria-instant:8994",
+      "required_ops": ["ask", "know", "state"],
+      "optional_ops": ["model", "knowledge"]
+    }
+  ],
+  "ops": [
+    { "id": "ask", "method": "POST", "path": "/api/ask", "access": "read", "verb": "ask",
+      "summary": { "he": "משפט אחד → מה לעשות, שורה לכל דבר ברגע שהוא ידוע. לא עושה כלום בעצמו", "en": "one sentence → what to do, a line for each thing as it is known. It does nothing by itself" } },
+    { "id": "know", "method": "GET", "path": "/api/know", "access": "read", "verb": "know",
+      "summary": { "he": "הפסקאות הקרובות לשאלה מתוך האופרטיבים, אובסידיאן והקונטקסט", "en": "the passages nearest a question, from the operatives, Obsidian and the context" } },
+    { "id": "state", "method": "GET", "path": "/api/state", "access": "read", "verb": "state",
+      "summary": { "he": "מה הוא מחזיק, איזה מודל עוזר, וכמה מהר ענה", "en": "what it holds, which model helps, and how fast it answered" } },
+    { "id": "model", "method": "POST", "path": "/api/model", "access": "write", "verb": "model",
+      "summary": { "he": "איזה מודל עוזר על כרטיס המסך כשהקורא לא בטוח", "en": "which model helps on the graphics card when the reader is not sure" } }
+  ],
+  "parts": [
+    {
+      "id": "azaria-instant-engine",
+      "services": ["azaria-instant-engine"],
+      "title": { "he": "המודלים של «עזריה ברגע» על כרטיס המסך", "en": "Azaria Instant's models on the graphics card" },
+      "summary": {
+        "he": "בלי החלק הזה «עזריה ברגע» מבין עם הקורא שלו בלבד, ומה שהוא לא בטוח בו עובר לעזריה. לשכה חדשה מתחילה בלעדיו: המנוע הוא 1.9 ג״ב, והוא שווה רק למי שיש לו כרטיס מסך.",
+        "en": "Without it Azaria Instant understands with its reader alone, and what it is not sure of goes on to Azaria. A new DGO starts without it: the engine is 1.9 GB, and it is worth it only where there is a graphics card."
+      }
+    }
+  ],
+  "health": { "structural": "auto", "probe": { "http": "http://azaria-instant:8994/healthz", "interval": "30s" } },
+  "resources": { "cpus": "1.5", "memory": "2956M" },
+  "data": {
+    "volumes": [],
+    "paths": ["data/azaria-instant/state", "data/azaria-instant/compiled"],
+    "on_uninstall": "keep",
+    "note": "The model that was chosen and the files of the models that were; `compiled` is the card's own work and is made again. No sentence a person said is kept."
+  },
+  "contributes": {
+    "volumes": { "search": ["./apps/azaria-instant/search.json:/sources/azaria-instant.json:ro"] },
+    "env": { "search": { "SEARCH_TOKEN_AZARIA_INSTANT": "${AZARIA_INSTANT_TOKEN:-}" } }
+  },
+  "cli": { "alias": "azaria-instant", "fallback": "cli" },
+  "agent": { "context": "AGENT.md", "order": 42 }
+}

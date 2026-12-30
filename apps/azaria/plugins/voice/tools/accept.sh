@@ -52,7 +52,9 @@ else
     || { echo "accept: build failed — see /tmp/accept-build.log" >&2; tail -5 /tmp/accept-build.log >&2; exit 2; }
   docker rm -f "${HARNESS}" >/dev/null 2>&1 || true
   # DSH_PRINT_URL=1: the throwaway prints its launch token into its own log, read just below
+  # not «azaria» to whoever looks for it by compose's labels, which the image carries (DGO-4636)
   docker run -d --name "${HARNESS}" --network "${OFFICE_NET}" -e DSH_PRINT_URL=1 \
+    --label com.docker.compose.project=voice-accept --label com.docker.compose.service=voice-accept \
     -e DSH_HOME=/tmp/dsh-accept -e DSH_PROFILE=bina -e DSH_PORT=3080 \
     -e DSH_OFFICE_ROOT="${REPO}" -e DSH_TRUSTED_HOSTS="bina.localhost console.localhost" \
     -e DSH_PERMISSION_MODE=danger-full-access -e AGENT_TOKEN_FILE=/tmp/dsh-accept/api-token \

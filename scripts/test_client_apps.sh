@@ -158,4 +158,26 @@ check '[ ! -e "${O}/context/private/docs/acme/research" ] && [ ! -e "${O}/contex
   "no context/ left: every placed document removed, the public file and the office's own kept"
 check '[ ! -e "${O}/.git/info/client-apps.d/_context.files" ] && [ -z "$(git -C "${O}" status --porcelain)" ]' \
   "…the record is gone and the checkout is clean"
+# an office that committed its apps on its own branch and declares no repository any more (Exf, 2026-12-29): the block
+# left behind hid each new file of theirs; one git does not track stays named
+( cd "${O}" && g add -f apps/shelf && g commit -qm "shelf is this office's own" )
+echo "DGO_CLIENT_APPS_REPO=" > "${O}/.env"; echo "import new" > "${O}/apps/shelf/new.py"
+check '[ -z "$(git -C "${O}" status --porcelain -- apps/shelf)" ] && run status | grep -q "still hidden from git.*shelf"' "a new file of it is hidden, and status says whose"
+sed -i.bak 's#^DGO_CLIENT_APPS_REPO=$#DGO_CLIENT_APPS_REPO='"${P}"'#' "${O}/.env"; rm -f "${O}/.env.bak"
+check 'run status | grep -q "still hidden from git.*shelf"' "…with the repository still declared too"
+cp "${O}/.git/info/exclude" "${T}/ex"; cp "${O}/.git/info/client-apps" "${T}/rec"; : > "${T}/ran"; rm -rf "${O}/apps/notes2"
+run let-go > "${T}/l2" 2>&1
+check '[ "$(git -C "${O}" status --porcelain)" = "?? apps/shelf/new.py" ] && [ ! -e "${O}/apps/notes2" ] && [ ! -s "${T}/ran" ] && grep -q "no longer hidden from git: shelf" "${T}/l2"' \
+  "let-go with the repository declared: git sees the new file, an app removed by hand is not brought back, nothing runs"
+cp "${T}/ex" "${O}/.git/info/exclude"; cp "${T}/rec" "${O}/.git/info/client-apps"; echo "DGO_CLIENT_APPS_REPO=" > "${O}/.env"
+mkdir "${O}/.git/info/client-apps.lock"; run let-go > "${T}/l3" 2>&1; rc=$?; rmdir "${O}/.git/info/client-apps.lock"
+check '[ "${rc}" != 0 ] && grep -q "another pull is running" "${T}/l3" && cmp -s "${T}/ex" "${O}/.git/info/exclude"' "…never beside a pull"
+run pull --dry-run > "${T}/l0" 2>&1
+check 'grep -q "^/apps/shelf/$" "${O}/.git/info/exclude"' "a dry run changes nothing"
+run pull > "${T}/l1" 2>&1; rc=$?
+check '[ "${rc}" = 0 ] && [ "$(git -C "${O}" status --porcelain)" = "?? apps/shelf/new.py" ] && grep -q "no longer hidden from git: shelf" "${T}/l1"' \
+  "a pull with no repository lets go of it: git sees the new file, and nothing else shows"
+check 'grep -q "^/apps/shelf2/$" "${O}/.git/info/exclude" && [ "$(tr "\n" " " < "${O}/.git/info/client-apps")" = "notes2 shelf2 " ] && ! grep -q "^/apps/shelf/$" "${O}/.git/info/exclude" && [ -f "${O}/apps/shelf/app.json" ]' \
+  "an app git does not track stays named and recorded, and no file of either is touched"
+check '[ "$(run pull 2>&1)" = "client-apps: DGO_CLIENT_APPS_REPO is empty — nothing to pull" ]' "a second one has nothing to say"
 [ "${FAIL}" = 0 ] && echo "test_client_apps: OK" || { echo "test_client_apps: FAILED"; exit 1; }

@@ -63,7 +63,7 @@ def setup(serve: dict, reads: dict):
     app.HERD_FILE = Path(tempfile.mkdtemp(prefix="dgo-one-port-herd-")) / "none.yaml"   # no herd file: nothing withheld
     app.cv.home_office = lambda: {"id": "hp-laptop", "serve": serve}
     import identity as idmod
-    idmod.public = lambda: {"office": "hp-laptop"}
+    idmod.public = lambda *a, **k: {"office": "hp-laptop", "mark": idmod.mark_for("hp-laptop")}
     state = Path(os.environ["DGO_STATE_DIR"])
     (state / app.cv.HOME_FILE).write_text(json.dumps({"id": "hp-laptop", "serve": serve, "tunnel": {"slot": 3}}),
                                           encoding="utf-8")

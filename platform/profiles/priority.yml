@@ -11,13 +11,21 @@
 # A service not named here is `user`. A name is the compose SERVICE (`docker ps --format
 # '{{.Label "com.docker.compose.service"}}'`), the same key the CPU plan uses. This file is the LAST word on a weight:
 # what it says replaces a service's own `cpu_shares`, so a service whose weight matters has to be named here.
-weights: {recording: 16384, answer: 8192, core: 4096, user: 2048, progress: 2048, background: 128}
+weights: {first: 65536, recording: 32768, answer: 16384, page: 8192, core: 4096, user: 2048, progress: 2048, checks: 1024, background: 128}
 default: user
+# The engine's image builder, all its builds together. It is no service, so nothing named it, and it kept the engine's
+# 1024 beside a hundred containers at 2048 to 16384: on the HP, 2026-12-29 at load ~85, a compile got 0.14 of 6.8 cores
+# and held the one heavy-job slot for over four hours, every finished update behind it (DGO-4772). One build runs at a
+# time and the whole DGO waits for it, so it goes with the page a person looks at, still behind the answer.
+builder: page
 # Beside one of these, the service goes to the back. A transcript can wait; a recording cannot be made again
 # (apps/hear/docker-compose.yml, examplef 2026-10-26: two transcriptions ran under a whole 48-minute call).
 yields_to:
   hear: [meet-jibri]
 tiers:
+  # the first words of a reply (DGO-2907): one process that works about a second a message and sleeps the rest, so it takes
+  # nothing from a recording. The HP, 2026-12-29, load 100: its first word in 1.6 s here, none in 6 s inside `claude-code`.
+  first: [claude-code-first]
   # a meeting while it is recorded and carried (MEET-48). Until 2026-12-22 these two were not named, so every `up` put
   # them back to `user`: the recorder ran at 2048 on vps1 and on examplef, not at the 16384 apps/meet declares (the
   # bridge that carries the call declares 8192 there; here it goes with the recorder).
@@ -27,7 +35,17 @@ tiers:
   # as any app beside 24 core services at twice its weight: 0.35 of a core for its 11 sessions and all their commands on
   # the HP at load 60, and a «היי» took 240 s — 25 of them the model's. Both are capped (2 cores and 1), so the core keeps
   # the rest; inside, a session's commands go at nice 10, behind its words (apps/claude-code/adapter/low.sh).
-  answer: [azaria, claude-code]
+  # Twice what it was since 2026-12-29 (`recording` too, so it stays ahead): at load 97 with 98 containers, 8192 gave
+  # `claude-code` 0.43 of a core for 14 sessions and 16384 gave it 0.83, the console answering no later.
+  # `azaria-group-relay` too since 2026-12-29: every message of the group passes it first and last, and among the lanes
+  # (2048, an eighth of `claude-code`) it waited behind the very sessions it was opening. One core at most, a quarter used.
+  # `azaria-instant` and its engine too (DGO-3360): what a sentence asks for, while the person still looks at
+  # the bar. They declare 4096 and were named nowhere, so every `up` put them back to 2048.
+  answer: [azaria, claude-code, azaria-group-relay, azaria-instant, azaria-instant-engine]
+  # the page a person is looking at (DGO-3042, DGO-4653). The DGO's own browser sleeps while nobody looks, and is capped at
+  # two cores. The HP, 2026-12-29, load ~75: the same piece of its work took 28.7 and 24.5 s at 2048, 8.4 and 10.2 s here.
+  # Its compose file declares this weight too, and until it was named here every `up` put it back to `user`.
+  page: [dgo-browser]
   # the person at the other end. Everything unnamed is here already; `hear` is named because it was `background` until
   # 2026-12-22 (the owner's msg 7127, DGO-3975): on the Dell, at load 17, a 12-second voice note took 353 seconds
   # behind the build runner, which weighed sixteen times as much.
@@ -40,15 +58,22 @@ tiers:
   # for whoever is waiting, and it too has deadlines. At 128 on the HP (load 40–66) Chrome's own door answered «502»,
   # a list of tabs took over 170 s, and it was ended and started again four times in one evening (EXK-10). What only
   # schedules work on it (task-runner, task-watchdog, reaper) stays in the background.
-  user: [hear, n8n-task-runners, n8n-worker-1-runners, n8n-worker-2-runners, browser42-browser]
+  # `telegram` is here since 2026-12-29 (DGO-3360): it carries a person's messages, it is not scheduled work. At 128 on
+  # the HP (load 80–90) its own health door took up to 3.2 s (azaria-group's, at 2048: 0.6), and four of its health
+  # checks in a row failed, so a channel that worked was shown broken.
+  user: [telegram, hear, n8n-task-runners, n8n-worker-1-runners, n8n-worker-2-runners, browser42-browser]
   # what every other part needs to exist: the edge, sign-in, routes, the console, the databases, the links
   core: [traefik-deployment, https-redirect, forward-auth, office-routes, console, connections, connections-docker-proxy,
          docker-socket-proxy, redis, machine, security, security-sensor, autoheal, app-management, data-management,
          computers, notifications, dgo-carry, dgo-extend, dgo-link, dgo-net, db, plane-db, plane-redis, project-pln,
          n8n-postgres]
   # the four lanes and whatever carries them
-  progress: [bina-claude, bina-claude-desktop, azaria-llm-routes, azaria-group, azaria-group-relay, terminal]
+  progress: [bina-claude, bina-claude-desktop, azaria-llm-routes, azaria-group, terminal]
+  # the runner of the DGO's checks (DGO-3360): behind the core, the person and the lanes, before what is scheduled. At 128
+  # on the HP (load ~90) it got 0.04 s of CPU in 8 s, so a check of 10 s took 362, twelve ended at their 900 s bound with
+  # «the machine was too busy to tell», and what a release leans on was not known. One core at most.
+  checks: [qa-runner]
   # scheduled and automated: runs whenever the cores are free, waits when they are not
   background: [newsflow, n8n, n8n-webhook, n8n-worker-1, n8n-worker-2, browser42-task-runner,
-               browser42-task-watchdog, browser42-reaper, follow-runner, dashboard-feed, documents, archify, telegram, qa-runner, bina-claude-2,
+               browser42-task-watchdog, browser42-reaper, follow-runner, dashboard-feed, documents, archify, bina-claude-2,
                bina-claude-2-desktop, studio, meta]

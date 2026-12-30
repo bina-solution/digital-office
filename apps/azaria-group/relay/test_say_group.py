@@ -603,5 +603,29 @@ class BoardLeftOff(unittest.TestCase):
         self.assertEqual(calls, ["getChat", "editMessageText"] * 2)
 
 
+class NamedBot(unittest.TestCase):
+    """The office's one bot stands in for the default label only (msg 9342, DGO-4731)."""
+
+    def token(self, label):
+        def api(url, data=None, timeout=40):
+            if url.endswith("/secret"):
+                return {"secret": {"token": TOKEN}}
+            return {"instances": [{"id": "i1", "protocol": "telegram_bot", "label": "Our bot"}]}
+        was, say_group.api = say_group.api, api
+        try:
+            return say_group.bot_token(label)
+        finally:
+            say_group.api = was
+
+    def test_the_default_label_and_its_own_name_find_the_one_bot(self):
+        self.assertEqual(self.token(say_group.default_bot()), TOKEN)
+        self.assertEqual(self.token("Our bot"), TOKEN)
+
+    def test_a_named_bot_nobody_has_is_refused(self):
+        with self.assertRaises(SystemExit) as e:
+            self.token("no-such-bot")
+        self.assertIn("no-such-bot", str(e.exception))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

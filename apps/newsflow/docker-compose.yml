@@ -24,7 +24,9 @@ services:
       # drives the shared browser for ten to twenty minutes, and that browser is the owner's too.
       - NEWSFLOW_EVERY_MIN=${NEWSFLOW_EVERY_MIN:-360}
       # the office browser: its agent door (browser42's own floor), never a second Chromium
-      - BROWSER42_URL=${BROWSER42_URL:-http://browser42:8766}
+      - BROWSER42_URL=${BROWSER42_URL:-}
+      # the linked DGO whose browser this app reads through, where none runs here (DGO-4754)
+      - BROWSER42_OFFICE=${BROWSER42_OFFICE:-}
       # a scheduled pass waits for the host's memory, and stops under it, at the build's own floor (main.py MACHINE)
       - MACHINE_URL=${MACHINE_URL:-http://machine:8080}
       - NEWSFLOW_HOST_MIN_MB=${DGO_HEAVY_HOST_MIN_MB:-1500}

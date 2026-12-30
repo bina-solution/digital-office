@@ -100,15 +100,22 @@ TARGETS = [
     "apps/entities/static/app.css",       # [2026-11-19] «ישויות», everyone the business works with (DGO-2101)
     "apps/accounts/static/app.css",       # [2026-12-10] «חשבונות», the office's accounts, each linked to its entity (DGO-2632)
     "apps/hear/static/app.css",           # [2026-12-20] «שמע», speech to text for every app of the office (DGO-3808)
+    "apps/voice/static/app.css",          # [2026-12-29] «קול», text to speech for every app of the DGO (DGO-3809)
+    "apps/vision/static/app.css",  # [2026-12-29] «ראייה», the text of documents and pictures (DGO-3810)
     "apps/draw/static/app.css",           # [2026-12-23] «ציור», images drawn and edited on the DGO's own GPU (DGO-3811)
     "apps/comfyui/static/app.css",        # [2026-12-28] ComfyUI, picture recipes on a phone and its node editor (DGO-3696)
+    "apps/music/static/app.css",          # [2026-12-29] «מוזיקה», instrumental pieces from a few presses (DGO-3696)
     "apps/calendar/static/app.css",       # [2026-12-23] «יומן», the DGO's calendar (DGO-3104)
+    "apps/dgo-browser/static/app.css",    # [2026-12-28] «דפדפן DGO», the bar around a page streamed as HTML (DGO-3042)
+    "apps/skycity/static/app.css",        # [2026-12-28] «סקיי סיטי», the DGO as a world one walks through (DGO-4560)
     "apps/qa/static/app.css",             # [2026-12-24] «אבטחת איכות», every check of the DGO (DGO-4197)
     "apps/zooz/static/app.css",           # [2026-12-24] «מטבע זוז», the company's coin (DGO-4090)
     "apps/search/static/app.css",         # [2026-12-24] «חיפוש», one search over every app of the DGO (DGO-4127)
+    "apps/project-pln/book.html",         # [2026-12-29] a project as a book one leafs through (DGO-4674)
     "apps/product/static/app.css",        # [2026-12-26] «מוצרים», every product of the organization (DGO-4345)
     "apps/design/static/app.css",   # [2026-12-27] «עיצוב», the design of every product and app (DGO-4451)
     "apps/docs-morning-api-client/static/app.css",   # [2026-12-24] «מורנינג», the business's account at morning (DGO-4051)
+    "platform-base/updates/static/app.css",   # [2026-12-28] «עדכונים», the DGO's versions (DGO-4559)
     "apps/azaria-group/static/app.css",   # [2026-11-25] «עזריה בקבוצה», the office's group, Azaria in it (DGO-2504)
     "apps/git/static/index.html",
     "apps/sites/static/index.html",
@@ -321,6 +328,8 @@ PAGE_TARGETS: list[str] = [
     "apps/entities/static/app.css",      # [2026-11-19] one page: the list, and each entity's card over it (DGO-2101)
     "apps/accounts/static/app.css",      # [2026-12-10] one page: the accounts, and each one's card over it (DGO-2632)
     "apps/hear/static/app.css",          # [2026-12-20] one page: the queue, the models, and each transcription over it (DGO-3808)
+    "apps/voice/static/app.css",         # [2026-12-29] one page: what to say, who says it, what was said (DGO-3809)
+    "apps/vision/static/app.css",  # [2026-12-29] «ראייה», the text of documents and pictures (DGO-3810)
     "apps/calendar/static/app.css",      # [2026-12-23] one page: the month, its days, and each entry over them (DGO-3104)
     "apps/zooz/static/app.css",          # [2026-12-24] one page: the wallet, the work and the book (DGO-4090)
     "apps/docs-morning-api-client/static/app.css",   # [2026-12-24] one page: four lists of one account (DGO-4051)
@@ -363,11 +372,19 @@ LANG_TARGETS: list[str] = [
     "apps/drive/static/bina-lang.js",
     # [2026-12-23] DGO-3104, the calendar
     "apps/calendar/static/index.html",
+    "apps/skycity/static/index.html",
     "apps/qa/static/index.html",
     # [2026-12-28] DGO-3313, «שמע» and «עזריה בקבוצה» in English
+    # [2026-12-28] DGO-4559, the updates
+    "platform-base/updates/static/bina-lang.js",
     "apps/hear/static/index.html", "apps/azaria-group/static/index.html",
+    # [2026-12-29] DGO-3868, the two doors for Claude, all Hebrew on EXW's English DGO (msg 4663)
+    "apps/mcp/static/index.html", "apps/claude-connect/static/index.html",
+    # [2026-12-29] DGO-3809, «קול»
+    "apps/voice/static/index.html",
+    "apps/vision/static/index.html",
     # [2026-12-28] DGO-3313, «חשבונות» and «ישויות» in English
-    "apps/accounts/static/index.html", "apps/entities/static/index.html",
+    "apps/accounts/static/index.html", "apps/entities/static/index.html", "apps/any-concurrency/static/index.html",
     # [2026-12-24] DGO-4090, the coin
     "apps/zooz/static/index.html",
     # [2026-12-24] DGO-4127, the search
@@ -435,7 +452,9 @@ BLOCKS = [
                  # [2026-11-12] Examplex's menu draws the office's glyphs (DGO-1836; G77 refuses an emoji for an icon)
                  "apps/examplex/static/examplex.js",
                  # [2026-12-20] «CI/CD»'s page draws each card's glyph from this set (DGO-3855)
-                 "apps/ci/static/index.html"]},
+                 "apps/ci/static/index.html",
+                 # [2026-12-29] «סקיי סיטי» draws each app's glyph on its desk's screen (DGO-4690)
+                 "apps/skycity/static/world/icons.js"]},
     # What a failed request is CALLED when the service sent no sentence of its own. Eight request
     # helpers ended in `body.error || "HTTP " + r.status`, so a service that was down -- the one that
     # cannot send a sentence -- was reported as "HTTP 502"; five said the answer "is not JSON".
@@ -524,6 +543,7 @@ BLOCKS = [
      "start": "/* @bina-said:start */", "end": "/* @bina-said:end */",
      "targets": [# [2026-12-26] «קלוד קוד» (DGO-4336): a request its screen could not make is said in words
                  "apps/claude-code/static/app.js",
+                 "platform-base/updates/static/app.js",          # [2026-12-28] «עדכונים» (DGO-4559), the same
                  "apps/dgo-extend/static/app.js", "apps/dgo-extend/static/connect.js", "apps/domains/static/app.js",
                  "apps/domains/static/store.js", "apps/sites/static/app.js", "apps/computers/static/app.js",
                  "apps/digital-assets/static/app.js", "apps/social-list/static/app.js",
@@ -546,6 +566,9 @@ BLOCKS = [
                  "apps/attendance/core/static/app.js",
                  # [2026-12-20] «שמע» (DGO-3808): a failed upload or cancel is said in the office's words
                  "apps/hear/static/app.js",
+                 # [2026-12-29] «קול» (DGO-3809): a text that was not spoken is said in the DGO's words
+                 "apps/voice/static/app.js",
+                 "apps/vision/static/app.js",
                  # [2026-12-23] «יומן» (DGO-3104): a refused change is said in the office's words
                  "apps/calendar/static/app.js",
                  # [2026-12-24] «אבטחת איכות» (DGO-4197): a run that could not be asked for is said in the DGO's words
@@ -621,7 +644,12 @@ VENDORED_COPIES = {
                                                    "apps/browser42/viewer/bina-wall.svg"],
     # [2026-12-25] Azaria's moving figure: his app's own file, and the shell's copy for the bar of the phone's home (DGO-3816)
     # [2026-12-26] …and «מוצרים»'s copy: Azaria's tile and the cast of his «דמות» section (DGO-4345)
-    "apps/azaria/web/lineman.js": ["platform-base/console/static/lineman.js", "apps/product/static/lineman.js"],
+    "apps/azaria/web/lineman.js": ["platform-base/console/static/lineman.js", "apps/product/static/lineman.js", "apps/skycity/static/lineman.js"],
+    # [2026-12-28] «עזריה בגוף» in the bar of the phone's home: how he moves, in every version (DGO-4562)
+    "apps/azaria/web/body.js": ["platform-base/console/static/body.js", "apps/skycity/static/body.js"],
+    "apps/azaria/web/body-moves.js": ["platform-base/console/static/body-moves.js", "apps/skycity/static/body-moves.js"],
+    # …and in «סקיי סיטי», where a body of three dimensions reads what is said to him itself (DGO-4582)
+    "apps/azaria/web/body-model.js": ["apps/skycity/static/body-model.js"],
     # the office's language runtime (DGO-971) is a marked region now, every copy a row of LANG_TARGETS (DGO-3313)
     # the QR code drawn for a pairing (DGO Extend's own page, the dashboard's «add a phone»): one source, both copies
     # stamped from it — they were two hand copies of one library (the deep scan of 2026-11-10, herd row 1)

@@ -16,7 +16,7 @@ def view(results, done=True, lang="he"):
     body = re.search(r"\nfunction installView\(\) \{.*?\n\}\n", JS, re.S).group(0)
     st = {"done": done, "error": "", "name": "בדיקה", "lang": lang, "chosen": list(results),
           "apps": [{"id": k, "name": k, "icon": "app"} for k in results], "results": results}
-    prog = ("const st = %s; st.chosen = new Set(st.chosen);\n"
+    prog = ("const st = %s; st.chosen = new Set(st.chosen); st.rest = []; st.base = [];\n"
             "const T = (he, en) => (st.lang === \"en\" ? en : he);\n"
             "const esc = s => String(s); const icon = () => '';\n%s\nprocess.stdout.write(installView());"
             % (json.dumps(st, ensure_ascii=False), body))

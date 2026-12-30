@@ -7,19 +7,19 @@ instruction from up to 10 reference images**. It runs on the
 machine's GPU when it has one, on its CPU when not. It answers at `http://draw:8080` on the DGO network, behind the
 DGO's SSO at `draw.<domain>` / `/a/draw/`.
 
-Taken onto the line for DGO-3811 (msg 7434): on the Dell, the herd's GPU machine.
+DGO-3811: on the Dell, the GPU machine.
 
 ## What it can do (`image.v1`, capability `image`)
 
 ```bash
-POST /api/generate   {"prompt": "...", "width": 512, "height": 512, "steps": 4, "seed": -1}
+POST /api/generate   {"prompt": "...", "width": 512, "height": 512, "steps": 4, "seed": -1, "order": "<your mark>"}
 POST /api/edit       multipart: prompt=<instruction>, images=<1–10 files> (the FIRST is the one that changes;
                      the rest lend a face, a product, a style), width/height, steps, seed
                      — or JSON {"prompt", "images": [base64…], …} (what `dgo draw edit` sends). Unless both sides
                      are asked, the size is the first image's own shape, long side DRAW_EDIT_SIDE (512); EXIF turn applied
                      → both: {"file": "...png", "url": "/images/...", "seconds": …, "mode", "refs", "device", "drive"}
 GET  /api/images     the images drawn here, newest first, each with its prompt
-GET  /api/status     ready?, weights, the device that draws (backend, gpu, devices), what is drawing now, the last one
+GET  /api/status     ready?, weights, the device that draws (backend, gpu, devices), what is drawing now, the last one (with `order`)
 GET  /images/<f>?w=320   a bounded copy for a chat message or a list
 ```
 

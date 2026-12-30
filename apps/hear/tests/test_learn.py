@@ -86,6 +86,10 @@ check({r["split"] for r in recs} == {"test", "train"} and 1 <= [r["split"] for r
 check(all(r.get("big") for r in recs), "the big model's words are kept with it")
 L.finished(job(11, model="fast-one"))
 check("big" not in L._records()[-1] and L.status()["waiting"] == 1, "heard by the small one only: waits for the big one")
+told, rec = job(13), {}
+told.result["speakers_told"] = True
+L._hearing(rec, told)
+check(rec == {}, "one voice only because it was said so: nothing is taken, and the night hears it and counts (DGO-4575)")
 try:
     L.agree("../x y", "")
     check(False, "an id that is not one is refused")
@@ -238,6 +242,10 @@ card = L.status()["hearing"]["learned"]
 check(card["after"] == 5.42 and card["before"] == 7.47 and card["people"] == ["tg:1", "tg:earlier"], "its card: before, after, whose")
 check(files(os.path.join(L.models, name)) == sorted((*learnmod.FILES, "card.json", "model.pt")), "its files are whole")
 check(not os.path.exists(os.path.join(L.root, "work")), "the training's folder is gone")
+eng.CHOICES.set("live_he", "telegram-tinyasr-he")
+check(train(kept=1) == "none" and hearing() == "telegram-tinyasr-he" and os.path.isdir(L.progress),
+      "a person chose an engine nothing is taught for: no training takes its place, and the nights so far are kept")
+eng.CHOICES.set("live_he", name)
 
 # ── what a restart finds ─────────────────────────────────────────────────────────────────────────
 eng.ENGINES.pop(name)

@@ -3,6 +3,8 @@
     GET /timeline/spans?since=<unix_ms>   →   {"spans": [ … ]}
     GET /search/items[?project=MEET|?skip=MEET][&offset=&limit=]   →   {"items": [ … ]}   every item kept, for
         «חיפוש» (DGO-4127) and nobody else: its container's address (search_peer)
+    GET /timeline/standing   →   which work moves and which only says it does (standing.py, msg 9428)
+    GET /timeline/book, /timeline/book.json, /.well-known/world.json   →   every project as a book (book.py, DGO-4674)
 
 WHY IT LIVES IN THE APP. ‏כל מקביל shows one picture of "who is doing what, when"; a service that knows
 WHEN something started and WHEN it ended beside the agent who did it belongs next to what it shows.
@@ -51,6 +53,17 @@ try:
     import flowpub
 except ImportError:                                                  # noqa: BLE001 — the stream is optional
     flowpub = None
+# The books stand beside this file: in the checkout, and in the folder of it that is mounted into the container. Run where they
+# are not (an older image's own copy of this file), the feed is what it was and the books answer 404.
+sys.path.append("/app/proxy")
+try:
+    import book
+except ImportError:                                                  # noqa: BLE001
+    book = None
+try:
+    import standing
+except ImportError:
+    standing = None
 
 PORT = int(os.environ.get("PLANE_SPANS_PORT", "3006"))
 BASE = (os.environ.get("PLANE_API_URL") or "http://127.0.0.1").rstrip("/")
@@ -68,6 +81,13 @@ CACHE_SECONDS = float(os.environ.get("PLANE_SPANS_CACHE", "300"))
 # with the build: the next one starts no sooner than this many times the last one's length after it ended
 # (never sooner than CACHE_SECONDS), which holds this feed to about 1/(1+N) of Plane on an office of any size.
 REBUILD_SPACING = float(os.environ.get("PLANE_SPANS_SPACING", "4"))
+# …and never later than this: the group hears of an item that moved from the build that sees it (`tell_moves`), and one
+# first build of 22 minutes at spacing 8 held the next back three hours, on 2026-12-29, with nothing told (msg 9428)
+PAUSE_MAX = float(os.environ.get("PLANE_SPANS_PAUSE_MAX", "1800"))
+# The last good build's span ids and when it began (unix ms), as `_cache` has them: kept on the disk too, so the first
+# build after a restart tells what moved since, as if the feed had never stopped. In memory alone they were lost at every start: 48 of the 61 items finished in the 24
+# hours before msg 9428 were told to nobody.
+TOLD = os.environ.get("PLANE_SPANS_TOLD", "/app/data/spans-told.json")
 
 _lock = threading.Lock()
 _cache: dict = {"at": 0.0, "spans": [], "tried": 0.0, "took": 0.0, "ids": None, "ids_at": 0}
@@ -195,39 +215,150 @@ def _module_ids(it: dict) -> list:
     return [m if isinstance(m, str) else (m.get("module_id") or m.get("id")) for m in (it.get("module_ids") or [])]
 
 
+_members: dict = {}       # item id → the ids of the modules it is in, as the last read of them said
+
+
+def _reader(connect=None):
+    """A session with Plane's database that can write nothing."""
+    if connect is None:
+        import psycopg                                               # Plane's own driver, in the image (dbstats.py)
+        connect = psycopg.connect
+    return connect(os.environ["DATABASE_URL"], autocommit=True, connect_timeout=10, keepalives=1, keepalives_idle=15,
+                   keepalives_interval=5, keepalives_count=4, tcp_user_timeout=60000,      # a database that went away does not hold the feed for ever
+                   options="-c default_transaction_read_only=on -c statement_timeout=120000")
+
+
+# An item as the public list gives it, the fields this feed and the books read; who is left out is whom Plane's own list leaves out
+# (`IssueManager`, plane/db/models/issue.py): a draft, an archived one, one that waits in the triage, one of an archived project.
+# `description_stripped` stays empty, as the list leaves it: Plane's glues the last word of a paragraph to the first of the next, and
+# neither is found then; `_text` takes the words from the html.
+_FIELDS = ("id", "name", "description_html", "description_stripped", "state", "sequence_id", "priority", "parent", "created_by", "created_at",
+           "updated_at", "completed_at", "start_date", "target_date", "archived_at", "deleted_at", "is_draft", "assignees", "labels")
+_ITEMS = """SELECT i.id::text, i.name, i.description_html, NULL, i.state_id::text, i.sequence_id, i.priority, i.parent_id::text,
+  i.created_by_id::text, i.created_at, i.updated_at, i.completed_at, i.start_date, i.target_date, i.archived_at, i.deleted_at, i.is_draft,
+  (SELECT json_agg(json_build_object('id', u.id, 'display_name', u.display_name, 'first_name', u.first_name, 'last_name', u.last_name,
+     'email', u.email) ORDER BY a.created_at) FROM issue_assignees a JOIN users u ON u.id = a.assignee_id WHERE a.issue_id = i.id AND a.deleted_at IS NULL),
+  (SELECT json_agg(json_build_object('id', l.id, 'name', l.name, 'color', l.color) ORDER BY t.created_at)
+     FROM issue_labels t JOIN labels l ON l.id = t.label_id WHERE t.issue_id = i.id AND t.deleted_at IS NULL AND l.deleted_at IS NULL)
+  FROM issues i JOIN projects p ON p.id = i.project_id JOIN workspaces w ON w.id = i.workspace_id LEFT JOIN states s ON s.id = i.state_id
+  WHERE i.project_id = %s AND w.slug = %s AND i.updated_at >= to_timestamp(%s) AND i.deleted_at IS NULL AND i.archived_at IS NULL
+    AND NOT i.is_draft AND p.archived_at IS NULL AND s."group" IS DISTINCT FROM 'triage' ORDER BY i.updated_at DESC"""
+
+
+def items_of(key: str, pid: str, since_ms: int | None = None, connect=None) -> list | None:
+    """A project's items, or those changed since, newest first: from Plane's own tables in one question, and by its public list only where
+    they are not reached. That list is a page for every hundred: DGO's N items are 48 of them, and on the HP at its busiest
+    (2026-12-29, load 110) one did not come in a minute four times over, so the first build after a start failed, and the pause after it
+    left the timeline, the search and the books with nothing for 40 minutes. The tables answer the whole workspace in 1.8 s (DGO-4674)."""
+    if os.environ.get("DATABASE_URL"):
+        try:
+            with _reader(connect) as conn:
+                rows = [dict(zip(_FIELDS, r)) for r in conn.execute(_ITEMS, (pid, WS, (since_ms or 0) / 1000))]
+            for it in rows:
+                it.update({k: v.isoformat() for k, v in it.items() if hasattr(v, "isoformat")}, assignees=it["assignees"] or [], labels=it["labels"] or [])
+            return rows
+        except Exception as e:                                       # noqa: BLE001 — by its type only: the text can carry the address
+            log(f"items not read from the tables: {type(e).__name__}")
+    return page(key, f"/projects/{pid}/issues/?expand=labels,assignees&order_by=-updated_at", until_ms=since_ms)
+
+
+# What stands round the items: every project's states and modules, the fields this feed and the books read. Asked of the API they are two
+# pages for each project, one after the other: on the HP at its busiest (2026-12-29, load 95, 1 to 47 s a page) the first build after a
+# start took 22 minutes, and the timeline, the books and the calendar of the tasks answered 503 until it was done (DGO-4771).
+_LISTS = {
+    "states": """SELECT s.project_id::text AS pid, s.id::text, s.name, s."group" FROM states s JOIN workspaces w ON w.id = s.workspace_id
+  WHERE w.slug = %s AND s.deleted_at IS NULL AND NOT s.is_triage ORDER BY s.sequence""",
+    "modules": """SELECT m.project_id::text AS pid, m.id::text, m.name, NULL FROM modules m JOIN workspaces w ON w.id = m.workspace_id
+  WHERE w.slug = %s AND m.deleted_at IS NULL AND m.archived_at IS NULL ORDER BY m.sort_order"""}
+_lists: dict = {}         # "states" and "modules" → {project id: rows}, as this build read them; empty where the tables are not reached
+_owner: list = [""]       # the id of the workspace's owner: what waits on his word is in his own book (book.py, DGO-4670)
+
+
+def lists(connect=None) -> None:
+    """Both, for the whole workspace, once at the head of a build."""
+    _lists.clear()
+    if not os.environ.get("DATABASE_URL"):
+        return
+    got: dict = {}
+    try:
+        with _reader(connect) as conn:
+            for what, sql in _LISTS.items():
+                got[what] = {}
+                for pid, one, name, group in conn.execute(sql, (WS,)):
+                    got[what].setdefault(pid, []).append({"id": one, "name": name, **({"group": group} if what == "states" else {})})
+            for (one,) in conn.execute("SELECT owner_id::text FROM workspaces WHERE slug = %s AND deleted_at IS NULL", (WS,)):
+                _owner[0] = one or ""
+        _lists.update(got)
+    except Exception as e:                                           # noqa: BLE001 — by its type only: the text can carry the address
+        log(f"states and modules not read from the tables: {type(e).__name__}")
+
+
+def listed(key: str, pid: str, what: str) -> list | None:
+    """A project's states or modules: from the tables where they were read, and by Plane's public list where they were not."""
+    return list(_lists[what].get(pid, [])) if what in _lists else page(key, f"/projects/{pid}/{what}/")
+
+
+def memberships(connect=None) -> dict:
+    """item id → the ids of its modules. Plane's public list of items carries them on none (measured 2026-12-29: not on one of
+    4,700, so every span said module "" since the feed was made), and its public way to them is a page for every module, 232 in DGO
+    alone. So they are read where Plane keeps them, one small table (N rows), once a build, by a session that can write nothing.
+    A read that failed leaves what was known; an office whose database is not reached here goes without, as before (DGO-4674)."""
+    if not os.environ.get("DATABASE_URL"):
+        return _members
+    try:
+        got: dict = {}
+        with _reader(connect) as conn:
+            for item, module in conn.execute("SELECT i.issue_id, i.module_id FROM module_issues i JOIN modules m ON m.id = i.module_id"
+                                              " WHERE i.deleted_at IS NULL AND m.deleted_at IS NULL AND m.archived_at IS NULL ORDER BY i.created_at"):
+                got.setdefault(str(item), []).append(str(module))
+        _members.clear()
+        _members.update(got)
+    except Exception as e:                                           # noqa: BLE001 — by its type only: the text can carry the address
+        log(f"modules of the items not read: {type(e).__name__}")
+    return _members
+
+
+def _placed(rows: list) -> list:
+    """The same rows, each with the modules it is in: before it is kept, so that nobody reads an item that is in none (the second
+    reader: a whole read is kept while it still reads what changed meanwhile, and a book had no chapters until it was done)."""
+    if _members:
+        for it in rows:
+            it["module_ids"] = _members.get(it.get("id"), [])
+    return rows
+
+
 def project_rows(key: str, pid: str, now: float | None = None) -> tuple | None:
     """(states, modules, items) of one project — whole, or what changed merged into what was kept (above). `None` when
     Plane could not be read; what was kept is then left as it was, its watermark too, so nothing is skipped."""
     now = time.time() if now is None else now
-    P, k = f"/projects/{pid}", _kept.get(pid)
-    items_path = f"{P}/issues/?expand=labels,assignees&order_by=-updated_at"
+    k = _kept.get(pid)
     if k is None or now - k["full"] >= FULL_EVERY:
-        states, modules = page(key, f"{P}/states/"), page(key, f"{P}/modules/")
-        items = page(key, items_path) if states is not None and modules is not None else None
+        states, modules = listed(key, pid, "states"), listed(key, pid, "modules")
+        items = items_of(key, pid) if states is not None and modules is not None else None
         if items is not None:
-            k = _kept[pid] = {"items": {it["id"]: it for it in items if it.get("id")}, "states": states,
+            k = _kept[pid] = {"items": {it["id"]: it for it in _placed(items) if it.get("id")}, "states": states,
                               "modules": modules, "full": now, "mark": _newest(items)}
             # what changed while it read: an item changed then moved above the pages already read (skipped by them,
             # its place taken twice by another) — one page more, so this build already has it, once (the second
             # reader); not read, the next build reads it as it reads any change
-            late = page(key, items_path, until_ms=k["mark"] - OVERLAP_MS)
+            late = items_of(key, pid, k["mark"] - OVERLAP_MS)
             if late is not None:
-                k["items"].update({it["id"]: it for it in late if it.get("id")})
+                k["items"].update({it["id"]: it for it in _placed(late) if it.get("id")})
                 k["mark"] = _newest(late, k["mark"])
             return states, modules, list(k["items"].values())
         if k is None:
             return None
         k["full"] = now - FULL_EVERY + WHOLE_RETRY          # the whole read again in WHOLE_RETRY; what changed now
-    changed = page(key, items_path, until_ms=k["mark"] - OVERLAP_MS)
+    changed = items_of(key, pid, k["mark"] - OVERLAP_MS)
     if changed is None:
         return None
-    states, modules = page(key, f"{P}/states/"), k["modules"]
+    states, modules = listed(key, pid, "states"), k["modules"]
     if {m for it in changed for m in _module_ids(it)} - {None} - {m.get("id") for m in modules}:
-        modules = page(key, f"{P}/modules/")
+        modules = listed(key, pid, "modules")
     if states is None or modules is None:
         return None
     k["states"], k["modules"], k["mark"] = states, modules, _newest(changed, k["mark"])
-    k["items"].update({it["id"]: it for it in changed if it.get("id")})
+    k["items"].update({it["id"]: it for it in _placed(changed) if it.get("id")})
     return states, modules, list(k["items"].values())
 
 
@@ -241,6 +372,13 @@ def build(since_ms: int | None) -> list | None:
         return None
     wanted = [p for p in projects if not DEFAULT_PROJECTS or p.get("identifier") in DEFAULT_PROJECTS]
     _identifiers.update({p["id"]: p.get("identifier") or "" for p in wanted if p.get("id")})
+    _projects.update({p["id"]: {"key": p.get("identifier") or "", "name": " ".join(str(p.get("name") or "").split()),
+                                "about": str(p.get("description") or "").strip()[:1200], "away": bool(p.get("archived_at"))}
+                      for p in wanted if p.get("id") and p.get("identifier")})
+    for gone in set(_projects) - {p.get("id") for p in wanted}:      # a project that was deleted has no book
+        _projects.pop(gone)
+    members = memberships()
+    lists()
     for proj in wanted:
         pid = proj["id"]
         # A read that could not happen makes the WHOLE build unusable, not just that project: measured
@@ -251,6 +389,11 @@ def build(since_ms: int | None) -> list | None:
         if rows is None:
             return None
         raw_states, raw_modules, raw_items = rows
+        if members:
+            _placed(raw_items)                # every one, not only what changed: an item that enters a module may keep its `updated_at`
+            if {m for it in raw_items for m in it["module_ids"]} - {m.get("id") for m in raw_modules}:      # a module opened since they were read
+                raw_modules = listed(key, pid, "modules") or raw_modules
+                _kept[pid]["modules"] = raw_modules
         states = {s["id"]: s for s in raw_states}
         modules = {m["id"]: m.get("name", "") for m in raw_modules}
         for it in raw_items:
@@ -284,6 +427,25 @@ def build(since_ms: int | None) -> list | None:
     return spans
 
 
+def told() -> tuple:
+    """(ids, when) of TOLD as the last run of this feed left it; (None, 0) when it left none."""
+    try:
+        with open(TOLD, encoding="utf-8") as f:
+            got = json.load(f)
+        return {str(i) for i in got["ids"]}, max(0, int(got["at"]))
+    except (OSError, ValueError, TypeError, KeyError):
+        return None, 0
+
+
+def _keep_told(ids: set, at: int) -> None:
+    try:
+        with open(TOLD + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"at": at, "ids": sorted(ids)}, f)
+        os.replace(TOLD + ".tmp", TOLD)
+    except OSError as e:
+        log(f"told: {type(e).__name__}")
+
+
 def _refresh() -> list:
     """Rebuild the snapshot and store it. Runs on the request thread for the FIRST call, and on a
     background thread afterwards, so a slow Plane never makes the timeline wait (see `cached`).
@@ -309,7 +471,10 @@ def _refresh() -> list:
         prev_at, _cache["ids_at"] = _cache["ids_at"], int(t0 * 1000)
     # a move is news only when its own time is after the build before began (less a minute): an item a partial
     # build left out comes back in the next one with its old times, and is not a move (the second reader, DGO-1885)
+    if prev is None:                     # the first build of this run goes on from the last run's last one
+        prev, prev_at = told()
     tell_moves(prev, spans, after=prev_at - 60_000 if prev_at else 0)
+    _keep_told({sp["id"] for sp in spans}, int(t0 * 1000))
     return spans
 
 
@@ -317,8 +482,8 @@ def tell_moves(prev: set | None, spans: list, pub=None, after: int = 0) -> int:
     """Tell every work item that moved since the build before: a span id this build has and that one did not
     (`<PROJECT>:<item>:started` or `…:completed`) is the item entering that group — whoever moved it, in Plane's own
     screen or by a verb — when the move's own time (a started item's last transition, a completed one's end) is not
-    before `after`. The first build after a start is the baseline and tells nothing: its past is the plane
-    lane's, not news. The title is the item's ref and name and its state now; never a description or a comment.
+    before `after`. The first build after a start tells what moved since the last run's last build (`told`); with
+    none kept it is the baseline and tells nothing: its past is the plane lane's, not news. The title is the item's ref and name and its state now; never a description or a comment.
     Returns how many events were queued. Never raises: the stream is not the feed's business."""
     pub = pub or flowpub
     if pub is None or prev is None:
@@ -348,6 +513,7 @@ def tell_moves(prev: set | None, spans: list, pub=None, after: int = 0) -> int:
 # again: no request of its own reaches Plane's API. project-pln declares it in apps/project-pln/search.json (tasks,
 # and the meetings that are the MEET project's items); this answers it. Read-only, like everything on this port.
 _identifiers: dict = {}   # project id → its identifier (DGO, MEET…), as the last build read the projects
+_projects: dict = {}      # project id → {"key", "name", "about", "away"}, as the last build read them (book.py)
 _TAG = re.compile(r"<[^>]+>")
 SEARCH_TEXT_MAX = 6000    # what of a description the search gets: its start is what a person recognises
 
@@ -448,6 +614,22 @@ class NotReady(Exception):
     empty seed would keep every item that opened before this restart off the timeline for good."""
 
 
+def at_hand() -> None:
+    """The kept items are here, or NotReady at once: `cached` has the first caller after a start build and wait, minutes on a busy
+    machine, and a person who opened a book would be told that the app did not answer (book.py). The build goes on behind him."""
+    if _cache["at"]:
+        cached(None)
+        return
+    if not _refreshing.is_set():
+        def first() -> None:
+            try:
+                cached(None)
+            except NotReady:
+                pass                                                 # another builds, or the pause after a failed build holds
+        threading.Thread(target=first, name="first-build", daemon=True).start()
+    raise NotReady("the first build of Plane's items is running — ask again")
+
+
 def _rebuild_behind() -> None:
     try:
         _refresh()
@@ -469,7 +651,7 @@ def cached(since_ms: int | None) -> list:
     with _lock:
         have = _cache["at"] > 0
         due = _cache["tried"] == 0 or (time.time() - _cache["tried"]
-                                       >= max(CACHE_SECONDS, REBUILD_SPACING * _cache["took"]))
+                                       >= max(CACHE_SECONDS, min(PAUSE_MAX, REBUILD_SPACING * _cache["took"])))
         claim = due and not _refreshing.is_set()   # tested and taken under one lock: one builder
         if claim:
             _refreshing.set()
@@ -505,6 +687,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._search(urllib.parse.parse_qs(parsed.query))
         if parsed.path == "/.well-known/calendar.json":
             return self._calendar()
+        if book and parsed.path in (book.PAGE, book.DATA, book.WELL_KNOWN):
+            return self._book(parsed)
+        if standing and parsed.path == standing.PATH:
+            return self._standing()
         if parsed.path.rstrip("/") not in ("/timeline/spans", ""):
             self.send_response(404)
             self.send_header("Content-Length", "0")
@@ -526,6 +712,50 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps({"error": f"{type(e).__name__}: {e}"}).encode()
             self.send_response(500)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _standing(self):
+        """What stands and what moves (standing.py). The reason of a failure is its type only: the text can carry the database's address."""
+        try:
+            body, code = json.dumps(standing.answer(_reader, WS), ensure_ascii=False).encode(), 200
+        except Exception as e:                                       # noqa: BLE001
+            log(f"what stands was not read: {type(e).__name__}")
+            body, code = json.dumps({"error": type(e).__name__}).encode(), 503
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _book(self, parsed):
+        """A project's book (book.py): the page itself, what is on its pages for whoever this session is, and the books' covers."""
+        kind, keep = "application/json; charset=utf-8", "private, no-store"
+        try:
+            if parsed.path == book.PAGE:
+                body, code, kind, keep = book.page(), 200, "text/html; charset=utf-8", "no-cache"
+            else:
+                at_hand()
+                plane = {"kept": _kept, "projects": dict(_projects), "base": BASE, "ws": WS}
+                cookie = "; ".join(self.headers.get_all("Cookie") or [])
+                got = book.covers(cookie, **plane) if parsed.path == book.WELL_KNOWN else book.answer(urllib.parse.parse_qs(parsed.query), cookie, owner=_owner[0], **plane)
+                body, code = json.dumps(got, ensure_ascii=False).encode(), 200
+        except NotReady as e:
+            body, code = json.dumps({"error": str(e)}).encode(), 503
+        except ValueError:
+            body, code = json.dumps({"error": "`t` is a number"}).encode(), 400
+        except Exception as e:                                       # noqa: BLE001 — book.Closed says its own code
+            body, code = json.dumps({"error": str(e) if hasattr(e, "code") else type(e).__name__}, ensure_ascii=False).encode(), getattr(e, "code", 500)
+        self.send_response(code)
+        if parsed.path == book.DATA and urllib.parse.parse_qs(parsed.query).get("p") == [book.ME]:      # his desk in Sky City asks from its own address (DGO-4670)
+            self.send_header("Vary", "Origin")
+            if world := book.reader(self.headers.get("Origin") or "", self.headers.get("X-Forwarded-Host") or ""):
+                self.send_header("Access-Control-Allow-Origin", world)
+                self.send_header("Access-Control-Allow-Credentials", "true")
+        self.send_header("Content-Type", kind)
+        self.send_header("Cache-Control", keep)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)

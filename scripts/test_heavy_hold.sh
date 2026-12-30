@@ -162,5 +162,21 @@ pipes="$(grep -nE '\|[[:space:]]*grep[^|]*([[:space:]]-[a-zA-Z]*q|--quiet|[[:spa
 [ -z "${pipes}" ] && ok "heavy-hold.sh reads no early-exit pipeline's status (grep -q, head -1 … ||)" \
   || no "an early-exit pipeline's status is read under pipefail: ${pipes}"
 
+# 15. the slot is given under the disk floor the office declares, and the caller is told (DGO-4838); at or above it, with
+#     no floor declared, or with the floor turned off for one command, not a word
+word() {   # word <.env's line> — what `start` says of the disk, with the slot held or not
+  printf '%s\n' "$1" > "${TMP}/.env"
+  A start "${RUN}-D disk" 5 2>"${TMP}/d.err"; rc=$?
+  grep -o 'under the [0-9]* this office declares' "${TMP}/d.err"; echo "rc ${rc}"
+  A stop >/dev/null 2>&1; rm -f "${TMP}/.env"
+}
+unset DGO_DISK_MIN_GB
+want=$'under the 9999999 this office declares\nrc 0'
+[ "$(word 'DGO_DISK_MIN_GB=9999999')" = "${want}" ] && [ "$(word 'DGO_DISK_MIN_GB="9999999" # GiB')" = "${want}" ] \
+  && ok "under the declared disk floor the slot is held and the caller is told" || no "under the floor: $(cat "${TMP}/d.err")"
+[ "$(word 'DGO_DISK_MIN_GB=0')" = 'rc 0' ] && [ "$(word 'DGO_DISK_MIN_GB=1')" = 'rc 0' ] && [ "$(word 'OTHER=1')" = 'rc 0' ] && [ "$(word 'DGO_DISK_MIN_GB=')" = 'rc 0' ] \
+  && [ "$(DGO_DISK_MIN_GB=0 word 'DGO_DISK_MIN_GB=9999999')" = 'rc 0' ] \
+  && ok "with room, no declared floor, or the floor off for this command, nothing is said" || no "a needless word: $(cat "${TMP}/d.err")"
+
 echo "heavy-hold: $([ "${fails}" = 0 ] && echo PASS || echo "${fails} FAILED")"
 exit $(( fails > 0 ))

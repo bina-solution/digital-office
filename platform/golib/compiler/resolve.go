@@ -288,6 +288,21 @@ func Resolve(repo string, cat *Catalog, st *State, roots []string) ([]string, []
 					}
 				}
 			}
+			// …unless this office says the provider is used from a LINKED office and does not run here
+			// (`apps.<provider>: { state: disabled, linked: <office> }`, DGO-4754): an app that moved to another computer
+			// keeps the engine that stayed behind (the Dell's NewsFlow reads through the HP's browser). The office stated
+			// it; nothing is guessed from what the link happens to publish. The Python twin is reconcile.py, in the same words.
+			if chosen != "" && !want[chosen] {
+				entry, _ := st.Apps.Get(chosen)
+				is, err := Disposition(entry)
+				if err != nil {
+					return nil, nil, err
+				}
+				if office := linkedFrom(entry); office != "" && is != "enabled" {
+					diags = append(diags, Diag{"info", fmt.Sprintf("%s: '%s' for %s is used from the linked office '%s'", chosen, cap, aid, office)})
+					continue
+				}
+			}
 			if chosen != "" && !want[chosen] {
 				want[chosen] = true
 				frontier = append(frontier, chosen)

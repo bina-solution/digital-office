@@ -1,7 +1,7 @@
 # voice — «קול», the DGO's voice (DGO-3809, the owner's msg 6179): everything that speaks, speaks through it, as
 # everything that hears goes through «שמע» (apps/hear). Local first: BlueTTS on the CPU, Hebrew and English.
 #
-# It holds nothing: no volume, no words and no audio kept. No route and no tile yet: its screen goes through «עיצוב».
+# It holds nothing: no volume, no words and no audio kept.
 services:
   voice:
     build:
@@ -29,6 +29,8 @@ services:
     volumes:
     # the office's ONE flow.v1 publisher — the platform's file, never a copy of it here
     - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    # the screen, read per request: an edit to it is live at once, with no rebuild (the image carries the same files)
+    - ./static:/app/static:ro
     networks:
     - traefik-network
     security_opt:
@@ -40,6 +42,10 @@ services:
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
       start_period: 20s
+    # a sentence made slower than it is heard is a hole in the middle of an answer: while it speaks it goes before the work
+    # that can wait. On the Dell, beside the gates, an answer of 20 seconds had holes of 3.8 s and 1.9 s; with this 0–0.6 s
+    # (2 CPUs, 2026-12-30, DGO-4822)
+    cpu_shares: 8192
     # no swap: a model paged out answers slower than one loaded again, and past its limit it is killed alone
     memswap_limit: ${VOICE_MEM:-1536M}
     deploy:

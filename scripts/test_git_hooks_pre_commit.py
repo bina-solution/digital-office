@@ -7,7 +7,9 @@ Real git, in a temporary repository with `core.fileMode=false` (the HP's C: chec
 checkout's scripts/git-hooks. Each case commits and reads the mode git recorded (`ls-files -s`), never the hook's words
 alone: a new hook with a shebang → 100755, by `commit` and by `commit -- <path>` (and that one leaves the index 100755
 and nothing staged: post-commit); a hook rewritten 644 → 100755 again; a module beside the hooks with no shebang, and
-a script outside any hooks/ folder → left 100644.
+a script outside any hooks/ folder → left 100644. And a brief over the bytes an agent is given (DGO-4760) is said, with
+how much is over, and committed; one that fits, and a long AGENT.md that is no app's brief, are not mentioned. The number
+in the hook is the compiler's own.
 """
 import os
 import pathlib
@@ -89,10 +91,20 @@ def main():
     check("a hook rewritten 644", mode(root, "apps/telegram/hooks/group-new") == "100755",
           mode(root, "apps/telegram/hooks/group-new"))
 
+    for rel, size in (("apps/long/AGENT.md", 6120), ("apps/fits/AGENT.md", 6000), ("apps/long/docs/AGENT.md", 9000)):
+        write(root, rel, "x" * size)
+    git(root, "add", "-A")
+    p = git(root, "commit", "-q", "-m", "briefs")
+    check("a long brief is said", "apps/long/AGENT.md is 6120 bytes" in p.stderr and "move 120 bytes" in p.stderr, p.stderr)
+    check("only the long brief", p.stderr.count("AGENT.md is") == 1, p.stderr)
+    check("it is committed", tree_mode(root, "apps/long/AGENT.md") == "100644", p.stderr)
+    compiler = (HOOKS.parent.parent / "platform/manager/reconcile.py").read_text(encoding="utf-8")
+    check("the hook's number is the compiler's", "\nMAX_BRIEF_BYTES = 6000\n" in compiler, "change the hook with it")
+
     if FAIL:
         print("FAIL\n  " + "\n  ".join(FAIL))
         return 1
-    print("OK — 8 cases: hooks committed 100755 where git cannot read the mode; others left as they are")
+    print("OK — 12 cases: hooks committed 100755 where git cannot read the mode, others left as they are; a long brief said")
     return 0
 
 

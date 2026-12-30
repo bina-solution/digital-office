@@ -628,6 +628,12 @@ func TestJSONRoutesMatchFlask(t *testing.T) {
 	}
 	t.Run("working office", func(t *testing.T) { o := working(t, now); compare(t, o, o.env(), jsonRequests()) })
 	t.Run("stale measurement", func(t *testing.T) { o := working(t, now-3600); compare(t, o, o.env(), jsonRequests()) })
+	// DGO-4695: her tunnel is alive and only her catalog came late — her tiles are not marked, and open
+	t.Run("busy office", func(t *testing.T) {
+		o := working(t, now)
+		o.writeJSON(t, "peers.d/link.json", obj{"at": now, "offices": obj{"macbook": obj{"ok": false, "hop": "office", "why": "עמוסה."}}})
+		compare(t, o, o.env(), jsonRequests())
+	})
 	// DGO-2122: a linked office of THIS office's herd carries remote.herd — by its id or another name — and only on
 	// an office that is itself in the herd; a herd file of another shape is no herd.
 	herd := func(t *testing.T, own string, doc any) {

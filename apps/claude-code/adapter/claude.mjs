@@ -19,6 +19,8 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createBetween, isUpdate } from "./between.mjs";
+import { createChanges } from "./changes.mjs";
+import { effortOn } from "./office-effort.mjs";
 
 export const MODES = [
   { id: "bypassPermissions", name: "Bypass permissions" }, { id: "auto", name: "Auto" }, { id: "acceptEdits", name: "Accept edits" },
@@ -106,6 +108,7 @@ export function withPictures(home, text) {
 }
 
 const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
+const SENT_BACK = /^Stop hook feedback/;       // how Claude Code opens what a Stop hook told it
 function textOf(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -117,6 +120,7 @@ export class Session {
   constructor(hub, rec) {
     Object.assign(this, { hub, rec, proc: null, events: [], seq: 0, subs: new Set(), running: false, queued: 0, waiting: [],
                           ctl: new Map(), lastOut: 0, lastActive: Date.now(), turnAt: 0, restartAfter: false,
+                          unread: null, early: null,        // the message the CLI did not echo yet, and a result that came before it (ended)
                           interrupting: 0, crashTold: 0, loaded: false, stderr: "", authFail: false,
                           silent: 0, shows: "updates" });   // the display its process is started with (between.settings), until the CLI names one
   }
@@ -155,6 +159,7 @@ export class Session {
                   "--permission-mode", r.mode, "--allow-dangerously-skip-permissions", "--add-dir", h.office,
                   "--settings", h.between.settings(r.uuid)];   // the reminder to speak between commands (between.mjs)
     if (r.model) args.push("--model", r.model);
+    if (!r.effort && (r.effort = h.effortFor(r.model))) h.save();   // none named: the DGO's own, never the CLI's unsaid (DGO-3976)
     if (r.effort) args.push("--effort", r.effort);
     const p = spawn(h.bin, args, { cwd: h.office, env: h.sessionEnv, stdio: ["pipe", "pipe", "pipe"] });
     this.proc = p;
@@ -193,8 +198,8 @@ export class Session {
   // `source` "user" is a person's message, as «קלוד דסקטופ» says it: Azaria's screen lets go of the message it holds
   // («sent, not taken in yet») only on a `user` event with no source or "user" (the owner's phone, 2026-12-26: «עזריה
   // עובד…» for good under each answer, his message below it, while its turn had ended). `told`: it was said already, in
-  // the line it waited in
-  send(text, { steer = false, source = "user", told = false } = {}) {
+  // the line it waited in. `rid`: the name the sender gave it, said back wherever the message is (DGO-4616)
+  send(text, { steer = false, source = "user", told = false, rid = null } = {}) {
     const uuid = randomUUID();
     const msg = { type: "user", message: { role: "user", content: withPictures(this.hub.env.HOME, text) }, parent_tool_use_id: null, uuid };
     // busy = a turn runs, or a message waits for its own (between one turn's result and the next one's init)
@@ -208,10 +213,10 @@ export class Session {
     // own. A queued message is said (`user`) when ITS turn opens, never now: said now, its bubble stood in the middle of
     // the answer still running (second reader #2) — the way «קלוד דסקטופ» says it, when it is taken in
     if (joins) {
-      this.waiting.push({ uuid, text, source, told, steer });
+      this.waiting.push({ uuid, text, source, told, steer, rid });
       this.queued = this.waiting.length;
       if (steer) this.emit("inbox", { text, source, uuid });
-    } else { this.running = true; this.turnAt = this.lastOut = Date.now(); this.silent = 0; this.emit("turn.start", { uuid }); if (!told) this.emit("user", { text, source, uuid }); }
+    } else { this.running = true; this.unread = text.startsWith("/") ? null : uuid; this.turnAt = this.lastOut = Date.now(); this.silent = 0; this.emit("turn.start", { uuid }); if (!told) this.emit("user", { text, source, uuid, ...(rid ? { rid } : {}) }); }
     this.hub.save();
     return { uuid, joined: joins, steer: joins && steer };
   }
@@ -238,10 +243,11 @@ export class Session {
         if (!this.rec.started) { this.rec.started = true; this.hub.save(); }
         if (m.model) this.rec.resolved = m.model;
         if (m.permissionMode && MODE_IDS.has(m.permissionMode)) this.rec.mode = m.permissionMode;
+        if (this.early) { clearTimeout(this.early); this.early = null; }   // the turn that began is the message's own
         // an init opens a turn, and only a turn (2.1.355: none at a start with no message): one with no turn running is
         // a waiting message's own turn — a steer first, as the CLI takes `next` before `later` — or, none known, a turn
         // all the same, never one running unseen (second reader #2: a stop, then a message, its turn ran with running off)
-        if (!this.running) this.queuedTurn(this.waiting.find((w) => w.steer && !w.started) || this.waiting.find((w) => !w.started));
+        if (!this.running) this.queuedTurn(this.waiting.find((w) => w.steer && !w.started && !w.moving) || this.waiting.find((w) => !w.started && !w.moving));
         return;
       }
       if (m.subtype === "status" && m.permissionMode && MODE_IDS.has(m.permissionMode)) { this.rec.mode = m.permissionMode; return; }
@@ -289,6 +295,8 @@ export class Session {
     if (t === "user") {
       if (m.parent_tool_use_id) return;
       if (m.isReplay) {                                     // the CLI took a message in: it waits no more
+        if (m.uuid === this.unread) this.unread = null;
+        if (this.held.some((h) => h.uuid === m.uuid)) { this.rec.held = this.held.filter((h) => h.uuid !== m.uuid); this.hub.save(); }   // read after all, as the process was closing
         const i = this.waiting.findIndex((w) => w.uuid === m.uuid);
         if (i >= 0) {
           const [w] = this.waiting.splice(i, 1);
@@ -296,12 +304,16 @@ export class Session {
           // its init was not seen: the turn opens now — never a second time for one whose turn opened already
           // (reader #3: an echo after that turn's end opened a turn no result would close)
           if (!this.running && !w.started) this.queuedTurn(w);
-          // taken in inside a running turn without its own init: said all the same, once
-          else if (this.running && !w.told && !w.steer) { w.told = true; this.emit("user", { text: w.text, source: w.source, uuid: w.uuid }); }
+          // taken in inside a running turn without its own init: said all the same, once — a steer too: unsaid, his words
+          // were in the answer and nowhere on the screen (DGO-4616)
+          else if (this.running && !w.told) { w.told = true; this.emit("user", { text: w.text, source: w.source, uuid: w.uuid, ...(w.rid ? { rid: w.rid } : {}) }); }
         }
         return;
       }
       const c = m.message && m.message.content;
+      // the DGO's Stop hook sent Claude back after its answer (measured on the CLI, 2026-12-29: `isSynthetic`,
+      // `hook_feedback`): nobody's message, and what comes next is the same turn going on — as «קלוד דסקטופ» says it
+      if (m.isSynthetic && SENT_BACK.test(textOf(c))) return void this.emit("hook", { text: textOf(c).slice(0, 400) });
       if (Array.isArray(c)) for (const b of c) if (b && b.type === "tool_result") this.emit("tool.result", { id: b.tool_use_id, ok: !b.is_error, text: textOf(b.content).slice(0, 20000) });
       return;
     }
@@ -314,12 +326,68 @@ export class Session {
     if (t === "result") return this.ended(m);
   }
 
+  /** One message that waits, put into the running turn («steer»), taken back («remove»), or — nothing running — sent on
+   *  with all that waits («go»), as Azaria's own queue does it (DGO-4616). The CLI is asked to let go of it first, and only
+   *  its yes counts: one it took in meanwhile is not sent twice. */
+  async requeue(uuid, action) {
+    const gone = () => new Fail(409, "not-waiting", "that message is no longer in the queue"), done = { id: this.id, item_id: uuid };
+    const kept = this.held.find((x) => x.uuid === uuid), w = kept || this.waiting.find((x) => x.uuid === uuid);
+    if (!w || w.started || w.moving) throw gone();
+    if (action === "go") {
+      if (!this.busy) return { ...done, sent: this.sendHeld() };
+      if (!kept || !this.running) return { ...done, sent: 0 };   // on its way already: the CLI has it
+    }
+    if (action === "steer" && !this.running) throw new Fail(409, "steer-unavailable", "no turn is running");
+    if (kept) this.rec.held = this.held.filter((x) => x !== kept);
+    else {
+      w.moving = true;
+      let r;
+      try { r = await this.control({ subtype: "cancel_async_message", message_uuid: uuid }, 20000); } finally { w.moving = false; }
+      if (this.held.some((x) => x.uuid === uuid)) {        // a stop came in between, and it is kept: it does not run after it
+        if (action === "remove") { this.rec.held = this.held.filter((x) => x.uuid !== uuid); this.hub.save(); return { ...done, removed: true }; }
+        return done;
+      }
+      if (!r || r.cancelled !== true) throw gone();
+      this.waiting = this.waiting.filter((x) => x !== w);
+      this.queued = this.waiting.length;
+      if (action === "steer" && this.interrupting) { this.hold([w]); this.hub.save(); return done; }
+    }
+    this.hub.save();
+    if (action === "remove") {
+      if (!this.busy) this.hub.turnEnded(this);            // the last one that held the conversation busy
+      return { ...done, removed: true };
+    }
+    // (the turn may have ended while the CLI answered: then it goes as a message of its own, never lost)
+    return { ...done, ...this.send(w.text, { steer: true, source: w.source, told: w.told, rid: w.rid }) };
+  }
+
+  /** What was never read and has nowhere to wait — the turn was stopped, the process ended — is kept with the conversation,
+   *  in its place in the queue: his words are never lost, and never sent on by themselves. Only what a screen sent (`rid`):
+   *  there somebody sees it. */
+  get held() { return this.rec.held || []; }
+  hold(list) {
+    const mine = list.filter((w) => w.rid && !w.told && !w.started && !this.held.some((h) => h.uuid === w.uuid));
+    if (mine.length) this.rec.held = [...this.held, ...mine.map(({ uuid, text, source, rid }) => ({ uuid, text, source, rid }))].slice(-50);
+  }
+  /** …until something goes in again: then they follow, in their order. One that is refused stays, with those after it. */
+  sendHeld() {
+    let n = 0;
+    while (this.held.length) {
+      const h = this.held[0];
+      if (!this.busy && !this.hub.mayStart(this.rec.lane)) break;   // no place for a turn now: it waits here, not in the line's memory
+      this.hub.message(this, { text: h.text, source: h.source, rid: h.rid, held: true });
+      this.rec.held = this.held.slice(1); n += 1;
+    }
+    this.hub.save();
+    return n;
+  }
+
   // a waiting message's own turn begins (its init, or its echo with none running): said here, at its turn's start
   queuedTurn(w) {
     clearTimeout(this.unseen);
     this.running = true; this.turnAt = Date.now(); this.silent = 0;
     this.emit("turn.start", { queued: true, ...(w ? { uuid: w.uuid } : {}) });
-    if (w) { w.started = true; if (!w.told) this.emit("user", { text: w.text, source: w.source, uuid: w.uuid }); w.told = true; }
+    if (w) { w.started = true; if (!w.told) this.emit("user", { text: w.text, source: w.source, uuid: w.uuid, ...(w.rid ? { rid: w.rid } : {}) }); w.told = true; }
     this.hub.save();
   }
 
@@ -331,6 +399,17 @@ export class Session {
   }
 
   ended(m) {
+    // A resumed conversation first runs a turn of its own over what was left in it (a background task's notice), and its
+    // result came 1 s before the CLI took the message in: said as the message's end, his question was «ended with
+    // nothing said» while its answer was being written (msg 9419, DGO-3683). A message the CLI did not echo yet has no
+    // end: the result waits for the next turn to begin, and stands only when none does.
+    if (this.unread && !m.is_error && !this.interrupting) {
+      clearTimeout(this.early);
+      this.early = setTimeout(() => { this.early = null; this.unread = null; if (this.running) this.ended(m); }, 30000);
+      if (this.early.unref) this.early.unref();
+      return;
+    }
+    this.unread = null;
     const u = m.usage || {};
     this.rec.tokens = { input: (this.rec.tokens?.input || 0) + (u.input_tokens || 0), output: (this.rec.tokens?.output || 0) + (u.output_tokens || 0) };
     const limit = m.is_error && (Number(m.api_error_status) === 429 || /limit/i.test(String(m.result || "")));
@@ -358,6 +437,7 @@ export class Session {
     if (cancelled) {
       const dropped = this.dropOnStop || new Set();
       this.interrupting = 0; this.dropOnStop = null;
+      this.hold(this.waiting.filter((w) => dropped.has(w.uuid)));
       this.waiting = this.waiting.filter((w) => !dropped.has(w.uuid));
     }
     // a message whose turn this was waits no more, echoed or not (reader #3: kept, it held a worker's slot 30 s)
@@ -373,7 +453,7 @@ export class Session {
       this.unseen = setTimeout(() => {
         if (this.hub.stopped || this.running || this.waiting.map((w) => w.uuid).join() !== was) return;
         this.hub.log(`${this.id}: ${this.waiting.length} message(s) never taken in by Claude Code — let go`);
-        this.waiting = []; this.queued = 0; this.hub.save();
+        this.hold(this.waiting); this.waiting = []; this.queued = 0; this.hub.save();
         this.hub.turnEnded(this);
       }, 30000);
       if (this.unseen.unref) this.unseen.unref();
@@ -389,11 +469,16 @@ export class Session {
   closed(p, code, sig) {
     if (this.proc !== p) return;
     this.proc = null;
+    clearTimeout(this.early); this.early = null; this.unread = null;
     for (const [, w] of this.ctl) w.reject(new Fail(502, "closed", "Claude Code's process ended"));
     this.ctl.clear();
     if (this.busy) {                                        // a turn, or messages it had not taken in yet, went with it
-      const why = this.hub.hungKill.has(this.id) ? "hung" : "crashed";
+      // (one a person stopped, whose process ended before it said so, is stopped: nothing goes on by itself)
+      const stopped = this.interrupting && Date.now() - this.interrupting < 120000 && !this.hub.hungKill.has(this.id);
+      const why = stopped ? "cancelled" : this.hub.hungKill.has(this.id) ? "hung" : "crashed";
+      this.interrupting = 0; this.dropOnStop = null;
       this.hub.hungKill.delete(this.id);
+      this.hold(this.waiting);
       this.running = false; this.waiting = []; this.queued = 0;
       this.rec.last_end = { reason: why, at: new Date().toISOString(), error: (this.stderr.trim().split("\n").pop() || `exit ${code ?? sig}`).slice(0, 300) };
       this.emit("turn.end", { reason: why, ok: false, error: this.rec.last_end.error });
@@ -441,22 +526,25 @@ export class Session {
              created_at: r.created_at, updated_at: r.updated_at, preset: "claude-code", permissions: r.mode,
              model: { provider: "anthropic", model: r.resolved || this.hub.resolve(r.model) || null }, effort: r.effort || null,
              goal: null, todos: null, turns: r.turns || 0, tokens: r.tokens || { input: 0, output: 0 },
-             context: r.context ? { used: r.context, window: null } : null, queue: this.queued,
+             context: r.context ? { used: r.context, window: null } : null, queue: this.queued + this.held.length,
+             queue_items: [...this.held.map((h) => ({ ...h, held: true })), ...this.waiting.filter((w) => !w.started)].map((w) => ({ id: w.uuid, ...(w.held ? { held: true } : {}), ...(w.rid ? { rid: w.rid } : {}), placement: w.steer ? "steering" : "queued", text: w.text, source: w.source })),
              ...(place > 0 ? { line: place, queued: true } : {}), live: !!this.proc,
              ...(r.cut && !r.cut.woke ? { stopped: { why: "usage-limit", resets_at: r.cut.resets_at, type: r.cut.type } } : {}),
-             ...(r.last_end ? { last_end: r.last_end } : {}) };
+             ...(r.last_end ? { last_end: r.last_end } : {}), ...(r.archived ? { archived: true } : {}) };
   }
 }
 
 // ── every session of this copy ─────────────────────────────────────────────────────────────────────────────────────
 export function createHub({ bin, env, office, configDir, stateDir, signin, notify = async () => {}, log = () => {},
                             maxTurns = 4, maxLive = 6, idleMin = 10, hungMin = 20, rssMaxMb = 1500, ticks = true,
-                            readyMin = 20, readyFreeMb = 700 } = {}) {
-  const file = path.join(stateDir, "sessions.json");
+                            readyMin = 20, readyFreeMb = 700, effort = () => null } = {}) {
+  const file = path.join(stateDir, "sessions.json"), born = Date.now();
   const sessions = new Map();
   const line = [];                                   // { id, text, steer, lane, qid, at } waiting for a turn
   const hub = { bin, env, sessionEnv: { ...env, ...lowPrefix() }, office, configDir, log, initialized: false, models: [], account: null, version: null, limits: {}, hungKill: new Set() };
-  hub.between = createBetween({ silentOf: (uuid) => { const s = sessions.get(`local_${uuid}`); return s && s.running ? s.silent : 0; }, log });
+  hub.changes = createChanges({ home: stateDir, office, log });
+  hub.between = createBetween({ silentOf: (uuid) => { const s = sessions.get(`local_${uuid}`); return s && s.running ? s.silent : 0; },
+                                onWrite: (uuid, input, gone) => hub.changes.tool(uuid, sessions.get(`local_${uuid}`)?.turnAt, input, gone), log });
 
   try {
     const kept = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -520,8 +608,14 @@ export function createHub({ bin, env, office, configDir, stateDir, signin, notif
       let e; try { e = JSON.parse(line); } catch { continue; }
       if (e.isSidechain || e.parent_tool_use_id) continue;
       const at = e.timestamp || null, c = e.message && e.message.content;
+      // a message taken in inside a running turn is kept as an attachment, never as a user record (read on 2.1.355)
+      if (e.type === "attachment" && e.attachment && e.attachment.type === "queued_command" && e.attachment.commandMode === "prompt") {
+        const text = textOf(e.attachment.prompt);
+        if (text) out.push({ type: "user", seq: ++seq, at, text });
+      }
       if (e.type === "user") {
-        if (typeof c === "string") out.push({ type: "user", seq: ++seq, at, text: c });
+        if (e.isMeta && SENT_BACK.test(textOf(c))) out.push({ type: "hook", seq: ++seq, at, text: textOf(c).slice(0, 400) });
+        else if (typeof c === "string") out.push({ type: "user", seq: ++seq, at, text: c });
         else if (Array.isArray(c)) for (const b of c) {
           if (b.type === "tool_result") out.push({ type: "tool.result", seq: ++seq, at, id: b.tool_use_id, ok: !b.is_error, text: textOf(b.content).slice(0, 20000) });
           // (the CLI's own note of where it keeps a message's picture is no word of his)
@@ -551,7 +645,7 @@ export function createHub({ bin, env, office, configDir, stateDir, signin, notif
   hub.placeOf = (id) => { const i = line.findIndex((x) => x.id === id); return i < 0 ? 0 : i + 1; };
   hub.dropLine = (id) => { for (let i = line.length - 1; i >= 0; i--) if (line[i].id === id) line.splice(i, 1); };
   hub.lineLength = () => line.length;
-  const mayStart = (lane) => owners.has(lane) || !maxTurns || runningWorkers() < maxTurns;
+  const mayStart = hub.mayStart = (lane) => owners.has(lane) || !maxTurns || runningWorkers() < maxTurns;
 
   // room for one more live process: the oldest idle one is closed first
   function makeRoom() {
@@ -566,10 +660,10 @@ export function createHub({ bin, env, office, configDir, stateDir, signin, notif
   }
 
   function drain() {
-    while (line.length && mayStart(line[0].lane)) {
+    while (!hub.stopped && line.length && mayStart(line[0].lane)) {
       const it = line.shift(), s = sessions.get(it.id);
       if (!s) continue;
-      try { startTurn(s, it.text, { steer: it.steer, source: it.source, told: true }); }
+      try { s.sendHeld(); startTurn(s, it.text, { steer: it.steer, source: it.source, told: true }); }
       catch (e) { s.emit("error", { code: "line-failed", message: e.message }); }
     }
   }
@@ -586,7 +680,7 @@ export function createHub({ bin, env, office, configDir, stateDir, signin, notif
     log(`${s.id}: the turn ended «${why}»; resuming it once`);
     setTimeout(() => {
       if (hub.stopped || s.busy || !signedIn()) return;
-      try { startTurn(s, `⟳ התהליך של Claude Code נעצר באמצע (${why === "hung" ? "בלי שום התקדמות" : "נפל"}). המשך בדיוק מאיפה שעצרת.`, { source: "claude-code" }); }
+      try { startTurn(s, `⟳ התהליך של Claude Code נעצר באמצע (${why === "hung" ? "בלי שום התקדמות" : "נפל"}). המשך בדיוק מאיפה שעצרת.`, { source: "claude-code" }); s.sendHeld(); }
       catch (e) { log(`${s.id}: resume failed: ${e.message}`); }
     }, 3000);
   };
@@ -610,7 +704,9 @@ export function createHub({ bin, env, office, configDir, stateDir, signin, notif
     if (b.mode != null && b.mode !== "") { if (!MODE_IDS.has(String(b.mode))) throw new Fail(400, "mode", `mode is one of ${[...MODE_IDS].join(", ")}`); out.mode = String(b.mode); }
     return out;
   };
-  hub.defaults = { model: null, effort: null, mode: "bypassPermissions" };
+  // the level of a session that names none: the DGO's own (office-effort.mjs), as its model has it
+  hub.effortFor = (model) => { const word = effort(); return word ? effortOn(word, model, hub.models) : null; };
+  hub.defaults = { model: null, get effort() { return effort(); }, mode: "bypassPermissions" };
 
   // ── THE ONE THAT WAITS READY (DGO-2907, the owner's msg 8936: «המהירות פה קריטית למוצר») ───────────────────────────
   // A new conversation's process was started by its first message, so the person waited for Claude Code to load, run the
@@ -629,7 +725,7 @@ export function createHub({ bin, env, office, configDir, stateDir, signin, notif
     if (!readyMin || hub.stopped) return;
     if (ready && !ready.proc) ready = null;
     if (!signedIn()) return hub.letGoReady();
-    const want = hub.shape || hub.defaults;
+    const of = hub.shape || hub.defaults, want = { model: of.model, effort: (hub.shape && of.effort) || hub.effortFor(of.model), mode: of.mode };
     if (coming || Date.now() < notBefore) return;
     if (ready && shapeOf(ready.rec) === shapeOf(want) && Date.now() - ready.madeAt < readyMin * 60000) return;
     if (os.freemem() / 1048576 < readyFreeMb) return hub.letGoReady();
@@ -671,7 +767,7 @@ export function createHub({ bin, env, office, configDir, stateDir, signin, notif
     const set = setting(b);
     const text = typeof b.text === "string" ? b.text.trim() : "";
     if (text) refuseSignedOut();
-    const full = { model: set.model || hub.defaults.model, effort: set.effort || hub.defaults.effort, mode: set.mode || hub.defaults.mode };
+    const full = { model: set.model || hub.defaults.model, effort: set.effort || hub.effortFor(set.model || hub.defaults.model), mode: set.mode || hub.defaults.mode };
     const lane = typeof b.lane === "string" ? b.lane : null, title = typeof b.title === "string" ? b.title.slice(0, 120) : "";
     // a conversation opened with no message is a person's, on a screen: Azaria's opens it, then sends the words to it
     // with their lane (ui.mjs create) — the way every «היי» from the phone's home comes
@@ -701,14 +797,20 @@ export function createHub({ bin, env, office, configDir, stateDir, signin, notif
     refuseSignedOut();
     if (b.lane && !s.rec.lane) s.rec.lane = String(b.lane);
     if (b.lane === "owner" && !s.rec.turns) hub.shape = { model: s.rec.model, effort: s.rec.effort, mode: s.rec.mode };
-    if (s.busy) return [202, { accepted: true, ...s.send(text, { steer: !!b.steer, source: b.source || "user" }) }];
+    const rid = typeof b.rid === "string" && /^[\w-]{8,64}$/.test(b.rid) ? b.rid : null;
+    if (s.busy) return [202, { accepted: true, ...s.send(text, { steer: !!b.steer, source: b.source || "user", rid }) }];
     if (!mayStart(s.rec.lane)) {
       const qid = randomUUID().slice(0, 8);
       line.push({ id: s.id, text, steer: false, lane: s.rec.lane, qid, at: Date.now(), source: b.source || "user" });
       s.emit("user", { text, source: b.source || "user", queued: true, line: line.length });
       return [202, { accepted: true, queued: true, queue: line.length, qid }];
     }
-    return [202, { accepted: true, ...startTurn(s, text, { source: b.source || "user" }) }];
+    // what waits from before (`hold`) goes with it: before his next message, after another's
+    const before = s.held.length && !b.held && rid;
+    if (before) { s.sendHeld(); return [202, { accepted: true, ...s.send(text, { source: b.source || "user", rid }) }]; }
+    const out = startTurn(s, text, { source: b.source || "user", rid });
+    if (s.held.length && !b.held) s.sendHeld();
+    return [202, { accepted: true, ...out }];
   };
 
   hub.model = async (s, b = {}) => {
@@ -735,6 +837,7 @@ export function createHub({ bin, env, office, configDir, stateDir, signin, notif
   };
   hub.rename = (s, title) => { s.rec.title = String(title || "").slice(0, 120); hub.save(); return { id: s.id, title: s.rec.title }; };
   hub.archive = (s) => { s.rec.archived = true; s.close(); hub.save(); return { id: s.id, archived: true }; };
+  hub.unarchive = (s) => { delete s.rec.archived; hub.save(); return { id: s.id, archived: false }; };
 
   // ── the rounds: idle processes closed, hung turns stopped, fat processes renewed, limited sessions woken ──────────
   const IDLE = minutes(idleMin, 10), HUNG = minutes(hungMin, 20);
@@ -775,7 +878,26 @@ export function createHub({ bin, env, office, configDir, stateDir, signin, notif
   if (ticks) setTimeout(() => { try { hub.warm(); } catch (e) { log(`ready: ${e.message}`); } }, 3000).unref();
   if (ticks) setInterval(() => { try { hub.round(); } catch (e) { log(`round: ${e.message}`); } }, 30000).unref();
 
-  hub.shutdown = () => { hub.stopped = true; hub.letGoReady(); for (const s of sessions.values()) s.close(); };
+  // who is at work at this moment, in the words `cli.mjs resume` reads (its `keep` asks the same from outside)
+  hub.atWork = () => [...sessions.values()].filter((s) => !s.rec.archived && (s.busy || hub.placeOf(s.id) > 0)).map((s) => {
+    const texts = line.filter((x) => x.id === s.id).map((x) => x.text);
+    return s.busy ? { id: s.id, lost: s.waiting.filter((w) => !w.rid).length + texts.length } : { id: s.id, lost: 0, texts };
+  });
+  // A recreate is under way when `keep` has left its list — and the list is taken again here, at the cut itself: an image
+  // built in between held the stop back 34 minutes on 2026-12-28, and a session opened in them (the owner's msg 9088)
+  // was cut, was told nothing, and «resumed 12 of 12» was said (DGO-4618). A write that fails leaves the list of `keep`.
+  // Taken once, and only over a list this process saw kept: an older one is still owed to those a stop before it cut.
+  hub.shutdown = () => {
+    const again = hub.stopped;
+    hub.stopped = true;
+    const kept = path.join(stateDir, "recreate", "at-work.json");
+    try {
+      if (!again && fs.statSync(kept).mtimeMs > born) { fs.writeFileSync(`${kept}.new`, JSON.stringify(hub.atWork()), { mode: 0o600 }); fs.renameSync(`${kept}.new`, kept); }
+    } catch (e) { if (e.code !== "ENOENT") log(`who is at work was not taken again: ${e.message}`); }
+    hub.letGoReady();
+    for (const s of sessions.values()) { s.hold(s.waiting); s.close(); }
+    hub.save();
+  };
   hub.all = () => [...sessions.values()];
   return hub;
 }

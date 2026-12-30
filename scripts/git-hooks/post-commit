@@ -13,6 +13,36 @@ git diff-tree --no-commit-id -r --root --no-renames --no-abbrev HEAD 2>/dev/null
   idx="$(git ls-files -s -- "${path}")"
   [ "${idx%% *}" = 100644 ] && [ "$(cut -d' ' -f2 <<<"${idx}")" = "${4:-}" ] && git update-index --chmod=+x -- "${path}"
 done
+
+# The checkout's own index follows a commit made through another one (GIT_INDEX_FILE; DGO-4642). Left where it was, it
+# holds the undoing of that commit, and the next plain `git commit` of any session would save it. Only where the index
+# still holds what the file was before this commit: in its parent, or in the commit an amend replaced. What somebody
+# staged there stays theirs. No lock is held between the reading and the writing: a hook that is killed in the middle
+# would leave it, and stop every session's commit; what is staged in that second is staged again from the disk.
+own="$(git rev-parse --absolute-git-dir)/index"
+if [ -n "${GIT_INDEX_FILE:-}" ] && [ -f "${own}" ] && ! [ "${GIT_INDEX_FILE}" -ef "${own}" ]; then
+  at="$(git rev-parse HEAD)"
+  before="$(git log -g -n 9 --format=%H HEAD 2>/dev/null | awk -v at="${at}" 'found { print; exit } $0 == at { found = 1 }')"
+  parent="$(git rev-parse -q --verify "${at}^1")"
+  [ "${before}" != "${parent}" ] || before=""
+  for base in "${parent:-$(git hash-object -t tree /dev/null)}" ${before}; do
+    for try in 1 2 3 4 5 6 7 8 9 10; do                   # another session may hold the index for a moment
+      behind="$({ git -c core.quotePath=false diff-tree -r --no-renames --no-abbrev "${base}" "${at}"
+                  echo INDEX
+                  GIT_INDEX_FILE="${own}" git -c core.quotePath=false ls-files -s
+                } | awk -F'\t' '
+                  $0 == "INDEX" { index_now = 1; next }
+                  { split($1, m, " ") }
+                  !index_now { old[$2] = substr(m[1], 2) " " m[3]; new[$2] = m[2] " " m[4]; next }
+                  $2 in new { seen[$2] = 1; if (m[3] == 0 && m[1] " " m[2] == old[$2]) print new[$2] "\t" $2 }
+                  END { for (p in new) if (!(p in seen) && old[p] ~ /^0+ 0+$/) print new[p] "\t" p }')"
+      [ -n "${behind}" ] || break
+      said="$(printf '%s\n' "${behind}" | GIT_INDEX_FILE="${own}" git update-index --index-info 2>&1)" && break
+      [ "${try}" -lt 10 ] || echo "post-commit: the checkout's index stays older than this commit (DGO-4642): ${said}" >&2
+      sleep 0.5
+    done
+  done
+fi
 [ "$(id -u)" = 0 ] || exit 0
 if git rev-parse -q --verify HEAD^2 >/dev/null; then
   git diff --name-only --no-renames -z HEAD^1 HEAD 2>/dev/null

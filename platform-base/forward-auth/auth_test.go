@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -24,9 +25,15 @@ const (
 	testSecret   = "0123456789abcdef0123456789abcdef"
 )
 
+// testHash is testPassword's real hash, minted once for the whole run, for the four set-ups most tests begin with
+// (testServer, inviteOffice, accountOffice, stepServer): each paid the 210,000 iterations again, and on a loaded runner the
+// package passed its ten minutes with no test red (DGO-4646; 214 s of CPU before, 124 after). A test that signs in still
+// pays the check in full, and hashPassword has a test of its own (TestPasswordHashRoundTrip).
+var testHash = sync.OnceValues(func() (string, error) { return hashPassword(testPassword) })
+
 func testServer(t *testing.T) *server {
 	t.Helper()
-	hash, err := hashPassword(testPassword)
+	hash, err := testHash()
 	if err != nil {
 		t.Fatalf("hashPassword: %v", err)
 	}

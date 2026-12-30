@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#: a page as a picture, saved to a file:  ./dgo dgo-browser shot <address|id> [full] [file]
+[ $# -ge 1 ] || { echo "shot <address|id> [full] [file]" >&2; exit 2; }
+WHAT="$1"; shift; FULL=""; [ "${1:-}" = full ] && { FULL=full; shift; }
+OUT="${1:-/tmp/dgo-browser-$(date +%s).png}"
+"$(dirname "${BASH_SOURCE[0]}")/_ask" shot "${WHAT}" "${FULL}" > "${OUT}" || { rm -f "${OUT}"; exit 1; }
+echo "${OUT}"

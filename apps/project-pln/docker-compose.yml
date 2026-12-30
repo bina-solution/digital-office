@@ -186,7 +186,9 @@ services:
         # 404 while the API is dead kept the container "healthy" (measured: /api/instances/ → 000
         # inside the container, health green). `-m 8` stays under the healthcheck's own 10s timeout,
         # so a hung request fails the check instead of being killed mid-measurement.
-        - 'test "$$(curl -s -o /dev/null -m 8 -w "%{http_code}" http://127.0.0.1/api/instances/)" = "200"'
+        # A boot still building its database fails too, and says why: autoheal leaves a `booting:` one to finish.
+        - 'test "$$(curl -s -o /dev/null -m 8 -w "%{http_code}" http://127.0.0.1/api/instances/)" = "200" && exit 0;
+          cat /proc/[0-9]*/cmdline 2>/dev/null | tr "\0" " " | grep -q "manage.py migrat[e]" && echo "booting: building the database"; exit 1'
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 10

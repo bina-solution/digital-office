@@ -97,6 +97,56 @@ services:
       options:
         max-size: 5m
         max-file: '3'
+
+  # THE FIRST WORDS OF A REPLY, in a container of their own (DGO-2907, adapter/first.mjs says why, with the measurement): one
+  # standing Claude Code with no tools and no settings, on the app's own account. Its weight is `first` in
+  # platform/profiles/priority.yml, above every other: it works about a second a message and sleeps the rest. No docker
+  # socket, no checkout but the adapter, no port on the host. Without it Azaria asks the app's own door, as before.
+  claude-code-first:
+    image: ghcr.io/bina-solution/digital-office/claude-code:${IMAGE_TAG:-latest}
+    pull_policy: missing
+    container_name: claude-code-first-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: claude-code-first
+    restart: unless-stopped
+    init: true
+    user: "${CLAUDE_CODE_PUID:-1000}:${CLAUDE_CODE_PGID:-1000}"
+    working_dir: /tmp
+    entrypoint: ["node", "/opt/claude-code/adapter/first.mjs"]
+    environment:
+      - HOME=/data/home
+      - CLAUDE_CONFIG_DIR=/data/home/.claude
+      - CLAUDE_CODE_STATE=/data/state
+      - AGENT_TOKEN_FILE=/data/state/api-token
+      - TZ=${TZ:-Asia/Jerusalem}
+    volumes:
+      # the CLI renews its own sign-in in its config dir, so the store is writable here too
+      - ../../data/claude-code/home:/data
+      - ./adapter:/opt/claude-code/adapter:ro
+    networks:
+      - traefik-network
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3091/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-8s}
+      retries: 5
+      start_period: 20s
+    x-cpu-floor: ${CLAUDE_CODE_FIRST_CPU_FLOOR:-1}
+    deploy:
+      resources:
+        limits:
+          cpus: '${CLAUDE_CODE_FIRST_CPUS:-2}'
+          # five at most (opening.mjs: four asked at once and the one that stands), ~160 MB each, and the server
+          memory: 1g
+        # the standing process waits in memory, not in the swap, and one more while the next one starts
+        reservations:
+          memory: 400m
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
 networks:
   traefik-network:
     external: true

@@ -1,0 +1,16 @@
+{
+  "name": "@bina/dsh-quiet-note",
+  "description": "A message that joins a conversation and never wakes it: it waits for the next turn, with the name of who left it (DGO-4606). Loaded by its path in the image (cordis.patch.yml), not installed.",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "AGPL-3.0-or-later"
+}

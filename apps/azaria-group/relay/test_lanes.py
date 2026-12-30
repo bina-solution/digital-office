@@ -227,13 +227,74 @@ class LanesTest(unittest.TestCase):
         recs = [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-02T10:00:00Z")]
         ln = make(self.door, self.clock, spec="opus")
         self.tick(ln, recs)
-        self.t[0] += lanes.LANE_S
-        self.tick(ln, recs)                    # time up; its session still works: the lane waits for it
+        self.t[0] += lanes.LANE_MAX_S
+        self.tick(ln, recs)                    # the longest time is up; its session still works: the lane waits for it
         self.assertEqual(self.door.given(), ["1"])
+        self.assertEqual(ln.keys_held(self.r), set())
         self.t[0] += lanes.LANE_S
         self.tick(ln, recs)                    # a whole lane's time more: left behind, a new session takes msg 2
         self.assertEqual(self.door.given(), ["1", "2"])
         self.assertEqual(len(self.door.started), 2)
+
+    def test_a_worker_in_the_middle_of_its_turn_keeps_its_request_past_the_lanes_time(self):
+        """DGO-3837: nine lanes in 24 h were freed at three hours in the middle of the work, and closed nothing."""
+        recs = [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-02T10:00:00Z")]
+        ln = make(self.door, self.clock, spec="opus")
+        self.tick(ln, recs)
+        for _ in range(4):
+            self.t[0] += lanes.LANE_S // 2
+            self.tick(ln, recs)                # …3 h, 4.5 h, 6 h: still at it
+            self.assertEqual(ln.keys_held(self.r), {"%s:1" % GROUP})
+        self.assertNotIn("%s:1" % GROUP, {str(k) for k in self.r.h.get(lanes.REST, {})})
+        recs[0]["state"] = "done"              # it finished: the lane is the next request's, in the same session
+        self.door.running.clear()
+        self.t[0] += 60
+        self.tick(ln, recs)
+        self.assertEqual(self.door.given(), ["1", "2"])
+        self.assertEqual(len(self.door.started), 1)
+
+    def test_a_turn_that_ends_past_the_lanes_time_is_ended_as_any_other(self):
+        """The second reader: a turn that ended at four hours was freed as «time is up» — never told to go on, and a
+        provider's refusal rested the request and kept the session it refused."""
+        recs, key = [rec(1, "2026-11-01T10:00:00Z")], "%s:1" % GROUP
+        for how in ("open", "refused", "full"):
+            r, door = type(self.r)(), Door()
+            ln = make(door, self.clock, spec="opus")
+            ln.ended_well = lambda sid: True
+            if how == "refused":
+                ln._refused_by, ln._refused_told, ln._still_down = (lambda s: "p"), (lambda *a: None), (lambda p: True)
+            if how == "full":
+                ln._is_full = lambda s: True
+            ln.tick(r, recs, "g", desk.OPEN, desk.parse_at)
+            self.t[0] += lanes.LANE_S + 3600
+            ln.tick(r, recs, "g", desk.OPEN, desk.parse_at)
+            self.assertEqual(ln.keys_held(r), {key}, how)
+            door.running.clear()
+            self.t[0] += 60
+            ln.tick(r, recs, "g", desk.OPEN, desk.parse_at)
+            rests = {str(k) for k in r.h.get(lanes.REST, {})}
+            if how == "open":
+                self.assertEqual((ln.keys_held(r), len(door.sent)), ({key}, 1), "told to go on, in its session")
+            elif how == "refused":
+                self.assertEqual((ln.keys_held(r), rests), (set(), set()))
+                self.assertEqual(ln.held(r)["lane-1"]["refused"], "p")
+            else:
+                self.assertIn(key, {str(k) for k in r.h.get(lanes.FULL, {})} | rests)
+
+    def test_a_prompt_nobody_can_cancel_holds_its_lane_no_longer_than_the_lanes_time(self):
+        import urllib.error
+
+        def down(sid):
+            raise urllib.error.URLError("refused")
+        recs = [rec(1, "2026-11-01T10:00:00Z")]
+        ln = self.refusing(cancel=down)
+        self.tick(ln, recs)
+        self.t[0] += lanes.GRACE_S + 1
+        self.door.asks[self.door.started[0][0]] = "permission prompt"
+        self.tick(ln, recs)
+        self.t[0] += lanes.LANE_S
+        self.tick(ln, recs)
+        self.assertEqual(ln.keys_held(self.r), set())
 
     def test_a_lane_stopped_at_an_approval_prompt_is_cancelled_never_approved(self):
         """msg 2352: lane-1 sat 4 h on «Edit wants to edit … Allow once / Deny» with nobody to answer."""
@@ -936,6 +997,12 @@ class LanesTest(unittest.TestCase):
         self.assertEqual(lanes.host_free_mb("http://machine:8080/", machine({"engine_vm": "wsl", "host": fact})),
                          (540, ""))
         self.assertEqual(asked[-1], "http://machine:8080/api/power")
+        drive = {**fact, "c_free": 52613328896, "c_total": 510795968512}         # DGO-4813: the drive, from the same fact
+        self.assertEqual(lanes.host_drive("http://machine:8080/", machine({"engine_vm": "wsl", "host": drive})),
+                         (52613328896, 510795968512))
+        for doc in ({"engine_vm": "wsl", "host": fact}, {"engine_vm": "wsl", "host": None}, {"engine_vm": "lima",
+                    "host": drive}, {"engine_vm": ""}, [], OSError("connection refused")):
+            self.assertIsNone(lanes.host_drive(urlopen=machine(doc)), doc)
         hmb, why = lanes.host_free_mb(urlopen=machine({"engine_vm": "wsl", "host_os": "", "host": None}))
         self.assertEqual((hmb, why), (None, "machine has no fresh fact of the host under this wsl VM"),
                          "a stale fact on WSL (machine says host: null) is unknown, not «no host»")

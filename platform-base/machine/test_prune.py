@@ -11,6 +11,7 @@ its CLI imports docker.
 """
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import time
@@ -213,6 +214,28 @@ check(rep["disk_free_before"] and rep["disk_free_after"] is None, "a dry run rea
 txt = prune.text(rep)
 check("dry run" in txt and "kept as rollback: 4" in txt and "kept 3 that are started again or declared kept" in txt,
       "the text report reads (4 rollback images: fence's two names are one image)")
+
+# ── DGO-4813: on WSL the room there is, is C:'s — the VM's disk is a file on it, declared larger than the drive ───
+def free_line(**over):
+    return prune.text({**rep, **over}).splitlines()[-1]
+
+
+said = free_line(disk_free_before=859510000000, host_c_free=4800000000)
+check(said.startswith("disk free: 4.80 GB on Windows' C:") and "859.51 GB reads as free" in said,
+      f"C: the emptier: the report's free space is C:'s, and says why the VM looks free: {said}")
+said = free_line(dry_run=False, disk_free_before=859 * 10**9, disk_free_after=861 * 10**9, host_c_free=4800000000)
+check(said.startswith("disk free: 4.80 GB on Windows' C: before this cleanup") and "2.00 GB measured freed" in said,
+      f"…after a cleanup it is said as the measure before it, with what was freed inside: {said}")
+check(free_line(disk_free_before=10**9, host_c_free=50 * 10**9) == "disk free: 1.00 GB", "the VM's own disk the emptier: as before")
+check(free_line(disk_free_before=10**9) == "disk free: 1.00 GB", "no Windows drive under the engine: as before")
+with tempfile.TemporaryDirectory() as tmp:
+    fact = {"updated_at": time.time(), "mem_total": 16 << 30, "mem_free": 4 << 30, "c_free": 4800000000,
+            "c_total": 510795968512, "vhdx_path": "C:\\x\\ext4.vhdx"}
+    check(prune.host_c_free(Path(tmp)) is None, "no host.json: no figure")
+    (Path(tmp) / "host.json").write_text(json.dumps(fact))
+    check(prune.host_c_free(Path(tmp)) == 4800000000, "Windows' own fresh measure of C: is read")
+    (Path(tmp) / "host.json").write_text(json.dumps({**fact, "updated_at": time.time() - 3600}))
+    check(prune.host_c_free(Path(tmp)) is None, "…an hour old it is no measurement")
 
 # ── the heavy-work slot: --apply waits for it, and for a slot nobody can read; a dry run does not ─────────────────
 for heavy, what in (({"held": True, "holder": "dgo run | pid 7 on hp | since 13:00Z"}, "held"),
@@ -452,6 +475,18 @@ with tempfile.TemporaryDirectory() as tmp:
         prune.orphans = real
     check([x[1] for x in e.calls if x[0] == "remove_container"] == ["c2", "c6"],
           "orphans() failing never stops the cleanup: the rest of it runs as before")
+
+# an update under way holds its way back by a name of its own (DGO-4655): kept beside a newer `previous` and beside
+# another office's, on the same repository, and it takes no other rollback's place
+turn = [{"Id": "t1", "RepoTags": ["o/api:rollback-turn-exw"], "Created": 1 * DAY},
+        {"Id": "t2", "RepoTags": ["o/api:rollback-turn-examplen"], "Created": 2 * DAY},
+        {"Id": "t3", "RepoTags": ["o/api:previous"], "Created": 3 * DAY},
+        {"Id": "t4", "RepoTags": ["o/mail:previous"], "Created": 1 * DAY},
+        {"Id": "t5", "RepoTags": ["o/mail:rollback-turn-exw"], "Created": 2 * DAY},
+        {"Id": "t6", "RepoTags": ["o/mail:rollback-old"], "Created": 0}]
+gone, kept = prune.plan(turn, [], now=90 * DAY)
+check([x["id"] for x in gone] == ["t6"], f"an update's own names are kept, and each repository's newest rollback with them: {gone}")
+check(all("way back" in k["why"] for k in kept if k["id"] in ("t1", "t2", "t5")), "…and the report says why")
 
 print("PASS" if not FAIL else f"FAILED {len(FAIL)}")
 sys.exit(1 if FAIL else 0)

@@ -103,6 +103,26 @@ idx = build(base_facts(w, used=int(total * 1.05)))
 d = idx["disks"][0]
 res = next(u for u in d["unmeasured"] if u.get("residual"))
 check(not d["sum"]["ok"] and res["bytes"] > 0, f"5% missing is NOT ok, and the missing part is listed ({res['bytes']} B)")
+check(d["sum"]["used_end"] is None and d["sum"]["diff_pct"] == d["sum"]["diff_start_pct"],
+      "with no df at the walk's end the sum is judged on its start, as before")
+# a disk that moves while the walk runs (on the HP 94 minutes, after a take rebuilt 55 images): judged between the two
+moved = {"root": {"total": 1000 * GB, "used": int(total * 1.01), "free": 1}}
+idx = build(base_facts(w, used=int(total * 0.97), stat_end=moved))
+d = idx["disks"][0]
+res = next(u for u in d["unmeasured"] if u.get("residual"))
+check(d["sum"]["ok"] and d["sum"]["diff_pct"] == 0 and d["sum"]["diff_start_pct"] > 2
+      and d["sum"]["used_end"] == int(total * 1.01),
+      f"a walk that adds up between df at its start and at its end is right, the start's difference kept ({d['sum']})")
+check(res["reason"] == "changed" and res["moved"] == int(total * 1.01) - int(total * 0.97) and res["he"] and res["en"],
+      f"a walk that counted more than the disk says so in words, with how far the disk moved ({res})")
+idx = build(base_facts(w, used=int(total * 1.05), deleted={77: 12288},
+                       stat_end={"root": {"total": 1000 * GB, "used": int(total * 1.04), "free": 1}}))
+d = idx["disks"][0]
+rows = {u["reason"]: u for u in d["unmeasured"]}
+check(not d["sum"]["ok"] and d["sum"]["diff_pct"] < -1, f"missing beyond both ends is NOT ok ({d['sum']['diff_pct']}%)")
+check(rows.get("deleted-open", {}).get("bytes") == 12288 and rows["deleted-open"].get("measured")
+      and (rows.get("walk-rest") or {}).get("residual") and rows["walk-rest"].get("he"),
+      "what the walk did not find is walk-rest: deleted-open is only what was measured, never a rest named by 12 KB")
 
 print("── 1b. the walk counts what du counts")
 with tempfile.TemporaryDirectory() as t:

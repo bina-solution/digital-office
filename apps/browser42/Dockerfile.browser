@@ -55,6 +55,9 @@ COPY exec-guard.py /usr/local/bin/browser42-exec-guard.py
 # Compact or standard, set as a state through Chrome's DevTools (start-browser.sh §2b, handoff.py).
 COPY browser-window.py /usr/local/bin/browser42-window.py
 COPY browser-navigation.js /usr/local/share/browser42/browser-navigation.js
+# The office's language on the viewer: the modules' one reader of it, and noVNC's Hebrew (it ships none; DGO-4763).
+COPY browser-lang.js /usr/local/share/browser42/browser-lang.js
+COPY viewer/novnc.he.json /usr/local/share/browser42/novnc.he.json
 # One clipboard instead of two: the viewer-side bridge (KasmVNC's "clipboard seamless").
 COPY browser-clipboard.js /usr/local/share/browser42/browser-clipboard.js
 # The phone's keyboard: a tap on the screen focuses noVNC's keyboard input (DGO-575). Touch-only.

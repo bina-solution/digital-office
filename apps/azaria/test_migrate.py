@@ -301,7 +301,8 @@ PY
             pattern = retired.replace("${1//./\\\\.}", key).replace("\\$", "$")
             for line in (f"-  {key}:", f"-  {key}:   # retired for azaria"):
                 self.assertEqual(subprocess.run(["grep", "-qE", pattern], input=line, text=True).returncode, 0, (pattern, line))
-        self.assertFalse(os.path.exists(os.path.join(REPO, "apps/bina-ds")))
+        # git leaves the ignored caches of a folder it removed, so an office that updated still has them: no file of the app is there
+        self.assertEqual([str(p) for p in Path(REPO, "apps/bina-ds").rglob("*") if p.is_file() and "__pycache__" not in p.parts], [])
         for f in Path(REPO, "apps").glob("*/docker-compose*.yml"):
             self.assertNotRegex(f.read_text(encoding="utf-8"), r"(?m)^  bina-ds(-llm-routes)?:", str(f))
 

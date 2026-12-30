@@ -8,7 +8,7 @@
 <!-- «CI/CD» (DGO-3855; the owner's voice msg 6380): ONE app for everything that checks and ships the DGO's code — what
      CI this DGO has, what runs now, every gate and job with when it ran and how long, and the time spent on nothing.
      The plan was a simulation first (digital-office/sim/ci-app-mock.src.html, rule 11); this is that screen, live.
-     It draws ONE object, /api/report (data/ci/report.json, written by the engine apps/ci/ci.py on the host after each
+     It draws ONE object, /api/report (data/ci/report.json, written by the engine apps/ci/ci.py after each
      pull), and decides nothing. The palette, the page chrome, the glyphs and the words for a failed request are the
      office's shared blocks, kept identical by gate G27 (scripts/refactor/theme-token-lint.py --fix). -->
 <style>
@@ -67,6 +67,10 @@
      palette's own hue — no fourth value is invented, and because the ground re-points the hue, the
      office mark follows the ground by itself. Each office's animal (elephant, deer, eagle) is a
      glyph of bina-icons.js. */
+  /* TWELVE MORE, FOR A DGO TO CHOOSE (the owner, 2026-12-20, dgo101; DGO-1889): identities only, never a state, so no
+     part of a screen names them for anything but a DGO's mark. The deep ones are lifted on the dark ground below. */
+  --teal:#3e8a85; --sea:#2f6f8f; --forest:#2f5d3a; --sage:#8fa58a; --sand:#c8a96a; --honey:#d3a334;
+  --terracotta:#b5653d; --clay:#9c6b4f; --coral:#d97a5f; --rose:#b0607a; --lavender:#8a7fb5; --slate:#4f5d6b;
   --office-hp:var(--muted);   /* hp · elephant — grey: the heavy laptop at home, in the palette's own grey */
   --office-mac:var(--lime);   /* macbook · deer — yellow: the palette has one yellow and it is lime. A FILL, so what is written ON it is --lime-ink, never this */
   --office-vps:var(--sky-d);  /* vps · eagle — deep sky blue, «the eagle in the clouds». THE OWNER'S OWN CHOICE (2026-10-09, in writing: vps = נשר + כחול-שמיים) — this line is the colour he picked, not a default kept for him */
@@ -75,7 +79,7 @@
 /* ── A LINKED OFFICE'S MARK, BY NAME (flt-004) ───────────────────────────────────────────────
    The link carries a NAME — mark: {color, animal} in the catalog, from the office's own identity
    — and never a value: the office that DRAWS a linked tile owns the pixels, so it paints the name
-   with its own palette. These seven rules are that translation, one per family above; a screen sets
+   with its own palette. These rules are that translation, one per name; a screen sets
    data-office-hue="lime" and paints var(--office-hue).
    A name this file does not know paints nothing, which is why the vocabulary in
    apps/dgo-extend/identity.py may only name families that exist here — and why --red and --ok
@@ -87,6 +91,18 @@
 [data-office-hue="plum"]   { --office-hue:var(--plum); }
 [data-office-hue="blue"]   { --office-hue:var(--blue); }
 [data-office-hue="violet"] { --office-hue:var(--violet); }
+[data-office-hue="teal"]     { --office-hue:var(--teal); }
+[data-office-hue="sea"]      { --office-hue:var(--sea); }
+[data-office-hue="forest"]   { --office-hue:var(--forest); }
+[data-office-hue="sage"]     { --office-hue:var(--sage); }
+[data-office-hue="sand"]     { --office-hue:var(--sand); }
+[data-office-hue="honey"]    { --office-hue:var(--honey); }
+[data-office-hue="terracotta"] { --office-hue:var(--terracotta); }
+[data-office-hue="clay"]     { --office-hue:var(--clay); }
+[data-office-hue="coral"]    { --office-hue:var(--coral); }
+[data-office-hue="rose"]     { --office-hue:var(--rose); }
+[data-office-hue="lavender"] { --office-hue:var(--lavender); }
+[data-office-hue="slate"]    { --office-hue:var(--slate); }
 /* the dark ground is the same four hues on the logo's deep green, and the SAME legend. Olive on that
    ground is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.49
    on a card, 4.82 on its own tint) — and «it is well» takes that step; the brand and the main action
@@ -102,6 +118,8 @@
          --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
          --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
          --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
+         --teal:#56a39d; --sea:#5f9fc0; --forest:#5f9a6c; --terracotta:#cf8058;
+         --clay:#b98a6d; --rose:#cc839b; --lavender:#a89ece; --slate:#8595a6;
          --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
          --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
          --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
@@ -115,6 +133,8 @@
   --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
   --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
   --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
+  --teal:#56a39d; --sea:#5f9fc0; --forest:#5f9a6c; --terracotta:#cf8058;
+  --clay:#b98a6d; --rose:#cc839b; --lavender:#a89ece; --slate:#8595a6;
   --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
   --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
   --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
@@ -390,6 +410,16 @@ svg.g{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .rows .sub{font-size:12.5px;color:var(--muted);line-height:18px}
 .rows .end{margin-inline-start:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end;text-align:end}
 .open{background:var(--surface-2);border-radius:12px;padding:12px;margin:4px 0 10px}
+.live{padding:4px 0 12px;border-bottom:1px solid var(--line)}
+.live:last-child{border-bottom:0;padding-bottom:4px}
+.live .r{border-bottom:0}
+.lj{padding:4px 0 6px;padding-inline-start:46px;font-size:13px}
+.lj .lt{display:flex;justify-content:space-between;gap:12px;margin-bottom:5px}
+.lj .lt .note{margin:0;text-align:end}
+.lj .tr{display:block;height:6px;background:var(--line);border-radius:999px;overflow:hidden}
+.lj .tr i{display:block;height:100%;background:var(--accent);border-radius:999px}
+.calm{margin:4px 0 8px;font-size:14.5px}
+.lended{margin-top:10px}
 .gantt .j{display:grid;grid-template-columns:110px 1fr 64px;gap:8px;align-items:center;font-size:12.5px;padding:4px 0}
 .gantt .tr{position:relative;height:14px;background:var(--line);border-radius:999px;overflow:hidden}
 .gantt .tr i{position:absolute;top:0;bottom:0;border-radius:999px;background:var(--accent)}
@@ -566,7 +596,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 </script>
 <script>
 "use strict";
-let D = null, SAID = "", FAIL = "";
+let D = null, SAID = "", FAIL = "", NOW = {data: null, said: "", pull: {}};   // NOW: api/now, what runs this minute
 const S = {tab: "now", open: null, shown: null, checks: "gates", wf: ""};
 
 function g(name) {
@@ -614,12 +644,11 @@ const runKey = r => `${r.id}:${r.attempt || 1}`;
 function nowTab() {
   const INV = D.inventory, W = D.waste, RUNS = D.runs.workflows, REC = D.recent.runs;
   const wasted = KINDS.reduce((a, [k]) => a + ((W.kinds[k] || {}).min || 0), 0);
-  const live = REC.filter(r => ["in_progress", "queued"].includes(r.status));
   const line = REC.find(r => r.workflow === "gates-hosted.yml" && r.branch === "dgo-stable" && r.status === "completed");
   const tot = Object.values(RUNS).reduce((a, w) => a + w.runs - (w.skipped || 0), 0);
   const red = Object.values(RUNS).reduce((a, w) => a + w.failure, 0);
   const lanes = INV.lanes || {};
-  return `
+  return `${liveCard()}
   <section class="hero"><div class="k">${g("activity")}${D.days} הימים האחרונים · נמדד ${il(D.measured_at)}</div>
     <div class="big">${hm(W.total_min)}</div>
     <p>זמן מחשב שהלך על CI. מתוכו <b>${hm(wasted)}</b> על כלום — ${Math.round(100 * wasted / Math.max(1, W.total_min))}%: הרצות על עץ שכבר עבר, אדומים שנלמדו שוב, והרצות שבוטלו.
@@ -631,16 +660,41 @@ function nowTab() {
     <div class="stat"><div class="v">${n0(INV.tests)}</div><div class="l">קובצי בדיקה שהשער G72 מריץ</div></div>
     <div class="stat"><div class="v">${INV.workflows.length}</div><div class="l">תהליכי GitHub, ${one(INV.workflows.reduce((a, w) => a + w.jobs.length, 0), "עבודה אחת", "עבודות")}</div></div>
   </div>
-  <div class="grid2">
-    <div class="pg-card"><h3>${g("refresh")}רץ ברגע המדידה</h3><div class="rows">
-      ${live.length ? live.map(runRow).join("") : `<div class="note">שום דבר לא רץ ברגע המדידה.</div>`}</div></div>
-    <div class="pg-card"><h3>${g("shield")}הקו (dgo-stable)</h3>
+  <div class="pg-card"><h3>${g("shield")}הקו (dgo-stable)</h3>
       ${line ? `<div class="kv"><span>ההוכחה האחרונה</span><span class="chip ${verdict(line)[0]}">${verdict(line)[2]} · <span class="ltr">${esc(line.sha)}</span></span></div>
       <div class="kv"><span>מתי</span><span class="num">${il(line.created_at)}</span></div>
       <div class="kv"><span>זמן מחשב</span><span class="num">${hm(line.runner_min)}</span></div>
       <div class="kv"><span>המתנה לפני שהתחיל</span><span class="num">${hm(line.wait_min)}</span></div>` : `<div class="note">אין הוכחה בהיסטוריה שנקראה.</div>`}
-      <p class="note">ירוק כאן = הגרסה מוכנה ליישום «עדכונים»: שם היא עולה בבטחה, וחוזרת לאחור אם נכשלת.</p></div>
-  </div>`;
+      <p class="note">ירוק כאן = הגרסה מוכנה ליישום «עדכונים»: שם היא עולה בבטחה, וחוזרת לאחור אם נכשלת.</p></div>`;
+}
+
+/* what GitHub holds unfinished right now (api/now), never the report's: the report is as old as its last pull */
+const machine = r => !r ? "" : /^GitHub Actions/i.test(r) ? "מכונת GitHub" : "ה-Dell";
+const since = iso => hm(Math.max(0, (Date.now() - new Date(iso)) / 60000));
+function stepSaid(j) {
+  if (j.status === "completed") return j.conclusion === "success" ? "הסתיימה" : j.conclusion === "skipped" ? "דולגה" : "נכשלה";
+  if (j.status !== "in_progress") return "בתור, מחכה למריץ";
+  if (j.step === "Set up runner") return "מחכה שהמחשב יתפנה";
+  return `<bdi>${esc(j.step || "מתחילה")}</bdi>`;
+}
+function liveRun(r) {
+  const on = r.status === "in_progress", js = r.jobs || [];
+  return `<div class="live"><div class="r"><span class="ic run">${g(on ? "activity" : "clock")}</span>
+    <span><div class="nm">${esc(wfName(r.workflow))}</div><div class="sub"><span class="ltr">${esc(r.branch)} · ${esc(r.sha)}</span>${(r.attempt || 1) > 1 ? ` · ניסיון ${r.attempt}` : ""}</div></span>
+    <span class="end"><span class="chip run">${on ? "רץ" : "בתור"}</span><span class="sub num">כבר ${since(r.started_at || r.created_at)}</span></span></div>
+    ${js.map(j => `<div class="lj"><div class="lt"><span class="ltr">${esc(j.name)}</span><span class="note">${stepSaid(j)}${j.runner ? ` · ${machine(j.runner)}` : ""}</span></div>
+      <span class="tr"><i style="width:${j.status === "completed" ? 100 : (100 * j.steps_done / Math.max(1, j.steps)).toFixed(0)}%"></i></span></div>`).join("")}</div>`;
+}
+function liveCard() {
+  const d = NOW.data, runs = d ? d.runs : [], late = (Date.now() - new Date(D.measured_at)) / 60000;
+  const pull = NOW.pull || {};
+  return `<div class="pg-card"><h3>${g("activity")}רץ עכשיו${d && runs.length ? ` <span class="chip num">${runs.length}</span>` : ""}</h3>
+    ${!d ? `<p class="note">${esc(NOW.said || "שואל את GitHub…")}</p>`
+      : runs.length ? `<div class="rows">${runs.map(liveRun).join("")}</div>`
+      : `<p class="calm">שום דבר לא רץ, ושום דבר לא מחכה בתור.</p>`}
+    ${d && d.ended.length ? `<div class="lended"><div class="note">הסתיימו אחרונות</div>${d.ended.map(r => `<div class="kv"><span>${esc(wfName(r.workflow))} <span class="note ltr">${esc(r.branch)}</span></span><span><span class="chip ${verdict(r)[0]}">${verdict(r)[2]}</span> <span class="note num">${il(r.updated_at)}</span></span></div>`).join("")}</div>` : ""}
+    ${d ? `<p class="note">נבדק מול GitHub ${il(d.at)}, ומתעדכן לבד כל דקה.</p>` : ""}
+    ${late > 45 ? `<p class="note">${g("alert")} ההיסטוריה שלמטה נמדדה לפני ${hm(late)}${pull.ok === false ? ", והקריאה האחרונה שלה לא הצליחה" : ""}.</p>` : ""}</div>`;
 }
 
 function runRow(r) {
@@ -734,7 +788,7 @@ function wasteTab() {
     const more = k === "failed_then_same" ? ` הרצה חוזרת באותו מזהה לא נראית כאן — היא נספרת בשורה «הרצות חוזרות» למטה (${W.reruns_counted_not_timed}).` : "";
     return `<div class="pg-card"><h3>${esc(t)} <span class="chip num">${hm(v.min)} · ${one(v.runs, "הרצה אחת", "הרצות")}</span></h3><p class="note">${esc(what)}. <b>התיקון:</b> ${esc(fix)}.${esc(more)}</p></div>`; }).join("")}
   ${W.door_min != null ? `<div class="pg-card"><h3>${g("clock")}המריץ תפוס ומחכה <span class="chip warn num">${hm(W.door_min)}</span></h3>
-    <p class="note">המריץ לקח עבודה, ועמד בדלת עד שהמחשב התפנה. ${W.door_refused ? `${one(W.door_refused, "הרצה אחת אדומה", "הרצות אדומות")} רק מפני שהעבודה לא נכנסה, בלי שהבדיקות שלה התחילו. ` : ""}<b>התיקון:</b> ריצת CI מקבלת קדימות של 30 דקות בתור הכבד. לכל יום: כמה מזמן המחשב שלו הלך על ההמתנה.</p>
+    <p class="note">המריץ לקח עבודה, ועמד בדלת עד שהמחשב התפנה. ${W.door_refused ? `${one(W.door_refused, "הרצה אחת אדומה", "הרצות אדומות")} רק מפני שהעבודה לא נכנסה, בלי שהבדיקות שלה התחילו. ` : ""}<b>התיקון:</b> ריצת CI מקבלת קדימות של שעה ורבע בתור הכבד. לכל יום: כמה מזמן המחשב שלו הלך על ההמתנה.</p>
     <div class="bars">${(W.by_day || []).map(d => `<div class="b" style="grid-template-columns:48px 1fr 88px"><span class="num">${esc(d.day.slice(8) + "." + d.day.slice(5, 7))}</span><span class="tr"><i class="w" style="width:${(100 * d.door_min / Math.max(1, d.total_min)).toFixed(1)}%"></i></span><span class="num" style="white-space:nowrap">${hm(d.door_min)}</span></div>`).join("")}</div></div>` : ""}
   <div class="grid2">
     <div class="pg-card"><h3>${g("clock")}המתנה בתור <span class="chip warn num">${hm(W.wait_min)}</span></h3><p class="note">זמן שעון בין «תריץ» לעבודה הראשונה שמריץ לקח — לא זמן מחשב, ולכן לא בפס למעלה. מתוכו ${hm(W.wait_self_min)} חיכו למריץ שלנו (ה-Dell, משבצת כבדה אחת), ו-${hm(W.wait_never_min)} הן של הרצות שאף מריץ לא לקח — בוטלו בעודן בתור.</p></div>
@@ -772,7 +826,8 @@ function codeTab() {
 <div class="tree">${[
     [0, "apps/ci/", "CI/CD (DGO-3855)", "now"],
     [1, "ci.py", "inventory · pull · runs · gates · waste · recent · report", "now"],
-    [1, "server.py · static/", "this screen: reads data/ci/report.json", "now"],
+    [1, "feed.py", "pulls by itself every 10 min; what runs now", "now"],
+    [1, "server.py · static/", "this screen", "now"],
     [1, "hooks/", "./dgo ci <verb>", "now"],
     [1, "engine/", `← scripts/ci (${INV.tools.length} tools)`, "nx"],
     [1, "gates/", `← scripts/refactor (${INV.gates.length} gates + GATES.md)`, "nx"],
@@ -805,7 +860,16 @@ function draw() {
   S.shown = S.open;
 }
 
+async function loadNow() {
+  try {
+    const r = await fetch("api/now", {cache: "no-store"}), b = await r.json();
+    NOW = r.ok && b.ok ? b : {data: null, said: b.error || binaSaid(r.status)};
+  } catch (e) { NOW = {data: null, said: "אין תשובה מהיישום כרגע"}; }
+  if (D && S.tab === "now") draw();
+}
+
 async function load() {
+  loadNow();                                    // its own question: GitHub's answer never holds the report back
   let r;
   try { r = await fetch("api/report", {cache: "no-store"}); } catch (e) { r = binaNoAnswer(); }
   let body = {};

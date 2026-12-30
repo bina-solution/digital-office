@@ -114,7 +114,40 @@ check("desktop: a new run first, then an office measured off gets its card; «נ
       && /const anyway = !!w\.ext\.anyway; w\.ext\.anyway = false;/.test(win), null);
 check("desktop: never over guardFrame's «refused» card", /&& !w\.ext\.refused && !!w\.frame/.test(win), null);
 check("desktop: the frame is left alone when it already shows the app",
-      /if \(was \|\| w\.frame\.getAttribute\("src"\) !== extSrc\(w\)\) aimFrame\(w\.frame, extSrc\(w\)\);/.test(win), null);
+      /const src = wayIn\(m, extSrc\(w\)\);[^\n]*\n\s*if \(was \|\| w\.frame\.getAttribute\("src"\) !== src\) aimFrame\(w\.frame, src\);/.test(win), null);
+
+// A host with no certificate yet (Let's Encrypt's 50 a week, DGO-3808): the fetch is REFUSED → this console's own path,
+// for an app of this business's own machines alone, and its own host again once it answers.
+const way = new Function("fetch", "location", `${src.match(/const UNREACHED = [^\n]*/)[0]}
+const ownHerd = (m) => { const r = m && m.remote; return !r || typeof r !== "object" || r.herd === true; };
+${fn("externalUrl")}\n${fn("ownHostState")}\n${fn("wayIn")}\nreturn { ownHostState, wayIn };`);
+const there = { hostname: "console.x.co.il", protocol: "https:", port: "" };
+let answer = "refused";
+const { ownHostState, wayIn } = way(async () => { if (answer === "refused") throw new TypeError("Failed to fetch"); return { type: answer }; }, there);
+const eyes = { id: "vision.dell", host: "vision.dell", signed_in: "/.dgo/signed-in", proxy: "/a/vision.dell/", remote: { office: "dell", herd: true } };
+const url = "https://vision.dell.console.x.co.il/job?id=1", client = { ...eyes, remote: { office: "client", herd: false } };
+check("before the host was asked → its own host", wayIn(eyes, url) === url, wayIn(eyes, url));
+const said = await ownHostState(eyes);
+check("a host that refuses → this console's path, with the page inside it", said === "address" && wayIn(eyes, url) === "/a/vision.dell/job?id=1", wayIn(eyes, url));
+check("…never for another business's DGO, nor for an app with no path here",
+      wayIn(client, url) === url && wayIn({ ...eyes, proxy: undefined }, url) === url, null);
+answer = "basic"; await ownHostState(eyes);
+check("…and its own host again once it answers", wayIn(eyes, url) === url, wayIn(eyes, url));
+// …and the address bar of such a frame: read under ITS mount here, whole segments (the second reader: `/a/vision/` was a
+// prefix of `/a/vision.dell/`, and the bar became `#/m/vision.dell.dell/`)
+const bar = (m, pathname) => {
+  let hash = "#/m/" + m.id;
+  const frame = { contentWindow: { location: { pathname, href: "https://console.x.co.il" + pathname }, addEventListener() {} } };
+  new Function("$", "MODULES", "parseModuleHash", "location", "history", `${fn("watchFrameRoute")}\nwatchFrameRoute();`)(
+    () => frame, [m], () => [hash, m.id], { origin: "https://console.x.co.il", hash }, { replaceState: (a, b, h) => { hash = h; } });
+  return hash;
+};
+const tile = { ...eyes, external: true, embed: "/a/vision/" };
+check("the address bar keeps the app's name, at its root and inside it",
+      bar(tile, "/a/vision.dell/") === "#/m/vision.dell" && bar(tile, "/a/vision.dell/s/1") === "#/m/vision.dell/s/1",
+      [bar(tile, "/a/vision.dell/"), bar(tile, "/a/vision.dell/s/1")]);
+check("…and a local app's as before", bar({ id: "drive", embed: "/a/drive/" }, "/a/drive/folder/5") === "#/m/drive/folder/5", null);
+check("openOnDomain frames what wayIn says",/showEmbed\(wayIn\(m, url\)\)/.test(ood), null);
 check("desktop: opening, every later ask, and the return to the tab all route a real domain's window here",
       /const md = realDomainTile\(w\);[^\n]*\n\s*if \(md\) openWinOnDomain\(w, md, true\)/.test(desk)
       && /async function askOwnHost\(w, opening\) \{\s*const md = realDomainTile\(w\);\s*if \(md\) return openWinOnDomain\(w, md, opening\);/.test(desk)

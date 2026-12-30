@@ -55,8 +55,13 @@ class PopoutMarks(unittest.TestCase):
     def test_open_in_main_window_is_a_pop_out(self):
         self.assertTrue(self.t._popout(Frame("Close", "Open in main window")))
 
+    def test_window_options_is_a_pop_out(self):
+        # the app 20.3155 and 20.10192, both windows' buttons as they were read there (2026-12-30)
+        self.assertTrue(self.t._popout(Frame("Close", "Minimize", "Restore", "Show sidebar", "Back", "Forward", "Window options", "Share")))
+
     def test_the_main_window_is_not(self):
         self.assertFalse(self.t._popout(Frame("Close", "Hide sidebar", "Back", "New session in No folder")))
+        self.assertFalse(self.t._popout(Frame("Close", "Minimize", "Restore", "Menu", "Hide sidebar", "Back", "Forward", "Share")))
 
 
 class ActiveBase(unittest.TestCase):

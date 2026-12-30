@@ -260,7 +260,8 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
   async function forward(req, res, p, search, id) {
     const app = appFor(id);
     try {
-      const body = req.method === "GET" || req.method === "HEAD" ? null : await readAll(req);
+      // (a file from a screen in another office, DGO-4753: as large as that screen takes, ui.mjs MAX_UPLOAD)
+      const body = req.method === "GET" || req.method === "HEAD" ? null : await readAll(req, /\/upload$/.test(p) ? 26 << 20 : undefined);
       const got = await call(app, req.method, p + (search || ""), body, req.headers.accept, res);
       // a promise that became a conversation keeps its app under its new id (only that answer is read for it)
       if (got && got.status < 300 && req.method === "POST" && String(id || "").startsWith("pending-")) {
@@ -268,6 +269,19 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
       }
       write(res, got);
     } catch (e) { failTo(res, e); }
+  }
+
+  // the last events of a Claude conversation; none when its app does not say
+  async function events(id, limit) {
+    const d = json(await call(appFor(id), "GET", `/v1/sessions/${encodeURIComponent(id)}/messages?limit=${limit}`).catch(() => null));
+    return Array.isArray(d?.events) ? d.events : [];
+  }
+  // the picture, sound or video a step of a Claude conversation opened, from the app's own container; null when it has none to give.
+  // An app that is away or fails is said as such, and never as «there is none»: whoever asked would remember it
+  async function media(id, key) {
+    const got = await call(appFor(id), "GET", `/v1/sessions/${encodeURIComponent(id)}/media/${encodeURIComponent(key)}`);
+    if (got.status !== 200 && got.status !== 404) throw new EngineFail(502, "no-app", `the Claude app answered ${got.status} for what a step opened`);
+    return got.status === 200 && /^(image|audio|video)\//.test(got.type) ? { type: got.type, bytes: got.body } : null;
   }
 
   // the Claude app's conversations, for the list, while the engine is «claude» → { sessions, ok }. The list is
@@ -321,13 +335,18 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
     if (cur.engine !== "claude" && engine !== "claude") return null;
     // the app answers its health before its token gate (apps/bina-claude), so it is asked without one: a health of this
     // door, which nobody signs, never starts a `docker exec` for a token
-    const d = json(await within(turnsMs, send(engine === "claude" ? askedApp() : cur.app, "", "GET", "/v1/health", null, undefined, undefined, turnsMs)));
+    const app = engine === "claude" ? askedApp() : cur.app;
+    const d = json(await within(turnsMs, send(app, "", "GET", "/v1/health", null, undefined, undefined, turnsMs)));
     const cap = Number(d && d.max_turns);
     // `owner_outside` (DGO-3169): the app counts only the workers' turns, never the owner's — the relay then keeps no
     // slot for his group's answerer
-    return cap > 0 ? { max_turns: cap, active: Number(d.active) || 0, queued: Number(d.queued) || 0,
-                       ...(d.owner_outside === true ? { owner_outside: true } : {}) } : null;
+    const room = cap > 0 ? { max_turns: cap, active: Number(d.active) || 0, queued: Number(d.queued) || 0,
+                             ...(d.owner_outside === true ? { owner_outside: true } : {}) } : null;
+    // …and what the app says of itself while it is not ok, in its own code and words (DGO-4759): a caller that planned
+    // by the cap alone never heard that no conversation could start there — a dialog over the app, a sign-in run out
+    const said = d && d.ok === false ? { app: { id: app, ok: false, code: String(d.code || ""), error: String(d.error || "") } } : null;
+    return room || said ? { ...room, ...said } : null;
   }
 
-  return { current, choose, face, setFace, catalogOf, claudeFor, isClaudeId, handle, create, forward, list, models, turns, file, appFor };
+  return { current, choose, face, setFace, catalogOf, claudeFor, isClaudeId, handle, create, forward, events, media, list, models, turns, file, appFor };
 }

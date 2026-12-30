@@ -322,7 +322,9 @@ export function createSpanStore({ roots, now = () => Date.now(), chunk = CHUNK, 
         stats.bytes += n;
         budget.left -= n;
         // The decoder keeps a character a read cut in half for the next read (Hebrew is two bytes a letter).
-        const lines = (t.rest + t.decoder.write(n < buf.length ? buf.subarray(0, n) : buf)).split("\n");
+        const more = t.decoder.write(n < buf.length ? buf.subarray(0, n) : buf);
+        if (!more.includes("\n")) { t.rest += more; continue; }   // a long line is joined once, at its end (server.mjs readOn)
+        const lines = (t.rest + more).split("\n");
         t.rest = lines.pop();   // a line still being written waits for its newline
         for (const line of lines) {
           if (!line.trim()) continue;

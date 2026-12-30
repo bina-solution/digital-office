@@ -7,9 +7,114 @@
 # So a staged `apps/*/hooks/*` or `platform-base/*/hooks/*` file meant to be executed — its first line a shebang, G31's
 # own discriminator (a shared module beside the hooks, such as data-management's _client.py, has none) — gets its bit
 # here, said; nothing is refused. The index is the one this commit writes (GIT_INDEX_FILE: `git commit -- <paths>` too).
+#
+# …and a commit never takes back work that is on the branch already (DGO-4642). Many sessions share this checkout and
+# commit through indexes of their own, so an index can be older than HEAD: a commit made from it returns every file that
+# moved meanwhile to what it was, without a word. 2136b4fe9 undid 17 files of 5dc947517 so on 2026-12-29, and c032dc504
+# lines of 3ee3524fa the night before. What tells it from a change: the file goes back to EXACTLY what it was before one
+# of the last 60 commits, while the working copy does not hold that. A real revert has the old text on disk as well; a
+# file that leaves git and stays on the disk is ignored, or the merge that is being finished took it out (follow.sh's
+# keep_untracked). Not seen: a version that an amend replaced, and what is older than those 60.
+# And when only some lines go back: a change made over an older version of the file (3243b7b52 took ten lines of
+# DGO-3683 out of route.py the same evening, beside its own two). HEAD and the working copy both hold what one of the last
+# 60 commits wrote, and only this commit takes it out; or neither holds what one of them deleted, and only this one
+# brings it back. A change made on purpose is in the working copy too, so it is never that.
+if [ "${DGO_GIT_OVERRIDE:-}" != 1 ] && git rev-parse -q --verify HEAD >/dev/null; then
+  count=0 by="" files=""
+  merging="$(git rev-parse -q --verify MERGE_HEAD)"
+  # the command names the index this commit is written from: a plain `git reset` acts on the checkout's own
+  with="" own="$(git rev-parse --absolute-git-dir)/index"
+  case "${GIT_INDEX_FILE:-}" in
+    ""|*.lock) ;;
+    /*) [ "${GIT_INDEX_FILE}" -ef "${own}" ] || with="GIT_INDEX_FILE='${GIT_INDEX_FILE}' " ;;
+    *) [ "${GIT_INDEX_FILE}" -ef "${own}" ] || with="GIT_INDEX_FILE='${PWD}/${GIT_INDEX_FILE}' " ;;
+  esac
+  while IFS=$'\t' read -r oid path commit; do
+    case "${path}" in \"*) continue ;; esac              # a name git quotes: it cannot be asked for as it is printed
+    if [ -n "${merging}" ]; then
+      theirs="$(git rev-parse -q --verify "MERGE_HEAD:${path}")"
+      [ "${theirs:-0000000000000000000000000000000000000000}" != "${oid}" ] || continue
+    fi
+    if [ -L "${path}" ]; then disk="$(printf '%s' "$(readlink "${path}")" | git hash-object --stdin)"
+    elif [ -d "${path}" ]; then continue
+    else disk="$(git hash-object -- "${path}" 2>/dev/null)"; fi
+    case "${oid}" in
+      *[!0]*) [ "${disk}" != "${oid}" ] || continue ;;
+      *) [ -n "${disk}" ] && ! git check-ignore -q --no-index -- "${path}" || continue ;;
+    esac
+    count=$((count + 1)); by="${by:-${commit}}"
+    [ "${count}" -gt 100 ] || files="${files} '${path//\'/\'\\\'\'}'"
+  done < <({ git -c core.quotePath=false log -n 60 -m --first-parent --raw --no-abbrev --no-renames --format='C%h %s'
+             echo STAGED
+             git -c core.quotePath=false diff --cached --raw --no-abbrev --no-renames
+           } | awk -F'\t' '
+             /^C/ { commit = substr($0, 2, 9) substr($0, index($0, " ")); next }
+             $0 == "STAGED" { staged = 1; next }
+             !/^:/ { next }
+             { split($1, m, " ") }
+             !staged { if (!(($2, m[3]) in was)) was[$2, m[3]] = commit; next }
+             m[3] != m[4] && (($2, m[4]) in was) { print m[4] "\t" $2 "\t" was[$2, m[4]] }')
+  if [ "${count}" -gt 0 ]; then
+    more=""; [ "${count}" -le 100 ] || more="
+(the first 100; the next try names the rest)"
+    cat >&2 <<EOF
+pre-commit: REFUSED, nothing was committed (DGO-4642). The index of this commit is older than HEAD: ${count} file(s) would go
+back to what they were before a commit that is already on this branch, and the working copy holds something newer:
+    ${by}
+Bring those files alone to HEAD in the same index, and commit again. The working copy and what else is staged stay:
+    ${with}git reset -q --${files}${more}
+When taking them back is what you mean: DGO_GIT_OVERRIDE=1 git commit …
+EOF
+    exit 1
+  fi
+  staged=()
+  [ -n "${merging}" ] || while IFS= read -r path; do
+    case "${path}" in \"*) ;; *) staged+=("${path}") ;; esac
+  done < <(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=M)
+  if [ "${#staged[@]}" -gt 0 ]; then
+    since="$(git rev-list --first-parent -n 61 HEAD | tail -n 1)"
+    lines_of() { echo "=$1"; shift; git --literal-pathspecs -c core.quotePath=false "$@" --no-color --no-ext-diff --no-renames -U0 HEAD -- "${path}"; }
+    while IFS= read -r path; do
+      case "${path}" in \"*) continue ;; esac
+      lines="$({ lines_of R log -p -m --first-parent --format= ${since:+"^${since}"}; lines_of M diff --cached; lines_of D diff; } | awk '
+        /^=/ { part = substr($0, 2, 1); inside = 0; next }
+        /^diff / { inside = 0; next }
+        /^@@/ { inside = 1; next }
+        !inside || !/^[-+]/ { next }
+        { sign = substr($0, 1, 1); text = substr($0, 2); sub(/\r$/, "", text)
+          if (part == "M" && !((part, sign, text) in n)) order[++k] = sign text
+          n[part, sign, text]++ }
+        END { for (i = 1; i <= k; i++) {
+                sign = substr(order[i], 1, 1); text = substr(order[i], 2); other = sign == "-" ? "+" : "-"
+                bare = text; gsub(/[[:space:]]/, "", bare)
+                if (length(bare) >= 6 && n["R", other, text] && !n["M", other, text] && n["M", sign, text] > n["D", sign, text] + 0)
+                  print "      " substr(order[i], 1, 150) } }')"
+      [ -n "${lines}" ] || continue
+      lines="$(printf '%s\n' "${lines}" | head -n 8)"
+      last="$(git --literal-pathspecs log -n 1 --format='%h %s' -- "${path}")"
+      cat >&2 <<EOF
+pre-commit: REFUSED, nothing was committed (DGO-4642). The change to ${path} was made over an older version of it. The branch
+and the working copy agree on these lines, and only this commit would undo them (- goes, + comes back):
+${lines}
+    the last commit there: ${last}
+Take the file as it is at HEAD into the same index, stage your own change on it again, and commit:
+    ${with}git reset -q -- '${path//\'/\'\\\'\'}'
+When undoing them is what you mean: DGO_GIT_OVERRIDE=1 git commit …
+EOF
+      exit 1
+    done < <(git --literal-pathspecs -c core.quotePath=false diff --name-only --no-renames --diff-filter=M -- "${staged[@]}")
+  fi
+fi
+# …and a brief longer than an agent is given is said to whoever writes it (DGO-4760): the compiler hands every agent an
+# app's AGENT.md cut at MAX_BRIEF_BYTES (platform/manager/reconcile.py), and G114 says so only when a version is cut. On
+# 2026-12-29 nine were over it, by up to twice. Said, never refused.
 fixed=""
 while IFS=$'\t' read -r meta path; do
   set -- ${meta}                                       # :<old mode> <new mode> <old oid> <new oid> <status>
+  case "${path}" in apps/*/*/AGENT.md|platform-base/*/*/AGENT.md) ;; apps/*/AGENT.md|platform-base/*/AGENT.md)
+    size="$(git cat-file -s ":${path}" 2>/dev/null)"
+    [ "${size:-0}" -le 6000 ] || echo "pre-commit: ${path} is ${size} bytes, and an agent is given its first 6000: move $((size - 6000)) bytes of detail to a file beside it (G114)" >&2 ;;
+  esac
   [ "${2:-}" = 100644 ] || continue
   case "${path}" in apps/*/hooks/*|platform-base/*/hooks/*) ;; *) continue ;; esac
   [ "$(git cat-file -p ":${path}" 2>/dev/null | head -c 2)" = '#!' ] || continue

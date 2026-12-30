@@ -2,7 +2,9 @@
 """qa — every quality check of this DGO, in one place: found by itself, kept beside what it checks (DGO-4197).
 
     ./dgo qa list [<app>] [--json]                 every check, by the core and by app, with its last result
+    ./dgo qa list --kept [<app>] [--json]          …as last counted, with every result since: at once, nothing is counted
     ./dgo qa run <app> | <check> | --changed | --screens | --all   run them, one after another, and keep each result
+    ./dgo qa ask <app> | <check> …                 ask the runner beside the screen for them, and do not wait for it
     ./dgo qa report [--json]                       write data/qa/report.json, everything the screen draws
     ./dgo qa passed [--json]                       did the commit that is checked out pass here: its whole sha, or why not
 
@@ -27,11 +29,12 @@ An app that declares nothing still shows its test files. Remove the app, and its
 «CHANGED» is measured, not guessed: a result keeps a fingerprint of the app's files as they were when it ran (committed
 or not); another fingerprint now, or no result yet, and the check is due. What a test reads outside its app is
 covered by `also` and by the full set. Results: data/qa/results.json. Exit 0 when nothing failed, 1 when something
-did, 2 when the question itself was wrong, 3 when a run is already going.
+did, 2 when the question itself was wrong, 3 when a run is already going (`ask`: when the question was not left).
 """
 from __future__ import annotations
 
 import argparse
+import bisect
 import contextlib
 import datetime
 import hashlib
@@ -56,9 +59,15 @@ HOST_REPO = pathlib.Path(os.environ.get("QA_HOST_REPO") or REPO.resolve())
 HOST_DATA = pathlib.Path(os.environ.get("QA_HOST_DATA") or DATA.resolve())
 KINDS, WHENS = ("code", "screen", "flow"), ("change", "night", "release")
 RULE_LIMIT = int(os.environ.get("QA_RULE_LIMIT_S") or 1200)      # one rule over the whole checkout, on a slow disk
-MOVED = 0.005                      # the least of a picture that has to move for it to be shown as changed (shoot.py's diff, 0 to 1)
+# the `checks` tier of platform/profiles/priority.yml, which weighs the runner and never saw the container a check runs in:
+# at 128, on the HP at load 100, eleven checks a minute long ended at their 900 s with «the machine was too busy to tell»
+WEIGHT = "1024"
+MOVED = 0.005                     # the least of a picture that has to move for it to be shown as changed (shoot.py's diff, 0 to 1)
 MINE = f"{socket.gethostname()}.{os.getpid()}"                 # two containers and the host write here, each with its own pids
 HISTORY = 12                       # how many past verdicts a check keeps: one letter each
+WAITING = 20                       # the questions the runner holds at once: more than that is a mistake, not a queue
+BEAT_S = 120                       # the runner touches `beat` every half a minute: silent this long, it is not there
+FRESH_S = 120                      # a count this old is made again by the runner when somebody looks at it
 # the parts of the core that are folders and not apps, by where they sit
 CORE = {"platform": {"he": "המהדר", "en": "The compiler", "icon": "layers"},
         "packaging": {"he": "ההתקנה", "en": "The installer", "icon": "box"},
@@ -103,6 +112,14 @@ def now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def age(path: pathlib.Path) -> float:
+    """The seconds since a file was last written, or forever when it is not there."""
+    try:
+        return time.time() - path.stat().st_mtime
+    except OSError:
+        return float("inf")
+
+
 # ── what there is to check ──────────────────────────────────────────────────────────────────────
 
 def owner_of(rel: str) -> str:
@@ -130,7 +147,10 @@ def said_by(path: pathlib.Path) -> str:
     text = m.group(1) if m else " ".join(x.lstrip("/#* ") for x in head.splitlines()[:6]
                                          if re.match(r"\s*(//|#(?!!)|/?\*)", x))
     text = re.sub(r"\s+", " ", text).strip()
-    text = re.sub(rf"^(?:[\w./-]+\.(?:py|sh|mjs)|{re.escape(path.stem)})\s*[—:-]+\s*", "", text)      # its own name first
+    own = re.match(r"[\w./-]+\.(?:py|sh|mjs)\s*[—:-]+\s*", text)              # its own name first: the file's, or its stem
+    if not own and text.startswith(path.stem):                                # (no pattern of its own for each file)
+        own = re.compile(r"\s*[—:-]+\s*").match(text, len(path.stem))
+    text = text[own.end():] if own else text
     text = re.sub(r"^(?:DGO-\d+|msgs? \d+)[^:—]{0,60}[:—]\s*", "", text)      # …then the item it came from
     text = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
     return text if len(text) <= 180 else text[:180].rsplit(" ", 1)[0] + "…"
@@ -274,11 +294,14 @@ def tree() -> dict[str, str]:
 
 
 def fingerprint(app: dict, marks: dict[str, str]) -> str:
-    roots = tuple(r.rstrip("/") for r in [app["folder"], *app["also"]])
-    h = hashlib.sha1()
-    for name in sorted(marks):
-        if any(name == r or name.startswith(r + "/") for r in roots):
-            h.update(f"{name}\0{marks[name]}\n".encode("utf-8", "replace"))
+    # in the sorted list what is under a folder stands together, from «r/» to «r0» («0» follows «/»): found, not looked
+    # for in every name. 128 apps over N files were 1.1 million looks a question, minutes on a loaded machine (DGO-3360)
+    names, mine, h = sorted(marks), set(), hashlib.sha1()
+    for r in (r.rstrip("/") for r in [app["folder"], *app["also"]]):
+        mine.update(names[bisect.bisect_left(names, r + "/"):bisect.bisect_left(names, r + "0")])
+        mine.update([r] if r in marks else [])
+    for name in sorted(mine):
+        h.update(f"{name}\0{marks[name]}\n".encode("utf-8", "replace"))
     return h.hexdigest()[:16]
 
 
@@ -330,10 +353,10 @@ def images_here() -> dict[str, str]:
     try:
         import yaml
         r = subprocess.run(["docker", "ps", "-a", "--format", '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Image}}'],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=300)      # at load 90 the engine takes minutes to list
     except (ImportError, OSError, subprocess.TimeoutExpired):
         return {}
-    rows = [x.split("\t") for x in r.stdout.splitlines() if x.count("\t") == 2]
+    rows =[x.split("\t") for x in r.stdout.splitlines() if x.count("\t") == 2]
     ours = project_of([x[0] for x in rows])
     if not ours:
         return {}
@@ -409,7 +432,7 @@ class Camera:
         self.proc = subprocess.Popen(
             ["docker", "run", "--rm", "-i", "--init", "--name", self.box, "--label", "binaos.max-age=10800", "--log-driver", "none",
              "--user", f"{own.st_uid}:{own.st_gid}", "-e", "HOME=/tmp", "-e", f"TZ={os.environ.get('TZ') or 'Asia/Jerusalem'}", "-e", f"CONSOLE={link[1]}://console.{link[2]}/", "-e", f"EDGE={edge}",
-             "--memory", "900m", "--cpus", str(min(1, os.cpu_count() or 1)), "--cpu-shares", "128", "--network", net,
+             "--memory", "900m", "--cpus", str(min(1, os.cpu_count() or 1)), "--cpu-shares", WEIGHT, "--network", net,
              "-v", f"{HOST_REPO / 'apps' / 'qa'}:/cam:ro", "-v", f"{HOST_DATA / 'screens'}:/out", "--entrypoint", "python3", image,
              "-u", "/cam/shoot.py", "/out", *tiles],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
@@ -510,6 +533,9 @@ class Runner:
         if verdict == "NOT RUN":
             built, kit = self.images()
             found = self.g72.image_for(check["file"], built) if built else None
+            if not built and "its own image has it" in said:      # it has an image, and nobody could say which
+                self.built = None                                 # …asked again for the next check that needs one
+                return "none", f"the engine did not list this DGO's images in time; {said}"[:900]
             if found and check.get("tree"):
                 verdict, said = self.over_the_tree(test, found[1], kit)
             elif found:
@@ -522,6 +548,8 @@ class Runner:
             return "none", "it writes beside the code, and the checkout is read-only here"
         if verdict == "PASS" and re.search(r"\b\d+ skipped\b", said) and "passed" not in said:
             return "none", said[:900]              # every case of it was skipped: nothing was checked
+        if verdict == "PASS" and re.match(r"\s*not run\b", said):      # it ended well because it did nothing: its own words
+            return "none", said[:900]
         return {"PASS": "ok", "FAIL": "bad"}.get(verdict, "none"), said[:900]
 
     def screen(self, check: dict) -> tuple[str, str]:
@@ -572,7 +600,7 @@ class Runner:
         lend = ["-v", f"{HOST_DATA / 'kit'}:/zz-pytest:ro", "-e", "PYTHONPATH=/zz-pytest"] if kit is not None else []
         limit, box = self.g72.budget(test), f"qa-check-{os.getpid()}-{time.monotonic_ns()}"
         try:
-            r = subprocess.run(["docker", "run", "--rm", "--name", box, "--network", "none", "--user", "0:0", "--memory", "600m", "--cpu-shares", "128", *lend,
+            r = subprocess.run(["docker", "run", "--rm", "--init", "--name", box, "--network", "none", "--user", "0:0", "--memory", "600m", "--cpu-shares", WEIGHT, *lend,
                                 "-v", f"{HOST_REPO}:/repo:ro", "-w", "/repo", "-e", "PYTHONDONTWRITEBYTECODE=1",
                                 "-e", "PYTHONIOENCODING=utf-8", "-e", "COLUMNS=400", "--entrypoint", cmd[0], image,
                                 *cmd[1:], test.relative_to(REPO).as_posix()], timeout=limit, capture_output=True)
@@ -640,8 +668,9 @@ def shoot_or_run(pairs, marks, results, runner, say, name, counts) -> None:
         say(f"  {({'ok': 'ok  ', 'bad': 'FAIL', 'none': 'not run'})[v]} {check['id']} ({took} s){'' if v == 'ok' else ' — ' + said}")
 
 
-def report(apps: list[dict], results: dict, marks: dict[str, str]) -> dict:
-    """Everything the screen draws, in one file: each check with its last result, and whether it is due again."""
+def report(apps: list[dict], results: dict, marks: dict[str, str], seen: str = "") -> dict:
+    """Everything the screen draws, in one file: each check with its last result, and whether it is due again. `seen`
+    is when the apps were looked for: a long run reports the list it began with, and a file written since is in none."""
     out, total = [], {"ok": 0, "bad": 0, "none": 0, "new": 0, "due": 0}
     ids, first = {c["id"] for a in apps for c in a["checks"]}, first_seen(apps, marks)
     for a in apps:
@@ -658,10 +687,40 @@ def report(apps: list[dict], results: dict, marks: dict[str, str]) -> dict:
                          "old": bool(r) and moved and c["kind"] != "rule"})
         out.append({k: a[k] for k in ("id", "he", "en", "icon", "core", "folder", "wrong")} | {"checks": rows})
     head = subprocess.run(["git", "-C", str(REPO), "log", "-1", "--format=%h"], capture_output=True, text=True).stdout.strip()
-    doc = {"at": now(), "head": head, "total": total, "apps": out,
+    at = now()
+    doc = {"at": at, "seen": seen or at, "head": head, "total": total, "apps": out,
            "last": max((r.get("at") or "" for k, r in results.items() if k in ids), default="")}
     write(DATA / "report.json", doc)
     return doc
+
+
+def count() -> dict:
+    """Look for every check again, measure what changed, and keep it (report.json)."""
+    seen = now()
+    return report(catalog(), read(DATA / "results.json", {}), tree(), seen)
+
+
+def kept() -> dict:
+    """The last count (report.json), each check with the result that came after it: a run is seen as it goes. Nothing
+    is counted here, so it answers at once, and which checks there are is as old as its `seen`. Somebody looks: when
+    the count is older than FRESH_S and nothing runs, the runner is asked for a new one, in the folder it opened."""
+    doc, results, shots = read(DATA / "report.json", {}), read(DATA / "results.json", {}), read(DATA / "screens.json", {})
+    total = {"ok": 0, "bad": 0, "none": 0, "new": 0, "due": 0}
+    for app in doc.get("apps") or []:
+        for c in app["checks"]:
+            r = results.get(c["id"])
+            if "tile" in c:                        # its pictures are no longer the ones a person said are right
+                c["moved"] = any(((shots.get(c["id"]) or {}).get("over") or {}).values())
+            if r and r.get("at") and r["at"] != c.get("at"):
+                c.update(v=r["v"], s=r["s"], at=r["at"], said=r["said"], h=r["h"], due=False, old=False)
+            total[c["v"]] += 1
+            total["due"] += bool(c.get("due"))
+    again = DATA / "ask" / "measure.json"
+    if (age(DATA / "report.json") > FRESH_S and not read(DATA / "run.json", {})
+            and again.parent.is_dir() and not again.exists()):
+        with contextlib.suppress(OSError):         # a folder closed to this user: the look is answered all the same
+            write(again, {"measure": True})
+    return {**doc, "total": total, "last": max((r.get("at") or "" for r in results.values()), default="")}
 
 
 def passed(apps: list[dict], results: dict, marks: dict[str, str]) -> dict:
@@ -704,6 +763,47 @@ def lock():
     return f
 
 
+def leave(what: str, which: str) -> bool:
+    """Leave a question for the runner beside the screen (`qa wait`): it takes them one at a time, and nobody waits for
+    it here. → False while too many wait."""
+    if len(list((DATA / "ask").glob("*.json"))) >= WAITING:
+        return False
+    write(DATA / "ask" / f"{time.time_ns()}.json", {"what": what, "which": which, "name": what or which})
+    return True
+
+
+def ask_runner(names: list[str]) -> int:
+    """`qa ask`: leave each name for the runner, and say what was left. A name is one `qa list` last measured
+    (report.json), the runner is one whose beat is fresh, and a question that waits there already, or runs now, is not
+    left again. A question nobody would answer is refused, never said to be asked."""
+    apps = read(DATA / "report.json", {}).get("apps", [])
+    known = {x for app in apps for x in (app["id"], *(c["id"] for c in app["checks"]))}
+    names = list(dict.fromkeys(names))             # a name said twice is one question
+    unknown = [n for n in names if n not in known]
+    if unknown:
+        print(f"qa: nothing here is called «{unknown[0]}» — ./dgo qa list says what there is", file=sys.stderr)
+        return 2
+    if age(DATA / "beat") >= BEAT_S:
+        print("qa: no runner waits here (`qa wait`, beside the screen): nobody would take the question", file=sys.stderr)
+        return 3
+    there = {read(f, {}).get("name") for f in (DATA / "ask").glob("*.json")}
+    new, full = [n for n in names if n not in there], []
+    for n in new:
+        try:
+            if not leave(n, ""):
+                full.append(n)
+        except OSError as e:
+            print(f"qa: the question for {n} could not be left: {e}", file=sys.stderr)
+            return 3
+    if full:
+        print(f"qa: too many questions already wait, so these were not asked: {', '.join(full)}", file=sys.stderr)
+        return 3
+    print("qa: " + " · ".join(said for said in (
+        f"asked for {', '.join(new)}: the runner beside the screen takes them in its turn" if new else "",
+        f"already asked for {', '.join(n for n in names if n in there)}" if len(new) < len(names) else "") if said))
+    return 0
+
+
 def ask(what: str | None, which: str | None, say=print, name="") -> int:
     held = lock()
     if held is None:
@@ -713,12 +813,12 @@ def ask(what: str | None, which: str | None, say=print, name="") -> int:
     with held:
         (DATA / "stop").unlink(missing_ok=True)
         try:
-            apps, results, marks = catalog(), read(DATA / "results.json", {}), tree()
+            seen, apps, results, marks = now(), catalog(), read(DATA / "results.json", {}), tree()
             pairs = pick(apps, what, which, results, marks)
             if not pairs:
                 say("qa: nothing changed since the last run")
             counts = run(pairs, marks, results, say=say, name=name or what or which or "")
-            report(apps, results, tree())          # measured again: files change while a long run goes
+            report(apps, results, tree(), seen)    # measured again: files change while a long run goes
         finally:
             (DATA / "run.json").unlink(missing_ok=True)
         if pairs:
@@ -732,12 +832,16 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="dgo qa", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="verb", required=True)
     p = sub.add_parser("list"); p.add_argument("app", nargs="?"); p.add_argument("--json", action="store_true")
+    p.add_argument("--kept", action="store_true")
     p = sub.add_parser("run"); p.add_argument("what", nargs="?"); p.add_argument("--changed", action="store_true")
     p.add_argument("--all", action="store_true"); p.add_argument("--screens", action="store_true"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("ask"); p.add_argument("what", nargs="+")
     p = sub.add_parser("report"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("passed"); p.add_argument("--json", action="store_true")
     sub.add_parser("stop"); sub.add_parser("wait")
     a = ap.parse_args(argv)
+    if a.verb == "ask":
+        return ask_runner(a.what)
     if a.verb == "stop":
         if not (DATA / "run.json").exists():
             print("qa: nothing is running")
@@ -764,7 +868,10 @@ def main(argv: list[str]) -> int:
         else:
             print(f"qa: {got['commit'][:12]} did not pass here: " + " · ".join(got["why"]))
         return 0 if got["passed"] else 1
-    doc = report(catalog(), read(DATA / "results.json", {}), tree())
+    doc = kept() if getattr(a, "kept", False) else count()
+    if "apps" not in doc:
+        print("qa: nothing was counted here yet — `./dgo qa list` counts, and so does the runner beside the screen", file=sys.stderr)
+        return 1
     if a.json:
         apps = [x for x in doc["apps"] if a.verb == "report" or not a.app or x["id"] == a.app]
         print(json.dumps({"ok": True, "op": a.verb, "data": {**doc, "apps": apps}}, ensure_ascii=False))
@@ -786,18 +893,28 @@ def main(argv: list[str]) -> int:
 
 # ── the runner beside the screen: it does what the screen asks, and what the DGO set to run by itself ────────────
 
-def serve() -> int:
-    """Take the screen's questions from data/qa/ask/ (server.py writes them), one at a time, and keep what this DGO
-    asked to run by itself (auto.json: each — what changed, looked at every five minutes; night — the full set, once,
-    after two at night). Both are off until somebody turns them on: a run costs a machine its breath. While nobody looks
-    at the screen and nothing is on, it measures nothing: an open screen asks for a fresh count (`measure`)."""
+def shared() -> pathlib.Path:
+    """data/qa and its `ask` folder, open to the three users that write there: the CLI, the screen and the runner. From
+    here on this process makes nothing closed (umask 0), and both folders are the checkout's owner's: compose makes
+    data/qa as root, and a folder the runner made before it opened its umask would refuse the CLI's question."""
+    os.umask(0)
     asks = DATA / "ask"
     asks.mkdir(parents=True, exist_ok=True)
-    say = lambda *x: print(*x, flush=True)
-    os.umask(0)                                    # the CLI, the screen and this runner write here as three users
-    with contextlib.suppress(OSError):             # compose makes the folder as root; the CLI runs as the checkout's owner
+    with contextlib.suppress(OSError):
         own = REPO.stat()
-        os.chown(DATA, own.st_uid, own.st_gid)
+        for folder in (DATA, asks):
+            os.chown(folder, own.st_uid, own.st_gid)
+    return asks
+
+
+def serve() -> int:
+    """Take the questions left in data/qa/ask/ (by the screen's server, and by `qa ask`), one at a time, and keep what
+    this DGO asked to run by itself (auto.json: each — what changed, looked at every five minutes; night — the full set,
+    once, after two at night). Both are off until somebody turns them on: a run costs a machine its breath. While nobody
+    looks and nothing is on, it measures nothing: a look at what is kept (the screen, `qa list --kept`) asks for a fresh
+    count (`measure`)."""
+    asks = shared()
+    say = lambda *x: print(*x, flush=True)
 
     def beat():
         while True:
@@ -811,7 +928,7 @@ def serve() -> int:
             q = read(f, {})
             try:
                 if q.get("measure"):
-                    report(catalog(), read(DATA / "results.json", {}), tree())
+                    count()
                 elif ask(q.get("what") or None, q.get("which") or None, say=say, name=str(q.get("name") or "")) == 3:
                     break                          # another run holds the DGO: the question waits its turn
             except (SystemExit, OSError, subprocess.SubprocessError) as e:

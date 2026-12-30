@@ -1,0 +1,169 @@
+{
+  "id": "vision",
+  "title": {
+    "he": "ראייה",
+    "en": "Vision"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "summary": {
+    "he": "העיניים של הלשכה: טקסט מתוך מסמכים ותמונות בעברית ובאנגלית, על המחשב הזה, ושאלות על מה שנקרא — וכל יישום אחר בלשכה קורא מסמכים דרכה",
+    "en": "The DGO's eyes: the text of documents and pictures in Hebrew and English, on this computer, and questions about what was read — every other app of the DGO reads documents through it"
+  },
+  "capabilities": [
+    {
+      "name": "vision",
+      "type": "protocol",
+      "endpoint": "http://vision:8080",
+      "link": true,
+      "required_ops": [
+        "read",
+        "job",
+        "health"
+      ],
+      "optional_ops": [
+        "find",
+        "jobs",
+        "cancel"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "ocr",
+      "strength": "requires",
+      "after": false
+    },
+    {
+      "capability": "kv",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "recreate": "when-idle",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 39
+  },
+  "routing": [
+    {
+      "host": "vision",
+      "port": 8080,
+      "auth": "sso",
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "search",
+        "embed": true,
+        "alias": "vision",
+        "id": "vision",
+        "name": "ראייה",
+        "desc": "טקסט מתוך מסמכים ותמונות: מעלים PDF, צילום או סריקה, מעתיקים את המילים ומחפשים בהן",
+        "order": 42,
+        "service": "vision",
+        "url_env": "VISION_URL",
+        "url": "http://vision:8080"
+      },
+      "sso": {
+        "slug": "vision",
+        "display_name": "Vision",
+        "default_host": "vision.localhost",
+        "base_url_env": "VISION_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://vision:8080/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "note": "Holds nothing on disk: a reading's text is in memory for an hour, the list of the last fifty has no names and no words. The document engine (apitools) keeps its own cache of what it read."
+  },
+  "resources": {
+    "cpus": "0.5",
+    "memory": "448M"
+  },
+  "ops": [
+    {
+      "id": "read",
+      "method": "POST",
+      "path": "/read",
+      "access": "write",
+      "verb": "read",
+      "summary": {
+        "he": "קריאת מסמך או תמונה: הקובץ נכנס, הטקסט יוצא כשהוא מוכן",
+        "en": "read a document or a picture: the file goes in, its text comes when it is ready"
+      },
+      "ui": "מה לקרוא › בוחרים או מצלמים מסמך"
+    },
+    {
+      "id": "job",
+      "method": "GET",
+      "path": "/job",
+      "access": "read",
+      "verb": "read",
+      "summary": {
+        "he": "איפה עומדת קריאה, והטקסט שלה כשהסתיימה",
+        "en": "where a reading stands, and its text once it is read"
+      },
+      "ui": "מה לקרוא › ההתקדמות"
+    },
+    {
+      "id": "find",
+      "method": "POST",
+      "path": "/find",
+      "access": "read",
+      "verb": "find",
+      "summary": {
+        "he": "הערך שכתוב אחרי כותרת במסמך שכבר נקרא",
+        "en": "the value written after a label in a document already read"
+      },
+      "ui": "מה כתוב אחרי"
+    },
+    {
+      "id": "cancel",
+      "method": "POST",
+      "path": "/cancel",
+      "access": "write",
+      "verb": "cancel",
+      "summary": {
+        "he": "עצירת קריאה שאף אחד לא מחכה לה",
+        "en": "stop waiting for a reading"
+      },
+      "ui": "עצירה"
+    },
+    {
+      "id": "jobs",
+      "method": "GET",
+      "path": "/jobs",
+      "access": "read",
+      "verb": "jobs",
+      "summary": {
+        "he": "מה נקרא עכשיו ומה נקרא לאחרונה: סוג, מילים וזמן, בלי שם ובלי טקסט",
+        "en": "what is being read and what was lately: kind, words and time, never a name or the text"
+      },
+      "ui": "נקרא לאחרונה"
+    },
+    {
+      "id": "health",
+      "method": "GET",
+      "path": "/health",
+      "access": "read",
+      "verb": "health",
+      "summary": {
+        "he": "האם מנוע המסמכים עונה, וכמה נקראים עכשיו",
+        "en": "whether the document engine answers, and how many are being read"
+      },
+      "ui": "מוכן"
+    }
+  ]
+}

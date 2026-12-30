@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import * as meter from '../lib/cost.js'
 
 process.env.COST_WINDOW_NO_MAIN = '1'
-const { spendIn, titleOf, args } = await import('../tools/window.mjs')
+const { spendIn, spendBy, dayIn, titleOf, args } = await import('../tools/window.mjs')
 
 const OFF_PEAK = Date.UTC(2026, 9, 12, 12, 0, 0)
 const HOUR = 3600 * 1000
@@ -46,6 +46,25 @@ test('the windows of a conversation add up to its whole life', () => {
   const t = OFF_PEAK + HOUR
   const parts = spendIn(all, 0, t, meter, SETTINGS).usd + spendIn(all, t, Infinity, meter, SETTINGS).usd
   assert.ok(Math.abs(parts - usdOf(all)) < 1e-9)
+})
+
+test('the days and the models of a window add up to it, and a day is the one where the DGO is', () => {
+  const NIGHT = Date.UTC(2026, 9, 12, 21, 30, 0)               // 00:30 on the 13th in Israel, still the 12th in UTC
+  const glm = { ...message(4, 1, NIGHT, 0, 1_000_000) }
+  glm.data = { ...glm.data, message: { source: { provider: 'nobody', model: 'a-model-with-no-price' } } }
+  const attempt = { type: 'assistant/attempt', time: OFF_PEAK, data: { turn: 2, step: 1, stream: [
+    { type: 'chunk', chunk: { type: 'usage', usage: inside.data.usage } }] } }
+  const all = [before, attempt, inside, after, glm]
+  for (const [since, until] of [[0, Infinity], [OFF_PEAK + HOUR, NIGHT], [OFF_PEAK + HOUR, Infinity], [NIGHT + 1, Infinity]]) {
+    const v = spendBy(all, since, until, meter, SETTINGS, undefined, dayIn('Asia/Jerusalem'))
+    const sum = (o) => Object.values(o).reduce((s, x) => s + x, 0)
+    assert.ok(Math.abs(v.usd - spendIn(all, since, until, meter, SETTINGS).usd) < 1e-9, 'the same money as spendIn')
+    assert.ok(Math.abs(sum(v.days) - v.usd) < 1e-9 && Math.abs(sum(v.models) - v.usd) < 1e-9, JSON.stringify(v))
+  }
+  const v = spendBy(all, 0, Infinity, meter, SETTINGS, undefined, dayIn('Asia/Jerusalem'))
+  assert.deepEqual(Object.keys(v.days), ['2026-10-12', '2026-10-13'])
+  assert.deepEqual(v.unpriced, ['a-model-with-no-price'])
+  assert.equal(Object.keys(v.models).length, 2)
 })
 
 test('the window is half-open, and an event without a time is no spend', () => {

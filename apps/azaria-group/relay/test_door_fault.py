@@ -58,6 +58,9 @@ class FiledWhereTheOfficeWorks(unittest.TestCase):
     EXAMPLEN = [{"id": "m", "identifier": "MEET", "created_at": "2026-12-04T13:32:10.730421+02:00"},
             {"id": "g", "identifier": "GEN", "created_at": "2026-12-02T19:15:17.050904+02:00"}]
 
+    def setUp(self):
+        route._FAULTS.clear()
+
     def plane(self, rows):
         p = commands.Plane()
         p.call = lambda path, body=None, timeout=20: {"results": rows} if path == "/projects/" else (
@@ -99,6 +102,29 @@ class FiledWhereTheOfficeWorks(unittest.TestCase):
 
 
 class OneItemPerReason(unittest.TestCase):
+    def setUp(self):
+        route._FAULTS.clear()            # what the relay remembers of its day is no other test's
+
+    def test_a_repeat_names_its_item_at_once_however_slow_plane_is(self):
+        p = Plane()
+        route.fault_item("opus", NO_MODEL, 9240, lambda: DAY, p)
+        find = p.find
+        p.find = lambda ext, source="telegram": time.sleep(3) or find(ext, source)
+        t0 = time.monotonic()
+        self.assertEqual(route.fault_item("opus", NO_MODEL_2, 9244, lambda: DAY, p), "DGO-3700")
+        self.assertLess(time.monotonic() - t0, 2)
+
+    def test_an_item_filed_after_its_line_went_out_is_named_by_the_next(self):
+        p = Plane()
+        find = p.find
+        p.find = lambda ext, source="telegram": time.sleep(0.4) or find(ext, source)
+        self.assertEqual(route.fault_item("opus", NO_MODEL, 9240, lambda: DAY, p, wait=0.05), "")
+        for _ in range(100):
+            if route._FAULTS:
+                break
+            time.sleep(0.05)
+        self.assertEqual(route.fault_item("opus", NO_MODEL_2, 9244, lambda: DAY, Plane(down=True)), "DGO-3700")
+
     def test_the_first_fault_opens_an_item_with_the_doors_words_and_the_message(self):
         p = Plane()
         self.assertEqual(route.fault_item("opus", NO_MODEL, 5697, lambda: DAY + 3600, p), "DGO-3700")

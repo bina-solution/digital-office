@@ -575,6 +575,17 @@
                 "default": false,
                 "description": "true = the app asks for a place in the console's bar on a phone; the compiler carries it into console.modules.yaml (`tab: true`), and the console shows the declared apps there, in their order. \"center\" = the bar's raised middle button, the office's main action (DGO-1892, msg 1009: «יותר כמו examplex בניווט הראשי והכפתור באמצע יהיה של הקלטה»): one app stands there and a tap opens its `go` route (`#/m/<id>/go`), which the app answers by doing its main action. Declared by the app, never named by the console (DGO-1800)."
               },
+              "folder": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "description": "The name of a folder on the phone's home this app's tile stands in (DGO-4636): a client's own apps under one name, beside the DGO's. Every tile that names the same folder is in it, in their order; one app is a folder too, since its name is what was asked for. The folder is drawn after the home's grid, and the drawer goes on listing the app by its own name. The compiler carries it into console.modules.yaml."
+              },
+              "home": {
+                "type": "boolean",
+                "default": false,
+                "description": "true = the business's own app, the one its people open the DGO for: its tile stands on the phone's home itself, beside Azaria, the meetings and the sites, and not in one of the home's folders (msg 9475: «רק את עזריה, פגישות, אתרים, דוגמה אחזקות, דוגמה, כל השאר מאורגן בתקיות»). An app of the product does not declare it. The default only: a person arranges their own home by hand. Wins over `folder`. The compiler carries it into console.modules.yaml."
+              },
               "clipboard": {
                 "type": "string",
                 "enum": ["read"],
@@ -1310,6 +1321,12 @@
       "enum": ["any-time", "when-idle"],
       "default": "any-time",
       "description": "When the office may recreate or restart this app's RUNNING containers (DGO-2129). when-idle: it hosts work a recreate would kill (Claude Desktop's agent sessions). An up/create/restart then brings the rest of the office up first, and this app's services (and the services that need them) after it, only once its own hooks/busy says it is idle (exit 1; exit 0 and a line while busy; a hook that cannot answer is taken as busy). A busy app is held, said and noted in data/.held/, and follow brings it up at a quiet cycle. The go is DGO_RECREATE_BUSY=1 only; a command that names a held service exits 75. Around a recreate, the app's hooks/before-recreate (a failure leaves it as it runs) and hooks/after-recreate (told the services that changed, in DGO_RECREATE_SERVICES) run, when it has them. An instance inherits it (lib.sh compose_when_idle_split)."
+    },
+    "recreate_any_time": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true,
+      "description": "Beside `recreate: when-idle`: this app's services that host none of the work it protects, so their own recreate cuts nobody (claude-code-first writes a reply's first words and holds no session, DGO-2907). They come up with the rest of the office, and the app's other services stay held as before. A service that needs a held one is held whatever is written here."
     },
     "multi_instance": {
       "type": "boolean",

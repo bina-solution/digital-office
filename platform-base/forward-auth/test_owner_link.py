@@ -27,7 +27,7 @@ import owner_link  # noqa: E402
 CODE = "c0de" * 12
 LINK = "https://signin.examplen.example.co.il/setup?code=%s&rd=https://console.examplen.example.co.il/" % CODE
 TOKEN = "123456789:" + "A" * 35
-EXAMPLEN, OWNER, FROM = "examplen.client@example.com", "pm@example.com", "person83@example.com"
+EXAMPLEN, OWNER, FROM = "examplen.client@example.com", "pm@example.com", "person148@example.com"
 TIMED_OUT = "connect to gmail-smtp-in.l.google.com[93.184.216.4]:25: Connection timed out"
 
 
@@ -78,7 +78,7 @@ def body(raw) -> str:
 
 
 def test_the_invitation_is_the_card_with_azaria():
-    raw = owner_link.compose(EXAMPLEN, "person84@example.com", "לקוח לדוגמה", "הזמנה ללשכה לקוח לדוגמה",
+    raw = owner_link.compose(EXAMPLEN, "person149@example.com", "לקוח לדוגמה", "הזמנה ללשכה לקוח לדוגמה",
                              "text " + LINK, "<id@x>", owner_link.card_fields("invite", LINK, "לקוח לדוגמה", "דוגמה"))
     m = email.message_from_bytes(raw, policy=email.policy.default)
     assert m.get_content_type() == "multipart/alternative"
@@ -112,8 +112,8 @@ def test_mask_and_env_value():
     with tempfile.TemporaryDirectory() as d:
         env = os.path.join(d, ".env")
         with open(env, "w") as f:
-            f.write("A=person85@example.com  # the owner\nB='person86@example.com'\n")
-        assert owner_link.env_value(env, "A") == "person85@example.com" and owner_link.env_value(env, "B") == "person86@example.com"
+            f.write("A=person150@example.com  # the owner\nB='person151@example.com'\n")
+        assert owner_link.env_value(env, "A") == "person150@example.com" and owner_link.env_value(env, "B") == "person151@example.com"
 
 
 def test_mail_sent_says_where_and_never_the_code():
@@ -168,7 +168,7 @@ def test_mail_through_a_content_filter_is_followed_to_its_real_delivery():
 def test_mail_to_an_alias_is_read_by_orig_to():
     def aliased(qid, msgid, to, verdict):
         return ["x postfix/cleanup[7]: %s: message-id=%s" % (qid, msgid),
-                "x postfix/lmtp[9]: %s: to=<person87@example.com>, orig_to=<%s>, relay=dovecot, status=sent "
+                "x postfix/lmtp[9]: %s: to=<person152@example.com>, orig_to=<%s>, relay=dovecot, status=sent "
                 "(250 2.0.0 Saved)" % (qid, to)]
     rc, out = send(["--email=" + EXAMPLEN, "--from=" + FROM], FakeDC(lines=aliased))
     assert rc == 0 and out.strip() == "sent to n...@example.com", out
@@ -266,7 +266,8 @@ def run_hook(verdict, *hook_args, runs=1, then_env=""):
         os.makedirs(os.path.join(d, "scripts"))
         os.makedirs(os.path.join(d, "bin"))
         shutil.copy(os.path.join(HERE, "hooks", "owner-link"), os.path.join(fa, "hooks", "owner-link"))
-        shutil.copy(os.path.join(HERE, "owner_link.py"), os.path.join(fa, "owner_link.py"))
+        for f in ("owner_link.py", "setup-link.sh"):   # setup-link.sh: the one builder of the link, which the hook sources
+            shutil.copy(os.path.join(HERE, f), os.path.join(fa, f))
         os.makedirs(os.path.join(fa, "ui"))   # the card owner_link.py fills (DGO-3813), beside it as in the repo
         for f in ("mail.html", "page.css", "azaria-hello.gif", "dgo-mark.png"):
             shutil.copy(os.path.join(HERE, "ui", f), os.path.join(fa, "ui", f))
@@ -311,7 +312,7 @@ def test_hook_sends_to_client_and_manager_and_no_line_or_argument_holds_the_code
     assert CODE not in printed and CODE not in argv, (printed, argv)
     assert [email.message_from_string(m)["To"] for m in messages] == [EXAMPLEN, OWNER]
     assert all("/setup?code=%s&rd=https://console.examplen.example.co.il/" % CODE in body(m) for m in messages)
-    assert all("From: examplen <person83@example.com>" in m for m in messages)
+    assert all("From: examplen <person148@example.com>" in m for m in messages)
     assert marked and not postsuper
     # sent once: the next bring-up says so and sends nothing (the marker is per code and people)
     p, argv, messages, postsuper, code, marked = run_hook("sent", "--once", runs=2)

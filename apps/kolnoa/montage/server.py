@@ -4,23 +4,28 @@
   /api/state        the studio: upstream ref, the store, the pipelines, every engine (free and paid, with its state)
   /api/renders      the finished videos, measured (om.py renders)
   /renders/<file>   a video or GIF, with Range (a phone's player seeks with it)
-  anything else     the screen (static/index.html), which reads its own route from the URL
+  /posters/<film>.webp          a frame of a film (floor.py)
+  /.well-known/world.json       its floor in Sky City, and the studio's things to build with there (floor.py)
+  anything else     the screen (static/index.html), which reads its own route from the URL; /film/<film> is one film
 """
 import http.server
 import json
 import os
 import re
 import socketserver
+import subprocess
 import sys
+import threading
 import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, "/opt/dgo")
+import floor  # noqa: E402
 import om  # noqa: E402
 
 PORT = int(os.environ.get("KOLNOA_PORT", "8770"))
 PAGE = Path("/opt/dgo/static/index.html")
-TYPES = {".mp4": "video/mp4", ".gif": "image/gif", ".webm": "video/webm", ".png": "image/png", ".jpg": "image/jpeg"}
+TYPES = {".mp4": "video/mp4", ".gif": "image/gif", ".webm": "video/webm", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp"}
 
 
 def ready() -> bool:
@@ -86,6 +91,15 @@ class H(http.server.BaseHTTPRequestHandler):
                 if "/" in name or not f.is_file() or f.parent != om.RENDERS.resolve():
                     return self.send_json({"ok": False, "error": "no such render"}, 404)
                 return self.send_file(f)
+            if path.startswith("/posters/"):
+                name = urllib.parse.unquote(path[len("/posters/"):])
+                try:
+                    f = floor.poster(name.removesuffix(".webp")) if name.endswith(".webp") else None
+                except (OSError, subprocess.SubprocessError):
+                    f = None
+                return self.send_file(f) if f else self.send_json({"ok": False, "error": "no such film"}, 404)
+            if path == floor.WELL_KNOWN:
+                return self.send_json(floor.world())
             # the screen's mount: /a/kolnoa framed by the console (its X-Forwarded-Prefix), / on its own host —
             # its links and its route are read against it (document.baseURI), as examplex's are
             prefix = self.headers.get("X-Forwarded-Prefix") or ""
@@ -115,5 +129,6 @@ if __name__ == "__main__":
             (om.WORK / d).mkdir(parents=True, exist_ok=True)
         except OSError as e:
             print(f"[kolnoa] the store is not writable ({om.WORK}/{d}: {e}) — renders will fail", flush=True)
+    threading.Thread(target=lambda: (floor.posters(), om.renders()), daemon=True).start()      # what takes time is made before somebody asks for it
     print(f"kolnoa's studio on :{PORT}", flush=True)
     S(("0.0.0.0", PORT), H).serve_forever()

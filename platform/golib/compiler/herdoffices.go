@@ -14,12 +14,14 @@ var (
 	wgPublicKey = regexp.MustCompile(`^[A-Za-z0-9+/]{43}=$`)
 	// CLIENT_DOOR: a client's link door — an office's doors are labels on its one address (link., console.)
 	clientDoor = regexp.MustCompile(`^https://link\.([a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+)/?$`)
-	herdTiers  = map[string]bool{"base": true, "extra": true, "other": true} // HERD_TIERS (DGO-4045)
+	// CONSOLE_HOST: an office of the herd's own console on the internet (`console:` of its `offices:` line, DGO-4754)
+	officeConsole = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+$`)
+	herdTiers     = map[string]bool{"base": true, "extra": true, "other": true} // HERD_TIERS (DGO-4045)
 )
 
 // herdOffices is herd_offices() (DGO-1800): computers' registry of the herd — {"offices": {id: {"wg_public_key",
-// "aliases", "tier"}}, "keys": every office's key, sorted, "consoles": {a client office's id or alias: its own
-// console's host, from its `clients:` line's door}} (DGO-4559). An office is the herd's by its WireGuard key, never by a name
+// "aliases", "tier"}}, "keys": every office's key, sorted, "consoles": {an office's id or alias: its own
+// console's host, from its `offices:` line's console (DGO-4754) or its `clients:` line's door}} (DGO-4559). An office is the herd's by its WireGuard key, never by a name
 // (herd.yaml: a client's machine may be called `portable`). herd.yaml read as YAML, as safe_load reads it; a file
 // that cannot be read gives no office, and an office without a well-formed key is none of the herd's. A reader
 // gap (yamlish refusing what PyYAML reads) is said, not answered differently.
@@ -29,6 +31,7 @@ func herdOffices(repo string) (*yamlish.Map, error) {
 		return nil, err
 	}
 	out := yamlish.NewMap()
+	consoles := yamlish.NewMap()
 	keySet := map[string]bool{}
 	if m, ok := doc.(*yamlish.Map); ok && err == nil {
 		if offices, ok := get(m, "offices").(*yamlish.Map); ok {
@@ -59,6 +62,13 @@ func herdOffices(repo string) (*yamlish.Map, error) {
 				entry.Set("tier", tier)
 				out.Set(oid, entry)
 				keySet[key] = true
+				if host, _ := get(o, "console").(string); officeConsole.MatchString(host) {
+					for _, n := range append([]any{oid}, named...) {
+						if _, said := consoles.Get(n.(string)); !said {
+							consoles.Set(n.(string), host)
+						}
+					}
+				}
 			}
 		}
 	}
@@ -71,7 +81,6 @@ func herdOffices(repo string) (*yamlish.Map, error) {
 	for _, k := range keys {
 		flat = append(flat, k)
 	}
-	consoles := yamlish.NewMap()
 	if m, ok := doc.(*yamlish.Map); ok && err == nil {
 		if clients, ok := get(m, "clients").(*yamlish.Map); ok {
 			for _, cid := range clients.Keys() {

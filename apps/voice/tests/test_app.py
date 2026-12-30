@@ -191,6 +191,16 @@ class Say(Base):
         self.assertEqual([e[0] for e in self.flow.events], ["speech.started", "speech.ended"])
         self.assertNotIn("סודי", json.dumps([self.flow.events, self.doc("GET", "/jobs")[1]], ensure_ascii=False))
 
+    def test_the_screen_is_three_files_and_no_other(self):
+        for path, kind, holds in (("/", "text/html", 'id="text"'), ("/app.css", "text/css", ".player"),
+                                  ("/app.js", "text/javascript", "'say'")):
+            r = self.ask("GET", path)
+            body = r.read().decode()
+            self.assertEqual((r.status, r.getheader("Content-Type").split(";")[0]), (200, kind), path)
+            self.assertIn(holds, body, path)
+        for path in ("/index.html", "/../app.json", "/static/app.js"):
+            self.assertEqual(self.ask("GET", path).status, 404, path)
+
     def test_warm(self):
         self.assertEqual(self.ask("POST", "/warm").status, 202)
         self.until(lambda: self.engine.state == "warmed", "it did not load")

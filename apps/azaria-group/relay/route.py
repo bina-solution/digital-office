@@ -86,6 +86,10 @@ try:
 except ImportError:              # no record of refusing providers: a «/model» on one still routes to it, as before
     dropped = None
 try:
+    import taps
+except ImportError:              # no buttons under a refusal: its line alone, as before
+    taps = None
+try:
     import language            # the office's language, and the language a reply is written in (DGO-3486, msg 4834)
 except ImportError:              # no language file: the office's language is Hebrew, as before
     language = None
@@ -157,10 +161,12 @@ WORDS = {
            # the stop itself was refused or not answered: «עצרתי אותו» would be untrue of a session nobody reached
            "timeout_on": "%s לא סיים תוך %d דקות, ולא הצלחתי לעצור אותו. ייתכן שהוא עדיין עובד, אבל התשובה שלו כבר לא "
                          "תגיע לכאן.%s",
-           "goes_on": "%s עדיין עובד אחרי %d דקות. לא עצרתי אותו, והתשובה תגיע לכאן כשיסיים.",
-           "waits_on": "%s עדיין עונה על ההודעה שלפני זו באותה שיחה, וההודעה הזאת מחכה לתורה כבר %d דקות. היא לא "
+           "span": ("%d דקות", "%d שעות"),                   # …and from ten hours on it is told in hours
+           "goes_on": "%s עדיין עובד אחרי %s. לא עצרתי אותו, והתשובה תגיע לכאן כשיסיים.",
+           "waits_on": "%s עדיין עונה על ההודעה שלפני זו באותה שיחה, וההודעה הזאת מחכה לתורה כבר %s. היא לא "
                        "נזרקה: היא תיכנס לשיחה כשהתשובה ההיא תצא.",
            "cut": "%s נקטע לפני שסיים לענות, ולכן אין כאן תשובה.%s",
+           "stopped": "מישהו עצר את העבודה של %s, ולכן אין כאן תשובה סופית.",
            "cut_rest": "%s נקטע לפני שסיים את שאר העבודה אחרי התשובה.%s",
            "gone": "השיחה של %s עם ההודעה הזאת כבר לא קיימת: הדלת שלה עונה שאין שיחה כזאת מאז {since} UTC.",
            "prompt_wait": "⏸️ %s ממתין לאישור הרשאה ביישום של קלוד מאז %s UTC, ואף אחד בלשכה לא לוחץ שם «Allow». "
@@ -225,14 +231,16 @@ WORDS = {
            "kept": " The request stays open on the request desk, and goes on from there.",
            "noend": "%s did not finish answering this message before the next message went into the session.%s",
            "empty": "%s stopped without writing an answer%s.%s",
+           "stopped": "Someone stopped %s, so there is no final answer here.",
            "cut": "%s was cut off before it finished answering, so there is no answer here.%s",
            "cut_rest": "%s was cut off before it finished the rest of the work after its answer.%s",
            "timeout": "%s did not finish within %d minutes, and I stopped it.%s",
            "timeout_on": "%s did not finish within %d minutes, and I could not stop it. It may still be working, but its "
                          "answer will no longer come here.%s",
-           "goes_on": "%s is still working after %d minutes. I did not stop it, and its answer will come here when it finishes.",
+           "span": ("%d minutes", "%d hours"),
+           "goes_on": "%s is still working after %s. I did not stop it, and its answer will come here when it finishes.",
            "waits_on": "%s is still answering the message before this one in the same session, and this message has "
-                       "waited its turn for %d minutes. It was not dropped: it goes in when that answer is out.",
+                       "waited its turn for %s. It was not dropped: it goes in when that answer is out.",
            "gone": "%s's session for this message no longer exists: its door has answered that there is no such "
                    "session since {since} UTC.",
            "prompt_wait": "⏸️ %s has waited for a permission approval in the Claude app since %s UTC, and nobody in "
@@ -529,9 +537,10 @@ STOP_AGAIN_S = 13.0
 #: how far the driver's clock and this one may differ (they run on one machine): an event stamped further ahead than
 #: this is read as no time at all — «younger than STALL_S» was true of any time in the future.
 SKEW_S = 300.0
-#: «still works» is said once for each time a route is followed on, never more often than this (a short WAIT_S of a
-#: test or a trial would say it every minute).
-SAY_ON_EVERY_S = 1800.0
+#: «still works» is said once, and again only when another whole day passed: it promises that the answer will come here,
+#: and saying it at every WAIT_S told him nothing more — 14 lines on six requests in one night (2026-12-29), for the
+#: desk's sessions work for hours on end. Nothing in the group is edited (msg 3844), so a second line is a new message.
+SAY_ON_EVERY_S = 86400.0
 # 1 s, not 15 (then 3): the answer goes out when the turn ends, and the time between looks was that much of nothing in
 # the group after the model had finished (DGO-2758; GEN-7, Examplen's office: 75–135 s → 1–2 s). One look while the turn
 # runs is the session's row and the last few events of its log; the whole log is read once its turn has ended
@@ -579,7 +588,7 @@ OPENED = ("\n\nThe group already saw your opening, as a message of its own: «%s
 OPEN_FIRST = ("\n\nNothing has answered him yet. So the FIRST words of this turn, before any tool, are the OPENING of your "
               "reply, in %s: one or two short, natural sentences — the answer itself when it is that short, else what "
               "you are about to do or check for him (the one such line rule 1 allows). No greeting line, no promise of "
-              "a time. He sees them at once, as a "
+              "a time, and never a colon at the end: nothing may come under them for a while. He sees them at once, as a "
               "message of their own. Then do the work; your last message is the rest of the answer, never those words "
               "again — if they already said all he needs, your last message is exactly «.».")
 OPEN_MAX = 400                   # a longer first line is not an opening: it waits, as every step does
@@ -1716,7 +1725,10 @@ def brief(name: str, pick: dict, line: str, chat: str, sender: str, n, said: str
         ["You are Azaria («עזריה», always masculine in Hebrew), the office's agent, on %s/%s: %s chose this model for "
          "this one message in the group «%s» — by «@%s» at its start, by the group's «/model», or by writing a new "
          "message, which is always a session of its own (DGO-2753, msg 4031). This session is that message's own."
-         % (pick["provider"], pick["model"], sender or "the sender", chat or "?", name), ""] + head + [
+         % (pick["provider"], pick["model"], sender or "the sender", chat or "?", name)
+         # The owner, msg 8439: told the model's name alone, he read it as an API provider he has no credit with (DGO-4355)
+         + (" Asked which model answers, say its real name and that it runs in the DGO's own Claude app, on the "
+            "subscription signed in there, not on API credit." if pick["provider"] == CLAUDE else ""), ""] + head + [
             "",
             "1. Answer him in %s (the office's language — or the language he wrote in, when that is another). He sees "
             "your answer in the group as you write it, from its first word: what you "
@@ -1777,7 +1789,10 @@ def brief(name: str, pick: dict, line: str, chat: str, sender: str, n, said: str
             "everything you need to know, do the work and verify it against real output, and only then write the "
             "answer. Do not stop mid-work for a question, a status report or an «I will continue next» — this turn "
             "is the task. Between commands, write him a short line (never more than 6 commands in a row without "
-            "one); that short line is not the end of the turn."])
+            "one); that short line is not the end of the turn.",
+            # @i18n-ok: quotes the owner's word, as he said it (msg 9337; say_group.yes_given holds the other way out)
+            "11. Never ask his «כן» for what he asked for or approved (msg 9337): do it, say what is live. Ask only "
+            "about money, deleting somebody's data, a client's server."])
 
 
 #: The reasons a turn ends WITHOUT having finished — the bina-claude adapter's own: «idle» (its Stop hooks never closed
@@ -1803,8 +1818,8 @@ def cap_line(text) -> bool:
 
 def outcome(events: list) -> tuple:
     """The session's last finished turn (agent.v1 events, oldest first) → ("answer", its last words that called no tool) · ("error", the
-    provider's refusal: {message, code, status}) · ("empty", why it stopped — `max-tokens`, measured on the Dell) when it
-    ended with nothing said · ("cut", why) when it ended before it finished (UNFINISHED) · ("", "") while no turn has
+    provider's refusal: {message, code, status}) · ("stopped", who) when a person stopped it · ("empty", why it stopped —
+    `max-tokens`, measured on the Dell) when it ended with nothing said · ("cut", why) when it ended before it finished (UNFINISHED) · ("", "") while no turn has
     ended. A refusal ends the turn as `turn.end` with reason {kind: error} (measured: DeepSeek's 402)."""
     evs = [e for e in events or [] if isinstance(e, dict)]
     ends = [i for i, e in enumerate(evs) if e.get("type") == "turn.end"]
@@ -1822,8 +1837,23 @@ def outcome(events: list) -> tuple:
     # a line written with a tool call is its narration («בודק…»), never the answer (msg 2671): its tool calls carry the
     # same number; when every line was one, the last is still better than nothing
     tooled = {e.get("seq") for e in evs[start + 1:end] if e.get("type") == "tool.call" and e.get("seq") is not None}
-    said = [e["text"] for e in said if e.get("seq") not in tooled] or [e["text"] for e in said]
+    said = [e for e in said if e.get("seq") not in tooled] or said
+    # «.» is the session's way to add nothing (unsaid): the DGO's Stop hook sent it back after its answer, and what it
+    # wrote before is the answer still. Taken as the answer itself, a whole answer of 936 characters was told to the
+    # group as «ended with nothing said» (msg 9422, DGO-3683). A line its tools followed was work, and is no answer.
+    while len(said) > 1 and said[-1]["text"].strip() == ".":
+        after = [e.get("type") for e in evs[evs.index(said[-2]) + 1:end]]
+        if "tool.call" in after and "hook" not in after[:after.index("tool.call")]:
+            break
+        said.pop()
+    said = [e["text"] for e in said]
     why = str(reason.get("kind") or "") if isinstance(reason, dict) else str(reason or "")
+    if why == "aborted":
+        # Azaria's own engine ends every turn that was stopped so (DGO-3360): by a person ({kind: user}: the screen's
+        # button, `dgo azaria stop`, the door's cancel) or by its engine going down ({kind: disposed}). Its last line
+        # was posted as his answer («Let me check the files.»), and a turn with none was «ended with nothing said».
+        who = reason.get("reason") if isinstance(reason, dict) and isinstance(reason.get("reason"), dict) else {}
+        return ("stopped", "user") if who.get("kind") == "user" else ("cut", "aborted")
     if why in UNFINISHED:
         last = said[-1].strip() if said else ""
         if cap_line(last):
@@ -1889,8 +1919,9 @@ def error_line(pick: dict, err: dict) -> str:
     words = " ".join(s for s in re.split(r"(?<=[.!?])\s+", " ".join(words.split())) if not INSIDE.search(s))[:200]
     status = str(err.get("status") or "").strip()
     is402 = status.endswith("402")
-    if is402:
-        words = ""               # «Insufficient Balance» is the provider's balance: never in the group (msg 4714)
+    if is402 or err.get("code") == "MISSING_CREDENTIAL":
+        words = ""               # «Insufficient Balance» is the provider's balance: never in the group (msg 4714) — nor
+        #                          the engine's own advice on where a key is stored, with its variable's name (DGO-3524)
     w = dgo_words()
     if TERMS.search(words):
         return w["no_answer"] % (ltr("%s/%s" % (pick["provider"], pick["model"])), w["terms"], "")
@@ -2178,6 +2209,15 @@ def unsaid(lead: str, said, text: str) -> str:
         rest = under("\n\n".join(sent[k:]), t)
         if rest != t:                    # it starts with the last of what was sent: only what comes after it
             return rest
+    # the same answer written again: a session sent back after it wrote all of it anew, 7 and 9 of its 11 paragraphs
+    # letter for letter, and the group read it three times in four minutes (DGO-4765). Where half of three paragraphs
+    # or more were sent already, those stay out — and one that differs by a single number goes, it may be the correction
+    parts = [x.strip() for x in t.split("\n\n") if x.strip()]
+    plain = lambda x: " ".join(x.replace(RLM, "").split())  # noqa: E731
+    told = {plain(x) for s in sent for x in s.split("\n\n")}
+    new = [x for x in parts if plain(x) not in told]
+    if len(parts) >= 3 and 2 * len(new) <= len(parts):
+        return "\n\n".join(new)
     return t
 
 
@@ -2292,6 +2332,8 @@ def post(ctx, data, text: str, send=None, wait=None, said=()) -> list:
     top = via_top(ctx, data)
     for part in pieces(text):
         way, body = send or ctx.bot.reply, top + opening(part) + part            # each line its own mark (via)
+        if send is None and data.get("keys"):                         # a refusal's buttons (taps.offer), under its line
+            way = functools.partial(way, keys=data.pop("keys"))
         sent = way(chat, msg, body) or (once_back(ctx, data, way, body, wait) if wait else None)
         if not sent:
             break
@@ -2377,7 +2419,7 @@ class Acker:
         take (it was at a prompt), while his text reply 3144 went on in its session (msg 3138)."""
         ev = self.event_of(msg) or ()
         data = ev[2] if len(ev) > 2 and isinstance(ev[2], dict) else {}
-        hit = parse(data.get("text") or "", os.environ.get("RELAY_BOT_USERNAME") or "")
+        hit = None if data.get("forwarded_from") else parse(data.get("text") or "", os.environ.get("RELAY_BOT_USERNAME") or "")
         heard = heard or self.clock()
         # a plain message is offered too where the group chose its model («/model», DGO-2861): `start` decides
         if not hit and not data.get("reply_to") and not group_model():
@@ -2532,7 +2574,7 @@ def ask_early(data: dict, name: str, words: str, door, clock=time.time):
     q = quick.shared() if quick is not None else None
     # The owner, msg 3479 (2026-12-06): «לראות איך שיהיה על הוואן פלט על התמונה והטקסט בלי שלב הקריאה. כמו בקלוד וגמיני»
     # — with a file came a stage that only said it would open it («מיישם את הפקודה ומקבל את נתיב התמונה»). A file is
-    # answered once, by the session that sees it: no opening of its own.
+    # answered once, by a model that sees it: its opening waits for the picture, so the route asks it (ask), not the reader.
     if q is None or data.get("reply_to") or data.get("media"):
         return None
     try:
@@ -2540,7 +2582,7 @@ def ask_early(data: dict, name: str, words: str, door, clock=time.time):
         pick = resolve(name, doc)
     except Exception:  # noqa: BLE001 — the route reads the catalog again
         return None
-    if not pick or not q.can(pick["provider"]):
+    if not pick or not q.can(pick["provider"]) or quick.saturated():
         return None
     data["via"] = via(pick, doc)         # the opening shown from here opens with its provider's line (DGO-3871)
     key = (str(data.get("chat_id")), str(data.get("message_id")))
@@ -2819,8 +2861,8 @@ def desk_keeps(ctx, name: str, words: str, data, e=None, provider: str = "") -> 
         return provider == CLAUDE
     try:
         return (resolve(name, catalog(ctx.door)) or {}).get("provider") == CLAUDE
-    except Exception:  # noqa: BLE001 — not known to be the desk's own provider: it ends, as before
-        return False
+    except Exception:  # noqa: BLE001 — the door that just broke does not answer this either: the name says it (DGO-4721)
+        return door_of(name) == CLAUDE
 
 
 def work_of(text: str) -> str:
@@ -2867,6 +2909,8 @@ def unstarted(ctx, data, line: str, name: str, e, clock=time.time, said: str = "
                                         kind="incident", by="route"))
         _desk(ctx, "the route's note", step)
         return
+    if taps is not None and not taken and not may_be_live(e):      # …unless he sends it to one himself, by a button
+        said = taps.offer(ctx, data, said, name)
     if not say(ctx, data, said, fail_why="%s (%s); he was told, no other model took it" % (why, str(e)[:120])):
         release(ctx, data, clock)        # he saw nothing: the desk keeps it in sight rather than lose it silently
 
@@ -3068,7 +3112,10 @@ def conclude(ctx, data, name: str, pick: dict, sid: str, lead: str, first_id, ki
         if TERMS.search(str(what.get("message") or "")):
             close_talk(ctx, sid)
             line += dgo_words()["terms_next"]
-        sent = say(ctx, data, line + dgo_words()["no_switch"],
+        line += dgo_words()["no_switch"]
+        if taps is not None:                # …unless he sends it to one himself, by a button
+            line = taps.offer(ctx, data, line, pick["provider"])
+        sent = say(ctx, data, line,
                    fail_why="«@%s» → %s refused (%s); he was told, no other model took it" % (
                        name, label, what.get("status") or what.get("code") or "error"), lead=lead, said=said,
                    wait=wait)
@@ -3091,6 +3138,12 @@ def conclude(ctx, data, name: str, pick: dict, sid: str, lead: str, first_id, ki
         answered = any(t and t not in (lead, head, opened) for _, t in said)
         sent = say(ctx, data, w["cut_rest" if answered else "cut"] % (ltr(label), w["kept"]), lead=lead, said=said)
         release(ctx, data, clock)
+    elif kind == "stopped":
+        # a person stopped it: said as that, and the request ENDS here — never back to the desk, which would open the
+        # work he just stopped again (DGO-3360)
+        log("msg %s: «@%s» → %s was stopped by a person, session %s — said, handed to nobody" % (msg, name, label, sid))
+        sent = say(ctx, data, dgo_words()["stopped"] % ltr(label), lead=lead, said=said, wait=wait,
+                   fail_why="«@%s» → %s was stopped by a person" % (name, label))
     elif kind == "empty":
         log("msg %s: «@%s» → %s ended its turn with nothing said (%s), session %s — said, handed to nobody (msg 4613)" % (
             msg, name, label, what or "?", sid))
@@ -3102,6 +3155,7 @@ def conclude(ctx, data, name: str, pick: dict, sid: str, lead: str, first_id, ki
             release(ctx, data, clock)
     else:
         stopped = False
+        flight_set(ctx, data, timed=True)    # its turn will end «stopped» like a person's: a later run knows it was the time
         for last in (False, True):
             try:             # its time is up: the session stops, so nothing goes on working beside the line he is told
                 ctx.door("POST", "/v1/sessions/%s/cancel" % sid, {})
@@ -3185,7 +3239,7 @@ def own_turn(evs, at, last=False) -> tuple:
     ends = own_ends(evs, at, len(evs) if nxt is None else nxt)
     # a turn that failed or was cut is not its answer while a later turn of its own gave one (a session the app took
     # up again after a restart)
-    return next((got for _, got in ends if got[0] not in ("error", "cut")), ends[-1][1] if ends else ("", ""))
+    return next((got for _, got in ends if got[0] not in ("error", "cut", "stopped")), ends[-1][1] if ends else ("", ""))
 
 
 #: what a turn writes once it has begun (never the message that opened it)
@@ -3409,6 +3463,10 @@ def _resume_once(ctx, item: dict, clock=time.time, pause=time.sleep, me=None, de
         # with its real answer unposted (the second reader). It stays in flight for the next run.
         log("msg %s: «@%s» — session %s could not be read at all; it stays in flight" % (item.get("msg"), name, sid))
 
+    def by_time(kind, what) -> tuple:
+        # the run before stopped it because its time was up, and its line never went out: that is said, not «somebody»
+        return ("late", "") if kind == "stopped" and item.get("timed") else (kind, what)
+
     try:
         before = landed_before(data, item.get("at"))
         if before is not None or landed(ctx, data):
@@ -3540,13 +3598,13 @@ def _resume_once(ctx, item: dict, clock=time.time, pause=time.sleep, me=None, de
                 # harness notice opened after it (follow() reads the session's last turn) — and a turn that failed
                 # with another ended after it was not taken up again by the door: its error is the answer
                 ends = own_ends(evs, at, len(evs))
-                own = next((got for _, got in ends if got[0] not in ("error", "cut")), None)
+                own = next((got for _, got in ends if got[0] not in ("error", "cut", "stopped")), None)
                 if own is None and ends and any(e.get("type") == "turn.end" for e in evs[ends[-1][0] + 1:]):
                     own = ends[-1][1]
             if own is not None:
                 # ITS turn's words, never a later message's — and its reply never went out (landed_before says so):
                 # into the answer's reply the run before began, when it began one (ANS), as it would have written them
-                conclude(ctx, data, name, pick, sid, lead, first_id, own[0], own[1], clock, head=head)
+                conclude(ctx, data, name, pick, sid, lead, first_id, *by_time(*own), clock, head=head)
                 return
             ends = [e.get("seq") for e in evs[:at] if e.get("type") == "turn.end"]
             after = ends[-1] if ends else None
@@ -3560,7 +3618,7 @@ def _resume_once(ctx, item: dict, clock=time.time, pause=time.sleep, me=None, de
         if kind == "late" and not read["n"]:
             unread()
             return
-        conclude(ctx, data, name, pick, sid, lead, first_id, kind, what, clock, head=head)
+        conclude(ctx, data, name, pick, sid, lead, first_id, *by_time(kind, what), clock, head=head)
     except Unstarted as e:                  # after a restart as in run(): never left in flight for the next one
         unstarted(ctx, data, item.get("line") or "", name, e, clock)
     except Exception as e:  # noqa: BLE001 — it stays in flight: _resume takes it up again, and so does the next run
@@ -3727,30 +3785,44 @@ def stale_refused(e) -> bool:
 #: message that met one ended there with «לא הגיע לספק»: msg 8554, 14 s into a restart, tried once (DGO-4396). The words
 #: of a door, or of the harness behind it, that is not up yet — never those of one that is up and refused.
 #: (Errno -2, -3: the app's name is gone while its container is made anew, in glibc's words or musl's.)
-STARTING = re.compile(r"harness/unreachable|stream/connect|Connection refused|Connection reset|Remote end closed|"
-                      r"No route to host|Errno -[23]\b")
+#: …and the one refusal that is waited for: the door's own words for a token of OURS it does not know. It took nothing in,
+#: and every try asks the vault again (door_json's forget_token), so the message goes on once the token is right. Msgs
+#: 9227, 9229, 9240 and 9244 ended at the first 401 and were taken up as much as 2.5 hours later (DGO-4650). A vault
+#: that has no token to give this minute is waited for too — never one that says this app may not have it (403).
+#: …and THE HARNESS IS UP BEFORE ITS PARTS ARE: it says of a part still loading «gateway/service-unavailable». Msg 9583
+#: (2026-12-30) waited for the harness, met its catalog in that second, and ended 3 s after it came (DGO-2907).
+STARTING = re.compile(r"harness/unreachable|gateway/service-unavailable|stream/connect|Connection refused|Connection reset|Remote end closed|"
+                      r"No route to host|Errno -[23]\b|missing or wrong Bearer token|"
+                      r"the vault has no token|the vault did not give \S+ token \((?!HTTP 403)")
+#: …and THE CLAUDE APP is away the same way while its container is made anew. Azaria's door is up then, and says of a post
+#: it could not pass on that the app's name or port was not there and «nothing was sent»: its connection never came up, so
+#: the very same post is safe to make again. Msg 9099 (2026-12-28) ended at the first (DGO-3982). Never its other words: a
+#: connection that was cut, or an answer that did not come, may have carried the message in.
+APP_AWAY = re.compile(r"did not answer \((?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EHOSTUNREACH)\); nothing was sent|"
+                      r"token could not be read from [^;]*; nothing was sent")
 UP_S = float(os.environ.get("ROUTE_UP_SECONDS") or 180)
 UP_STEP_S = 3.0
 
 
-def up(read, pause=time.sleep):
-    """What `read` answers, asked again for UP_S while Azaria's app is starting (STARTING); any other failure, and the
-    last one, raise as they are. Only for a READ: a message whose harness went away under it may have gone in, so what
-    waits is the read before it, never the message."""
-    waited = 0.0
+def up(read, pause=time.sleep, away=STARTING, whose="Azaria's app"):
+    """What `read` answers, asked again for UP_S while Azaria's app is starting or does not know our token yet
+    (STARTING); any other failure, and the last one, raise as they are. Only for a READ: a message whose harness went away under it may have gone in, so what
+    waits is the read before it, never the message. A post is asked again only on `away`=APP_AWAY, words that say it
+    was never sent."""
+    waited, began = 0.0, time.monotonic()
     while True:
         try:
             got = read()
         except Exception as e:  # noqa: BLE001 — the caller's to say, unless the app is only starting
-            if waited >= UP_S or not STARTING.search(answer_of(e)[1]):
+            if max(waited, time.monotonic() - began) >= UP_S or not away.search(answer_of(e)[1]):
                 raise
             if not waited:
-                log("Azaria's app is starting (%s): waited for, up to %d s" % (str(e)[:120], UP_S))
+                log("%s does not take a message yet (%s): waited for, up to %d s" % (whose, str(e)[:120], UP_S))
             pause(UP_STEP_S)
             waited += UP_STEP_S
             continue
         if waited:
-            log("Azaria's app is up again after about %d s: the message goes on" % waited)
+            log("%s is up again after about %d s: the message goes on" % (whose, waited))
         return got
 
 
@@ -3838,7 +3910,10 @@ def may_be_live(e) -> bool:
     """May the message of a route that broke have reached the app after all — a start the app could not confirm
     (ADOPTABLE: «not-confirmed», «unknown»; a 504), or a post the route gave up on or whose connection was cut (the
     door waits 250 s, the route 240 s: it may still be typing it)? Then nobody but that session takes it — unless the
-    door itself said nothing was sent."""
+    door itself said nothing was sent, or the call that failed was the session's opening, which his words are not in
+    (`unsaid`: msg 9315 timed out there, was read as live and rested with nobody, DGO-4721)."""
+    if getattr(e, "unsaid", False):
+        return False
     ans, said = answer_of(e)
     if ans.get("code") in ADOPTABLE or any(w in said for w in GONE) or re.search(r'[("]unknown\b', said):
         return True
@@ -3870,14 +3945,15 @@ def claude_start(door, pick: dict, text: str, pause=time.sleep, again: bool = Tr
     if stale.get("blocked"):
         raise ClaudeSignedOut(str(stale.get("how") or ""), stale=True)
     try:
-        sid = str((door("POST", "/v1/sessions", dict({"engine": CLAUDE, "model": pick["model"]},
-                                                     **({"effort": effort} if effort in efforts.NAMES else {}),
-                                                     **({"mode": CLAUDE_MODE} if CLAUDE_MODE else {}))) or {}).get("id")
+        opening = dict({"engine": CLAUDE, "model": pick["model"]}, **({"effort": effort} if effort in efforts.NAMES else {}),
+                       **({"mode": CLAUDE_MODE} if CLAUDE_MODE else {}))
+        sid = str((up(lambda: door("POST", "/v1/sessions", opening), pause, APP_AWAY, "the Claude app") or {}).get("id")
                   or "")
     except OSError as e:
         if stale_refused(e):
             raise ClaudeSignedOut(str(answer_of(e)[0].get("error") or ""), stale=True) from e
         not_offered(pick["model"], answer_of(e)[1])         # DGO-3967: the next pick is one the picker sets
+        e.unsaid = True                                     # the opening carries none of his words (may_be_live)
         raise
     if not sid:
         raise ConnectionError("the agent door started no session (no id in its answer)")
@@ -3919,7 +3995,7 @@ def apply_running(door, want: dict) -> dict:
     act (DGO-3976: «החלפת מודל ומאמץ לכל הסשנים שרצים בפעולה אחת מעזריה») → {"changed": [titles], "same": how many were
     on it already, "failed": [titles]}. One after another: the app has one hand. A turn under way goes on, and the change
     holds from the session's next one. One the app refuses — it waits on its person, or it asks «Switch model?», which
-    nobody here answers — stays as it was and is named; one not read back in time (1 of 8 at a load of 33, 2026-12-22
+    nobody here answers — keeps its model and is named, its effort set alone; one not read back in time (1 of 8 at a load of 33, 2026-12-22
     17:53Z) is asked once more after the others."""
     out, todo = {"changed": [], "same": 0, "failed": []}, []
     got = door("GET", "/v1/sessions?engine=claude", None) or {}
@@ -3952,7 +4028,16 @@ def apply_running(door, want: dict) -> dict:
                     out["changed"].append(name)
                 log("session %s: %s → %s (DGO-3976)" % (sid, now, need))
             except Exception as e:  # noqa: BLE001 — the next one is still asked
-                once_more = not last and not SETTLED.search("%s %s" % (e, json.dumps(getattr(e, "answer", None) or {}, ensure_ascii=False)))
+                why = "%s %s" % (e, json.dumps(getattr(e, "answer", None) or {}, ensure_ascii=False))
+                once_more = not last and not SETTLED.search(why)
+                if "model" in need and "the app asked «" in why:
+                    # «Switch model?» holds its model, never its level: examplex's one going conversation stayed on Medium
+                    # behind that question (2026-12-30). Its level is asked for alone, at the end of this round
+                    if want.get("effort") not in (None, "", now["effort"]):
+                        todo.append((sid, now, {"effort": want["effort"]}, name))
+                    out["failed"].append("%s (%s)" % (name, now["model"]))
+                    log("session %s keeps its model %s: the app asks before it changes" % (sid, now["model"]))
+                    continue
                 (again.append((sid, now, need, name)) if once_more else out["failed"].append(name))
                 log("session %s stays on %s, not %s%s (%s)" % (sid, now, need, " — once more after the others" if once_more else "",
                                                                " ".join(str(e).split())[:200]))
@@ -4005,7 +4090,10 @@ class Words:
         if self.saved is not None and kind not in NEUTRAL and not (kind == "delta" and d.get("kind") == "reasoning"):
             # a turn cut before it finished (UNFINISHED) does not make its last step an answer — that step is mostly the
             # line about the tool it was writing when the cut came (msg 5662); the Claude app's cap line ends «idle» too
-            cut = kind == "turn.end" and str(d.get("reason") or "") in UNFINISHED and not cap_line(self.saved[1])
+            # …and so does a turn somebody stopped, or whose engine went down ({kind: aborted}, DGO-3360)
+            why = d.get("reason")
+            why = str((why.get("kind") if isinstance(why, dict) else why) or "")
+            cut = kind == "turn.end" and (why in UNFINISHED or why == "aborted") and not cap_line(self.saved[1])
             if not tool and not cut:
                 self.done.append(self.saved[1])  # a saved step with no tool call after it: an answer
             self.saved = None
@@ -4028,7 +4116,7 @@ class Words:
             if not self.tooled and self.opens(text):    # its opening (OPEN_FIRST): shown now, a tool call after or not
                 self.done.append(text)
                 self.opened = text
-            elif not self.tooled:
+            elif not self.tooled and not d.get("update"):   # (the model's word between commands: outcome(), DGO-4540)
                 self.saved = (d.get("seq"), text)    # an answer, unless a tool call comes next
             self.opening = ""                    # the first line opens, or nothing does — one already tooled too
         if not self.quiet:
@@ -4223,14 +4311,22 @@ def keep_ack(ctx, data, sent) -> None:
 #: more — «אני», «אבד». Measured 2026-12-09 12:3xZ through the relay's own warm line, ten openings: first token 0.47–1.01 s, the
 #: first sentence whole 0.60–1.23 s — 0.1–0.3 s more for a whole sentence. So the reply opens once a sentence has ended
 #: (after two words at least), or the opening has, or OPEN_WORDS words have come and OPEN_HOLD_S passed since the first.
-SENTENCE_END = re.compile(r"[^\d\s][.!?…:](?=\s|$)|\n")
+#: A colon ends no sentence: what follows the first message is not sent (DGO-3514), so «נראה
+#: שכן:» went out alone, its point thrown away, and stood there for two and a half hours (the owner, msg 9426: «זה גם
+#: באג»; 7 of the last 209 openings). Its sentence is waited for, past OPEN_HOLD_S too; and when
+#: the colon ends a line, what it announces is a list or a paragraph: all of the opening, once it has ended.
+SENTENCE_END = re.compile(r"[^\d\s][.!?…](?=\s|$)|\n")
+COLON = re.compile(r":[*_»\"”)]*(?=\s|$)")
+ANNOUNCES = re.compile(r":[*_»\"”)]*[ \t]*\n")
+COLON_LAST = re.compile(r"\s*:([*_»\"”)]*)$")
 OPEN_WORDS, OPEN_HOLD_S = 3, 1.0
 
 
 def held_back(first, got: str) -> None:
     """The words a stream gave before it broke, whole, when none went out yet: opening_ready holds a fragment back for
-    its sentence, and a stream that stops there must not take them with it (the second reader)."""
-    if got.strip() and first.sent is None:
+    its sentence, and a stream that stops there must not take them with it (the second reader). Not when they stop at a
+    colon: its point never came, and the session opens the answer itself."""
+    if got.strip() and first.sent is None and not COLON_LAST.search(got.strip()):
         try:
             first.show(got, final=True)
         except Exception as e:  # noqa: BLE001 — the session's answer still comes, in a reply of its own
@@ -4241,6 +4337,8 @@ def opening_ready(text: str, waited: float) -> str:
     """What of `text`, the opening so far, may be his reply's first words `waited` seconds after its first word came —
     its whole sentences, two words at least («היי! מה» is not one: «היי! מה צריך?» is) — or all of it once OPEN_WORDS
     words waited OPEN_HOLD_S; "" while nothing may."""
+    if ANNOUNCES.search(text):
+        return ""
     ends = [m.end() for m in SENTENCE_END.finditer(text)]
     head = text[:ends[-1]].strip() if ends else ""
     if len(head.split()) >= 2:
@@ -4249,6 +4347,8 @@ def opening_ready(text: str, waited: float) -> str:
     # rewritten to finish it (DGO-3115; the second reader)
     cut = re.search(r"\s\S*$", text)
     body = text if text[-1:].isspace() else text[:cut.start()] if cut else ""
+    if COLON.search(body):
+        return ""
     return body.strip() if len(body.split()) >= OPEN_WORDS and waited >= OPEN_HOLD_S else ""
 
 
@@ -4278,6 +4378,8 @@ class First:
             text = opening_ready(text, now - self.began)
             if not text:
                 return                   # a word alone is never his reply (msg 3746)
+        else:                            # all of it came: one that still ends by announcing something stands by itself
+            text = COLON_LAST.sub(r".\1", text)
         chat, msg = self.data.get("chat_id"), self.data.get("message_id")
         top = via_top(self.ctx, self.data)               # its provider's line, when its model has more than one (via)
         self.sent = self.reply(chat, msg, top + opening(text) + text[-3500:])
@@ -4358,18 +4460,33 @@ def attached(data: dict) -> str:
     return (media.get("kind") or "file") if media else ""
 
 
+PICTURE_LINE = re.compile(r"\[תמונה\] photo .*?\./dgo telegram media -?\d+ \d+")   # @i18n-ok: media_line's marker, matched
+
+
 def ask(ctx, data, q, name: str, pick: dict, line: str, clock=time.time) -> tuple:
     """The quick stage (quick.py): the model he named, asked itself for the opening of its reply, its first sentence his
     first reply → (all the opening said, that reply, the words in it). ("", None, "") when none was shown: the route
     goes on as it was. The rest of the opening starts the answer's own message (Words, conclude: DGO-3115).
-    A file gets no opening at all (the owner, msg 3479): one answer, from the session that sees the file and his words
-    together — never a first message that only announces the reading."""
-    msg = data.get("message_id")
+    A file never gets a first message that only announces the reading (the owner, msg 3479: «פלט על התמונה והטקסט בלי שלב
+    הקריאה»): one photo goes to a model whose opening sees it (quick.SEES), and the opening answers what it shows
+    (DGO-2907). Any other file, an album, another provider: no opening, the session's answer alone."""
+    msg, image = data.get("message_id"), None
     if attached(data):
-        return "", None, ""
+        if attached(data) != "photo" or data.get("album") or pick["provider"] not in quick.SEES or quick.saturated():
+            return "", None, ""
+        t0 = clock()
+        image = quick.picture(data.get("chat_id"), msg, ctx.bot.token)
+        if image is None:
+            return "", None, ""
+        log("msg %s: its picture came for its opening in %.2f s" % (msg, clock() - t0))
+        # the picture itself is given: the command that saves it (relay_group.media_line) read as work to announce
+        line = PICTURE_LINE.sub("[his picture, in this message]", line or "")
     head = "\n".join(x for x in (line or "").splitlines() if not x.startswith("desk:")).strip()
-    system = quick.brief(name, pick, str(data.get("sender") or ""), said=str(data.get("text") or ""))
+    system = quick.brief(name, pick, str(data.get("sender") or ""), "photo" if image else "", said=str(data.get("text") or ""))
     early = take_early(data, pick)       # asked by the bot's reader while the relay recorded the message
+    if early is None and quick.saturated():      # one the reader asked already is still taken: he may be seeing it
+        log("msg %s: «@%s»: no opening asked, the machine is too loaded for it" % (msg, name))
+        return "", None, ""
     began, word, got = early.at if early is not None else clock(), None, ""
     if early is not None and early.first is not None:
         # the reader shows it already (Early.open): its words are the opening once they have all come
@@ -4381,7 +4498,8 @@ def ask(ctx, data, q, name: str, pick: dict, line: str, clock=time.time) -> tupl
     else:
         shown = First(ctx, data, q, clock)
         try:
-            for piece in (early or q).stream(pick, system, head or str(data.get("text") or "")):
+            for piece in (early or q).stream(pick, system, head or str(data.get("text") or ""),
+                                              **({"image": image} if image else {})):
                 if word is None:
                     word = clock() - began
                 got += piece
@@ -4422,12 +4540,14 @@ def ended(events) -> bool:
     return bool(evs) and evs[-1].get("type") == "turn.end"
 
 
-def turns_ended(door, sid: str):
+def turns_ended(door, sid: str, pause=time.sleep):
     """last_end of the session as it is now — asked before a message is posted INTO a session that already answered
     one (a reply that continues it): only a turn that ends after this is that message's own. None when the door does
-    not say; the route then takes the last ended turn, as it did before."""
+    not say; the route then takes the last ended turn, as it did before. The Claude app being away is waited for here,
+    as the post after it does: read past it, the answer before this message was taken for its own (the second reader)."""
     try:
-        return last_end((door("GET", "/v1/sessions/%s/messages?limit=300" % sid, None) or {}).get("events"))
+        return last_end((up(lambda: door("GET", "/v1/sessions/%s/messages?limit=300" % sid, None), pause, APP_AWAY,
+                            "the Claude app") or {}).get("events"))
     except Exception as e:  # noqa: BLE001
         log("session %s: its ended turns were not read (%s)" % (sid, str(e)[:120]))
         return None
@@ -4810,6 +4930,11 @@ class Asking:
 def flight_more(ctx, data, until: float) -> None:
     """The route in flight goes on to a new end: its record's `until` moves, and the rest stays as it was written
     (`at`, when the route began; `after`, `told`). Best effort, as flight_keep is."""
+    flight_set(ctx, data, until=until)
+
+
+def flight_set(ctx, data, **fields) -> None:
+    """These fields of the record of a route in flight, and no other; nothing when it is not in flight."""
     chat, msg = data.get("chat_id"), data.get("message_id")
 
     def step(r):
@@ -4817,7 +4942,7 @@ def flight_more(ctx, data, until: float) -> None:
         if not raw:
             return
         item = json.loads(raw)
-        item["until"] = until
+        item.update(fields)
         r.cmd("HSET", FLIGHT, "%s:%s" % (chat, msg), json.dumps(item, ensure_ascii=False))
         r.cmd("EXPIRE", FLIGHT, FLIGHT_TTL)
 
@@ -4837,7 +4962,7 @@ def goes_on(ctx, door, data, name: str, pick: dict, sid: str, began=None, clock=
     that works is the one BEFORE it, and the line says that: it waits on, and goes in when that answer is out.
 
     A driver that does not answer the question is raised (working): the caller asks again, and nothing is renewed or
-    said for a turn nobody read. The line is said once for each SAY_ON_EVERY_S the route has lived (never more often,
+    said for a turn nobody read. The line is said once for each SAY_ON_EVERY_S the route has lived (a day; never more often,
     however short WAIT_S is), and a line that did not go out is the next question's to say."""
     label, msg = "%s/%s" % (pick["provider"], pick["model"]), data.get("message_id")
     held = []
@@ -4866,7 +4991,7 @@ def goes_on(ctx, door, data, name: str, pick: dict, sid: str, began=None, clock=
         fresh = _prompt_once(ctx, sid, once) is not False
     if fresh:
         try:
-            out = post(ctx, data, dgo_words()[words] % (ltr(label), mins))
+            out = post(ctx, data, dgo_words()[words] % (ltr(label), dgo_words()["span"][mins >= 600] % (mins // 60 if mins >= 600 else mins)))
         except Exception as e:  # noqa: BLE001 — the following goes on; the log says the line did not go out
             log("msg %s: «still works» was not said (%s)" % (msg, str(e)[:160]))
         if not out:
@@ -4952,6 +5077,15 @@ def fault_reason(text: str) -> str:
 
 
 FAULT_WAIT_S = 8.0                       # the longest the line he waits for waits on Plane (its call retries a 429)
+#: a fault's identity → the item it was filed under, once Plane said it: a repeat names it at once, however slow Plane is.
+#: Msg 9245 named no item, so he asked for the bug DGO-4634 already was (msg 9253, DGO-4650). In memory: a few a day
+_FAULTS = {}
+
+
+def fault_id(e, clock=time.time) -> str:
+    import hashlib
+    return "%s:%s:%s" % (FAULT_SOURCE, time.strftime("%Y-%m-%d", time.gmtime(clock())),
+                         hashlib.sha1(fault_reason(str(e)).encode()).hexdigest()[:12])
 
 
 def fault_item(name: str, e, msg, clock=time.time, plane=None, wait: float = FAULT_WAIT_S) -> str:
@@ -4959,23 +5093,26 @@ def fault_item(name: str, e, msg, clock=time.time, plane=None, wait: float = FAU
     «תדווח באג כשזה קורה זה מאוד חמור», DGO-3627): the route files the bug itself — ONE Plane item per reason per day
     (its identity: FAULT_SOURCE, the UTC day, the reason's hash), opened with the door's own words, the message and
     the time; a repeat is a comment on it, never a second item. → the item's ref (DGO-n), or "" — the filing runs
-    beside the line and is waited for `wait` seconds at most: a slow or absent Plane never holds back his line (the
-    filing still ends on its own)."""
-    got = []
+    beside the line and is waited for `wait` seconds at most (one, when the item is known: _FAULTS): a slow or absent
+    Plane never holds back his line (the filing still ends on its own)."""
+    known, got = _FAULTS.get(fault_id(e, clock), ""), []
     t = threading.Thread(target=lambda: got.append(_file_fault(name, e, msg, clock, plane)), daemon=True,
                          name="door-fault")
     t.start()
-    t.join(wait)
-    return got[0] if got else ""
+    t.join(min(wait, 1.0) if known else wait)
+    return (got[0] if got else "") or known
 
 
 def _file_fault(name, e, msg, clock, plane) -> str:
-    import hashlib
+    ext = fault_id(e, clock)
+    ref = _filed(name, str(e), msg, clock, plane, ext)
+    if ref:
+        _FAULTS[ext] = ref               # …one that came after the line went out too: the next line names it
+    return ref
+
+
+def _filed(name, text, msg, clock, plane, ext) -> str:
     import html
-    text = str(e)
-    reason = fault_reason(text)
-    day = time.strftime("%Y-%m-%d", time.gmtime(clock()))
-    ext = "%s:%s:%s" % (FAULT_SOURCE, day, hashlib.sha1(reason.encode()).hexdigest()[:12])
     said = re.search(r'"error"\s*:\s*"([^"]+)"', text)          # the door's own sentence, when it answered JSON
     w = dgo_words()
     seq = None
@@ -5055,7 +5192,7 @@ def _route(ev, name, words, line, ctx, clock, pause, held, on) -> None:
     except Exception as e:  # noqa: BLE001 — the door is down: said, and no other model takes it (NO_SWITCH)
         unstarted(ctx, data, line, name, e, clock,
                   said=dgo_words()["door_unavailable"] % (ltr("@" + name), dgo_words()["no_switch"]),
-                  why="the agent door's model catalog did not answer")
+                  why="the agent door's model catalog did not answer", keep=desk_keeps(ctx, name, words, data))
         return
     if not providers(doc):
         # a door with no providers to route to (the office's Claude door has none): an ordinary message — there the
@@ -5160,9 +5297,10 @@ def _route(ev, name, words, line, ctx, clock, pause, held, on) -> None:
             # never posted into the dead promise (the second reader of msg 4052)
             raise Unstarted("the session it continues never opened (%s)" % sid)
         awake(ctx.door, pick, pause)
-        after = turns_ended(ctx.door, sid)       # …a continued one: only a turn that ends after this (DGO-2811)
+        after = turns_ended(ctx.door, sid, pause)       # …a continued one: only a turn that ends after this (DGO-2811)
         try:
-            ctx.door("POST", "/v1/sessions/%s/messages" % sid, dict({"text": told}, **LANE))
+            up(lambda: ctx.door("POST", "/v1/sessions/%s/messages" % sid, dict({"text": told}, **LANE)), pause, APP_AWAY,
+               "the Claude app")
         except OSError as e:
             # the Claude session it continues is gone, and the app's sign-in is too old to start it again (DGO-3526):
             # said as that, as a start is — never filed as a fault of the door (the second reader)
@@ -5224,7 +5362,7 @@ def _route(ev, name, words, line, ctx, clock, pause, held, on) -> None:
             kind, what = follow(ctx.door, sid, until, clock, pause, after=after, msg=msg, told=told, more=more, began=came,
                                 waits=lambda row: tell_prompt(ctx, data, label, row),
                                 effort_off=lambda row: tell_effort(ctx, data, label, row))
-            if live is not None and kind in ("answer", "empty", "error", "cut"):
+            if live is not None and kind in ("answer", "empty", "error", "cut", "stopped"):
                 # the turn has ended: the live words finish what they read first (their stream ends at the same
                 # turn.end), so the session's own opening is shown before the end is said — a short turn's whole log
                 # came in one read, and the stop that came first left only the answer (test_one_path 4006, 3 in 16).

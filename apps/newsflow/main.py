@@ -46,7 +46,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("NEWSFLOW_PORT", "8991"))
 DB = os.environ.get("NEWSFLOW_DB", "/data/newsflow.db")
-BROWSER = (os.environ.get("BROWSER42_URL") or "http://browser42:8766").rstrip("/")
+#: the linked DGO whose browser this app reads through, where none runs here (DGO-4754: the app on the Dell, the browser on
+#: the HP) — its task runner on the link, and the key that DGO handed to this one's vault over it
+BROWSER_OFFICE = (os.environ.get("BROWSER42_OFFICE") or "").strip().lower()
+BROWSER = (os.environ.get("BROWSER42_URL")
+           or f"http://browser42{'.' + BROWSER_OFFICE if BROWSER_OFFICE else ''}:8766").rstrip("/")
 # the runner's token, read from the office's vault (DGO-1152): browser42 names this app a reader of its task
 # runner's token (its app.json, `token_readers`), and the vault hands it over to this container alone
 VAULT = (os.environ.get("CONNECTIONS_URL") or "http://connections:8990").rstrip("/")
@@ -836,11 +840,16 @@ def runner_token(fresh: bool = False) -> str:
     while it warns, a 401 once it refuses, and the vault's own sentence is in its grant log."""
     if not fresh and (_RUNNER_TOKEN["value"] or time.time() - _RUNNER_TOKEN["missed_at"] < TOKEN_MISS_S):
         return _RUNNER_TOKEN["value"]
-    req = urllib.request.Request(f"{VAULT}/api/agent-token/{RUNNER_SERVICE}",
-                                 headers={"X-Conn-Container": own_container_id()})
+    where = (f"/api/instances/dgo_link-serve-{BROWSER_OFFICE}-browser42-agent/secret" if BROWSER_OFFICE
+             else f"/api/agent-token/{RUNNER_SERVICE}")
+    req = urllib.request.Request(VAULT + where, headers={"X-Conn-Container": own_container_id()})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
-            _RUNNER_TOKEN["value"] = str(json.loads(r.read() or b"{}").get("token") or "").strip()
+            got = json.loads(r.read() or b"{}")
+        if BROWSER_OFFICE:                       # ids are joined with dashes: the secret says whose it is
+            got = got.get("secret") or {}
+            got = got if got.get("office") == BROWSER_OFFICE else {}
+        _RUNNER_TOKEN["value"] = str(got.get("token") or "").strip()
     except (urllib.error.URLError, OSError, ValueError, AttributeError):
         _RUNNER_TOKEN["value"] = ""
     if not _RUNNER_TOKEN["value"]:

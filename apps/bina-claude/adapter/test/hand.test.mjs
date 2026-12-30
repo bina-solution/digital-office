@@ -3,7 +3,7 @@
 // transcript. A message behind the hand still gets its place in the line at once (msg 2243). The real server on a fake
 // app home and a fake `docker`: its `send` logs when it started, says the hand is free after FAKE_HAND_MS, answers after
 // FAKE_CONFIRM_MS more — or, for a text holding «late-unsent» (first time only) / «late-maybe», fails after its keys.
-import test from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,13 +11,13 @@ import path from "node:path";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { officeEnv } from "./office.mjs";
+import { SLOW, officeEnv, paced, until, up } from "./office.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(HERE, "..", "server.mjs");
 const REPO = path.resolve(HERE, "..", "..", "..", "..");
 const TOKEN = "h".repeat(40);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms * SLOW));   // every time here is a quiet machine's, stretched as `paced` is
 const SIDS = ["local_a1", "local_b2", "local_c3", "local_d4"];
 
 const FAKE_DOCKER = `#!/usr/bin/env node
@@ -86,32 +86,35 @@ async function adapter(extra = {}, again = null) {
     BINA_CLAUDE_STATE: state, AGENT_TOKEN_FILE: path.join(state, "api-token"), BINA_CLAUDE_DESKTOP_HOME: desk,
     BINA_CLAUDE_ADAPTER_PORT: String(port), BINA_CLAUDE_SIGNIN_WATCH: "off", BINA_CLAUDE_HOME_FOLDER: "off",
     BINA_CLAUDE_MAX_SESSIONS: "0", BINA_CLAUDE_DESKTOP_CONTAINER: "fake-desktop", BINA_CLAUDE_POOL: "0",
-    BINA_CLAUDE_LINE_EVERY_MS: "100", ...extra } });
+    BINA_CLAUDE_LINE_EVERY_MS: "100", ...paced({ BINA_CLAUDE_CANCEL_WAIT_MS: "10000", BINA_CLAUDE_STEER_WAIT_MS: "30000", ...extra }) } });   // the door's own bounds
   let err = "";
   child.stderr.on("data", (d) => { err += d; });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) { try { await fetch(`${base}/v1/health`); break; } catch { await sleep(50); } }
+  await up(base);
   const post = async (sid, body) => {
     const t = Date.now();
     const r = await fetch(sid ? `${base}/v1/sessions/${sid}/messages` : `${base}/v1/sessions`, { method: "POST", body: JSON.stringify(body),
-      headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" } });
+      headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json", connection: "close" } });   // a kept one is closed by the door after 5 s
     return { status: r.status, json: await r.json().catch(() => null), ms: Date.now() - t };
   };
   const cancel = async (sid) => {
     const t = Date.now();
     const r = await fetch(`${base}/v1/sessions/${sid}/cancel`, { method: "POST", body: "{}",
-      headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" } });
+      headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json", connection: "close" } });
     return { status: r.status, json: await r.json().catch(() => null), ms: Date.now() - t };
   };
   const calls = () => { try { return fs.readFileSync(path.join(root, "calls.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+  // the first message has the hand (its keys begun), or its keys are done («hand»): what comes next comes after THAT
+  const typing = async (phase = "start") => { assert.ok(await until(() => calls().some((x) => x.phase === phase)), `never ${phase}: ${err}`); await sleep(50); };
   const health = async () => (await (await fetch(`${base}/v1/health`, { headers: { authorization: `Bearer ${TOKEN}` } })).json());
-  const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await sleep(50); } return false; };
   const queueFile = () => { try { return JSON.parse(fs.readFileSync(path.join(state, "turn-queue.json"), "utf8")); } catch { return {}; } };
-  return { post, cancel, calls, health, until, queueFile, root, log: () => err, stop: () => child.kill("SIGKILL") };
+  return { post, cancel, calls, typing, health, until, queueFile, root, log: () => err, stop: () => child.kill("SIGKILL") };
 }
 
+// side by side: each has a door, a port and a folder of its own, and nearly all of its time is waiting
+describe("the hand", { concurrency: 4 }, () => {
 test("4 messages to 4 idle sessions at once: 3 get their place in the line at once, and each goes when the last one's keys are done", async (t) => {
-  const a = await adapter({ FAKE_HAND_MS: "300", FAKE_CONFIRM_MS: "1500" });
+  const a = await adapter({ FAKE_HAND_MS: "300", FAKE_CONFIRM_MS: "3000" });
   t.after(a.stop);
   const t0 = Date.now();
   const res = await Promise.all(SIDS.map((s, k) => a.post(s, { text: `m${k + 1}` })));
@@ -126,7 +129,7 @@ test("4 messages to 4 idle sessions at once: 3 get their place in the line at on
     assert.ok(at(order[k], "start") >= at(order[k - 1], "hand"), `${order[k]} began after ${order[k - 1]}'s keys were done`);
     assert.ok(at(order[k], "start") < at(order[k - 1], "end"), `${order[k]} began while ${order[k - 1]} still confirmed: ` + a.log());
   }
-  assert.ok(all < 4 * (300 + 1500), `side by side: ${all} ms for 4, one after another would be ${4 * 1800}`);
+  assert.ok(all < 4 * (300 + 3000) * SLOW, `side by side: ${all} ms for 4, one after another would be ${4 * 3300 * SLOW}`);
   assert.equal(c.filter((x) => x.phase === "start").length, 4, "each sent once");
 });
 
@@ -134,7 +137,7 @@ test("a retry of a message still confirming is refused «locked» — never a se
   const a = await adapter({ FAKE_HAND_MS: "200", FAKE_CONFIRM_MS: "2000" });
   t.after(a.stop);
   const first = a.post("local_a1", { text: "once" });
-  await sleep(600);                                    // its keys done, its line not yet seen
+  await a.typing("hand");                              // its keys done, its line not yet seen
   assert.equal((await a.health()).hand.in_flight, 1);
   const retry = await a.post("local_a1", { text: "once" });
   assert.equal(retry.status, 409, JSON.stringify(retry.json));
@@ -147,7 +150,8 @@ test("a retried new conversation while the app makes the first is refused «lock
   const a = await adapter({ FAKE_HAND_MS: "200", FAKE_CONFIRM_MS: "2000" });
   t.after(a.stop);
   const first = a.post(null, { text: "a new one" });
-  await sleep(600);
+  await a.typing();
+  await sleep(400);
   const retry = await a.post(null, { text: "a new one" });
   assert.equal(retry.status, 409, JSON.stringify(retry.json));
   assert.equal((await first).status, 201);
@@ -158,7 +162,7 @@ test("another message to a session whose first is still confirming waits in the 
   const a = await adapter({ FAKE_HAND_MS: "200", FAKE_CONFIRM_MS: "1200" });
   t.after(a.stop);
   const first = a.post("local_a1", { text: "first" });
-  await sleep(500);
+  await a.typing("hand");
   const second = await a.post("local_a1", { text: "second" });
   assert.equal(second.json.queued, true, JSON.stringify(second.json));
   await first;
@@ -183,7 +187,10 @@ test("the cap counts a message being typed or confirmed: with two, the third wai
   const a = await adapter({ BINA_CLAUDE_MAX_TURNS: "2", FAKE_HAND_MS: "300", FAKE_CONFIRM_MS: "3000" });
   t.after(a.stop);
   await Promise.all(SIDS.slice(0, 3).map((s, k) => a.post(s, { text: `c${k + 1}` })));
-  await sleep(2500);                                   // two typed and still confirming: the third may not start yet
+  assert.ok(await a.until(() => a.calls().filter((x) => x.phase === "start").length >= 2), a.log());
+  // two typed, confirming or just delivered: the third may not start yet. Not stretched: the door counts a delivered one
+  // as its session's turn for 20 s of its own
+  await sleep(2500 / SLOW);
   assert.equal(a.calls().filter((x) => x.phase === "start").length, 2, a.log());
 });
 
@@ -191,7 +198,7 @@ test("a sender that may not be queued gets «locked» behind its session's messa
   const a = await adapter({ FAKE_HAND_MS: "200", FAKE_CONFIRM_MS: "2000" });
   t.after(a.stop);
   const first = a.post("local_a1", { text: "first" });
-  await sleep(600);
+  await a.typing("hand");
   const r = await a.post("local_a1", { text: "relay", queue: false });
   assert.deepEqual([r.status, r.json.code], [409, "locked"]);
   await first;
@@ -202,7 +209,7 @@ test("a steer waits for the hand among the waiters and goes in its turn", async 
   const a = await adapter({ FAKE_HAND_MS: "800", FAKE_CONFIRM_MS: "200" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(100);
+  await a.typing();
   const s = await a.post("local_b2", { text: "steer it", steer: true });
   assert.deepEqual([s.status, s.json.steered], [202, true], JSON.stringify(s.json));
   await A;
@@ -213,10 +220,10 @@ test("a stop while a message is being typed waits for the hand and goes in — n
   const a = await adapter({ FAKE_HAND_MS: "1500", FAKE_CONFIRM_MS: "200" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(200);
+  await a.typing();
   const s = await a.cancel("local_b2");
   assert.deepEqual([s.status, s.json && s.json.cancelled], [200, true], JSON.stringify(s.json));
-  assert.ok(s.ms >= 800, `it waited for the hand (${s.ms} ms)`);
+  assert.ok(s.ms >= 800 * SLOW, `it waited for the hand (${s.ms} ms)`);
   await A;
   const c = a.calls();
   const hand = c.find((x) => x.sid === "local_a1" && x.phase === "hand"), stop = c.find((x) => x.verb === "cancel");
@@ -227,7 +234,7 @@ test("a stop goes before a steer to another session that waited first", async (t
   const a = await adapter({ FAKE_HAND_MS: "2000", FAKE_CONFIRM_MS: "200" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(300);
+  await a.typing();
   const S = a.post("local_b2", { text: "steer it", steer: true });
   await sleep(300);
   const s = await a.cancel("local_c3");
@@ -242,7 +249,7 @@ test("a stop never jumps its own session's steer that waited first: the steer go
   const a = await adapter({ FAKE_HAND_MS: "2000", FAKE_CONFIRM_MS: "200" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(300);
+  await a.typing();
   const S = a.post("local_b2", { text: "steer it", steer: true });
   await sleep(300);
   const s = a.cancel("local_b2");
@@ -257,7 +264,7 @@ test("two stops to one session while the hand is busy press Esc once, and both a
   const a = await adapter({ FAKE_HAND_MS: "1500", FAKE_CONFIRM_MS: "200" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(200);
+  await a.typing();
   const one = a.cancel("local_b2");
   await sleep(100);
   const two = a.cancel("local_b2");
@@ -275,7 +282,7 @@ test("a stop free of its own session's message goes before a stop held by one", 
   const a = await adapter({ FAKE_HAND_MS: "2000", FAKE_CONFIRM_MS: "200" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(300);
+  await a.typing();
   const S = a.post("local_b2", { text: "steer it", steer: true });
   await sleep(300);
   const x = a.cancel("local_b2");                        // held by its own steer
@@ -290,11 +297,11 @@ test("a stop is never queued behind a long drive: past its bound it says so, and
   const a = await adapter({ FAKE_HAND_MS: "2500", FAKE_CONFIRM_MS: "200", BINA_CLAUDE_CANCEL_WAIT_MS: "400" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(200);
+  await a.typing();
   const s = await a.cancel("local_b2");
   assert.deepEqual([s.status, s.json && s.json.code], [409, "locked"], JSON.stringify(s.json));
   assert.match(JSON.stringify(s.json), /nothing was stopped/);
-  assert.ok(s.ms < 2000, `bounded (${s.ms} ms)`);
+  assert.ok(s.ms < 2000 * SLOW, `bounded (${s.ms} ms)`);
   await A;
   await sleep(300);
   assert.equal(a.calls().filter((x) => x.verb === "cancel").length, 0, "its waiter gone: never pressed later");
@@ -329,7 +336,7 @@ test("each steer is said in the log with its times: received, the hand taken, it
   const a = await adapter({ FAKE_HAND_MS: "800", FAKE_CONFIRM_MS: "200" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(150);
+  await a.typing();
   const s = await a.post("local_b2", { text: "steer it", steer: true });
   assert.equal(s.status, 202, JSON.stringify(s.json));
   await A;
@@ -345,11 +352,12 @@ test("a steer that never got the hand says so in the log, and how long it waited
   const a = await adapter({ FAKE_HAND_MS: "2500", FAKE_CONFIRM_MS: "200", BINA_CLAUDE_STEER_WAIT_MS: "300" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(150);
+  await a.typing();
   const s = await a.post("local_b2", { text: "steer it", steer: true });
   assert.deepEqual([s.status, s.json.code], [409, "locked"], JSON.stringify(s.json));
-  const re = /steer local_b2: received \d\d:\d\d:\d\dZ · hand taken — · keys done, Send pressed — · refused \(locked\) \+0\.\d s/;
+  const re = /steer local_b2: received \d\d:\d\d:\d\dZ · hand taken — · keys done, Send pressed — · refused \(locked\) \+(\d+\.\d) s/;
   assert.ok(await a.until(() => re.test(a.log())), a.log());
+  assert.ok(Number(re.exec(a.log())[1]) < 1 * SLOW, "its own bound, not the hand's: " + a.log());
   await A;
 });
 
@@ -358,16 +366,16 @@ test("a steer whose end is not known is never said «refused»: it may have gone
   t.after(a.stop);
   const s = await a.post("local_b2", { text: "late-maybe steer", steer: true });   // the fake: «not-confirmed» after its keys
   assert.notEqual(s.status, 202, JSON.stringify(s.json));
-  const re = /steer local_b2: received \d\d:\d\d:\d\dZ · hand taken \+0\.\d s · keys done, Send pressed \+\d+\.\d s · not confirmed — may have gone in \(not-confirmed\)/;
+  const re = /steer local_b2: received \d\d:\d\d:\d\dZ · hand taken \+\d+\.\d s · keys done, Send pressed \+\d+\.\d s · not confirmed — may have gone in \(not-confirmed\)/;
   assert.ok(await a.until(() => re.test(a.log())), a.log());
   assert.doesNotMatch(a.log(), /steer local_b2: .*refused/);
 });
 
 test("a line's message that pressed nothing after all, its keys done, is recorded «not sent» under its qid — never resent blind", async (t) => {
-  const a = await adapter({ FAKE_HAND_MS: "200", FAKE_CONFIRM_MS: "400" });
+  const a = await adapter({ FAKE_HAND_MS: "1500", FAKE_CONFIRM_MS: "400" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(50);
+  await a.typing();
   const q = await a.post("local_b2", { text: "late-unsent" });
   assert.equal(q.json.queued, true);
   await A;
@@ -379,15 +387,16 @@ test("a line's message that pressed nothing after all, its keys done, is recorde
 });
 
 test("a door restarted while a line's message is being confirmed says «may have been delivered» for it", async (t) => {
-  const a = await adapter({ FAKE_HAND_MS: "200", FAKE_CONFIRM_MS: "5000" });
+  const a = await adapter({ FAKE_HAND_MS: "1500", FAKE_CONFIRM_MS: "5000" });
   t.after(a.stop);                                     // stopped below too; never left running if an assertion fails
   const A = a.post("local_a1", { text: "A" }).catch(() => null);   // its door is stopped under it, on purpose
-  await sleep(50);
+  await a.typing();
   const q = await a.post("local_b2", { text: "cut" });
   assert.equal(q.json.queued, true);
-  assert.ok(await a.until(() => a.calls().some((x) => x.sid === "local_b2" && x.phase === "hand"), 10000), a.log());
-  await sleep(200);
-  a.stop();                                            // the door stops while «cut» waits for its line
+  // its keys done AND read by the door, which keeps it on disk from then on
+  const kept = () => { try { return fs.readFileSync(path.join(a.root, "state", "confirming.json"), "utf8").includes(q.json.qid); } catch { return false; } };
+  assert.ok(await a.until(kept), a.log());
+  a.stop();                                           // the door stops while «cut» waits for its line
   const b = await adapter({ FAKE_HAND_MS: "200", FAKE_CONFIRM_MS: "200" }, a.root);
   t.after(b.stop);
   assert.ok(await b.until(() => /being confirmed when the door stopped — may have been delivered/.test(b.log()), 8000), b.log());
@@ -396,10 +405,10 @@ test("a door restarted while a line's message is being confirmed says «may have
 });
 
 test("a line's message that may have gone in, its keys done, is kept beside the line and never sent again", async (t) => {
-  const a = await adapter({ FAKE_HAND_MS: "200", FAKE_CONFIRM_MS: "400" });
+  const a = await adapter({ FAKE_HAND_MS: "1500", FAKE_CONFIRM_MS: "400" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(50);
+  await a.typing();
   const q = await a.post("local_b2", { text: "late-maybe" });
   assert.equal(q.json.queued, true);
   await A;
@@ -450,10 +459,10 @@ test("a message that went in says no such line", async (t) => {
 });
 
 test("a message from the line that fails is said by the line alone — never as a direct one too", async (t) => {
-  const a = await adapter({ FAKE_HAND_MS: "200", FAKE_CONFIRM_MS: "400" });
+  const a = await adapter({ FAKE_HAND_MS: "1500", FAKE_CONFIRM_MS: "400" });
   t.after(a.stop);
   const A = a.post("local_a1", { text: "A" });
-  await sleep(50);
+  await a.typing();
   const q = await a.post("local_b2", { text: "late-maybe" });
   assert.equal(q.json.queued, true, JSON.stringify(q.json));
   await A;
@@ -478,4 +487,5 @@ test("every stop is written down: pressed, who by, whose session — one that ne
   await sent;
   const hand = a.calls().find((x) => x.sid === "local_a1" && x.phase === "hand");
   assert.ok(Date.parse(lines()[1].began) >= hand.t - 50, JSON.stringify([lines()[1], hand]));
+});
 });

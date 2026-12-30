@@ -168,7 +168,7 @@ class Site(unittest.TestCase):
 
     def test_every_page_is_there(self):
         for p in ("index.html", "about.html", "archive.html", "404.html", "sitemap.xml", "news-sitemap.xml", "rss.xml",
-                  "robots.txt", "favicon.svg", "assets/style.css", "assets/logo.svg", "assets/og.png",
+                  "robots.txt", "favicon.svg", "favicon.ico", "assets/style.css", "assets/logo.svg", "assets/og.png",
                   "news/2026-12-03-nvidia-record.html", "section/hardware.html", "section/ai.html"):
             self.assertIn(p, self.files)
 

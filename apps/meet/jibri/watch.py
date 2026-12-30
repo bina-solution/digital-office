@@ -376,6 +376,18 @@ def he_why(why):
     return ", ".join(out)
 
 
+def he_numbers(numbers):
+    """judge()'s numbers as a Hebrew line: the notice's body in a Hebrew office held the raw JSON (DGO-3313)."""
+    out = []
+    if numbers.get("pace") is not None:
+        out.append(f"קצב ההקלטה {numbers['pace']:.0%} מזמן אמת")
+    if numbers.get("throttled_share") is not None:
+        out.append(f"המעבד חנק את המקליט {numbers['throttled_share']:.0%} מהזמן")
+    if (numbers.get("lag_seconds") or 0) >= 1:
+        out.append(f"פיגור של {numbers['lag_seconds']:.0f} שניות אחרי השעון")
+    return ", ".join(out) + "." if out else ""
+
+
 def capture_json(rec, stat):
     """<room>_<time>.capture.json beside the recording: what the file cannot say about itself."""
     if not rec.stem:
@@ -708,11 +720,13 @@ def main():
                 # a real fault: degraded before the end, or a freeze that ran into Jibri's stop (the second reader:
                 # a freeze cut by the stop logs no late progress, so only the silence before the stop shows it).
                 # «ended» is a warning, news; the normal end is no longer judged at all, so it says nothing here.
+                why_he = (f"ffmpeg קפא ל-{rec.froze:.0f} שניות לפני ש-Jibri עצר אותו" if rec.froze else
+                          f"התקלה נמשכה {time.time() - rec.degraded_at:.0f} שניות")
                 why = (f"ffmpeg froze {rec.froze:.0f} s before Jibri stopped it" if rec.froze else
                        f"degraded for {time.time() - rec.degraded_at:.0f} s")
                 rec.events.append({"at": int(time.time()), "state": "ended-degraded", "why": why})
                 notify("ended", f"ההקלטה של {rec.room} הסתיימה בזמן תקלה",
-                       f"The recording ended during a fault: {why}; see capture.json beside it.", rec.session, rec.room,
+                       f"{why_he}. הפרטים בקובץ capture.json שליד ההקלטה.", rec.session, rec.room,
                        en=(f"The recording of {rec.room} ended during a fault",
                            f"The recording ended during a fault: {why}; see capture.json beside it."))
             capture_json(rec, stat)
@@ -756,7 +770,7 @@ def main():
                        f"missing from the recording; repeat what matters once it says it is back.")
             log(f"DEGRADED: {why} {numbers}")
             tell_room("recorder", text, rec.room, en=text_en)
-            notify("degraded", f"⚠️ ההקלטה של {rec.room} מאבדת קול/תמונה", f"{why}. {json.dumps(numbers)}", rec.session, rec.room,
+            notify("degraded", f"⚠️ ההקלטה של {rec.room} מאבדת קול/תמונה", f"{he_why(why)}. {he_numbers(numbers)}".strip(), rec.session, rec.room,
                    en=(f"⚠️ The recording of {rec.room} is losing sound/video", f"{why}. {json.dumps(numbers)}"))
             capture_json(rec, stat)
         elif rec.state == "degraded" and rec.good >= WINDOW:
@@ -766,7 +780,7 @@ def main():
             log(f"OK again after {for_s:.0f} s {numbers}")
             tell_room("recorder", f"✅ ההקלטה חזרה לקצב מלא (אחרי {for_s:.0f} שניות של תקלה).", rec.room,
                       en=f"✅ The recording is back at full speed (after {for_s:.0f} s of trouble).")
-            notify("ok", f"✅ ההקלטה של {rec.room} חזרה לתקינות", f"degraded for {for_s:.0f} s; {json.dumps(numbers)}", rec.session, rec.room,
+            notify("ok", f"✅ ההקלטה של {rec.room} חזרה לתקינות", f"התקלה נמשכה {for_s:.0f} שניות. {he_numbers(numbers)}".strip(), rec.session, rec.room,
                    en=(f"✅ The recording of {rec.room} is healthy again", f"degraded for {for_s:.0f} s; {json.dumps(numbers)}"))
             capture_json(rec, stat)
         # captions follow the switch and the recorder's health — and before both, the memory

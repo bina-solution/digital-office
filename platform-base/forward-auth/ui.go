@@ -64,6 +64,8 @@ var (
 				return "og-en.jpg?v=" + cardEnVersion
 			},
 			"head": func(title, base string) pageHead { return pageHead{Title: title, Base: base} },
+			// a page whose link is sent in a chat and says there what it is (the guest's, guest.go)
+			"shared": func(title, says string) pageHead { return pageHead{Title: title, Share: title, Says: says} },
 			// a page that holds more than a form — the account, the office's people (account.go): the wide card
 			"wide": func(title string) pageHead { return pageHead{Title: title, Wide: true} },
 		}).
@@ -75,6 +77,7 @@ var (
 type pageHead struct {
 	Title, Base string
 	Wide        bool
+	Share, Says string // the title and the line of this link's preview; empty: the office's own
 }
 
 func version(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:6]) }
